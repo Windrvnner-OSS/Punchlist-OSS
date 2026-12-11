@@ -67,7 +67,7 @@ export function unzipInto(
     if (!want(name)) continue;
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);
     const raw = b.subarray(start, start + size);
-    const part = unpackOfficeZipMember(name, method, raw, room, maxBytes);
+    const part = unpackOfficeZipMember(method, raw, room, maxBytes);
     room -= part.length;
     out.set(name, part);
   }

@@ -38,7 +38,9 @@ export const failure = (code: string) => Object.assign(new Error(code), { code }
 export function holdSharedStage(shared: string, code: string) {
   const write = fs.writeFileSync;
   return vi.spyOn(fs, 'writeFileSync').mockImplementation((file, data, options) => {
-    if (typeof file === 'string' && path.dirname(file) === shared) throw failure(code);
+    if (typeof file === 'string' && path.dirname(path.dirname(file)) === shared && file.endsWith('.tmp')) {
+      throw failure(code);
+    }
     write(file, data, options);
   });
 }

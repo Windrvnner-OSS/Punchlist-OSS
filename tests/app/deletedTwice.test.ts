@@ -1,8 +1,9 @@
 // @vitest-environment node
 // A deletion note (tombstone) written on two PCs has two versions that nobody is ever asked to choose between. It must
 // never stop the record from being restored, or a choice between a delete and an edit from going through.
+import { folderWork } from '../adapters/folderWork';
 import { diligenceQuestions } from '../backend/dealList';
-import { afterAll, describe, it, expect } from 'vitest';
+import { afterAll, beforeAll, describe, it, expect, vi } from 'vitest';
 import { deleteWorkCounts } from './deleteWorkCounts';
 import { deleteBatches, eachCrossing } from './deleteBatches';
 import { carry, importedOnPeers, pc, syncAll, twoPcs, row, okd, type PC } from './pcs';
@@ -320,9 +321,13 @@ async function restoreOnFreshPc({ A, dealId, split }: ScaleDeal) {
 
 describe('at deal scale: 2,000 questions and 240 crossed deletes', { concurrent: false, shuffle: false }, () => {
   let deal: ScaleDeal;
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  });
   afterAll(() => {
     deal?.A.store.dispose();
     deal?.B.store.dispose();
+    vi.useRealTimers();
   });
 
   it('opens the same 2,000-question deal on both PCs', async () => {
@@ -332,9 +337,19 @@ describe('at deal scale: 2,000 questions and 240 crossed deletes', { concurrent:
   deleteBatches('keeps opposite choices', [120, 120, 120], (pause) => crossDeletesAndChoices(deal, pause));
 
   deleteBatches('resolves or restores every question', [120, 120], async (pause) => {
+    const sharedWork = folderWork(deal.A.shared, deal.B.shared);
+    const localWork = folderWork(deal.A.local, deal.B.local);
     const started = Date.now();
     const counts = await deleteWorkCounts(() => restoreAfterSecondChoice(deal, pause));
     const elapsed = Date.now() - started;
+    sharedWork('shared', {
+      list: 244, size: 976, read: 490, append: 240, write: 0,
+      readJournalBytes: 0, writeJournalBytes: 0, syncJournalFile: 0,
+    });
+    localWork('local', {
+      list: 244, size: 0, read: 4_105, append: 964, write: 481,
+      readJournalBytes: 3_377, writeJournalBytes: 1, syncJournalFile: 0,
+    });
     expect(elapsed, `Resolve and restore took ${elapsed} ms`).toBeLessThan(20_000);
     const changes = deal.split.length + deal.twice.length;
     expect(counts.questions).toBeLessThanOrEqual(4 * deal.questions.length + 32 * changes);

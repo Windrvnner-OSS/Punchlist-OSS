@@ -7,7 +7,11 @@
 import type { DocRecord } from './documents';
 import type { DealDoc } from './agentKit';
 import type { LinkRead } from './familyLinks';
+import { noun } from './agentPrompts';
+import { fitCountedEntries } from './countedPresentation';
 import { searchMemo } from './searchMemo';
+import { familyPresencePart } from './presentSources';
+import type { Family } from './families';
 import { visibleFamily } from './familyClues';
 import { withFamilies, type DocLine } from './agentTree';
 
@@ -89,4 +93,34 @@ export function treeKit(input: TreeKitInput, search = searchMemo()): TreeKit {
       return [...new Set(matched.filter((folder): folder is string => !!folder))];
     },
   };
+}
+
+type FamilyRef = { dealId: string; rec: { docId: string } };
+
+/** A repeated reference is one candidate even when the family's block does not fit. */
+function familyCandidates(
+  docs: Iterable<FamilyRef>, treeFor: (dealId: string) => TreeKit | undefined, idOf: (doc: FamilyRef) => string,
+) {
+  const seen = new Set<Family>();
+  const candidates = [];
+  for (const { dealId, rec } of docs) {
+    const tree = treeFor(dealId);
+    const family = tree?.docsById.get(rec.docId)?.family?.details;
+    if (!tree || !family || seen.has(family)) continue;
+    seen.add(family);
+    const handle = (docId: string) => idOf({ dealId, rec: { docId } });
+    const prepared = familyPresencePart(dealId, family, tree.clueRecords, handle, tree.attachedRoom);
+    candidates.push({ prepared, block: `\n${prepared.part.text}`, family, tree, handle });
+  }
+  return candidates;
+}
+
+export function fittedFamilyBlocks(
+  docs: Iterable<FamilyRef>, room: number,
+  treeFor: (dealId: string) => TreeKit | undefined, idOf: (doc: FamilyRef) => string,
+) {
+  const candidates = familyCandidates(docs, treeFor, idOf);
+  const { shown, omitted } = fitCountedEntries(candidates, room, ({ block }) => block.length,
+    (count) => `\n${count} more ${noun(count, 'family', 'families')} not shown.`);
+  return { shown, text: shown.map(({ block }) => block).join('') + omitted };
 }

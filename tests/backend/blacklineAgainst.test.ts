@@ -1,5 +1,6 @@
 // @vitest-environment node
 // What a blackline was compared against (docs/blackline-provenance-design.md), from names and paths as written
+import { fieldReads } from '../adapters/fieldReads';
 import { describe, it, expect } from 'vitest';
 import { cleanDrafts, againstOf, type BlacklineDoc } from '../../src/backend/blacklines';
 
@@ -50,11 +51,15 @@ describe('what a blackline was compared against', () => {
     expect(pairs).toEqual({});
   });
 
-  it('works out a 2,000-document room with 150 blacklines quickly', () => {
+  it('works out the provenance of 150 blacklines in a 2,000-document room', () => {
     const docs: BlacklineDoc[] = []; const kinds2 = ['PPA', 'EPC Contract', 'Credit Agreement', 'LTSA', 'O&M Agreement', 'Interconnection Agreement', 'Ground Lease', 'Security Agreement'];
     for (let i = 0; i < 1850; i++) docs.push(doc(`d${i}`, `0${(i % 9) + 1} Folder ${i % 40}/${kinds2[i % kinds2.length]} ${['Schedule', 'Exhibit', 'Notice', 'Certificate'][i % 4]} ${i} v${(i % 5) + 1}.docx`));
     for (let i = 0; i < 150; i++) docs.push(doc(`b${i}`, `0${(i % 9) + 1} Folder ${i % 40}/${kinds2[i % kinds2.length]} Notice ${i} v3 Redline to ${kinds2[i % kinds2.length]} Notice ${i} v2.pdf`));
-    const t = Date.now(); const pairs = cleanDrafts(docs); againstOf(docs, pairs);
-    expect(Date.now() - t).toBeLessThan(1000);
+    const namesRead = fieldReads(docs, 'name');
+    const pairs = cleanDrafts(docs);
+    const against = againstOf(docs, pairs);
+    expect(pairs.size).toBe(150);
+    expect(against.size).toBe(150);
+    expect(namesRead()).toBeLessThanOrEqual(12_774);
   });
 });

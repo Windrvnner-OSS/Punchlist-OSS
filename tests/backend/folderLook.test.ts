@@ -7,7 +7,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { bar } from './barFolders';
 import {
-  freezeFolderClock, setSkew, tmp, put, csv, pc, folder, val, names, putQuarterlyReports, opened,
+  freezeFolderClock, setSkew, tmp, put, csv, pc, folder, val, names, putQuarterlyReports,
 } from './folderLookKit';
 
 describe('looking at an indexed deal’s folders again', () => {
@@ -116,35 +116,6 @@ describe('looking at an indexed deal’s folders again', () => {
       setSkew(0);
     }
   });
-
-  it('at deal scale: an unchanged data room of 3,000 files opens nothing; one added, one changed and one removed are all picked up, and only those are read', async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr');
-    for (let i = 0; i < 3000; i++) put(vdr, `${String(i % 30).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
-    const x = pc(root);
-    expect(val(await x.docs.freshen!('d1'))).toBe('unknown');                       // never indexed here: a person starts that
-    val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
-    expect(names(x.docs)).toHaveLength(3000); expect(x.indexed).toEqual(['d1']);
-
-    const lines = () => x.shared.read('docs-A-d1.jsonl')?.length ?? 0; const before = lines();
-    let spy = opened(vdr); const t0 = Date.now();
-    try { expect(val(await x.docs.freshen!('d1'))).toBe('same'); } finally { spy.restore(); }
-    const ms = Date.now() - t0;
-    expect(spy.n.count).toBe(0); expect(lines()).toBe(before); expect(x.indexed).toEqual(['d1']);
-    expect(ms).toBeLessThan(5000);                                                  // a listing of names, sizes and dates only
-
-    put(vdr, '05 Section/Model audit report.csv', csv('audit'));                     // added
-    put(vdr, '07 Section/Doc 7.csv', csv('seven, revised'));                         // a new version saved over it
-    fs.rmSync(path.join(vdr, '09 Section/Doc 9.csv'));                               // removed
-    spy = opened(vdr);
-    try { expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1'); } finally { spy.restore(); }
-    expect(spy.n.count).toBeLessThanOrEqual(4);                                     // the two new files (each read once, maybe fingerprinted once), not the 3,000
-    const now = names(x.docs);
-    expect(now).toContain('05 Section/Model audit report.csv'); expect(now).not.toContain('09 Section/Doc 9.csv'); expect(now).toHaveLength(3000);
-    expect((x.docs.records('d1') as any[]).filter((r) => r.rel === '07 Section/Doc 7.csv')).toHaveLength(1);   // the old version left the place
-    expect(x.indexed).toEqual(['d1', 'd1']);                                         // the run's end starts the first pass, which looks at what arrived
-    expect(val(await x.docs.poll('d1'))).toMatchObject({ done: true, folders: [{ files: 3000, indexed: 3000 }] });
-    expect(val(await x.docs.freshen!('d1'))).toBe('same');                          // and the next look finds nothing new
-  }, 120000);
 
   it('a data room that cannot be reached, or only in part, starts nothing and takes nothing away; once it is back, what changed meanwhile is read', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 200; i++) put(vdr, `${i % 4}/f${i}.csv`, csv(i));

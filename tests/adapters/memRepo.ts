@@ -4,7 +4,7 @@ import { MemoryJournal } from './memoryJournal';
 import { LogRepository, type Folder, type LogRepositoryOptions } from '../../src/backend/logRepository';
 import { OtherPC } from './otherPC';
 
-class StampedFiles extends Map<string, string> {
+export class StampedFiles extends Map<string, string> {
   readonly #stamps = new Map<string, number>();
   #last = 0;
 

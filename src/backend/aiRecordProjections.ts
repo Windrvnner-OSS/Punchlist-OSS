@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import { plainCited } from '../domain/citedValue';
+import { CitedInput, plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
 import { resultValue } from '../domain/result';
 import { oneLine } from '../domain/whitespace';
 import type { Loaded, Repository } from '../ports';
+import { noted } from '../ports/errorNotes';
 import { asRecords } from './documentData';
 import type { highlightsPrompt } from './fencedPrompts';
 import { responseHeader } from './qaRow';
@@ -60,11 +61,20 @@ export async function reusableQuestions(
 /** A plain earlier response that the drafting model can reuse. */
 export type Alike = { id: string; n: number; text: string; response: string; by: string; ai: boolean };
 
+/** A synced paragraph outside the citation schema stays visible without changing the stored record. */
+function searchableParagraph(paragraph: unknown): string {
+  if (typeof paragraph === 'string') return paragraph;
+  const parsed = CitedInput.safeParse(paragraph);
+  if (parsed.success) return plainCited(parsed.data);
+  noted(parsed.error, 'reading a synced finding paragraph for search');
+  return JSON.stringify(paragraph) ?? String(paragraph);
+}
+
 /** Project stored finding detail into the plain text searched by the chat agent. */
 export function searchFinding(finding: Finding) {
   return {
     id: finding.id, title: String(finding.title ?? ''), status: String(finding.status ?? 'open'),
-    body: (finding.body ?? []).map(plainCited),
+    body: (finding.body ?? []).map(searchableParagraph),
   };
 }
 

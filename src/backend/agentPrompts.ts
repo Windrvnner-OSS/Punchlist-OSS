@@ -4,6 +4,7 @@
  * the small text helpers its messages to the main session share.
  */
 import { asData } from './documentData';
+import type { AgentKit } from './agentKit';
 import type { ToolSpec } from './service';
 import { oneLine } from '../domain/whitespace';
 
@@ -14,6 +15,14 @@ export const shorten = (text: string, max: number) =>
 export const quoted = (text: string) => `“${oneLine(text)}”`;
 /** a noun for a count: `many` when the count is not one */
 export const noun = (count: number, one: string, many = `${one}s`) => (count === 1 ? one : many);
+
+/** Tell the model when some document journal lines could not be read (#2108). */
+export function journalNotice(deals: readonly string[], kit: Pick<AgentKit, 'rejectedJournalLines'>): string {
+  const count = [...new Set(deals)].reduce(
+    (total, dealId) => total + (kit.rejectedJournalLines?.(dealId) ?? 0), 0,
+  );
+  return count ? `${count} document journal ${noun(count, 'line')} could not be read.\n\n` : '';
+}
 
 const ROLE = 'You are researching a question about a project-finance deal from its data room, its findings and its Q&A '
   + 'log. You work in turns.';

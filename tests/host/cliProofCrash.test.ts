@@ -34,9 +34,9 @@ const stateReadCause = Object.assign(new Error('partage indisponible'), { provid
 
 test.each([
   { thrown: new Error('state read failed', { cause: stateReadCause }),
-    diagnostic: 'Stand-in (test-model): state read failed: partage indisponible' },
-  { thrown: null, diagnostic: 'null' },
-])('a failed current-deal read keeps $diagnostic and the saved choice', async ({ thrown, diagnostic }) => {
+    diagnostic: 'state read failed: partage indisponible', source: 'Stand-in (test-model)' },
+  { thrown: null, diagnostic: 'null', source: undefined },
+])('a failed current-deal read keeps $diagnostic and the saved choice', async ({ thrown, diagnostic, source }) => {
   const { go, home, out, err, wrote } = setup();
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   expect(await go('open', '1')).toBe(0);
@@ -57,10 +57,14 @@ test.each([
   }
   expect(readFileSync(state, 'utf8')).toBe(saved);
   expect(wrote('ListQuestions')).toEqual([]);
-  const message = `cli.json is damaged (${diagnostic});`
-    + ' run `punchlist open <deal>` to replace it';
-  expect.soft(err.at(-1)).toContain(message);
-  expect(JSON.parse(out.at(-1)!)).toMatchObject({ ok: false, error: { message } });
+  expect.soft(err.at(-1)).toContain(diagnostic);
+  const message = `${state} could not be read. Pass --deal <number or name> to bypass the saved selection.`;
+  const result = JSON.parse(out.at(-1)!);
+  expect(result).toMatchObject({ ok: false, error: { message, cause: expect.stringContaining(diagnostic) } });
+  if (source) {
+    expect(err.at(-1)).toContain(source);
+    expect(result.error.cause).toContain(source);
+  }
 }, processTimeout);
 
 const RETRIED = 'op_01M93VM8BB93X6NZC17B12NRZ1';

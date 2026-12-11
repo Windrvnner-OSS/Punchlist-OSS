@@ -3,7 +3,7 @@ import { keepsPlaces, splitCited } from '../domain/cite';
 import type { RiskGroup } from '../domain/memo';
 import { withoutMemoMarks } from './aiCitationReplies';
 import type { Cited, Sent } from './agentKit';
-import { PARAGRAPH_SEAM, prose } from './lenient';
+import { PARAGRAPH_SEAM, modelProse } from './lenient';
 import { memoWriteUp } from './memoReplies';
 import { unid } from './memoStages';
 import type { confirming } from './quoteCheck';
@@ -12,8 +12,8 @@ import { fittedRead, type ReadAgain } from './reassessReads';
 export const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
 
 /** Count paragraph breaks inside strings, including the separator used to fit citations across paragraphs (#659). */
-function memoRiskParagraphs(value: unknown): string[] {
-  return prose(value).flatMap((paragraph) => paragraph.split(/\r?\n[^\S\r\n]*\r?\n|\u0000/))
+function memoRiskParagraphs(reply: object | null | undefined): string[] {
+  return modelProse(reply, 'paragraphs').flatMap((paragraph) => paragraph.split(/\r?\n[^\S\r\n]*\r?\n|\u0000/))
     .filter((paragraph) => paragraph.trim());
 }
 
@@ -35,7 +35,7 @@ function memoRiskFits(paragraphs: string[], ids: Set<string>): boolean {
  * carry (never altered: the findings' own words stand instead) (#806). The prompt is the only guard against advice.
  */
 function memoRiskKept(reply: Record<string, unknown>): boolean {
-  const paragraphs = memoRiskParagraphs(memoWriteUp(reply)?.paragraphs);
+  const paragraphs = memoRiskParagraphs(memoWriteUp(reply));
   return paragraphs.length > 0 && !hasUnwritableText(paragraphs);
 }
 
@@ -71,16 +71,16 @@ export function completeMemoRisk(
 
 /** The memo paragraphs that remain after removing bare parenthetical finding references. */
 function writtenMemoRisk(reply: Record<string, unknown>, ids: Set<string>): string[] {
-  return memoRiskParagraphs(reply.paragraphs).map((p) => unid(p, ids)).filter((p) => p.trim());
+  return memoRiskParagraphs(reply).map((p) => unid(p, ids)).filter((p) => p.trim());
 }
 
 /** Send unusable write-ups through the document reader's retry policy (#659). */
 export function memoRiskReadOptions(escalate: string, ids: Set<string>, fit: Parameters<typeof fittedRead>[3]) {
-  const usable = (reply: Record<string, unknown>) => memoRiskFits(memoRiskParagraphs(reply.paragraphs), ids);
+  const usable = (reply: Record<string, unknown>) => memoRiskFits(memoRiskParagraphs(reply), ids);
   const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${control.memo.riskWords} words: shorten it to fit`;
   return {
     escalate, usable, wrong, retrySharedModel: true, complete: completeMemoRisk(ids, fit),
-    cited: (reply: Record<string, unknown>) => memoRiskParagraphs(reply.paragraphs),
+    cited: (reply: Record<string, unknown>) => memoRiskParagraphs(reply),
   };
 }

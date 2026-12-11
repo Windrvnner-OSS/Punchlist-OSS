@@ -16,8 +16,10 @@ export async function readIndexedBytes(
 }
 
 /** #1766: the verified bytes saved beside the original's name, so a conversion cannot read a later save of the file. */
-export async function stageVerifiedBytes(directory: string, file: string, bytes: Uint8Array, owner?: string) {
-  const stage = makeStagingFolder(directory, owner);
+export async function stageVerifiedBytes(
+  directory: string, file: string, bytes: Uint8Array, owner?: string, retained = false,
+) {
+  const stage = makeStagingFolder(directory, owner, { retained });
   const staged = path.join(stage, path.basename(file));
   const remove = () => fs.rmSync(stage, { recursive: true, force: true });
   try {

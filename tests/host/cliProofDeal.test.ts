@@ -54,15 +54,23 @@ test('local save failures keep the thrown text in CLI text and JSON', async ({ o
     return mkdir(folder, options);
   });
   const cases = [
-    { args: ['open', 'Project Atlas Holdings'], message: 'cli.json could not be saved: state storage unavailable' },
+    {
+      args: ['open', 'Project Atlas Holdings'], message: 'cli.json could not be saved',
+      cause: 'state storage unavailable',
+    },
     { args: ['deals'], message: 'deal numbers could not be saved: cannot open ledger folder: storage offline' },
   ];
   try {
-    for (const { args, message } of cases) {
+    for (const { args, message, cause } of cases) {
       expect(await go(...args)).toBe(1);
       expect(await go(...args, '--format', 'json')).toBe(1);
       expect.soft(err.at(-1)).toContain(message);
-      expect.soft(JSON.parse(out.at(-1)!)).toMatchObject({ ok: false, error: { code: 'failed', message } });
+      const result = JSON.parse(out.at(-1)!);
+      expect.soft(result).toMatchObject({ ok: false, error: { code: 'failed', message } });
+      if (cause) {
+        expect.soft(err.at(-1)).toContain(cause);
+        expect.soft(result.error.cause).toContain(cause);
+      }
     }
   } finally {
     blockLedger.mockRestore();

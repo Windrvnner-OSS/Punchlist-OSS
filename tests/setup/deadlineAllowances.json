@@ -615,11 +615,25 @@
       "count": 1
     }
   ],
+  "tests/backend/documentPropertiesRetry.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
   "tests/backend/folderLook.test.ts": [
     {
       "kind": "test",
       "timeout": 120000,
-      "count": 6
+      "count": 5
+    }
+  ],
+  "tests/backend/folderLookScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
     }
   ],
   "tests/backend/folderRead.test.ts": [
@@ -1092,6 +1106,14 @@
       "kind": "test",
       "timeout": 250,
       "count": 1
+    }
+  ],
+  "tests/app/counterpartyLength.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 4,
+      "processReason": "500 deals per case: 2.8 to 7.2 s measured on a loaded Linux box, default 5 s fails."
     }
   ]
 }

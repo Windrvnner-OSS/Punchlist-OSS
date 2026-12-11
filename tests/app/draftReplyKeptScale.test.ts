@@ -115,7 +115,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     const opId = await w.draft(q);
     const append = w.repo.local.append.bind(w.repo.local);
     let block = true;
-    w.repo.local.append = (name, text) => {
+    w.repo.local.append = (name: string, text: string) => {
       if (block && name === 'ops.json' && text.includes('"command":"ApplyDraft"')) {
         throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
       }

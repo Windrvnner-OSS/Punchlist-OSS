@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from './journalFolder';
-import type { JournalCursor, JournalFolder, JournalRead } from './journalFolder';
+import type { JournalCursor, JournalFolder, JournalRead, ObserveAppend } from './journalFolder';
 import type { LockableFolder } from './folder';
 import { control } from '../control';
 import { chained, expected, isKind } from '../domain/errors';
@@ -12,7 +12,7 @@ import {
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
+import { makePrivateFolder, placeWithoutReplacing, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
 const busy = (error: unknown) => isKind(error, 'EBUSY', 'EPERM', 'EACCES');
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
@@ -233,9 +233,12 @@ function withOpenFile<T>(fd: number, file: string, use: () => T): T {
   return result;
 }
 
-function journalStat(fd: number, file: string): JournalCursor {
-  const { dev, ino, size, mtimeNs, ctimeNs } = regularFileStat(fd, file);
+function cursorFromStat({ dev, ino, size, mtimeNs, ctimeNs }: fs.BigIntStats): JournalCursor {
   return { dev, ino, size: Number(size), mtimeNs, ctimeNs };
+}
+
+function journalStat(fd: number, file: string): JournalCursor {
+  return cursorFromStat(regularFileStat(fd, file));
 }
 
 // A dangling link can refuse an open with ENOENT even though the journal path is occupied.
@@ -283,6 +286,26 @@ function readJournal(file: string, previous?: JournalCursor): JournalRead {
   });
 }
 
+function inspectJournal(file: string): JournalCursor | null {
+  const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+  return stat ? cursorFromStat(stat) : null;
+}
+
+/** Verify only the new bytes, on the same descriptor used for the durable append. */
+function observeAppend(fd: number, file: string, before: JournalCursor, text: string, observe: ObserveAppend) {
+  try {
+    const after = journalStat(fd, file);
+    const written = Buffer.from(text);
+    if (after.size !== before.size + written.length) return;
+    const tail = Buffer.alloc(written.length);
+    if (fs.readSync(fd, tail, 0, tail.length, before.size) !== tail.length || !tail.equals(written)) return;
+    if (sameJournalMetadata(after, journalStat(fd, file))) observe(before, after);
+  } catch (error) {
+    // Receipt verification cannot turn a durable append into a refused write.
+    noted(error, `Checking appended journal bytes: ${file}`);
+  }
+}
+
 function syncJournal(file: string, cursor: JournalCursor): void {
   const fd = fs.openSync(file, 'r+');
   withOpenFile(fd, file, () => {
@@ -294,20 +317,22 @@ function syncJournal(file: string, cursor: JournalCursor): void {
   });
 }
 
-function appendOpened(fd: number, file: string, text: string): void {
-  withOpenFile(fd, file, () => {
-    regularFileStat(fd, file);
-    writeAll(fd, text);
-    fs.fsyncSync(fd);
-  });
-}
-
 export function nodeFolder(
   dir: string, waits: readonly number[] = control.timings.busyFileWaits, access: FolderAccess = 'private',
 ): NodeFolder {
-  const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   if (access === 'private') makePrivateFolder(dir);
   else fs.mkdirSync(dir, { recursive: true });
+  return openNodeFolder(dir, waits, access);
+}
+
+/**
+ * The same disk folder operations without creating a directory during an optional read.
+ * Like writes, reads wait for momentary sync-client or virus-scanner locks (#424).
+ */
+export function openNodeFolder(
+  dir: string, waits: readonly number[] = control.timings.busyFileWaits, access: FolderAccess = 'private',
+): NodeFolder {
+  const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   const { budget, whenFree } = folderRetry(waits);
   const at = (name: string) => path.join(dir, name);
   const stageAndPlace = folderStaging(at, mode, budget, whenFree);
@@ -319,6 +344,7 @@ export function nodeFolder(
     writeJournalBytes: (name, bytes) => stageAndPlace(name, bytes),
     syncJournalFile: (name, cursor) => whenFree(name, budget(name), () => syncJournal(at(name), cursor)),
     ...publishedOperations(dir, access, mode, stageAndPlace, readWhenFree),
+    pathOf: (name) => path.resolve(dir, name),
     publishExclusive: (name, text) => {
       stageAndPlace(name, text, fs.linkSync);
       syncFolder(dir);
@@ -331,6 +357,8 @@ export function nodeFolder(
       else remove();
     },
     move: (from, to) => whenFree(from, budget(from), () => fs.renameSync(at(from), at(to))),
+    placeWithoutReplacing: (from, to) =>
+      whenFree(to, budget(to), () => placeWithoutReplacing(at(from), at(to), mode, { independent: true })),
     list: () => fs.readdirSync(dir),
     size: (name) => {
       try {
@@ -340,16 +368,22 @@ export function nodeFolder(
         return -1;
       }
     },
-    // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
     read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
     hasTornTail: (name) => readWhenFree(name, hasTornTail) ?? false,
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.
-    append: (name, text) => {
+    journalCursor: (name) => whenFree(name, budget(name), () => inspectJournal(at(name))),
+    append: (name, text, observe) => {
       const file = at(name);
-      const fd = whenFree(name, budget(name), () => fs.openSync(file, 'a', mode));
-      appendOpened(fd, file, text);
+      const fd = whenFree(name, budget(name), () => fs.openSync(file, observe ? 'a+' : 'a', mode));
+      withOpenFile(fd, file, () => {
+        const before = observe ? journalStat(fd, file) : undefined;
+        if (!observe) regularFileStat(fd, file);
+        writeAll(fd, text);
+        fs.fsyncSync(fd);
+        if (before && observe) observeAppend(fd, file, before, text, observe);
+      });
     },
     // Write beside the file, flush, then move over it. A crash leaves the old file or the new one, never half.
     // Without the flush, Windows may put the move on disk before the new text.

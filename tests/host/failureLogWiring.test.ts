@@ -34,7 +34,7 @@ test('startup sweep reports both failures to stderr without appending again', as
   });
   try {
     await sweepAtStart({
-      localPath: where, workPath: where, sharedPath: `${where}.team`, installId: 'install',
+      localPath: where, workPath: where, sharedPath: `${where}.team`,
       failures: failureLog(folder), clock: () => 'now', stop: new AbortController().signal,
     });
     expect(append).toHaveBeenCalledTimes(1);

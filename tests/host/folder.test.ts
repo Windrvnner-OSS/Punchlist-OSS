@@ -278,9 +278,11 @@ describe('the Punchlist folder', () => {
   }, processTimeout);
 
   it('flushes the new settings before replacing them and keeps the other settings (#217)', () => {
-    const local = tmp();
+    const root = tmp();
+    const local = path.join(root, 'local');
+    fs.mkdirSync(local);
     const file = path.join(local, 'settings.json');
-    const sharedFolder = path.join(local, 'Next folder');
+    const sharedFolder = path.join(root, 'Next folder');
     fs.writeFileSync(file, JSON.stringify({ sharedFolder: 'Before', indexAtOnce: true }));
     const steps: string[] = [];
     const sync = fs.fsyncSync.bind(fs);
@@ -426,7 +428,7 @@ it('awaits readiness before publishing and drains a candidate on close', async (
   const candidate = { close: vi.fn(async () => undefined) };
   const changed = vi.fn();
   const keeper = folderKeeper({
-    localPath: root,
+    localPath: path.join(root, 'local'),
     start: () => candidate,
     ready: () => {
       entered();
@@ -437,7 +439,7 @@ it('awaits readiness before publishing and drains a candidate on close', async (
   const switching = keeper.use(folder);
   await waitForStep(started, 'the candidate backend to begin opening');
   expect(changed).not.toHaveBeenCalled();
-  expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(false);
+  expect(fs.existsSync(path.join(root, 'local', 'settings.json'))).toBe(false);
   const closing = keeper.drain();
   release();
   expect((await switching).ok).toBe(false);
@@ -451,11 +453,12 @@ it('full drain waits for the old backend after an in-progress switch times out',
   const before = path.join(root, 'before');
   const next = path.join(root, 'next');
   fs.mkdirSync(before);
-  saveSharedFolder(root, before);
+  saveSharedFolder(path.join(root, 'local'), before);
   let release!: () => void;
   const oldClose = new Promise<void>((resolve) => { release = resolve; });
   const start = vi.fn(() => ({ close: () => oldClose }));
-  const keeper = folderKeeper({ localPath: root, start, changed: () => undefined, changeWait: 1 });
+  const localPath = path.join(root, 'local');
+  const keeper = folderKeeper({ localPath, start, changed: () => undefined, changeWait: 1 });
   expect(await keeper.openReady()).toBe(true);
   vi.useFakeTimers();
   try {
@@ -481,10 +484,10 @@ it('closes an unready backend before restoring the saved folder', async () => {
   const prior = path.join(root, 'prior');
   const next = path.join(root, 'next');
   fs.mkdirSync(prior);
-  saveSharedFolder(root, prior);
+  saveSharedFolder(path.join(root, 'local'), prior);
   const events: string[] = [];
   const keeper = folderKeeper({
-    localPath: root,
+    localPath: path.join(root, 'local'),
     start(folder) {
       events.push(`start ${path.basename(folder)}`);
       return { folder, close: async () => { events.push(`close ${path.basename(folder)}`); } };
@@ -499,7 +502,7 @@ it('closes an unready backend before restoring the saved folder', async () => {
     expect((await keeper.use(next)).ok).toBe(false);
     expect(events).toEqual(['start prior', 'close prior', 'start next', 'close next', 'start prior']);
     expect(keeper.backend()?.folder).toBe(prior);
-    expect(JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')).sharedFolder).toBe(prior);
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'local', 'settings.json'), 'utf8')).sharedFolder).toBe(prior);
   } finally {
     await keeper.drain();
   }

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // One lookup finds each row's question for the import, its preview and Update Q&A Log (#1080): sender plus the text
 // as the file holds it, the row's number first; a row that matches nothing is unmatched.
+import { fieldReads } from '../adapters/fieldReads';
 import { resultValue } from '../../src/domain/result';
 import { describe, it, expect } from 'vitest';
 import { matchQuestions, suggestMatches, withAccepted } from '../../src/domain/qaMatch';
@@ -119,13 +120,14 @@ describe('one file row per live question', () => {
 });
 
 describe('at deal scale', () => {
-  it('matches 3,000 rows to 3,000 questions in the same words in a moment', () => {
+  it('matches a 3,000-row log to 3,000 questions with the same wording', () => {
     const rows = Array.from({ length: 3000 },
       (_, k) => row(k + 5001, 'Provide the model.', k % 2 ? 'Lender A, LLC' : ''));
     const asked = [Array.from({ length: 3000 }, (_, k) => q(`q${k}`, k + 1, 'Provide the model.', 'Lender A'))];
-    const at = Date.now(); const m = matchQuestions(rows, asked); const ms = Date.now() - at;
-    expect(ms).toBeLessThan(2_000);
-    expect(m.size).toBe(1500);   // the 1,500 rows naming no one; "Lender A, LLC" is another name
+    const questionsRead = fieldReads(asked[0], 'id', 'text', 'askedBy');
+    const matched = matchQuestions(rows, asked);
+    expect(matched.size).toBe(1500); // The rows naming no one. "Lender A, LLC" is another name.
+    expect(questionsRead()).toBeLessThanOrEqual(47_999);
   });
 });
 

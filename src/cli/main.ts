@@ -12,7 +12,8 @@ import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
 import {
-  allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, type DealRow, type NumberedDeal,
+  allDeals, openedDeal, reportSelectionRecovery, resolveDealArg, saveCliSelection,
+  stableNumbers, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
 import { resolveFolderInput, type PathStyle } from './folderPaths';
@@ -324,7 +325,7 @@ async function openDeal(context: Context): Promise<number> {
     if (!found.ok) return report.show(row.name, null, found);
     opened = (found.value as unknown as { data: { id: string; name: string } }).data;
   }
-  const saved = saveOpenedDeal(deps.home, opened.id);
+  const saved = saveCliSelection(deps.home, opened.id, deps.io.stderr);
   if (!saved.ok) return report.show(row.name, null, saved);
   const shown = 'number' in opened ? label(opened) : { name: opened.name, id: opened.id };
   return report.show(row.name, shown, ok({ kind: 'action', data: { opened: shown } }));
@@ -344,12 +345,11 @@ async function approve(deps: Deps, receipt: string, report: Reporter): Promise<n
 function chosenDeal(
   context: Context, deals: readonly NumberedDeal[], scoped: boolean,
 ): Result<{ id?: string; label: DealLabel | null }> {
-  const { deal, deps } = context;
-  const opened = scoped && deal === undefined ? openedDeal(deps.home) : ok(undefined);
+  const { deal, deps: { home, io } } = context;
+  const opened = scoped && deal === undefined ? openedDeal(home, reportSelectionRecovery(io.stderr)) : ok(undefined);
   if (!opened.ok) return opened;
   const arg = deal ?? opened.value;
-  if (arg === undefined) return ok({ label: null });
-  return resolveDealArg(arg, deals);
+  return arg === undefined ? ok({ label: null }) : resolveDealArg(arg, deals);
 }
 
 /** A person needs terminal input and a visible prompt that won't mix with JSON output. */

@@ -1,6 +1,6 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { readFile } from 'node:fs/promises';
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
-import { saveSharedFolder } from '../../src/host/folderKeeper';
+import { folderKeeper, saveSharedFolder } from '../../src/host/folderKeeper';
 import { connectOrStart, launchArgs } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 
@@ -39,6 +39,7 @@ vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const homes: string[] = [];
 afterEach(() => {
+  installErrorNotes(undefined);
   Object.assign(control.host, { outsideAccess: false });
   vi.resetAllMocks();
   vi.restoreAllMocks();
@@ -67,6 +68,40 @@ test('a saved folder starts a normal host, and one that cannot be opened starts 
   expect(await launchArgs(install)).toHaveLength(2);
   rmSync(folder, { recursive: true });
   await expect(launchArgs(install)).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+test.each(['chosen elsewhere', 'suggested OneDrive'])('a saved %s folder launches normally', async (location) => {
+  const { home: root } = profile();
+  const home = path.join(root, 'install');
+  const oneDrive = path.join(root, 'OneDrive');
+  mkdirSync(oneDrive);
+  const install = {
+    ...resolveInstall({ appData: root, env: { PUNCHLIST_HOME: home, OneDrive: oneDrive } }),
+    soffice: () => path.join(root, 'soffice'),
+  };
+  const { localPath, suggested } = install.places();
+  expect(suggested).not.toBeNull();
+  const folder = location === 'suggested OneDrive' ? suggested! : path.join(root, 'team');
+  mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+  expect(await launchArgs(install)).toEqual([home, install.soffice()]);
+});
+
+test('a saved overlap launches setup and reports the selected path and private folder', async () => {
+  const { home, install } = profile();
+  const folder = path.join(home, 'shared');
+  const { localPath } = install.places();
+  mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+  const occupied = path.join(localPath, 'retargeted');
+  renameSync(folder, occupied);
+  symlinkSync(occupied, folder, 'junction');
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  expect(await launchArgs(install)).toEqual([home, install.soffice(), 'setup']);
+  expect(notes[0]?.text).toContain(folder);
+  expect(notes[0]?.text).toContain(localPath);
+  expect(notes[0]?.text).toContain('punchlist team --folder <path>');
 });
 
 test('no LibreOffice starts nothing', async () => {
@@ -251,4 +286,26 @@ test('a client closing its own connection does not report a transport error', as
   } finally {
     installErrorNotes(undefined);
   }
+});
+
+test('a saved folder whose path cannot be inspected refuses launch with its cause', async () => {
+  const { home, install } = profile();
+  const folder = path.join(home, 'shared');
+  const { localPath } = install.places();
+  mkdirSync(folder);
+  saveSharedFolder(localPath, folder);
+
+  const denied = Object.assign(new Error('EACCES: Punchlist folder inspection denied'), { code: 'EACCES' });
+  const realpath = realpathSync.native;
+  vi.spyOn(realpathSync, 'native').mockImplementation((file, options) => {
+    if (file === folder) throw denied;
+    return realpath(file, options);
+  });
+
+  const launch = launchArgs(install);
+  await expect(launch).rejects.toMatchObject({ code: 'EACCES' });
+  await expect(launch).rejects.toHaveProperty('cause.cause', denied);
+  const keeper = folderKeeper({ localPath, start() { throw new Error('Unexpected runtime start'); } });
+  expect(await keeper.openReady()).toBe(false);
+  expect(keeper.state()).toEqual({ path: folder, missing: expect.stringContaining(denied.message) });
 });

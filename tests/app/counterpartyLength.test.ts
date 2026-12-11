@@ -35,7 +35,7 @@ describe('a deal’s counterparty is kept exactly as given, whatever its length 
           const made = await store.dispatch(CreateDeal, input);
           expectOk(made, `deal ${index}`);
         }
-      });
+      }, 20_000);
     }
 
     it('keeps every counterparty whole without repeatedly reading the common journal', () => {

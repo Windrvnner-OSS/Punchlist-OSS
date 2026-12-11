@@ -13,9 +13,39 @@ import { dealQuestions, dealFindings } from '../../src/app/state';
 import { observeStoreWork } from '../fixtures/storeWork';
 import type { ImportRow } from '../../src/domain/importExport';
 
-import { Mem } from '../adapters/memRepo';
+import { MemoryJournal } from '../adapters/memoryJournal';
+import { StampedFiles } from '../adapters/memRepo';
+import type { Folder } from '../../src/backend/logRepository';
 
-export { Mem };
+/** Match the text-only folder used by the deal-scale I/O budgets. */
+export class Mem extends MemoryJournal implements Folder {
+  readonly files = new StampedFiles();
+
+  list() {
+    return [...this.files.keys()];
+  }
+
+  size(name: string) {
+    const text = this.files.get(name);
+    return text === undefined ? -1 : Buffer.byteLength(text);
+  }
+
+  modifiedAt(name: string) {
+    return this.files.modifiedAt(name);
+  }
+
+  read(name: string) {
+    return this.files.get(name) ?? null;
+  }
+
+  append(name: string, text: string) {
+    this.files.set(name, (this.files.get(name) ?? '') + text);
+  }
+
+  write(name: string, text: string) {
+    this.files.set(name, text);
+  }
+}
 
 /** the sync client: every PC's copy of the shared folder ends up with every file at its longest */
 export function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
@@ -64,23 +94,20 @@ export const okd = (r: { ok: boolean; error?: { message: string } }) => {
 
 
 
-/** Start with a real import from a third PC, so undoing that import is not part of either PC's local journal. */
+/** Import on A, then open the synced deal on B. */
 export async function importedOnPeers(name: string, rows: ImportRow[]) {
-  const seed = pc('Seed PC', 'sponsor');
-  await seed.store.boot();
-  okd(await seed.store.dispatch(CreateDeal, { name, folders: [] }));
-  const [dealId] = Object.keys(seed.store.get().deals);
-  await seed.store.loadDeal(dealId, { gaps: false });
-  okd(await seed.store.dispatch(ImportQuestions, { dealId, rows }));
-  await seed.drain();
-
   const A = pc('PC A', 'adoe');
   const B = pc('PC B', 'sroe', -4000);
-  for (const target of [A, B]) {
-    carry(seed.shared, target.shared);
-    await target.store.boot();
-    await target.store.loadDeal(dealId, { gaps: false });
-    await target.drain();
-  }
+  await A.store.boot();
+  okd(await A.store.dispatch(CreateDeal, { name, folders: [] }));
+  const [dealId] = Object.keys(A.store.get().deals);
+  await A.store.loadDeal(dealId, { gaps: false });
+  okd(await A.store.dispatch(ImportQuestions, { dealId, rows }));
+  await A.drain();
+
+  carry(A.shared, B.shared);
+  await B.store.boot();
+  await B.store.loadDeal(dealId, { gaps: false });
+  await B.drain();
   return { A, B, dealId };
 }

@@ -61,7 +61,7 @@ vi.mock('../../src/backend/libreOfficeProfile', async (original) => {
     ...profile,
     endLeftovers: (folder: string, options?: Parameters<typeof withOwnedKill>[0]) =>
       profile.endLeftovers(folder, withOwnedKill(options)),
-    holdFolder: (folder: string, options?: Parameters<typeof withOwnedKill>[0]) =>
-      profile.holdFolder(folder, withOwnedKill(options)),
+    holdFolder: (folder: string, sharedPath?: string, options?: Parameters<typeof withOwnedKill>[0]) =>
+      profile.holdFolder(folder, sharedPath, withOwnedKill(options)),
   };
 });

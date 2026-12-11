@@ -124,7 +124,6 @@ interface PcOptions {
   foldersNow?: () => string[] | null;
   convert?: Converter | null;
   shared?: Folder;
-  local?: Folder;
   atOnce?: number;
   index?: boolean;
   onIndexed?: () => void;
@@ -133,7 +132,7 @@ interface PcOptions {
 export function pc(root: string, name: string, svc = new StandInService(), o: PcOptions = {}) {
   const sharedPath = path.join(root, 'shared');
   const shared = o.shared ?? nodeFolder(sharedPath);
-  const local = o.local ?? nodeFolder(path.join(root, `local-${name}`));
+  const local = nodeFolder(path.join(root, `local-${name}`));
   const workPath = path.join(root, `work-${name}`);
   const keeper = new StoreKeeper(svc, local, { limit: o.limit ?? 500, clock, recheckMs: 0 });
   const done: string[] = [];
@@ -180,3 +179,9 @@ export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
     fs.writeFileSync(path.join(root, 'local-office', `docs-office-${dealId}.jsonl`), text);
   }
 };
+
+/** a line this PC saved about a document under older rules, with the words they gave */
+export const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[], pages?: number) => ({
+  v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
+  name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
+});

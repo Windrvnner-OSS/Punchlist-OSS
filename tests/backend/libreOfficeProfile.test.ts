@@ -6,9 +6,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startChild } from '../processChild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
+import { endLeftovers, holdFolder, processesUsing, sweepCopies } from '../../src/backend/libreOfficeProfile';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { makeZombie } from './zombieProcess';
+import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -129,6 +130,35 @@ describe('a settings folder belongs to the process named in its folder name', ()
     expect(held.folder).toBe(named(profile, process.pid, 1));
     expect(fs.existsSync(old)).toBe(false);
     held.free();
+  });
+
+  it('does not remove an ended profile that contains the shared folder', async () => {
+    const profile = scratch();
+    const shared = path.join(named(profile, 2_147_483_000, 1), 'team');
+    const journal = path.join(shared, 'changes-team.jsonl');
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(journal, 'saved work');
+    const held = await holdFolder(profile, shared);
+    try {
+      expect(fs.readFileSync(journal, 'utf8')).toBe('saved work');
+    } finally {
+      held.free();
+    }
+  });
+
+  it('does not reuse a profile whose user directory links to the shared folder', async () => {
+    const profile = scratch();
+    const shared = `${profile}-team`;
+    fs.mkdirSync(shared);
+    const first = await holdFolder(profile, shared);
+    first.free();
+    fs.symlinkSync(shared, path.join(first.folder, 'user'), 'junction');
+    const held = await holdFolder(profile, shared);
+    try {
+      expect(held.folder).not.toBe(first.folder);
+    } finally {
+      held.free();
+    }
   });
 
   it.skipIf(process.platform !== 'linux')('a folder of an ended process not yet collected is removed', async () => {
@@ -279,7 +309,7 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     const stopNote = { what: 'stopping LibreOffice left by an ended process', text: stopFailure.message };
     try {
       for (const expectedNotes of [[stopNote], [stopNote, stopNote]]) {
-        const held = await holdFolder(profile, refuse);
+        const held = await holdFolder(profile, undefined, refuse);
         held.free();
         expect(held.folder).toBe(named(profile, process.pid, 2));
         expect(notes).toEqual(expectedNotes);
@@ -313,3 +343,48 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
       .rejects.toThrow(new RegExp(`process ${stuck.pid} did not end`));
   });
 });
+
+it('cleans only generated copy files, not directories with the same names', () => {
+  const folder = scratch();
+  const nested = path.join(folder, 'punchlist-in.docx');
+  const journal = path.join(nested, 'changes-team.jsonl');
+  fs.mkdirSync(nested, { recursive: true });
+  fs.writeFileSync(journal, 'saved work');
+  const copy = path.join(folder, 'punchlist-in-2.docx');
+  fs.writeFileSync(copy, 'copy');
+  sweepCopies(folder);
+  expect(fs.existsSync(copy)).toBe(false);
+  expect(fs.readFileSync(journal, 'utf8')).toBe('saved work');
+});
+
+it.each(['basic/Standard/Punchlist.xba', 'basic/Standard/script.xlb', 'punchlist-job.txt',
+  'punchlist-edit.txt', 'punchlist-done.txt'])(
+  'does not overwrite a shared journal through a generated file alias at %s', async (name) => {
+    const profile = scratch();
+    const sharedPath = `${profile}-team`;
+    fs.mkdirSync(sharedPath);
+    const journal = path.join(sharedPath, 'changes-team.jsonl');
+    const original = '{"record":"saved work"}\n';
+    fs.writeFileSync(journal, original);
+    const held = await holdFolder(profile, sharedPath);
+    held.free();
+    const user = path.join(held.folder, 'user');
+    const settings = path.join(user, 'basic', 'Standard');
+    fs.mkdirSync(settings, { recursive: true });
+    if (name !== 'basic/Standard/script.xlb') {
+      fs.writeFileSync(path.join(settings, 'script.xlb'), '</library:library>');
+    } else {
+      fs.writeFileSync(journal, original + '</library:library>');
+    }
+    fs.symlinkSync(journal, path.join(user, name), 'file');
+    const source = `${profile}.csv`;
+    fs.writeFileSync(source, 'amount\n10\n');
+    const convert = libreOfficeConverter({ soffice: `${profile}-missing`, profile, sharedPath });
+    const run = name === 'punchlist-edit.txt' || name === 'punchlist-done.txt'
+      ? convert.edit!(source, 'Sheet1', [])
+      : convert(source, path.dirname(profile), 'out.pdf');
+    await expect.soft(run).rejects.toThrow('overlaps the Punchlist folder');
+    const expected = name === 'basic/Standard/script.xlb' ? original + '</library:library>' : original;
+    expect(fs.readFileSync(journal, 'utf8')).toBe(expected);
+  },
+);

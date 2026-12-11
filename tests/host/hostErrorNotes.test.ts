@@ -90,7 +90,7 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
     vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw new Error('held by another program'); });
     const reportLink = vi.fn();
     replaceFile(target, 'kept', {
-      place: (temporary, file) => placeWithoutReplacing(temporary, file, reportLink),
+      place: (temporary, file) => placeWithoutReplacing(temporary, file, undefined, { reportLinkFailure: reportLink }),
     });
     expect(reportLink).not.toHaveBeenCalled();
     expect(fs.readFileSync(target, 'utf8')).toBe('kept');

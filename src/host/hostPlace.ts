@@ -5,6 +5,8 @@ import { hasTeamRecords, sameFolder, unusable } from '../backend/teamFolderFiles
 import { errorText, fail, invalid, ok, rejected, settled, unavailable, type Result } from '../domain/result';
 import type { SharedPlace, SharedFolderStatus } from '../ports';
 import type { Install } from './install';
+import { sharedFolderProblem } from './folderKeeper';
+import { otherPrivateRoots } from './platform';
 import { requestFailed } from './requestFailed';
 import type { FolderRuntime } from './runtime';
 
@@ -28,14 +30,19 @@ export function hostPlace(
       const found = await install.findTeamFolders();
       return ok({ ...status(), found, suggested: install.places().suggested });
     }),
-    async use(folder) {
+    use: (folder) => settled(async () => {
       if (!path.isAbsolute(folder)) return fail(invalid('Choose a folder on this PC.'));
+      // #2108: Reject before a write probe or a switch reservation.
+      const places = install.places();
+      const roots = [places.localPath, ...otherPrivateRoots(places, install.preferencesPath)];
+      const overlap = sharedFolderProblem(folder, roots);
+      if (overlap) return fail(invalid(overlap));
       const current = status().path;
       if (current === null) return use(folder);
       if (sameFolder(current, folder)) return ok(undefined);
       const problem = teamFolderProblem(folder);
       return problem ? fail(invalid(`That folder can’t be used: ${problem}.`)) : use(folder);
-    },
+    }),
   };
 }
 

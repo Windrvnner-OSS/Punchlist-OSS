@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Which row of the deal's log stands for each question: the row with the same sender and exact text; of two such rows,
 // the one with the question's number, whatever order the questions come in.
+import { fieldReads } from '../adapters/fieldReads';
 import { describe, it, expect } from 'vitest';
 import { matchRows } from '../../src/domain/logWrite';
 import type { Question } from '../../src/domain/model';
@@ -35,12 +36,14 @@ describe('matchRows', () => {
     expect(matchRows({ rows }, withParty, [q('a', 1, 'Provide the model.', 'Lender A'), q('b', 2, 'Provide the model.', 'Lender B')])).toEqual(new Map([['a', 1], ['b', 0]]));
     expect(matchRows({ rows: [rows[1]] }, withParty, [q('b', 2, 'Provide the model.', 'Lender B')])).toEqual(new Map());
   });
-  it('matches 3,000 rows to 3,000 questions in the same words, under parties the log spells its own way, in a moment', () => {
+  it('matches 3,000 rows to questions with the same wording and the sender the log spells its own way', () => {
     const withParty = { ...mapping, askedBy: 2 } as Mapping;
     const rows = Array.from({ length: 3000 }, (_, k) => [String(k + 5001), 'Provide the model.', k % 2 ? 'Lender A, LLC' : '']);
     const qs = Array.from({ length: 3000 }, (_, k) => q(`q${k}`, k + 1, 'Provide the model.', 'Lender A'));
-    const at = Date.now(); const m = matchRows({ rows }, withParty, qs); const ms = Date.now() - at;
-    expect(ms).toBeLessThan(2_000); expect(m.size).toBe(1500);   // the 1,500 rows naming no one; "Lender A, LLC" is another name
+    const questionsRead = fieldReads(qs, 'id', 'text', 'askedBy');
+    const matched = matchRows({ rows }, withParty, qs);
+    expect(matched.size).toBe(1500); // The rows naming no one. "Lender A, LLC" is another name.
+    expect(questionsRead()).toBeLessThanOrEqual(68_999);
   });
 });
 

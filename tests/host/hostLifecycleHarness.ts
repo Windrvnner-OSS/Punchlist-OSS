@@ -138,19 +138,17 @@ function instrumentRequests(source: string) {
   }`);
   // The fixture exercises heartbeat expiry on its controlled clock, even after it replaces the process.
   source = replace(source, 'ownsInstall: true,', 'ownsInstall: false,');
-  source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
-    backendOptions(sharedPath, person) {
+  const backendOptions = 'backendOptions: (sharedPath, person) => {';
+  source = replace(source, backendOptions, `
+    ${backendOptions}
       fixture.folder = sharedPath;
       fixture.control.send('composed', sharedPath);
-      return {
   `);
-  source = replace(source, '    }),\n    storeServices: hostServices,', `
-      };
-    },
+  source = replace(source, 'storeServices: hostServices,', `
     time: fixture.time,
-    storeServices(backend) {
+    storeServices(backend, storageRoots) {
       const clock = instrumentBackend(fixture, backend, (error) => ({ ok: false, error }));
-      return { ...hostServices(backend), clock };
+      return { ...hostServices(backend, storageRoots), clock };
     },
   `);
   const accept = 'await host.accept(dispatch, peer.signal, pause)';
@@ -217,7 +215,7 @@ function instrumentConnector(source: string) {
   const identityImport = "import { holdsProcess } from '../backend/processIdentity';";
   const withIdentity = replace(source, identityImport,
     "import { holdsProcess, processStartTime } from '../backend/processIdentity';");
-  return replace(withIdentity, 'child.unref();', `
+  return `export { resolveInstall } from './install';\n` + replace(withIdentity, 'child.unref();', `
     child.unref();
     if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
       const pid = child.pid;

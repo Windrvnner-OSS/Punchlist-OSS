@@ -42,7 +42,7 @@ export interface VersionConflict {
 export type Failure =
   | {
     kind: 'invalid'; message: string; fields?: Record<string, string>; reason?: 'malformedKey' | 'canceled';
-    cause?: string;
+    cause?: unknown;
   }
   | {
     kind: 'conflict'; message: string; recordId?: string; expected?: number; actual?: number; reason?: Reason;
@@ -69,8 +69,8 @@ export type Failure =
   | {
     // `stopped`: the request's stop ended the work, so it did not fail (#2009)
     kind: 'failed'; message: string; reason?: Reason | 'keyDisabled' | 'stopped'; meaningIndex?: MeaningIndexStatus;
-    /** what the service itself said, kept beside the short message */
-    cause?: string;
+    /** The underlying error or what the service said, kept beside the short message. */
+    cause?: unknown;
   };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
@@ -95,13 +95,13 @@ export const signedOut = (message: string): Failure => ({ kind: 'rejected', mess
 export const notFound = (message: string, recordId?: string): Failure => ({ kind: 'notFound', message, recordId });
 
 /** A failure's words with what the service itself said beside them (Decision: No error is thrown away). */
-export const failureText = (error: { message: string; cause?: string }) =>
-  (error.cause ? `${error.message} (${error.cause})` : error.message);
+export const failureText = (error: { message: string; cause?: unknown }) =>
+  (error.cause === undefined || error.cause === '' ? error.message : `${error.message} (${errorText(error.cause)})`);
 
 /** Project the wire fields without folding the cause into the headline. */
 export function failureParts(error: Failure): { message: string; cause?: string } {
   const cause = 'cause' in error ? error.cause : undefined;
-  return { message: error.message, ...(cause === undefined ? {} : { cause }) };
+  return { message: error.message, ...(cause === undefined ? {} : { cause: errorText(cause) }) };
 }
 
 /**
@@ -245,8 +245,8 @@ export function resultValue<T>(result: Result<T>): T {
 
 /** Rebuild a failure as an exception, preserving what the service said and the spend-cap marker (#450). */
 export function resultError(error: Failure) {
-  const { message, cause } = failureParts(error);
-  const thrown = new Error(message, cause === undefined ? undefined : { cause });
+  const cause = 'cause' in error ? error.cause : undefined;
+  const thrown = new Error(error.message, cause === undefined ? undefined : { cause });
   return keepKind(error, Object.assign(thrown, { code: error.kind }));
 }
 

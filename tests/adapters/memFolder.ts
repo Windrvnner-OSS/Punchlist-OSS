@@ -6,7 +6,7 @@ import { Mem } from './memRepo';
 
 const fail = (code: string, name: string) => Object.assign(new Error(`${code}: ${name}`), { code });
 
-export function memFolder(): Required<LockableFolder> {
+export function memFolder(): Omit<Required<LockableFolder>, 'pathOf' | 'journalCursor'> {
   const mem = new Mem();
   return {
     list: () => mem.list(),
@@ -24,6 +24,12 @@ export function memFolder(): Required<LockableFolder> {
       const text = mem.read(from);
       if (text === null) throw fail('ENOENT', from);
       mem.files.delete(from);
+      mem.write(to, text);
+    },
+    placeWithoutReplacing(from, to) {
+      if (mem.files.has(to)) throw fail('EEXIST', to);
+      const text = mem.read(from);
+      if (text === null) throw fail('ENOENT', from);
       mem.write(to, text);
     },
     remove(name) {

@@ -4,8 +4,10 @@
 // both PCs as it was, a question each PC answered differently and then deleted, and a question deleted on one PC
 // while answered on the other. Every response anyone typed must end up either on a live question or under
 // Deleted, on every PC, and a PC that starts afresh must read the same.
+import { folderWork, withoutBackgroundPolling } from '../adapters/folderWork';
+import { processDeadlines } from '../setup/processDeadlines';
 import { chained } from '../../src/domain/errors';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Mem, carry, pc, syncAll, row, okd, type PC } from './pcs';
 import { dealList } from '../backend/dealList';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
@@ -196,8 +198,11 @@ async function checkLiveAndDeleted(
   return deleted;
 }
 
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
+
 describe('deletes across PCs at deal scale, realistic list', () => {
-  it('2,400 questions, 390 crossed deletes: everything typed stays live or under Deleted, on every PC', async () => {
+  it('2,400 questions and 390 crossed deletes keep all typed work on every PC', withoutBackgroundPolling(async () => {
     const { A, B, dealId, initial } = await startDeal();
     const crossed = await crossDeletes(A, B, dealId, initial);
     const { split, typed, later, earlier, responses } = crossed;
@@ -213,9 +218,18 @@ describe('deletes across PCs at deal scale, realistic list', () => {
         expect(actual, `${target.label}: ${id}`).toEqual([...responses.get(id)!].sort());
       }
     }
-    const started = Date.now();
+    const sharedWork = folderWork(A.shared, B.shared);
+    const localWork = folderWork(A.local, B.local);
     await resolveAndRestore(A, B, dealId, crossed);
-    expect(Date.now() - started).toBeLessThan(30_000);
+    // Match the stand-in folder work on main with the same records and explicit syncs.
+    sharedWork('shared', {
+      list: 638, size: 3_175, read: 1_704, append: 630, write: 0,
+      readJournalBytes: 0, writeJournalBytes: 0, syncJournalFile: 0,
+    });
+    localWork('local', {
+      list: 638, size: 0, read: 11_199, append: 2_532, write: 1_263,
+      readJournalBytes: 8_871, writeJournalBytes: 3, syncJournalFile: 0,
+    });
     const C = pc('Meeting room PC', 'kroe', 2500);
     carry(A.shared, C.shared);
     await C.store.boot();
@@ -235,5 +249,5 @@ describe('deletes across PCs at deal scale, realistic list', () => {
     const final = new Map((await publicQuestions(C, dealId)).map((question) => [question.id, question.response]));
     expect([...final.keys()].sort()).toEqual(initial.map(({ id }) => id).sort());
     for (const id of restored) expect([final.get(id)]).toEqual(responses.get(id));
-  }, 120_000);
+  }), 120_000);
 });

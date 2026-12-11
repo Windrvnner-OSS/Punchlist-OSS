@@ -354,7 +354,9 @@ it('retries under a fresh name when the staged read failed after exclusive creat
   });
   const read = fs.readFileSync;
   const broken = vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
-    if (typeof file === 'string' && path.dirname(file) === shared && file.endsWith('.tmp')) throw failure('EIO');
+    if (typeof file === 'string' && path.dirname(path.dirname(file)) === shared && file.endsWith('.tmp')) {
+      throw failure('EIO');
+    }
     return read(file, options);
   });
   expect(adapter.save(sealed).status).toBe('pending');

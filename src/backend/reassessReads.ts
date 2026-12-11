@@ -10,7 +10,7 @@ import { batchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { earlierSourceListing, reassessPrompt } from './fencedPrompts';
-import { PARAGRAPH_SEAM, prose } from './lenient';
+import { PARAGRAPH_SEAM, modelProse, prose } from './lenient';
 import { notRead } from './aiFailure';
 import { isTooLong } from './limits';
 
@@ -87,7 +87,7 @@ export async function readReassessmentRound(
   }
 }
 
-const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
+const reassessedParas = (reply: Record<string, unknown>) => modelProse(reply, 'body')
   .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim());
 
 /** Fit markers without reading documents again when comparing citation corrections. */

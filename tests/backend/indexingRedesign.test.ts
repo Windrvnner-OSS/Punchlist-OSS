@@ -5,7 +5,6 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { folder, idOf, later, pc, pdf, put, tmp, val } from './docsKit';
 import { processTimeout } from '../deadlines';
-import { Mem } from '../adapters/memRepo';
 
 async function index(office: ReturnType<typeof pc>, room: string) {
   val(await office.docs.index('d1', [folder(room)]));
@@ -71,21 +70,14 @@ it('keeps the old sighting when a replacement changes during hashing and retries
   expect(office.docs.records('d1').find(({ name }) => name === 'Target.pdf')?.docId).toBe(idOf(saved));
 }, processTimeout);
 
-/** Keep real data-room paths and files, but do not fsync fixture journals on every sighting. */
-function twoIndexers(root: string) {
-  const shared = new Mem();
-  const office = pc(root, 'office', undefined, { shared, local: new Mem() });
-  const home = pc(root, 'home', undefined, { shared, local: new Mem() });
-  return { office, home };
-}
-
 it('keeps one place per document after moving 40% and renaming a subfolder', async () => {
   const root = tmp();
   const room = path.join(root, 'vdr');
   for (let entry = 0; entry < 2_000; entry++) {
     put(room, `Original/Document ${entry}.pdf`, pdf(`Document ${entry}`));
   }
-  const { office, home } = twoIndexers(root);
+  const office = pc(root, 'office');
+  const home = pc(root, 'home');
   await index(office, room);
   await index(home, room);
   fs.mkdirSync(path.join(room, 'Moved'));
@@ -119,7 +111,8 @@ it('supersedes a deleted subfolder but keeps files only an idle PC ever saw', as
   const remote = put(room, 'Remote.pdf', remoteOnly);
   fs.cpSync(room, copy, { recursive: true });
   fs.rmSync(path.join(copy, 'Remote.pdf'));
-  const { office, home } = twoIndexers(root);
+  const office = pc(root, 'office');
+  const home = pc(root, 'home');
   val(await home.docs.mapFolder('d1', room, copy, true));
   await index(office, room);
   fs.rmSync(remote);
