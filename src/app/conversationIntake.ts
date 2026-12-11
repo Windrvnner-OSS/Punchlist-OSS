@@ -28,13 +28,6 @@ type Accepted = {
 };
 const intakes = storeMap<Promise<Result<Accepted>>>();
 
-export async function submitConversation(
-  store: Store, input: ConversationSubmission, options?: { checked: true; live: () => boolean },
-): Promise<Result<ConversationReceipt>> {
-  const accepted = await queueConversation(store, input, options?.checked ?? false, options?.live);
-  return accepted.ok ? ok(accepted.value.receipt) : accepted;
-}
-
 export function queueConversation(
   store: Store, input: ConversationSubmission, checked: boolean, live?: () => boolean,
 ) {
