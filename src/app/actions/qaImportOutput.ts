@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { AcceptedMatch } from '../../domain/qaMatch';
 import { ImportQuestionsInput } from '../commands/importQuestions';
 
 export const importLists = ['rows', 'changes', 'suggestions', 'unread', 'skipped'] as const;
@@ -7,8 +8,8 @@ const counts = { created: z.number(), updated: z.number(), restored: z.number() 
 const change = z.object({
   n: z.number(), field: z.string(), from: z.string(), to: z.string(), spacing: z.literal(true).optional(),
 });
-const suggestion = z.object({
-  line: z.number(), text: z.string(), questionId: z.string(), n: z.number(), questionText: z.string(),
+const suggestion = AcceptedMatch.extend({
+  line: z.number(), text: z.string(), n: z.number(), questionText: z.string(),
 });
 const row = z.object({
   line: z.number(), n: z.number(),

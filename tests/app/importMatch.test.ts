@@ -2,6 +2,7 @@
 // exact text, failing that the one with the exact text alone; a row that matches neither is a new question. A deleted
 // question a row matches is brought back, not copied. Nothing is matched by similar words.
 import { expectOk } from '../expectOk';
+import { resultValue } from '../../src/domain/result';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
@@ -188,26 +189,34 @@ describe('a row that matches nothing exactly', () => {
     const { store, dealId, rows, id } = await setup();
     const preview = previewImport(store, dealId, rows);
     expect(preview.ok && preview.value.suggestions).toEqual([{
-      line: 2, text: 'who is the EPC  Contractor', questionId: id, n: 1, questionText: 'Who is the EPC contractor?',
+      line: 2, text: 'who is the EPC  Contractor', questionId: id, n: 1,
+      questionText: 'Who is the EPC contractor?', rowHandle: expect.any(String),
     }]);
     expect(preview.ok && preview.value.created).toBe(1);
     expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     expect(dealQuestions(store.get(), dealId)).toHaveLength(2);
   });
   it('slots in as the suggested question once accepted, and the suggestion is gone', async () => {
-    const { store, dealId, rows, id } = await setup();
-    const accepted = [{ line: 2, text: 'who is the EPC  Contractor', questionId: id }];
+    const { store, dealId, rows } = await setup();
+    const [{ rowHandle, questionId }] = resultValue(previewImport(store, dealId, rows)).suggestions;
+    const accepted = [{ rowHandle, questionId }];
     const preview = previewImport(store, dealId, rows, false, accepted);
     expect(preview.ok && [preview.value.suggestions, preview.value.created, preview.value.updated]).toEqual([[], 0, 1]);
     expectOk(await store.dispatch(ImportQuestions, { dealId, rows, accepted }));
     const texts = dealQuestions(store.get(), dealId).map((q) => `${q.text}|${q.response}`);
     expect(texts).toEqual(['who is the EPC  Contractor|Fabrikam']);
   });
-  it('ignores an accepted choice made for other wording', async () => {
-    const { store, dealId, rows, id } = await setup();
-    const stale = [{ line: 2, text: 'some earlier wording', questionId: id }];
-    const preview = previewImport(store, dealId, rows, false, stale);
-    expect(preview.ok && [preview.value.created, preview.value.updated]).toEqual([1, 0]);
+  it('refuses to apply an accepted choice made for other wording', async () => {
+    const { store, dealId, rows } = await setup();
+    const [{ rowHandle, questionId }] = resultValue(previewImport(store, dealId, rows)).suggestions;
+    const before = store.get();
+    const changed = [{ ...rows[0], text: 'WHO is the EPC contractor' }];
+    const accepted = [{ rowHandle, questionId }];
+    await expect(store.dispatch(ImportQuestions, { dealId, rows: changed, accepted })).resolves.toMatchObject({
+      ok: false, error: { message: expect.stringContaining('accepted match') },
+    });
+    expect(store.get().questions).toEqual(before.questions);
+    expect(store.get().ops).toEqual(before.ops);
   });
   it('is not suggested another sender\'s question, nor anything by number or other words', async () => {
     const { store, dealId } = await setup();
