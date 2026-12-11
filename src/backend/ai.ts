@@ -186,7 +186,8 @@ import {
   checklistLossesForContext,
 } from './checklistRunState';
 import {
-  oversizedNotices, selectedChecklistIds, unreadSelectedChecklistLosses, uploadNotices, type SourceLossLedger,
+  oversizedNotices, recordUnavailableChecklistPreparation, selectedChecklistIds,
+  unreadSelectedChecklistLosses, uploadNotices, type SourceLossLedger,
 } from './checklistLosses';
 import {
   checklistDispatchSnapshot, checklistPriorReads, checklistReplyLoss, correctionHeldSourceIds,
@@ -1893,10 +1894,16 @@ export function nodeAi(o: AiOptions) {
   const sendForDeals = createListedSend({ records: (dealId) => o.docs.records(dealId), where, send, docHandle });
 
   const awayWhy = (dealId: string, docIds: string[]) => awayReason(o.docs, dealId, docIds);
-  const holdReason = (dealId: string, ids: string[]) => {
-    if (o.docs.shut?.(dealId, ids).size || !o.docs.confirmPresent) return awayWhy(dealId, ids);
+  const holdReason = (dealId: string, ids: string[], observedAway = false) => {
+    if (observedAway || o.docs.shut?.(dealId, ids).size || !o.docs.confirmPresent) return awayWhy(dealId, ids);
     const all = o.docs.all(dealId);
     return ids.map((id) => unavailableSource(all.get(id)?.name ?? id)).join(' ');
+  };
+  const confirmedPreparationWhy = ({ dealId, rec }: Sent) => {
+    const ids = [rec.docId];
+    const folder = o.docs.shut?.(dealId, ids).get(rec.docId);
+    if (folder) return closedWhy([folder]);
+    if (o.docs.away?.(dealId, ids).includes(rec.docId)) return holdReason(dealId, ids, true);
   };
   const fit = fitModelCitations({
     records: (dealId) => o.docs.records(dealId), where, cleanOf,
@@ -2537,6 +2544,13 @@ export function nodeAi(o: AiOptions) {
     }
   }
 
+  // 2c-b-route-notices (#417): Zero-upload withhold batches with attributed preparation omissions reach dispatch.
+  function dispatchesWithholdOmissions(
+    standardWithhold: boolean, uploadCount: number, preparation: Preparation,
+  ): boolean {
+    return standardWithhold && uploadCount === 0 && preparation.missing.size > 0;
+  }
+
   /**
    * Keep rows held by live loss. Otherwise return null when no documents reach the store. Throw on service failure.
    * The reply has read IDs in `docs` and cutoff items in `cut`. With `redo`, send first-reply defects with each item.
@@ -2547,8 +2561,10 @@ export function nodeAi(o: AiOptions) {
   ): Promise<Checked> {
     const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, attempt } = how;
     const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
+    const standardWithhold = !quick && attempt.onReplyLoss === 'withhold';
+    if (standardWithhold) recordUnavailableChecklistPreparation(sent, got, preparation, confirmedPreparationWhy);
     const admitting = redo && attempt.onReplyLoss === 'withhold';
-    if (!admitting) {
+    if (!admitting && !dispatchesWithholdOmissions(standardWithhold, got.length, preparation)) {
       const held = heldChecklistSources(items, sent, got, preparation, attempt.holdBeforeAsk);
       if (held) return held;
       if (!got.length) return null;

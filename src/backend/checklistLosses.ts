@@ -1,6 +1,28 @@
 import type { Batch } from './agentBatches';
+import type { Sent } from './agentKit';
 import { causeOf } from './aiFailure';
 import { sourceKey } from './presence';
+import type { Preparation } from './presentSources';
+
+/** #417: Preserve confirmed preparation omissions through subsequent presence checks. */
+export function recordUnavailableChecklistPreparation(
+  requested: readonly Sent[], prepared: readonly Sent[], preparation: Preparation,
+  confirmedWhy: (source: Sent) => string | undefined,
+): void {
+  const keyOf = ({ dealId, rec }: Sent) => sourceKey(dealId, rec.docId);
+  const ready = new Set(prepared.map(keyOf));
+  const unavailable = new Map(preparation.unavailableAtPreparation);
+  for (const source of requested) {
+    const key = keyOf(source);
+    if (ready.has(key) || preparation.missing.has(key) || preparation.excluded?.has(key)) continue;
+    const reason = confirmedWhy(source);
+    if (reason === undefined) continue;
+    preparation.missing.set(key, reason);
+    unavailable.set(key, reason);
+  }
+  if (unavailable.size) preparation.unavailableAtPreparation = unavailable;
+}
+
 /** #417: Keep the original tagged upload failure under the document's deal-scoped identity. */
 type UploadLoss = { kind: 'upload'; name: string; reason: unknown };
 export type SourceLoss = UploadLoss | { kind: 'live'; reason: string };

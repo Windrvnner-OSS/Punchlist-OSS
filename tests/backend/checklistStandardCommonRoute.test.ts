@@ -6,6 +6,8 @@ import {
   agreement, checklistWriteEvents, knownLossWork, license, notice, oversizedNotice, oversizedRefusal,
   permit, seedNamedWork, terms,
 } from './checklistKnownLossKit';
+import { wantedChecklistDocs } from './checklistSelectionKit';
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPlace } from './ownReadsKit';
 import { agentReads, checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 
@@ -72,6 +74,44 @@ it.each([['oversized', oversizedNotice], ['upload', notice]] as const)(
       });
     } finally {
       check.restoreSelection();
+      await check.ai.close();
+    }
+  },
+);
+
+it.each([
+  ['closed', 'The folder Legal could not be opened on this PC.'],
+  ['unreachable', 'The documents chosen for it could not be opened on this PC: Agreement.pdf.'],
+] as const)('keeps exact closed and unreachable preparation notices for an owner without a surviving source',
+  async (availability, why) => {
+    const shared = new Mem();
+    const records = [agreement, license];
+    seedNamedWork(shared, undefined, false, [license.docId], [license.docId], [agreement.docId]);
+    let dropped = false;
+    const check = setup((call) => ({
+      items: itemsIn(call).map(({ tag }) => ({ id: tag, result: 'ok', where: [quotedPlace(license.docId)] })),
+    }), { d1: records }, {
+      shared, width: 3, checklist: () => ({ broad: [terms, permit], product: [], sector: [] }),
+      docs: withEvidenceDocs({
+        attachedRoom: () => 'Attachments', records: () => records,
+        wanted: async (_dealId, ids) => {
+          if (ids.includes(agreement.docId)) dropped = true;
+          return wantedChecklistDocs([license])('d1', ids);
+        },
+        away: (_dealId, ids) => ids.filter((id) => dropped && id === agreement.docId),
+        shut: (_dealId, ids) => new Map(ids.flatMap((id) =>
+          dropped && availability === 'closed' && id === agreement.docId ? [[id, 'Legal']] : [])),
+      }),
+    });
+    try {
+      await deal(check.repo);
+      val(await check.ai.checkAll({ dealId: 'd1' }));
+      const lines = checkLines(shared);
+      expect(lines.find(({ item }) => item === permit.id)).toMatchObject({ result: 'unsettled', why });
+      const peer = lines.find(({ item }) => item === terms.id);
+      expect(peer).toMatchObject({ result: 'ok', docs: [license.docId] });
+      expect(peer?.why).toBeUndefined();
+    } finally {
       await check.ai.close();
     }
   },

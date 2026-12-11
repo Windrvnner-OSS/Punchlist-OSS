@@ -79,7 +79,7 @@ async function dropOnSend(awayCount: number, itemCount = N_ITEMS) {
 }
 
 describe('a check while part of the data room cannot be reached', () => {
-  it('an item with a chosen document out of reach is left as could not be checked, never settled on the rest; the check is complete only once they are read', async () => {
+  it('retries the checks left open while selected evidence is out of reach', async () => {
     const { s, state } = await kit();
     state.away = true;
     const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
@@ -95,7 +95,7 @@ describe('a check while part of the data room cannot be reached', () => {
     expect(await tally(s)).toEqual({ satisfied: N_ITEMS });
   }, 120000);
 
-  it('documents that drop out of reach after they were chosen, before they are sent, settle nothing, and the model is asked nothing about the rest of them', async () => {
+  it('records the result when some selected documents drop out at dispatch', async () => {
     const { s, state } = await kit(); const n = s.calls.length;
     // Selection uses the index. The first dispatch discovers that those in OUT are out of reach.
     let asked = 0;
@@ -130,7 +130,8 @@ describe('a check while part of the data room cannot be reached', () => {
     state.onWanted = () => { state.away = true; };
     const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(s.calls.length).toBe(n); expect(part.at).toBeNull(); expect(part.unchecked!.items).toBe(N_ITEMS);
-    expect((await rows(s)).every((r) => r.result === 'unsettled' && named(r.why))).toBe(true);
+    expect((await rows(s)).every(({ result, why }) =>
+      result === 'unsettled' && !!why && why.split(/(?<=\.pdf\.)\s+/).filter(Boolean).every(named))).toBe(true);
   }, 120000);
 
   it('a finding is not reassessed, nor judged by a check, on part of its documents while the rest are out of reach', async () => {
@@ -158,7 +159,7 @@ describe('a check while part of the data room cannot be reached', () => {
     expect(s.all).toHaveLength(1);
   });
 
-  it('retries each unaffected item with only its own recorded source', async () => {
+  it('keeps each unaffected item’s selected source when a peer is unavailable', async () => {
     const { s, plannedUploads } = await dropOnSend(1, 3);
     val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(plannedUploads).toEqual([]);
