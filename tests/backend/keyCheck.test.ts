@@ -91,12 +91,13 @@ const modelListReplies = {
 
 const serverBody = modelListReplies.error[2];
 const proxyBody = modelListReplies.html[2];
+const refusedCause = `401 ${modelListReplies.refused[2]}: Refused key`;
 const serverCause = `Intelligence said 500: 500 ${serverBody}: 500 ${serverBody}`;
 const proxyCause = `Intelligence said 403: 403 ${proxyBody}: 403 ${proxyBody}`;
 
 const modelListCases = [
   ['ok', { ok: true, value: undefined }],
-  ['refused', { ok: false, error: { kind: 'invalid', cause: 'Refused key' } }],
+  ['refused', { ok: false, error: { kind: 'invalid', cause: refusedCause } }],
   ['error', { ok: false, error: { kind: 'unreachable', cause: serverCause } }],
   ['html', {
     ok: false,
