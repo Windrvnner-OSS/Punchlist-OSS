@@ -76,11 +76,42 @@ export function isKind(error: unknown, ...kinds: ErrorKind[]): boolean {
   return kinds.some((kind) => (typeof kind === 'string' ? code === kind : error instanceof kind));
 }
 
+const xmlEntities: Readonly<Record<string, string>> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&apos;',
+};
+
+function embeddedBase64(bytes: Buffer, offset: number): string {
+  const aligned = offset === 0 ? bytes : Buffer.concat([Buffer.alloc(offset), bytes]);
+  // Keep only six-bit characters made entirely from secret bits (floor: the last one differs once more bytes follow).
+  const first = Math.ceil(offset * 8 / 6);
+  const end = Math.floor(aligned.length * 8 / 6);
+  return aligned.toString('base64').slice(first, end);
+}
+
+// #2140: Like the GitHub Actions runner, look for fixed encoded forms at each Base64 byte alignment.
+function secretForms(secret: string): string[] {
+  const bytes = Buffer.from(secret);
+  const encodedForms = [
+    secret.replace(/[&<>"']/g, (character) => xmlEntities[character]),
+    bytes.toString('base64'),
+    ...[0, 1, 2].map((offset) => embeddedBase64(bytes, offset)),
+  ];
+  return [
+    secret,
+    encodeURIComponent(secret),
+    JSON.stringify(secret).slice(1, -1),
+    // #2140: a form under 4 characters would mask ordinary words, so it is not looked for.
+    ...encodedForms.filter((form) => form.length >= 4),
+  ];
+}
+
 /** The spellings a request or reply can carry, including form and JSON encoding. */
 export function secretSpellings(secrets: string[]): string[] {
-  return secrets.filter(Boolean).flatMap((secret) => [
-    secret, encodeURIComponent(secret), JSON.stringify(secret).slice(1, -1),
-  ]);
+  return secrets.filter(Boolean).flatMap(secretForms);
 }
 
 /** What a service said, with the credential removed in case the service echoed the request back. */
@@ -99,7 +130,7 @@ export function withoutSecrets(text: string, secrets: string[]): string {
   for (const [start, end] of covered) {
     if (start > from) shown += text.slice(from, start);
     if (end > from) {
-      if (start >= from) shown += '***';
+      if (start > from || from === 0) shown += '***';
       from = end;
     }
   }

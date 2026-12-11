@@ -1,22 +1,22 @@
 import type { Result } from '../../domain/result';
 import type { Store } from '../store';
 import { joinable, startSharedRead, waitOnSharedRead, type SharedRead } from '../sharedRead';
+import { storeMap } from '../storeMap';
 
 type PreviewRead<T, Extra> = { key: string; read: SharedRead<Result<T>>; extra: Partial<Extra> };
 
 /** #1739: Remember one preview per deal. Page one starts a new read, and a failed read is never kept. */
 export function previewReads<T, Extra extends object = object>() {
-  const stores = new WeakMap<Store, Map<string, PreviewRead<T, Extra>>>();
+  const previews = storeMap<PreviewRead<T, Extra>>();
   return {
     get(store: Store, dealId: string) {
-      return stores.get(store)?.get(dealId);
+      return previews(store).get(dealId);
     },
     clear(store: Store, dealId: string) {
-      stores.get(store)?.delete(dealId);
+      previews(store).delete(dealId);
     },
     async read(store: Store, dealId: string, key: string, reuse: boolean, load: () => Promise<Result<T>>) {
-      const byDeal = stores.get(store) ?? new Map<string, PreviewRead<T, Extra>>();
-      stores.set(store, byDeal);
+      const byDeal = previews(store);
       const prior = byDeal.get(dealId);
       if (reuse && prior?.key === key && joinable(prior.read)) return waitOnSharedRead(store, prior.read);
       // #2009: later callers join this read; it belongs to the callers waiting on it, and each waits with its own

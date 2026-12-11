@@ -1,17 +1,16 @@
 // Starting the backend removes what a process that is gone left in this PC's folders and this install's own share of
 // the team folder, keeps every real file, and writes down any leftover it cannot remove.
-import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as startup from '../../src/backend/startSweep';
-import { sweepAtStart } from '../../src/backend/startSweep';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
+import * as startup from '../../src/backend/startSweep';
 import { temporaryFileName } from '../../src/backend/temporaryFile.mjs';
-import { fail } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import type { FailureLog } from '../../src/ports/failures';
+import { processDeadlines } from '../setup/processDeadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -130,7 +129,7 @@ describe('starting the backend', () => {
     };
     const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await sweepAtStart({
+    await startup.sweepAtStart({
       localPath: home('local'),
       workPath: home('work'),
       sharedPath: home('shared'),
@@ -145,6 +144,23 @@ describe('starting the backend', () => {
     expect(output).toContain(writeError);
   });
 
+  it('does not sweep a shared descendant starting with two dots on an unowned pass', async () => {
+    const localPath = home('shared', '..notes');
+    const theirs = put(gone(path.join(localPath, 'journal.jsonl')));
+    const ours = put(gone(home('work', 'index.json')));
+    await startup.sweepAtStart({
+      localPath,
+      workPath: home('work'),
+      sharedPath: home('shared'),
+      installId: 'this-install',
+      failures: { record: () => ok(undefined), read: () => [] },
+      clock: () => '2026-01-01T00:00:00Z',
+      stop: new AbortController().signal,
+    });
+    expect(fs.existsSync(ours)).toBe(false);
+    expect(fs.existsSync(theirs)).toBe(true);
+  });
+
   it.each(['shared', 'team-link'])('preserves a stale team journal through a completed sweep (%s)', async (binding) => {
     const team = binding === 'team-link' ? 'real-team' : binding;
     const bytes = 'An older team journal is not this install’s to clean up.';
@@ -153,8 +169,12 @@ describe('starting the backend', () => {
     if (binding === 'team-link') fs.symlinkSync(home(team), home(binding), 'junction');
     const sweep = vi.spyOn(startup, 'sweepAtStart');
     const backend = composeBackend({
-      sharedPath: home(binding), localPath: home('local'), workPath: home('work'),
-      label: 'This PC', user: () => 'adoe', service: new StandInService(),
+      sharedPath: home(binding),
+      localPath: home('local'),
+      workPath: home('work'),
+      label: 'This PC',
+      user: () => 'adoe',
+      service: new StandInService(),
     });
     try {
       expect(sweep).toHaveBeenCalledTimes(1);

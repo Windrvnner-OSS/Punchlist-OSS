@@ -5,6 +5,7 @@ import { KeptConversation } from '../../src/backend/agentTalk';
 import type { AgentKit, Run } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 import { docsUnusable } from '../../src/backend/recordIds';
+import { displayedPathFixtures } from './fixtures/displayedPaths';
 import { doc, NOT_GIVEN } from './reviewKit';
 import type { Preparation } from '../../src/backend/presentSources';
 
@@ -259,6 +260,16 @@ it('does not retain a family handle removed during dispatch', () => {
   expect(run.keptListedHandles()).toEqual(['d0']);
 });
 
+it('keeps literal wrappers and rejects ambiguous full labels among hundreds of documents', () => {
+  const paths = displayedPathFixtures('Zürich');
+  const selected = paths.at(-1)!;
+  const bracketed = `[${selected}]`;
+  const quoted = `"${selected}"`;
+  const run = runOver([...paths, bracketed, bracketed.toUpperCase(), quoted]);
+  run.read([bracketed, quoted, `'${selected.toUpperCase()}'`,
+    selected.replace('Zürich', 'Zurich'), selected.replace('  ', ' ')], 8);
+  expect(run.whole.map(({ rec }) => rec.name)).toEqual([quoted, selected]);
+});
 
 it('translates placed citations but leaves bracketed prose and invalid references as written', () => {
   const sources = [1, 2, 3].map((page) => ({ docId: 'document', doc: 'Agreement.pdf', loc: `p. ${page}` }));

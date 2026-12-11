@@ -64,6 +64,19 @@ it('finds the Punchlist folders that already hold the team\'s records, in OneDri
   expect(await teamFolders([], {})).toEqual([]);
 }, processTimeout);
 
+it('dedupes OneDrive folder candidates by case even without Windows registry discovery', async () => {
+  const root = tmp();
+  const first = path.join(root, 'Firm', 'Punchlist');
+  const alias = path.join(root, 'firm', 'Punchlist');
+  for (const dir of [first, alias]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'changes-a1-_-0001.jsonl'), '');
+  }
+  const env = { OneDriveCommercial: path.dirname(first), OneDrive: path.dirname(alias) };
+  const install = resolveInstall({ appData: root, env, platform: 'linux' });
+  expect(await install.findTeamFolders()).toEqual([first]);
+});
+
 it('reads the Windows machine id and user SID, and gives nothing rather than fail', () => {
   const run = (file: string) => file === 'reg' ? '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    1b2c-33\r\n' : '"pc\\jdoe","S-1-5-21-1-2-3-1001"\r\n';
   expect(machineIdentity('win32', run)).toBe('1b2c-33:S-1-5-21-1-2-3-1001');
