@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
-import { claudeTiers } from '../fixtures/claudeTiers';
+import { claudeTestService } from './claudeTestService';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -80,7 +79,7 @@ it('records the original blocks but gives scripts the joined prompt on the stand
 
 it('marks only the shared Claude block for caching, before documents and the question', async () => {
   const api = fakeApi();
-  const service = claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch });
+  const service = claudeTestService(api, { maxRetries: undefined });
   const id = await service.upload({ name: 'Agreement.pdf', bytes: pdf });
   await service.complete({ ...input, files: [id] });
   await service.complete({ model: 'fast', prompt: 'ASK' });
@@ -94,7 +93,7 @@ it('marks only the shared Claude block for caching, before documents and the que
 
 it('sends no cache block for an empty shared text', async () => {
   const api = fakeApi();
-  const service = claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch });
+  const service = claudeTestService(api, { maxRetries: undefined });
   await service.complete({ model: 'fast', shared: '', prompt: 'ASK' });
   expect(JSON.stringify(api.sent[0])).not.toContain('cache_control');
 });
@@ -102,7 +101,7 @@ it('sends no cache block for an empty shared text', async () => {
 it('counts cache reads and writes as input tokens', async () => {
   const usage = { cache_read_input_tokens: 700, cache_creation_input_tokens: 40 };
   const api = fakeApi([{ text: 'ok', usage }]);
-  const service = claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch });
+  const service = claudeTestService(api, { maxRetries: undefined });
   await service.complete(input);
   expect(service.use.input).toBe(10 + 700 + 40);
 });
@@ -110,7 +109,7 @@ it('counts cache reads and writes as input tokens', async () => {
 it('marks only the last document when a one-shot call opts in and reports scripted cache usage', async () => {
   const usage = { cache_read_input_tokens: 4_096, cache_creation_input_tokens: 2_048 };
   const api = fakeApi([{ text: 'ok', usage }]);
-  const service = claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch });
+  const service = claudeTestService(api, { maxRetries: undefined });
   const agreement = await service.upload({ name: 'Agreement.pdf', bytes: pdf });
   const schedule = await service.upload({ name: 'Schedule.pdf', bytes: pdf });
   const report = vi.fn();
@@ -129,7 +128,7 @@ it('marks only the last document when a one-shot call opts in and reports script
 
 it('does not mark the varying prompt when a one-shot call opts in without documents', async () => {
   const api = fakeApi();
-  const service = claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch });
+  const service = claudeTestService(api, { maxRetries: undefined });
   await service.complete({ model: 'fast', prompt: 'ASK', files: [], cacheDocuments: true });
   expect(api.sent[0].messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'ASK' }] }]);
 });

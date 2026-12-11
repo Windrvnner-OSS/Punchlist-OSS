@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal } from './kit';
 import { logOf } from './splitKit';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from '../backend/claudeTestService';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { liveModels } from '../../src/backend/model';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
@@ -34,7 +34,7 @@ describe.skipIf(!KEY)('the pipeline on Claude (live)', () => {
     put(vdr, '01 Finance/Term sheet.pdf', pdf('Term sheet. Distribution lock-up DSCR 1.30x.', 1));
     put(vdr, '09 Misc/Lunch menu.pdf', pdf('Lunch menu. Soup and sandwiches'));
     const models = liveModels(process.env, claudeTiers);
-    const service = claudeService({ key: KEY!, models, maxCalls: 60 });
+    const service = claudeTestService(undefined, { key: KEY!, models, maxCalls: 60, maxRetries: undefined });
     const A = await pcApp(root, 'Office', { service, checklist: LIST, user: 'Live test' });
     try {
       const dealId = await newDeal(A, 'Proseware live', vdr);

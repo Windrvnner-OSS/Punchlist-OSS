@@ -1,10 +1,11 @@
 import { claudeService } from '../../src/backend/claude';
 import { claudeTiers } from '../fixtures/claudeTiers';
-import type { fakeApi } from './claudeStandIn';
+
+type ClaudeOptions = Parameters<typeof claudeService>[0];
 
 export function claudeTestService(
-  api: ReturnType<typeof fakeApi>,
-  overrides: Partial<Parameters<typeof claudeService>[0]> = {},
+  api: Pick<ClaudeOptions, 'fetch'> | undefined,
+  overrides: Partial<ClaudeOptions> = {},
 ) {
-  return claudeService({ key: 'test', models: claudeTiers, fetch: api.fetch, maxRetries: 0, ...overrides });
+  return claudeService({ key: 'test', models: claudeTiers, fetch: api?.fetch, maxRetries: 0, ...overrides });
 }

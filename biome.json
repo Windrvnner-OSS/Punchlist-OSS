@@ -79,6 +79,10 @@
       ]
     },
     {
+      "includes": ["tests/**", "!tests/backend/claudeTestService.ts"],
+      "plugins": ["./scripts/grit/use-claude-test-service.grit"]
+    },
+    {
       "includes": [
         "tests/**/*.test.ts"
       ],

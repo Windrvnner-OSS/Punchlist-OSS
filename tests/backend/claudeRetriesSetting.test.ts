@@ -2,8 +2,7 @@
 // Editing the control file's `limits.aiRetries` changes how often the Claude connector asks a busy service again when
 // the caller gives no number of its own.
 import { expect, it, vi } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
-import { claudeTiers } from '../fixtures/claudeTiers';
+import { claudeTestService } from './claudeTestService';
 import { fakeApi } from './claudeStandIn';
 
 const setting = vi.hoisted(() => ({ aiRetries: 2 }));
@@ -30,11 +29,11 @@ it.each([0, 1, 3])('asks a busy service again %i times before the failure shows'
   setting.aiRetries = retries;
   const never = busyFor(retries + 1);
   await expect(
-    claudeService({ key: 'test', models: claudeTiers, fetch: never.fetch }).complete({ model: 'fast', prompt: 'q' }),
+    claudeTestService(never, { maxRetries: undefined }).complete({ model: 'fast', prompt: 'q' }),
   ).rejects.toBeTruthy();
   expect(never.asked()).toBe(retries + 1);
   const once = busyFor(retries);
-  const service = claudeService({ key: 'test', models: claudeTiers, fetch: once.fetch });
+  const service = claudeTestService(once, { maxRetries: undefined });
   expect(await service.complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
   expect(once.asked()).toBe(retries + 1);
 });

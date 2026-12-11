@@ -9,7 +9,7 @@ import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, newDeal } from './kit';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from '../backend/claudeTestService';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { liveModels } from '../../src/backend/model';
 
@@ -24,7 +24,7 @@ describe.skipIf(!KEY)('the chat agent on Claude (live)', () => {
     put(vdr, '01 Finance/Term sheet signed.pdf', pdf('Term sheet. Distribution lock-up DSCR 1.30x. Signed by the Lenders and the Borrower on November 4, 2026', 2));
     put(vdr, '09 Misc/Lunch menu.pdf', pdf('Lunch menu. Soup and sandwiches'));
     const models = liveModels(process.env, claudeTiers);
-    const service = claudeService({ key: KEY!, models, maxCalls: 20 });
+    const service = claudeTestService(undefined, { key: KEY!, models, maxCalls: 20, maxRetries: undefined });
     const A = await pcApp(root, 'Office', { service, user: 'Live test' });
     try {
       const dealId = await newDeal(A, 'Proseware agent', vdr);

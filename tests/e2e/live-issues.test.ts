@@ -10,7 +10,7 @@ import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { tmp, pdf, pcApp } from './kit';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from '../backend/claudeTestService';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { liveModels } from '../../src/backend/model';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -26,7 +26,7 @@ describe.skipIf(!KEY)('an issues list on Claude (live)', () => {
   it('reads every point in its words, finds the repeat of a finding and of an earlier point, and imports them', async () => {
     const root = tmp(); roots.push(root);
     const models = liveModels(process.env, claudeTiers);
-    const service = claudeService({ key: KEY!, models, maxCalls: 10 });
+    const service = claudeTestService(undefined, { key: KEY!, models, maxCalls: 10, maxRetries: undefined });
     const A = await pcApp(root, 'Office', { service, user: 'Live test' });
     try {
       await A.store.dispatch(CreateDeal, { name: 'Proseware live', folders: [] }); const dealId = Object.values(A.store.get().deals)[0].id; await A.store.loadDeal(dealId);
