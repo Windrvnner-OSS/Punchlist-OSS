@@ -1718,9 +1718,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       const withRoom = async (p: string) => (await listing(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
       const files = (await Promise.all(paths.filter(isDir).map(withRoom))).flat().filter((f) => !f.unreadable);
       if (!files.length) return ok([]);
+      const snapshots = journal.readScopes(dealIds);
       const out: RoomMatch[] = [];
       for (const dealId of dealIds) {
-        const recs = [...records(dealId).values()].filter(onDeal(dealId));
+        const recs = [...records(dealId, snapshots.get(dealId)!).values()].filter(onDeal(dealId));
         const match = sameRoomAs(dealId, files, recs, (f) => hashOf(f.abs, f));
         if (match) out.push(match);
       }

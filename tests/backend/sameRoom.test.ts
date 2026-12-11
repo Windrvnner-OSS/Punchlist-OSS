@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeDocuments, docIdFor, type DocRecord } from '../../src/backend/documents';
 import { sha256 } from '../../src/domain/sha256';
@@ -74,11 +74,12 @@ describe('sameRoom on real folders', { timeout: processTimeout }, () => {
     const root = tmp(); const sharedPath = path.join(root, 'shared'); const vdr = path.join(root, 'vdr');
     for (let i = 0; i < 40; i++) put(vdr, `0${i % 4} Section/Document ${i}.csv`, `contents of document ${i}`);
     const keeper = new StoreKeeper(new StandInService(), nodeFolder(path.join(root, 'local')), { limit: 500, clock: () => new Date().toISOString(), recheckMs: 0 });
+    const shared = nodeFolder(sharedPath);
     const docs = nodeDocuments({
-      shared: nodeFolder(sharedPath), local: nodeFolder(path.join(root, 'local')), sharedPath, installId: 'pc1', keeper,
+      shared, local: nodeFolder(path.join(root, 'local')), sharedPath, installId: 'pc1', keeper,
       settleMs: 0, folders: async () => [vdr],
     });
-    return { root, vdr, docs };
+    return { root, vdr, docs, shared };
   }
   const index = async (docs: ReturnType<typeof setup>['docs'], vdr: string) => { await docs.index('d_one', [{ path: vdr, label: 'VDR', files: 40, size: '', indexed: 0, reviewed: 0 }]); await docs.settled('d_one'); };
 
@@ -94,14 +95,23 @@ describe('sameRoom on real folders', { timeout: processTimeout }, () => {
     expect(bytesHash(path.join(again, 'Folder 0/Document 0.csv'))).toBe(first);
   });
   it('finds every one of four deals that already hold the same data room', async () => {
-    const { vdr, docs } = setup();
+    const { vdr, docs, shared } = setup();
     const dealIds = ['d_1', 'd_2', 'd_3', 'd_4'];
     for (const dealId of dealIds) {
       await docs.index(dealId, [{ path: vdr, label: 'VDR', files: 40, size: '', indexed: 0, reviewed: 0 }]);
       await docs.settled(dealId);
     }
-    const r = await docs.sameRoom!([vdr], dealIds);
-    expect(r.ok && r.value).toEqual(dealIds.map((dealId) => ({ dealId, files: 40, matched: 40 })));
+    const list = vi.spyOn(shared, 'list');
+    try {
+      const r = await docs.sameRoom!([vdr], dealIds);
+      expect(r.ok && r.value).toEqual(dealIds.map((dealId) => ({ dealId, files: 40, matched: 40 })));
+      expect(list).toHaveBeenCalledTimes(1);
+      list.mockClear();
+      expect(await docs.sameRoom!([path.join(vdr, 'missing')], dealIds)).toMatchObject({ ok: true, value: [] });
+      expect(list).not.toHaveBeenCalled();
+    } finally {
+      list.mockRestore();
+    }
   });
   it('finds the deal when its data room is added again with a small folder of the team’s own', async () => {
     const { root, vdr, docs } = setup(); await index(docs, vdr);
