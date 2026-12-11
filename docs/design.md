@@ -180,6 +180,8 @@ refused. Read the topic again before you retry.
 - `look up` does not recheck the checklist. Run `check` for that.
 
 `check` checks the whole deal and returns the summary and `standing`, with every row from the deal's checklist read.
+A check that fails or is stopped returns no `standing`.
+If the rows cannot be read after a check finishes, `check` returns the read failure, as it does for chosen items.
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they

@@ -139,7 +139,7 @@ describe('the check everything action', () => {
     expect(found).toMatchObject({ kind: 'action', confirms: false });
   });
 
-  it('returns exact unread folder paths and IDs from the check alongside the checklist read', async () => {
+  it('reads rows once after the check and returns exact unread folder paths and IDs', async () => {
     const made = make();
     await made.store.boot();
     await made.store.dispatch(CreateDeal, { name: 'Data room check', folders: [] });
@@ -210,6 +210,7 @@ describe('the check everything action', () => {
       text: `Review the borrower obligations under clause ${index + 1} of the credit agreement`,
       result: 'satisfied',
       docs: [{ docId: 'credit-agreement', name: 'Credit Agreement.pdf' }],
+      sources: [{ docId: 'credit-agreement', doc: 'Credit Agreement.pdf', loc: `p. ${index + 1}` }],
     }));
     vi.spyOn(made.store.services.ai, 'checkAll').mockResolvedValue({
       ok: true,
