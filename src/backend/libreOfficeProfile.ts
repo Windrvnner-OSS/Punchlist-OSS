@@ -12,7 +12,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
-import { isKind } from '../domain/errors';
+import { chained, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { processRunning } from './processIdentity';
 
@@ -90,7 +90,10 @@ function ownedFolders(profile: string): Owned[] {
   let names: string[] = [];
   try {
     names = fs.readdirSync(parent);
-  } catch (error) { noted(error, 'listing the settings folders'); return []; }
+  } catch (error) {
+    if (isKind(error, 'ENOENT')) return [];
+    throw chained('Listing the settings folders', error);
+  }
   return names.flatMap((name) => {
     const match = name.startsWith(prefix) ? /^(\d+)-(\d+)$/.exec(name.slice(prefix.length)) : null;
     return match ? [{ folder: path.join(parent, name), pid: Number(match[1]), slot: Number(match[2]) }] : [];

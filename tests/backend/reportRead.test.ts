@@ -3,7 +3,8 @@ import { read } from '../../src/backend/reportRead';
 import { kit, room } from './reportsFixtures';
 import type { Finding } from '../../src/domain/model';
 import { citedFromModel } from '../../src/domain/cite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { deal, doc, itemsIn, setup, val, type Call } from './reviewKit';
 
 it.each([
@@ -153,6 +154,37 @@ it('report and direct check save pieces', async () => {
       title, body: [[text, { cite: 1, before: ' ' }]], sources: [expect.objectContaining({ docId, loc: 'p. 1' })],
     }));
   }
+});
+
+it('names an unrepaired report issue without dropping its valid sibling', async () => {
+  const report = doc(202, 'Independent Engineer Report.pdf');
+  const source = { doc: report.docId, page: 1 };
+  const valid = {
+    title: 'Unresolved planning consent', body: ['Planning consent is unresolved. [^1]'], sources: [source],
+  };
+  const untitled = { body: ['The report flags incomplete surveys. [^1]'], sources: [source] };
+  const s = setup(() => ({}), { d1: [report] }, {
+    checklist: () => ({ broad: [], product: [], sector: [] }),
+  });
+  const reads: Call[] = [];
+  s.svc.reports = (call) => {
+    if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
+    reads.push(call);
+    return JSON.stringify({ advisor: 'Independent engineer', issues: [valid, untitled] });
+  };
+  await deal(s.repo);
+  const note = vi.fn();
+  installErrorNotes(note);
+  try {
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(reads.slice(1).map(({ prompt }) => prompt).join('\n')).toContain('Issue 2: Missing title');
+  const rows = val(await s.repo.list('finding', 'd1')).map(({ envelope }) => (envelope.data as Finding).title);
+  expect(rows).toEqual([valid.title]);
+  expect(note).toHaveBeenCalledWith(expect.objectContaining({ text: 'Issue 2: Missing title.' }));
 });
 
 it('only uses shown earlier-finding handles for still and dropped', async () => {

@@ -1,3 +1,4 @@
+import { expected, isKind } from '../domain/errors';
 import { causeOf } from './aiFailure';
 import type { Folder } from './logRepository';
 import { noted } from '../ports/errorNotes';
@@ -66,8 +67,12 @@ export function numberedLog(local: NumberedFolder, prefix: string, cap: () => nu
     try {
       local.createExclusive(nameOf(current + 1));
     } catch (error) {
+      if (isKind(error, 'EEXIST')) {
+        expected(error, 'EEXIST');
+        return { target: nameOf(generationsOf().at(-1) ?? current) }; // another process rotated first
+      }
       noted(error, 'rotating the log');
-      return { target: nameOf(generationsOf().at(-1) ?? current) }; // another process rotated first
+      return { target: nameOf(current) };
     }
     const through = size + runSize > limit ? current : current - 1;
     return { target: nameOf(current + 1), afterAdding: () => dropOlder(generations, through) };

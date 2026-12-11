@@ -77,7 +77,7 @@ it('keeps the files within the cap when runs are larger than half of it', async 
   expect(await names(log)).toEqual(['second']);
 });
 
-it('keeps the newer files whole when a decision is made on a listing another process has since changed', async () => {
+it('rescans after an EEXIST rotation race and appends to the newer file', async () => {
   cap.bytes = 3_000;
   const folder = memoryFolder();
   const other = usageLog(folder as never);
@@ -87,8 +87,12 @@ it('keeps the newer files whole when a decision is made on a listing another pro
   other.append(run('o-1', 1)); // another process rotates
   other.append(run('o-2', 1));
   let listed = 0;
-  const lagging = { ...folder, list: () => (listed++ === 0 ? staleListing : folder.list()) };
+  const lagging = {
+    ...folder,
+    list: () => (listed++ === 0 ? staleListing : folder.list()),
+  };
   usageLog(lagging as never).append(run('late', 1));
+  expect(listed).toBe(2);
   expect((await names(other)).slice(-3)).toEqual(['o-1', 'o-2', 'late']);
   expect(total(folder)).toBeLessThanOrEqual(cap.bytes);
 });

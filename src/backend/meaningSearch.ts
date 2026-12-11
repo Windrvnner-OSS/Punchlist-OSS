@@ -74,6 +74,7 @@ export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
         return true;
       } catch (error) {
         rememberMissing(model, error);
+        if (!missing.has(model)) throw error;
         noted(error, 'checking the meaning model before publishing the index');
         return false;
       }
