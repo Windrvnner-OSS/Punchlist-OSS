@@ -9,14 +9,14 @@ it('uses the explicit wide policy without changing packed settlement or repeatin
   const [narrow, wide] = items;
   const chosen = new Map([[narrow.id, nineSources.slice(0, 1)], [wide.id, nineSources]]);
   const policy = optionalChecklistRead;
-  const wideOverride = { ...policy, requireComplete: true };
+  const wideOverride = { policy, requireComplete: true };
   const reads: unknown[] = [];
   const settleOwn = makeSettleOwn({
     heldOwn: new Map(),
     hold: async () => expect.unreachable(),
     width: 2,
-    readWide: async (rows, _chosen, widePolicy) => {
-      reads.push([rows.map(({ id }) => id), widePolicy.requireComplete]);
+    readWide: async (rows, _chosen, widePolicy, requireComplete) => {
+      reads.push([rows.map(({ id }) => id), widePolicy, requireComplete]);
       return new Map();
     },
     settleReply: async () => false,
@@ -26,5 +26,5 @@ it('uses the explicit wide policy without changing packed settlement or repeatin
     },
   });
   await settleOwn([narrow, wide], chosen, true, policy, undefined, wideOverride);
-  expect(reads).toEqual([[[wide.id], true], [[narrow.id], false]]);
+  expect(reads).toEqual([[[wide.id], policy, true], [[narrow.id], false]]);
 });

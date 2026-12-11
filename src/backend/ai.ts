@@ -239,9 +239,8 @@ import { lookResult, lookSame, lookBefore } from './roundsLook';
 import {
   citedByLooks, checklistLook, finishChecklistRows,
   readChecklistHandfuls, readRequiredChecklistHandful, readOwnChain, readOwnGroup,
-  recheckOwnEvidence, isWideOwn, packOwn, weakOne,
-  type Checked, type CheckHow, type HandfulOptions,
-  type Seen,
+  acceptCompleteOwn, recheckOwnEvidence, isWideOwn, packOwn, weakOne, type OwnCompleteness,
+  type Checked, type CheckHow, type HandfulOptions, type Seen,
 } from './ownReads';
 import {
   narrowChecklistPlace, requiredChecklistRead, withOwnSurvivor, type ChecklistReadPolicy, type ChosenRecords,
@@ -3944,11 +3943,11 @@ export function nodeAi(o: AiOptions) {
       recheckOwnEvidence(o.docs.confirmPresent, missingSource, dealId, own, verdicts);
     const readWideOwn = async (
       items: ChecklistItem[], own: ChosenRecords, read: Parameters<typeof readOwnChain>[5],
-      requireComplete = true, recheck?: typeof recheckFootprint,
+      requireComplete: OwnCompleteness = true, recheck?: typeof recheckFootprint,
     ) => {
       const seen = await readOwnChain(
         items, own, width, checkDrafts, readFor, read, requireComplete, dealId, recheck);
-      return requireComplete ? acceptOwn(own, seen) : seen;
+      return acceptCompleteOwn(own, seen, requireComplete, acceptOwn);
     };
     const baselineIds = (it: ChecklistItem) => {
       const line = prior.get(it.id);
@@ -4000,8 +3999,8 @@ export function nodeAi(o: AiOptions) {
       width,
       settleReply,
       settle,
-      readWide: (items, own, policy) => readWideOwn(items, own, (part, docs, earlier, batch) =>
-        settleReplies(part, docs, true, own, policy, earlier, batch), policy.requireComplete,
+      readWide: (items, own, policy, requireComplete) => readWideOwn(items, own, (part, docs, earlier, batch) =>
+        settleReplies(part, docs, true, own, policy, earlier, batch), requireComplete,
       policy.attempt.onReplyLoss === 'withhold' ? recheckFootprint : undefined),
     });
     const rejected = new Set<string>();
@@ -4052,7 +4051,8 @@ export function nodeAi(o: AiOptions) {
         await note(it, 'unsettled', undefined, { why: hold, standardSelection: true });
       },
       settle: (items, selected, recovery) =>
-        settleOwn(items, selected, true, withOwnSurvivor(widePlacePolicy), undefined, widePlacePolicy, recovery),
+        settleOwn(items, selected, true, withOwnSurvivor(widePlacePolicy), undefined,
+          { policy: widePlacePolicy, requireComplete: false }, recovery),
     });
     /**
      * items with no documents to start from, put to the agent a few at a time: runs go together, up to

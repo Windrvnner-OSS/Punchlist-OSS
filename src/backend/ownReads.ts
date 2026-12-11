@@ -236,6 +236,17 @@ function collectOwnBatch(
 
 export type OwnCompleteness = boolean | ((itemId: string) => boolean);
 
+/** #417: Recheck required sources only for rows that need a complete read. */
+export function acceptCompleteOwn(
+  own: ChosenRecords, seen: Map<string, Seen>, requireComplete: OwnCompleteness,
+  accept: (selected: ChosenRecords, verdicts: Map<string, Seen>) => Promise<Map<string, Seen>>,
+) {
+  if (typeof requireComplete === 'function') {
+    return accept(new Map([...own].filter(([id]) => requireComplete(id))), seen);
+  }
+  return requireComplete ? accept(own, seen) : seen;
+}
+
 /** #417: Share identical batches, carrying each item's conclusion into its next batch. */
 export async function readOwnChain(
   items: ChecklistItem[], own: ChosenRecords, width: number, clean: Map<string, DocRecord>,
