@@ -1,6 +1,6 @@
 // @vitest-environment node
 // What the app writes back into a counterparty's own Q&A log: the questions it adds and the answers it adds, and nothing else.
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { logHolds, logWrite } from '../../src/domain/logWrite';
 import { suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
@@ -187,26 +187,69 @@ describe('matching and keeping, in awkward logs', () => {
 describe('a log that writes its cells its own way', () => {
   const cols = ['No.', 'Question', 'Priority', 'Date received', 'Status', 'Response'];
   const m = suggestMapping(cols);
-  const log = { columns: cols, cols: cols.map((_, i) => i), rows: [['1', 'What is the minimum DSCR covenant?', '', '11/12/2026', 'Outstanding', '']], lines: [2], lastRow: 2 };
+  // Spell out the month so the read-back fixture does not rely on the import's no-future-date rule.
+  const received = 'Nov 12, 2026';
+  const log = tableWithDate(received);
+
+  function tableWithDate(value: string) {
+    return {
+      columns: cols,
+      cols: cols.map((_, index) => index),
+      rows: [['1', 'What is the minimum DSCR covenant?', '', value, 'Outstanding', '']],
+      lines: [2],
+      lastRow: 2,
+    };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
   it('leaves a blank Priority blank: the High a question with none came in with is the app\'s default, not a value anyone gave', () => {
-    const w = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { priority: 'High', received: '2026-11-12', status: 'open' })]);
+    const question = q(1, 'What is the minimum DSCR covenant?', {
+      priority: 'High', received: '2026-11-12', status: 'open',
+    });
+    const w = logWrite(log, m, [question]);
     expect(w.steps).toEqual([]);
     expect(w).toMatchObject({ updated: 0, displaced: {} });
     expect(w.sent.q1.priority).toBeUndefined();
-    const lowered = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { priority: 'Medium', received: '2026-11-12', status: 'open' })]);
-    expect(lowered.steps).toEqual([{ kind: 'cell', row: 1, col: 2, value: 'Medium' }]);           // one a person set is written
+    const lowered = logWrite(log, m, [{ ...question, priority: 'Medium' }]);
+    expect(lowered.steps).toEqual([{ kind: 'cell', row: 1, col: 2, value: 'Medium' }]);
   });
-  it('keeps a date or status the log already says its own way as ours, so a later change in the app still reaches it', () => {
-    const first = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-12', status: 'open' })]);
-    expect(first.steps).toEqual([]); expect(first.sent.q1).toMatchObject({ received: '11/12/2026', status: 'Outstanding' });
-    const next = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-13', status: 'answered', response: 'Yes' })], new Map(Object.entries(first.sent)));
-    expect(next.steps).toEqual([{ kind: 'cell', row: 1, col: 3, value: '2026-11-13', date: true }, { kind: 'cell', row: 1, col: 4, value: 'Answered' }, { kind: 'cell', row: 1, col: 5, value: 'Yes' }]);
+
+  const clockDates = ['2026-12-10', '2026-12-11'];
+  it.each(clockDates)('keeps a matching date and status as ours for later changes (clock %s)', (clockDate) => {
+    vi.setSystemTime(new Date(clockDate + 'T12:00:00'));
+    const question = q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-12', status: 'open' });
+    const first = logWrite(log, m, [question]);
+    expect(first.steps).toEqual([]);
+    expect(first.sent.q1).toMatchObject({ received, status: 'Outstanding' });
+    const updated = { ...question, received: '2026-11-13', status: 'answered', response: 'Yes' } as const;
+    const next = logWrite(log, m, [updated], new Map(Object.entries(first.sent)));
+    expect(next.steps).toEqual([
+      { kind: 'cell', row: 1, col: 3, value: '2026-11-13', date: true },
+      { kind: 'cell', row: 1, col: 4, value: 'Answered' },
+      { kind: 'cell', row: 1, col: 5, value: 'Yes' },
+    ]);
     expect(next.displaced).toEqual({});
   });
-  it('knows a date it wrote, read back in the column\'s own date format, as its own', () => {
-    const w = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-14', status: 'open' })], new Map([['q1', { received: '2026-11-12', status: 'Open' }]]));
+
+  it.each(clockDates)('recognizes its date in the column\'s own format (clock %s)', (clockDate) => {
+    vi.setSystemTime(new Date(clockDate + 'T12:00:00'));
+    const question = q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-14', status: 'open' });
+    const sent = new Map([['q1', { received: '2026-11-12', status: 'Open' }]]);
+    const w = logWrite(log, m, [question], sent);
     expect(w.steps).toEqual([{ kind: 'cell', row: 1, col: 3, value: '2026-11-14', date: true }]);
     expect(w.displaced).toEqual({});
+  });
+
+  it.each([
+    ['2026-12-10', [{ kind: 'cell', row: 1, col: 3, value: '2026-11-14', date: true }]],
+    ['2026-12-11', []],
+  ] as const)('keeps ambiguous numeric date text once both readings are possible (clock %s)', (clockDate, steps) => {
+    vi.setSystemTime(new Date(clockDate + 'T12:00:00'));
+    const question = q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-14', status: 'open' });
+    const sent = new Map([['q1', { received: '2026-11-12', status: 'Open' }]]);
+    const w = logWrite(tableWithDate('11/12/2026'), m, [question], sent);
+    expect(w.steps).toEqual(steps);
   });
 });
 
@@ -334,7 +377,7 @@ it('seeds last-written tracking with the log number and cells the app already ho
 
 it('tracks imported whitespace as a shared response only if the app already holds it', () => {
   const question = q(1, 'What is the minimum DSCR covenant?', { response: ' \t ' });
-  const matching = { ...table, rows: [['Q1', question.text, question.response, '']] };
+  const matching = { ...table, rows: [['Q1', question.text, ' \t ', '']] };
   expect(logHolds(matching, map, [question])[question.id]?.response).toBe(question.response);
 
   const plan = logWrite(table, map, [question]);
@@ -363,4 +406,41 @@ it('names the lost control even if a different control still reads back', () => 
   expect(refusal).toContain('Log!A1 did not preserve U+000B');
   expect(refusal).toContain('aU+000DbU+000Bc');
   expect(refusal).not.toMatch(/[\r\u000b]/);
+});
+
+it('writes generated answers without markers and uses those same words as the baseline', () => {
+  const provenance = {
+    origin: 'ai' as const,
+    sources: [{ doc: 'Agreement', docId: 'agreement', loc: 'p. 1' }],
+    actor: '',
+    at: '2026-01-01',
+  };
+  const question = q(2, table.rows[1][1], {
+    response: ['See [2], [2019], and $[250].', { cite: 1, before: ' ' }],
+    provenance,
+  });
+  const plan = logWrite(table, map, [question]);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: 'See [2], [2019], and $[250].' });
+  expect(plan.sent.q2.response).toBe('See [2], [2019], and $[250].');
+  const updated = { ...table, rows: table.rows.map((row, index) =>
+    index === 1 ? [row[0], row[1], 'See [2], [2019], and $[250].', row[3]] : row) };
+  const repeat = logWrite(updated, map, [question], new Map(Object.entries(plan.sent)));
+  expect(repeat.steps).toEqual([]);
+  expect(repeat.taken).toEqual({});
+
+});
+
+it.each([
+  { origin: undefined, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'human' as const, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'ai' as const, literal: true, expected: 'Lender text [^1] [^absent]' },
+  { origin: 'ai' as const, expected: 'Lender text [^1]' },
+])('writes a source-free response as $expected ($origin)', ({ origin, literal, expected }) => {
+  const response = origin !== 'ai' || literal
+    ? 'Lender text [^1] [^absent]' : ['Lender text [^1]', { absent: true as const, before: ' ' }];
+  const provenance = origin && { origin, sources: [], actor: '', at: '2026-01-01' };
+  const question = q(2, table.rows[1][1], { response, provenance });
+  const plan = logWrite(table, map, [question]);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: expected });
+  expect(plan.sent.q2.response).toBe(expected);
 });

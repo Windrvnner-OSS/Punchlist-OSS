@@ -1,9 +1,12 @@
+import { control } from '../control';
 import { expected, withoutSecrets } from '../domain/errors';
-import { errorChainText } from '../domain/result';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { ModelError, type ModelErrorFields } from './modelError';
+import { noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
 import { doubled } from './retry';
 import { retryWaitFor } from './sleep';
+import { untilStopped } from './stopped';
 
 /**
  * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the
@@ -22,7 +25,11 @@ export function dropBody(reply: Response): void {
   reply.body?.cancel().catch((error: unknown) => noted(error, 'canceling a reply body'));
 }
 
-export const REQUEST_RETRY_FIRST_MS = 1000;
+/** Every request retries on the control's retry pacing unless the caller supplies its own wait. */
+export function retryFirstMs(override?: number): number {
+  return override ?? control.timings.aiRetryWait;
+}
+
 export const RETRY_AFTER_MAX_MS = 60_000;
 
 /** Numeric guidance uses seconds. HTTP dates name the next retry time. */
@@ -62,21 +69,44 @@ export const credentialRefused = (status: number): boolean => status === 401;
 export const permissionDenied = (status: number): boolean => status === 403;
 
 /** A permission denial is known even when its optional details cannot be read (#1886). */
-export async function readTextKeepingDenial(reply: Response): Promise<string> {
-  try {
-    return await reply.text();
-  } catch (error) {
-    if (permissionDenied(reply.status)) return unreadBody(error);
-    throw error;
-  }
+export function readTextKeepingDenial(reply: Response): Promise<string> {
+  return readTextKeepingRefusal(reply, permissionDenied(reply.status));
+}
+
+/** An unreadable body does not erase a known HTTP refusal. */
+export function readTextKeepingRefusal(
+  reply: Response, keepStatus = !reply.ok, signal?: AbortSignal,
+): Promise<string> {
+  return keepStatus ? readDiagnosticText(reply, signal) : reply.text();
+}
+
+/** Keep the reason a diagnostic read failed or was cut, even if the stream ignores the attempt signal. */
+export function readDiagnosticText(
+  reply: Response, signal?: AbortSignal, onUnread = unreadBody,
+): Promise<string> {
+  return untilStopped(reply.text().catch(onUnread), signal, onUnread);
 }
 
 /** What stands in a refusal's text when its body could not be read: the reason, so the error still carries it. */
-export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorChainText(error)})`;
+export const unreadBody = (error: unknown): string => `(the reply could not be read: ${errorText(error)})`;
+
+/**
+ * A refused credential, with what the provider's reply said (redacted) as its cause. The call is retried after a new
+ * sign-in, so the words are kept with the refusal, never dropped (#2039). An unreadable body says why.
+ */
+export async function refusedCredential(
+  reply: Response, secrets: string[], signal?: AbortSignal,
+): Promise<ModelError> {
+  const text = await readDiagnosticText(reply, signal);
+  const said = withoutSecrets(text, secrets);
+  return new ModelError(`HTTP ${reply.status}: credential refused`, said ? new Error(said) : undefined, {
+    status: reply.status,
+  });
+}
 
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 
-/** Fetch and the SDK can each wrap the underlying transport error. */
+/** Fetch and SDK wrappers can stack. A non-object cause ends transport matching and has no code. */
 function failureChainMatches(error: unknown, matches: (failure: RequestFailure) => boolean): boolean {
   const seen = new Set<object>();
   while (typeof error === 'object' && error !== null && !seen.has(error)) {
@@ -104,17 +134,19 @@ export function retryDroppedRequest(error: unknown, method: string, inference = 
     code === 'ECONNRESET' || code === 'EPIPE' || code === 'UND_ERR_SOCKET')) {
     return true;
   }
-  const failure = error as RequestFailure | null | undefined;
-  const code = (failure?.cause as RequestFailure | null | undefined)?.code ?? failure?.code;
-  return /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_CONNECT_TIMEOUT)$/.test(String(code));
+  return failureChainMatches(error, ({ code }) => typeof code === 'string' && connectCodes.has(code));
 }
+
+const connectCodes = new Set([
+  'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT',
+]);
 
 export type RetryAttempt<T> =
   | { kind: 'done'; value: T }
-  | { kind: 'renew'; reset?: boolean }
-  | { kind: 'busy' | 'drop'; error: Error; after?: number };
+  | { kind: 'renew'; error: Error | Promise<Error>; reset?: boolean; secrets?: string[] }
+  | { kind: 'busy' | 'drop'; error: Error; after?: number; secrets?: string[] };
 
-interface RequestRetries {
+interface RequestRetries extends RequestIdentity {
   tries: number;
   dropTries?: number;
   firstMs: number;
@@ -134,13 +166,20 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     const result = await attempt();
     if (result.kind === 'done') return result.value;
     if (result.kind === 'renew') {
+      const record = (error: unknown) => noteRequestRetry(error, options, result.secrets);
+      // A 401 is enough to renew. Reading its diagnostic must not hold up the next attempt (#2039).
+      if (result.error instanceof Promise) void result.error.then(record, record);
+      else record(result.error);
       if (result.reset) tries = 0;
       continue;
     }
     const separate = result.kind === 'drop' && options.dropTries !== undefined;
     const count = separate ? drops++ : tries++;
     const budget = (separate ? options.dropTries : options.tries) ?? options.tries;
-    if (count >= budget) throw result.error;
+    if (count >= budget) {
+      throw result.secrets?.length ? redactedCause(result.error, result.secrets) : result.error;
+    }
+    noteRequestRetry(result.error, options, result.secrets);
     const next = busyWait(count, options.firstMs, result.after);
     const delay = result.kind === 'busy' ? Math.min(next, options.busyCapMs ?? next) : next;
     await wait(result.after === undefined ? delay * (1 - random() / 4) : delay);

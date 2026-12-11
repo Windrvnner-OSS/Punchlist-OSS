@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { waitForStep } from '../deadlines';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,15 +23,14 @@ import './dispatchCatalog';
 import './dispatchCatalogConflicts';
 import './dispatchCatalogAdmission';
 import './dispatchCatalogConfirmation';
-
 beforeAll(() => buildFixture(), processTimeout);
-afterAll(() => cleanFixture());
+afterAll(() => cleanFixture(), processTimeout);
 test('instruments host source with CRLF line endings', () => {
   const source = readFileSync('src/host/main.ts', 'utf8').replace(/\r?\n/g, '\r\n');
   const { transform } = instrumentHostLifecycle();
   const transformed = transform(source, '/src/host/main.ts');
   expect(transformed).toContain("fixture.control.send('public retired');");
-});
+}, processTimeout);
 
 test('killing the caller after the journal barrier leaves one durable edit and one Undo', async () => {
   const options = fixture();
@@ -447,7 +447,7 @@ async function drainPortfolioDraft(
     });
     const closed = vi.fn();
     close = host.close().then(closed);
-    await entered.promise;
+    await waitForStep(entered.promise, 'host shutdown to enter Store quiescence');
     expect(closed).not.toHaveBeenCalled();
     held.resolve();
     await close;
@@ -507,7 +507,7 @@ test.each(['shutdown', 'switch', 'rollback'] as const)(
     try {
       await runtime.store.loadDeal(input.dealId, { gaps: false });
       const admitted = host.accept(async ({ store }) => {
-        await firstDrain.promise;
+        await waitForStep(firstDrain.promise, 'the first Store drain to finish');
         write = store.track(releaseWrite.promise.then(async () => {
           resultValue(await store.dispatch(store.commandNamed('EditQuestionField')!, input));
           writeFinished = true;

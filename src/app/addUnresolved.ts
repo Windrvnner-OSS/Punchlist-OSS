@@ -3,7 +3,7 @@ import { plural } from '../domain/counts';
 import { fail, ok, rejected, type Failure, type Result } from '../domain/result';
 import type { Question } from '../domain/model';
 import type { AiService } from '../ports';
-import { AddUnresolved, isLinkChanged } from './commands/addUnresolved';
+import { AddUnresolved, isLinkChanged, type QuestionUpsert } from './commands/addUnresolved';
 import { unresolvedPoints, unresolvedTargets, type State, type Unresolved } from './state';
 import { searchUnresolved, type SearchProgress } from './searchUnresolved';
 import { settled } from './settled';
@@ -160,7 +160,27 @@ export function selectUnresolved(
 
 const target = (p: Unresolved) => (p.kind === 'finding' ? { linkedFinding: p.findingId } : { linkedItem: p.itemId });
 
-type Submitted = { kind: 'added'; opId: string } | { kind: 'failed'; error: Failure } | Changed;
+type AppliedQuestion = {
+  result: 'created' | 'linked';
+  point: string;
+  questionId: string;
+  number: number;
+  workstream: string;
+} & ({ linkedItem: string } | { linkedFinding: string });
+
+function appliedQuestion({ record, expectedRev }: QuestionUpsert): AppliedQuestion {
+  const { id: questionId, n: number, workstream, linkedFinding, linkedItem } = record;
+  const result: AppliedQuestion['result'] = expectedRev === null ? 'created' : 'linked';
+  const base = { result, questionId, number, workstream };
+  if (linkedFinding) return { ...base, point: 'f:' + linkedFinding, linkedFinding };
+  if (linkedItem) return { ...base, point: 'i:' + linkedItem.id, linkedItem: linkedItem.id };
+  throw new Error('Unresolved question has no linked point: ' + questionId);
+}
+
+type Submitted =
+  | { kind: 'added'; opId: string; results: AppliedQuestion[] }
+  | { kind: 'failed'; error: Failure }
+  | Changed;
 
 /** The refusal of a submit whose questions moved since they were shown: how many did. */
 export const changedSinceShown = (count: number) =>
@@ -193,7 +213,16 @@ export async function submitUnresolved(store: Store, dealId: string, selected: S
   }
   const changed = changedUnresolved(state, dealId, selected);
   if (changed.count) return changed;
-  const result = await store.dispatch(AddUnresolved, {
+  // Capture the plan's results so a successful commit can return them without reading the questions again.
+  let results: AppliedQuestion[] = [];
+  const result = await store.dispatch({
+    ...AddUnresolved,
+    plan(state, input, context) {
+      const planned = AddUnresolved.plan(state, input, context);
+      if (planned.ok) results = planned.value.upserts.map(appliedQuestion);
+      return planned;
+    },
+  }, {
     dealId,
     add: selected.points.map((point) => ({ text: point.text, workstream: point.workstream, ...target(point) })),
     link: selected.links.map((link) => ({
@@ -203,7 +232,7 @@ export async function submitUnresolved(store: Store, dealId: string, selected: S
     idempotencyKey: 'add-unresolved-' + dealId,
     quietRefusal: isLinkChanged,
   });
-  if (result.ok) return { kind: 'added', opId: result.value.opId };
+  if (result.ok) return { kind: 'added', opId: result.value.opId, results };
   if (isLinkChanged(result.error)) {
     const latest = changedUnresolved(store.get(), dealId, selected);
     if (latest.count) return latest;

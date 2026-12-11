@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { waitForStep } from '../deadlines';
 import childProcess, { type ChildProcess } from 'node:child_process';
 import { EventEmitter, on, once } from 'node:events';
 import fs from 'node:fs/promises';
+import { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
@@ -19,7 +21,6 @@ import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
 import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
-
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
 
@@ -65,7 +66,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
-});
+}, processTimeout);
 
 async function reap(child: ChildProcess, signal?: NodeJS.Signals) {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -88,7 +89,7 @@ afterEach(async () => {
   }
   endpoints.length = 0;
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function observeLaunch() {
   const fork = childProcess.fork;
@@ -186,7 +187,7 @@ test('a missing folder, a non-folder or missing Office is refused without launch
   saveSharedFolder(localPath, shared);
   expect(await enabled({ ...install, soffice: () => null })).toMatchObject({
     ok: false,
-    error: { message: 'Install LibreOffice and check that any saved Punchlist folder can be opened.' },
+    error: { message: 'Install LibreOffice.' },
   });
   expect(spawn).not.toHaveBeenCalled();
   expect(opened.size).toBe(0);
@@ -227,7 +228,7 @@ test('racing starters compose one backend', async () => {
   barrier = true;
   const held = new Promise<ChildProcess>((resolve) => { onHeld = resolve; });
   const starting = enabled(install);
-  const child = await held;
+  const child = await waitForStep(held, 'the starter to reach its launch barrier');
   try {
     expect(await enabled(install)).toMatchObject(busy);
     expect(await disabled(install)).toMatchObject(unavailable);
@@ -282,12 +283,12 @@ test('a spawned contender loses ownership without composing', async () => {
       cause: result.ok ? undefined : result.error,
     });
   });
-  await Promise.race([ready, finishedEarly]);
+  await waitForStep(Promise.race([ready, finishedEarly]), 'both starters to reach ownership', 25_000);
   const [owner, contender] = contenders;
   owner.send('release');
   // On Linux the abstract reservation precedes the public listener. A loser probing in that gap can launch again.
   // The child released first cannot lose, because the other is parked at `before ownership` until it is released.
-  expect(await Promise.race([held, finishedEarly])).toBe(owner);
+  expect(await waitForStep(Promise.race([held, finishedEarly]), 'the released starter to pause', 25_000)).toBe(owner);
   contender.send('release');
   expect(await finished).toMatchObject(busy);
   expect(opened.size).toBe(0);
@@ -298,6 +299,33 @@ test('a spawned contender loses ownership without composing', async () => {
   expect(spawn).toHaveBeenCalledTimes(2);
   expect([...opened.values()]).toEqual([1]);
   for (const connection of connections) await connection.close();
+}, processTimeout);
+
+function refuseSocketConnection(this: Socket) {
+  queueMicrotask(() => this.destroy(Object.assign(new Error('No host endpoint'), { code: 'ENOENT' })));
+  return this;
+}
+
+test('an endpoint still occupied at the launch deadline reports the last launch cause', async () => {
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  vi.spyOn(Socket.prototype, 'connect').mockImplementation(refuseSocketConnection);
+  let attempts = 0;
+  vi.spyOn(childProcess, 'fork').mockImplementation(() => {
+    // Stand in for a child that cannot bind an endpoint that still refuses connections.
+    const child = Object.assign(new EventEmitter(), { connected: false, unref() {} });
+    const message = `Bind refused on launch attempt ${++attempts}`;
+    queueMicrotask(() => child.emit('message', { kind: 'startupFailed', code: 'EADDRINUSE', message }));
+    return child as ChildProcess;
+  });
+  const result = await enabled(install);
+  expect(attempts, JSON.stringify(result)).toBeGreaterThan(1);
+  expect(result).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'rejected', reason: 'busy', message: expect.stringContaining(`Bind refused on launch attempt ${attempts})`),
+    },
+  });
 }, processTimeout);
 
 test('fatal startup releases ownership for a new start', async () => {
@@ -314,6 +342,19 @@ test('fatal startup releases ownership for a new start', async () => {
   expect(await enabled(install)).toMatchObject({ ok: false, error: { kind: 'failed' } });
   await fs.rmdir(blocked);
   await resultValue(await enabled(install)).close();
+}, processTimeout);
+
+test('a host disconnect during startup renders the bootstrap error once', async () => {
+  observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  // This test starts at an absent endpoint and exercises the real child bootstrap, not Unix socket permissions.
+  vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(refuseSocketConnection);
+  beforeOwnership = (child) => { child.disconnect(); };
+  const result = await enabled(install);
+  if (result.ok) throw new Error('Expected a startup failure');
+  expect(result.error.message.match(/Host disconnected during startup/g)).toHaveLength(1);
+  expect(result.error.message).toContain("The host's log files are in");
 }, processTimeout);
 
 function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string) {
@@ -462,7 +503,7 @@ test('dropped catalog requests settle as unreachable when the host dies', async 
   const outside = resultValue(await enabled(install));
   try {
     const waiting = outside.catalog.dispatch({ name: 'ListDeals', input: {} });
-    await accepted;
+    await waitForStep(accepted, 'the child to hold the catalog request');
     await reap(child, 'SIGKILL');
     expect(await waiting).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   } finally {

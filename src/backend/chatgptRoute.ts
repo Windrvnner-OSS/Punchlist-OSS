@@ -7,7 +7,7 @@
 import { SERVICE } from '../control';
 import { classify, errorEnvelope, quotaFailure } from './modelError';
 import {
-  busy, credentialRefused, dropBody, readTextKeepingDenial, requestAborted, shouldRetry, unreadBody,
+  busy, credentialRefused, dropBody, readDiagnosticText, readTextKeepingDenial, requestAborted, shouldRetry, unreadBody,
 } from './requestRetry';
 import type { ReportUse, TokenUse } from './service';
 import { expected, withoutSecrets } from '../domain/errors';
@@ -79,7 +79,10 @@ async function planBody(
 async function planFailure(
   response: Response, signal: AbortSignal, token: string,
 ): Promise<PlanAttempt | undefined> {
-  const { text: body, diagnostic: unread } = await planBody(response.clone(), signal);
+  const copy = response.clone();
+  const { text: body, diagnostic: unread } = shouldRetry(response.status, response.headers)
+    ? { text: await readPlanRetryText(copy, signal), diagnostic: undefined }
+    : await planBody(copy, signal);
   const failure = errorEnvelope(body);
   const code = failure?.code ?? undefined;
   const quota = quotaFailure('chatgpt', response.status, code, withoutSecrets(failure?.message ?? body, [token]));
@@ -94,6 +97,13 @@ async function planFailure(
   const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });
   const diagnostic = withoutSecrets(failure?.message ?? unread ?? body, [token]);
   return { kind: 'reply', reply: { ok: false, status: response.status, text, diagnostic } };
+}
+
+function readPlanRetryText(response: Response, signal: AbortSignal): Promise<string> {
+  return readDiagnosticText(response, signal, (error) => {
+    if (!signal.aborted && requestAborted(error)) throw error;
+    return unreadBody(error);
+  });
 }
 
 /** the request field a refusal names, when it is a plain field name */

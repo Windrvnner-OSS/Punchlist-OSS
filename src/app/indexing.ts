@@ -3,6 +3,7 @@
  * While indexing is under way the progress is only shown (state.indexing); nothing is written. The deal
  * record is written once, through a command, when indexing finishes. Stops when the deal disappears.
  */
+import { noted } from '../ports/errorNotes';
 import { indexRunEnded } from '../ports/indexProgress';
 import { indexGeneration, startCommittedIndexing } from './indexStarts';
 import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
@@ -182,10 +183,12 @@ function indexingWatch(store: Store, dealId: string, opts: IndexingOptions): Ind
   const before = active.get(dealId);
   if (before) return before;
   // #2009: the watcher is shared and long-lived: it never takes its starter's stop, only the host's
-  const run = store.track(store.detached(() => followIndexing(store, dealId, opts)).finally(() => {
-    releaseIndexedFirstPass(store, dealId);
-    active.delete(dealId);
-  }));
+  const run = store.track(store.detached(() => followIndexing(store, dealId, opts))
+    .finally(() => {
+      releaseIndexedFirstPass(store, dealId);
+      active.delete(dealId);
+    })
+    .catch((error) => noted(error, 'following document indexing')));
   const watch = { run };
   active.set(dealId, watch);
   return watch;

@@ -1,6 +1,7 @@
+import { control } from '../control';
 import type { ListRecord } from '../domain/checklist';
 import type { Deal, Member, Operation } from '../domain/model';
-import { errorChainTextWithModel, type Failure } from '../domain/result';
+import { errorText, failureText, type Failure } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import type { Loaded, Services, SessionValue } from '../ports';
 import { planBootJournal } from './operationJournal';
@@ -8,9 +9,6 @@ import { preferredModel } from './preferredModel';
 import { settled as settleResult } from './settled';
 import type { State } from './state';
 import type { StoreLifetime } from './storeLifetime';
-
-/** Start-up retries at the pace of the offline check. */
-const BOOT_RETRY_MS = 10_000;
 
 interface BootHost {
   services: Services;
@@ -40,7 +38,7 @@ export class StoreBoot {
   private get state(): State { return this.host.get(); }
 
   startProbe() {
-    if (!this.probe) this.probe = this.host.repeat(BOOT_RETRY_MS, () => this.probeOnce());
+    if (!this.probe) this.probe = this.host.repeat(control.timings.bootRetry, () => this.probeOnce());
   }
 
   cancelProbe() {
@@ -64,7 +62,7 @@ export class StoreBoot {
         await work();
       } catch (error) {
         noted(error, 'starting the Store');
-        this.bootFailed({ kind: 'failed', message: errorChainTextWithModel(error) });
+        this.bootFailed({ kind: 'failed', message: errorText(error) });
       }
     }).finally(() => {
       this.booting = undefined;
@@ -162,17 +160,16 @@ export class StoreBoot {
   }
 
   private bootFailed(err: Failure) {
+    this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: failureText(err) } });
     if (err.kind === 'unreachable') {
-      this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: err.message } });
       this.host.netDown();
       return;
     }
-    this.host.set({ ...this.state, boot: { stage: this.state.boot.stage, error: err.message } });
     // Retry a failed read of the deals or journal at the offline check's pace.
     // Keep the error visible during automatic retries so the startup status does not flicker.
     const waits = this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal';
     if (waits && err.kind === 'failed' && !this.bootRetry) {
-      this.bootRetry = this.host.after(BOOT_RETRY_MS, () => {
+      this.bootRetry = this.host.after(control.timings.bootRetry, () => {
         this.bootRetry = null;
         const stage = this.state.boot.stage;
         if ((stage === 'deals' || stage === 'journal') && this.state.boot.error) return this.boot();

@@ -15,6 +15,9 @@ import {
   copyRecoveryDisk, expectReleasedImport, failRecoveryWrite, holdRecoveryWrite, operationWrite,
   recoveryApp, recoveryDeal, type RecoveryApp,
 } from './recoveryKit';
+import { processTimeout, waitForStep } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 async function discardFromWindow(app: RecoveryApp, opId: string) {
   const window = createCatalogSession(app.store);
@@ -30,7 +33,7 @@ async function interruptedResponse() {
   const questionId = Object.keys(app.store.get().questions)[0];
   const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'SetResponse', 'succeeded'));
   const saving = app.store.dispatch(SetResponse, { dealId, questionId, response: 'The agreement is executed.' });
-  await hold.entered;
+  await waitForStep(hold.entered, 'the initial journal write to start', 25_000);
   const saved = copyRecoveryDisk(app.saved);
   hold.release();
   await saving;
@@ -47,12 +50,14 @@ async function restartWithoutOpening(saved: RecoveryApp['saved']) {
 }
 
 function refuseJournalWrites(app: RecoveryApp) {
-  const write = app.saved.local.write.bind(app.saved.local);
-  app.saved.local.write = (name, content) => {
+  const write = app.saved.local.append.bind(app.saved.local);
+  app.saved.local.append = (name, content) => {
     if (name === 'ops.json') throw new Error('Journal locked');
     write(name, content);
   };
-  return () => { app.saved.local.write = write; };
+  return () => {
+    app.saved.local.append = write;
+  };
 }
 
 function interruptQuestionRetry(app: RecoveryApp, when: string) {
@@ -98,7 +103,7 @@ describe('Retry of interrupted work from Home', () => {
     const pending = next.store.interruptedOps()[0];
     const hold = holdRecoveryWrite(next, (transaction) => operationWrite(transaction, 'SetResponse', 'pending'));
     const retrying = next.store.retryOp(pending.id);
-    await hold.entered;
+    await waitForStep(hold.entered, 'the Retry pending write to start', 25_000);
     const crashed = copyRecoveryDisk(next.saved);
     hold.release();
     await retrying;
@@ -263,7 +268,7 @@ describe('Retry of interrupted work from Home', () => {
     }
     const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'CreateQuestion', 'succeeded'));
     const writing = app.store.dispatch(CreateQuestion, { dealId, text: 'Recover this question.' });
-    await hold.entered;
+    await waitForStep(hold.entered, 'the unrelated deal write to start');
     const saved = copyRecoveryDisk(app.saved);
     hold.release();
     await writing;
@@ -339,10 +344,16 @@ describe('Retry of interrupted work from Home', () => {
     const app = recoveryApp();
     const dealId = await recoveryDeal(app);
     const write = app.saved.local.write.bind(app.saved.local);
+    const append = app.saved.local.append.bind(app.saved.local);
     app.saved.local.write = (name, text) => {
       if (name.startsWith('pending-changes-') && text === '[]') throw new Error('Could not clear the append marker');
-      if (name === 'ops.json' && text.includes('"state":"failed"')) throw new Error('Journal locked');
       write(name, text);
+    };
+    app.saved.local.append = (name, text) => {
+      if (name === 'ops.json' && text.includes('"state":"failed"')) {
+        throw new Error('Journal locked');
+      }
+      append(name, text);
     };
     const marks = vi.spyOn(app.store.services.local, 'write');
     vi.useFakeTimers();
@@ -351,6 +362,7 @@ describe('Retry of interrupted work from Home', () => {
         .toMatchObject({ ok: false });
       const op = Object.values(app.store.get().ops).find((operation) => operation.command === 'CreateQuestion')!;
       app.saved.local.write = write;
+      app.saved.local.append = append;
       await app.repo.sync();
       expect(await app.store.retryOp(op.id)).toMatchObject({ ok: true });
       expect(app.store.get().ops[op.id].state).toBe('succeeded');
@@ -360,6 +372,7 @@ describe('Retry of interrupted work from Home', () => {
       expect(marks.mock.calls.map(([key]) => key)).not.toContain('alive');
     } finally {
       app.saved.local.write = write;
+      app.saved.local.append = append;
       app.store.closing();
       await app.repo.close();
       marks.mockRestore();
@@ -455,7 +468,7 @@ describe('Retry of interrupted work from Home', () => {
       : { dealId, off: [itemId] };
     const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, command.name, 'succeeded'));
     const saving = app.store.dispatch(command as typeof SetItemsOff, input as { dealId: string; off: string[] });
-    await hold.entered;
+    await waitForStep(hold.entered, 'the retained choice write to start');
     const saved = copyRecoveryDisk(app.saved);
     hold.release();
     await saving;

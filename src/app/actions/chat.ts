@@ -5,9 +5,11 @@ import { defineAction } from '../action';
 import { chatNumbers, chatRows, resolveChat } from '../chatRows';
 import { answerWork } from '../conversationAnswer';
 import {
-  latestReply, retryConversation, runningReply, stopConversation, stoppingAnswerOnStop,
+  latestReply, retryReply, stopConversation, stoppingAnswerOnStop,
 } from '../conversationControls';
+import { selectIn, type ReplySelection } from '../conversationMessage';
 import { queueConversation } from '../conversationIntake';
+import { runningReply } from '../conversationRuns';
 import { convKey, newConv, scopeOfKey, type Scope } from '../conversationScope';
 import type { State } from '../state';
 import type { Store } from '../store';
@@ -112,19 +114,20 @@ function selectedScope(state: State, dealId: string | undefined, chat: string): 
   return fail(rejected('Pass a chat number in this scope from chats'));
 }
 
-function replyResult(store: Store, scope: Scope, messageId: string) {
+function replyResult(store: Store, scope: Scope, { target, snapshot }: ReplySelection) {
   const state = store.get();
   const key = convKey(scope);
-  const message = state.threads[key]?.find((message) => message.id === messageId);
+  // Another edit may supersede this exact occurrence while the caller waits for its ready follow-ups.
+  const message = selectIn(store, key, target) ?? snapshot;
   if (!message) return fail(rejected('This conversation answer is unavailable'));
   const home = scope.kind === 'all' ? 'home' : { dealId: scope.dealId };
   const number = chatNumbers(state, home).get(key);
-  const reply = chatReply(state, message);
+  const reply = chatReply(state, message, target.version);
   const id = message.id;
   return ok({
     chat: { key, ...(number === undefined ? {} : { number }) },
     ...reply, messageId: id, sources: reply.sources ?? [],
-    suggestions: chatSuggestions(state, key)[id] ?? [],
+    suggestions: (chatSuggestions(state, key)[id] ?? []).filter((entry) => entry.answerVersion === target.version),
   });
 }
 
@@ -137,19 +140,20 @@ function noControlTarget(scope: Scope, input: ChatInput, message: string) {
 async function controlReply(store: Store, scope: Scope, input: ChatInput) {
   const key = convKey(scope);
   if (input.stop) {
-    const messageId = runningReply(store, key);
-    if (!messageId) return noControlTarget(scope, input, 'No answer is running');
-    const work = answerWork(store, key, messageId);
-    const result = await stopConversation(store, key, messageId);
+    const target = runningReply(store, key);
+    if (!target) return noControlTarget(scope, input, 'No answer is running');
+    const work = answerWork(store, key, target);
+    const result = await stopConversation(store, key, target);
     if (!result.ok) return result;
     const saved = await work;
     if (saved && !saved.ok) return saved;
-    return replyResult(store, scope, messageId);
+    return replyResult(store, scope, saved?.value ?? { target });
   }
   const target = latestReply(store, key);
   if (target?.state !== 'failed') return noControlTarget(scope, input, 'There is no failed reply to retry');
-  const result = await retryConversation(store, key, target.messageId, undefined, input.wait !== false);
-  return result.ok ? replyResult(store, scope, target.messageId) : result;
+  const ref = { id: target.messageId, version: target.version };
+  const result = await retryReply(store, key, ref, undefined, input.wait !== false);
+  return result.ok ? replyResult(store, scope, result.value ?? { target: ref }) : result;
 }
 
 async function submitReply(store: Store, scope: Scope, input: ChatInput, live: () => boolean) {
@@ -157,13 +161,12 @@ async function submitReply(store: Store, scope: Scope, input: ChatInput, live: (
   const { attachments, model } = input;
   const accepted = await queueConversation(store, { scope, text, model, attachments }, false, live);
   if (!accepted.ok) return accepted;
-  if (input.wait !== false) {
-    const { key, messageId } = accepted.value.receipt;
-    const saved = await stoppingAnswerOnStop(store, key, messageId, () => accepted.value.done);
-    if (!saved.ok) return saved;
-  }
+  const { receipt, done, reply } = accepted.value;
+  const saved = input.wait === false ? ok(undefined)
+    : await stoppingAnswerOnStop(store, receipt.key, reply.target, () => done);
+  if (!saved.ok) return saved;
   if (!live()) return fail(signedOut('Sign-in changed. Run login.'));
-  return replyResult(store, scope, accepted.value.receipt.messageId);
+  return replyResult(store, scope, saved.value ?? reply);
 }
 
 export const Chat = defineAction({

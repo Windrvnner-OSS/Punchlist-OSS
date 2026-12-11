@@ -1,0 +1,16 @@
+[
+  {"file":"src/app/commands/importQuestions.ts","kind":"render","line":"checked.error.message","count":1,"area":14},
+  {"file":"src/app/commands/importQuestions.ts","kind":"render","line":"status.error.message","count":1,"area":14},
+  {"file":"src/app/commands/keyInformation.ts","kind":"render","line":"outcome.error.message","count":2,"area":10},
+  {"file":"src/app/commands/questions.ts","kind":"render","line":"r.error.message","count":1,"area":14},
+  {"file":"src/app/dispatchCatalog.ts","kind":"render","line":"refused.error.message","count":1,"area":10},
+  {"file":"src/app/noticeIntents.ts","kind":"render","line":"result.error.message","count":1,"area":7},
+  {"file":"src/app/qaImportJournal.ts","kind":"render","line":"result.error.message","count":1,"area":14},
+  {"file":"src/backend/agentFolderPass.ts","kind":"render","line":"why.error.message","count":1,"area":17},
+  {"file":"src/backend/agentSearch.ts","kind":"render","line":"brief.error.message","count":1,"area":17},
+  {"file":"src/backend/errorNotesToLog.ts","kind":"render","line":"kept.error.message","count":1,"area":2},
+  {"file":"src/backend/reportsKit.ts","kind":"render","line":"held.error.message","count":1,"area":16},
+  {"file":"src/backend/reportsKit.ts","kind":"render","line":"notes.error.message","count":1,"area":16},
+  {"file":"src/backend/stopped.ts","kind":"render","line":"result.error.cause","count":2,"area":10},
+  {"file":"src/backend/stopped.ts","kind":"render","line":"result.error.message","count":2,"area":10}
+]

@@ -85,8 +85,8 @@ it('restores the exact proposal under its answer in a new Store', async () => {
 
 it.each(['browser reload', 'two-PC fold'])('keeps the model’s proposal order after a %s', async (mode) => {
   const shared = new Mem();
-  const pc = (installId: string) => conversationLog({
-    shared, local: new Mem(), installId, user: () => 'reader',
+  const pc = (_installId: string) => conversationLog({
+    shared, local: new Mem(), binding: 'fixture', user: () => 'jdoe',
   });
   const onDesktop = mode === 'two-PC fold';
   const model: Suggest = async ({ questions }) => ok(questions.map(({ id }) => id).sort().reverse());
@@ -105,6 +105,9 @@ it.each(['browser reload', 'two-PC fold'])('keeps the model’s proposal order a
   await second.loadDeal(env.dealId);
   val(await second.conversationsRestored());
   expect(env.cards(second).get(answer.id)?.map(({ question }) => question.id)).toEqual(expected);
+  const proposals = second.get().suggested[convKey(env.scope)].filter(({ proposed }) => proposed);
+  const version = answer.event && `${answer.event.id}:${answer.event.digest}`;
+  expect(proposals.map(({ answerVersion }) => answerVersion)).toEqual([version, version]);
 });
 
 it.each(['replaced answer', 'changed person'])('discards a late proposal after a %s', async (change) => {
@@ -375,4 +378,24 @@ it('supplies no cards when the conversation has no deal available', async () => 
   const withoutDeal = { ...state, deals: {} };
   expect(suggestedCards(withoutDeal, convKey(env.scope)).cards.size).toBe(0);
   expect(suggestedCards(state, 'all').cards.size).toBe(0);
+});
+
+it('does not attach a versionless suggestion to a versioned answer', async () => {
+  const env = await fixture(async () => ok([]), () => conversationLog({
+    shared: new Mem(), local: new Mem(), binding: 'suggestions', user: () => 'jdoe',
+  }));
+  try {
+    await ask(env.store, env.scope, 'What does the base case assume?');
+    const [answer] = env.answers();
+    expect(answer.event).toBeDefined();
+    const question = env.byText(OPERATING);
+    const key = convKey(env.scope);
+    const state = env.store.get();
+    env.store.publishThreads(state.threads, { [key]: [
+      { answer: answer.id, question: question.id, text: question.text, proposed: true, order: 0 },
+    ] });
+    expect(env.cards().size).toBe(0);
+  } finally {
+    await env.store.quiesce();
+  }
 });

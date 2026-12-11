@@ -95,7 +95,10 @@ describe('a reply that stops partway', () => {
     expect(unfinished('[{"n": 1}, {"n": 2}]')).toBe(false);
     expect(unfinished('I cannot help with that.')).toBe(false);
     expect(unfinished('{"text": "he said \\"stop\\" and left"}')).toBe(false);
-    expect(unfinished('{"status": "found", "text": "The pipeline is 36" in diameter. [1]", "sources": [{"doc": "D1", "page": 2}]}')).toBe(false);   // a stray quote, for inches
+    // a stray quote, for inches
+    expect(unfinished(
+      '{"status": "found", "text": "The pipeline is 36" in diameter. [^1]", "sources": [{"doc": "D1", "page": 2}]}'))
+      .toBe(false);
     expect(unfinished('{"items": [{"id": "I1", "quote": "a 36" pipe"}, {"id": "I2", "result": "ok"}')).toBe(true);
     expect(unfinished('{"text": "Under clause 4.2] of the draft the borrower must raise it where the lender may')).toBe(true);   // a bracket in the text, then the cut
     expect(unfinished('{"text": "The template placeholder } is left unfilled, and the margin')).toBe(true);
@@ -150,4 +153,24 @@ describe('a whole reply with words around it', () => {
     expect(unfinished('I looked at [D1 and could not tell.')).toBe(false);
     expect(unfinished('[{"n": 1}, {"n": 2')).toBe(true);                          // a reply that is nothing but a list, cut
   });
+});
+
+it('keeps all 1,100,000 positions when the first request fails', async () => {
+  const failure = new Error('Service stopped');
+  const result = await inParts(range(1_100_000), 100, async () => { throw failure; });
+  expect(result.stopped).toBe(failure);
+  expect(result.left).toHaveLength(1_100_000);
+  expect(result.left.every((position, index) => position === index)).toBe(true);
+});
+
+it('keeps all 1,100,000 unasked positions when a wary probe returns nothing whole', async () => {
+  const items = range(1_100_000);
+  const state = { stuck: setting.stuckParts, whole: false };
+  const result = await inParts(items, 200, capped(0, []), state);
+  expect(result.got.size).toBe(0);
+  expect(result.left).toHaveLength(0);
+  expect(result.unasked).toHaveLength(items.length);
+  expect(result.unasked.every((position, index) => position === index)).toBe(true);
+  expect(result.stopped).toMatchObject({ code: 'cutoff' });
+  expect(state).toEqual({ stuck: setting.stuckParts, whole: false });
 });

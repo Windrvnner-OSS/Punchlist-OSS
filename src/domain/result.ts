@@ -53,7 +53,7 @@ export type Failure =
   | { kind: 'notFound'; message: string; recordId?: string; reason?: 'memoryTopic' }
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
-    kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota'; cause?: string;
+    kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota' | 'notInPreview'; cause?: string;
     stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
   }
@@ -80,7 +80,9 @@ export const fail = <T = never>(error: Failure): Result<T> => ({ ok: false, erro
 export const unavailable = (message: string) => ({
   ok: false, error: { kind: 'rejected', reason: 'unavailable', message },
 } as const);
-export const invalid = (message: string, fields?: Record<string, string>): Failure => ({ kind: 'invalid', message, fields });
+export const invalid = (message: string, fields?: Record<string, string>): Failure => ({
+  kind: 'invalid', message, fields,
+});
 export const rejected = (message: string): Failure => ({ kind: 'rejected', message });
 /** a write refused for versions nobody has chosen between: typed, so a caller never reads the words */
 export const versionsOpen = (message: string, versionConflict: VersionConflict): Failure => ({
@@ -94,19 +96,54 @@ export const notFound = (message: string, recordId?: string): Failure => ({ kind
 export const failureText = (error: { message: string; cause?: string }) =>
   (error.cause ? `${error.message} (${error.cause})` : error.message);
 
-/** an object's fields as JSON, or undefined when it has none to show */
+/** Project the wire fields without folding the cause into the headline. */
+export function failureParts(error: Failure): { message: string; cause?: string } {
+  const cause = 'cause' in error ? error.cause : undefined;
+  return { message: error.message, ...(cause === undefined ? {} : { cause }) };
+}
+
+/**
+ * #2039: A refused reply's `reason` (on an Error, or beside its `reply`) may quote refused IDs, so it stays out of the
+ * text. A plain driver record's `reason` is error text and stays in.
+ */
+function omitDiagnosticField(root: object, owner: object, key: string, entry: unknown): boolean {
+  if (key === 'reason') return owner instanceof Error || typeof (owner as { reply?: unknown }).reply === 'string';
+  if (key === 'cause') return owner === root;
+  if (key !== 'reply' && key !== 'stack') return false;
+  return owner instanceof Error || typeof entry === 'string';
+}
+
+/** Only active ancestors are cycles; a sibling can refer to the same object and still show its fields. */
+function diagnosticObject(ancestors: object[], owner: object, entry: object): object | string {
+  while (ancestors.length > 0 && ancestors.at(-1) !== owner) ancestors.pop();
+  if (ancestors.includes(entry)) return '[Circular]';
+  ancestors.push(entry);
+  return entry;
+}
+
+function diagnosticReplacer(root: object) {
+  const ancestors: object[] = [];
+  return function (this: object, key: string, entry: unknown): unknown {
+    if (omitDiagnosticField(root, this, key, entry)) return undefined;
+    if (typeof entry === 'bigint') return entry.toString();
+    if (typeof entry !== 'object' || entry === null) return entry;
+    return diagnosticObject(ancestors, this, entry);
+  };
+}
+
+/** An object's fields as JSON, or undefined when it has none to show. */
 function jsonOf(value: object): string | undefined {
   try {
-    const json = JSON.stringify(value);
+    const json = JSON.stringify(value, diagnosticReplacer(value));
     return json === '{}' ? undefined : json;
   } catch (error) {
-    // a value that cannot be written as JSON (a cycle, a BigInt) throws a TypeError, and is named by its type instead
+    // A value the driver fields cannot represent as JSON is named by its type instead.
     expected(error, TypeError);
     return undefined;
   }
 }
 
-export const errorText = (error: unknown): string => {
+function nodeText(error: unknown): string {
   if (error instanceof Error) return error.message;
   const message = (error as { message?: unknown } | null)?.message;
   if (typeof message === 'string') return message;
@@ -119,27 +156,83 @@ export const errorText = (error: unknown): string => {
     const why = formatting instanceof Error ? formatting.message : Object.prototype.toString.call(formatting);
     return `${Object.prototype.toString.call(error)} (it could not be turned into text: ${why})`;
   }
-};
-
-/** An error's words, then the words of each error it names as its cause (Decision: No error is thrown away). */
-export function errorChainText(error: unknown): string {
-  const words = [errorText(error)];
-  const seen = new Set<unknown>([error]);
-  let inner = (error as { cause?: unknown } | null)?.cause;
-  while (inner !== undefined && !seen.has(inner)) {
-    seen.add(inner);
-    const text = errorText(inner);
-    if (text !== words.at(-1)) words.push(text);
-    inner = (inner as { cause?: unknown } | null)?.cause;
-  }
-  return words.join(': ');
 }
 
-/** What the service said, with the provider and model id of the call when the error was tagged with them. */
-export function errorChainTextWithModel(error: unknown): string {
-  const text = errorChainText(error);
-  const tagged = error as { provider?: string; model?: string } | null;
-  return tagged?.provider ? `${tagged.provider} (${tagged.model}): ${text}` : text;
+function modelTag(error: unknown) {
+  const tagged = error as { provider?: unknown; model?: unknown } | null;
+  const provider = typeof tagged?.provider === 'string' ? tagged.provider : undefined;
+  const model = typeof tagged?.model === 'string' ? tagged.model : undefined;
+  if (provider === undefined && model === undefined) return undefined;
+  const text = provider !== undefined && model !== undefined ? `${provider} (${model})` : (provider ?? model);
+  return { provider, model, text };
+}
+
+type ModelTag = NonNullable<ReturnType<typeof modelTag>>;
+
+/** A copied tag or a partial tag adds nothing when the previous tag already identifies those same fields. */
+function newTag(tag: ModelTag | undefined, previous: ModelTag | undefined): tag is ModelTag {
+  return tag !== undefined && (previous === undefined
+    || (tag.provider !== undefined && tag.provider !== previous.provider)
+    || (tag.model !== undefined && tag.model !== previous.model));
+}
+
+function renderSpine(error: unknown, active: Set<unknown>) {
+  const nodes = new Set<unknown>();
+  const words: string[] = [];
+  let firstTag: string | undefined;
+  let previousTag: ModelTag | undefined;
+  let lastRaw: string | undefined;
+  let node = error;
+  do {
+    nodes.add(node);
+    const text = nodeText(node);
+    const tag = modelTag(node);
+    // Tagging wrappers can repeat their cause's wording. Skip the duplicate, but never a different tag.
+    if (newTag(tag, previousTag)) {
+      if (previousTag) words.push(`${tag.text}: ${text}`);
+      else {
+        firstTag = tag.text;
+        if (text !== lastRaw) words.push(text);
+      }
+      previousTag = tag;
+    } else if (text !== lastRaw) words.push(text);
+    lastRaw = text;
+    node = (node as { cause?: unknown } | null)?.cause;
+  } while (node !== undefined && !active.has(node) && !nodes.has(node));
+  const text = words.join(': ');
+  return { text: firstTag === undefined ? text : `${firstTag}: ${text}`, nodes };
+}
+
+/** The cause below an aggregate is a sibling of its members, not their ancestor. */
+function* aggregateMembers(nodes: Set<unknown>, active: Set<unknown>): Generator<unknown> {
+  for (const node of nodes) {
+    active.add(node);
+    if (node instanceof AggregateError && Array.isArray(node.errors)) yield* node.errors;
+  }
+  for (const node of nodes) active.delete(node);
+}
+
+/**
+ * Keep every cause and every member of a compound failure (Decision: No error is thrown away).
+ * Render the cause spine and each aggregate branch with their tags, without following cycles.
+ */
+export function errorText(error: unknown): string {
+  const active = new Set<unknown>();
+  const branches: string[] = [];
+  const pending: Iterator<unknown>[] = [[error][Symbol.iterator]()];
+  // Keep traversal off the call stack even when transport layers wrap many aggregates.
+  while (pending.length > 0) {
+    const member = pending.at(-1)!.next();
+    if (member.done) {
+      pending.pop();
+      continue;
+    }
+    if (active.has(member.value)) continue;
+    const { text, nodes } = renderSpine(member.value, active);
+    branches.push(text);
+    pending.push(aggregateMembers(nodes, active));
+  }
+  return branches.join(' | ');
 }
 
 /** Keep a failed read on the exception path of a workflow that already handles throws. */
@@ -150,8 +243,8 @@ export function resultValue<T>(result: Result<T>): T {
 
 /** Rebuild a failure as an exception, preserving what the service said and the spend-cap marker (#450). */
 export function resultError(error: Failure) {
-  const cause = 'cause' in error ? error.cause : undefined;
-  const thrown = new Error(error.message, cause ? { cause } : undefined);
+  const { message, cause } = failureParts(error);
+  const thrown = new Error(message, cause === undefined ? undefined : { cause });
   return keepKind(error, Object.assign(thrown, { code: error.kind }));
 }
 
@@ -161,7 +254,7 @@ export const failedAs = (
   what: string,
   error: unknown,
 ) =>
-  fail({ kind, message: `${what}: ${errorChainText(error)}` });
+  fail({ kind, message: `${what}: ${errorText(error)}` });
 
 /** A thrown error as a failed result that says what was being done, then the error's own text (#1643). */
 export const failedWith = (what: string, error: unknown) => failedAs('failed', what, error);

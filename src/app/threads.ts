@@ -1,25 +1,44 @@
-import { ANSWER_ENDINGS } from '../domain/answerEnding';
 /**
  * Merge stored and in-memory conversations. If no conversation port is supplied, keep them in local storage.
  */
+import { ANSWER_ENDINGS } from '../domain/answerEnding';
 import { editLocal } from './localSettings';
 import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
-import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
+import { citedFromModel, FINDING_LINKS } from '../domain/cite';
+import { plainCited } from '../domain/citedValue';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
+import { isDeepStrictEqual } from 'node:util';
+import type { ConversationEvent } from '../ports/conversations';
 import { modelThreadSchema } from '../ports/modelThread';
-import { fail, ok } from '../domain/result';
+import { fail, ok, settled } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { groupSuggestionPairs, missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
 
+export async function readConversationParts(port: ConversationStore) {
+  const loadSnapshot = port.loadSnapshot?.bind(port);
+  if (loadSnapshot) {
+    const snapshot = await settled(loadSnapshot);
+    if (!snapshot.ok) return [snapshot, snapshot] as const;
+    return [ok(snapshot.value.threads), ok(snapshot.value.suggestions)] as const;
+  }
+  return Promise.all([
+    settled(() => port.load()), settled(() => port.loadSuggested()),
+  ]);
+}
+
+
 /** Answer text for a response or question, with finding links as words and citation markers removed. */
 export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
-export const answerText = (message: Message) =>
-  withoutMarkers(withoutFindingLinks(message.text), message.sources?.length ?? 0);
+export function answerText(message: Message): string {
+  const text = withoutFindingLinks(message.text);
+  return message.role === 'ai' ? plainCited(citedFromModel(text, message.sources?.length ?? 0)) : text;
+}
 
 /** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
-export const answeredTexts = (list: readonly Message[]) => new Set(list.map(answerText));
+export const answeredTexts = (list: readonly Message[]) =>
+  new Set(list.filter(({ state }) => state === 'done').map(answerText));
 
 /** The id given to the stand-in answer of a question whose answer never arrived (see `paired`). */
 export const unanswered = (questionId: string) => `${questionId}~unanswered`;
@@ -50,17 +69,48 @@ function paired(list: Message[]): Message[] {
 }
 
 /** #1739: A reply retains its question even when timestamps tie across turns. */
-function linkedReplies(messages: Message[]): Message[] {
+function linkedReplies(messages: Message[], questions?: Set<string>): Message[] {
   const replies = new Map<string, Message[]>();
   const ordered: Message[] = [];
   for (const message of messages) {
-    if (message.role === 'ai' && message.replyTo) {
+    if (message.role === 'ai' && message.replyTo && (!questions || questions.has(message.replyTo))) {
       const group = replies.get(message.replyTo);
       if (group) group.push(message);
       else replies.set(message.replyTo, [message]);
     } else ordered.push(message);
   }
-  return ordered.flatMap((message) => [message, ...(replies.get(message.id) ?? [])]);
+  const placed = new Set<string>();
+  return ordered.flatMap((message) => {
+    if (message.role !== 'me' || placed.has(message.id)) return [message];
+    placed.add(message.id);
+    return [message, ...(replies.get(message.id) ?? [])];
+  });
+}
+
+/** Sealed replay already orders and supersedes versions. Keep sibling replies together without deduplicating them. */
+function eventKey(event: ConversationEvent) {
+  return JSON.stringify([event.id, event.digest]);
+}
+
+export function sameMessageContent(left: Message, right: Message) {
+  const content = ({ event: _event, replaces: _replaces, contextEvents: _context, ...message }: Message) =>
+    message;
+  return isDeepStrictEqual(content(left), content(right));
+}
+
+export function versionedMessages(
+  saved: Message[], unsaved: Message[] = [],
+  eventOf: (message: Message) => ConversationEvent | undefined = (message) => message.event,
+): Message[] {
+  const known = new Map(saved.flatMap((message) => message.event ? [[eventKey(message.event), message] as const] : []));
+  const newMessages = unsaved.filter((message) => {
+    const event = eventOf(message);
+    const previous = event && known.get(eventKey(event));
+    return !previous || !sameMessageContent(previous, message);
+  });
+  const all = [...saved, ...newMessages];
+  const questions = new Set(all.filter(({ role }) => role === 'me').map(({ id }) => id));
+  return linkedReplies(all, questions);
 }
 
 /**
@@ -85,6 +135,34 @@ export function merged(kept: Message[], here: Message[]): { list: Message[]; unk
   });
   const list = paired(linkedReplies(sorted));
   return { list, unkept: unkept || list.some((m) => !out.has(m.id)) };
+}
+
+export function transcriptEvents(
+  messages: readonly Message[], eventOf: (message: Message) => ConversationEvent | undefined,
+): ConversationEvent[] | undefined {
+  const events: ConversationEvent[] = [];
+  for (const message of messages) {
+    if (message.state !== 'done') continue;
+    const event = eventOf(message);
+    if (!event) return;
+    events.push(event);
+  }
+  return events;
+}
+
+/** A kept model thread is reusable only if it represents every verified version in the transcript. */
+export function versionedModelThread(
+  messages: Message[], eventOf: (message: Message) => ConversationEvent | undefined,
+) {
+  const last = [...messages].reverse().find((message) => message.state === 'done');
+  if (last?.role !== 'ai' || !last.contextEvents) return;
+  const events = transcriptEvents(messages.filter((message) => message !== last), eventOf);
+  if (!events || events.length !== last.contextEvents.length) return;
+  const matches = events.every((event, index) => {
+    const previous = last.contextEvents![index];
+    return event.id === previous.id && event.digest === previous.digest;
+  });
+  if (matches) return carriedThread([last]);
 }
 
 /** what the chat agent did for an answer, as it is kept with the answer */

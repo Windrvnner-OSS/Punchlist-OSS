@@ -85,7 +85,7 @@ test('signed out points to login', () => {
 
 test('a document-ranking failure preserves its index coverage in JSON', () => {
   const meaningIndex = { serving: null, indexed: 0, total: 1, unembedded: 1 };
-  const error = fail({ kind: 'failed', message: 'The meaning search model files are missing.', meaningIndex });
+  const error = fail({ kind: 'failed', message: 'Meaning search could not encode the query', meaningIndex });
   expect(JSON.parse(render('docs', deal, error, 'json').text).error.meaningIndex).toEqual(meaningIndex);
 });
 
@@ -121,11 +121,11 @@ test('plain action text stays on one line', () => {
   expect(json(outcome, null).data).toBe(data);
 });
 
-test('a refusal and its fix occupy exactly two lines', () => {
+test('a refusal message, code and fix each occupy their own line', () => {
   const message = 'Not found:\u0085\nContracts';
   const fix = 'Try\tFinance';
   const failure = fail(notFound(message));
-  expect(render('docs', null, failure, 'text', { fix }).text).toBe('Not found: Contracts\nTry Finance');
+  expect(render('docs', null, failure, 'text', { fix }).text).toBe('Not found: Contracts\ncode: notFound\nTry Finance');
   expect(JSON.parse(render('docs', null, failure, 'json', { fix }).text).error).toMatchObject({ message, fix });
 });
 

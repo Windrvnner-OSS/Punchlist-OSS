@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 import { expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -6,7 +7,7 @@ import type { Folder } from '../../src/backend/logRepository';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { recordMatches } from './reviewKit';
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
 
   list() {
@@ -78,7 +79,7 @@ export async function deal(repo: MemRepo) {
 
 export async function finding(repo: MemRepo, id: string, title: string, extra: object = {}, rev: number | null = null) {
   const data = {
-    id, dealId: 'd1', title, workstream: 'Technical', status: 'open', body: ['As written. [1]'], sources: [], ...extra,
+    id, dealId: 'd1', title, workstream: 'Technical', status: 'open', body: ['As written. [^1]'], sources: [], ...extra,
   };
   val(await repo.transaction({
     writes: [{ kind: 'finding', id, data, expectedRev: rev }],

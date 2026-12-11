@@ -48,7 +48,7 @@ function leftFirst(shared: Mem, items: Item[], docList: string[], settled: objec
 function bondFinding(c: Call) {
   const finding = {
     result: 'finding', title: 'No decommissioning bond', workstream: 'Legal',
-    body: ['None is posted. [1]'], next: 'Ask.', sources: [{ doc: nth(c, 1), page: 1 }],
+    body: ['None is posted. [^1]'], next: 'Ask.', sources: [{ doc: nth(c, 1), page: 1 }],
   };
   return {
     items: itemsIn(c).map((it) => {

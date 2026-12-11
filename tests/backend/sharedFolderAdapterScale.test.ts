@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { fixture, save } from './sharedFolderAdapterKit';
-import { waitedTestTimeout } from '../deadlines';
+import { flushedWritesTimeout, waitedTestTimeout } from '../deadlines';
 
 function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
   let reads = 0;
@@ -42,12 +42,67 @@ function measuredFolder(folder: ReturnType<typeof fixture>['folder']) {
   };
 }
 
-function populate(shared: string, count: number) {
-  for (let index = 0; index < count; index++) {
+function populate(shared: string, count: number, start = 0) {
+  for (let index = start; index < start + count; index++) {
     const sealed = save(index);
     fs.writeFileSync(path.join(shared, publishedName(sealed)), sealed.bytes);
   }
 }
+
+function measureSaveOperations(setup: ReturnType<typeof fixture>, count: number) {
+  const { adapter, folder, privateFolder } = setup;
+  const publishedReads = vi.spyOn(folder, 'readPublishedBytes');
+  const opens = vi.spyOn(fs, 'openSync');
+  const flushes = vi.spyOn(fs, 'fsyncSync');
+  const reads = vi.spyOn(fs, 'readFileSync');
+  const listings = vi.spyOn(fs, 'readdirSync');
+  const drafts = vi.spyOn(privateFolder, 'publishExclusiveBytes');
+  const updates = vi.spyOn(privateFolder, 'writeDurable');
+  try {
+    const sealed = save(count);
+    expect(adapter.save(sealed).status).toBe('committed');
+    const privatePath = path.join(path.dirname(setup.shared), 'private');
+    const directoryFlushes = opens.mock.calls.filter(([file]) => file === setup.shared || file === privatePath).length;
+    return {
+      // Node 22 opens path-based readFileSync calls internally, bypassing the openSync spy.
+      opens: opens.mock.calls.length + reads.mock.calls.filter(([file]) => typeof file === 'string').length,
+      reads: reads.mock.calls.length,
+      publishedReads: publishedReads.mock.calls.length,
+      listings: listings.mock.calls.length,
+      fileFlushes: flushes.mock.calls.length - directoryFlushes,
+      directoryFlushes,
+      pendingWrites: drafts.mock.calls.length +
+        updates.mock.calls.filter(([name]) => !name.startsWith('committed-')).length,
+      receiptWrites: updates.mock.calls.filter(([name]) => name.startsWith('committed-')).length,
+    };
+  } finally {
+    vi.restoreAllMocks();
+  }
+}
+
+it('keeps the durable operation budget per new save independent of history', { timeout: waitedTestTimeout }, () => {
+  const setup = fixture();
+  const first = measureSaveOperations(setup, 0);
+  for (let index = 1; index <= 16; index++) {
+    const sealed = save(index);
+    const outcome = setup.adapter.save(sealed);
+    expect(outcome.status).toBe('committed');
+  }
+  populate(setup.shared, 2_000, 17);
+  const later = measureSaveOperations(setup, 2_017);
+  console.info('per-save filesystem operations', { first, later });
+  expect(later).toEqual(first);
+  expect(later).toMatchObject({
+    opens: process.platform === 'win32' ? 8 : 12,
+    reads: 5,
+    publishedReads: 1,
+    listings: 0,
+    pendingWrites: 1,
+    receiptWrites: 1,
+    fileFlushes: process.platform === 'win32' ? 3 : 4,
+    directoryFlushes: process.platform === 'win32' ? 0 : 4,
+  });
+});
 
 it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entries', { timeout: waitedTestTimeout },
   (count) => {
@@ -67,26 +122,33 @@ it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entrie
   },
 );
 
-it.each(['successive', 'batch'])('measures 2,500 real-disk %s saves', { timeout: waitedTestTimeout }, (mode) => {
-  const { folder, pending, shared } = fixture();
-  populate(shared, 2_000);
-  const measured = measuredFolder(folder);
-  const adapter = new SharedFolderAdapter(measured, pending);
-  adapter.poll();
-  measured.report('existing history');
-  let savedBytes = 0;
-  for (let index = 2_000; index < 4_500; index++) {
-    const sealed = save(index);
-    savedBytes += sealed.bytes.length;
-    if (mode === 'batch') folder.publishExclusiveBytes(publishedName(sealed), sealed.bytes);
-    else expect(adapter.save(sealed).status).toBe('committed');
-  }
-  expect(measured.report(mode)).toMatchObject({
-    reads: mode === 'batch' ? 0 : 2_500, bytes: mode === 'batch' ? 0 : savedBytes, hints: 0, listings: 0,
+const existingCount = 2_000;
+const saveCount = 2_500;
+for (const mode of ['successive', 'batch'] as const) {
+  it(`measures 2,500 real-disk ${mode} saves`, { timeout: flushedWritesTimeout(saveCount, mode) }, () => {
+    const { folder, pending, shared } = fixture();
+    populate(shared, existingCount);
+    const measured = measuredFolder(folder);
+    const adapter = new SharedFolderAdapter(measured, pending);
+    adapter.poll();
+    measured.report('existing history');
+    let savedBytes = 0;
+    for (let index = existingCount; index < existingCount + saveCount; index++) {
+      const sealed = save(index);
+      savedBytes += sealed.bytes.length;
+      if (mode === 'batch') folder.publishExclusiveBytes(publishedName(sealed), sealed.bytes);
+      else expect(adapter.save(sealed).status).toBe('committed');
+    }
+    expect(measured.report(mode)).toMatchObject({
+      reads: mode === 'batch' ? 0 : saveCount,
+      bytes: mode === 'batch' ? 0 : savedBytes,
+      hints: 0,
+      listings: 0,
+    });
+    expect(adapter.poll().records).toHaveLength(existingCount + saveCount);
+    measured.report('after saves');
   });
-  expect(adapter.poll().records).toHaveLength(4_500);
-  measured.report('after saves');
-});
+}
 
 it('compares a 2,000-document pass with the existing journal on equivalent observations',
   { timeout: waitedTestTimeout }, () => {

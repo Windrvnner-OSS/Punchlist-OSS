@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { chained, expected, isKind } from '../domain/errors';
-import { errorChainTextWithModel } from '../domain/result';
+import { chained, isKind } from '../domain/errors';
+import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { PendingEffectAttempts } from './pendingEffectAttempts';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 
@@ -21,8 +22,6 @@ export type PendingSave = Omit<State, 'bytes'> & { sealed: SealedSave };
 type PrivateFolder = Pick<ReturnType<typeof nodeFolder>,
   'read' | 'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable' |
   'publishedHint' | 'sweepWorkingFiles'>;
-
-const effectAttempt = (claim: SealedSave) => `effect-attempt.${claim.saveId}`;
 
 function draftName(id: string) {
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Invalid save ID');
@@ -70,7 +69,10 @@ export class PendingSaves {
 
   readonly ready: Promise<void>;
 
+  readonly effects: PendingEffectAttempts;
+
   constructor(private readonly folder: PrivateFolder, private readonly binding: string) {
+    this.effects = new PendingEffectAttempts(folder);
     this.ready = folder.sweepWorkingFiles().catch((error) => noted(error, 'Sweeping private recovery temps'));
   }
 
@@ -129,27 +131,37 @@ export class PendingSaves {
   }
 
   freeze(sealed: SealedSave): PendingSave {
-    const next: PendingSave = {
-      sealed, binding: this.binding, target: publishedName(sealed), status: 'draft',
-    };
+    return this.freezeState(sealed, 'draft').save;
+  }
+
+  /** A new save can reserve its first attempt in the same exclusive write that keeps its input. */
+  freezeForAttempt(sealed: SealedSave): { save: PendingSave; applied: boolean } {
+    const frozen = this.freezeState(sealed, 'pending');
+    if (!frozen.applied) return frozen;
+    const receipt = this.folder.read(receiptName(sealed.saveId));
+    return receipt === null ? frozen : { save: this.requireSameSave(sealed, receipt), applied: false };
+  }
+
+  private freezeState(sealed: SealedSave, status: 'draft' | 'pending'): { save: PendingSave; applied: boolean } {
+    const next: PendingSave = { sealed, binding: this.binding, target: publishedName(sealed), status };
     const name = draftName(sealed.saveId);
     const receipt = this.folder.read(receiptName(sealed.saveId));
-    if (receipt !== null) return this.requireSameSave(sealed, receipt);
+    if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
     try {
       this.folder.publishExclusiveBytes(name, Buffer.from(this.encode(next)));
-      return next;
+      return { save: next, applied: true };
     } catch (error) {
       if (!isKind(error, 'EEXIST')) {
         throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
       }
       try {
         const receipt = this.folder.read(receiptName(sealed.saveId));
-        if (receipt !== null) return this.requireSameSave(sealed, receipt);
+        if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
         const exact = this.folder.readPublishedBytes(name);
-        if (exact) return this.requireSameSave(sealed, exact.toString('utf8'));
+        if (exact) return { save: this.requireSameSave(sealed, exact.toString('utf8')), applied: false };
         throw chained('Recovery file is not readable', error);
       } catch (failure) {
-        throw chained(`Recovery already exists for ${sealed.saveId}: ${errorChainTextWithModel(failure)}`, error);
+        throw chained(`Recovery already exists for ${sealed.saveId}: ${errorText(failure)}`, error);
       }
     }
   }
@@ -187,7 +199,7 @@ export class PendingSaves {
       const changed = current.status !== saved.status || current.target !== saved.target;
       if (status !== 'committed' && changed) return { save: current, applied: false };
       const cause = status === 'committed' ? undefined : error === undefined
-        ? current.cause : errorChainTextWithModel(error);
+        ? current.cause : errorText(error);
       const next = {
         ...current, shortLength: saved.shortLength, unflushedTargets: saved.unflushedTargets,
         proof: saved.proof, status, target, cause,
@@ -200,21 +212,6 @@ export class PendingSaves {
     } catch (failure) {
       throw chained(`Keeping ${status} recovery state for ${saved.sealed.saveId}`, failure);
     }
-  }
-
-  /** A crash after this reservation can never authorize another dispatch from this journal. */
-  reserveEffect(claim: SealedSave): boolean {
-    try {
-      this.folder.publishExclusiveBytes(effectAttempt(claim), claim.bytes);
-      return true;
-    } catch (error) {
-      expected(error, 'EEXIST');
-      return false;
-    }
-  }
-
-  releaseRefusedEffect(claim: SealedSave): void {
-    this.folder.removeDurable(effectAttempt(claim));
   }
 
   retire(saved: PendingSave): void {

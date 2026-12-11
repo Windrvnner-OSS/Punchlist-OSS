@@ -1,3 +1,4 @@
+import { control } from '../control';
 import { settled } from './settled';
 import { editLocal } from './localSettings';
 import { DealId } from '../domain/model';
@@ -6,24 +7,12 @@ import type { Store } from './store';
 import { noted } from '../ports/errorNotes';
 
 const CARRY_KEY = 'attachment-carries';
-const RETRY_MS = 30_000;
-/**
- * How long a carry that finds nothing yet holds sends back as "still attaching" (#744). A source whose lines have not
- * synced here is told apart from one that never had any only by waiting; after this the files are reported missing
- * as usual, and the carry keeps retrying so that lines arriving later are still carried.
- */
-const GRACE_MS = 10 * 60_000;
 
 type Carry = { original: string; copy: string; since: number };
 const carryKey = ({ original, copy }: Carry) => `${original}:${copy}`;
 
 function savedCarries(store: Store): Map<string, Carry> {
-  try {
-    return carriesFrom(store.services.local.read(CARRY_KEY));
-  } catch (error) {
-    noted(error, 'reading the carry queue');
-    return new Map();
-  }
+  return carriesFrom(store.services.local.read(CARRY_KEY));
 }
 
 function carriesFrom(saved: unknown): Map<string, Carry> {
@@ -63,7 +52,8 @@ export async function recoveredAttachmentSource(store: Store, copy: string): Pro
 
 /** Carry document references that were published on the original deal to its recovered copy (#744). */
 export class AttachmentRecovery {
-  private readonly pending: Map<string, Carry>;
+  private readonly pending = new Map<string, Carry>();
+  private loaded = false;
   private readonly running = new Map<string, Promise<void>>();
   private readonly stopWatching: () => void;
   private timer?: ReturnType<typeof setTimeout>;
@@ -71,7 +61,6 @@ export class AttachmentRecovery {
   private stopped = false;
 
   constructor(private readonly store: Store) {
-    this.pending = savedCarries(store);
     this.stopWatching = store.subscribe(() => this.updateReady());
     this.updateReady();
   }
@@ -96,9 +85,11 @@ export class AttachmentRecovery {
     }
   }
 
+  /** A carry can still find files after the grace for holding sends has expired (#744). */
   waiting(copy: string) {
     const now = Date.now();
-    return [...this.pending.values()].some((carry) => carry.copy === copy && now - carry.since < GRACE_MS);
+    return [...this.pending.values()].some((carry) =>
+      carry.copy === copy && now - carry.since < control.timings.attachmentGrace);
   }
 
   queue(original: string, copy: string) {
@@ -119,7 +110,8 @@ export class AttachmentRecovery {
     const active = this.running.get(key);
     if (active) return active;
     const carry = this.pending.get(key);
-    if (!carry || !this.store.services.docs.carryAttached || !this.ready || this.stopped) return;
+    // #744: A carry can depend on a predecessor that is still only in the saved queue.
+    if (!carry || !this.loaded || !this.store.services.docs.carryAttached || !this.ready || this.stopped) return;
     const run = this.carry(key, carry);
     this.running.set(key, run);
     return run;
@@ -153,7 +145,22 @@ export class AttachmentRecovery {
   }
 
   private resume() {
+    if (!this.ready || this.stopped) return;
+    if (!this.loaded) this.loadSavedCarries();
     for (const key of this.pending.keys()) void this.runCarry(key);
+  }
+
+  /** #744: A failed startup read does not replace the saved queue or newer in-memory carries. */
+  private loadSavedCarries() {
+    try {
+      for (const [key, carry] of savedCarries(this.store)) {
+        if (!this.pending.has(key)) this.pending.set(key, carry);
+      }
+      this.loaded = true;
+    } catch (error) {
+      noted(error, 'reading the carry queue');
+      this.schedule();
+    }
   }
 
   private schedule() {
@@ -161,7 +168,7 @@ export class AttachmentRecovery {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.resume();
-    }, RETRY_MS);
+    }, control.timings.attachmentRetry);
     (this.timer as { unref?: () => void }).unref?.();
   }
 

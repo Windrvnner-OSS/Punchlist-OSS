@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { callHosted } from './hostedCatalogCall';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -171,10 +172,10 @@ async function expectPending(host: RunningHost, gate: ReturnType<typeof armTarge
   const { repo } = host.active()!.backend;
   const admission = host.accept(({ store }) => callHosted(store, request, { kind: 'approve' }));
   try {
-    const opId = await Promise.race([
+    const opId = await waitForStep(Promise.race([
       gate.gated,
       admission.then((result) => { throw new Error(`Settled before target gate: ${JSON.stringify(result)}`); }),
-    ]);
+    ]), 'admission to reach its target gate');
     // Report a missing receipt at the target gate so cleanup can release and drain admission (#1739).
     if (!opId) throw new Error('Target reached the gate without a pending receipt');
     const operation = resultValue(await repo.get('op', opId));
@@ -194,7 +195,7 @@ test('catalog race harness releases admission when the pending receipt is missin
     await host.active()!.store.loadDeal(target.dealId);
     const pending = expectPending(host, gate, edit(target));
     try {
-      expect(await gate.gated).toBeNull();
+      expect(await waitForStep(gate.gated, 'the target gate without a pending receipt')).toBeNull();
       await expect(pending).rejects.toThrow('Target reached the gate without a pending receipt');
     } finally {
       gate.release();
@@ -247,6 +248,7 @@ async function expectPlanning(host: RunningHost, target: Target, deleting: boole
   if (result.kind !== 'command') throw new Error('Expected a resolution operation');
   resultValue(await host.accept(({ store }) => store.undo(result.opId)));
   await check();
+  expect(host.active()!.store.get().questions[questionId].draft).toMatchObject({ text: '', sources: [] });
 }
 
 async function expectRace(
@@ -420,7 +422,7 @@ const draftText = '  Drafted response.  ';
 
 test.each([
   { name: 'UseAsResponse', current: '  Peer response.  ', seen: '  Peer response.  ', kind: 'rejected' },
-  { name: 'UseAsResponse', current: '   ', seen: '', kind: 'rejected' },
+  { name: 'UseAsResponse', current: '   ', seen: '   ', kind: 'rejected' },
   { name: 'AcceptDraft', current: '  Peer response.  ', seen: '  Peer response.  ', kind: 'conflict' },
   { name: 'AcceptDraft', current: '   ', seen: '   ', kind: 'conflict' },
 ])('Store $name returns the stale values it compared against "$current"', async ({ name, current, seen, kind }) => {

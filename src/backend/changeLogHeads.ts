@@ -4,6 +4,7 @@
  * an import made on two PCs is one import, and a Recently deleted entry gives way where it should. Nothing here picks a
  * winner between two versions that say different things: those stay a choice for a person.
  */
+import { appendAll } from '../domain/appendAll';
 import { namesMatch } from '../domain/names';
 import { sameContent } from '../domain/versions';
 import { key } from '../domain/checklist';
@@ -204,7 +205,7 @@ function creationsBelow(bases: string[], kind: RecordKind, graph: VersionGraph):
     const version = graph.version(ver);
     if (!version) continue;
     if (isCreation(kind, version)) out.push(version);
-    walk.push(...version.base);
+    appendAll(walk, version.base);
   }
   return out;
 }
@@ -308,7 +309,7 @@ function wentOnFrom(restore: Ver, later: Ver, graph: VersionGraph): boolean {
     seen.add(version.ver);
     const twin = version !== restore && !version.del && sameDeletion(version);
     if (twin && sameContent(version.data, restore.data)) return true;
-    walk.push(...standingParents(graph, version));
+    appendAll(walk, standingParents(graph, version));
   }
   return false;
 }

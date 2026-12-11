@@ -1,6 +1,7 @@
+import { Mem as MemoryFolder } from '../adapters/memRepo';
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
 import { expect } from 'vitest';
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import { LogRepository } from '../../src/backend/logRepository';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
@@ -12,13 +13,11 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import type { Source } from '../../src/domain/model';
 
-export class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
+export class Mem extends MemoryFolder {
+  size(name: string) {
+    const text = this.files.get(name);
+    return text == null ? -1 : Buffer.byteLength(text);
+  }
 }
 
 /** OneDrive between the PCs given: each file goes to the others, the longer copy winning (files only grow) */
@@ -60,7 +59,7 @@ export function pc(label: string, user: string, startMin = 0, disk?: Disk) {
     sheets: csvCodec,
     session: fixedSession(info),
     local: win,
-    conversations: conversationLog({ shared, local, installId: id, user: () => user, clock: now }),
+    conversations: conversationLog({ shared, local, binding: 'fixture', user: () => user, clock: now }),
     clock: { now },
     ids: { next: (prefix: string) => `${prefix}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` },
   } as any);
@@ -130,7 +129,7 @@ export async function world(o: { questions?: number; findings?: number } = {}) {
   if (o.questions) await run(A, ImportQuestions, { dealId, rows: rows(o.questions) });
   for (let i = 0; i < (o.findings ?? 0); i++) {
     const topic = TOPICS[i % TOPICS.length];
-    const body = [`The ${topic} needs a closer look. [1]`];
+    const body = [`The ${topic} needs a closer look. [^1]`];
     const title = `${topic} ${i + 1}`;
     await run(A, CreateFinding, { dealId, title, workstream: 'Legal', body, sources: [EPC], origin: 'chat' });
   }

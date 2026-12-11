@@ -5,6 +5,7 @@ import { memRepo, disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
+import { AddDealItems, SetItemsOff } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
@@ -37,9 +38,18 @@ function make(kv = disk()) {
   return { store, repo, kv };
 }
 /** what a newer build on another PC put on a record: fields this build does not know, in an ordinary change to it */
-async function newer(m: ReturnType<typeof make>, kind: 'question' | 'finding', id: string, extra: object, schema = CURRENT_SCHEMA) {
-  const cur = await m.repo.get(kind, id); if (!cur.ok || !cur.value) throw new Error('no such record');
-  m.repo.peer.change(kind, id, { ...(cur.value.envelope.data as object), ...extra }, { by: 'sroe', from: 'PC B', at: clock.now() }, schema);
+async function newer(
+  peer: ReturnType<typeof make>,
+  kind: 'question' | 'finding' | 'item',
+  id: string,
+  extra: object,
+  schema = CURRENT_SCHEMA,
+) {
+  const cur = await peer.repo.get(kind, id);
+  if (!cur.ok) throw new Error(cur.error.message, { cause: cur.error });
+  if (!cur.value) throw new Error('no such record');
+  const data = { ...(cur.value.envelope.data as object), ...extra };
+  peer.repo.peer.change(kind, id, data, { by: 'sroe', from: 'PC B', at: clock.now() }, schema);
 }
 /** a record as stored now */
 const stored = async (m: ReturnType<typeof make>, kind: 'question' | 'finding', id: string) => { const r = await m.repo.get(kind, id); return r.ok ? r.value?.envelope.data : undefined; };
@@ -76,6 +86,60 @@ describe('fields this build does not know', () => {
     expect(await stored(old, 'question', q1)).toMatchObject({ ...EXTRA, status: 'open' });
     expect((await old.store.dispatch(DeleteQuestion, { dealId: d, questionId: q1 })).ok).toBe(false);
     expect((await old.store.dispatch(SetQuestionStatus, { dealId: d, questionId: q2, status: 'closed' })).ok).toBe(true);
+  });
+
+  it('distinguishes same-titled findings in newer-version refusals', async () => {
+    const current = make();
+    await current.store.boot();
+    await current.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+    const dealId = Object.keys(current.store.get().deals)[0];
+    const title = 'No bond';
+    for (const workstream of ['Legal', 'Finance']) {
+      expect((await current.store.dispatch(CreateFinding, { dealId, title, workstream })).ok).toBe(true);
+    }
+    const findingIds = dealFindings(current.store.get(), dealId).map(({ id }) => id);
+    expect(new Set(findingIds).size).toBe(2);
+    for (const findingId of findingIds) {
+      await newer(current, 'finding', findingId, EXTRA, CURRENT_SCHEMA + 1);
+    }
+
+    const old = make(current.kv);
+    await old.store.boot();
+    await old.store.loadDeal(dealId);
+    for (const findingId of findingIds) {
+      const result = await old.store.dispatch(EditFinding, {
+        dealId, findingId, title: 'Bond missing', workstream: 'Legal', body: [],
+      });
+      expect(!result.ok && result.error).toMatchObject({
+        kind: 'rejected',
+        message: `The finding “${title}” (${findingId}) was last changed on a newer version of Punchlist. `
+          + 'Update this PC to change it.',
+      });
+    }
+  });
+
+  it('names a checklist item written by a newer build by its saved text and permanent ID', async () => {
+    const current = make();
+    await current.store.boot();
+    await current.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+    const dealId = Object.keys(current.store.get().deals)[0];
+    const text = 'Insurance coverage is in place for the construction and operating periods';
+    const added = await current.store.dispatch(AddDealItems, {
+      dealId, fresh: true, items: [{ text, from: [{ layer: 'deal', value: '' }] }],
+    });
+    expect(added.ok).toBe(true);
+    const [itemId] = Object.keys(current.store.get().items);
+    await newer(current, 'item', itemId, {}, CURRENT_SCHEMA + 1);
+
+    const old = make(current.kv);
+    await old.store.boot();
+    await old.store.loadDeal(dealId);
+    const result = await old.store.dispatch(SetItemsOff, { dealId, off: [itemId] });
+    expect(!result.ok && result.error).toMatchObject({
+      kind: 'rejected',
+      message: `The checklist item “${text}” (${itemId}) was last changed on a newer version of Punchlist. `
+        + 'Update this PC to change it.',
+    });
   });
 
   it('fields this build does not know inside a response\'s origin, a draft, a review and a mark are kept too; a note of a deletion of a kind this build does not know is read and not listed', () => {

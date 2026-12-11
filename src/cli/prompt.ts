@@ -1,102 +1,114 @@
-import type { Readable } from 'node:stream';
-import { errorChainText, fail, invalid, ok, type Result } from '../domain/result';
+import type { Key } from 'node:readline';
+import { PassThrough, type Readable, Writable } from 'node:stream';
+import { read } from 'read';
+import { chained } from '../domain/errors';
+import { errorText, fail, invalid, ok, type Result } from '../domain/result';
 import type { TextSink } from './terminal';
 
 /** Where the prompt goes; a sink that reports delivery lets a prompt nobody saw be canceled. */
 type PromptSink = TextSink & { delivered?: () => Promise<boolean> };
 
-type SecretInput = Readable & { isTTY?: boolean; setRawMode?: (raw: boolean) => unknown };
-
-const ENTER = ['\r', '\n'];
-const BACKSPACE = ['\u007f', '\b'];
-const CTRL_C = '\u0003';
-const CTRL_D = '\u0004';
+type SecretInput = Readable & { isTTY?: boolean; isRaw?: boolean; setRawMode?: (raw: boolean) => unknown };
 
 const required = (key: string): Result<string> =>
   key === '' ? fail(invalid('No key was given. Pipe the key in or type it at the prompt.')) : ok(key);
 
 /** A prompt the person left (Ctrl-C, Ctrl-D, a closed terminal): typed, so it gets its own fix line. */
-const canceled = <T = string>(why: string): Result<T> => fail({ kind: 'invalid', message: why, reason: 'canceled' });
+const canceled = (why: string): Result<string> => fail({ kind: 'invalid', message: why, reason: 'canceled' });
 
-type Keystroke = { done: Result<string> } | { key: string };
+const terminalErrors = new WeakMap<SecretInput, (error: Error) => void>();
 
-/** One typed character applied to the key so far: Ctrl-D is end of input only on an empty line. */
-function applyKey(key: string, character: string): Keystroke {
-  if (character === CTRL_C || (character === CTRL_D && key === '')) return { done: canceled('Sign-in canceled') };
-  if (character === CTRL_D) return { key };
-  if (ENTER.includes(character)) return { done: required(key) };
-  return { key: BACKSPACE.includes(character) ? key.slice(0, -1) : key + character };
+/** Keep reporting TTY errors after raw mode is restored, without accumulating listeners on repeat prompts. */
+function watchTerminal(input: SecretInput, report: (error: Error) => void): void {
+  const previous = terminalErrors.get(input);
+  if (previous) input.off('error', previous);
+  terminalErrors.set(input, report);
+  input.on('error', report);
 }
 
-/**
- * Turn echo off first, then show the prompt, so nothing typed or pasted while it is delivered is ever displayed. A
- * terminal that fails or closes meanwhile, or a prompt that was not delivered, ends the prompt as a cancel and puts
- * the terminal back. The error listener stays: a later error from the same terminal is never unhandled.
- */
-async function showPrompt(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<void>> {
-  try {
-    input.setRawMode?.(true);
-  } catch (error) {
-    // a terminal that hung up before the prompt began
-    return canceled(`Sign-in canceled: ${errorChainText(error)}`);
-  }
-  let early: Error | undefined;
-  let canceledPrompt = false;
-  input.on('error', (error: Error) => {
-    // after a cancel the answer is already given, so a terminal error from restoring it is said, not dropped
-    if (canceledPrompt) output.write(`Terminal error: ${errorChainText(error)}\n`);
-    else early ??= error;
+/** Keep the hidden prompt in the foreground so the shell cannot echo the rest of a secret. */
+function keepPromptForeground(_text: string | undefined, key: Key): void {
+  if (key.ctrl && key.name === 'z') key.name = undefined;
+}
+
+async function readEdited(input: SecretInput): Promise<Result<string>> {
+  let closed!: () => void;
+  const noLine = new Promise<Result<string>>((resolve) => {
+    // readline also closes just before read resolves an entered line. Let that answer settle first.
+    closed = () => setImmediate(() => resolve(canceled('Sign-in canceled')));
   });
-  output.write(prompt);
-  const shown = await output.delivered?.();
-  const failed = early ?? input.errored;
-  const closed = input.readableEnded || input.destroyed;
-  if (!failed && shown !== false && !closed) return ok(undefined);
-  const unshown = shown === false ? 'the prompt could not be shown' : 'the terminal closed';
-  const why = failed ? errorChainText(failed) : unshown;
-  canceledPrompt = true;
-  input.setRawMode?.(false);
-  return canceled(`Sign-in canceled: ${why}`);
+  // read leaves its promise pending when readline closes without a line (Ctrl-D).
+  const editor = Object.assign(new PassThrough(), {
+    setRawMode(raw: boolean) {
+      if (raw) return;
+      editor.destroy();
+      closed();
+    },
+  });
+  // The delivery sink receives only the label and newline, never readline's output.
+  const discard = new Writable({
+    write(_chunk, _encoding, done) {
+      done();
+    },
+  });
+  const answer = read({ input: editor, output: discard, terminal: true, silent: true }).then(required);
+  editor.prependListener('keypress', keepPromptForeground);
+  const failed = (error: Error) => {
+    if (!editor.destroyed) editor.emit('error', error);
+  };
+  const ended = () => failed(new Error('the terminal closed'));
+  input.on('error', failed);
+  input.once('end', ended);
+  input.once('close', ended);
+  input.pipe(editor, { end: false });
+  try {
+    return await Promise.race([answer, noLine]);
+  } finally {
+    input.unpipe(editor);
+    editor.off('keypress', keepPromptForeground);
+    input.off('error', failed);
+    input.off('end', ended);
+    input.off('close', ended);
+  }
 }
 
 async function readTerminal(input: SecretInput, output: PromptSink, prompt: string): Promise<Result<string>> {
-  const shown = await showPrompt(input, output, prompt);
-  if (!shown.ok) return fail(shown.error);
-  input.resume();
-  return new Promise((resolve) => {
-    let key = '';
-    let finished = false;
-    const finish = (result: Result<string>) => {
-      if (finished) return;
-      finished = true;
-      input.off('data', receive);
-      input.off('end', ended);
-      input.off('close', ended);
-      // restoring a terminal that hung up can fail with an error event; the prompt already has its answer, so the
-      // listener stays and a later error from the same terminal is not raised again
-      input.setRawMode?.(false);
-      input.pause();
+  const wasRaw = input.isRaw ?? false;
+  let changedRaw = false;
+  let restoring = false;
+  let early: Error | undefined;
+  const broke = (error: Error) => {
+    if (restoring || early) output.write(`Terminal error: ${errorText(error)}\n`);
+    else early = error;
+  };
+  watchTerminal(input, broke);
+  try {
+    // Disable echo before showing the prompt, including while delivery is being confirmed.
+    input.setRawMode?.(true);
+    changedRaw = true;
+    if (!early) output.write(prompt);
+    const shown = !early && await output.delivered?.();
+    const failed = early ?? input.errored;
+    if (failed) throw failed;
+    if (shown === false) return canceled('Sign-in canceled: the prompt could not be shown');
+    if (input.readableEnded || input.destroyed) return canceled('Sign-in canceled: the terminal closed');
+    try {
+      const answer = await readEdited(input);
+      if (early) throw early;
+      return answer;
+    } finally {
       output.write('\n');
-      resolve(result);
-    };
-    const receive = (chunk: Buffer | string) => {
-      for (const character of String(chunk)) {
-        const next = applyKey(key, character);
-        if ('done' in next) return finish(next.done);
-        key = next.key;
-      }
-    };
-    const ended = () => finish(canceled('Sign-in canceled: the terminal closed'));
-    const broke = (error: Error) => {
-      // after the prompt ended (restoring a hung-up terminal) the error is still said, not dropped
-      if (finished) output.write(`Terminal error: ${errorChainText(error)}\n`);
-      else finish(canceled(`Sign-in canceled: ${errorChainText(error)}`));
-    };
-    input.on('data', receive);
-    input.on('end', ended);
-    input.on('close', ended);
-    input.on('error', broke);
-  });
+    }
+  } catch (error) {
+    return canceled(errorText(chained('Sign-in canceled', error)));
+  } finally {
+    restoring = true;
+    try {
+      if (changedRaw) input.setRawMode?.(wasRaw);
+    } catch (error) {
+      output.write(`${errorText(chained('Terminal error restoring raw mode', error))}\n`);
+    }
+  }
 }
 
 async function readPiped(input: Readable): Promise<Result<string>> {

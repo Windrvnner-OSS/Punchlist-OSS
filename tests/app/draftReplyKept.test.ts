@@ -1,3 +1,5 @@
+import { journalRecords, journalSeed, trackJournalAppends } from '../adapters/journalFixtures';
+import { chained } from '../../src/domain/errors';
 /**
  * A draft's reply is never dropped without a word. When it cannot be written, because changes from other PCs
  * keep reaching the folder first or the folder cannot be written, it waits and is written as soon as it can be: the draft
@@ -18,6 +20,9 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { MemoryLocal } from '../adapters/local';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import type { Question } from '../../src/domain/model';
+import { processTimeout } from '../deadlines';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -35,13 +40,13 @@ async function seedQuestions(store: Store, dealId: string, rows: DraftRows) {
   const actor = store.get().user?.name ?? 'Unknown';
   const context = { at, actor, firm: FIRM, opId, ids, commands: store.commands };
   const planned = ImportQuestions.plan(store.get(), input, context);
-  if (!planned.ok) throw new Error(planned.error.message);
+  if (!planned.ok) throw chained(planned.error.message, planned.error);
   const { upserts, index } = planned.value;
   const seeded = await store.services.repo.transaction({
     writes: upserts.map(({ kind, record, expectedRev }) => ({ kind, id: record.id, data: record, expectedRev })),
     index,
   });
-  if (!seeded.ok) throw new Error(seeded.error.message);
+  if (!seeded.ok) throw chained(seeded.error.message, seeded.error);
   await store.retryDeal(dealId);
 }
 
@@ -314,14 +319,13 @@ describe('waiting replies across restarts and windows', () => {
     const back = refuse(w.repo.shared, toAQuestion, gone);
     w.answer(); await w.store.settled(opId); await pause(50);
     // duplicate the pending entry, as the moment between the new try's entry and the old one's settling leaves it
-    const ops = JSON.parse(w.repo.local.read('ops.json')!);
+    const ops = journalRecords(Buffer.from(w.repo.local.read('ops.json')!));
     const [k, e] = Object.entries(ops).find(([, v]: any) => v.data.command === 'ApplyDraft' && v.data.state === 'pending') as any;
     const dupId = 'op_01HZZZZZZZZZZZZZZZZ8888888';
     w.store.services.repo.transaction = (async () => ({ ok: false, error: { kind: 'unreachable', message: 'closed' } })) as any;
     w.store.closing();
-    const dupKey = k.replace(e.data.id, dupId);
-    ops[dupKey] = JSON.parse(JSON.stringify(e).split(e.data.id).join(dupId));
-    w.repo.local.write('ops.json', JSON.stringify(ops));
+    ops[k.replace(e.data.id, dupId)] = JSON.parse(JSON.stringify(e).split(e.data.id).join(dupId));
+    w.repo.local.write('ops.json', journalSeed(ops));
     expect(pendingApply(w)).toBe(2);
     // the folder is still out at the restart
     const again = open(w.d, w.local); Object.assign(again.store.replyWait, { first: 20, max: 80 });
@@ -386,14 +390,14 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     Object.assign(w.store.replyWait, { first: 60_000, max: 60_000 });              // rounds only when the test asks for them
     w.answer(); await runDraftAll(w.store, w.dealId);
     expect(pendingApply(w)).toBe(300);
-    const entries = () => Object.keys(JSON.parse(w.repo.local.read('ops.json') ?? '{}')).length;
-    const before = entries(); let writes = 0; const wr = w.repo.local.write.bind(w.repo.local);
-    w.repo.local.write = (n: string, t: string) => { if (n === 'ops.json') writes++; wr(n, t); };
+    const entries = () => Object.keys(journalRecords(Buffer.from(w.repo.local.read('ops.json') ?? ''))).length;
+    const before = entries();
+    const writes = trackJournalAppends(w.repo.local);
     for (let round = 0; round < 3; round++) {
       await w.store['replyRound'].run();
     }
     expect(entries()).toBe(before);
-    expect(writes).toBeLessThanOrEqual(3 * 4);
+    expect(writes()).toBeLessThanOrEqual(3 * 4);
     expect(pendingApply(w)).toBe(300);
     stop(); await w.store.probeOnce();
     await until(() => w.qs().filter((q) => !q.response).every((q) => w.now(q.id).draft?.status === 'found'), 20_000);
@@ -417,13 +421,13 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
   it('this PC\'s journal refuses the reply\'s entry for a while (a scanner holding it): the tries run out, and Retry writes the kept text', async () => {
     const w = await world(); const q = w.qs()[301];
     const opId = await w.draft(q);
-    const wr = w.repo.local.write.bind(w.repo.local); let block = true;
-    w.repo.local.write = (n: string, t: string) => { if (block && n === 'ops.json' && t.includes('"command":"ApplyDraft"')) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); wr(n, t); };
+    const unblock = refuse(w.repo.local, (text) => text.startsWith('\nJ1:') && text.includes('"command":"ApplyDraft"'),
+      () => Object.assign(new Error('EPERM'), { code: 'EPERM' }));
     w.answer(); await w.store.settled(opId);
     await until(() => !w.store.liveRequests.has(opId));
     expect(w.now(q.id).draft?.status).toBe('failed');
     expect(w.store.hasKeptReply(opId)).toBe(true);
-    block = false;
+    unblock();
     w.store.retryKeptReply(opId);
     expect(w.now(q.id).draft?.status).not.toBe('failed');
     await until(() => w.now(q.id).draft?.status === 'found');

@@ -1,4 +1,3 @@
-import { prepareSources, sourceKey, type Preparation } from './presentSources';
 /**
  * The check agent: the chat agent's loop (agent.ts), turned to a batch of checklist items. A model works in turns with
  * `open_folder`, `find` and `read` (agentCheckTools.ts) and answers each item as satisfied (`ok`), a `finding` or a
@@ -7,6 +6,7 @@ import { prepareSources, sourceKey, type Preparation } from './presentSources';
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
+import { prepareSources, sourceKey, type Preparation } from './presentSources';
 import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
 import { keepsSourcePlaces } from '../domain/cite';
@@ -278,7 +278,7 @@ class CheckLoop {
     for (const given of answersIn(reply)) {
       if (seen.has(given.id) || !this.question.items.includes(given.id) || !RESULTS.includes(given.result)) continue;
       seen.add(given.id);
-      const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached, false);
+      const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached);
       if (!last && !this.itemsBeforeCorrection) {
         const problem = await answerProblem('', where, unplaced);
         if (problem) problems.push(`${given.id}: ${problem}`);

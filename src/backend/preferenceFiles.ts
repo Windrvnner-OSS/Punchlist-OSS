@@ -11,13 +11,13 @@ function readValues(text: string | null): Record<string, unknown> {
 }
 
 /** Loads the local preference files on demand and keeps the last committed values in memory. */
-export function preferenceFiles(folder: Folder, warn: (message: string) => void) {
+export function preferenceFiles(folder: Folder, warn: (message: string) => void, freshHeartbeat = false) {
   let values: Record<string, unknown> | undefined;
   const load = () => {
     if (values) return values;
     const data = readLocalDataFile(folder, FILE, readValues, warn);
     const { alive } = readLocalDataFile(folder, ALIVE, readValues, warn);
-    values = { ...data, alive: alive ?? null };
+    values = { ...data, alive: freshHeartbeat ? null : alive ?? null };
     return values;
   };
 

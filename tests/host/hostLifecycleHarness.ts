@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import type { Plugin } from 'vite';
 import { Store } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
@@ -28,7 +29,7 @@ const resources: (() => void | Promise<unknown>)[] = [];
 
 afterEach(async () => {
   for (const clean of resources.splice(0).reverse()) await clean();
-});
+}, processTimeout);
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -112,6 +113,8 @@ function instrumentRequests(source: string) {
     fixture.control.send('public retired');
   }
   }`);
+  // The fixture exercises heartbeat expiry on its controlled clock, even after it replaces the process.
+  source = replace(source, 'ownsInstall: true,', 'ownsInstall: false,');
   source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
     backendOptions(sharedPath, person) {
       fixture.folder = sharedPath;

@@ -67,7 +67,7 @@ export function evidenceCheck(call: Call) {
   const changed = sentNames(call).includes(contradiction.name);
   return { items: itemsIn(call).map(({ tag }) => {
     const result = tag === items[0].id && changed ? {
-      result: 'finding', title: 'Reserve requirement breached', body: ['The reserve falls short. [1]'],
+      result: 'finding', title: 'Reserve requirement breached', body: ['The reserve falls short. [^1]'],
       sources: [{ doc: contradiction.docId, page: 1, quote: 'As the item requires.' }],
     } : OK(call);
     return { id: tag, ...result };

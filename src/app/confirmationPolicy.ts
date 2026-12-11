@@ -1,3 +1,5 @@
+import { type Cited, plainCited, sameCited } from '../domain/citedValue';
+import { typedResponseEdit } from '../domain/transitions';
 import { windowsPath } from '../domain/sheets';
 import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
@@ -248,7 +250,7 @@ export function prepareChatResponse(
   store: Store, input: z.output<typeof UseAsResponse.input>, submissionId?: string,
 ) {
   const question = store.get().questions[input.questionId];
-  const over = responseText(question?.response ?? '');
+  const over = question?.response ?? '';
   return prepareGuardedCommand(store, {
     command: UseAsResponse, input: { ...input, over }, submissionId, hostedRequest: input,
     observe(state) {
@@ -256,7 +258,7 @@ export function prepareChatResponse(
       if (row?.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
       return ok(responseObservation(state, row));
     },
-    shouldConfirm: () => !!over,
+    shouldConfirm: () => !!plainCited(over).trim(),
   });
 }
 
@@ -423,17 +425,19 @@ export async function previewDealDeletion(
     : fail(rejected('Type the deal name exactly to delete it')));
 }
 
-type HostedDraft = { dealId: string; questionId: string; replacement?: { over: string; typed: string } };
+type HostedDraft = { dealId: string; questionId: string; replacement?: { over: Cited; typed: string } };
 
 export function prepareDraftAcceptance(store: Store, input: HostedDraft, submissionId?: string) {
   const { dealId, questionId, replacement } = input;
   const actor = store.get().user?.name;
   const question = store.get().questions[questionId];
   if (question?.dealId !== dealId) return fail(notFound('Question not found', questionId));
-  const typed = replacement?.typed ?? question.response;
-  if (replacement && replacement.over !== question.response) {
+  const plain = plainCited(question.response);
+  const typed = replacement?.typed ?? plain;
+  const over = replacement?.over ?? question.response;
+  if (!sameCited(over, question.response)) {
     return fail(changedElsewhere('conflict', {
-      recordId: questionId, intent: typed, base: replacement.over, current: question.response,
+      recordId: questionId, intent: typed, base: plainCited(over), current: plain,
     }));
   }
   const target = { dealId, questionId };
@@ -444,15 +448,14 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
         const current = state.questions[questionId];
         return current ? ok(responseObservation(state, current)) : fail(notFound('Question not found', questionId));
       },
-      shouldConfirm: () => !!typed.trim() || !!question.response.trim(),
+      shouldConfirm: () => !!typed.trim() || !!plain.trim(),
     });
   }
   const savedText = responseText(typed);
   const first = prepare(AcceptDraft, { ...target, replace: true, over: question.response });
   if (!first.ok) return first;
-  if (question.response === savedText) {
-    return replacement ? ok({ ...first.value, impact: { response: question.response, typed } }) : first;
-  }
+  if (!replacement) return first;
+  if (plain === savedText) return ok({ ...first.value, impact: { response: question.response, typed } });
   const base = shownDraftBase(store.get(), question);
   if (!base) return fail(rejected('There is no draft to take'));
   const saving = prepare(SetResponse, { ...target, response: savedText });
@@ -466,7 +469,8 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
       accept(saved) {
         const state = store.get();
         const opId = saved?.kind === 'command' ? saved.opId : undefined;
-        const expected = acknowledgedDraftBase(state, questionId, base, opId, savedText);
+        const edited = typedResponseEdit(question, savedText, { at: question.updatedAt, actor: actor ?? '' });
+        const expected = acknowledgedDraftBase(state, questionId, base, opId, edited.response);
         // #1739: A peer write after saving typed text must not become the acceptance's base.
         if (!expected || checkDraftBase(state, questionId, expected, actor)) {
           return Promise.resolve(fail(changedElsewhere('conflict')));
