@@ -76,6 +76,7 @@ export const ImportQuestionsInput = z.object({
   skippedRows: z.array(z.object({
     line: z.number().int().positive().describe('The skipped row’s line in the file'),
     cells: z.array(ImportedColumn).describe('All non-blank cells in file column order'),
+    reason: z.string().describe('Why the row was skipped'),
   })).optional()
     .describe('Rows with no question text and their original cells, in file order; left out, none are kept'),
   /** the person checked "Mark questions that have a response as Answered" */
@@ -102,11 +103,9 @@ function waitingReason(state: State, question: Question, row: ImportRow) {
 export interface ImportPlan extends Plan {
   /** Row details live on the in-memory plan, not in the operation journal (#1771). */
   rowSteps: { before?: Question; after: Question; restored?: boolean; reason?: string }[];
-  rowIds: Map<number, string>;
   matches: Map<number, string>;
   rowDigest: string;
-  /** The rows whose question is waiting on a conflict, by row index (#1739) */
-  waiting: Set<number>;
+  /** Status cells the import cannot apply (#1931). */
   unreadStatus: string[];
 }
 
@@ -182,8 +181,6 @@ export const ImportQuestions = define({
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
 
     const rowSteps: ImportPlan['rowSteps'] = [];
-    const rowIds = new Map<number, string>();
-    const waiting = new Set<number>();
     const unreadStatus: string[] = [];
     for (const [idx, row] of input.rows.entries()) {
       const line = lineOf(row, idx);
@@ -191,8 +188,6 @@ export const ImportQuestions = define({
       let existing = id ? work.get(id) : undefined;
       const reason = existing && waitingReason(state, existing, row);
       if (existing && reason) {
-        rowIds.set(idx, existing.id);
-        waiting.add(idx);
         rowSteps.push({ after: existing, reason });
         continue;
       }
@@ -257,7 +252,6 @@ export const ImportQuestions = define({
       const checked = checkQuestion(q);
       // biome-ignore lint/plugin: render-error allowance, area PR 14
       if (!checked.ok) return fail(rejected(`Row ${line}: ${checked.error.message}`));
-      rowIds.set(idx, q.id);
       const after = existing && !gone.has(q.id) && !noteImportEdit(existing, q, editedNoted, audit) ? existing : q;
       rowSteps.push({ before: buriedQuestion ?? existing, after, restored: !!buriedQuestion });
       if (after !== q) continue;
@@ -267,7 +261,7 @@ export const ImportQuestions = define({
 
     return ok(finishImport(state, input, ctx, {
       originals, work, findings, findingOriginals, created, restored, audit,
-      preview: { rowIds, matches: matchOf, rowDigest, waiting, unreadStatus, rowSteps },
+      preview: { matches: matchOf, rowDigest, unreadStatus, rowSteps },
     }));
   },
 });
@@ -280,7 +274,7 @@ type ImportWrites = {
   created: string[];
   restored: Tombstone[];
   audit: AuditDraft[];
-  preview: Pick<ImportPlan, 'rowIds' | 'matches' | 'rowDigest' | 'waiting' | 'unreadStatus' | 'rowSteps'>;
+  preview: Pick<ImportPlan, 'matches' | 'rowDigest' | 'unreadStatus' | 'rowSteps'>;
 };
 
 // #1931: The question changes, retained responses and Undo are committed together.

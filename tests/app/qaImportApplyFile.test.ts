@@ -98,7 +98,7 @@ it('reports every row of a mixed import in text and JSON against the committed r
   expect(data.rows.slice(0, 5)).toMatchObject([
     {
       line: 2, outcome: 'updated', questionId: first.id, n: first.n, rev: committed.questions[first.id].rev,
-      changes: expect.arrayContaining([{ field: 'response', from: '', to: 'Delivered.' }]),
+      changes: expect.arrayContaining([{ n: first.n, field: 'Response', from: '', to: 'Delivered.' }]),
       importedColumns: [{ heading: 'Source note', value: '  See appendix  ' }],
     },
     { line: 3, outcome: 'restored', questionId: restored.id, n: restored.n, rev: committed.questions[restored.id].rev },
@@ -123,7 +123,13 @@ it('reports every row of a mixed import in text and JSON against the committed r
     [`question/${restored.id}`]: { rev: committed.questions[restored.id].rev },
     [`question/${added.id}`]: { rev: added.rev },
   });
-  expect(JSON.parse(render('import questions', null, applied, 'text').text)).toEqual(data);
+  const shown = JSON.parse(render('import questions', null, applied, 'text').text);
+  expect(shown.rows[0]).toMatchObject({
+    rowHandle: data.rows[0].rowHandle, line: 2, questionId: first.id, n: first.n,
+    rev: committed.questions[first.id].rev, outcome: 'updated',
+    changes: expect.arrayContaining([{ n: first.n, field: 'Response', from: '', to: 'Delivered.' }]),
+  });
+  expect(shown).toEqual(data);
   await undoImport(peer, dealId, data.undo.handle);
   expect(store.get().questions[first.id]).toMatchObject({ response: first.response });
   expect(store.get().questions[first.id].importedColumns).toEqual(first.importedColumns);

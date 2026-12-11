@@ -238,9 +238,10 @@ it('carries skipped rows from a Q&A path through apply and omits an unchanged CL
   const { store } = made;
   const dealId = await emptyDeal(made);
   const file = inputFile('Notes.csv', 'Number,Question,Note\n1,Confirm maturities,\n2,,Retention detail\n');
-  const skippedRows = [{ line: 3, cells: [{ heading: 'Number', value: '2' }, {
-    heading: 'Note', value: 'Retention detail',
-  }] }];
+  const skippedRows = [{
+    line: 3, reason: 'No question text',
+    cells: [{ heading: 'Number', value: '2' }, { heading: 'Note', value: 'Retention detail' }],
+  }];
   const input = ApplyQaImport.input.parse({ dealId, path: file });
   const first = value(await ApplyQaImport.run(store, input));
   expect(first.skippedRows).toEqual(skippedRows);

@@ -134,7 +134,11 @@ describe('a row that matches a deleted question', () => {
         created: 0, updated: 0, restored: 1, waiting: 0, changes: [], suggestions: [],
         cellChanges: [{ n: 2, field: 'Other log cells', from: '', to: 'number: 7' }],
         rows: [{
-          line: 2, outcome: 'restored', n: 2, changes: [{ n: 2, field: 'Response', from: '', to: 'Fabrikam' }],
+          line: 2, outcome: 'restored', n: 2, importedCells: { number: '7' },
+          changes: [
+            { n: 2, field: 'Response', from: '', to: 'Fabrikam' },
+            { n: 2, field: 'Other log cells', from: '', to: 'number: 7' },
+          ],
         }],
       },
     });
