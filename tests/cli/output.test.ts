@@ -104,20 +104,20 @@ test('page-level data beyond the rows, such as an indexing status, is kept in th
   expect(text).toContain('Also: {"meaningIndex":{"state":"building"}}');
 });
 
-test('a deal heading and each record field stay on their own line', () => {
+test('a deal heading and record each stay on one line without losing text', () => {
   const label = { ...deal, name: 'Project\n\tAtlas' };
   const data = { items: [{ ['record\u0007name']: 'Signed\r\nCopy' }], page: 1, pages: 1, total: 1 };
   const outcome = ok({ kind: 'action' as const, data });
   expect(render('docs', label, outcome, 'text').text).toBe(
-    'Deal 2: Project Atlas\nrecord name=Signed Copy\nPage 1 of 1 (1 in all)',
+    'Deal 2: Project\\n\\tAtlas\nrecord\\u0007name=Signed\\r\\nCopy\nPage 1 of 1 (1 in all)',
   );
   expect(json(outcome, label)).toMatchObject({ deal: label, data });
 });
 
-test('plain action text stays on one line', () => {
+test('plain action text stays on one line without losing text', () => {
   const data = 'Read\u2028\tthis\u0007now';
   const outcome = ok({ kind: 'action' as const, data });
-  expect(render('docs', null, outcome, 'text').text).toBe('Read this now');
+  expect(render('docs', null, outcome, 'text').text).toBe('Read\\u2028\\tthis\\u0007now');
   expect(json(outcome, null).data).toBe(data);
 });
 

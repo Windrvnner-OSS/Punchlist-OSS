@@ -98,13 +98,24 @@ export function textJson(value: unknown, indent = 0): string {
     `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
-const recordLine = (record: object | string) => typeof record === 'string' ? singleLineDisplayText(record)
+/** Keep a scalar on one physical line without losing its original characters. */
+function escapeLine(value: string): string {
+  return value.replace(/[\\\u0000-\u001F\u007F-\u009F\u2028\u2029]/g, (char) => {
+    if (char === '\\') return '\\\\';
+    if (char === '\n') return '\\n';
+    if (char === '\r') return '\\r';
+    if (char === '\t') return '\\t';
+    return '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0');
+  });
+}
+
+/** Keep each record on one line with space-separated fields and nested values as JSON. */
+const recordLine = (record: object | string) => typeof record === 'string' ? escapeLine(record)
   : Object.entries(record)
   .filter(([, value]) => value !== undefined && value !== null)
   .map(([name, value]) => {
-    const shown = scalar(value) ? singleLineDisplayText(String(value)) : textJson(value);
-    return `${singleLineDisplayText(name)}=${shown}`;
+    const shown = scalar(value) ? escapeLine(String(value)) : textJson(value);
+    return `${escapeLine(name)}=${shown}`;
   })
   .join(' ');
 
@@ -116,7 +127,7 @@ function textOf(data: unknown): string[] {
     return [...items.map(recordLine), count, ...rest];
   }
   if (data !== null && typeof data === 'object') return [textJson(data, 2)];
-  return [singleLineDisplayText(String(data))];
+  return [escapeLine(String(data))];
 }
 
 /** memoryLines alternates a line with its ending, so only the even entries are numbered lines. */
@@ -173,7 +184,7 @@ export function render(
       : { ok: false, command, deal, error: failureBody(outcome.error, command, fix, failureCode) };
     return { text: JSON.stringify(body), code };
   }
-  const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
+  const head = deal ? [escapeLine(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
     const lines = failureLines(outcome.error, command, fix, failureCode);
     return { text: [...head, ...lines].join('\n'), code };
