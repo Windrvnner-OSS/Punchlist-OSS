@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
+import { ledgerName, numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
 import { processTimeout } from '../host/hostLifecycleHarness';
 
 const row = (id: string) => ({ id, name: id, number: 0 });
@@ -85,6 +85,10 @@ export const keepDefaultDeadlines = true;
 test.each([
   { thrown: 'ledger storage unavailable', message: 'ledger storage unavailable' },
   { thrown: null, message: 'null' },
+  {
+    thrown: new Error('write failed', { cause: new Error('disk refused\nexact detail') }),
+    message: 'write failed: disk refused\nexact detail',
+  },
 ])('a publication failure ($message) is reported and not retried', ({ thrown, message }) => {
   const folder = folderIn();
   numberDeals(folder, [row('a')]);
@@ -102,3 +106,15 @@ test.each([
     ok: false, error: { kind: 'failed', message: `deal numbers could not be saved: ${message}` },
   });
 }, processTimeout);
+
+test('a folder holding 300,000 ledger files still finds the newest one', () => {
+  const names = Array.from({ length: 300_000 }, (_, index) => ledgerName(index + 1));
+  const published: string[] = [];
+  const folder: LedgerFolder = {
+    list: () => names,
+    read: (name) => (name === names.at(-1) ? '["a"]' : null),
+    publishExclusive: (name) => published.push(name),
+  };
+  expect(numbers(numberDeals(folder, [row('a'), row('b')]))).toEqual({ a: 1, b: 2 });
+  expect(published).toEqual(['ledger-00300001.json']);
+});

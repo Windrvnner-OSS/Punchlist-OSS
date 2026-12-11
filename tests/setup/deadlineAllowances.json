@@ -640,6 +640,13 @@
       "count": 1
     }
   ],
+  "tests/backend/sharedFolderAdapterPlacementFailure.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
   "tests/backend/sharedFolderAdapterScale.test.ts": [
     {
       "kind": "afterEach",

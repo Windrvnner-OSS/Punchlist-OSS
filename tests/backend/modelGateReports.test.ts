@@ -5,7 +5,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as gateReporting from '../../src/backend/modelGate';
 import { modelGate, reportBusyResponse } from '../../src/backend/modelGate';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -34,7 +34,8 @@ describe('a busy reply is reported to the gate', () => {
       }
       return api.fetch(url, init);
     }) as typeof globalThis.fetch;
-    expect(await claudeService({ key: 'test', fetch }).complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
+    const service = claudeTestService({ fetch }, { maxRetries: undefined });
+    expect(await service.complete({ model: 'fast', prompt: 'q' })).toBeTruthy();
     expect(report.mock.calls.filter(([status]) => status === 429)).toHaveLength(2);
     expect(throttled.mock.calls).toEqual([[0], [0]]);
   });
@@ -138,7 +139,8 @@ const address = 'https://models.example';
 const question = { model: 'fast', prompt: 'Check the notice period in the supply agreement.' };
 
 const connectors = {
-  claude: (fetch: typeof globalThis.fetch) => claudeService({ key: 'fixture-key', fetch, maxRetries: 0 }),
+  claude: (fetch: typeof globalThis.fetch) =>
+    claudeTestService({ fetch }, { key: 'fixture-key' }),
   azure: (fetch: typeof globalThis.fetch) =>
     openAiService({ base: address, route: 'azure', key: 'fixture-key', models: MODELS, fetch, maxRetries: 0 }),
   north: (fetch: typeof globalThis.fetch) =>

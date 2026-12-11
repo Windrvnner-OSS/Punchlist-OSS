@@ -2,9 +2,10 @@ import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // A connector that cannot reach its service keeps what the network said: fetch's own message is only "fetch failed",
 // and the real reason (the code and the address) sits in its cause (Decision: No error is thrown away).
+import { FAST_QUESTION as question } from './connectorAgentKit';
 import { inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
 import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
@@ -22,15 +23,13 @@ vi.mock('../../src/control', async (original) => {
 });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-const question = { model: 'fast', prompt: 'q' } as const;
-
 const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' });
 const refusing = (async () => {
   throw new TypeError('fetch failed', { cause: refused });
 }) as typeof fetch;
 
 const connectors = {
-  claude: () => claudeService({ key: 'k', fetch: refusing, maxRetries: 0 }),
+  claude: () => claudeTestService({ fetch: refusing }, { key: 'k' }),
   north: () => northService({
     address: 'https://north.example.com', token: tokenHolder({ waitMs: 0, token: 'good-token' }), models: MODELS,
     fetch: refusing, sleep: async () => {},

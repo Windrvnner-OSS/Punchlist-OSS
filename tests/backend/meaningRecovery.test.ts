@@ -5,7 +5,7 @@ import v8 from 'node:v8';
 import vm from 'node:vm';
 import { expect, it, vi } from 'vitest';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import type { MeaningEncoder } from '../../src/backend/meaningSearch';
+import { meaningSession, type MeaningEncoder } from '../../src/backend/meaningSearch';
 import { dealId, fakeEncoder, fill, ids, localPath, passages, start } from './meaningIndexKit';
 import { processTimeout } from '../deadlines';
 
@@ -249,3 +249,12 @@ it.each(['medium', 'small'] as const)('keeps the serving file on an empty listin
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
+
+it('keeps encoder availability failures distinct from a missing model', async () => {
+  const cause = Object.assign(new Error('encoder access denied'), { code: 'EACCES' });
+  const session = meaningSession({
+    ...fakeEncoder(),
+    check: async () => { throw cause; },
+  });
+  await expect(session.available('small')).rejects.toBe(cause);
+});

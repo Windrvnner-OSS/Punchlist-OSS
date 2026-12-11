@@ -7,7 +7,8 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { checkKey } from '../../src/backend/keyCheck';
-import { claudeService } from '../../src/backend/claude';
+import type { SignInToken } from '../../src/backend/signInToken';
+import { claudeTestService } from './claudeTestService';
 
 vi.setConfig(processDeadlines('testTimeout'));
 
@@ -27,7 +28,7 @@ beforeAll(async () => {
   was = process.env.ANTHROPIC_BASE_URL; process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => { server.closeAllConnections(); server.close(); if (was === undefined) delete process.env.ANTHROPIC_BASE_URL; else process.env.ANTHROPIC_BASE_URL = was; });
-const probe = (token: Parameters<typeof claudeService>[0]['key']) => claudeService({ key: token, maxRetries: 0 });
+const probe = (token: SignInToken) => claudeTestService(undefined, { key: token });
 
 describe('checking a pasted key', () => {
   it('takes only a key the service confirms', async () => {

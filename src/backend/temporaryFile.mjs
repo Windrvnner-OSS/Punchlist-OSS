@@ -84,23 +84,15 @@ function removeWorkingFile(temporary) {
  * written into it. On such a disk a stop in the middle of the write can leave a part of the file, but never over
  * someone else's file; only a name this call created is removed again if the write fails.
  */
-export function placeWithoutReplacing(temporary, target) {
-  let linkError;
+export function placeWithoutReplacing(temporary, target, report) {
   try {
     fs.linkSync(temporary, target);
     return;
-  } catch (error) {
-    if (error?.code === 'EEXIST') throw error;
-    linkError = error;
+  } catch (linkError) {
+    if (linkError?.code === 'EEXIST') throw linkError;
+    report(linkError);
   }
-  try {
-    copyWithoutReplacing(temporary, target);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const failure = new AggregateError([error, linkError], message, { cause: linkError });
-    if (error?.code !== undefined) failure.code = error.code;
-    throw failure;
-  }
+  copyWithoutReplacing(temporary, target);
 }
 
 /**

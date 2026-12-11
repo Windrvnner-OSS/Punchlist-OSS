@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Socket } from 'node:net';
-import { chained, expected } from '../domain/errors';
+import { chained, isKind } from '../domain/errors';
 import { ownedCommand } from './ownedCommand';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { noted } from '../ports/errorNotes';
@@ -72,8 +72,7 @@ function killGroup(pid: number): Error | null {
   try {
     process.kill(-pid, 'SIGKILL');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return error as Error;
-    expected(error, 'ESRCH');
+    if (!isKind(error, 'ESRCH')) return error as Error;
   }
   return null;
 }

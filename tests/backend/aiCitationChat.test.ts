@@ -22,11 +22,11 @@ import {
   type Call,
   quoted,
   tag,
+  finding,
 } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
 import { listedIds, agentFinds } from './reviewKit';
 import {
-  finding,
   citedSearchReply,
   question,
 } from './aiCitationFixtures';

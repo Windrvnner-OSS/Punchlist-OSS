@@ -59,6 +59,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A draft that can't be saved is retried `limits.replyTries` times (default 5) with backoff (`timings.replyRetryFirst`, doubling up to `timings.replyRetryMax`), then shows as failed, with its text kept for **Retry** (#22).
 - `draft questions` requests a draft. `draft all` drafts only questions with no response. Replacing a response
   with a draft requires approval and supports Undo. An accepted draft records the firm as responder.
+- Decision: A redraft keeps the previous ready draft beside the new one.
 - A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.
 - Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
@@ -691,6 +692,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
+- The error a model is shown when the local meaning search model is missing keeps the file path of the missing file
+  (#2136).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
 - The first generic ask refusal after retries stops checklist dispatch. Completed verdicts stay, and unsettled
@@ -764,9 +767,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A Bedrock 403 signs out only for a recognized credential error type in the header or structured body.
   Other 403s fail only the call (#1886, #1900).
 - Real runs on Claude send each tier to its own model (`models.fast`, `models.standard`, `models.thorough`), like
-  every other service. Only the live tests default to Haiku 5.5 for every tier, with `PUNCHLIST_LIVE_ROUTING=1` for
-  the full document pipeline. Live runs happen only when asked for (`npm run e2e:live`), and `npm run ai:check`
-  checks one service with one question on its fast model.
+  every other service. Only the live tests default to the configured `models.fast` for every tier, with
+  `PUNCHLIST_LIVE_ROUTING=1` for the full document pipeline. Live runs happen only when asked for
+  (`npm run e2e:live`), and `npm run ai:check` checks one service with one question on its fast model.
 
 ## Testing and packaging
 

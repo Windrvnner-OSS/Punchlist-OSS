@@ -127,13 +127,19 @@ describe.skipIf(!has)('spreadsheets through LibreOffice', () => {
   }, processTimeout);
 
   it('a date typed as text goes through the import\'s context checks; a real date cell is never in doubt', async () => {
-    // "02/11/2026" typed as text (Nov 2, day first) above a real date cell for Nov 2: the cell settles the typed date
-    const f = handMadeXlsx([text('A1', 'Question') + text('B1', 'Received'), text('A2', 'Typed') + text('B2', '02/11/2026'), text('A3', 'Cell') + '<c r="B3" s="2"><v>46328</v></c>']);
+    // February 11 and November 2 both fit above a real November 2 cell.
+    const f = handMadeXlsx([
+      text('A1', 'Question') + text('B1', 'Received'),
+      text('A2', 'Typed') + text('B2', '02/11/2026'),
+      text('A3', 'Cell') + '<c r="B3" s="2"><v>46328</v></c>',
+    ]);
     const r = await libreOfficeSheets(lo).read(new Uint8Array(fs.readFileSync(f)), 'book.xlsx');
     if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.rows.map((x) => x[1])).toEqual(['02/11/2026', '2026-11-02']);
     const p = prepareImport(r.value.rows, suggestMapping(r.value.columns), undefined, { today: '2026-11-15' });
-    expect(p.badDates).toBe(0); expect(p.rows.map((x) => x.received)).toEqual(['2026-11-02', '2026-11-02']);
+    expect(p.badDates).toBe(1);
+    expect(p.rows.map((x) => x.received)).toEqual(['', '2026-11-02']);
+    expect(p.unread).toEqual(['Row 2 Received: 02/11/2026']);
     // with nothing to settle it, a typed date is left blank and listed, not read month first
     const g = handMadeXlsx([text('A1', 'Question') + text('B1', 'Received'), text('A2', 'Alone') + text('B2', '02/03/2026')]);
     const q = await libreOfficeSheets(lo).read(new Uint8Array(fs.readFileSync(g)), 'book.xlsx');

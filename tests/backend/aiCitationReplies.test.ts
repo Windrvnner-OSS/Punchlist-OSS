@@ -15,12 +15,12 @@ import {
   quoted,
   tag,
   storedFindings,
+  finding,
 } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
 import { itemsIn, OK } from './reviewKit';
 import {
   LIST,
-  finding,
   idOf,
   itemReply,
 } from './aiCitationFixtures';

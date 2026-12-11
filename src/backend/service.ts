@@ -41,6 +41,8 @@ export interface ModelService {
       model: string;
       system?: string;
       prompt: string;
+      /** Internal routing metadata, not part of a provider request. */
+      operation?: 'advisor-report';
       files?: string[];
       shared?: string;
       cacheDocuments?: boolean;
@@ -114,9 +116,6 @@ export interface Conversed { text: string; conversation: string; tokens?: number
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';
 
-/** a call of the third-party reports sweep (reports.ts): sorting paths, a look at first pages, or reading a report */
-const isReportAsk = (prompt: string) =>
-  prompt.includes('reports by a third-party advisor') || prompt.includes('is a report by an outside advisor');
 /** what the stand-in says to the reports sweep when nothing answers it: no document is a report */
 const NO_REPORTS = '{"reports": [], "unsure": []}';
 
@@ -163,7 +162,7 @@ export class StandInService implements ModelService {
     const files = (input.files ?? []).map((id) => { const f = this.files.get(id); if (!f) throw new Error(`no such file in the store: ${id}`); return { id, name: f.name, text: new TextDecoder().decode(f.bytes) }; });
     const { prompt } = withJoinedShared(input, recordPromptChars);
     const shown: StandInInput = { ...input, prompt, files, ...(conversation ? { conversation } : {}) };
-    if (isReportAsk(prompt)) return this.reports ? this.reports(shown) : NO_REPORTS;
+    if (input.operation === 'advisor-report') return this.reports ? this.reports(shown) : NO_REPORTS;
     return this.script(shown);
   }
   async upload(file: ModelUpload) {

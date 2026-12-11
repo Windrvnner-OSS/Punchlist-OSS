@@ -31,6 +31,7 @@ it.each(['link', 'copy', 'failed save'])(
     const warned = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw new Error('held by another program'); });
     const target = home('saved.txt');
+    const reportLink = vi.fn();
     if (placement === 'failed save') {
       fs.writeFileSync(target, 'kept');
       const failure = new Error('rename refused');
@@ -41,7 +42,10 @@ it.each(['link', 'copy', 'failed save'])(
         const refusal = Object.assign(new Error('links not supported'), { code: 'ENOTSUP' });
         vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw refusal; });
       }
-      replaceFile(target, 'kept', { place: placeWithoutReplacing });
+      replaceFile(target, 'kept', {
+        place: (temporary, file) => placeWithoutReplacing(temporary, file, reportLink),
+      });
+      if (placement === 'copy') expect(reportLink).toHaveBeenCalledWith(expect.objectContaining({ code: 'ENOTSUP' }));
     }
     vi.restoreAllMocks();
     expect(fs.readFileSync(target, 'utf8')).toBe('kept');

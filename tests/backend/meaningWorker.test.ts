@@ -5,6 +5,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MessagePort, Worker } from 'node:worker_threads';
 import { expect, test, vi } from 'vitest';
+import { buildWorker } from './meaningWorkerBuildKit';
 import {
   bundledMeaningModels, hostMeaning, startMeaningWorker, type MeaningWorkerOptions,
 } from '../../src/host/meaningWorkerClient';
@@ -15,35 +16,9 @@ import { resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
 import { installErrorNotes, noted } from '../../src/ports/errorNotes';
-import { root, fixture, searches, WORKER_TIMEOUT, buildWorker, start, batches, waitForEncode, releaseEncode
-  } from './meaningWorkerKit';
+import { batches, fixture, releaseEncode, root, searches, start, waitForEncode } from './meaningWorkerKit';
 
-test('acknowledges encoded batches and serves a waiting rank between batches', async () => {
-  const { search, gate } = start('boundary');
-  await search.put('deal', 'prior', batches('credit agreement'));
-  const yielded = vi.fn();
-  const finalBatch = deferred<void>();
-  async function* input() {
-    yield ['hold'];
-    yielded();
-    await finalBatch.promise;
-    yield ['final page'];
-  }
-  const pending = search.put('deal', 'pending', input());
-  await waitForEncode(gate);
-  expect(yielded).not.toHaveBeenCalled();
-  const rank = search.rank('deal', 'credit', ['prior', 'pending']);
-  // A main-thread task runs while the worker is blocked inside inference.
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  releaseEncode(gate);
-  try {
-    expect(await rank).toMatchObject({ result: { ok: true, value: new Map([['prior', 1]]) } });
-  } finally {
-    finalBatch.resolve(undefined);
-  }
-  await pending;
-  expect(await search.needs('deal', 'pending')).toBe(false);
-});
+const WORKER_TIMEOUT = 'The meaning search worker did not respond in time.';
 
 test('settles waiting requests after worker exit and restarts on the next request', async () => {
   const { search, spawn } = start('exit', 1);

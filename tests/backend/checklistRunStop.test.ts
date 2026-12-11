@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { control } from '../../src/control';
 import { failureLog } from '../../src/backend/failureLog';
 import { createGate } from '../../src/backend/modelGate';
@@ -129,15 +129,14 @@ it.each(['wide', 'narrow', 'candidate', 'candidate-first', 'parallel', 'part'] a
 it('stops on a real connector refusal during JSON repair without retrying another tier', async () => {
   const s = fixture('repair');
   const repairModels: string[] = [];
-  const connector = claudeService({
-    key: 'stand-in-key',
+  const connector = claudeTestService({
     fetch: async (_url, input) => {
       repairModels.push(JSON.parse(String(input?.body)).model);
       return Response.json({ type: 'error', error: { type: 'permission_error', message: text } }, {
         status: 403, headers: { 'x-should-retry': 'true' },
       });
     },
-  });
+  }, { key: 'stand-in-key', maxRetries: undefined });
   const complete = s.svc.complete.bind(s.svc);
   s.svc.complete = (input, ...rest) => isFixAsk(input) ? connector.complete(input, ...rest) : complete(input, ...rest);
   await deal(s.repo);

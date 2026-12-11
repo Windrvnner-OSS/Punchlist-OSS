@@ -4,7 +4,7 @@ import { sha256 } from '../domain/sha256';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
 import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, TORN_MARK, wholeLines } from './ownFile';
-import { expected } from '../domain/errors';
+import { chained, expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { diskFull } from './repositoryFailures';
 
@@ -139,7 +139,7 @@ export class LocalChanges {
       }
     } catch (error) {
       if (error instanceof OwnershipError) throw error;
-      // Unreadable lines cannot settle an operation.
+      throw chained('Reading local change lines', error);
     }
     return lines;
   }

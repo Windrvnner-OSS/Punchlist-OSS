@@ -2,6 +2,7 @@ import { expectOk } from '../expectOk';
 import { setImmediate as nextTurn } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
+import { CreateFinding } from '../../src/app/commands/findings';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { MEMO_RUNNING, MEMO_STOPPED } from '../../src/app/memo';
 import { callSignal } from '../../src/backend/signInToken';
@@ -22,6 +23,30 @@ it.each(['docx', 'pdf'] as const)('checks both destinations, then writes both fo
   expect(made.writePath).toHaveBeenNthCalledWith(1, '/memo.docx', made.docx);
   expect(made.writePath).toHaveBeenNthCalledWith(2, '/memo.pdf', made.pdf);
   expect(made.document).toHaveBeenCalledTimes(1);
+});
+
+it('passes the final cited condition of a long smaller risk to the document converter', async () => {
+  const { store, dealId, document, summary } = await setupMemo();
+  const first = 'The supplier must submit a signed test certificate for each unit delivered to the receiving site.';
+  const second = ' The receiving team must compare each serial number with the register before it accepts delivery.';
+  const condition = ' The final installment remains in escrow until the independent engineer signs the test report.';
+  expectOk(await store.dispatch(CreateFinding, {
+    dealId, title: 'Acceptance conditions', workstream: 'Technical', origin: 'chat',
+    body: [`${first} [^1]${second} [^2]${condition} [^3]`],
+    sources: [
+      { doc: 'Supply agreement.pdf', docId: 'agreement', loc: 'p. 3' },
+      { doc: 'Receiving protocol.pdf', docId: 'protocol', loc: 'p. 5' },
+      { doc: 'Escrow terms.pdf', docId: 'terms', loc: 'p. 7' },
+    ],
+  }));
+  const id = Object.keys(store.get().findings)[0];
+  store.services.docs.confirmPresent = async (_, ids) => ({ present: [...ids], missing: [] });
+  store.services.ai.memo = async () => ok({ ...summary, ratings: { [id]: 'Low' } });
+  expectOk(await MakeDealMemo.run(store, { dealId, to: '/memo.docx' }));
+  const xml = document.mock.calls[0][0];
+  const cited = (text: string, number: number) => `${text}<text:span text:style-name="Sup">${number}</text:span>`;
+  expect(xml).toContain(cited(first, 1) + cited(second, 2) + cited(condition, 3));
+  expect(xml).toContain('Escrow terms, p. 7');
 });
 
 it.each(['/memo.txt', '/memo'])('does no generation for the destination %s', async (to) => {

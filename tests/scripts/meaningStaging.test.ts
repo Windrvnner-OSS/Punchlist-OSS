@@ -73,7 +73,7 @@ it('runs offline relevance only in the manual Windows lane after the build bundl
   const readme = readFileSync('vendor/meaning-models/README.md', 'utf8');
   expect(readme).toContain(releaseUrl);
   expect(lane).toMatch(/npm run cli:build[\s\S]*npm run models:verify/);
-  const smoke = 'node -r ./tests/processChildGuard.cjs tests/host/meaningStaged.spec.mjs';
+  const smoke = 'node --require ./tests/processChildGuard.cjs tests/host/meaningStaged.spec.mjs';
   expect(lane.split('npm run models:verify')[1]).toContain(smoke);
   expect(lane.split(smoke)[1]).toContain('\n      - name: Test offline meaning relevance');
   expect(lane).toContain([

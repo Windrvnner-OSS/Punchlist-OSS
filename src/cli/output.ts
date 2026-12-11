@@ -1,9 +1,9 @@
 import { memoryLines } from '../domain/dealMemory';
-import type { Deal } from '../domain/model';
+import type { Deal, Question } from '../domain/model';
 import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import type { Failure, Result } from '../domain/result';
-import { singleLineDisplayText } from '../domain/displayText';
+import { escapeLine } from './escapeLine';
 
 export interface DealLabel { number?: number; name: string; id: string }
 export type Format = 'text' | 'json';
@@ -56,15 +56,15 @@ function failureLines(error: Failure, command: string, fix?: string, code?: numb
   const body = failureBody(error, command, fix, code);
   const { message, fix: next, cause, hint, ...details } = { cause: undefined, ...body };
   return [
-    ...(hint ? [singleLineDisplayText(hint)] : []),
-    singleLineDisplayText(message),
-    ...(cause ? [singleLineDisplayText(`Cause: ${cause}`)] : []),
+    ...(hint ? [escapeLine(hint)] : []),
+    escapeLine(message),
+    ...(cause ? [escapeLine(`Cause: ${cause}`)] : []),
     ...Object.entries(details).flatMap(([name, value]) => {
       if (value === undefined) return [];
-      const shown = typeof value === 'string' ? singleLineDisplayText(value) : textJson(value);
-      return [`${name}: ${shown}`];
+      const shown = typeof value === 'string' ? escapeLine(value) : textJson(value);
+      return [`${escapeLine(name)}: ${shown}`];
     }),
-    singleLineDisplayText(next),
+    escapeLine(next),
   ];
 }
 
@@ -98,13 +98,13 @@ export function textJson(value: unknown, indent = 0): string {
     `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
-const recordLine = (record: object | string) => typeof record === 'string' ? singleLineDisplayText(record)
+/** Keep each record on one line with space-separated fields and nested values as JSON. */
+const recordLine = (record: object | string) => typeof record === 'string' ? escapeLine(record)
   : Object.entries(record)
   .filter(([, value]) => value !== undefined && value !== null)
   .map(([name, value]) => {
-    const shown = scalar(value) ? singleLineDisplayText(String(value)) : textJson(value);
-    return `${singleLineDisplayText(name)}=${shown}`;
+    const shown = scalar(value) ? escapeLine(String(value)) : textJson(value);
+    return `${escapeLine(name)}=${shown}`;
   })
   .join(' ');
 
@@ -112,21 +112,28 @@ function textOf(data: unknown): string[] {
   if (isPage(data)) {
     const { items, page, pages, total, ...extra } = data;
     const rest = Object.keys(extra).length > 0 ? [`Also: ${textJson(extra)}`] : [];
-    const count = singleLineDisplayText(`Page ${page} of ${pages} (${total} in all)`);
+    const count = escapeLine(`Page ${page} of ${pages} (${total} in all)`);
     return [...items.map(recordLine), count, ...rest];
   }
   if (data !== null && typeof data === 'object') return [textJson(data, 2)];
-  return [singleLineDisplayText(String(data))];
+  return [escapeLine(String(data))];
 }
 
 /** memoryLines alternates a line with its ending, so only the even entries are numbered lines. */
 function memoryTextOf({ memory, rev }: Pick<Deal, 'memory' | 'rev'>): string[] {
   const topics = memory.flatMap(({ topic, text }) => [
-    singleLineDisplayText(topic),
+    escapeLine(topic),
     ...memoryLines(text).flatMap((line, index) =>
-      index % 2 === 0 ? [`${index / 2 + 1}  ${singleLineDisplayText(line)}`] : []),
+      index % 2 === 0 ? [`${index / 2 + 1}  ${escapeLine(line)}`] : []),
   ]);
   return [`rev=${rev}`, ...(topics.length ? topics : ['No memory topics.'])];
+}
+
+/** Keep the prior draft separate from the current draft state and its source list. */
+function questionTextOf(question: Question): string[] {
+  if (!question?.draft?.earlier) return textOf(question);
+  const { earlier, ...draft } = question.draft;
+  return [...textOf({ ...question, draft }), 'Earlier draft', textJson(earlier, 2)];
 }
 
 /** Use command-specific text where the data has a more useful plain-language form. */
@@ -134,9 +141,12 @@ function commandText(command: string, outcome: ActionOutcome, undoable: boolean)
   if (command === 'memory' && outcome.kind === 'action') {
     return memoryTextOf(outcome.data as Pick<Deal, 'memory' | 'rev'>);
   }
+  if (command === 'questions' && outcome.kind === 'action' && !isPage(outcome.data)) {
+    return questionTextOf(outcome.data as Question);
+  }
   if (command === 'stop drafting' && outcome.kind === 'action') {
     const stop = outcome.data as { outcome: 'stopped'; dealId: string };
-    if (stop.outcome === 'stopped') return [singleLineDisplayText(`Stopping Draft All for deal ${stop.dealId}`)];
+    if (stop.outcome === 'stopped') return [escapeLine(`Stopping Draft All for deal ${stop.dealId}`)];
   }
   return textOf(dataOf(outcome, undoable));
 }
@@ -163,7 +173,7 @@ export function render(
       : { ok: false, command, deal, error: failureBody(outcome.error, command, fix, failureCode) };
     return { text: JSON.stringify(body), code };
   }
-  const head = deal ? [singleLineDisplayText(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
+  const head = deal ? [escapeLine(`Deal ${deal.number ?? '-'}: ${deal.name}`)] : [];
   if (!outcome.ok) {
     const lines = failureLines(outcome.error, command, fix, failureCode);
     return { text: [...head, ...lines].join('\n'), code };

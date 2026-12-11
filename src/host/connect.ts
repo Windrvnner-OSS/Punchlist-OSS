@@ -249,9 +249,8 @@ async function probe(
     }, () => install.places().localPath, options.onSignInWait));
   } catch (error) {
     peer.destroy();
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ETIMEDOUT') return busy(error);
-    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') {
+    if (isKind(error, 'ETIMEDOUT')) return busy(error);
+    if (isKind(error, 'EOF', 'ECONNRESET', 'EPIPE')) {
       const closed = busy(error);
       closedBeforeHello.add(closed);
       return closed;

@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
+import { chained, whenSettled } from '../domain/errors';
+import { errorText } from '../domain/result';
 import { parseCsvPaced, type Sheet, type SheetEdit } from '../domain/sheets';
 import type { ChangeList, Converter, ConvertInfo } from './convert';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
@@ -21,7 +23,6 @@ import { endLeftovers, holdFolder, sweepCopies } from './libreOfficeProfile';
 import { run, StillRunning } from './officeProcess';
 import { publishStagedPdf } from './stagedPdf';
 import { noted } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 /**
@@ -50,8 +51,7 @@ function looksRight(file: string): boolean {
       fs.closeSync(fd);
     }
   } catch (error) {
-    noted(error, 'reading the file head');
-    return false;
+    throw chained('Reading the file head', error);
   }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
   if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.ppsm', '.pptm', '.odt', '.odp'].includes(ext)) {
@@ -100,7 +100,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
     // cannot be ended, both reasons are kept
     await endLeftovers(folder).catch((leftover: unknown) => {
       unconfirmed = true;
-      throw new Error(`${(leftover as Error).message} (after: ${(error as Error).message})`, { cause: error });
+      throw chained(errorText(leftover), error);
     });
     throw error;
   });
@@ -134,6 +134,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
       // why it did not start is kept (Decision: No error is thrown away)
       throw new Error('LibreOffice did not start', startError === undefined ? undefined : { cause: startError });
     }
+    if (startError !== undefined) noted(startError, 'Initializing a usable LibreOffice profile');
     installMacro(lib, list);
   }
   return { start, one, user, ready };

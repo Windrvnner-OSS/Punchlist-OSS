@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { errorText } from '../../src/domain/result';
 import { fakeApi } from './claudeStandIn';
@@ -21,9 +21,7 @@ it.each([
     status: 401,
     body: { type: 'error', error: { type: 'authentication_error', message: `Invalid key ${refusedKey}` } },
   }]);
-  const service = claudeService({
-    fetch: api.fetch,
-    maxRetries: 0,
+  const service = claudeTestService(api, {
     key: {
       refused: (key) => { wasRefused = key === refusedKey; },
       get: async () => {
@@ -51,8 +49,8 @@ it('retains the signed-out marker from the real token holder after a credential 
     status: 401,
     body: { type: 'error', error: { type: 'authentication_error', message: 'The credential was refused' } },
   }]);
-  const service = claudeService({
-    fetch: api.fetch, maxRetries: 0, key: tokenHolder({ token: refusedKey, waitMs: 0 }),
+  const service = claudeTestService(api, {
+    key: tokenHolder({ token: refusedKey, waitMs: 0 }),
   });
   const thrown: unknown = await service.complete({ model: 'fast', prompt: 'q' }).catch((error) => error);
   expect(thrown).toMatchObject({ code: 'unreachable', signedOut: true, cause: { signedOut: true } });

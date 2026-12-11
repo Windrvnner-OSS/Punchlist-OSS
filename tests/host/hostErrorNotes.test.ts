@@ -88,7 +88,11 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
     const target = path.join(folder, 'saved.txt');
     const warned = vi.spyOn(process, 'emitWarning').mockImplementation(() => undefined);
     vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw new Error('held by another program'); });
-    replaceFile(target, 'kept', { place: placeWithoutReplacing });
+    const reportLink = vi.fn();
+    replaceFile(target, 'kept', {
+      place: (temporary, file) => placeWithoutReplacing(temporary, file, reportLink),
+    });
+    expect(reportLink).not.toHaveBeenCalled();
     expect(fs.readFileSync(target, 'utf8')).toBe('kept');
     expect(warned).toHaveBeenCalledWith(expect.objectContaining({ message: 'held by another program' }), {
       code: 'PUNCHLIST_WORKING_FILE_KEPT',

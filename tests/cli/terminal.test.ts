@@ -197,3 +197,10 @@ test('an interrupt says when the connection would not close, and still exits', a
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
+
+test('an emitted null error is a write failure, not a TypeError or a successful callback', async () => {
+  const stdout = new PassThrough();
+  const terminal = ownTerminal({ stdout, stderr: new PassThrough() });
+  stdout.emit('error', null);
+  expect(await terminal.settle()).toEqual({ stream: 'stdout', closed: false, message: 'null' });
+});

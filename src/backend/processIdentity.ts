@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { expected } from '../domain/errors';
+import { isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 
 /** The state letter and start time (clock ticks since boot) of a `/proc/<pid>/stat` line. */
@@ -16,8 +16,8 @@ export function linuxStat(pid: number): ReturnType<typeof parseProcStat> | null 
   try {
     return parseProcStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch (error) {
-    expected(error, 'ENOENT');
-    return null;
+    if (isKind(error, 'ENOENT')) return null;
+    throw error;
   }
 }
 
@@ -104,7 +104,7 @@ export function processRunning(pid: number): boolean {
   try {
     process.kill(pid, 0);
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+    return !isKind(error, 'ESRCH');
   }
   return !isZombie(pid);
 }

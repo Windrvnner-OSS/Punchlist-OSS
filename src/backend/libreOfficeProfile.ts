@@ -12,6 +12,7 @@ import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
+import { chained, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { processRunning } from './processIdentity';
 
@@ -42,7 +43,7 @@ export function processesUsing(url: string): number[] {
       if (arguments_.includes(wanted) && Number(name) !== process.pid) found.push(Number(name));
     } catch (error) {
       // a process that ended while being read is gone; anything else (a /proc that cannot be read) is not "unused"
-      if (!['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      if (!isKind(error, 'ENOENT', 'ESRCH')) throw error;
     }
   }
   return found;
@@ -52,7 +53,7 @@ const killProcess = (pid: number) => {
   try {
     process.kill(pid, 'SIGKILL');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    if (!isKind(error, 'ESRCH')) throw error;
   }
 };
 
@@ -89,7 +90,10 @@ function ownedFolders(profile: string): Owned[] {
   let names: string[] = [];
   try {
     names = fs.readdirSync(parent);
-  } catch (error) { noted(error, 'listing the settings folders'); return []; }
+  } catch (error) {
+    if (isKind(error, 'ENOENT')) return [];
+    throw chained('Listing the settings folders', error);
+  }
   return names.flatMap((name) => {
     const match = name.startsWith(prefix) ? /^(\d+)-(\d+)$/.exec(name.slice(prefix.length)) : null;
     return match ? [{ folder: path.join(parent, name), pid: Number(match[1]), slot: Number(match[2]) }] : [];

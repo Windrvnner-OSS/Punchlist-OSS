@@ -2,7 +2,7 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { steppedRun } from '../fixtures/steppedRun';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { fakeApi } from './claudeStandIn';
 import { dealList } from './dealList';
@@ -35,7 +35,7 @@ function room(count: number, pause?: () => Promise<void>) {
       return { text: JSON.stringify({ items }) };
     },
   });
-  const claude = claudeService({ key: 'test', fetch: api.fetch });
+  const claude = claudeTestService(api, { maxRetries: undefined });
   let runs = 0;
   let boundary: Promise<void> | undefined;
   const service: typeof claude = {

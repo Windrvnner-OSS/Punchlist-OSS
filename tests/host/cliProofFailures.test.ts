@@ -129,8 +129,8 @@ function folderScenario(home: string, step: string) {
 
 function expectFolderDiagnostic(format: string, cli: ReturnType<typeof setup>, step: string) {
   const output = format === 'json' ? JSON.parse(cli.out.join('')).error.message : cli.err.join('');
-  // The terminal's existing safety formatting displays a line break as a space. The JSON message is verbatim.
-  const displayed = format === 'text' ? originalDiagnostic.replace('\n', ' ') : originalDiagnostic;
+  const displayed = format === 'text' ? 'Accès refusé to folder-id-492.\\nStorage detail: record-id-735.'
+    : originalDiagnostic;
   expect(output).toContain(`Stand-in (folder-fixture): ${step} failed: ${displayed}`);
   expect(output).not.toContain('you don’t have permission to it');
   expect(output).not.toContain('the records in it can’t be read');

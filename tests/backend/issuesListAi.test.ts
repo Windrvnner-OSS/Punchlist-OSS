@@ -4,6 +4,7 @@
 // list against 126 findings, 23 points repeating a finding and 4 repeating an earlier point, and a 400-point list.
 import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call, expectAskedAgainNaming } from './reviewKit';
+import { issuesListReplies } from '../../src/backend/issuesListReplies';
 import { cutOff, tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
 
 const setting = vi.hoisted(() => ({ issuesBatch: 400 }));
@@ -443,4 +444,23 @@ it.each([
   const workstreams = ['Credit Risk', 'ヒカリ Capital'];
   const result = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams });
   expect(val(result).points[0].workstream).toBe(expected);
+});
+
+it('records the original cutoff when sorting returns no complete point', async () => {
+  const partial = '{"points":[{"p":1,"works';
+  const cutoff = cutOff('provider stopped supplying sorting tokens', partial);
+  const kept = vi.fn();
+  const replies = issuesListReplies(async () => { throw cutoff; }, kept);
+  expect(await replies.askIssueSort({ model: 'test-model', prompt: '', files: [] }, () => false)).toEqual([]);
+  expect(kept).toHaveBeenCalledExactlyOnceWith(
+    partial, expect.stringContaining('provider stopped supplying sorting tokens'), 'test-model',
+  );
+});
+
+it('does not record a rejection when sorting accepts the complete prefix of a cutoff', async () => {
+  const cutoff = cutOff('provider stopped supplying sorting tokens', '{"points":[{"p":1},{"p":2,"works');
+  const kept = vi.fn();
+  const replies = issuesListReplies(async () => { throw cutoff; }, kept);
+  expect(await replies.askIssueSort({ model: 'test-model', prompt: '', files: [] }, () => false)).toEqual([{ p: 1 }]);
+  expect(kept).not.toHaveBeenCalled();
 });

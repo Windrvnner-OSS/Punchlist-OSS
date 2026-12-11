@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
-import { rolldown } from 'rolldown';
+import { buildWorker } from './meaningWorkerBuildKit';
 import { startMeaningWorker, type MeaningWorkerOptions } from '../../src/host/meaningWorkerClient';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { waitForAtomics } from '../fixtures/atomics';
@@ -17,7 +17,6 @@ vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export let root: string;
 export let fixture: string;
 export const searches: MeaningSearch[] = [];
-export const WORKER_TIMEOUT = 'The meaning search worker did not respond in time.';
 beforeAll(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'meaning-worker-'));
   fixture = path.join(root, 'worker.mjs');
@@ -30,15 +29,6 @@ afterEach(async () => {
 afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
-
-export async function buildWorker(input: string, file: string): Promise<void> {
-  const bundle = await rolldown({ input, external: [/^node:/, '@huggingface/transformers'] });
-  try {
-    await bundle.write({ file, format: 'esm' });
-  } finally {
-    await bundle.close();
-  }
-}
 
 export function start(name: string, retries = 0, inactivityMs?: number) {
   const gate = new Int32Array(new SharedArrayBuffer(8));
