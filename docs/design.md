@@ -73,8 +73,10 @@ observed `sources` instead of a revision. The host keeps changes to untouched fi
 Use `--body '["A [^1]"]'` for literal text or `--body '[["A",{"cite":1}]]'` for one annotated paragraph.
 The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a standalone citation object is invalid.
 
-Question JSON keeps the pieces and sources of its response and draft. Typed responses are plain text. Q&A log
-exports and workbook cells omit attached citations and retain literal brackets.
+`questions <number-or-id>` shows the earlier ready draft under “Earlier draft” when a question is redrafted.
+The section includes the full text and its own sources. JSON puts it in `draft.earlier` and keeps the citation
+pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
+cells omit attached citations and retain literal brackets.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval

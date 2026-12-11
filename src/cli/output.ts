@@ -1,5 +1,5 @@
 import { memoryLines } from '../domain/dealMemory';
-import type { Deal } from '../domain/model';
+import type { Deal, Question } from '../domain/model';
 import { kebab } from './input';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import type { Failure, Result } from '../domain/result';
@@ -129,10 +129,20 @@ function memoryTextOf({ memory, rev }: Pick<Deal, 'memory' | 'rev'>): string[] {
   return [`rev=${rev}`, ...(topics.length ? topics : ['No memory topics.'])];
 }
 
+/** Keep the prior draft separate from the current draft state and its source list. */
+function questionTextOf(question: Question): string[] {
+  if (!question?.draft?.earlier) return textOf(question);
+  const { earlier, ...draft } = question.draft;
+  return [...textOf({ ...question, draft }), 'Earlier draft', textJson(earlier, 2)];
+}
+
 /** Deal memory reads show the revision and number topic lines for edits (#1739). */
 function commandText(command: string, outcome: ActionOutcome, undoable: boolean): string[] {
   if (command === 'memory' && outcome.kind === 'action') {
     return memoryTextOf(outcome.data as Pick<Deal, 'memory' | 'rev'>);
+  }
+  if (command === 'questions' && outcome.kind === 'action' && !isPage(outcome.data)) {
+    return questionTextOf(outcome.data as Question);
   }
   return textOf(dataOf(outcome, undoable));
 }
