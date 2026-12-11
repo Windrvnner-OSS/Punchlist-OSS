@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { MessageChannel, type MessagePort, Worker } from 'node:worker_threads';
 import { control, type Control } from '../control';
 import type { MeaningModel } from '../domain/meaningSearch';
-import type { MeaningCoverage, MeaningRanking, MeaningSearch } from '../backend/meaningSearch';
+import type { MeaningCandidatePair, MeaningCoverage, MeaningRanking, MeaningSearch } from '../backend/meaningSearch';
 import { errorText, fail } from '../domain/result';
 
 export interface MeaningWorkerOptions {
@@ -22,6 +22,7 @@ export type MeaningRequest =
   | { kind: 'put'; dealId: string; docId: string; port: MessagePort }
   | { kind: 'cover'; dealId: string; coverage: MeaningCoverage }
   | { kind: 'rank'; dealId: string; query: string; docIds: readonly string[] }
+  | { kind: 'scoreCandidatePairs'; dealId: string; pairs: readonly MeaningCandidatePair[] }
   | { kind: 'endIngestion' | 'close' };
 
 export type MeaningReply = { id: number } & ({ value: unknown } | { error: string; code?: 'missingModel' });
@@ -251,6 +252,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
     needs: (dealId, docId) => request({ kind: 'needs', dealId, docId }),
     put: (dealId, docId, batches) => request({ kind: 'put', dealId, docId, batches }),
     cover: (dealId, coverage) => request({ kind: 'cover', dealId, coverage }),
+    scoreCandidatePairs: (dealId, pairs) => request({ kind: 'scoreCandidatePairs', dealId, pairs }),
     async rank(dealId, query, docIds): Promise<MeaningRanking> {
       try {
         return await request<MeaningRanking>({ kind: 'rank', dealId, query, docIds });

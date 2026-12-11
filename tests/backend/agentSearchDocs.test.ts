@@ -191,6 +191,9 @@ function meaningFake(scores: ReadonlyMap<string, number>, zeroTextId?: string): 
     async cover() {},
     async endIngestion() {},
     async close() {},
+    async scoreCandidatePairs() {
+      throw new Error('Unexpected meaning pair scoring');
+    },
     async rank(_dealId, _query, ids) {
       const ranked = new Map(ids.flatMap((id) => scores.has(id) ? [[id, scores.get(id)!]] : []));
       const indexed = ranked.size + (zeroTextId && ids.includes(zeroTextId) ? 1 : 0);

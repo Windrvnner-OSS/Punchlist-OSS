@@ -23,6 +23,9 @@ function rankedPeers(records: ReturnType<typeof relationRoster>) {
   const scores = new Map(records.slice(0, 11).map(({ docId }, index) => [docId, 1 - index / 20]));
   const bySummary = new Map(records.map(({ summary, docId }) => [summary, docId]));
   return {
+    async scoreCandidatePairs() {
+      throw new Error('Unexpected meaning pair scoring');
+    },
     rank: async (_dealId: string, query: string, ids: string[]) => {
       const subject = bySummary.get(query);
       const ranked = new Map(scores);

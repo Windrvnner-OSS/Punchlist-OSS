@@ -26,11 +26,53 @@ export interface MeaningEncoder {
   dispose(): Promise<void>;
 }
 
+export type MeaningCandidatePair = readonly [string, string];
+
+export interface MeaningPairScores {
+  model: MeaningModel;
+  scores: Map<string, number>;
+}
+
+export function candidatePairKey([left, right]: MeaningCandidatePair): string {
+  return JSON.stringify(left < right ? [left, right] : [right, left]);
+}
+
+const PROVISIONAL_MEANING_NEIGHBOURS = 10;
+
+export function mutualMeaningNeighbours(
+  pairs: readonly MeaningCandidatePair[], sharedScores: ReadonlyMap<string, number>,
+): Set<string> {
+  const adjacency = new Map<string, { docId: string; key: string; score: number }[]>();
+  for (const pair of pairs) {
+    const key = candidatePairKey(pair);
+    const score = sharedScores.get(key);
+    // An absent score leaves the edge to words-only evidence.
+    if (score === undefined) continue;
+    const [left, right] = pair;
+    for (const [from, docId] of [[left, right], [right, left]]) {
+      const neighbours = adjacency.get(from) ?? [];
+      neighbours.push({ docId, key, score });
+      adjacency.set(from, neighbours);
+    }
+  }
+  const selected = new Set<string>();
+  const mutual = new Set<string>();
+  for (const neighbours of adjacency.values()) {
+    neighbours.sort((left, right) => right.score - left.score || (left.docId < right.docId ? -1 : 1));
+    for (const { key } of neighbours.slice(0, PROVISIONAL_MEANING_NEIGHBOURS)) {
+      if (selected.has(key)) mutual.add(key);
+      selected.add(key);
+    }
+  }
+  return mutual;
+}
+
 export interface MeaningSearch {
   needs(dealId: string, docId: string): Promise<boolean>;
   put(dealId: string, docId: string, batches: AsyncIterable<readonly string[]>): Promise<void>;
   cover(dealId: string, coverage: MeaningCoverage): Promise<void>;
   rank(dealId: string, query: string, docIds: readonly string[]): Promise<MeaningRanking>;
+  scoreCandidatePairs(dealId: string, pairs: readonly MeaningCandidatePair[]): Promise<MeaningPairScores>;
   endIngestion(): Promise<void>;
   close(): Promise<void>;
 }

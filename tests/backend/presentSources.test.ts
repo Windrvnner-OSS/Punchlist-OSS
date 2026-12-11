@@ -332,6 +332,9 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
     async cover() {},
     async endIngestion() {},
     async close() {},
+    async scoreCandidatePairs() {
+      throw new Error('Unexpected meaning pair scoring');
+    },
     async rank(_dealId, _query, ids) {
       const ranked = new Map([...scores].filter(([id]) => ids.includes(id)));
       return {
