@@ -1,9 +1,18 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
+import {
+  excludedSources, recordUploadLoss,
+} from '../../src/backend/checklistLosses';
 import type { Seen } from '../../src/backend/ownReads';
 import { keyOf, prepareSources } from '../../src/backend/presentSources';
-import { doc } from './reviewKit';
+import { MemoryFailures } from '../adapters/failures';
+import {
+  agreement as arrival, checklistWriteEvents, license, permit, seedNamedWork, terms,
+} from './checklistKnownLossKit';
+import { wantedChecklistDocs } from './checklistSelectionKit';
+import { quotedPlace } from './ownReadsKit';
+import { checkLines, deal, doc, itemsIn, Mem, sentNames, setup, val } from './reviewKit';
 
 const owner = { id: 'terms', text: 'Review terms' };
 const peer = { id: 'permit', text: 'Review the permit' };
@@ -11,22 +20,33 @@ const agreement = { dealId: 'd1', rec: doc(1, 'Agreement.pdf') };
 const amendment = { dealId: 'd1', rec: doc(2, 'Amendment.pdf') };
 const reason = 'Amendment.pdf: the pages could not  be read';
 
-async function correction(items: typeof owner[], mode = 'missing') {
-  const requested = [agreement, amendment];
+async function correction(
+  items: typeof owner[], mode: 'missing' | 'complete' | 'first' | 'peer-only' | 'not-requested' | 'upload' = 'missing',
+) {
+  const requested = mode === 'not-requested' ? [agreement] : [agreement, amendment];
   const using = mode === 'complete' ? requested : [agreement];
   const preparation = prepareSources(requested);
-  if (mode !== 'complete') preparation.missing.set(keyOf(amendment), reason);
+  const ledger = new Map();
+  if (mode === 'upload') {
+    recordUploadLoss(ledger, keyOf(amendment), { kind: 'upload', name: amendment.rec.name, reason: new Error(reason) });
+    preparation.excluded = excludedSources(ledger, [keyOf(amendment)]);
+  } else if (mode !== 'complete') {
+    preparation.missing.set(keyOf(amendment), reason);
+  }
   const planned = new Map([[owner.id, new Set(requested.map(({ rec }) => rec.docId))],
     [peer.id, new Set([agreement.rec.docId])]]);
   const ask = vi.fn(async (active: typeof owner[]) => Object.assign(
     new Map(active.map(({ id }): [string, Seen] => [id, { kind: 'ok', where: [] }])), { sent: using }));
   const input = {
-    items, using, planned, preparation, ledger: new Map(), ask,
-    correction: { requested, redo: new Map(items.map(({ id }) => [id, {}])) },
+    items, using, planned, preparation, ledger, ask,
+    correction: mode === 'first' ? undefined : {
+      requested, redo: new Map(items.filter(({ id }) => mode !== 'peer-only' || id === peer.id)
+        .map(({ id }) => [id, {}])),
+    },
     attempt: { holdBeforeAsk: false, onReplyLoss: 'withhold' as const, requiredPlaceIds: planned },
   };
   const result = await dispatchChecklistRows(input);
-  return { ask, result };
+  return { ask, result, ledger };
 }
 
 it('holds only the correction owner with an unprepared requested prerequisite', async () => {
@@ -47,6 +67,59 @@ it('dispatches an ordinary correction when its requested prerequisites are prepa
   const { ask, result } = await correction([owner], 'complete');
   expect(ask.mock.calls.map(([items]) => items)).toEqual([[owner]]);
   expect(result?.get(owner.id)?.kind).toBe('ok');
+});
+
+const invalid = { id: terms.id, result: 'not a checklist verdict' };
+const unusable = 'Its "result" has to be "ok", "finding" or "more".';
+const wantedOmission = "Agreement.pdf left this PC's copy or is not available here.";
+
+function correctionWork() {
+  const named = arrival;
+  const shared = new Mem();
+  const records = [named, license];
+  const ids = records.map(({ docId }) => docId);
+  seedNamedWork(shared, ids, false, [named.docId], ids);
+  const events = checklistWriteEvents(shared);
+  const failures = new MemoryFailures();
+  let replied = false;
+  const healthy = { id: permit.id, result: 'ok', where: [quotedPlace(license.docId)] };
+  const wanted = wantedChecklistDocs(records);
+  const check = setup((call) => {
+    const rows = itemsIn(call);
+    if (call.model !== 'standard' || !rows.length) return '{}';
+    events.push(`ask ${rows.map(({ tag }) => tag)} ${sentNames(call)}`);
+    if (replied) return { items: rows.map(({ tag }) => ({ ...healthy, id: tag })) };
+    replied = true;
+    return { items: [invalid] };
+  }, { d1: records }, {
+    shared, width: 3, failures,
+    checklist: () => ({ broad: [terms, permit], product: [], sector: [] }),
+    wanted: async (id, ids) => (await wanted(id, ids))
+      .filter(({ docId }) => !replied || docId !== named.docId),
+  });
+  return { ...check, shared, events, failures };
+}
+
+it('keeps a healthy correction peer without crediting the held owner on an unclassified wanted omission', async () => {
+  const check = correctionWork();
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1' }));
+    expect(check.events.filter((event) => event.startsWith('ask '))).toEqual([
+      'ask terms,permit Agreement.pdf,Permit.pdf', 'ask permit Permit.pdf',
+    ]);
+    expect(check.agentCalls).toHaveLength(0);
+    const lines = checkLines(check.shared);
+    const held = lines.find(({ item }) => item === terms.id);
+    expect(held).toMatchObject({ result: 'unsettled', why: wantedOmission });
+    expect(held?.docs ?? []).toEqual([]);
+    expect(lines.find(({ item }) => item === permit.id)).toMatchObject({ result: 'ok', docs: [license.docId] });
+    expect(check.failures.lines).toContainEqual(expect.objectContaining({
+      id: 'd1', cause: expect.stringContaining(unusable), reply: JSON.stringify(invalid),
+    }));
+  } finally {
+    await check.ai.close();
+  }
 });
 
 it.each(['unreadable', 'listed', 'prepared', 'outside-unit'] as const)(

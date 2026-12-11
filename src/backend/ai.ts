@@ -190,6 +190,7 @@ import {
 } from './checklistLosses';
 import {
   checklistDispatchSnapshot, checklistPriorReads, checklistReplyLoss, dispatchChecklistRows,
+  isChecklistCorrectionHold,
   type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
@@ -3833,8 +3834,19 @@ export function nodeAi(o: AiOptions) {
       const receipt = options.attempt.onReplyLoss === 'withhold' ? new Map<string, Set<string>>() : undefined;
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
         if (receipt) appendChecklistReceipt(receipt, seen.readFor);
+        const remembered = part.filter(({ id }) => {
+          if (!isChecklistCorrectionHold(seen.get(id))) return true;
+          readFor.delete(id);
+          receipt?.delete(id);
+          const original = redo?.get(id);
+          if (original) {
+            keptFailure('rejected checklist reply', dealId,
+              rejectedReply(model, JSON.stringify(original.said), true, original.why));
+          }
+          return false;
+        });
         rememberChecklistRead({
-          items: part, seen, track, planned, readFor, earlier: earlierSent, named,
+          items: remembered, seen, track, planned, readFor, earlier: earlierSent, named,
           awayByItem: options.own ? awayByItem : undefined,
         });
       };
