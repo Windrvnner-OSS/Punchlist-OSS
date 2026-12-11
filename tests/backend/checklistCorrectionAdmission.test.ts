@@ -69,6 +69,17 @@ it('dispatches an ordinary correction when its requested prerequisites are prepa
   expect(result?.get(owner.id)?.kind).toBe('ok');
 });
 
+it.each(['first', 'peer-only', 'not-requested'] as const)('leaves admission alone for %s', async (mode) => {
+  const { ask } = await correction([owner, peer], mode);
+  expect(ask.mock.calls.map(([items]) => items)).toEqual([[owner, peer]]);
+});
+
+it('holds the redo with the exact classified upload failure', async () => {
+  const { ask, result } = await correction([owner, peer], 'upload');
+  expect(ask.mock.calls.map(([items]) => items)).toEqual([[peer]]);
+  expect(result?.get(owner.id)).toMatchObject({ kind: 'weak', reason: `Amendment.pdf: ${reason}` });
+});
+
 const invalid = { id: terms.id, result: 'not a checklist verdict' };
 const unusable = 'Its "result" has to be "ok", "finding" or "more".';
 const wantedOmission = "Agreement.pdf left this PC's copy or is not available here.";
