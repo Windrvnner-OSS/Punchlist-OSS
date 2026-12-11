@@ -3,6 +3,10 @@
 type Construct = string | readonly [binding: string, count: number];
 type Entry = readonly [file: string, reason: string, constructs: readonly Construct[]];
 const exceptions: Entry[] = [
+  ["processChildGuardBridge.cjs", "Calls the owned launch through the guard's one-shot native sink.",
+    ["require: { spawn }", "raw call: spawn(file): child"]],
+  ["processChildGuardSinks.cjs", "Installs the guard at the shared native sinks.",
+    ["native binding: process.binding('process_wrap')", "native binding: process.binding('spawn_sync')"]],
   ["app/commandDescriptions.test.ts", "Discovers the actual action source files on disk.",
     ["non-literal import: modules: new URL(`../../src/app/actions/${file}`, import.meta.url).href"]],
   ["app/commandList.test.ts", "Discovers the actual command source files on disk.",

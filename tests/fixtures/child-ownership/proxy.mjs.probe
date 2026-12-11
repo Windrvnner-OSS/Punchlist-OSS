@@ -1,0 +1,7 @@
+import { spawn } from 'node:child_process';
+
+export { spawn as exportedSpawn };
+
+export function libraryProxy(file, args) {
+  return spawn(file, args);
+}

@@ -187,10 +187,14 @@ class Scanner {
   private inspectReference(node: Ast) {
     const parent = this.syntax.parents.get(node);
     if (parent?.type === 'MemberExpression' && !parent.computed && at(parent, 'property') === node) return;
+    if (parent && at(parent, 'label') === node) return;
     if (parent && wrappedValue(parent) === node) return;
     const resolved = target(this.syntax, node);
     if (!resolved) return;
-    if (restrictedMembers.has(resolved)) {
+    if (resolved === 'process#binding' && this.file === 'tests/processChildGuardSinks.cjs' &&
+      parent?.type === 'CallExpression' && at(parent, 'callee') === node) {
+      this.claim('native binding', this.syntax.text(parent));
+    } else if (restrictedMembers.has(resolved)) {
       this.found.push(`forbidden reference: ${this.syntax.text(node)}`);
     } else if (loaderTargets.has(resolved)) {
       this.loaderReference(node, parent);
@@ -269,8 +273,8 @@ export function scanChildOwnership(file: string, source: string): string[] {
     const text = fixtureText(node);
     // Only inspect strings that can contain executable loader, launch or PID signal syntax.
     if (!text || !fixtureOperation.test(text)) continue;
-    // A standalone name has no script operation to inspect.
-    if (text === source || /^\w+$/.test(text.trim())) continue;
+    // A standalone name or Node preload flag has no script operation to inspect.
+    if (text === source || /^(?:\w+|--require)$/.test(text.trim())) continue;
     const fixture = fixtureBinding(syntax, node) ?? '<unbound>';
     found.push(...new Scanner(file, new Syntax('fixture.ts', text), used, fixture).scan());
   }

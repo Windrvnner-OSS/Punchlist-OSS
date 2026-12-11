@@ -1,0 +1,24 @@
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { join } = require('node:path');
+
+async function run() {
+  const [marker, flag, payload] = process.argv.slice(2);
+  try {
+    const child = spawn(process.execPath, [join(__dirname, 'payload.cjs'), marker]);
+    const [code] = await once(child, 'close');
+    if (code !== 0) throw new Error('Fork payload exited ' + code);
+    process.send({ flag, payload, delivered: true });
+  } catch (error) {
+    if (error.code !== 'ERR_TEST_CHILD_OWNERSHIP') throw error;
+    process.send({ flag, payload, denial: error.message, code: error.code });
+  } finally {
+    process.disconnect();
+  }
+}
+
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+  if (process.connected) process.disconnect();
+});
