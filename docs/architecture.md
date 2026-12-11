@@ -561,7 +561,9 @@ journal bytes before changing the install metadata.
   then fails, heal restores it from the shared copy. Conversations commit one sealed save at a time locally and
   heal shares the same bytes if they could not be sent. Conversations stay Pending until shared delivery is
   verified. All three replay verified sealed saves and retain previously verified history when a shared listing
-  is partial. Round completion and attachment indexing jobs use a sealed effect claim before dispatch.
+  is partial. Missing selected placements leave replay incomplete. A verified foreign placement can disappear
+  without making the selected view incomplete. Round completion and attachment indexing jobs use a sealed effect
+  claim before dispatch.
 
   Every sealed save uses the same private recovery format. The exclusive publisher writes its exact bytes to a
   `<stem>.<pid>-<uuid>.sealed` file before reserving a small, schema-gated JSON state with an `input` reference.

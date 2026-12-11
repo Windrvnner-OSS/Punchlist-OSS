@@ -218,7 +218,7 @@ it('admits only placement metadata for foreign saves on the observing handle', (
   expect(admittedPlacement(folder, journalName)).toBeDefined();
   list.mockRestore();
   fs.unlinkSync(path.join(shared, name));
-  expect(adapter.poll()).toMatchObject({ incomplete: true });
+  expect(adapter.poll()).toMatchObject({ incomplete: false });
   expect(admittedPlacement(folder, name)).toBeUndefined();
   expect(admittedPlacement(folder, journalName)).toBeUndefined();
 });
@@ -275,4 +275,24 @@ it('clears a repaired discovery fault without re-emitting accepted history', () 
   fs.writeFileSync(file, sealed.bytes);
   expect(adapter.discoverPublished('check', () => false)).toEqual([]);
   expect(adapter.readEvidence()).toEqual([]);
+});
+
+it('distinguishes missing foreign and selected placements', () => {
+  const { folder, pending, shared } = fixture();
+  const selected = save();
+  const foreign = sealSave('check', 'other', 'foreign', [1], Buffer.from('foreign'));
+  const adapter = new SharedFolderAdapter(folder, pending, undefined, undefined, { kind: 'check', scope: 'deal' });
+  const selectedPath = path.join(shared, publishedName(selected));
+  const foreignPath = path.join(shared, publishedName(foreign));
+  fs.writeFileSync(selectedPath, selected.bytes);
+  fs.writeFileSync(foreignPath, foreign.bytes);
+  expect(adapter.poll()).toMatchObject({ records: [selected], incomplete: false });
+  fs.unlinkSync(foreignPath);
+  expect(adapter.poll()).toMatchObject({ records: [selected], incomplete: false });
+  fs.unlinkSync(selectedPath);
+  expect(adapter.poll()).toMatchObject({ records: [selected], incomplete: true });
+  fs.writeFileSync(selectedPath, selected.bytes);
+  const reads = vi.spyOn(folder, 'readPublishedBytes');
+  expect(adapter.poll()).toMatchObject({ records: [selected], incomplete: false });
+  expect(reads).toHaveBeenCalledExactlyOnceWith(publishedName(selected));
 });

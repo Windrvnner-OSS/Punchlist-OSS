@@ -20,7 +20,8 @@ function physicalName(parsed: ParsedName): string {
 
 export class PublishedSaveView {
   private readonly records = new Map<string, SealedSave>();
-  private readonly verifiedPaths = new Map<string, string>();
+  // Retain selected path observations even if a sibling evicts them from the handle.
+  private readonly verifiedPaths = new Set<string>();
   private projection?: ReturnType<PublishedSaveView['buildProjection']>;
 
   remember(sealed: SealedSave): boolean {
@@ -59,7 +60,6 @@ export class PublishedSaveView {
       this.records.has(parsed.digest);
     if (alreadyKnown && !scan.evidence.has(name)) return;
     if (entry && scan.selection && entry.scope !== scan.selection.scope && !scan.evidence.has(name)) {
-      this.verifiedPaths.set(name, entry.digest);
       return;
     }
     this.discover(name, parsed, alreadyKnown ? scan : collect);
@@ -79,11 +79,12 @@ export class PublishedSaveView {
       if (digest === null) incomplete = true;
       else if (digest) observed.add(digest);
     }
-    return disappeared || incomplete || this.historyMissing(observed);
+    return disappeared || incomplete || this.historyMissing(observed) ||
+      (!!scan.selection && [...scan.evidence.keys()].some((name) => parsePublishedName(name) && !listed.has(name)));
   }
 
   private observe(name: string, due: Set<string>, scan: Scan): string | null | undefined {
-    const known = this.verifiedPaths.get(name);
+    const known = this.verifiedPaths.has(name);
     const parsed = parsePublishedName(name);
     if (!parsed) return undefined;
     if (scan.blocked.has(physicalName(parsed))) {
@@ -94,15 +95,21 @@ export class PublishedSaveView {
     const entry = scan.index.get(name);
     if (entry && !due.has(name) && !scan.evidence.has(name) &&
         (known || (scan.selection && entry.scope !== scan.selection.scope))) {
-      this.verifiedPaths.set(name, entry.digest);
+      this.rememberPath(name, entry.scope, scan);
       return entry.digest;
     }
-    return this.discover(name, parsed, scan, due.has(name)) ? parsed.digest : null;
+    if (this.discover(name, parsed, scan, due.has(name))) return parsed.digest;
+    // Unscoped recovery can report a readable invalid placement without waiting for history.
+    return !scan.selection && scan.evidence.get(name)?.bytes ? undefined : null;
+  }
+
+  private rememberPath(name: string, scope: string, scan: Scan) {
+    if (!scan.selection || scan.selection.scope === scope) this.verifiedPaths.add(name);
   }
 
   private pathsDisappeared(seen: Set<string>): boolean {
     let missing = false;
-    for (const name of this.verifiedPaths.keys()) {
+    for (const name of this.verifiedPaths) {
       if (seen.has(name)) continue;
       this.verifiedPaths.delete(name);
       missing = true;
@@ -127,14 +134,14 @@ export class PublishedSaveView {
       }
       scan.onVerified(sealed);
       scan.index.admit(name, sealed, rotate);
-      this.verifiedPaths.set(name, sealed.sealedDigest);
+      this.rememberPath(name, sealed.scope, scan);
       scan.evidence.delete(name);
       return true;
     } catch (error) {
       scan.index.forget(name, parsed.kind);
       const cause = chained(`Reading published save ${name}`, error);
       scan.evidence.set(name, { name, bytes: bytes ?? undefined, error: cause });
-      return bytes !== null;
+      return false;
     }
   }
 
