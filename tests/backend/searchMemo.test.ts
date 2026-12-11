@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
 import { deepStrictEqual } from 'node:assert';
 import { expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
@@ -218,7 +219,7 @@ it.each([[1_000, 50], [2_000, 200]])(
       for (let queryIndex = 0; queryIndex < count; queryIndex++) {
         const query = queryIndex < queries.length ? queries[queryIndex] : `${queryIndex}`;
         const actual = await ai.rankDocuments!('deal', query);
-        expect(actual.ok).toBe(true);
+        expectOk(actual);
         deepStrictEqual(actual, await clean.rankDocuments!('deal', query));
       }
     }

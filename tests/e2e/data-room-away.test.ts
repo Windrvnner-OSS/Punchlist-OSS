@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A data room that cannot be reached for a while: its documents stay the deal's, and no check is taken as complete
 // on the part that could be read. The real backend on real folders, one PC, at deal scale; only the model is a stand-in.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { pcApp, newDeal } from './kit';
 import { N_ITEMS, N_DOCS, LIST, model, room, drop, back, val, recs, tally, saidLeft } from './awayKit';
@@ -17,7 +18,7 @@ describe('a data room that cannot be reached for a while', () => {
     expect(recs(A, dealId).length).toBe(N_DOCS); expect(saidLeft(A)).toBe(false);          // nothing is recorded as having left
     back(vdr);
     expect(recs(A, dealId).length).toBe(N_DOCS);
-    for (const r of some) expect((await docs.page(dealId, { doc: r.name, docId: r.docId }, 'p. 1')).ok).toBe(true);
+    for (const r of some) expectOk(await docs.page(dealId, { doc: r.name, docId: r.docId }, 'p. 1'));
     const ans = val(await A.backend.ai.answer({ dealId, message: 'Is agreement number 7 signed?', history: [], model: 'standard' }));
     expect(ans.read).toMatchObject({ of: N_DOCS });
     await A.backend.idle(); await A.backend.close();

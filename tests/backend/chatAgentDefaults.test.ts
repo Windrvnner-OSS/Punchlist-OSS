@@ -2,6 +2,7 @@
 // When the chat agent is given no limits, it reads `limits.searchPage`, `limits.compactAt`, `limits.docsPerCall` and
 // `limits.folderDocs` from the control file: how many rows of a search of the Q&A log make a page, how much of the room
 // a page may take, how many documents go into one call, and how large a folder is read without asking.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { chatAgent } from '../../src/backend/agent';
 import type { AgentKit, Ask, TalkAsk } from '../../src/backend/agentKit';
@@ -121,7 +122,7 @@ it('restarts a kept conversation without summarizing when its fresh Q&A request 
   const agent = chatAgent(testKit(kit), { compactAt: 40_000 });
   const input = { deals: ['d1'], withDeal: false, model: 'standard', about: '', history: '', must: {} };
   const first = await agent.answer({ ...input, message: 'What is open?' });
-  expect(first.ok).toBe(true);
+  expectOk(first);
   if (!first.ok) return;
   const answer = await agent.answer({ ...input, message: 'Check the Q&A.', thread: first.value.thread });
   expect(answer).toMatchObject({ ok: true, value: { text: 'Done.' } });

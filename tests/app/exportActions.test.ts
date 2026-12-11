@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,7 +52,7 @@ describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeC
       n: index + 1, text: `Question ${index + 1}`, askedBy: senders[index % senders.length],
       received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
     } as const));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     const wanted = dealQuestions(store.get(), dealId).filter((record) => record.askedBy === 'Lénder A');
     const to = path.join(root, `questions.${ext}`);
     expect(await ExportQuestions.run(store, { dealId, to, from: 'LENDER A' })).toEqual(ok({
@@ -75,7 +76,7 @@ describe.each(codecs)('$ext exports', { timeout: processTimeout }, ({ ext, makeC
       n: index + 1, text: `Question ${index + 1}`, askedBy: index % 2 ? 'Lender A' : 'B',
       received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
     } as const));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     const questions = dealQuestions(store.get(), dealId);
     for (const row of questions.slice(0, 101)) {
       store.get().conflicts[row.id] = {

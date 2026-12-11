@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { nodeAi } from '../../src/backend/ai';
 import { memoEvidenceAvailable, readWithEvidence } from '../../src/backend/readEvidence';
 import { ok } from '../../src/domain/result';
@@ -64,7 +65,7 @@ it.each(['unavailable', 'wide', 'departed'])('does not write up a risk from part
   const ai = nodeAi({ docs, keeper, service: svc, repo, width: 2, retry: { sleep: async () => {} } });
   try {
     const memo = await ai.memo!('d1');
-    expect(memo.ok, JSON.stringify(memo)).toBe(true);
+    expectOk(memo);
     const expected = mode === 'unavailable' ? [] : mode === 'departed' ? [own[0]] : own;
     expect(batches.flat()).toEqual(expected.map(({ docId }) => docId));
     expect(ratings).toHaveLength(mode === 'unavailable' ? 0 : 1);
@@ -142,7 +143,7 @@ it('batches the memo rating presence walk for 2,000 findings', async () => {
   const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
   try {
     const memo = await ai.memo!('d1');
-    expect(memo.ok, JSON.stringify(memo)).toBe(true);
+    expectOk(memo);
     expect(confirm.mock.calls.length).toBeLessThan(10);
   } finally {
     await ai.close();
@@ -164,7 +165,7 @@ it('reports a departed clean draft when reading the surviving comparison', async
       return ok({ reply: { text: 'The surviving comparison' }, sent: [] });
     },
   });
-  expect(result.ok).toBe(true);
+  expectOk(result);
   expect(notice).toHaveBeenCalledWith([expect.stringContaining(clean.name)]);
 });
 
@@ -206,7 +207,7 @@ it('shows a finding with a saved rating as unrated while its cited evidence is w
   const ai = nodeAi({ docs, keeper, shared, service: svc, repo, turns: 1, retry: { sleep: async () => {} } });
   try {
     const memo = await ai.memo('d1');
-    expect(memo.ok, JSON.stringify(memo)).toBe(true);
+    expectOk(memo);
     expect(val(memo).ratings).toEqual({ f_1: 'Low' });
     expect(checkLines(shared).flatMap(({ rated }) => rated ?? [])).toContainEqual(
       expect.objectContaining({ id: 'f_1', rating: 'Low' }),

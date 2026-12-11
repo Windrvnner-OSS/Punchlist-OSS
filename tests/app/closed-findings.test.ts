@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -50,7 +51,7 @@ describe('closed findings brought into question', () => {
   it('reopening a marked closed finding keeps the mark, so it asks to be updated', async () => {
     const { store, dealId, ids: [id] } = await setup(1);
     const r = await store.dispatch(SetFindingStatus, { dealId, findingId: id, status: 'open' });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().findings[id]).toMatchObject({ status: 'open', updated: true });
     await store.undo((r as any).value.opId);
     expect(store.get().findings[id]).toMatchObject({ status: 'closed', updated: true });

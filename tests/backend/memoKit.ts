@@ -1,6 +1,7 @@
+import { expectOk } from '../expectOk';
 import { MemoryJournal } from '../adapters/memoryJournal';
 import { withEvidenceDocs } from './evidenceDocsKit';
-import { expect } from 'vitest';
+import type { Result } from '../../src/domain/result';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -67,9 +68,9 @@ export function setup(
   return { ai, rates, sums, groups, repo, shared, svc };
 }
 
-export function val<Value>(result: { ok: boolean; value?: Value }): Value {
-  expect(result.ok).toBe(true);
-  return result.value as Value;
+export function val<Value>(result: Result<Value>): Value {
+  expectOk(result);
+  return result.value;
 }
 
 export async function deal(repo: MemRepo) {

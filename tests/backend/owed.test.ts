@@ -2,6 +2,7 @@
 // A finding in two versions that nobody has chosen between cannot take the backend's mark. The run goes on, the
 // mark is owed in the deal's shared check log, and the next run on any PC writes it once a version is chosen.
 import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -40,24 +41,24 @@ const lines = (shared: Mem) => [...shared.files.entries()].filter(([n]) => n.sta
 describe('a mark on a finding in two versions', () => {
   it('waits instead of stopping the run, and is written by a later run on another PC once a version is chosen', async () => {
     const { recs, repo, shared, f, onA, onB } = await setUp();
-    expect((await onA.firstPass('d1')).ok).toBe(true);
+    expectOk(await onA.firstPass('d1'));
     repo.peer.edit('finding', 'f_1', { ...f, note: 'sroe: chased the sponsor' }, { by: 'sroe', from: 'PC B', at: clock() }); await repo.sync();
     recs.splice(1, 1);                                                             // the bond letter is withdrawn from the data room
 
     const second = await onA.firstPass('d1');
-    expect(second.ok).toBe(true);                                                  // the run is not stopped by one finding
+    expectOk(second);                                                  // the run is not stopped by one finding
     expect(second.ok && second.value.marked).toEqual([]);
     expect(lines(shared).filter((l) => l.owed)).toEqual([expect.objectContaining({ owed: { finding: 'f_1', why: GONE } })]);
     expect(((await repo.get('finding', 'f_1')) as any).value.envelope.data.updated).toBe(false);
 
     // still in two versions: a second run waits again and does not owe it twice
-    expect((await onA.firstPass('d1')).ok).toBe(true);
+    expectOk(await onA.firstPass('d1'));
     expect(lines(shared).filter((l) => l.owed)).toHaveLength(1);
 
     // a person chooses (this PC's version); the next run, on the other PC, writes the mark and says it is paid
     const cur: any = (await repo.get('finding', 'f_1') as any).value;
     const chose = await repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: cur.envelope.data, expectedRev: cur.rev, resolves: cur.conflict.map((v: any) => v.id) }] });
-    expect(chose.ok).toBe(true);
+    expectOk(chose);
     const third = await onB.firstPass('d1');
     expect(third.ok && third.value.marked).toContain('f_1');
     const after: any = (await repo.get('finding', 'f_1') as any).value.envelope.data;
@@ -65,7 +66,7 @@ describe('a mark on a finding in two versions', () => {
     expect(lines(shared).filter((l) => l.paid)).toEqual([expect.objectContaining({ paid: { finding: 'f_1', why: GONE } })]);
 
     // paid: nothing more is owed or written
-    expect((await onA.firstPass('d1')).ok).toBe(true);
+    expectOk(await onA.firstPass('d1'));
     expect(lines(shared).filter((l) => l.paid)).toHaveLength(1);
   });
 
@@ -73,12 +74,13 @@ describe('a mark on a finding in two versions', () => {
     const { recs, repo, shared, f, onA } = await setUp();
     // another open finding keeps the deal's runs going once f_1 is closed
     await repo.transaction({ writes: [{ kind: 'finding', id: 'f_2', data: { ...f, id: 'f_2', title: 'Other', sources: [{ doc: 'Credit agreement.pdf', loc: 'p. 2', docId: recs[0].docId }] }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'finding', id: 'f_2' }] } });
-    expect((await onA.firstPass('d1')).ok).toBe(true);
+    expectOk(await onA.firstPass('d1'));
     repo.peer.edit('finding', 'f_1', { ...f, note: 'sroe' }, { by: 'sroe', from: 'PC B', at: clock() }); await repo.sync();
     recs.splice(1, 1);
-    expect((await onA.firstPass('d1')).ok).toBe(true);
+    expectOk(await onA.firstPass('d1'));
     const cur: any = (await repo.get('finding', 'f_1') as any).value;
-    expect((await repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { ...cur.envelope.data, status: 'closed' }, expectedRev: cur.rev, resolves: cur.conflict.map((v: any) => v.id) }] })).ok).toBe(true);
+    expectOk(await repo.transaction({ writes: [{ kind: 'finding', id: 'f_1', data: { ...cur.envelope.data,
+      status: 'closed' }, expectedRev: cur.rev, resolves: cur.conflict.map((v: any) => v.id) }] }));
     const r = await onA.firstPass('d1');
     expect(r.ok && r.value.marked).toEqual([]);
     expect(((await repo.get('finding', 'f_1')) as any).value.envelope.data.updated).toBe(false);
@@ -87,10 +89,10 @@ describe('a mark on a finding in two versions', () => {
 
   it('waits too when the other version arrives between the read and the write', async () => {
     const { recs, repo, shared, f, onA } = await setUp({ staleOnce: true });
-    expect((await onA.firstPass('d1')).ok).toBe(true);
+    expectOk(await onA.firstPass('d1'));
     repo.peer.edit('finding', 'f_1', { ...f, note: 'sroe' }, { by: 'sroe', from: 'PC B', at: clock() }); await repo.sync();
     recs.splice(1, 1);
-    expect((await onA.firstPass('d1')).ok).toBe(true);
+    expectOk(await onA.firstPass('d1'));
     expect(lines(shared).filter((l) => l.owed)).toHaveLength(1);
   });
 });

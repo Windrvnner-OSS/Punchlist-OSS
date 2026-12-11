@@ -3,6 +3,7 @@
  * `make` gives a fresh store, a way to open a second writer on the same storage (another tab, or another PC),
  * and, where the adapter can simulate it, a way to make storage refuse the second write of the next transaction.
  */
+import { expectOk } from '../expectOk';
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { Repository } from '../../src/ports';
 
@@ -68,7 +69,8 @@ export function contract(name: string, make: () => Made) {
     it('a deleted record is gone, can be created again, and carries on its rev count, so a copy read before the delete is refused', async () => {
       await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { a: 1 }, expectedRev: null }] });
       await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { a: 2 }, expectedRev: 1 }] });
-      const d = await repo.transaction({ writes: [], deletes: [{ kind: 'question', id: 'q1', expectedRev: 2 }] }); expect(d.ok).toBe(true);
+      const d = await repo.transaction({ writes: [], deletes: [{ kind: 'question', id: 'q1', expectedRev: 2 }] });
+      expectOk(d);
       const g = await repo.get('question', 'q1'); expect(g.ok && g.value).toBeNull();
       const stale = await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { a: 3 }, expectedRev: 2 }] }); expect(!stale.ok && stale.error.kind).toBe('conflict');
       // the delete is a version too: created again it is rev 4, and a save from a copy read before the delete names
@@ -82,7 +84,7 @@ export function contract(name: string, make: () => Made) {
       await repo.transaction({ writes: [{ kind: 'question', id: 'q1', data: { dealId: 'd1' }, expectedRev: null }], index: { dealId: 'd1', add: [{ kind: 'question', id: 'q1' }] }, audit: [a] });
       await repo.transaction({ writes: [{ kind: 'question', id: 'q9', data: { dealId: 'd2' }, expectedRev: null }], index: { dealId: 'd2', add: [{ kind: 'question', id: 'q9' }] } });
       const r = await repo.transaction({ writes: [{ kind: 'tombstone', id: 'd1', data: { kind: 'deal', id: 'd1' }, expectedRev: null }], deletes: [{ kind: 'deal', id: 'd1', expectedRev: 1 }], purgeDeal: 'd1', index: { dealId: '_', remove: [{ kind: 'deal', id: 'd1' }], add: [{ kind: 'tombstone', id: 'd1' }] } });
-      expect(r.ok).toBe(true);
+      expectOk(r);
       const q = await repo.get('question', 'q1'); const l = await repo.list('question', 'd1'); const au = await repo.audit('q1'); const d = await repo.get('deal', 'd1'); const t = await repo.list('tombstone', '_'); const other = await repo.get('question', 'q9');
       expect(q.ok && q.value).toBeNull(); expect(l.ok && l.value).toEqual([]); expect(au.ok && au.value).toEqual([]); expect(d.ok && d.value).toBeNull();
       expect(t.ok && t.value.map((x) => x.id)).toEqual(['d1']); expect(other.ok && other.value?.rev).toBe(1);
@@ -94,7 +96,7 @@ export function contract(name: string, make: () => Made) {
       const del = (rev = 1) => repo.transaction({ writes: [{ kind: 'tombstone', id: 'd1', data: { kind: 'deal', id: 'd1' }, expectedRev: null }], deletes: [{ kind: 'deal', id: 'd1', expectedRev: rev }], index: { dealId: '_', remove: [{ kind: 'deal', id: 'd1' }], add: [{ kind: 'tombstone', id: 'd1' }] } });
       const ids = async (kind: 'deal' | 'question' | 'tombstone', under: string) => { const l = await repo.list(kind, under); return l.ok ? l.value.map((x) => x.id) : null; };
       // deleted, nothing removed: the deal is gone from the list of deals, what is under it is still there
-      expect((await del()).ok).toBe(true);
+      expectOk(await del());
       expect(await ids('deal', '_')).toEqual([]); expect(await ids('tombstone', '_')).toEqual(['d1']); expect(await ids('question', 'd1')).toEqual(['q1']);
       const au = await repo.audit('q1'); expect(au.ok && au.value.length).toBe(1);
       // put back
@@ -103,9 +105,10 @@ export function contract(name: string, make: () => Made) {
       expect(await ids('deal', '_')).toEqual(['d1']); expect(await ids('tombstone', '_')).toEqual([]); expect(await ids('question', 'd1')).toEqual(['q1']);
       const q = await repo.get('question', 'q1'); expect(q.ok && q.value?.rev).toBe(1);
       // deleted again (from rev 3, as put back), and this time what is under it is removed in a later transaction of its own
-      expect((await del()).ok).toBe(false); expect((await del(3)).ok).toBe(true);
+      expect((await del()).ok).toBe(false);
+      expectOk(await del(3));
       const gone = await repo.transaction({ writes: [{ kind: 'tombstone', id: 'd1', data: { kind: 'deal', id: 'd1', again: true }, expectedRev: 'any' }], purgeDeal: 'd1' });
-      expect(gone.ok).toBe(true);
+      expectOk(gone);
       const q2 = await repo.get('question', 'q1'); const au2 = await repo.audit('q1'); const t = await repo.list('tombstone', '_');
       expect(q2.ok && q2.value).toBeNull(); expect(await ids('question', 'd1')).toEqual([]); expect(au2.ok && au2.value).toEqual([]); expect(await ids('deal', '_')).toEqual([]);
       expect(t.ok && t.value.map((x) => [x.id, (x.envelope.data as any).again])).toEqual([['d1', true]]);

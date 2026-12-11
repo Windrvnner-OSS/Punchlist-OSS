@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
 import { currentStopSignal } from '../../src/backend/signInToken';
@@ -215,7 +216,7 @@ it('drops a held batch when the PC wakes between reading the round and claiming 
     await vi.advanceTimersByTimeAsync(WATCH);
 
     mayReturn.resolve();
-    expect((await run).ok).toBe(true);
+    expectOk(await run);
     expect(log().filter((line) => line.pc === OFFICE && line.item === item.id)).toEqual([]);
   } finally {
     await close();
