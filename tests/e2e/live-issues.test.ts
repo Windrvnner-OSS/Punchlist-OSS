@@ -4,6 +4,7 @@
 // A two-page PDF list of seven points: one repeats a finding already
 // raised, one repeats an earlier point, the rest are new, and a heading and a closing note raise nothing.
 //   npm run e2e:live -- tests/e2e/live-issues.test.ts
+import { expectOk } from '../expectOk';
 import { plainCited } from '../../src/domain/citedValue';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';
@@ -50,7 +51,7 @@ describe.skipIf(!KEY)('an issues list on Claude (live)', () => {
       expect(ps.filter((p) => p.same).length).toBe(2);
       expect(ps.every((p) => p.title && WORKSTREAMS.includes(p.workstream))).toBe(true);
       const imported = await A.store.dispatch(ImportIssuesList, { dealId, doc: doc.value.docId, list: doc.value.doc, points: ps.map((p) => ({ n: p.n, text: p.text, title: p.title, workstream: p.workstream, ...(p.same ? ('finding' in p.same ? { join: p.same.finding } : { after: p.same.point }) : {}) })) });
-      expect(imported.ok).toBe(true);
+      expectOk(imported);
       expect(dealFindings(A.store.get(), dealId).length).toBe(3 + 5);
     } finally { A.backend.close(); }
   }, 240_000);

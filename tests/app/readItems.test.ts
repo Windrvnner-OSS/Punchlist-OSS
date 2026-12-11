@@ -1,4 +1,5 @@
 // ListChecklistItems and GetChecklistItem: a deal's checklist, in the app's order, read by id (#1616).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -27,8 +28,8 @@ async function twoDeals() {
   await made.store.dispatch(CreateDeal, { name: 'Other', folders: [] });
   const other = Object.values(made.store.get().deals).find((deal) => !before.has(deal.id))!.id;
   await made.store.loadDeal(other);
-  expect((await made.store.dispatch(AddDealItems, { dealId, items: wanted(30, 'Own') })).ok).toBe(true);
-  expect((await made.store.dispatch(AddDealItems, { dealId: other, items: wanted(3, 'Foreign') })).ok).toBe(true);
+  expectOk(await made.store.dispatch(AddDealItems, { dealId, items: wanted(30, 'Own') }));
+  expectOk(await made.store.dispatch(AddDealItems, { dealId: other, items: wanted(3, 'Foreign') }));
   return { made, dealId, other };
 }
 
@@ -64,7 +65,7 @@ describe('ListChecklistItems', () => {
     const layers = [['Plain', 'deal'], ['Sector', 'sector'], ['Broad', 'broad']] as const;
     for (const [text, layer] of layers) {
       const items = [{ text, from: [{ layer, value: '' }] }];
-      expect((await made.store.dispatch(AddDealItems, { dealId, items })).ok).toBe(true);
+      expectOk(await made.store.dispatch(AddDealItems, { dealId, items }));
     }
     const result = await ListChecklistItems.run(made.store, ListChecklistItems.input.parse({ deal: dealId }));
     const texts = result.ok ? result.value.items.map((item) => item.text) : [];

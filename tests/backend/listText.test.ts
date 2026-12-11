@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Exercises the document text codec directly with LibreOffice and PDF.js.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -20,7 +21,7 @@ describe.skipIf(!has)('a list in a document, as lines', () => {
     const codec = libreOfficeSheets(lo);
     for (const name of ['list.docx', 'list.pdf']) {
       const r = await codec.text!(new Uint8Array(fs.readFileSync(path.join(dir, name))), name);
-      expect(r.ok).toBe(true); if (!r.ok) return;
+      expectOk(r);
       expect(r.value.split('\n').map((l) => l.trim()).filter(Boolean)).toEqual(LIST);
     }
   }, 240_000);

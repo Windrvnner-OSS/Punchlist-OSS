@@ -1,4 +1,5 @@
 // ListAvailableDeals and SearchAllDeals: every shared deal, and a search across all of the person's deals.
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { ListAvailableDeals } from '../../src/app/actions/readDeals';
 import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
@@ -73,7 +74,7 @@ describe('SearchAllDeals', () => {
     }
     state.members[memberId(deals[2].id, state.user!.name)].on = false;
     const result = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'lease issue' }));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     const named = result.value.hits.map((hit) => [hit.kind, hit.dealId]);
     expect(named).toEqual([['finding', deals[0].id], ['finding', deals[1].id]]);

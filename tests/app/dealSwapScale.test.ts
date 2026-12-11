@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { expect, test, vi } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
 import { initialState } from '../../src/app/state';
@@ -33,7 +34,7 @@ test.each([false, true])('plans a checklist swap of 1.1 million candidates with 
   const plan = EditDeal.plan(state, { dealId: deal.id, product: 'Equity', swap: true }, {
     at, actor: 'Reviewer', firm: 'Example', opId: 'operation', ids: { next: () => '' }, commands: new Map(),
   });
-  expect(plan.ok).toBe(true);
+  expectOk(plan);
   if (!plan.ok) return;
   expect(plan.value.upserts.slice(1).map(({ record }) => [record.id, record.off])).toEqual(
     items.map((item) => [item.id, !off]),

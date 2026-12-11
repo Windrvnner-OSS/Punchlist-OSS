@@ -1,4 +1,5 @@
 // Regressions for defects in records, imports and exports.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
@@ -92,9 +93,10 @@ describe('an Answered question keeps its response', () => {
     const r = await s.dispatch(SetResponse, { dealId, questionId: q.id, response: '' }, { quiet: true });
     expect(!r.ok && r.error.message).toMatch(/Change its status before clearing the response/);
     expect(s.get().questions[q.id]).toMatchObject({ status: 'answered', response: '1.25x' });
-    expect((await s.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text', value: 'What is the lock-up ratio?' }, { quiet: true })).ok).toBe(true);
+    expectOk(await s.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'text',
+      value: 'What is the lock-up ratio?' }, { quiet: true }));
     await s.dispatch(SetQuestionStatus, { dealId, questionId: q.id, status: 'open' });
-    expect((await s.dispatch(SetResponse, { dealId, questionId: q.id, response: '' }, { quiet: true })).ok).toBe(true);
+    expectOk(await s.dispatch(SetResponse, { dealId, questionId: q.id, response: '' }, { quiet: true }));
   });
 });
 
