@@ -116,16 +116,12 @@ export function oneOfEqual(heads: Ver[], kind: RecordKind, graph: VersionGraph):
   return distinct;
 }
 
-/**
- * A record made the same way on two PCs: a question (two PCs make the same question only by importing the same list,
- * its id made from the row), or a finding made from an issues list's point, known by `aiTitle`, which only such
- * an import sets on a creation.
- */
+/** A question, deterministic checklist item, or finding from an issues list can be created on two PCs. */
 const madeTwice = (kind: RecordKind, version: Ver) => {
-  if (kind === 'question') return true;
+  if (kind === 'question' || kind === 'item') return true;
   return kind === 'finding' && !version.del && (version.data as { aiTitle?: unknown } | undefined)?.aiTitle === true;
 };
-/** a version that made the record, by an import another PC may have made too */
+/** A version that created the record independently of any other version. */
 const isCreation = (kind: RecordKind, version: Ver) =>
   !version.del && !version.beside && version.base.length === 0 && madeTwice(kind, version);
 const sameQuestion = (a: Ver, b: Ver) => sameImported(a.data, b.data);
@@ -138,10 +134,9 @@ export function mayBeOneImport(heads: Ver[], kind: RecordKind): boolean {
 
 /**
  * A question made on two PCs that says the same thing is one question, even after one PC changed or deleted its
- * copy: the other PC's creation is set aside as the same creation, and the change stands. Only questions: other kinds
- * whose ids are made from what they are (members, checklist items, the firm's list) are made again by a person's
- * choice, which stays a choice. The two imports may have numbered it differently (one PC already held the file's
- * number, or the row had none): the number is display data, not what the question says, so that is still one question,
+ * copy: the other PC's creation is set aside as the same creation, and the change stands. The two imports may have
+ * numbered it differently (one PC already held the file's number, or the row had none). The display number can
+ * differ and still refer to the same question,
  * never a choice for a person. The higher number stands, in every PC alike: a PC gives a row a number other than the
  * file's only past numbers it holds. Findings an issues list made are set aside the same way: the creation the
  * model titled on the other PC is the same creation, so a person's close or edit before the sync stands and nobody is
@@ -193,8 +188,8 @@ function withoutUndoneTwins(heads: Ver[], kind: RecordKind, graph: VersionGraph)
   });
 }
 
-/** the creations among the versions behind these, withdrawn ones passed over */
-function creationsBelow(bases: string[], kind: RecordKind, graph: VersionGraph): Ver[] {
+/** The versions behind these, excluding withdrawn branches. */
+function versionsBelow(bases: string[], graph: VersionGraph): Ver[] {
   const out: Ver[] = [];
   const seen = new Set<string>();
   const walk = [...bases];
@@ -204,11 +199,14 @@ function creationsBelow(bases: string[], kind: RecordKind, graph: VersionGraph):
     seen.add(ver);
     const version = graph.version(ver);
     if (!version) continue;
-    if (isCreation(kind, version)) out.push(version);
+    out.push(version);
     appendAll(walk, version.base);
   }
   return out;
 }
+
+const creationsBelow = (bases: string[], kind: RecordKind, graph: VersionGraph) =>
+  versionsBelow(bases, graph).filter((version) => isCreation(kind, version));
 
 type Snapshot = { kind?: unknown; snapshot?: unknown; removedWith?: unknown; undoesImport?: unknown };
 const noteOf = (version: Ver) => version.data as Snapshot | undefined;
@@ -270,20 +268,54 @@ function newestCopyFirst(heads: Ver[]): Ver[] {
     .map((x) => x.head);
 }
 
-/**
- * A checklist item's write that changed only bookkeeping (its sources, say) never stands beside one that turned the
- * item off or on: it is read as that one (linking design, section 5). Only items: other kinds have no such writes.
- */
-export function bookkeepingGivesWay(heads: Ver[], graph: VersionGraph): Ver[] {
-  const sameAsBase = (head: Ver) => {
-    if (head.del || head.base.length === 0) return false;
-    return head.base.every((ver) => {
-      const parent = graph.version(ver);
-      return !!parent && !parent.del && sameContent(parent.data, head.data);
-    });
-  };
-  const changed = heads.filter((head) => !sameAsBase(head));
-  return changed.length >= 1 ? changed : heads;
+/** #2: Fold equivalent re-creations before equal heads can obscure a person's edit, including Clear. */
+function itemRecreationsGiveWay(heads: Ver[], graph: VersionGraph): Ver[] {
+  if (heads.length < 2) return heads;
+  const origins = heads.filter((head) => !head.del && !head.beside && head.base.length)
+    .flatMap((later) => creationsBelow(later.base, 'item', graph));
+  return heads.filter((head) => !isCreation('item', head)
+    || !origins.some((origin) => origin.ver !== head.ver && sameContent(origin.data, head.data)));
+}
+
+/** The bases of a write that changed only item bookkeeping. */
+function bookkeepingParents(head: Ver, graph: VersionGraph): Ver[] {
+  if (head.del || head.beside) return [];
+  const parents = standingParents(graph, head);
+  return parents.length === head.base.length && parents.every((parent) => !parent.del
+    && sameContent(parent.data, head.data)) ? parents : [];
+}
+
+/** #2: A bookkeeping edit gives way only when another tip already carries the history it preserves. */
+function bookkeepingCovered(head: Ver, other: Ver, graph: VersionGraph): boolean {
+  const walk = bookkeepingParents(head, graph);
+  if (!walk.length || other.del || other.beside || sameContent(head.data, other.data)) return false;
+  const history = versionsBelow(other.base, graph);
+  const known = new Set(history.map(({ ver }) => ver));
+  const creations = history.filter((version) => isCreation('item', version));
+  while (walk.length) {
+    const parent = walk.pop()!;
+    if (known.has(parent.ver)) continue;
+    known.add(parent.ver);
+    const twin = isCreation('item', parent) && creations.some((origin) => sameContent(origin.data, parent.data));
+    if (twin) continue;
+    const bases = bookkeepingParents(parent, graph);
+    if (!bases.length) return false;
+    appendAll(walk, bases);
+  }
+  return true;
+}
+
+function bookkeepingGivesWay(heads: Ver[], graph: VersionGraph): Ver[] {
+  const changed = heads.filter((head) =>
+    !heads.some((other) => other !== head && bookkeepingCovered(head, other, graph)));
+  return changed.length ? changed : heads;
+}
+
+/** Resolve duplicate and bookkeeping item writes while preserving competing content edits. */
+export function itemHeads(tips: Ver[], graph: VersionGraph): Ver[] {
+  if (tips.length < 2) return tips;
+  const recreated = itemRecreationsGiveWay(tips, graph);
+  return oneOfEqual(bookkeepingGivesWay(recreated, graph), 'item', graph);
 }
 
 /**

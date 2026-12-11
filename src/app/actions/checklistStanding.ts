@@ -1,14 +1,17 @@
 /** Every checklist item of a deal and how it stands, with the sources that settled it, handed back as data (#1625). */
 import { z } from 'zod';
+import { plainCited } from '../../domain/citedValue';
+import type { ItemResolution } from '../../domain/checklist';
 import type { Finding, Tombstone } from '../../domain/model';
-import { fail, rejected, type Result } from '../../domain/result';
+import { fail, ok, rejected, type Result } from '../../domain/result';
 import type { ChecklistRow } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { askedLinks, type AskedQuestion } from '../asking';
 import { checklistRowsOf, listedChecklistRows } from '../checklistView';
 import { settled } from '../settled';
-import { itemStanding, type ItemKind } from '../state';
+import { itemStanding, type ItemKind, type State } from '../state';
 import type { Store } from '../store';
+import { resolutionDocuments } from './markItems';
 import { pageField, paged, readDeal } from './reads';
 
 const checklistDealInput = z.strictObject({
@@ -31,12 +34,28 @@ const FILTERS = ['all', 'finding', 'gone', 'gap', 'open', 'person', 'satisfied',
 type StandingRow = ChecklistRow & {
   standing: ItemKind | 'off';
   asked: AskedQuestion[];
+  resolution?: ItemResolution;
+  sourceStatus?: 'source no longer present';
+  sourceResponse?: string;
   section?: string;
   subsection?: string;
   finding?: Finding;
   versions?: number;
   gone?: Tombstone;
 };
+
+/** #2: Availability describes the citation as it stands now without changing the stored mark. */
+function describeSource(state: State, dealId: string, row: StandingRow, documents: ReadonlySet<string>): StandingRow {
+  const source = row.resolution?.status === 'resolved' ? row.resolution.source : undefined;
+  if (!source || source.kind === 'note') return row;
+  if (source.kind === 'document' && documents.has(source.docId)) return row;
+  if (source.kind === 'response') {
+    const question = state.questions[source.questionId];
+    const response = question?.dealId === dealId ? plainCited(question.response) : '';
+    if (response.trim()) return { ...row, sourceResponse: response };
+  }
+  return { ...row, sourceStatus: 'source no longer present' };
+}
 
 export const ChecklistStanding = defineAction({
   name: 'ChecklistStanding',
@@ -62,7 +81,11 @@ export const ChecklistStanding = defineAction({
     const rows = listedChecklistRows(state, checklist, kept).map((row): StandingRow => {
       const item = state.items[row.id];
       const kind = checklist.kinds.get(row.id);
-      const details = { section: item?.section, subsection: item?.subsection, asked: asked(row.id, row.findingId) };
+      const details = {
+        section: item?.section, subsection: item?.subsection,
+        asked: asked(row.id, row.findingId, kind === 'gap'),
+        ...(item?.resolution && { resolution: item.resolution }),
+      };
       if (!kind) return { ...row, ...details, standing: 'off' };
       const { finding, versions, gone } = itemStanding(state, deal.value.id, row);
       return {
@@ -74,6 +97,12 @@ export const ChecklistStanding = defineAction({
         ...(gone && { gone }),
       };
     });
-    return { ok: true, value: { ...paged(rows, input.page), counts: checklist.counts } };
+    const page = paged(rows, input.page);
+    const hasDocument = page.items.some(({ resolution }) =>
+      resolution?.status === 'resolved' && resolution.source.kind === 'document');
+    const documents = hasDocument ? await resolutionDocuments(store, deal.value.id) : ok(new Set<string>());
+    if (!documents.ok) return documents;
+    const items = page.items.map((row) => describeSource(state, deal.value.id, row, documents.value));
+    return ok({ ...page, items, counts: checklist.counts });
   },
 });

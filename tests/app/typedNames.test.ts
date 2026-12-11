@@ -94,6 +94,7 @@ test.each([
   ['import items', { ids: 'none' }, 'ApplyChecklistImport'],
   ['import questions', { ids: 'none', flags: ['preview'] }, 'PreviewQaImport'],
   ['close settled', { ids: 'none' }, 'CloseSettledQuestions'],
+  ['mark items', { ids: 'one' }, 'MarkItems'],
   ['add unresolved', { ids: 'none', flags: ['preview'] }, 'PreviewUnresolved'],
   ['status', { ids: 'none' }, 'AppStatus'],
   ['status', { ids: 'none', flags: ['deal'] }, 'DealStatus'],

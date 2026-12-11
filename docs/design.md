@@ -233,6 +233,24 @@ apply.
 - Retrying before an apply: send the preview's `points` and `links`, so the retry keeps them.
 - Retrying after an apply: pass an empty points list and only the failed keys.
 
+### Checklist gap answers and resolution
+
+`items --standing --filter gap` shows each gap's need and the numbers, IDs, and responses of linked questions.
+Use the need as `--question` and the response as `--answer` with `check answers` for a verdict and reason.
+A person records the resolution with `mark items ITEM --status resolved` and one of these sources.
+
+- `--doc-id DOC`, with an optional `--page NUMBER`
+- `--question-id QUESTION` for a response on a question in the deal
+- `--note TEXT`
+
+`mark items ITEM --status not-resolved --reason TEXT` leaves a gap with the reason. `--status clear` removes the
+mark and returns the item to its check and finding standing. Each change returns an operation ID for `undo`.
+Standing shows the original citation and reports `source no longer present` when a document or response disappears.
+
+`close settled --preview` shows eligible open questions and what settled their items. Select question IDs with
+`close settled QUESTION...` and approve the reviewed receipt with `--approve RECEIPT`. Undo restores the question
+statuses and keeps the item marks.
+
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument.

@@ -1,3 +1,4 @@
+import { plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
 import type { NamedItem, State } from './state';
 import { workstreamFor } from './checklistWorkstream';
@@ -26,7 +27,7 @@ export function findingAskTarget(state: Pick<State, 'items'>, finding: Finding, 
   };
 }
 
-export type AskedQuestion = { id: string; number: number; status: Question['status'] };
+export type AskedQuestion = { id: string; number: number; status: Question['status']; response?: string };
 
 function addLink(index: Map<string, Question[]>, id: string | undefined, question: Question) {
   if (!id) return;
@@ -47,11 +48,13 @@ export function askedLinks(state: Pick<State, 'questions'>, dealId: string) {
     addLink(byItem, question.linkedItem?.id, question);
     addLink(byFinding, question.linkedFinding, question);
   }
-  return (itemId?: string, findingId?: string): AskedQuestion[] => {
+  return (itemId?: string, findingId?: string, includeResponse = false): AskedQuestion[] => {
     const item = itemId ? byItem.get(itemId) ?? [] : [];
     const finding = findingId ? byFinding.get(findingId) ?? [] : [];
     return [...new Set([...item, ...finding])]
       .sort((first, second) => first.n - second.n || positions.get(first)! - positions.get(second)!)
-      .map(({ id, n, status }) => ({ id, number: n, status }));
+      .map(({ id, n, status, response }) => ({
+        id, number: n, status, ...(includeResponse && { response: plainCited(response) }),
+      }));
   };
 }

@@ -20,6 +20,7 @@ test('the public catalog refuses private requests and request fields', async () 
         { name: 'PatchPreferences', input: target },
         { name: 'RequestKeyInformation', input: { dealId } },
         { name: 'ApplyKeyInformation', input: { dealId } },
+        { name: 'ApplyItemResolution', input: { dealId } },
       ];
       const rejectedShapes = [
         { name: 'UseAsResponse', input: { ...target, text: 'Answer', sources: [], over: '' },

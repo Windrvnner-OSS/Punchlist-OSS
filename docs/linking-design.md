@@ -6,14 +6,9 @@ This file covers only the parts that are not built yet. The built parts are desc
 
 ## 1. Decisions
 
-2. **A decision on an item is a record of its own.**
-3. **What resolves an item.** Either of these can resolve an item:
-   - The check of the documents.
-   - A person, who must give at least one source: a document (the page is optional), a Q&A response, or a short note.
-
-   A person can also mark an item not resolved, giving a reason.
 4. **A check never overwrites a person's decision.** When the latest check disagrees, "The latest check disagrees" shows as a note under the decision.
-5. **A changed or withdrawn response** puts any item that rests on it back to "to resolve" until a person confirms the item.
+5. **Reconfirmation after a response changes or is withdrawn** remains deferred. Extending `hear` to check a
+   response against its linked gap is a follow-up to the explicit `check answers` workflow.
 <!-- A new list starts here so that Markdown shows items 7 and 8 with their own numbers. -->
 7. **A check from a conversation** reads the documents a person names first, and never drops them. It reads them in addition to everything else it reads.
 8. **New documents that arrive after a person resolved an item** leave the item open, marked "New documents since this was resolved". Reviews run only **on demand**: **Review them** on the item, or **Review all** on the Checklist page. A person can also confirm the item themselves.
@@ -70,10 +65,10 @@ Built: one record per list, and everything in this section except the two points
 
 ## 5. A deal's items
 
-Built (see [architecture.md](architecture.md)): the item record, its wording, ids, and order; who adds items and when; turning items off and on (**Turn Off Item** and **Turn On**); the icon ("Other"); and **Add Them** ("On opening a deal"). Not built:
+Built (see [architecture.md](architecture.md)): the item record, its wording, IDs, re-creation, and order.
+The CLI can add items, turn them off or on, and show items the deal's lists offer. Deferred:
 
 - **An addition writes only ids that have no record,** and names any existing item that is turned off: "2 of these are already on the checklist, turned off · Turn them on". One exception: a bring-in turns back on an item that a list swap or a choice between versions turned off (`offBySwap`, section 4). At present, only a swap sets that mark.
-- **Re-creating an item is bookkeeping.** A PC whose copy of the deal is behind can add an item that another PC already holds (through a bring-in or **Add Them**), writing it afresh with no base version. In `Combined.state`, such a version folds into a concurrent head when its content equals the content the item was first created with, so it never puts a person's turning the item off into two versions (#19). At present, a write with no base never folds (`bookkeepingGivesWay`).
 - **Undo of an addition turns off** only the items that this operation created and that nothing else also created (a twin created on another PC keeps the item on; Undo finds it among the record's tips). It skips, and names, any item that has a decision, a question, or a finding.
 - **`onBy`:** every write of `off`, including its Undo, sets `onBy` to a fresh token: the id of that operation. An old token is never used again.
 - Turning an item on asks the backend to check it.
@@ -95,69 +90,25 @@ Built: a question's item (`linkedItem`); a finding's item (`itemId`); matching a
   - **Deleted**: a person said it is not a finding, so none is raised again.
 - **A gap that becomes a finding:** the responses to questions asked for the finding's item are given to Reassess. At present, Reassess is given only the finding's own questions.
 
-## 7. The decision (kind `decision`)
+## 7. Review state for a resolution mark
 
-```
-Decision {
-  id         'g_' + itemId
-  dealId, itemId
-  verdict    'resolved' | 'not'
-  sources    for 'resolved', one or more, kept sorted (kind, then docId or questionId, then loc):
-               { kind: 'doc', docId, loc?, quote? }  |  { kind: 'response', questionId }  |  { kind: 'note', text }
-  reason     for 'not'
-  responses  { [questionId]: text }   the linked and cited questions' responses, normalized, as the form showed them
-  confirmed  n                         raised by every Still resolved: one more than the highest in the record's history
-  episode    n                         raised each time the decision becomes 'resolved' from nothing or from 'not': one more than the highest in its history
-  -- bookkeeping --
-  room       the hash of the set of documents present, as the form showed it (below)
-  saw        [lineKey]                 every "may change" line shown and confirmed in this episode: the previous version's saw plus what this form listed
-  rev, createdAt, updatedAt
-}
-```
+`Item.resolution` holds the current mark. The following review data remains deferred.
 
-- **`room`:**
-  - The sha-256 of the sorted ids of the documents present when the form was drawn. A document is present when it is located and not gone, judged by the sightings of section 3.
-  - The set itself is written once per deal and distinct set, as a line `room: { hash, ids }` in the writer's rooms file, under the rules of section 3. Equal sets are stored once.
-  - For a deal with 2,000 documents and 50 deliveries, the sets come to about 3 MB in all, written once, not once per decision.
-  - "Present when decided" means membership of that set. It does not depend on line positions, rollbacks, or copied installs. A document that was gone then and is present now is new.
-  - A decision whose room line has not reached this PC reads "Waiting for this decision's documents to reach this PC" and counts as to resolve.
-- **The fingerprint** is the first 16 hex digits of the sha-256 of `content()`, leaving out the bookkeeping fields. `confirmed` and `episode` are content, not bookkeeping.
-- **Equal versions** are merged in `Combined.state`, by a per-kind function in `versions.ts`, so the app and the backend read the same thing:
-  - `room`: the version whose set is smaller or not a superset (the cautious side, where more documents are new). When neither set holds the other, the first PC that needs it writes the intersection as a new room line.
-  - `saw`: the intersection.
-- **Keep my decision** is not stored on the decision. It writes a `kept: { item, line }` line in the check log, which every PC reads and which never clashes with an edit of the decision.
-- **Writing a decision** removes any tombstone with its id in the same write. The **Deleted** page does not list a decision tombstone whose id is live.
-- **Equal creates are not merged.** A late identical create from a third PC stands beside a later edit as two versions, and a person chooses between them. Otherwise a Clear or an Undo made before the twin arrived would wipe that twin without notice.
+- A room identifies the sorted IDs of the documents present when the person reviewed the item. Equal room sets
+  are shared once per deal (section 3). A document that was gone then and is present now is new.
+- A fingerprint identifies the resolution content being reviewed. A confirmation records what the person saw,
+  including the responses, documents, and outstanding doubts. A new resolved episode starts after Clear or a
+  not-resolved mark.
+- A decision whose room has yet to arrive reads "Waiting for this decision's documents to reach this PC".
+- **Keep my decision** writes a `kept: { item, line }` line in the check log so that the same disagreement stops
+  showing without the item mark being edited.
 
-### Comparing responses
+## 8. Review and source selection
 
-- Whitespace is trimmed and collapsed. Any other change counts.
-- When a response is taken from a draft or a conversation, its provenance keeps `aiText: sha-256(norm(text))`. The response becomes a person's (`origin: 'human'`) only once its normalized text differs from that.
-
-## 8. Who may decide
-
-A person decides on an item in these ways:
-
-- **Mark resolved** needs at least one source:
-  - **A document,** picked by name, with its folder shown so that two files with the same name can be told apart. The page or cell and a quote are optional.
-  - **A response,** picked from the deal's questions by number and first words, with the item's linked questions first. The question must have a response and must not be closed internally, and the response must be a person's (section 7). Picking it does not change the question's link.
-  - **A note,** typed by the person.
-  - **Use this place**, offered with a result from a check or a conversation, fills in a document source.
-- **Mark not resolved** requires a reason.
-- **Clear my decision** removes the decision.
-- **None of these is offered** on an item that is off, or on a row that is Flagged with an open finding.
-- **Every form carries the reading it was drawn from:**
-  - The decision's fingerprint
-  - `room`
-  - The responses it showed
-  - The doubt lines it listed
-
-  `checklist()` returns that reading with each row. The first **Mark resolved** on a row with no decision takes the reading from the row.
-- **The command writes that reading,** not a new reading taken at approval:
-  - **If the decision changed while the form was open** (its fingerprint differs), the write is refused: "<name> changed this decision while you had it open". The form then shows the new decision.
-  - **If a response changed while the form was open,** the write is refused in the same way.
-  - **If documents arrived while the form was open,** the command writes anyway and says "1 more document arrived while this was open", and those documents stay new.
-- **A new version that is not a Still resolved** (another source, **Cite another place**, or **Use this place**) keeps the previous `room`, widened only by the documents covered by "no change" lines for the previous fingerprint. Documents that are pending or doubted stay new.
+Source selection on screen, citations from a check or conversation (**Use this place**), and the reading used
+by a reconfirmation form remain deferred. The form carries the item reading, the room, the responses, and the
+doubts that were shown. A concurrent edit to the item or a response refuses the write. Documents arriving while
+the form is open are still new. Changing the citation keeps prior review coverage for the earlier documents.
 
 ## 9. The check log's lines for an item
 
@@ -178,7 +129,7 @@ A person decides on an item in these ways:
 
    For each decided row, that result gives the fingerprint it read, its new documents, the state of each document source, the doubts, and the conversation results, all from one reading of the files. It is refreshed after every decision write.
 2. **Flagged** (built): an open finding, or one in two versions, names the item (section 6). The finding shows, whatever the decision; a decision is shown beneath it ("Your decision of <date> stands beside the open finding "<title>"").
-3. **Two versions** of the item, its decision, a linked question, or a question cited as a source: "Two versions of … · Choose".
+3. **Two versions** of the item, a linked question, or a question cited as a source: "Two versions of … · Choose".
 4. **A `resolved` decision that holds** (10.1): "Resolved by <name>, <date>", with its sources. The row also shows:
    - "Reviewed against <documents> on <date>: no change (AI)", when those documents were reviewed.
    - A note when a present check line carrying this fingerprint found the item not met and a document is cited: "The latest check disagrees: on <date> it did not find this met: <need>", with **Keep my decision** (which writes a `kept` line, section 7) and **Clear my decision**. A check line that has a `kept` line is not shown again.
@@ -206,7 +157,7 @@ A person decides on an item in these ways:
    - Satisfied
    - Not settled
    - Not checked
-   - Gap, with its linked responses and **Mark resolved**, or "Q38 asked", or the need and **Ask the Counterparty**
+   - Gap, with its linked responses (built in the CLI) and the screen actions for using them
    - "Turned on again · not checked since"
 
    When the item's present check lines (section 9) are two or more from PCs that had not read each other, with different results, the row reads the most cautious (finding, then gap, then not settled, then satisfied) and says "Checks on two PCs disagree", with both.
@@ -277,18 +228,18 @@ A test checks that every combination lands in exactly one bucket.
 
 ## 13. Actions
 
-Built: **Ask the Counterparty**, from a gap and from a finding; **Close This Question**; **Add All Unresolved to Q&A**; and Undo that checks every record. Not built:
+Built: **Ask the Counterparty** from a gap or finding, **Close This Question**, **Add All Unresolved to Q&A**
+(including not-resolved gaps), and approved close-out for resolved items. Undo checks each affected record.
+
+Deferred:
 
 - **Changing a response:** withdrawing, replacing, or editing a response, or deleting a question, never touches a decision. Step 5 says why the decision no longer holds.
 - **Batches** (Close them, **Add All Unresolved to Q&A**, and bringing in the list):
   - Each batch is one entry in the undo journal, holding its children: their kind, id, expected state, and inverse.
-  - The inverse of a decision change is the previous version's id.
   - The entry is written in one write, and pruned by batch and by age, never inside a batch younger than a day.
   - **Undo All** undoes each child that has not changed since, and names any that has.
 - **Bringing in the list is one batch,** with the list version and every deal's items (section 4). Adding items for one deal (creating it, changing a layer, or **Add Them**) is one operation.
 - **Review all writes check-log lines, not records,** so it has no Undo.
-- **Offered close-out** is also offered on Resolved-by-a-person rows that come from a person's decision, and becomes a journal batch.
-- **Add All Unresolved to Q&A:** items marked not resolved with no linked question join the candidates, and it becomes a journal batch.
 
 ## 14. A check from a conversation
 
@@ -319,18 +270,6 @@ chooses and confirms before that choice is applied.
   - The terms: Satisfied · Resolved by a person · Resolved by <name> · Not resolved · Needs a look · New documents since this was resolved · Review them · Review all · Still resolved · Mark resolved · Mark not resolved · Clear my decision · Keep my decision · Use this place · Cite another place · Ask the Counterparty · Ask for another item · Turn Off Item · Turn On · Turned off (row) and Turned Off (filter) · Turned on again · Add Them · The latest check disagrees · Checks on two PCs disagree · Checked in a conversation.
   - The history kind `resolved` (a choice between versions) is renamed `chosen`.
   - The repository's refusal names the record.
-- **The kinds `item`, `decision`, and `firmList` are handled everywhere,** from one table of kinds. They must be covered in:
-  - The repository's clash kinds and `sync().clashes`
-  - The Kv build's prefixes
-  - `RecordKind`
-  - `current` and `ReopenConflict`
-  - The change log's "gone" kinds
-  - The store's buckets, `blockedBy`, and `Conflict.kind`
-  - `state.ts`
-  - Undo's buckets
-
-  This is tested with two PCs whose first decision clashes on both repositories.
-- **Schema:** everything ships at schema 1.
 - **Owed marks** (not built yet):
   - The owed line records the finding's version ids at the time.
   - A mark is paid by writing it, unless a version descended from those holds a person's Reassess, or a person's own mark or clear of `updated`. Then it is recorded as paid without writing.
@@ -351,7 +290,7 @@ chooses and confirms before that choice is applied.
   - A closed finding never takes a new problem.
   - Disagreeing checks never sit above a person's decision.
   - Attachments are present while their file is in the shared folder, whatever happens to the PC that attached them.
-- **Also tested:** bookkeeping-only heads fold for `decision`, as they do for the built kinds; every combination lands in one bucket (section 12); every content field shows a difference (section 15); and the kinds table (section 16).
+- **Also tested:** each combination lands in one bucket (section 12) and content differences are listed (section 15).
 
 ## 18. Needed in the current code before linking
 

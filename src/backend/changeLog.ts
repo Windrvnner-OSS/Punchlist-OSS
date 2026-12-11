@@ -24,7 +24,7 @@ import type { AuditEntry, RecordKind } from '../domain/model';
 import { DraftFold } from './changeLogDrafts';
 import { basesForBesideWrite } from './changeLogBases';
 import {
-  bookkeepingGivesWay,
+  itemHeads,
   restoredTwiceGivesWay,
   mayBeOneImport,
   oneImport,
@@ -421,10 +421,9 @@ export class Combined {
    * The current versions of a record, from the versions no other is based on (`tips`), by the rules in changeLogHeads.
    */
   private currentOf(kind: RecordKind, id: string, tips: Ver[]): Ver[] {
-    let heads = oneOfEqual(tips, kind, this.graph);
+    let heads = kind === 'item' ? itemHeads(tips, this.graph) : oneOfEqual(tips, kind, this.graph);
     if (mayBeOneImport(heads, kind)) heads = oneImport(heads, kind, this.graph);
     if (kind === 'tombstone') heads = tombstoneHeads(heads, () => this.state('question', id).live);
-    if (kind === 'item' && heads.length > 1) heads = bookkeepingGivesWay(heads, this.graph);
     if (kind === 'finding' && heads.length > 1) heads = restoredTwiceGivesWay(heads, this.graph);
     // #1931: An explicit restore keeps the choice even when one side says the same as the shared ancestor.
     if (kind === 'question' && heads.length > 1 && !tips.some((tip) => tip.beside)) {

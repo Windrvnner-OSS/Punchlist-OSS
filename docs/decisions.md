@@ -278,7 +278,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
 - A question can link to a checklist item. `add unresolved` offers one for each gap or open finding that has none.
   `close settled` describes eligible questions and requires approval to close them (#2).
-- Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
+- Checklist gaps show linked Q&A responses for `check answers`. `mark items` keeps a source or unresolved reason
+  on the item, with Clear and Undo. A resolved mark counts for approved `close settled` (#2).
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
   accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.

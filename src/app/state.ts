@@ -14,7 +14,7 @@ import type { FamilyLink } from '../domain/familyLink';
 import type {
   Deal, Question, Finding, Tombstone, Member, Operation, AuditEntry, Folder, ClashKind,
 } from '../domain/model';
-import type { Item, ListRecord } from '../domain/checklist';
+import type { Item, ItemResolution, ListRecord } from '../domain/checklist';
 import type { CheckState, PageView, SyncState } from '../ports';
 import type { KeptMessage } from '../ports/conversations';
 import { control } from '../control';
@@ -314,14 +314,24 @@ export const listedFindings = (s: State, dealId: string): Finding[] => groupedFi
 export type ItemKind = 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied';
 interface ItemStanding {
   kind: ItemKind;
+  source?: Extract<ItemResolution, { status: 'resolved' }>['source'];
   finding?: Finding;
   /** The finding's versions, when it has more than one. */
   versions?: Conflict;
   /** The deleted finding, which can be restored. */
   gone?: Tombstone;
 }
-export function itemStanding(s: Pick<State, 'findings' | 'tombstones' | 'conflicts' | 'dealLoad'>, dealId: string, r: import('../ports').ChecklistRow): ItemStanding {
-  if (r.result !== 'finding') return { kind: r.result === 'unsettled' || r.result === 'unchecked' ? 'open' : r.result };
+export function itemStanding(
+  s: Pick<State, 'items' | 'findings' | 'tombstones' | 'conflicts' | 'dealLoad'>,
+  dealId: string, r: import('../ports').ChecklistRow,
+): ItemStanding {
+  if (r.result !== 'finding') {
+    const item = s.items[r.id];
+    const mark = item?.dealId === dealId && !s.conflicts[r.id] ? item.resolution : undefined;
+    if (mark?.status === 'resolved') return { kind: 'person', source: mark.source };
+    if (mark?.status === 'not-resolved') return { kind: 'gap' };
+    return { kind: r.result === 'unsettled' || r.result === 'unchecked' ? 'open' : r.result };
+  }
   const id = r.findingId; const finding = id ? s.findings[id] : undefined;
   if (!id || s.dealLoad[dealId] !== 'loaded') return { kind: 'finding', finding };
   if (s.conflicts[id]) return { kind: 'finding', finding, versions: s.conflicts[id] };
@@ -330,32 +340,44 @@ export function itemStanding(s: Pick<State, 'findings' | 'tombstones' | 'conflic
   return gone?.kind === 'finding' ? { kind: 'gone', gone } : { kind: 'finding' };
 }
 
-/**
- * The open questions whose checklist item the documents or a person have since settled (decisions: "Close this
- * question"; linking design, section 13; mock-up link-qa-settled counts open questions). A question belongs to an item it
- * was asked for, or to the item whose check raised the finding it was asked about. Only Satisfied and Resolved-by-a-person
- * items count. Left out, and named: a question in two versions (closing it would choose between them), a question about a
- * finding still open, and a satisfied item whose place no longer opens. `where` says what settled it: the place, or the closed finding.
- */
+function resolutionPlace(source: NonNullable<ItemStanding['source']>): string {
+  if (source.kind === 'note') return source.text;
+  if (source.kind === 'response') return `Response to ${source.questionId}`;
+  return source.page === undefined ? source.docId : `${source.docId}, p. ${source.page}`;
+}
+
+/** A question eligible for close-out and the source of its item's settlement. */
 export interface Settled { q: Question; item: string; where: string }
-export function settledQuestions(s: Pick<State, 'questions' | 'findings' | 'tombstones' | 'conflicts' | 'dealLoad' | 'checklists' | 'items'>, dealId: string): { close: Settled[]; left: { q: Question; why: string }[] } {
-  const rows = s.checklists[dealId]; const out = { close: [] as Settled[], left: [] as { q: Question; why: string }[] };
+/** Open questions whose active items are settled by evidence or a person's decision (#2). */
+export function settledQuestions(
+  s: UnresolvedState, dealId: string,
+): { close: Settled[]; left: { q: Question; why: string }[] } {
+  const rows = s.checklists[dealId];
+  const out = { close: [] as Settled[], left: [] as { q: Question; why: string }[] };
   if (!Array.isArray(rows) || s.dealLoad[dealId] !== 'loaded') return out;
   const byId = new Map(rows.map((r) => [r.id, r]));
   for (const q of dealQuestions(s as State, dealId)) {
     if (q.status !== 'open') continue;
     const f = q.linkedFinding ? s.findings[q.linkedFinding] : undefined;
-    // a turned-off item's last result stays in the rows, but it is no longer checked for the deal (as on the Checklist page)
-    const r = byId.get(q.linkedItem?.id ?? '') ?? (f?.itemId ? byId.get(f.itemId) : undefined); if (!r || s.items[r.id]?.off) continue;
-    const st = itemStanding(s, dealId, r); if (st.kind !== 'satisfied' && st.kind !== 'person') continue;
+    // Only active, unconflicted items can settle questions.
+    const r = byId.get(q.linkedItem?.id ?? '') ?? (f?.itemId ? byId.get(f.itemId) : undefined);
+    if (!r || s.items[r.id]?.off || s.conflicts[r.id]) continue;
+    const st = itemStanding(s, dealId, r);
+    if (st.kind !== 'satisfied' && st.kind !== 'person') continue;
     const src = r.sources?.[0];
     // a question about a finding, asked from the finding or from its flagged item, is settled only when a person has closed
     // that finding, whatever a later check says of the item
     const why = s.conflicts[q.id] ? `${versionsWord(s.conflicts[q.id].versions.length)}: choose one first`
+      : q.linkedFinding && s.conflicts[q.linkedFinding] ? 'Its finding has competing versions'
       : f && f.status !== 'closed' ? 'Its finding is still open'
-      : st.kind === 'satisfied' && !f && !src ? 'Its document is no longer here' : '';   // "satisfied" always rests on a place that opens
-    if (why) { out.left.push({ q, why }); continue; }
-    out.close.push({ q, item: r.text, where: st.kind === 'person' || f ? 'finding closed' : `${src!.doc}, ${src!.loc}` });
+      : st.kind === 'satisfied' && !f && !src ? 'Its document is no longer here' : '';
+    if (why) {
+      out.left.push({ q, why });
+      continue;
+    }
+    const where = st.source ? resolutionPlace(st.source)
+      : st.kind === 'person' || f ? 'finding closed' : `${src!.doc}, ${src!.loc}`;
+    out.close.push({ q, item: r.text, where });
   }
   return out;
 }
