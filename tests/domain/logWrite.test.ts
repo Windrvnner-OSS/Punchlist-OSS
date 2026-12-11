@@ -203,7 +203,7 @@ describe('a log that writes its cells its own way', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it('leaves a blank Priority blank when the app supplies its default', () => {
+  it('leaves a blank Priority blank: the High a question with none came in with is the app\'s default, not a value anyone gave', () => {
     const question = q(1, 'What is the minimum DSCR covenant?', {
       priority: 'High', received: '2026-11-12', status: 'open',
     });
