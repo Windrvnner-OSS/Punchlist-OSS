@@ -114,9 +114,18 @@ function freeSlot(all: Owned[]): number {
 async function removeEnded(dead: Owned): Promise<void> {
   holding.add(dead.folder);
   try {
-    await endLeftovers(dead.folder);
+    try {
+      await endLeftovers(dead.folder);
+    } catch (error) {
+      noted(error, 'stopping LibreOffice left by an ended process');
+      return;
+    }
     // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
-    fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
+    try {
+      fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
+    } catch (error) {
+      noted(error, 'removing a settings folder of an ended process');
+    }
   } finally {
     holding.delete(dead.folder);
   }
@@ -132,12 +141,7 @@ export async function holdFolder(profile: string): Promise<{ folder: string; fre
   const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !processRunning(entry.pid);
   for (const dead of ownedFolders(profile)) {
     // looked at again for each folder: another call may have claimed it, or taken it, during an earlier wait
-    if (!ended(dead) || holding.has(dead.folder)) continue;
-    try {
-      await removeEnded(dead);
-    } catch (error) {
-      noted(error, 'removing a settings folder of an ended process');
-    }
+    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead);
   }
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);
