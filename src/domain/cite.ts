@@ -1,5 +1,5 @@
 import type { Source } from './model';
-import { cited, type Cited, type Piece } from './citedValue';
+import { cited, keepsCitationSeparator, type Cited, type Piece } from './citedValue';
 
 export { cited, plainCited, sameCited, type Cited, type Piece } from './citedValue';
 
@@ -107,11 +107,16 @@ export function renderPieces(value: Cited): string {
 
 export const renderCited = (tokens: readonly CitedToken[]): string => tokens.map(renderToken).join('');
 
+function beforeRemovedMarker(text: string, following: CitedToken | undefined): string {
+  return typeof following === 'string' && keepsCitationSeparator(following) ? text : text.trimEnd();
+}
+
 export function stripMarkers(text: string): string {
   const tokens = parseCited(text);
-  return tokens.map((token, index) =>
-    typeof token !== 'string' ? '' : typeof tokens[index + 1] === 'object' ? token.trimEnd() : token,
-  ).join('');
+  return tokens.map((token, index) => {
+    if (typeof token !== 'string') return '';
+    return typeof tokens[index + 1] === 'object' ? beforeRemovedMarker(token, tokens[index + 2]) : token;
+  }).join('');
 }
 
 function invalidTokens(text: string, sourceCount: number) {
@@ -157,7 +162,8 @@ export function markerPieces(text: string, sourceCount: number, keepAbsence = fa
   return tokens.flatMap((token, index) => {
     if (typeof token === 'string') {
       const next = tokens[index + 1];
-      return [{ text: !keepAbsence && typeof next === 'object' && 'absent' in next ? token.trimEnd() : token }];
+      return [{ text: !keepAbsence && typeof next === 'object' && 'absent' in next
+        ? beforeRemovedMarker(token, tokens[index + 2]) : token }];
     }
     if ('absent' in token) return keepAbsence ? [{ text: renderToken(token) }] : [];
     const ref = token.cite;

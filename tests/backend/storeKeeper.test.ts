@@ -2,7 +2,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import { StoreKeeper, storeName, fromStoreName } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { recordUploadLoss, type SourceLossLedger } from '../../src/backend/checklistLosses';
 import type { Folder } from '../../src/backend/logRepository';
+import { MissingSourceRead } from '../../src/backend/presence';
+import { deferred } from '../fixtures/deferred';
 
 class Mem implements Folder {
   files = new Map<string, string>();
@@ -177,4 +180,161 @@ describe('what the service did with each document sent is reported for that docu
     await keeper.ensure([{ ...doc(1), sent }]);
     expect(seen).toEqual([{ ok: true }]);
   });
+});
+
+it.each(['read', 'sent', 'save'])('does not attribute local upload-path errors to the provider (%s)', async (stage) => {
+  const { svc, keeper, local } = setup();
+  const error = Object.assign(new Error('local failure'), { status: 415 });
+  const fail = () => { throw error; };
+  const onFailure = vi.fn();
+  const failedSend = vi.fn();
+  const first = {
+    ...doc(1),
+    ...(stage === 'read' ? { read: fail } : {}),
+    sent: (outcome: { ok: boolean }) => {
+      if (!outcome.ok) failedSend(outcome);
+      if (outcome.ok && stage === 'sent') fail();
+    },
+  };
+  const write = local.write.bind(local);
+  if (stage === 'save') {
+    local.write = (name, data) => {
+      if (svc.uploads) fail();
+      write(name, data);
+    };
+  }
+
+  await expect(keeper.ensure([first, doc(2)], onFailure)).rejects.toBe(error);
+  expect(onFailure).not.toHaveBeenCalled();
+  expect(failedSend).not.toHaveBeenCalled();
+  expect(await inStore(svc)).not.toContain(id(2));
+});
+
+it('does not continue an unreachable upload even with status 413', async () => {
+  const { svc, keeper } = setup();
+  const error = Object.assign(new Error('Service unreachable'), { code: 'unreachable', status: 413 });
+  const upload = vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  await expect(keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure)).rejects.toBe(error);
+  expect(sent).not.toHaveBeenCalled();
+  expect(onFailure).not.toHaveBeenCalled();
+  expect(upload).toHaveBeenCalledTimes(1);
+});
+
+it('skips a missing local read without reporting a failed upload', async () => {
+  const { svc, keeper } = setup();
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  const first = { ...doc(1), sent, read: () => { throw new MissingSourceRead('Document 1.pdf'); } };
+  const uploaded = await keeper.ensure([first, doc(2)], onFailure);
+  expect(Object.keys(uploaded)).toEqual([id(2)]);
+  expect(await inStore(svc)).toEqual([id(2)]);
+  expect(sent).not.toHaveBeenCalled();
+  expect(onFailure).not.toHaveBeenCalled();
+});
+
+it.each([null, Object.assign(new Error('Unexpected provider failure'), { status: 500 })])(
+  'propagates unclassified provider rejection %s without continuing',
+  async (error) => {
+    const { svc, keeper } = setup();
+    const upload = vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+    const sent = vi.fn();
+    const onFailure = vi.fn();
+    await expect(keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure)).rejects.toBe(error);
+    expect(sent).not.toHaveBeenCalled();
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(upload).toHaveBeenCalledTimes(1);
+  },
+);
+
+it.each([{ status: 400 }, { status: 413 }, { status: 415 }, { status: 422 }, { code: 'rejected' }])(
+  'continues only opted-in classified upload failures (%j)', async (classification) => {
+    const { svc, keeper } = setup();
+    const error = Object.assign(new Error('Document refused'), classification);
+    vi.spyOn(svc, 'upload').mockRejectedValueOnce(error).mockRejectedValueOnce(error);
+    const sent = vi.fn();
+    const first = { ...doc(1), sent };
+    await expect(keeper.ensure([first, doc(2)])).rejects.toBe(error);
+    expect(sent.mock.calls).toEqual([[{ ok: false, error: error.message }]]);
+    sent.mockClear();
+    const onFailure = vi.fn();
+    const uploaded = await keeper.ensure([first, doc(2)], onFailure);
+    expect(Object.keys(uploaded)).toEqual([id(2)]);
+    expect(sent.mock.calls).toEqual([[{ ok: false, error: error.message }]]);
+    expect(onFailure.mock.calls).toEqual([[first, error]]);
+  },
+);
+
+it('propagates a failure callback error without invoking it again', async () => {
+  const { svc, keeper } = setup();
+  const refused = Object.assign(new Error('Document refused'), { status: 415 });
+  const callbackError = Object.assign(new Error('Could not record failure'), { status: 415 });
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(refused);
+  const onFailure = vi.fn(() => { throw callbackError; });
+  await expect(keeper.ensure([doc(1), doc(2)], onFailure)).rejects.toBe(callbackError);
+  expect(onFailure).toHaveBeenCalledTimes(1);
+  expect(svc.uploads).toBe(0);
+});
+
+it('continues after a single classified upload rejection', async () => {
+  const { svc, keeper } = setup();
+  const message = 'Could not read  pages\nInvalid format';
+  const error = Object.assign(new Error(message), { status: 415, provider: 'stand-in', model: 'standard' });
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  const result = await keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure);
+  expect(Object.keys(result)).toEqual([id(2)]);
+  expect(sent.mock.calls).toEqual([[{ ok: false, error: `stand-in (standard): ${message}` }]]);
+  expect(onFailure).toHaveBeenCalledTimes(1);
+  const captured = onFailure.mock.calls[0][1];
+  expect(captured).toBe(error);
+  expect(captured).toMatchObject({ provider: 'stand-in', model: 'standard', message });
+});
+
+it('reports a classified provider error record to the failed-send callback', async () => {
+  const { svc, keeper } = setup();
+  const error = { status: 415, detail: 'Could not read  pages\nInvalid format' };
+  vi.spyOn(svc, 'upload').mockRejectedValueOnce(error);
+  const sent = vi.fn();
+  const onFailure = vi.fn();
+  const result = await keeper.ensure([{ ...doc(1), sent }, doc(2)], onFailure, undefined, 'standard');
+  expect(Object.keys(result)).toEqual([id(2)]);
+  expect(sent.mock.calls).toEqual([[{ ok: false, error: expect.any(String) }]]);
+  const rendered = sent.mock.calls[0][0].error;
+  const prefix = 'claude (standard): ';
+  expect(rendered).toContain(prefix);
+  expect(JSON.parse(rendered.slice(prefix.length))).toMatchObject({
+    status: 415, detail: 'Could not read  pages\nInvalid format',
+  });
+  expect(onFailure.mock.calls[0][1]).toBe(error);
+});
+
+it.each([false, true])('does not retry a queued rejection (with a healthy source: %s)', async (includeHealthy) => {
+  const { svc, keeper } = setup();
+  const started = deferred<void>();
+  const rejectUpload = deferred<string>();
+  const refusal = Object.assign(new Error('File could not be processed'), { status: 415 });
+  const originalUpload = svc.upload.bind(svc);
+  const upload = vi.spyOn(svc, 'upload').mockImplementation((file) => {
+    if (fromStoreName(file.name)?.docId === id(2)) return originalUpload(file);
+    started.resolve();
+    return rejectUpload.promise;
+  });
+  const losses: SourceLossLedger = new Map();
+  const rejectedDoc = doc(1);
+  const record = ({ docId, name }: Pick<typeof rejectedDoc, 'docId' | 'name'>, reason: unknown) => {
+    recordUploadLoss(losses, docId, { kind: 'upload', name, reason });
+  };
+  const excluded = (docId: string) => losses.has(docId);
+  const first = keeper.ensure([rejectedDoc, rejectedDoc], record, excluded);
+  await started.promise;
+  const queued = keeper.ensure(includeHealthy ? [rejectedDoc, doc(2)] : [rejectedDoc], record, excluded);
+  rejectUpload.reject(refusal);
+  expect(await first).toEqual({});
+  expect(await queued).toEqual(includeHealthy ? { [id(2)]: expect.any(String) } : {});
+  expect(upload.mock.calls.map(([file]) => fromStoreName(file.name)?.docId))
+    .toEqual(includeHealthy ? [id(1), id(2)] : [id(1)]);
+  expect(losses.get(rejectedDoc.docId)).toEqual([{ kind: 'upload', name: rejectedDoc.name, reason: refusal }]);
 });

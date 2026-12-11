@@ -1,5 +1,6 @@
 // @vitest-environment node
 /** Folder reads when a data room has a folder with a name like Attachments (#1678). */
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { describe, it, expect } from 'vitest';
 import type { DocRecord } from '../../src/backend/documents';
 import { ATTACHED, attachedRoomFor } from '../../src/backend/roomPath';
@@ -20,7 +21,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     const wanted = async (dealId: string, ids: string[]) => records(dealId)
       .filter((rec) => ids.includes(rec.docId))
       .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() }));
-    return { records, wanted, attachedRoom: (dealId: string) => attachedRoomFor(records(dealId)) };
+    return withEvidenceDocs({ records, wanted, attachedRoom: (dealId: string) => attachedRoomFor(records(dealId)) });
   };
   const readTwo = async (named: string | string[], dealIds = ['d1', 'd2'], faulty = false, byDeal = deals()) => {
     const docs = docsFor(byDeal);
@@ -38,7 +39,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
       }
       return docs.records(d);
     };
-    const s = setup([], reply, { docs: { ...docs, records } });
+    const s = setup([], reply, { docs: withEvidenceDocs({ ...docs, records }) });
     const message = 'Review the attachments folder';
     const asking = { dealIds, message, history: [], model: 'standard', runId: 'run-1' };
     const r = await s.ai.answer(asking);
@@ -111,11 +112,11 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
     const bytes = () => new Uint8Array();
     const wanted = async (_d: string, ids: string[]) =>
       byDeal.d1.filter((r) => ids.includes(r.docId)).map((r) => ({ docId: r.docId, name: r.name, read: bytes }));
-    const docs = {
+    const docs = withEvidenceDocs({
       attachedRoom: (d: string) => attachedRoomFor(byDeal[d] ?? []),
       records: (d: string) => byDeal[d] ?? [],
       wanted,
-    };
+    });
     const s = setup([], reply, { docs });
     await s.ai.answer(ask('Review the attachments folder'));
     const read = s.batches.flatMap((b) => listed(b).map((x) => x.path));
@@ -212,7 +213,7 @@ describe('the attached folder beside a data-room folder named Attachments, in a 
       (k === 1 ? { tool: 'folder', folder: 'Attachments' } : { text: 'ok', sources: [] });
     const recs = [side(), doc('Legal/Cover.pdf')];
     const wanted = async () => recs.map((r) => ({ docId: r.docId, name: r.name, read: () => new Uint8Array() }));
-    const docs = { records: () => recs, wanted, attachedRoom: () => IN_APP };
+    const docs = withEvidenceDocs({ records: () => recs, wanted, attachedRoom: () => IN_APP });
     const s = setup([], reply, { docs });
     const r = await s.ai.answer(ask('Review the attachments folder'));
     const steps = r.ok ? r.value.research!.steps.map((x) => x.text) : [];

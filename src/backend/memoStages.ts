@@ -82,8 +82,10 @@ interface Stages {
   gate?: ModelGate;
   keptFailure: (what: string, error: unknown) => void;
   withoutMemoMarks: (text: string) => string;
-  readSummary: (prompt: string, facts: string, parasOf: (reply: { paragraphs?: unknown } | null) => string[])
-    => Promise<Result<string[]>>;
+  rateable: (findings: MemoFinding[]) => Promise<MemoFinding[]>;
+  readSummary: (
+    prompt: string, facts: string, explicit: string[], parasOf: (reply: { paragraphs?: unknown } | null) => string[],
+  ) => Promise<Result<string[]>>;
   writeUp: (group: Grouped, findings: MemoFinding[], ids: Set<string>) => Promise<RiskGroup>;
 }
 /**
@@ -159,6 +161,9 @@ function memoSummaryPrompt(
     + 'Facts only: no advice, no recommendation, no next steps, and no judgment of how the deal or the work is going. '
     + 'Name no person. Never write an id.';
 }
+
+export const memoSourceIds = (findings: Pick<MemoFinding, 'sources'>[]) =>
+  findings.flatMap(({ sources }) => (sources ?? []).flatMap(({ docId }) => docId ? [docId] : []));
 
 export const plain = (f: MemoFinding) => `${f.title}. ${f.body.map(plainCited).join(' ')}`;
 function keyOf(finding: MemoFinding): string {
@@ -403,7 +408,7 @@ export async function memoStages(open: MemoFinding[], deal: MemoDeal | undefined
   const log = await memoLog(deps);
   let ratings: Record<string, Rating>;
   try {
-    ratings = await rateFindings(open, log, m, deps);
+    ratings = await rateFindings(await deps.rateable(open), log, m, deps);
   } catch (error) {
     return failure(error, 'The ratings could not be worked out');
   }
@@ -427,13 +432,15 @@ export async function memoStages(open: MemoFinding[], deal: MemoDeal | undefined
     const finding = byId.get(id)!;
     return `(${finding.workstream || 'no workstream'}) ${plain(finding)}`;
   });
+  const explicit = memoSourceIds(grouped.filter(({ rating }) => rating === 'High')
+    .flatMap(({ findings }) => findings.map((id) => byId.get(id)!)));
   const key = memoKey([facts, open.map((finding) => [finding.id, keyOf(finding), ratings[finding.id]]),
-    grouped, control.memo.summaryWords, deps.summaryEvidence()]);
+    grouped, explicit, control.memo.summaryWords, deps.summaryEvidence()]);
   const saved = latestStage(log, 'memoSummary').get(key);
   if (saved) return ok({ summary: saved, ratings, risks });
   const parasOf = (reply: { paragraphs?: unknown } | null) => memoSummary(reply)
     .map((paragraph) => unid(deps.withoutMemoMarks(paragraph), ids)).filter((paragraph) => paragraph.trim());
-  const summary = await deps.readSummary(prompt, facts, parasOf);
+  const summary = await deps.readSummary(prompt, facts, explicit, parasOf);
   if (!summary.ok) return summary;
   try {
     await deps.say({ memoSummary: { key, value: summary.value } }, true);

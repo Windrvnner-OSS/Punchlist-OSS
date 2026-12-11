@@ -1,3 +1,5 @@
+import { checklistRun } from './checklistRunState';
+import { excludedSources } from './checklistLosses';
 import { chatAttachments } from './chatAttachments';
 import { noted } from '../ports/errorNotes';
 import type { DealDoc, Sent } from './agentKit';
@@ -22,7 +24,8 @@ type RetryPath = (doc: DealDoc) => string;
 interface ListingPort {
   confirm?: ConfirmPresent;
   missing: MissingSource;
-  load(dealId: string, docs: DocRecord[], model: string): Promise<Record<string, string>>;
+  load(dealId: string, docs: DocRecord[], model: string, mode: 'model', missing: MissingSource):
+    Promise<Record<string, string>>;
   describe(dealId: string, ids: string[]): void;
   records(dealId: string): DocRecord[];
   path(dealId: string): (doc: DocRecord) => string;
@@ -43,6 +46,7 @@ interface Listing {
   handles: Set<string>;
   sources: PreparedSource[];
   parts: ListingPart[];
+  unavailable: Map<string, string>;
 }
 
 interface DealListing {
@@ -73,14 +77,19 @@ export function modelDocumentListing(port: ListingPort) {
   return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath, model: string,
     chatEvidence = false) => {
     const comparisonNotices: string[] = [];
-    const out: Listing = { files: [], lines: [], got: [], handles: new Set(), sources: [], parts: [] };
+    const out: Listing = {
+      files: [], lines: [], got: [], handles: new Set(), sources: [], parts: [], unavailable: new Map(),
+    };
     // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
       await listDeal(port, { id, mine, model, chatEvidence, spansDeals, retryPath, share }, out, comparisonNotices);
     }
     const listing = [...out.lines, ...comparisonNotices].join('\n');
-    const preparation = prepareSources(out.sources, listing, out.parts);
+    const losses = checklistRun.getStore()?.losses;
+    const keys = losses ? out.sources.map(({ dealId, rec }) => sourceKey(dealId, rec.docId)) : [];
+    const excluded = losses && excludedSources(losses, keys);
+    const preparation = prepareSources(out.sources, listing, out.parts, excluded, out.unavailable);
     return { files: out.files, preparation, listing, got: out.got, listedHandles: [...out.handles], comparisonNotices };
   };
 }
@@ -95,7 +104,9 @@ async function listDeal(
   comparisonNotices: string[],
 ) {
   const { id, mine, model, chatEvidence, spansDeals, retryPath, share } = input;
-  const ids = await port.load(id, mine.map(({ rec }) => rec), model);
+  const ids = await port.load(id, mine.map(({ rec }) => rec), model, 'model', (source, reason) => {
+    out.unavailable.set(sourceKey(source.dealId, source.rec.docId), reason);
+  });
   // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
   out.sources.push(...mine.filter(({ rec }) => !ids[rec.docId]));
   const loaded = mine.filter(({ rec }) => ids[rec.docId]);
@@ -119,7 +130,10 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
   const rec = deal.records.get(doc.rec.docId) ?? doc.rec;
   const id = deal.handle(rec.docId);
   const file = deal.ids[rec.docId];
-  const annotations = await readPresentAnnotations(port, doc, rec, id, deal.share);
+  const annotations = await readPresentAnnotations(port, doc, rec, id, deal.share, (source, reason) => {
+    out.unavailable.set(sourceKey(source.dealId, source.rec.docId), reason);
+    port.missing(source, reason);
+  });
   if (!annotations) {
     // Keep the source identity so dispatch can refuse a conversation that already saw the document (#417).
     out.sources.push(doc);
@@ -152,10 +166,10 @@ function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSour
 
 /** The store can reuse a cached file id, but local annotations still need the original document (#417). */
 async function readPresentAnnotations(
-  port: ListingPort, doc: Sent, rec: DocRecord, id: string, share: ChangeShare,
+  port: ListingPort, doc: Sent, rec: DocRecord, id: string, share: ChangeShare, missing: MissingSource,
 ): Promise<string[] | undefined> {
   if (!rec.tracked && !rec.comments && !rec.notes) return [];
-  const present = async () => (await presentSources(port.confirm, [doc], port.missing)).length > 0;
+  const present = async () => (await presentSources(port.confirm, [doc], missing)).length > 0;
   if (!await present()) return undefined;
   try {
     return await port.annotations(doc.dealId, rec, id, share);

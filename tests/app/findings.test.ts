@@ -2,6 +2,7 @@ import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
+import { ok } from '../../src/domain/result';
 import { mockFirstPass } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
@@ -305,4 +306,16 @@ describe('findings', () => {
     await store.dispatch(SetFindingStatus, { dealId, findingId: fs[0].id, status: 'closed' }); await sleep(40);
     expect(gaps).toBeGreaterThan(before); expect(store.get().gaps[dealId]).toBeDefined(); expect(briefs).toBe(0);
   });
+});
+it('shows named departures when a reassessment updates the finding', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  await store.dispatch(CreateFinding, { dealId, title: 'Terms', workstream: 'Legal', body: ['Earlier.'] });
+  const [{ id }] = dealFindings(store.get(), dealId);
+  store.services.ai.reassess = async () => ok({
+    body: ['Updated.'], sources: [], notice: 'Amendment.pdf left the deal.',
+  });
+  await reassess(store, dealId, id);
+  expect(store.get().ui.toasts.at(-1)?.text).toBe('Finding updated · Amendment.pdf left the deal.');
+  expect(store.get().findings[id].body).toEqual(['Updated.']);
 });
