@@ -2,14 +2,14 @@
  * Reassessment reads evidence in batches and carries each revision and its confirmed sources into the next call.
  * Blacklines stay with their clean drafts when first batched and when a refused call is split.
  */
-import { keepsPlaces, renderCited, type Fitted } from '../domain/cite';
+import { keepsPlaces, type Fitted } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
 import { batchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
-import { reassessPrompt } from './fencedPrompts';
+import { earlierSourceListing, reassessPrompt } from './fencedPrompts';
 import { PARAGRAPH_SEAM, prose } from './lenient';
 import { notRead } from './aiFailure';
 import { isTooLong } from './limits';
@@ -49,7 +49,7 @@ type ReassessmentReads = {
 };
 
 /** A listed pair occupies one unit at the position of its first listed document. */
-function reassessmentBatches(docs: DealDoc[], clean: Map<string, DocRecord>, batchWidth: number) {
+export function reassessmentBatches(docs: DealDoc[], clean: Map<string, DocRecord>, batchWidth: number) {
   const blacklineFor = new Map<string, DealDoc>();
   for (const doc of docs) {
     const companion = clean.get(doc.rec.docId);
@@ -101,15 +101,6 @@ function completeReassessment(fit: FitRead): NonNullable<ReadAgain['complete']> 
   return (original, corrected, sent) => keepsPlaces(fitted(original, sent), fitted(corrected, sent));
 }
 
-function reassessmentSources(sources: Source[]): string {
-  if (!sources.length) return '';
-  const listed = sources.map((source, index) => {
-    const quote = source.quote ? ` — ${source.quote}` : '';
-    return `${renderCited([{ cite: index + 1 }])} ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
-  });
-  return listed.join('\n');
-}
-
 /** Each explicit page revises the preceding reply. Only attachments actually sent may support it. */
 export async function readReassessment(
   input: Reassessment, dependencies: ReassessmentReads,
@@ -131,7 +122,7 @@ export async function readReassessment(
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };
   for (let batch = queue.shift(); batch; batch = queue.shift()) {
     const body = carried.text.split(PARAGRAPH_SEAM).join('\n\n');
-    const prompt = reassessPrompt(title, [body], responses, reassessmentSources(carried.sources));
+    const prompt = reassessPrompt(title, [body], responses, earlierSourceListing(carried.sources));
     const r = await read(prompt, shape, { ...again, earlier: [...earlier.values()] }, batch);
     if (!r.ok) return r;
     const { reply, sent } = r.value;

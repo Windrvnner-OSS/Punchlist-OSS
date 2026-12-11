@@ -2,6 +2,7 @@
 // Every check searches for every open gap again, however few passes the spot check draws, and even when the
 // documents have not changed since the gap was searched for. The spot check of a flat 5 is drawn from the other
 // passes, and gaps are not counted in it.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { it, expect } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
 import { setup, doc, val, deal, Mem, itemsIn, OK, agentReads, type Call, recordMatches } from './reviewKit';
@@ -60,11 +61,11 @@ it('a gap keeps its search trail when the search for it again cannot be read', a
   };
   const item = { broad: [{ id: 'c1', text: 'Zeta insurance is bound' }], product: [], sector: [] };
   const docs = [doc(1, 'Datum.pdf', { words: ['datum'] })];
-  const service: AiDocs = {
+  const service: AiDocs = withEvidenceDocs({
     attachedRoom: () => 'Attachments', records: () => docs,
     wanted: async (_d, want) => docs.filter((r) => want.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-  };
+  });
   const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: docs }, {
     shared: new Mem(), installId: 'pc', docs: service, agent, checklist: () => item,
   } as never);
@@ -93,11 +94,11 @@ it('a gap keeps the searches of this check when its second search cannot be read
   };
   const item = { broad: [{ id: 'c1', text: 'Zeta insurance is bound' }], product: [], sector: [] };
   const docs = [doc(1, 'Datum.pdf', { words: ['datum'] })];
-  const service: AiDocs = {
+  const service: AiDocs = withEvidenceDocs({
     attachedRoom: () => 'Attachments', records: () => docs,
     wanted: async (_d, want) => docs.filter((r) => want.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-  };
+  });
   const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) }), { d1: docs }, {
     shared: new Mem(), installId: 'pc', docs: service, agent, checklist: () => item,
   } as never);

@@ -1134,8 +1134,6 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(s.calls[1].prompt).toContain('That cannot be used: "verdict" is not "yes", "partly" or "no"');
   });
 
-
-
   it('reports an unreachable service on the send-back as unreachable, for Check (#1058)', async () => {
     const down = () => { throw Object.assign(new Error('down'), { code: 'unreachable' }); };
     const checking = setup((_c, n) => (n === 1 ? { verdict: 'maybe', why: '' } : down()));

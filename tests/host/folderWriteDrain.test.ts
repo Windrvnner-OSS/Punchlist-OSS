@@ -67,17 +67,17 @@ test('a hosted TeamFolder change drains a Store edit held after its pending jour
 
       // Store work can already be in progress without occupying a public host admission.
       const edit = store.dispatch(EditQuestionField, input);
-      const catalog = createCatalogPeer(new AbortController().signal);
+      const signal = new AbortController().signal;
+      const catalog = createCatalogPeer(signal);
       let switching: ReturnType<typeof host.withReply> | undefined;
       try {
         await waitForStep(pending.promise, 'the edit journal write to become pending', 25_000);
-        switching = host.withReply(async () => {
-          const reply = await host.accept<unknown>((runtime) => catalog(runtime, {
+        switching = host.withReply<unknown>(async () => {
+          const reply = await host.accept(async (runtime) => ok(await catalog(runtime, {
             method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: replacement.folder } },
-          }));
-          expect(reply).toMatchObject({ ok: true, value: { kind: 'action', data: { path: replacement.folder } } });
-          return true;
-        });
+          })));
+          return reply;
+        }, signal);
         await waitForStep(Promise.race([quiescing, switching]), 'the Store to quiesce during folder switch', 25_000);
         expect(store.quiescing).toBe(true);
         expect(options.install.places().sharedPath).toBe(options.folder);
@@ -86,7 +86,10 @@ test('a hosted TeamFolder change drains a Store edit held after its pending jour
         });
         release.resolve();
         expect(await edit).toMatchObject({ ok: true });
-        expect(await switching).toEqual(ok(undefined));
+        expect(await switching).toMatchObject({
+          result: { ok: true, value: { ok: true, value: { kind: 'action', data: { path: replacement.folder } } } },
+          switchResult: ok(undefined),
+        });
         expect(host.active()?.folder).toBe(replacement.folder);
         expect(options.install.places().sharedPath).toBe(replacement.folder);
         expect(await readDurable(options, input.questionId)).toMatchObject({

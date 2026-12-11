@@ -26,7 +26,10 @@ it('keeps the saved folder generation while a refused replacement waits for roll
   let refuseOriginal = false;
   const commits = vi.fn();
   const start = vi.fn((folder: string) => {
-    if (folder === replacement || refuseOriginal) throw new Error('Records unavailable');
+    if (folder === replacement) {
+      throw new Error('replacement backend refused', { cause: new Error('EIO: records-47') });
+    }
+    if (refuseOriginal) throw new Error('previous backend refused', { cause: new Error('EIO: restore-48') });
     return { close: async () => {} };
   });
   const keeper = folderKeeper({
@@ -35,7 +38,14 @@ it('keeps the saved folder generation while a refused replacement waits for roll
   try {
     expect(await keeper.use(original)).toMatchObject({ ok: true });
     refuseOriginal = true;
-    expect(await keeper.use(replacement)).toMatchObject({ ok: false });
+    expect(await keeper.use(replacement)).toEqual({
+      ok: false,
+      error: {
+        kind: 'failed',
+        message: 'That folder can’t be used: replacement backend refused: EIO: records-47. '
+          + 'Restoring the previous folder failed: previous backend refused: EIO: restore-48',
+      },
+    });
     expect(keeper.state().path).toBe(original);
     expect(keeper.changing()).toBe(true);
     refuseOriginal = false;
