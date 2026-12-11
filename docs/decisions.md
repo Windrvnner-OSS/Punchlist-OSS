@@ -667,6 +667,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
   they were, and the result lists the chosen items' rows (#1739).
+- A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#1739).
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
   returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").
