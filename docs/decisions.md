@@ -530,9 +530,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   next rounds, even when the model asks for nothing more.
 - Decision: A request refused as too long never drops a document: the part set aside is read in a later round, or the
   read fails with the provider's error and the names of the unread documents.
+- Decision: A workbook sent to a model directly opens with an outline of every sheet (name, used rows and columns,
+  first row as shown, comment count) and numbers each row with its worksheet row. Upload-and-index routes keep their
+  text. A workbook of at most `limits.workbookCells` cells (default 2,000, at least 1) is sent whole. A larger one is
+  sent as its outline and rows, and every unshown range is named. The agents' `read` takes a sheet, rows and columns
+  for the rest. A draft, memo or recheck reads the rows that best match the question, found with the document
+  search's word rules and synonyms, each with the row above and below. The model's `need` can ask for more rows. A
+  checklist check reads one pass, and an item it misses becomes a gap that is searched again.
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
-  at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
+  at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
