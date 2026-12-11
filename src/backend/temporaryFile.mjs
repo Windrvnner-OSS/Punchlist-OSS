@@ -240,6 +240,21 @@ export function retainClaimIn(target, claim, matches, folder, name) {
   settleIsolatedClaim(target, claim, matches, { restoreDisplaced: true, retained: { folder, name } });
 }
 
+/** A moved file stays recoverable even when settlement itself cannot inspect it. */
+export function guardMovedFile(settle, restore, onFailure) {
+  try {
+    return settle();
+  } catch (error) {
+    let restored;
+    try {
+      restored = restore();
+    } catch (recovery) {
+      return onFailure(error, false, { recovery });
+    }
+    return onFailure(error, restored);
+  }
+}
+
 function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, discard = false, retained }) {
   const identity = fileClaimAt(target, claim);
   if (identity === 'other') return;
@@ -255,11 +270,18 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
     if (error?.code === 'ENOENT') return;
     throw error;
   }
-  try {
-    if (!inspectIsolatedClaim(isolated, claim, matches)) {
+  const restore = () => {
+    // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
+    placeWithoutReplacing(isolated, target, mode, { independent: true, restoreDisplaced: false });
+  };
+  let restoreUnverified = restoreDisplaced;
+  guardMovedFile(() => {
+    const owned = matchesIsolatedClaim(isolated, claim, matches);
+    // Once inspected, only the settlement below decides whether this file should return to the live name.
+    restoreUnverified = false;
+    if (!owned) {
       if (!restoreDisplaced) throw new Error('Another replacement was caught during recovery');
-      // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
-      placeWithoutReplacing(isolated, target, mode, { independent: true, restoreDisplaced: false });
+      restore();
       reportWorkingFile(new Error(`A concurrent replacement at ${target} was also kept at ${isolated}`));
     } else if (discard) {
       fs.rmSync(isolated);
@@ -268,20 +290,22 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
       // A writer that opened this inode at the shared name can still write after the move. Keep the captured file.
       reportWorkingFile(new Error(`The isolated copy from ${target} remains at ${isolated}`));
     }
-  } catch (error) {
-    const failure = new Error(`Could not settle ${target}; the moved file was kept at ${isolated}`, { cause: error });
-    throw Object.assign(failure, { targetOccupied: error?.code === 'EEXIST' });
-  }
-}
-
-// A transient read failure must not strand a concurrent replacement in the recovery folder (#2108).
-function inspectIsolatedClaim(isolated, claim, matches) {
-  try {
-    return matchesIsolatedClaim(isolated, claim, matches);
-  } catch (error) {
-    reportWorkingFile(error);
-    return matchesIsolatedClaim(isolated, claim, matches);
-  }
+  }, () => {
+    if (!restoreUnverified) return false;
+    restore();
+    return true;
+  }, (error, restored, failedRestore) => {
+    const message = `Could not settle ${target}; the moved file was kept at ${isolated}`;
+    if (restored) {
+      reportWorkingFile(error);
+      reportWorkingFile(new Error(message, { cause: error }));
+      return;
+    }
+    const failure = failedRestore
+      ? new AggregateError([error, failedRestore.recovery], message, { cause: error })
+      : new Error(message, { cause: error });
+    throw Object.assign(failure, { targetOccupied: (failedRestore?.recovery ?? error)?.code === 'EEXIST' });
+  });
 }
 
 function matchesIsolatedClaim(isolated, claim, matches) {

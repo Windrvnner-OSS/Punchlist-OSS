@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { chained, expected, isKind } from '../domain/errors';
+import { chained, copiedFields, expected, isKind } from '../domain/errors';
 import { sha256 as hashBytes } from '../domain/sha256';
 import { logCopyReceipt, publishRecovery } from './qaLogReceipts';
 export { workingId, workingPrefix } from './qaLogReceipts';
 import { noted } from '../ports/errorNotes';
 import { movedWorkbooksIn } from './qaLogWorkbookRecovery';
 import {
-  copyWithoutReplacing, fileClaimAt, isolateClaim, makeStagingFolder, placeWithoutReplacing, retainClaimIn,
+  copyWithoutReplacing, fileClaimAt, guardMovedFile, isolateClaim, makeStagingFolder,
+  placeWithoutReplacing, retainClaimIn,
 } from './temporaryFile.mjs';
 
 const busyCodes = ['EBUSY', 'EPERM', 'EACCES'] as const;
@@ -75,12 +76,7 @@ function restoreAtLiveName(aside: string, at: string): boolean {
 }
 
 function finishLogSave(at: string, aside: string): boolean {
-  try {
-    if (!fs.existsSync(at) && fs.existsSync(aside)) return restoreWorkingLog(aside, at, true);
-  } catch (error) {
-    noted(error, `restoring the saved log at ${aside}`);
-  }
-  return false;
+  return !fs.existsSync(at) && fs.existsSync(aside) && restoreWorkingLog(aside, at, true);
 }
 
 export function moveLiveLog(at: string, aside: string): boolean {
@@ -222,26 +218,35 @@ export type MovedLog = {
   hash: string;
 };
 
-export function recoverAfterArchiveFailure({ at, aside }: MovedLog, error: unknown): LogSave {
-  const restored = finishLogSave(at, aside);
-  // Like a refused publication, a busy archive claim can be retried once the original is live again.
-  if (!restored || (error as { exclusiveOpenRefused?: boolean } | null)?.exclusiveOpenRefused !== true) throw error;
-  noted(error, `deferring the Q&A workbook update at ${at}`);
-  return { status: 'later' };
+/** #278: Restore this save's aside immediately on failure, without the orphan-recovery age gate. */
+export function guardMovedLog(log: MovedLog, settle: () => LogSave): LogSave {
+  const { at, aside, stage } = log;
+  return guardMovedFile(settle, () => finishLogSave(at, aside), (error, restored, failedRestore) => {
+    // An archive open refused before claiming a name can be retried once the original is live again.
+    if (restored && (error as { exclusiveOpenRefused?: boolean } | null)?.exclusiveOpenRefused === true) {
+      noted(error, `deferring the Q&A workbook update at ${at}`);
+      return { status: 'later' };
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    const message = `${detail}. The moved workbook remains at ${aside} and the staged update at ${stage.file}`;
+    const failure = failedRestore
+      ? new AggregateError([error, failedRestore.recovery], message, { cause: error })
+      : chained(message, error);
+    if (failedRestore) Object.assign(failure, copiedFields(error));
+    log.retainStage(failure);
+    throw failure;
+  });
 }
 
 export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
   const { at, aside, stage, outputHash } = log;
-  let published = false;
-  try {
-    if (!checkedLog(stage.file, outputHash)) throw new Error(`The staged Q&A workbook changed at ${stage.file}`);
-    published = publishLog(stage.file, at, outputHash, log.hash, (error) => {
-      log.retainStage(chained(`The replaced workbook remains at ${aside} and ${archive.file}`, error));
-    });
-  } finally {
-    if (!published) finishLogSave(at, aside);
-  }
-  return published ? { status: 'written', archive: archive.name } : { status: 'later' };
+  if (!checkedLog(stage.file, outputHash)) throw new Error(`The staged Q&A workbook changed at ${stage.file}`);
+  const published = publishLog(stage.file, at, outputHash, log.hash, (error) => {
+    log.retainStage(chained(`The replaced workbook remains at ${aside} and ${archive.file}`, error));
+  });
+  if (published) return { status: 'written', archive: archive.name };
+  finishLogSave(at, aside);
+  return { status: 'later' };
 }
 
 /** #278: Tidy this save's aside only while the dated copy still holds its exact bytes. */

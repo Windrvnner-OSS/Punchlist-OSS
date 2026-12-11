@@ -8,7 +8,7 @@ import path from 'node:path';
 import { readZip, partText } from './zipParts';
 import { expected, isKind } from '../domain/errors';
 import {
-  asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, recoverAfterArchiveFailure,
+  asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, guardMovedLog,
   readLiveLog, removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
   tidyArchivedAside, type CreatedCopy, type LogSave, type MovedLog,
 } from './qaLogPublication';
@@ -433,25 +433,22 @@ export function saveLog(o: {
 }
 
 function saveMovedLog(log: MovedLog, fileArchive: () => CreatedCopy, date: Date): LogSave {
-  const { at, aside, hash } = log;
-  let archive: CreatedCopy;
-  try {
-    archive = fileArchive();
+  return guardMovedLog(log, () => {
+    const { at, aside, hash } = log;
+    const archive = fileArchive();
     if (logHash(archive.file) !== hash) throw new Error('the archive copy differs');
-  } catch (error) {
-    return recoverAfterArchiveFailure(log, error);
-  }
-  if (!checkedLog(aside, hash)) {
-    try {
-      putBackOrFile(at, aside, path.dirname(archive.file), date);
-    } finally {
-      if (fs.existsSync(aside)) rememberArchive(aside, archive.name);
+    if (!checkedLog(aside, hash)) {
+      try {
+        putBackOrFile(at, aside, path.dirname(archive.file), date);
+      } finally {
+        if (fs.existsSync(aside)) rememberArchive(aside, archive.name);
+      }
+      return { status: 'later' };
     }
-    return { status: 'later' };
-  }
-  const result = publishMovedLog(log, archive);
-  if (result.status === 'written' && tidyArchivedAside(log, archive)) rememberArchive(aside, archive.name);
-  return result;
+    const result = publishMovedLog(log, archive);
+    if (result.status === 'written' && tidyArchivedAside(log, archive)) rememberArchive(aside, archive.name);
+    return result;
+  });
 }
 
 /** a new log in `folder`: `file`, or the first free "name (2).ext" when that is taken; never replaces a file */

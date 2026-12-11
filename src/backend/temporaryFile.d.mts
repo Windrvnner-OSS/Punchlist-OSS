@@ -54,3 +54,9 @@ export function retainClaimIn(
   target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean,
   folder: string, name: string,
 ): void;
+
+export function guardMovedFile<T>(
+  settle: () => T,
+  restore: () => boolean,
+  onFailure: (error: unknown, restored: boolean, failedRestore?: { recovery: unknown }) => T,
+): T;
