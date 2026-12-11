@@ -5,7 +5,7 @@ import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from 
 import type { JournalCursor, JournalFolder, JournalRead, ObserveAppend } from './journalFolder';
 import type { LockableFolder } from './folder';
 import { control } from '../control';
-import { chained, expected } from '../domain/errors';
+import { chained, expected, isKind } from '../domain/errors';
 import {
   flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
   type StageAndPlace,
@@ -14,7 +14,7 @@ import { sweepPrivateSaveTemps } from './startSweep';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, placeWithoutReplacing, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
-const busy = (e: any) => e?.code === 'EBUSY' || e?.code === 'EPERM' || e?.code === 'EACCES';
+const busy = (error: unknown) => isKind(error, 'EBUSY', 'EPERM', 'EACCES');
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 

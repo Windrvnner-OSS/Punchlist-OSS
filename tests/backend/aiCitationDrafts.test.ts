@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { fenced } from './fence';
-import { deal, doc, FA, sentNames, setup, TS, val, type Call, quoted, tag } from './aiKit';
+import { deal, doc, FA, sentNames, setup, TS, val, type Call, quoted, tag, finding } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { SERVICE } from '../../src/control';
 import {
-  finding,
   question,
 } from './aiCitationFixtures';
 

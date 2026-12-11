@@ -9,7 +9,7 @@ import {
   closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { chained, isKind } from '../domain/errors';
+import { chained, expected, isKind } from '../domain/errors';
 import { errorText } from '../domain/result';
 import type { FolderReply } from './hostPlace';
 import { noted } from '../ports/errorNotes';
@@ -59,7 +59,11 @@ export function hostLogText(file: string): string {
   try {
     return readFileSync(file, 'utf8');
   } catch (error) {
-    return isKind(error, 'ENOENT') ? '' : `(could not read ${file}: ${errorText(error)})`;
+    if (isKind(error, 'ENOENT')) {
+      expected(error, 'ENOENT');
+      return '';
+    }
+    return `(could not read ${file}: ${errorText(error)})`;
   }
 }
 

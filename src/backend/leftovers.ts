@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isKind } from '../domain/errors';
 import { atOrInside, cleanupPath, cleanupPaths, overlapsCleanup } from './cleanupPaths';
 import { processRunning } from './processIdentity';
 import { isRetainedStagingFolder } from './temporaryFile.mjs';
@@ -58,7 +59,7 @@ class Sweep {
     try {
       entries = await fs.promises.readdir(folder, { withFileTypes: true });
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') this.options.report?.(folder, error);
+      if (!isKind(error, 'ENOENT')) this.options.report?.(folder, error);
       return;
     }
     for (const entry of entries) {

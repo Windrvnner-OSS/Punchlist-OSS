@@ -29,7 +29,7 @@ import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
-import { chained, withoutSecrets } from '../domain/errors';
+import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
@@ -208,7 +208,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       text: said, upload: path === '/files' && method === 'POST',
     }) ?? new ModelError(said, said, { status });
     if (failure.reason === 'quota') throw failure;
-    if (failure.code === 'unreachable') {
+    if (isKind(failure, 'unreachable')) {
       const after = retryDelayMs(response.headers, Date.now(), o.route === 'azure');
       reportBusyResponse(status, () => after);
       return {

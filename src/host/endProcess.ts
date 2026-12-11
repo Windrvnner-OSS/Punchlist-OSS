@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isKind } from '../domain/errors';
 import { processRunning } from '../backend/processIdentity';
 
 /**
@@ -13,7 +14,7 @@ export async function endProcess(pid: number, waitMs: number, same: () => boolea
     process.kill(pid, 'SIGTERM');
   } catch (error) {
     // Only a process that is gone ends here; one this user may not signal is the caller's to hear about.
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+    if (isKind(error, 'ESRCH')) return;
     throw error;
   }
   const until = Date.now() + waitMs;
@@ -22,7 +23,7 @@ export async function endProcess(pid: number, waitMs: number, same: () => boolea
   try {
     process.kill(pid, 'SIGKILL');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
+    if (isKind(error, 'ESRCH')) return;
     throw error;
   }
   // A killed process normally vanishes at once; one the kernel cannot reap is not waited on forever.

@@ -1,3 +1,4 @@
+import { finding as seedFinding } from './findingFixture';
 import { expectOk } from '../expectOk';
 import { MemoryJournal } from '../adapters/memoryJournal';
 import { withEvidenceDocs } from './evidenceDocsKit';
@@ -83,15 +84,8 @@ export async function deal(repo: MemRepo) {
   }));
 }
 
-export async function finding(repo: MemRepo, id: string, title: string, extra: object = {}, rev: number | null = null) {
-  const data = {
-    id, dealId: 'd1', title, workstream: 'Technical', status: 'open', body: ['As written. [^1]'], sources: [], ...extra,
-  };
-  val(await repo.transaction({
-    writes: [{ kind: 'finding', id, data, expectedRev: rev }],
-    index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
-  }));
-}
+export const finding = (repo: MemRepo, id: string, title: string, extra: object = {}, rev: number | null = null) =>
+  seedFinding(repo, id, title, { workstream: 'Technical', ...extra }, rev);
 
 /** Rate every finding the prompt lists, by id. */
 export const by = (given: Record<string, string>) => ({ prompt }: Call) => ({

@@ -1,13 +1,13 @@
 import { constants } from 'node:fs';
 import { access, lstat, stat } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
+import { isKind } from '../domain/errors';
 import { errorText, fail, failedWith, invalid, ok } from '../domain/result';
 import type { FileSystem } from '../ports';
 import { folderOverlapProblem } from './cleanupPaths';
 import { retryWhenBusy } from './nodeFolder';
 import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
-const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 function destinationFailure(kind: 'conflict' | 'notFound', message: string, error?: unknown) {
   return fail({ kind, message: error === undefined ? message : `${message}: ${errorText(error)}` });
 }
@@ -30,12 +30,12 @@ export async function checkExportPath(
     if (!(parent.mode & 0o222)) return fail(invalid('The destination folder is read-only'));
     await access(folder, constants.W_OK);
     const target = await lstat(path).catch((error: unknown) => {
-      if (code(error) !== 'ENOENT') throw error;
+      if (!isKind(error, 'ENOENT')) throw error;
       return undefined;
     });
     return target ? exists() : ok(undefined);
   } catch (error) {
-    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing(error);
+    if (isKind(error, 'ENOENT', 'ENOTDIR')) return missing(error);
     return failedWith('The destination cannot be written', error);
   }
 }
@@ -59,8 +59,8 @@ export async function writeFileAtPath(
     if ((error as { workingFileKept?: boolean })?.workingFileKept) {
       return failedWith('The file could not be written', error);
     }
-    if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing(error);
-    if (code(error) === 'EEXIST') return exists(error);
+    if (isKind(error, 'ENOENT', 'ENOTDIR')) return missing(error);
+    if (isKind(error, 'EEXIST')) return exists(error);
     return failedWith('The file could not be written', error);
   }
 }

@@ -11,6 +11,7 @@ import { derivedId } from './derivedId';
 import { itemId } from './checklist';
 import { familyLinkId } from './familyLink';
 import { firstMember, Folder, type RecordKind } from './model';
+import { canonical } from './versions';
 
 /** the copy's id: one per deal and PC, so a PC never makes two copies of one deal and two PCs never make the same one */
 export const recoveredId = (dealId: string, pc: string) => derivedId('d', ['recovered', dealId, pc]);
@@ -100,8 +101,9 @@ const BOOKKEEPING = ['id', 'rev', 'dealId', 'createdAt'];
 export function changedValues(had: unknown, wrote: unknown): Record<string, unknown> {
   const was = (had && typeof had === 'object' ? had : {}) as Record<string, unknown>;
   if (!wrote || typeof wrote !== 'object') return {};
+  // Parsing a draft can reorder its fields without editing the draft (#664).
   const changed = Object.entries(wrote).filter(([key, value]) =>
-    !BOOKKEEPING.includes(key) && JSON.stringify(value) !== JSON.stringify(was[key]));
+    !BOOKKEEPING.includes(key) && JSON.stringify(canonical(value)) !== JSON.stringify(canonical(was[key])));
   return Object.fromEntries(changed);
 }
 

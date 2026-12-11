@@ -19,7 +19,7 @@ import { toolCall } from './agentLedger';
 import { answerProblem } from './quoteCheck';
 import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
-import { causeOf, isEmptyReply, notRead, quotaFailure } from './aiFailure';
+import { causeOf, isEmptyReply, notRead, quotaResult } from './aiFailure';
 import { isStopCut } from './stopCut';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
@@ -471,8 +471,8 @@ class Answering {
 
 /** what the person is told when an answer failed */
 function failure(error: unknown, gapSearch = false): Result<Answered> {
-  const quota = quotaFailure(error);
-  if (quota) return fail(quota);
+  const quota = quotaResult(error);
+  if (quota) return quota;
   const cause = causeOf(error);
   if (error instanceof UnreadQaLog) return fail({ kind: 'failed', message: 'The Q&A log could not be read', cause });
   const code = codeOf(error);
