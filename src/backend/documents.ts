@@ -674,7 +674,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!updateRecord) return;
     try {
       const name = path.basename(file.abs);
-      const properties = d.properties ?? await fileProperties(name, () => fs.readFileSync(file.abs));
+      const properties = d.properties ?? await fileProperties(name, () => verifiedBytes(d, file.abs));
       say(dealId, {
         docId: d.docId, hash: d.hash, size: d.size, name, folder, rel: file.rel,
         ...timesOf(file), ...fileReadingFields({ ...d, words: undefined, properties }),
@@ -934,10 +934,11 @@ export function nodeDocuments(o: DocumentsOptions) {
       || !seenHereAt(dealId, docId, folder, rel);
     const oldTimes = both(dealId).sight.get(docId)?.places.get(key)?.times?.[o.installId];
     const timeChanged = times.created !== oldTimes?.created || times.modified !== oldTimes?.modified;
-    const needsProperties = needsFileProperties(name, had?.properties);
+    const savedProperties = had?.properties;
+    const needsProperties = needsFileProperties(savedProperties, name);
     if (changed || timeChanged || needsProperties) {
       if (changed) folders.told.add(folder);
-      const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
+      const properties = needsProperties ? await fileProperties(name, () => verifiedBytes(line, src)) : savedProperties;
       if (needsProperties && properties === undefined) folders.unreadAt.add(key);
       // A retry that found nothing new does not add another copy of the same observation (#1800).
       if (changed || timeChanged || properties !== undefined) {
@@ -1026,9 +1027,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     return r;
   }
-  /** #1800: Retry metadata from a verified copy, independently of the attachment's text and meaning. */
+  /** #1800: Retry a missing property read from a verified copy, independently of text and meaning. */
   async function retryAttachedProperties(dealId: string, doc: DocRecord, places: DocPlace[]): Promise<void> {
-    const eligible = places.filter(({ name }) => needsFileProperties(name, doc.properties));
+    const eligible = places.filter(({ name }) => needsFileProperties(doc.properties, name));
     const source = findMatchingAttachment(eligible, (place, failed) => matchingPlace(dealId, place, doc.hash, failed));
     if (!source) return;
     const { place, at } = source;
@@ -1396,7 +1397,8 @@ export function nodeDocuments(o: DocumentsOptions) {
   async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
     const kept = stoppedAt[dealId] ?? {};
     if (busy(dealId)) return ok('running');
-    const attachedUnread = attachmentNeedsRead(o.index, dealId, attachments, () => records(dealId).values());
+    const attachedUnread = attachmentNeedsRead(o.index, dealId, attachments, () => records(dealId).values(),
+      (place, hash) => matchingPlace(dealId, place, hash) !== null);
     if (!o.meaning && !o.index && !Object.keys(kept).length && !attachedUnread) return ok('unknown');
     const on = new Set(await o.folders(dealId));
     const check = await meaning.recheck(dealId, on, !!Object.keys(kept).length);

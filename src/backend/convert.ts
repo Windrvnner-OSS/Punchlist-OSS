@@ -86,7 +86,11 @@ async function openPdf(bytes: Uint8Array) {
 export async function pdfMetadata(bytes: Uint8Array) {
   const doc = await openPdf(bytes);
   const metadata = await readPdfMetadata(doc);
-  await doc.destroy();
+  try {
+    await doc.destroy();
+  } catch (error) {
+    noted(error, 'closing the PDF reader after reading metadata');
+  }
   return metadata;
 }
 

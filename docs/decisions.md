@@ -522,7 +522,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   any version or date the model reads inside it (#1799).
 - A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF
   properties read from the original file are supporting clues (#1800).
-  A successful property read, including an empty result, is not repeated while the file's bytes are unchanged (#1800).
+  A file whose properties cannot be read is treated as having none and is not read again for properties while its
+  bytes are unchanged.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
@@ -559,8 +560,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- Decision: Always log and retry failed metadata reads, including truncated or still-syncing files, without saving
-  partial properties. Only a successful read can settle as empty (#1800).
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder

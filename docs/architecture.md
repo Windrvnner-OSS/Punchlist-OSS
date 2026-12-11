@@ -640,9 +640,6 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   `attachments/`. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file
   keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
-  A failed metadata read is logged and retried on the next look, even when the listing is unchanged. Attachments
-  retry metadata from a verified copy without a fresh upload. Truncated reads are retried too, and no partial
-  map is saved (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF.** LibreOffice uses a separate profile and shows tracked changes as markup.
   Spreadsheets stay in their native format and are cited by sheet and cell. `read files`, `read pages`, and
