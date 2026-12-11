@@ -3,7 +3,7 @@
 // busy service again, and how long it waits for a reply; the Claude connector waits as long for a reply.
 import { describe, expect, it, vi } from 'vitest';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { tokenHolder } from '../../src/backend/signInToken';
 
 const setting = vi.hoisted(() => ({ aiRetries: 2, modelCall: 10 * 60_000 }));
@@ -50,7 +50,7 @@ describe('a service that never answers is given up on after timings.modelCall', 
 
   it('on the Claude connector', async () => {
     setting.modelCall = 40;
-    const service = claudeService({ key: 'test', fetch: silent, maxRetries: 0 });
+    const service = claudeTestService({ fetch: silent });
     const started = Date.now();
     await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toBeTruthy();
     expect(Date.now() - started).toBeLessThan(5000);
