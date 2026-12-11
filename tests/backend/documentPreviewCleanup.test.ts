@@ -3,6 +3,9 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { previewPdf } from '../../src/backend/documentWorkFiles';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('keeps the converter error and records a simultaneous preview cleanup failure', async () => {
   const converterError = new Error('Converter refused the source: invalid Office package');

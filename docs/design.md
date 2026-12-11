@@ -233,6 +233,31 @@ apply.
 - Retrying before an apply: send the preview's `points` and `links`, so the retry keeps them.
 - Retrying after an apply: pass an empty points list and only the failed keys.
 
+### Checklist gap answers and resolution
+
+`items --standing --filter gap` shows each gap's need and the numbers, IDs, and responses of linked questions.
+Use the need as `--question` and the response as `--answer` with `check answers` for a verdict and reason.
+When an answer fully settles a linked gap, the app marks it resolved and cites the response. The mark appears
+under `items --standing --filter person`. When an answer fully settles a linked open finding, the app closes it.
+The finding's note shows the question number and the response's text. Existing marks and closures stay in
+place. Find an automatic settlement with `history --kind item|finding --record ID` and reverse it with
+`undo OPERATION`.
+
+Use `mark items ITEM --status resolved` to record a resolution with one of these sources.
+
+- `--doc-id DOC`, with an optional `--page NUMBER`
+- `--question-id QUESTION` for a response on a question in the deal
+- `--note TEXT`
+
+`mark items ITEM --status not-resolved --reason TEXT` leaves a gap with the reason. `--status clear` removes the
+mark and returns the item to its check and finding standing. Each change returns an operation ID for `undo`.
+`mark items` refuses an item that is turned off or has an open finding, and a cited response that is closed.
+Standing shows the original citation and reports `source no longer present` when a document or response disappears.
+
+`close settled --preview` shows eligible open questions and what settled their items. Select question IDs with
+`close settled QUESTION...` and approve the reviewed receipt with `--approve RECEIPT`. Undo restores the question
+statuses and keeps the item marks.
+
 ## Sign-in and files
 
 `login` reads a key through hidden input or stdin, never from an argument.

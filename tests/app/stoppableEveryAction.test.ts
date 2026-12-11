@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: every action flagged `stoppable` is stopped by its caller at the two edges: a stop that lands before it
 // starts ends it with the stopped result and no model call, and a stop after it finished changes nothing and leaves
@@ -21,9 +22,8 @@ import type { AiService } from '../../src/ports';
 import { largeDeal, make } from './dealKit';
 import { recoveryApp } from './recoveryKit';
 import { hungModel, inRequest } from './stopStandIn';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 type Case = { run(): Promise<Result<unknown>>; model(replies: 'hung' | 'working'): { calls: number } };
 

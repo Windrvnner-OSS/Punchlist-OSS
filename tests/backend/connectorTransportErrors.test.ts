@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // A connector that cannot reach its service keeps what the network said: fetch's own message is only "fetch failed",
 // and the real reason (the code and the address) sits in its cause (Decision: No error is thrown away).
@@ -10,9 +11,8 @@ import { northService } from '../../src/backend/north';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { errorText } from '../../src/domain/result';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();

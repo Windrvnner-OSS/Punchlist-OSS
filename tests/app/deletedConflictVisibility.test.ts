@@ -6,7 +6,7 @@ import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { DeleteFinding, EditFinding } from '../../src/app/commands/findings';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import type { Finding, Question } from '../../src/domain/model';
-import { Mem, type PC, carry, okd, settle, syncAll, twoPcs } from './pcs';
+import { Mem, type PC, carry, okd, syncAll, twoPcs } from './pcs';
 
 const FIRST = 'The bond is USD 4m, posted in 2024.';
 const SECOND = 'The bond has not been posted.';
@@ -59,8 +59,8 @@ describe.each(['question', 'finding'] as const)('Deleted %s visibility', (kind) 
     const fromB = new Mem();
     carry(B.shared, fromB);
     carry(fromB, A.shared);
-    okd(await A.repo.sync());
-    await settle();
+    await A.store.refreshSync();
+    await A.drain();
     await chooseOnA(false);
     const [earlier] = await publicDeleted(A, dealId);
     expect(earlier).toMatchObject({ kind, id: expect.stringContaining(`${id}~`) });

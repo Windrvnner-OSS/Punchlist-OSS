@@ -6,6 +6,7 @@ import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
 import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, TORN_MARK, wholeLines } from './ownFile';
 import { chained, expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { diskFull } from './repositoryFailures';
 
 interface Attempt {
   readonly file: string;
@@ -118,7 +119,7 @@ export class LocalChanges {
   }
 
   /** A JSON object without its newline was not acknowledged; keep its bytes before the next append. */
-  private repair(name: string): string {
+  private preserveTornTail(name: string): string {
     const text = this.local.read(name) ?? '';
     if (!text || text.endsWith('\n')) return text;
     const end = text.lastIndexOf('\n') + 1;
@@ -165,7 +166,7 @@ export class LocalChanges {
 
   /** The text to add to a shared copy `there`: the lines of this PC's file it lacks, after a mark on a torn end. */
   private missingFrom(there: string, name: string, torn: boolean): string {
-    const mine = wholeLines(this.repair(name)).filter((line) => !this.has(line));
+    const mine = wholeLines(this.preserveTornTail(name)).filter((line) => !this.has(line));
     const seen = new Set(wholeLines(there));
     const lost = mine.filter((line) => !seen.has(line));
     const lines = lost.length ? lost.join('\n') + '\n' : '';
@@ -184,7 +185,7 @@ export class LocalChanges {
   /** Durable ownership is kept before append; only observed shared lines may recover a failed save. */
   appendShared(shared: Folder, file: string, text: string, full: (error: unknown) => boolean): Result<void> {
     const localFailure = (error: unknown) => (full(error)
-      ? fail<void>({ kind: 'storageFull', message: 'The disk is full' })
+      ? fail<void>(diskFull(error))
       : failedWith('This PC’s own copy of the changes cannot be written to', error));
     const clean = compareHint(shared, this.local, file).same;
     let attempt: Attempt;
@@ -196,7 +197,7 @@ export class LocalChanges {
     try {
       shareOwn(shared, file, text);
     } catch (error) {
-      return full(error) ? fail({ kind: 'storageFull', message: 'The disk is full' })
+      return full(error) ? fail(diskFull(error))
         : failedAs('unreachable', 'The Punchlist folder cannot be written to', error);
     }
     try {
@@ -214,7 +215,7 @@ export class LocalChanges {
     next.set(`${attempt.pc}:${attempt.seq}`, attempt);
     this.save(next, this.sidecar);
     // Only recovery needs the whole file. Normal writes just check the append boundary.
-    if (this.local.hasTornTail?.(file) !== false) this.repair(file);
+    if (this.local.hasTornTail?.(file) !== false) this.preserveTornTail(file);
     this.local.append(file, text);
     return attempt;
   }
@@ -233,7 +234,7 @@ export class LocalChanges {
     const attempt = this.find(line);
     if (!attempt) return false;
     try {
-      if (!wholeLines(this.repair(attempt.file)).includes(line)) this.local.append(attempt.file, line + '\n');
+      if (!wholeLines(this.preserveTornTail(attempt.file)).includes(line)) this.local.append(attempt.file, line + '\n');
       this.finish(attempt);
       return true;
     } catch (error) { noted(error, 'writing a change line'); return false; }

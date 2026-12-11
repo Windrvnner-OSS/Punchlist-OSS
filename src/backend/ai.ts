@@ -40,7 +40,8 @@
 import { fitMemoRisk, MEMO_RISK_SHAPE, memoRiskReadOptions } from './memoRiskCitations';
 import { fitModelCitations } from './fitModelCitations';
 import {
-  briefProse, completeDraft, draftCheck, draftedResponse, readCitationProblem, searchCitationChecks, withoutMemoMarks,
+  briefProse, checkCitations, completeDraft, draftCheck, draftedResponse, readCitationProblem, searchCitationChecks,
+  withoutMemoMarks,
 } from './aiCitationReplies';
 import {
   answeredQuestions, findingsForSweep, openFindingsForResponses, openHighlights, responseLines, reusableQuestions,
@@ -72,11 +73,12 @@ import type {
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
-import type { ToolMode } from './agent';
+import { type ToolMode, chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import {
   currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
 import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
+import { serviceHealthOf, type Mine, type ShareFault } from './checkRoundMembership';
 import { checkOwnership } from './checkOwnership';
 import { stopCut } from './stopCut';
 import { readAfterEachAnswer } from './openCheck';
@@ -149,15 +151,15 @@ import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issue
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
-import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
-import type { Compare } from './sameSplit';
+import {
+  askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare, type Compare,
+} from './sameSplit';
 import { comparisonQuota } from './comparisonQuota';
 import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
-import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
-import {
-  answerProblem, confirming, quoteFields, type CitationCheck,
-} from './quoteCheck';
+import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE } from './agentPrompts';
+import { readReplyKeys, readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
+import { confirming, quoteFields, type CitationCheck } from './quoteCheck';
 import type { Family } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
 import {
@@ -175,13 +177,15 @@ import { DIRECT_DECK } from './officeText';
 import { isSheetName } from '../domain/sheets';
 import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
-import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import {
   docHandle, docsUnusable, idsNotGiven, namesOnlyShown, promptIdsIn, sentAs,
   unknownInPairs, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import { codeOf, type Talked } from './agentKit';
+import {
+  codeOf, type Talked, type DealDoc,
+  type FolderFound, type Looked, type Unusable,
+} from './agentKit';
 import type { SendBack } from './reportTypes';
 import { readReassessment, type ReadAgain } from './reassessReads';
 import { checklistWeakWhy, keepChecklistRefusal } from './checklistRunStop';
@@ -200,9 +204,6 @@ import {
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
-import type {
-  DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
-} from './agentKit';
 import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
 import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
@@ -433,8 +434,7 @@ const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 
 const SHORTER = 'Your reply to this was cut off at the length limit. Send the whole reply again in the same form, about half as long: keep what matters most and say less about the rest.';
 
 const BASE_RULES = `${DOCUMENT_JSON_RULE}
-${SENTENCE_CITATIONS}
-List the sources in marker order:
+List the sources in citation order:
 "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that page"}]. \
 For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
 Cite pages only: no clause, section or paragraph numbers. ${DOCUMENT_CITATION_RULE}
@@ -529,7 +529,8 @@ const namedId = (text: string, shown: readonly string[]) =>
 const namesOneShown = (text: string, shown: readonly string[]) =>
   namesOnlyShown(text, shown) && (namedId(text, shown) !== null || /\bnone\b/i.test(text));
 /** the rules for a draft from earlier responses alone, when no document bears on the question */
-const PRIOR_RULES = 'Answer only from the earlier responses you are given: choose those that answer the question as it is asked. Reply with one JSON object and nothing else. Cite no documents: give "sources": [].';
+const PRIOR_RULES = 'Answer only from the earlier responses you are given: choose those that answer the question '
+  + 'as it is asked. Reply with one JSON object and nothing else. Give empty "text" and "sources" arrays.';
 /**
  * The record ids a page of the chat's document search was given besides its documents: those in its own question,
  * which carries what the main model looked for (#1665); nothing for a read that is not a page, which says its own
@@ -567,7 +568,6 @@ function refusesToolMode(error: unknown, hasResults: boolean): boolean {
 /** a call that waited for a sign-in as long as it may (src/backend/signInToken.ts): the service may be fine, nobody is signed in to it */
 const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined)?.signedOut;
 
-type ShareFault = 'service' | 'storage' | 'other';
 const STORAGE_AWAY = "The Punchlist folder can't be reached.";
 const PART_FAILED = 'A check part failed.';
 
@@ -694,7 +694,6 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
-  const L = control.limits;
   const { width, batch } = initialPartWidths(o);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
@@ -1784,7 +1783,7 @@ export function nodeAi(o: AiOptions) {
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
   async function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
-    const shape = '{"text": "what they say, with [^n] or [^absent]", "sources": [...]}';
+    const shape = `{"text": ${UNIT_SHAPE}, "sources": [...]}`;
     const comparisonNotices: string[] = [];
     const result = await budget.run(budgetOf, () =>
       read('search', deals, model, ask, '', {}, shape, undefined, { page: docs, comparisonNotices }));
@@ -2088,7 +2087,8 @@ export function nodeAi(o: AiOptions) {
   ): Promise<boolean> {
     if (!corrected) return !!checked?.problem;
     if (!original || !checked?.problem || !checked.usable || !readable || !citations) return false;
-    if ((kind === 'search' || kind === 'folder') && corrected.text === '') return true;
+    const emptyPassages = Array.isArray(corrected.text) && !corrected.text.length;
+    if ((kind === 'search' || kind === 'folder') && emptyPassages) return true;
     if ((await complete?.(original, corrected)) === false) return true;
     return !await usable(corrected) || !(await citations(corrected)).usable;
   }
@@ -2206,7 +2206,8 @@ export function nodeAi(o: AiOptions) {
     asking: ReadAsking, source: Pick<Ask, 'files' | 'preparation'>, prompt: string, unusable: Unusable, sent: Sent[],
   ): Promise<Record<string, unknown> | null> {
     const { kind, again, keys, shape, shared } = asking;
-    const input = { kind, model: asking.using, system: readSystem(kind, RULES, ADVISOR_RULE),
+    const system = readSystem(kind, RULES, ADVISOR_RULE, again?.cited);
+    const input = { kind, model: asking.using, system,
       ...source, prompt, unusable,
       why: asking.why, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
@@ -2237,7 +2238,7 @@ export function nodeAi(o: AiOptions) {
     asking.using = again.escalate;
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
       .catch((error) => readCorrectionLimit(error, quoteProblem ?? (correctedUsable ? 'correction' : null)));
-    const readable = quoteProblem ? reply : correctedUsable ? corrected : null;                 // the one to keep
+    const readable = quoteProblem ? reply : correctedUsable ? corrected : null;
     if (final && readable && !await keepsReadable(readable, final)) return readable;
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
@@ -2260,7 +2261,7 @@ export function nodeAi(o: AiOptions) {
     const hasDocument = (r: Record<string, unknown>) =>
       fit('', r.sources as Cited[], sent).sources.some((source) => mainIn(sent, source));
     if (kind === 'draft') {
-      if (word(reply.status) !== 'found' || !modelProse(reply, 'text').length) return false;
+      if (word(reply.status) !== 'found' || !renderUnitParagraphs(readUnits(reply.text).units).length) return false;
       if (listOf(reply.reused).length && !(original && hasDocument(original))) return true;
     }
     return hasDocument(reply);
@@ -2280,7 +2281,7 @@ export function nodeAi(o: AiOptions) {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
     } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: MemoOriginal }>> {
-    const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((match) => match[1]).concat('need');
+    const keys = readReplyKeys(kind, shape, again?.cited);
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared, comparisonNotices, required, using: model,
@@ -2685,7 +2686,7 @@ export function nodeAi(o: AiOptions) {
     { quick, scope, fix }: Pick<CheckHow, 'quick' | 'scope' | 'fix'>,
   ): Promise<Seen> {
     const title = typeof r.title === 'string' ? r.title : '';
-    const paras = modelProse(r, 'body');
+    const paras = renderUnitParagraphs(readUnits(r.body).units);
     const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, { once: true });
     const scoped = !quick && scope
       && scopeVerdict(itemWords(it), labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
@@ -2710,7 +2711,7 @@ export function nodeAi(o: AiOptions) {
     const raised: Seen = { kind: 'finding', title, workstream, body, sources: fitted.sources };
     const unsupported = 'A finding was raised on it that could not be supported from a place in the documents.';
     const weak: Seen = { kind: 'weak', why: `As a finding ${short.join(', ')}.`, said: r, reason: unsupported };
-    return short.length ? weak : checkCitations(fitted.text, fitted, fix, raised, weak);
+    return short.length ? weak : checkCitations(r, fitted, fix, raised, weak);
   }
 
   async function acceptedChecklistPass(
@@ -2732,20 +2733,8 @@ export function nodeAi(o: AiOptions) {
     const settled: Seen = { kind: 'ok', where };
     const weak: Seen = { kind: 'weak', why, said: row, reason };
     return quick ? settled : where.length
-      ? checkCitations('', { sources: where, unplaced, invalid: [] }, fix, settled, weak)
+      ? checkCitations(null, { sources: where, unplaced, invalid: [] }, fix, settled, weak)
       : weak;
-  }
-
-  /** Send back citation errors through the checklist retry, keeping the readable item if no correction comes back. */
-  async function checkCitations(
-    text: string,
-    fitted: Pick<FittedAnswer, 'sources' | 'unplaced' | 'invalid'>,
-    fix: boolean,
-    item: Extract<Seen, { kind: 'ok' | 'finding' }>,
-    weak: Extract<Seen, { kind: 'weak' }>,
-  ): Promise<Seen> {
-    const problem = fix && await answerProblem(text, fitted.sources, fitted.unplaced, fitted.invalid);
-    return problem ? { ...weak, why: problem, beforeCorrection: item } : item;
   }
 
   const answeredBeforeDraft = (dealId: string, questionId: string) => reusableQuestions(o.repo, dealId, questionId);
@@ -2792,7 +2781,7 @@ export function nodeAi(o: AiOptions) {
   ) {
     const ask = draftPrompt(question, priorResponses(earlier), earlier.length > 0);
     const reused = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
-    const fields = '"status": "found" | "none", "text": "the response, with [^n] or [^absent]", "sources": [...]';
+    const fields = `"status": "found" | "none", "text": ${UNIT_SHAPE}, "sources": [...]`;
     const shape = `{${fields}${reused}}`;
     const again = draftCheck(earlier, models.thorough, modelTextCells(), completeDraft(fit, mainIn, earlier));
     const shared = sharedParties(parties);
@@ -2887,7 +2876,7 @@ export function nodeAi(o: AiOptions) {
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
       const reply = r.value.reply;
-      if (draftOverTarget(modelProse(reply, 'text'), listOf(reply.sources).length)) {
+      if (draftOverTarget(renderUnitParagraphs(readUnits(reply.text).units), listOf(reply.sources).length)) {
         return notRead('The drafted response was over its length target, even after being asked again.');
       }
       return ok(await draftedResponse(fitConfirmed, mainIn, r.value, earlier));
@@ -2930,7 +2919,8 @@ export function nodeAi(o: AiOptions) {
         paragraphs = await briefParagraphs(open);
       } catch (e) { return failure(e, 'The summary could not be written'); }
       if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
-      rememberDeal(briefs, dealId, { key, paragraphs }, L.briefCacheMax, L.briefCacheKept);
+      const { briefCacheMax, briefCacheKept } = control.limits;
+      rememberDeal(briefs, dealId, { key, paragraphs }, briefCacheMax, briefCacheKept);
       return ok({ paragraphs });
     },
     /**
@@ -4892,27 +4882,6 @@ export function nodeAi(o: AiOptions) {
   const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
-  /** what this PC is doing in a deal's round */
-  interface Mine {
-    round: string;
-    epoch: number;
-    lastRenew: number;
-    rejoin: boolean;
-    timer: ReturnType<typeof setInterval> | null;
-    running: Promise<unknown> | null;
-    ticking: boolean;
-    tries: number;
-    failingSince?: number;
-    nextTry?: number;
-    /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
-    signedOut?: boolean;
-    noOwnerSince?: number;
-    /** what the last failed share said, kept for the check's refusal when this PC leaves */
-    lastCause?: string;
-    lastQuota?: ReturnType<typeof quotaFailure>;
-    lastFault?: ShareFault;
-    left: boolean;
-  }
   const mine = new Map<string, Mine>();
   /** who owns this PC's work on each round: the commands waiting on it, or the app (#2009) */
   const ownership = checkOwnership(o.stopping);
@@ -5111,15 +5080,21 @@ export function nodeAi(o: AiOptions) {
   /** The model service's state is the PC's, not the round's: a PC that yields to another round keeps it (#2009). */
   /** the round a PC left for an older one: its service state, as late as its last batch reports it, goes with the PC */
   const yieldedFrom = new Map<string, Mine>();
-  const serviceHealthOf = (from?: Mine) => from ? {
-    tries: from.tries,
-    failingSince: from.failingSince,
-    nextTry: from.nextTry,
-    signedOut: from.signedOut,
-    lastCause: from.lastCause,
-    lastQuota: from.lastQuota,
-    lastFault: from.lastFault,
-  } : {};
+  /** Replace local membership while keeping the service health of the round this PC left (#2009). */
+  function installRoundMembership(dealId: string, roundId: string, st?: Mine): Mine {
+    if (st?.timer) clearInterval(st.timer);
+    // until its member line is written, the next look writes it
+    const next: Mine = {
+      round: roundId, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
+      timer: null, running: null, ticking: false, tries: 0, left: false,
+      ...serviceHealthOf(st && st.round !== roundId ? st : yieldedFrom.get(dealId)),
+    };
+    yieldedFrom.delete(dealId);
+    mine.set(dealId, next);
+    // #2009: the previous round's work here is over.
+    if (st && st.round !== roundId) ownership.drop(st.round);
+    return next;
+  }
   /** this PC in round R */
   async function join(dealId: string, R: RoundState, owner?: AbortSignal) {
     if (halted()) return;
@@ -5127,21 +5102,12 @@ export function nodeAi(o: AiOptions) {
     ownRound(dealId, R, owner);
     if (owner) leftHere.delete(R.def.id);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
-    if (st?.timer) clearInterval(st.timer);
-    // until its member line is written, the next look writes it
-    const next: Mine = {
-      round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
-      timer: null, running: null, ticking: false, tries: 0, left: false,
-      ...serviceHealthOf(st && st.round !== R.def.id ? st : yieldedFrom.get(dealId)),
-    };
-    yieldedFrom.delete(dealId);
-    mine.set(dealId, next);
-    if (st && st.round !== R.def.id) ownership.drop(st.round);          // #2009: that round's work here is over
+    const next = installRoundMembership(dealId, R.def.id, st);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now
     if (ownership.stopped(R.def.id)) { await leaveRound(dealId, R.def.id); return; }
-    const timer = withoutSignInRequest(() => setInterval(() => void tick(dealId), T.watch));
+    const timer = withoutSignInRequest(() => setInterval(() => tick(dealId), T.watch));
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }

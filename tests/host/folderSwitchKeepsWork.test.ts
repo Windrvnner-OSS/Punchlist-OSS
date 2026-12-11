@@ -2,11 +2,12 @@
 // #2009: only a caller's disconnect and `stop host` stop work. A folder switch lets the requests in flight and the
 // work the old folder already started (a draft's model call) finish, as the folder keeper's change wait expects, and
 // `stop host` still ends them, also on a folder whose backend is still opening.
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { defineAction } from '../../src/app/action';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -150,3 +151,6 @@ it('stop host stops the backend of a folder still opening in a switch', async ()
   await switching;
   await host.close();
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // History: a record's audit entries, newest first, with its last editor (step 3 of the CLI plan).
 import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
@@ -9,9 +10,8 @@ import { EditQuestionField, SetQuestionStatus, SetResponse, UseAsResponse } from
 import { AttachDocumentToFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const read = (made: ReturnType<typeof make>, deal: string, kind: string, record: string, page?: number) =>
   History.run(made.store, History.input.parse({ deal, kind, record, page }));

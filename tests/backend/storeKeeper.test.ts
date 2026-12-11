@@ -46,14 +46,62 @@ describe('the file store is kept within its limit', () => {
     expect(keeper.loaded().sort()).toEqual([id(1), id(2)]); expect(fromStoreName('Somebody else’s notes.pdf')).toBeNull();
   });
 
+  it('keeps the first upload and its last-use stamp before awaiting the second document', async () => {
+    const { svc, local, keeper } = setup();
+    const secondRead = deferred<void>();
+    const release = deferred<void>();
+    const second = doc(2);
+    const run = keeper.ensure([doc(1), {
+      ...second,
+      async read() {
+        secondRead.resolve();
+        await release.promise;
+        return second.read();
+      },
+    }]);
+    try {
+      await secondRead.promise;
+      expect(svc.uploads).toBe(1);
+      expect(JSON.parse(local.read('store.json')!)[id(1)]).toMatchObject({
+        fileId: expect.any(String), usedAt: '2026-11-10T09:00:00.000Z',
+      });
+      expect(new StoreKeeper(svc, local).loaded()).toEqual([id(1)]);
+    } finally {
+      release.resolve();
+      await run;
+    }
+  });
+
+  it('remembers successful uploads when a later upload in the batch fails', async () => {
+    const { svc, local, keeper } = setup();
+    const refusal = new Error('The second document was refused');
+    const upload = svc.upload.bind(svc);
+    vi.spyOn(svc, 'upload').mockImplementation((file) =>
+      file.name.endsWith('Document 2.pdf') ? Promise.reject(refusal) : upload(file));
+
+    await expect(keeper.ensure([doc(1), doc(2)])).rejects.toBe(refusal);
+    expect(new StoreKeeper(svc, local).loaded()).toEqual([id(1)]);
+  });
+
   it('when room is needed, the document used longest ago goes, and using a document counts', async () => {
-    const { svc, keeper } = setup(3);
-    await keeper.ensure([doc(1)]); await keeper.ensure([doc(2)]); await keeper.ensure([doc(3)]);
-    await keeper.ensure([doc(1)]);                                             // 1 is used again, so 2 is now the oldest
-    await keeper.ensure([doc(4)]);
-    expect(await inStore(svc)).toEqual([id(1), id(3), id(4)]); expect(svc.removed.length).toBe(1);
-    await keeper.ensure([doc(2)]);                                             // needed again: uploaded again, and 3 makes way
-    expect(await inStore(svc)).toEqual([id(1), id(2), id(4)]); expect(svc.uploads).toBe(5);
+    const limit = 2100;
+    const { svc, keeper } = setup(limit);
+    const initial = Array.from({ length: limit }, (_, index) => doc(index + 1));
+    const saved = await keeper.ensure(initial);
+    expect(await inStore(svc)).toEqual(initial.map(({ docId }) => docId));
+    const touched = await keeper.ensure([doc(1)]);
+    expect(touched[id(1)]).toBe(saved[id(1)]);
+    await keeper.ensure([doc(2101), doc(2102), doc(2103)]);
+    const fromFive = Array.from({ length: 2099 }, (_, index) => id(index + 5));
+    expect(await inStore(svc)).toEqual([id(1), ...fromFive]);
+    expect(svc.removed).toEqual([saved[id(2)], saved[id(3)], saved[id(4)]]);
+    expect(svc.uploads).toBe(2103);
+
+    const reloaded = await keeper.ensure([doc(2)]);
+    expect(reloaded[id(2)]).not.toBe(saved[id(2)]);
+    expect(await inStore(svc)).toEqual([id(1), id(2), ...fromFive.slice(1)]);
+    expect(svc.removed).toEqual([saved[id(2)], saved[id(3)], saved[id(4)], saved[id(5)]]);
+    expect(svc.uploads).toBe(2104);
   });
 
   it('the store never holds more than the limit, however many documents pass through', async () => {
@@ -337,4 +385,29 @@ it.each([false, true])('does not retry a queued rejection (with a healthy source
   expect(upload.mock.calls.map(([file]) => fromStoreName(file.name)?.docId))
     .toEqual(includeHealthy ? [id(1), id(2)] : [id(1)]);
   expect(losses.get(rejectedDoc.docId)).toEqual([{ kind: 'upload', name: rejectedDoc.name, reason: refusal }]);
+});
+
+it('encodes only changed entries when saving 2,000 uploads in separate batches', async () => {
+  const svc = new StandInService();
+  const local = new Mem();
+  const keeper = new StoreKeeper(svc, local, { limit: 2_000 });
+  const encode = JSON.stringify;
+  let encoded = 0;
+  const spy = vi.spyOn(JSON, 'stringify').mockImplementation((value: unknown) => {
+    if (value && typeof value === 'object') {
+      if ('fileId' in value) encoded++;
+      else encoded += Object.keys(value).filter((key) => key.startsWith('doc_')).length;
+    }
+    return encode(value);
+  });
+  try {
+    for (let first = 1; first <= 2_000; first += 20) {
+      await keeper.ensure(Array.from({ length: 20 }, (_, index) => doc(first + index)));
+    }
+  } finally {
+    spy.mockRestore();
+  }
+  expect(keeper.loaded()).toHaveLength(2_000);
+  expect(Object.keys(JSON.parse(local.read('store.json')!))).toEqual(keeper.loaded());
+  expect(encoded).toBeLessThanOrEqual(4_000);
 });

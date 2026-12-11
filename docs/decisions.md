@@ -173,8 +173,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and `refresh findings` updates it from the documents.
-- The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
-  anything that resolves or closes a record, and anything that changes a person's own edits or reviews.
+- The app may update its own AI-written content when documents change and keeps the earlier text. A person decides
+  changes to their own edits or reviews.
+- The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
+  undo it (#2).
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
 - An update that replaces the finding's words clears Reviewed and keeps the earlier text as its previous version,
   which History returns.
@@ -239,12 +241,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   loop under AI and models).
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
-- Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
-  or is labelled `[^absent]`.
-- Decision: citation markers are `[^n]` and `[^absent]` unless followed by `:`. A citation written `[^1]:`
-  is prose and is sent back when it is the sentence's only citation (#1482, #9).
-- Decision: a numeric marker that names no source is invalid in a model draft and is sent back. A marker in a
-  person's typed text is literal, not a source reference (#1482, #2062).
+- Decision: A cited model reply gives each sentence as a JSON unit with its source numbers or `absent: true`.
+  Code checks every unit and its sources without splitting prose into sentences (#2246).
+- Decision: a malformed sentence unit is a citation problem sent back for correction; the readable reply is kept
+  if the correction fails (#2246).
+- Decision: rendered citation markers are `[^n]` and `[^absent]` unless followed by `:`. A footnote definition
+  such as `[^1]:` is prose and does not count as a citation (#1482, #9).
+- Decision: a source number outside the reply’s source list is sent back. A marker in a person's typed text is
+  literal, not a source reference (#1482, #2062).
 - Decision: Anything sent to a counterparty omits attached citations.
 - Decision: Q&A log cells and exports leave out attached citations, retaining literal text. An import compares the
   cell with that plain form (#288, #2062).
@@ -278,7 +282,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
 - A question can link to a checklist item. `add unresolved` offers one for each gap or open finding that has none.
   `close settled` describes eligible questions and requires approval to close them (#2).
-- Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
+- Checklist gaps show linked Q&A responses. An answer that fully settles a gap records a response citation in
+  its resolved mark. The mark shows as `person` and counts for approved `close settled`. `mark items` keeps a
+  source or unresolved reason, with Clear and Undo (#2).
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
   accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.
@@ -483,6 +489,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
   the next start ends any leftover on Linux and removes an ended owner's folder (#2047), unless removing that folder
   would touch the shared tree (#2156).
+- At the Windows LibreOffice conversion deadline, start `taskkill /T /F` and signal the launcher directly without
+  waiting. Quarantine the profile if the stop is unconfirmed and log the exact helper error if it fails (#2130).
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).

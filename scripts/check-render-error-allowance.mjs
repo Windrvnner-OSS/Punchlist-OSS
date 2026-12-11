@@ -19,7 +19,7 @@ const legacyMessage = 'Use errorText for a thrown diagnostic.';
 const marker = /^\s*\/\/ biome-ignore lint\/plugin: render-error allowance, area PR ([1-9]\d*)\s*$/;
 const biome = path.resolve('node_modules/@biomejs/biome/bin/biome');
 
-function lintScratch(dir) {
+function lintScratch(dir, sync) {
   const args = [biome, 'lint', '--only=plugin', '--reporter=json', '--max-diagnostics=none', 'src'];
   const output = path.join(dir, 'diagnostics.json');
   const errors = path.join(dir, 'biome.stderr');
@@ -27,7 +27,7 @@ function lintScratch(dir) {
   try {
     const stderr = openSync(errors, 'w');
     try {
-      const run = spawnSync(process.execPath, args, { cwd: dir, stdio: ['ignore', stdout, stderr] });
+      const run = sync(process.execPath, args, { cwd: dir, stdio: ['ignore', stdout, stderr] });
       if (run.error || (run.status !== 0 && run.status !== 1)) {
         throw new Error(`Could not inventory Biome diagnostics: ${readFileSync(errors, 'utf8')}`, {
           cause: run.error,
@@ -42,7 +42,7 @@ function lintScratch(dir) {
   return JSON.parse(readFileSync(output, 'utf8'));
 }
 
-function inventory(files) {
+function inventory(files, sync) {
   if (!files.size) return [];
   const dir = mkdtempSync(path.join(tmpdir(), 'punchlist-render-error-'));
   try {
@@ -54,7 +54,7 @@ function inventory(files) {
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, source);
     }
-    const { diagnostics } = lintScratch(dir);
+    const { diagnostics } = lintScratch(dir, sync);
     const found = diagnostics.filter(({ category }) => category === 'plugin');
     const unexpected = found.find(({ message }) => message.includes(' errored: '));
     if (unexpected) throw new Error(`Could not inventory Biome diagnostics: ${unexpected.message}`);
@@ -79,21 +79,21 @@ function spanText(rows, start, end) {
   }).join('\n');
 }
 
-function suppressedReads(files) {
+function suppressedReads(files, sync) {
   const key = ({ location, message }) => JSON.stringify([location, message]);
-  const active = new Set(inventory(files).map(key));
+  const active = new Set(inventory(files, sync).map(key));
   // Preserve positions while making Biome see reads an inline, range or file suppression hid.
   const unmasked = new Map([...files].map(([file, source]) => [
     file, source.replaceAll('biome-ignore', 'biome_ignore'),
   ]));
-  return inventory(unmasked).filter((diagnostic) => !active.has(key(diagnostic)));
+  return inventory(unmasked, sync).filter((diagnostic) => !active.has(key(diagnostic)));
 }
 
-function markedReads(files, entries, problems) {
+function markedReads(files, entries, problems, sync) {
   const seen = new Set();
   const found = [];
   const listed = new Map(entries.map((entry) => [keyOf(entry), entry]));
-  for (const diagnostic of suppressedReads(files)) {
+  for (const diagnostic of suppressedReads(files, sync)) {
     const match = matchOf(diagnostic, files);
     const { file, number } = match;
     const line = files.get(file).split('\n')[number - 2];
@@ -119,9 +119,9 @@ function markedReads(files, entries, problems) {
   return groupMatches(found);
 }
 
-export function renderAllowanceProblems(files, entries, ceiling) {
+export function renderAllowanceProblems(files, entries, ceiling, sync = spawnSync) {
   const problems = growthProblems(entries, ceiling, []);
-  const found = markedReads(files, entries, problems);
+  const found = markedReads(files, entries, problems, sync);
   const counts = new Map(found.map((entry) => [keyOf(entry), entry.count]));
   const prior = new Map(ceiling.map((entry) => [keyOf(entry), entry]));
   const seen = new Set();
@@ -150,7 +150,7 @@ function initialCeiling(entries, base) {
     if (git(process.cwd(), 'ls-tree', '--name-only', base, '--', file).trim() !== file) continue;
     files.set(file, git(process.cwd(), 'show', `${base}:${file}`));
   }
-  const reads = inventory(files).filter(({ message }) => message === rawMessage);
+  const reads = inventory(files, spawnSync).filter(({ message }) => message === rawMessage);
   return groupMatches(reads.map((diagnostic) => matchOf(diagnostic, files)));
 }
 

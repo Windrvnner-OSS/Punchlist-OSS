@@ -14,7 +14,8 @@ import { Undo } from '../../src/app/commands/undo';
 import type { ImportRow } from '../../src/domain/importExport';
 import { dealQuestions } from '../../src/app/state';
 import { previewImport } from '../../src/app/transfer';
-import { QUESTIONS, emptyDeal, freshStore, largeDeal, make, operations, refusal } from './dealKit';
+import { QUESTIONS, emptyDeal, freshStore, make, operations, refusal } from './dealKit';
+import { savedLargeDeal } from './savedDealFixture';
 import { scaleQuestionText } from '../fixtures/qaScale';
 
 const NEW_ROWS = 100;
@@ -45,8 +46,8 @@ const mixedRows = () => [
 
 /** A deal of 2,000 questions whose last 50 are deleted, so the rows above restore them. */
 async function dealWithDeleted() {
-  const made = make();
-  const dealId = await largeDeal(made);
+  const made = await savedLargeDeal();
+  const { dealId } = made;
   const questions = dealQuestions(made.store.get(), dealId);
   const last = questions.filter((question) => question.n > QUESTIONS - DELETED);
   for (const question of last) {
@@ -69,7 +70,7 @@ describe('the Q&A import actions in the catalog', () => {
   });
 });
 
-describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_000 }, () => {
+describe('the Q&A import actions on a deal of 2,000 questions', () => {
   it('previews what 2,000 rows would do and writes no operation', async () => {
     const { store, dealId } = await dealWithDeleted();
     const before = operations(store);

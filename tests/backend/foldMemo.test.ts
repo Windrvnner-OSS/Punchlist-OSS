@@ -47,7 +47,16 @@ describe('a long history with deletes and restores between choices', () => {
     ls.push(L('C', 6, q('C.1.0', ['A.1.0'], { draft: pending })));
     ls.push(L('A', 7, q('TOP', [prev, 'C.1.0'], { workstream: 'W3000', status: 'closed', draft: pending })));
     ls.push(L('C', 8, q('C.2.0', ['C.1.0'], { draft: found })));
-    const c = new Combined(); for (const l of ls) c.add(l);
-    expect(view(c)).toMatchObject({ live: true, heads: [['closed', '', 'found']] });
-  }, 60000);
+    const combined = new Combined();
+    for (const entry of ls) combined.add(entry);
+    const graph = combined['graph'];
+    const version = graph.version;
+    let lookups = 0;
+    graph.version = (id) => {
+      lookups++;
+      return version(id);
+    };
+    expect(view(combined)).toMatchObject({ live: true, heads: [['closed', '', 'found']] });
+    expect(lookups).toBeLessThan(ls.length * 10);
+  });
 });

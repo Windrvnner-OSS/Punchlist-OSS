@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { diligenceQuestions } from '../backend/dealList';
 import { expect, it, vi } from 'vitest';
 import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -51,16 +52,13 @@ it('the hosted catalog marks only the named questions seen', async () => {
   }
 });
 
-/** Two thousand questions take longer than the default test time. */
-const LONG = { timeout: 60_000 };
-
 /** A deal of 2,000 questions whose log holds a recorded update that changed every response. */
 async function updatedLog() {
   const app = recoveryApp();
   const { store } = app;
   const dealId = await recoveryDeal(app);
   expect(await keepImportedLog(store, dealId, { ...importedLog, path: PATH })).toMatchObject({ ok: true });
-  const rows = Array.from({ length: 2000 }, (_, index) => [String(index + 1), `Question ${index + 1}`, '']);
+  const rows = diligenceQuestions().slice(0, 2_000).map((text, index) => [String(index + 1), text, '']);
   const prepared = prepareImport(rows, importedLog.mapping);
   expect(await store.dispatch(ImportQuestions, { dealId, rows: prepared.rows }, { quiet: true }))
     .toMatchObject({ ok: true });
@@ -76,7 +74,9 @@ async function updatedLog() {
   return { app, store, dealId, questions, record, marked };
 }
 
-it('a second update stamped the same time is a new update, so its changes are not seen', LONG, async () => {
+const scaleTimeout = { timeout: 10_000 };
+
+it('a second update stamped the same time is a new update, so its changes are not seen', scaleTimeout, async () => {
   const { app, store, dealId, questions, record, marked } = await updatedLog();
   try {
     await record();
@@ -97,7 +97,7 @@ it('a second update stamped the same time is a new update, so its changes are no
   }
 });
 
-it('an update that carries the version of the last one keeps the questions already seen', LONG, async () => {
+it('an update that carries the version of the last one keeps the questions already seen', scaleTimeout, async () => {
   const { app, store, dealId, questions, record, marked } = await updatedLog();
   try {
     await record();
@@ -113,7 +113,7 @@ it('an update that carries the version of the last one keeps the questions alrea
   }
 });
 
-it('a retried take keeps the last update\'s marks and version; a new update does not', LONG, async () => {
+it('a retried take keeps the last update\'s marks and version; a new update does not', scaleTimeout, async () => {
   const { app, store, dealId, questions, record } = await updatedLog();
   try {
     await record();

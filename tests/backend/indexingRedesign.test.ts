@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { folder, idOf, later, pc, pdf, put, tmp, val } from './docsKit';
+import { processTimeout } from '../deadlines';
 
 async function index(office: ReturnType<typeof pc>, room: string) {
   val(await office.docs.index('d1', [folder(room)]));
@@ -31,7 +33,7 @@ it('rehashes just the same-size and same-mtime replacement among 2,000 files', a
   const progress = await index(office, room);
   expect(office.docs.records('d1').find(({ name }) => name === 'Target.pdf')?.docId).toBe(idOf(replacement));
   expect(progress.timing).toMatchObject({ brought: 1 });
-}, 120_000);
+}, processTimeout);
 
 it('keeps the old sighting when a replacement changes during hashing and retries the replacement', async () => {
   const root = tmp();
@@ -66,7 +68,7 @@ it('keeps the old sighting when a replacement changes during hashing and retries
   expect(val(await office.docs.freshen!('d1'))).toBe('running');
   await office.docs.settled('d1');
   expect(office.docs.records('d1').find(({ name }) => name === 'Target.pdf')?.docId).toBe(idOf(saved));
-}, 120_000);
+}, processTimeout);
 
 it('keeps one place per document after moving 40% and renaming a subfolder', async () => {
   const root = tmp();
@@ -138,7 +140,7 @@ it('supersedes a deleted subfolder but keeps files only an idle PC ever saw', as
   expect(await home.docs.confirmPresent('d1', [remoteId])).toMatchObject({ present: [] });
   await freshen(office);
   expect(home.docs.records('d1')).toHaveLength(1_998);
-}, 120_000);
+}, processTimeout);
 
 it('restores an unchanged peer copy after a delayed departure and does not flip-flop', async () => {
   const root = tmp();
@@ -177,7 +179,7 @@ it('restores an unchanged peer copy after a delayed departure and does not flip-
   }
   expect(fs.readFileSync(log('home'))).toEqual(homeLog);
   expect(fs.readFileSync(log('office'))).toEqual(after);
-}, 120_000);
+}, processTimeout);
 
 it('checks shared attachments on either PC without requiring a local data-room sighting', async () => {
   const root = tmp();
@@ -225,4 +227,7 @@ it('checks shared attachments on either PC without requiring a local data-room s
     present: [],
     missing: [...attached.map(({ docId, name }) => ({ docId, reason: expect.stringContaining(name) })), remoteMissing],
   });
-}, 120_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

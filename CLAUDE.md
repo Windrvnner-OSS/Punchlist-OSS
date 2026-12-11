@@ -172,8 +172,9 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
 - Settle cases the app can resolve from the available evidence without asking for input. Decisions about deal
   records follow the next bullet.
 - The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
-  A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
-  reviews. Big actions, including deletes, require approval first and keep their `undo`.
+  The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
+  undo it. A person decides anything that changes their own edits or reviews. Big actions, including deletes,
+  require approval first and keep their `undo`.
   Deleting a deal asks twice and has no `undo`.
 - Command output and help use en-US. Keep the user's source text verbatim. Screens name services through the control
   file; CLI output, errors and logs keep the provider's name and the model id.

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: work that callers share (the issues list preview read and its attachment, the unresolved phrasing run) ends
 // with `stop host` (`store.shared`), as it ends the background work a request starts (`store.detached`). The reads
@@ -13,9 +14,8 @@ import { ok, resultValue } from '../../src/domain/result';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { largeDeal, make } from './dealKit';
 import { hungModel, inRequest } from './stopStandIn';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const text = 'the pasted list';
 const points = [{ n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' }];

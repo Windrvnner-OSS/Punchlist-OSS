@@ -1,6 +1,8 @@
 // @vitest-environment node
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { whenIndexed } from './indexingTestCompletion';
+import { TestRunner, afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { control } from '../../src/control';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
@@ -13,9 +15,6 @@ import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { fail, failureText, ok, type Result } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { make } from './dealKit';
-import { processTimeout } from '../deadlines';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 const watchSettings = vi.hoisted(() => ({ failedPolls: 30 }));
 
@@ -55,11 +54,7 @@ async function readyDeal(freshen?: (made: Awaited<ReturnType<typeof make>>, deal
   const dealId = Object.values(made.store.get().deals)[0].id;
   const { store } = made;
   await IndexDeal.run(store, { dealId });
-  await vi.waitFor(async () => {
-    await store.services.docs.poll(dealId);
-    expect(store.get().deals[dealId].stage).toBe('ready');
-    expect(store.get().indexing[dealId]).toBeUndefined();
-  }, { timeout: 5000, interval: 20 });
+  await whenIndexed(store, dealId);
   if (freshen) store.services.docs = { ...store.services.docs, freshen: freshen(made, dealId) };
   return { ...made, dealId };
 }
@@ -92,16 +87,28 @@ describe('the look for new documents action', () => {
   });
 
   it('passes on the refusal when the counts cannot be written, not finished', async () => {
+    expect(TestRunner.getCurrentTest()?.timeout).toBe(20_000);
     const { store, dealId } = await readyDeal(() => running);
     const behind = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 0 }));
     await store.dispatch(RecordIndexingProgress, { dealId, folders: behind, log: [], done: true }, { quiet: true });
     const refusal = { kind: 'rejected' as const, message: 'another PC wrote first' };
-    const realDispatch = store.dispatch.bind(store);
-    store.dispatch = (async (command: unknown, ...rest: unknown[]) => (
-      command === RecordIndexingProgress ? { ok: false, error: refusal } : (realDispatch as Function)(command, ...rest)
-    )) as typeof store.dispatch;
+    const dispatch = store.dispatch.bind(store);
+    const wait = store.wait.bind(store);
+    let attempts = 0;
+    let backoffs = 0;
+    store.dispatch = async (command, input, options, beforePlanning) => {
+      if (command !== RecordIndexingProgress) return dispatch(command, input, options, beforePlanning);
+      attempts++;
+      return { ok: false, error: refusal };
+    };
+    store.wait = async (delay) => {
+      if (delay !== control.timings.recordWait) return wait(delay);
+      backoffs++;
+    };
     expect(await LookForNewDocuments.run(store, { dealId })).toEqual({ ok: false, error: refusal });
-  }, 20000);
+    expect(attempts).toBe(control.limits.recordTries);
+    expect(backoffs).toBe(attempts);
+  }, 20_000);
 
   it('still sets the deal\'s counts to what was indexed when the service says same', async () => {
     const sameFreshen = () => async () => ok('same' as const);

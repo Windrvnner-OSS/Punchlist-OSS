@@ -3,7 +3,7 @@
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
 import { knownUnusable, reportReadFamily, survivingReportHandles } from './reportsKit';
-import { SENTENCE_CITATIONS } from './agentPrompts';
+import { readUnits, renderUnits, UNIT_RULE, UNIT_SHAPE } from './citationUnits';
 import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
@@ -13,7 +13,7 @@ import { noted } from '../ports/errorNotes';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { unusableTextLists } from './retryReason';
 import { overlongText } from './overlongText';
-import { list as listOf, modelStrings, tagDigits, modelProse, PARAGRAPH_SEAM } from './lenient';
+import { list as listOf, modelStrings, tagDigits, PARAGRAPH_SEAM } from './lenient';
 import { checkedIssues, type CheckedIssue } from './reportCheckedIssues';
 import { isCutOff, withFewerChanges } from './limits';
 import {
@@ -38,10 +38,9 @@ function issuesAsk(k: ReportKit, id: string) {
   const how = sentences(
     'Write each issue up as a finding: a one-line "title",',
     `a "workstream" (one of ${k.workstreams.join(' | ')}, or "" when unsure),`,
-    'a "body" of one or two paragraphs with [^n] markers that names the advisor and says what they raised,',
+    `a "body" of one or two paragraphs that names the advisor and says what they raised: ${UNIT_SHAPE}.`,
     `and "sources" citing the page of ${id} where it is raised.`,
-    'Number each issue’s markers from [^1].',
-    SENTENCE_CITATIONS,
+    UNIT_RULE,
     'Give a verbatim quote for each source, including covered and still-raised issues.',
   );
   return `${what}\n${how}`;
@@ -216,7 +215,7 @@ export class ReportRead {
     if (covering?.closed && !covering.deleted && !title) return { kind: 'untitled' } as const;
     if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
     if (!title) return { kind: 'untitled' } as const;
-    const body = modelProse(row, 'body').join(PARAGRAPH_SEAM);
+    const body = renderUnits(readUnits(row.body).units, PARAGRAPH_SEAM);
     if (!body) return { kind: 'unplaced' } as const;
     return { kind: 'written', title, body, covering } as const;
   }
@@ -447,7 +446,7 @@ async function checkReportCitations(r: ReportRead, reply: Record<string, unknown
     const text = written ? issue.body : '';
     const fitted = await r.k.fit(text, row.sources as Cited[], r.s.sent);
     if (fitted.sources.length && citableIssue(issue, fitted.text)) supported = true;
-    const problem = await answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
+    const problem = answerProblem(['written', 'unplaced'].includes(issue.kind) ? row : null, 'body', fitted);
     if (problem) problems.push(`Issue ${index + 1}: ${problem}`);
   }
   const noIssues = Array.isArray(reply.issues) && reply.issues.length === 0;

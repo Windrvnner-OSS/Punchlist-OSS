@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, expect, it, vi } from 'vitest';
 import { expectOk } from '../expectOk';
 import './interruptedControlCases';
@@ -16,9 +17,9 @@ import {
   copyRecoveryDisk, expectReleasedImport, failRecoveryWrite, holdRecoveryWrite, operationWrite,
   recoveryApp, recoveryDeal, type RecoveryApp,
 } from './recoveryKit';
-import { processTimeout, waitForStep } from '../deadlines';
+import { waitForStep } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function discardFromWindow(app: RecoveryApp, opId: string) {
   const window = createCatalogSession(app.store);

@@ -12,8 +12,9 @@ export const ALLOWANCE_FILES = [
 // A last argument that is an object holds options for the call: `input` is written to git's standard input.
 export function gitBytes(cwd, ...args) {
   const options = typeof args.at(-1) === 'object' ? args.pop() : {};
+  const { run = execFileSync, ...nativeOptions } = options;
   try {
-    return execFileSync('git', args, { cwd, maxBuffer: 512 * 1024 * 1024, stdio: 'pipe', ...options });
+    return run('git', args, { cwd, maxBuffer: 512 * 1024 * 1024, stdio: 'pipe', ...nativeOptions });
   } catch (error) {
     // An empty stderr (a Buffer, so never falsy itself) falls through to the error code, such as ENOBUFS.
     const cause = String(error.stderr ?? '').trim() || String(error.code ?? '');
@@ -137,20 +138,20 @@ export function allowanceProblems(found, allowance, { decisions, verified, scope
 
 // The merge base of HEAD with main, or null when there is no Git checkout (exported sources have no history).
 // In a Git checkout, HEAD alone cannot prove an allowance is valid, so a missing main throws.
-export function mergeBase(cwd = process.cwd()) {
+export function mergeBase(cwd = process.cwd(), sync = spawnSync, run = execFileSync) {
   for (const ref of ['origin/main', 'main']) {
-    const base = spawnSync('git', ['merge-base', 'HEAD', ref], { cwd, encoding: 'utf8' });
+    const base = sync('git', ['merge-base', 'HEAD', ref], { cwd, encoding: 'utf8' });
     if (base.status === 0) return base.stdout.trim();
   }
-  if (spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd }).status !== 0) return null;
-  const shallow = git(cwd, 'rev-parse', '--is-shallow-repository').trim() === 'true';
+  if (sync('git', ['rev-parse', '--show-toplevel'], { cwd }).status !== 0) return null;
+  const shallow = git(cwd, 'rev-parse', '--is-shallow-repository', { run }).trim() === 'true';
   const fetch = `git fetch ${shallow ? '--unshallow ' : ''}origin +refs/heads/main:refs/remotes/origin/main`;
   throw new Error(`Cannot compare with main. Run ${fetch} and retry.`);
 }
 
 // The file at the merge base of HEAD with main, or null when it is absent there or there is no Git checkout.
-export function committedJson(path, cwd = process.cwd()) {
-  const at = mergeBase(cwd);
-  if (at === null || !git(cwd, 'ls-tree', '--name-only', at, '--', path).trim()) return null;
-  return JSON.parse(git(cwd, 'show', `${at}:${path}`));
+export function committedJson(path, cwd = process.cwd(), sync = spawnSync, run = execFileSync) {
+  const at = mergeBase(cwd, sync, run);
+  if (at === null || !git(cwd, 'ls-tree', '--name-only', at, '--', path, { run }).trim()) return null;
+  return JSON.parse(git(cwd, 'show', `${at}:${path}`, { run }));
 }

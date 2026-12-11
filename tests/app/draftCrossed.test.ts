@@ -3,8 +3,9 @@
  * draft has reached their PC. A coworker's close never throws drafting work away. The question does
  * not split into two versions; the draft still arrives, and Use as response fills the response and leaves it Closed.
  */
+import { diligenceQuestions } from '../backend/dealList';
+import { describe, it, expect, vi } from 'vitest';
 import { expectOk } from '../expectOk';
-import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -14,20 +15,17 @@ import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { readCsv } from '../../src/domain/sheets';
-import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import { sheet } from './importKit';
 import { MemoryLocal } from '../adapters/local';
 import { make } from './draftsFixture';
 import { ok, resultValue } from '../../src/domain/result';
 import { CURRENT_SCHEMA, type Question } from '../../src/domain/model';
 import { Combined, isLine, type Line } from '../../src/backend/changeLog';
 import type { Folder } from '../../src/backend/logRepository';
-import { noted } from '../../src/ports/errorNotes';
+
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-const rowsFrom = (csv: string) => { const r = readCsv(new TextEncoder().encode(csv)); if (!r.ok) throw new Error('csv'); return prepareImport(r.value.rows, suggestMapping(r.value.columns)).rows; };
-const settle = () => new Promise((r) => setTimeout(r, 0));
 const THEM = { by: 'sroe', from: 'PC B', at: '2026-11-17T10:30:00.000Z' };
 const TEXT = 'The cap is 20% of the contract price.';
 
@@ -54,14 +52,15 @@ async function world() {
   });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
-  const rows = rowsFrom(['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?"`)].join('\n'));
+  const cells = diligenceQuestions().slice(0, 2_000).map((text, index) => [String(index + 1), text]);
+  const rows = sheet('No.,Question', cells);
   expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
   const qs = () => Object.values(store.get().questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
   expect(qs().length).toBe(2000);
   /** The coworker's PC changes the question as it stood before the draft was asked for: the pending draft has not reached it. */
   const theyChange = async (before: Question, patch: Partial<Question>, sawMarker = false) => {
     const { draft: _d, ...rest } = before; const was = sawMarker ? before : rest;
-    repo.peer.edit('question', before.id, { ...was, ...patch, updatedAt: THEM.at }, THEM); await repo.sync(); await settle(); await settle();
+    repo.peer.edit('question', before.id, { ...was, ...patch, updatedAt: THEM.at }, THEM); await store.refreshSync();
   };
   const draft = async (q: Question) => {
     const r = await store.dispatch(RequestDraft, { dealId, questionId: q.id });
@@ -76,16 +75,24 @@ async function world() {
 /** what the shared folder holds, read as any PC reads it */
 function folderView(shared: Folder) {
   const c = new Combined();
-  for (const n of shared.list())
-    if (/^changes-.+\.jsonl$/.test(n))
-      for (const raw of (shared.read(n) ?? '').split('\n')) {
-        try {
-          const x = JSON.parse(raw);
-          if (isLine(x)) c.add(x);
-        } catch (error) {
-          noted(error, 'a failure this test lets happen'); /* not a whole line */
-        }
+  for (const name of shared.list()) {
+    if (!/^changes-.+\.jsonl$/.test(name)) continue;
+    const content = shared.read(name);
+    expect(content, name).not.toBeNull();
+    const lines = content!.split('\n');
+    if (lines.at(-1) === '') lines.pop();
+    for (const [index, raw] of lines.entries()) {
+      const location = `${name}:${index + 1}`;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (error) {
+        throw new Error(`Invalid JSONL at ${location}`, { cause: error });
       }
+      if (!isLine(parsed)) throw new Error(`Invalid journal record at ${location}`);
+      c.add(parsed);
+    }
+  }
   return c;
 }
 /** A PC of its own, on its own clock, writing a question onto exactly the version `base` of it. */
@@ -94,6 +101,7 @@ function pcWriting(shared: Folder, who: { by: string; from: string }) {
   return (q: Question, base: string, data: Question, at: string) => {
     seq++; const line: Line = { v: 1, schema: CURRENT_SCHEMA, pc, seq, at, by: who.by, from: who.from, recs: [{ kind: 'question', id: q.id, ver: `${pc}.${seq}.0`, base: [base], data, schema: CURRENT_SCHEMA }] };
     shared.append(`changes-${pc}-${q.dealId}-0001.jsonl`, JSON.stringify(line) + '\n');
+    return line;
   };
 }
 /** PC B's clock runs a day behind; PC A's a day ahead. */
@@ -116,7 +124,7 @@ describe('a coworker on another PC changes a question while its draft is being w
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: TEXT, provenance: { origin: 'ai' } });
     expectOk(await w.store.undo(a.ok ? a.value.opId : ''));
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: '', draft: before.draft });
-  }, 120000);
+  });
 
   it('a close made after the pending marker reached the coworker, crossing the draft that replaced it: one version, and the draft is there to use', async () => {
     const w = await world(); const q = w.qs()[7];
@@ -127,7 +135,7 @@ describe('a coworker on another PC changes a question while its draft is being w
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'found', text: TEXT } });
     expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }));
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: TEXT });
-  }, 120000);
+  });
 
   it('a response the coworker typed stays, and the draft beside it is kept, not taken over it', async () => {
     const w = await world(); const q = w.qs()[42];
@@ -138,7 +146,7 @@ describe('a coworker on another PC changes a question while its draft is being w
     expect(w.now(q.id)).toMatchObject({ response: 'Per the signed EPC, 15%.', respondedBy: 'Sponsor', draft: { status: 'found', text: TEXT } });
     expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }, { quiet: true })).ok).toBe(false);   // asks first: it has a response
     expect(w.now(q.id).response).toBe('Per the signed EPC, 15%.');
-  }, 120000);
+  });
 
   it('a rewording that crosses the draft keeps the new words; the draft arrives marked as for the old words', async () => {
     const w = await world(); const q = w.qs()[900];
@@ -148,7 +156,7 @@ describe('a coworker on another PC changes a question while its draft is being w
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ text: 'What is the aggregate liability cap?', draft: { status: 'found' } });
     expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }, { quiet: true })).ok).toBe(false);   // stale: draft it again
-  }, 120000);
+  });
 
   it('a workstream changed on the other PC while the draft was written: one version, both kept', async () => {
     const w = await world(); const q = w.qs()[1200];
@@ -157,17 +165,18 @@ describe('a coworker on another PC changes a question while its draft is being w
     w.answer(); await w.store.settled(opId);
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ workstream: 'Legal', draft: { status: 'found', text: TEXT } });
-  }, 120000);
+  });
 
   it('a close that reaches the folder just before the reply, unseen by this window yet: the reply still lands on it', async () => {
     const w = await world(); const q = w.qs()[1499];
     const opId = await w.draft(q);
     const { draft: _d, ...was } = q;
     w.repo.peer.edit('question', q.id, { ...was, status: 'closed', updatedAt: THEM.at }, THEM);        // in the folder; this window has not looked
-    w.answer(); await w.store.settled(opId); await settle();
+    w.answer(); await w.store.settled(opId);
+    await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'found', text: TEXT } });
-  }, 120000);
+  });
 
   it('another change that arrives while the reply is planned again does not lose it either', async () => {
     const w = await world(); const q = w.qs()[1500];
@@ -181,30 +190,44 @@ describe('a coworker on another PC changes a question while its draft is being w
       if (once && kind === 'question' && id === q.id) { once = false; w.repo.peer.change('question', q.id, { ...was, status: 'closed', workstream: 'Legal', draft: pendingDraft, updatedAt: THEM.at }, { ...THEM, from: 'Tablet' }); }
       return r;
     }) as typeof w.repo.get;
-    w.answer(); await w.store.settled(opId); await w.repo.sync(); await settle(); await settle();
+    w.answer(); await w.store.settled(opId); await w.store.refreshSync();
     expect(once).toBe(false); expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', workstream: 'Legal', draft: { status: 'found', text: TEXT } });
-  }, 120000);
+  });
 
   it('at deal scale: 150 drafts crossed by 150 closes leave no second versions and every draft usable', async () => {
     const w = await world(); const picked = w.qs().filter((_, i) => i % 13 === 0).slice(0, 150); expect(picked.length).toBe(150);
     const ops: string[] = []; for (const q of picked) ops.push(await w.draft(q));
-    for (const q of picked) { const { draft: _d, ...was } = q; w.repo.peer.edit('question', q.id, { ...was, status: 'closed', updatedAt: THEM.at }, THEM); }
-    await w.repo.sync(); await settle(); await settle();
+    const reads = vi.spyOn(w.repo.shared, 'read');
+    const journals = w.repo.shared.list().filter((file) => /^changes-.+\.jsonl$/.test(file)).length;
+    try {
+      const closes = picked.map(({ draft: _draft, ...was }) => ({
+        id: was.id, data: { ...was, status: 'closed', updatedAt: THEM.at },
+      }));
+      w.repo.peer.editMany('question', closes, THEM);
+      expect(reads).toHaveBeenCalledTimes(journals);
+    } finally {
+      reads.mockRestore();
+    }
+    await w.store.refreshSync();
     w.answer(); for (const o of ops) await w.store.settled(o);
     expect(Object.keys(w.store.get().conflicts)).toEqual([]);
     expect(picked.every((q) => w.now(q.id).status === 'closed' && w.now(q.id).draft?.status === 'found')).toBe(true);
     for (const q of picked.slice(0, 20)) expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId,
       questionId: q.id }, { quiet: true }));
     expect(picked.slice(0, 20).every((q) => w.now(q.id).status === 'closed' && w.now(q.id).response === TEXT)).toBe(true);
-  }, 240000);
+  });
 });
 
 describe('two coworkers close a question while it is being drafted, one before the pending draft reached them and one after', () => {
   /** B closes the question as it was before the draft was asked for; C closes it as it stood with the pending draft. */
-  const bothClose = (w: Awaited<ReturnType<typeof world>>, q: Question, home: ReturnType<typeof pcWriting>, office: ReturnType<typeof pcWriting>) => {
-    const v = folderView(w.repo.shared); const marker = v.state('question', q.id).tips[0]; const asked = v.version(marker)!;
-    const was = v.version(asked.base[0])!.data as Question; const pending = asked.data as Question;
+  const bothClose = (
+    view: Combined, q: Question, home: ReturnType<typeof pcWriting>, office: ReturnType<typeof pcWriting>,
+  ) => {
+    const marker = view.state('question', q.id).tips[0];
+    const asked = view.version(marker)!;
+    const was = view.version(asked.base[0])!.data as Question;
+    const pending = asked.data as Question;
     home(q, asked.base[0], { ...was, status: 'closed', updatedAt: HOME.at }, HOME.at);
     office(q, marker, { ...pending, status: 'closed', updatedAt: OFFICE.at }, OFFICE.at);
   };
@@ -213,37 +236,41 @@ describe('two coworkers close a question while it is being drafted, one before t
     const w = await world(); const q = w.qs()[1499];
     const home = pcWriting(w.repo.shared, HOME), office = pcWriting(w.repo.shared, OFFICE);
     const opId = await w.draft(q); await w.repo.sync();
-    bothClose(w, q, home, office); await w.repo.sync(); await settle(); await settle();
+    bothClose(folderView(w.repo.shared), q, home, office); await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'pending', opId } });
-    w.answer(); await w.store.settled(opId); await settle();
+    w.answer(); await w.store.settled(opId);
+    await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'found', text: TEXT } });
     expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }));
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: TEXT });
-  }, 120000);
+  });
 
   it('the two closes reach the folder just before the reply, unseen by this window: the reply still lands', async () => {
     const w = await world(); const q = w.qs()[3];
     const home = pcWriting(w.repo.shared, HOME), office = pcWriting(w.repo.shared, OFFICE);
     const opId = await w.draft(q); await w.repo.sync();
-    bothClose(w, q, home, office);                                                            // in the folder; this window has not looked
-    w.answer(); await w.store.settled(opId); await settle();
+    // In the folder, before this window has looked.
+    bothClose(folderView(w.repo.shared), q, home, office);
+    w.answer(); await w.store.settled(opId);
+    await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'found', text: TEXT } });
-  }, 120000);
+  });
 
   it('at deal scale: 120 drafts, each closed by two coworkers on either side of its marker, leave no second versions and every reply landed', async () => {
     const w = await world(); const picked = w.qs().filter((_, i) => i % 16 === 5).slice(0, 120); expect(picked.length).toBe(120);
     const home = pcWriting(w.repo.shared, HOME), office = pcWriting(w.repo.shared, OFFICE);
     const ops: string[] = []; for (const q of picked) ops.push(await w.draft(q));
     await w.repo.sync();
-    for (const q of picked) bothClose(w, q, home, office);
-    await w.repo.sync(); await settle(); await settle();
+    const view = folderView(w.repo.shared);
+    for (const q of picked) bothClose(view, q, home, office);
+    await w.store.refreshSync();
     w.answer(); for (const o of ops) await w.store.settled(o);
     expect(Object.keys(w.store.get().conflicts)).toEqual([]);
     expect(picked.every((q) => w.now(q.id).status === 'closed' && w.now(q.id).draft?.status === 'found')).toBe(true);
-  }, 240000);
+  });
 });
 
 describe('a reply held while its question has two versions (#22)', () => {
@@ -275,7 +302,7 @@ describe('a reply held while its question has two versions (#22)', () => {
       const was = before.get(q.id)!;
       coworker(q, was.ver, { ...was.data, ...patch(i), updatedAt: THEM.at }, THEM.at);
     }
-    await w.repo.sync(); await settle(); await settle();
+    await w.store.refreshSync();
   };
   /**
    * The coworker closes each question with its draft request pending, then their PC gives the request up (marked
@@ -286,12 +313,13 @@ describe('a reply held while its question has two versions (#22)', () => {
     for (const [i, q] of picked.entries()) {
       const pending = v.version(markers.get(q.id)!)!.data as Question;
       const closed = { ...pending, status: 'closed' as const, ...(i === 49 ? { response: 'Their words' } : {}) };
-      coworker(q, markers.get(q.id)!, { ...closed, updatedAt: THEM.at }, THEM.at);
+      const close = coworker(q, markers.get(q.id)!, { ...closed, updatedAt: THEM.at }, THEM.at);
+      v.add(close);
       const gaveUp = { ...closed, draft: { ...pending.draft!, status: 'failed' as const }, updatedAt: THEM.at };
-      const tip = folderView(w.repo.shared).state('question', q.id).tips.find((t) => t.startsWith('pc-pc-b'))!;
+      const tip = v.state('question', q.id).tips.find((t) => t.startsWith('pc-pc-b'))!;
       coworker(q, tip, gaveUp, THEM.at);
     }
-    await w.repo.sync(); await settle(); await settle();
+    await w.store.refreshSync();
   };
 
   it('a written draft goes with whichever version is kept: 100 of 2,000 questions, one model call each', async () => {
@@ -316,7 +344,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     const typedAside = Object.values(w.store.get().tombstones)
       .filter((t) => (t.snapshot as Question | undefined)?.response === 'Typed here');
     expect(typedAside.length).toBe(99);
-  }, 240000);
+  });
 
   it('Undo of the choice brings both versions back as they were', async () => {
     const w = await world(); const q = w.qs()[10];
@@ -333,7 +361,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     expect(w.now(q.id).draft?.opId).toBe(opId);
     expectOk(await w.store.undo(r.ok ? r.value.opId : ''));
     expect(shown()).toEqual(before);
-  }, 120000);
+  });
 
   it('a draft the coworker used is not brought back, even when the choice is undone and made again', async () => {
     const w = await world(); const q = w.qs()[30];
@@ -344,7 +372,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     const foundThere = v.version(found)!.data as Question;
     const theirs = { ...foundThere, response: TEXT, status: 'answered' as const, draft: undefined };
     pcWriting(w.repo.shared, THEM)(q, found, { ...theirs, updatedAt: THEM.at }, THEM.at);
-    await w.repo.sync(); await settle(); await settle();
+    await w.store.refreshSync();
     const r = await keep(w, q.id, versionOf(w, q.id, false).id);
     expectOk(r);
     expect(w.now(q.id)).toMatchObject({ status: theirs.status, response: theirs.response });
@@ -352,7 +380,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     expectOk(await w.store.undo(r.ok ? r.value.opId : ''));
     expectOk(await keep(w, q.id, versionOf(w, q.id, false).id));
     expect(w.now(q.id).draft).toBeUndefined();
-  }, 120000);
+  });
 
   it('a coworker\'s close kept beside a delete by a third PC takes the held draft with it', async () => {
     const w = await world(); const q = w.qs()[60];
@@ -360,7 +388,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     const before = (await beforeDrafts(w, [q])).get(q.id)!;
     pcWriting(w.repo.shared, THEM)(q, before.ver, { ...before.data, status: 'closed', updatedAt: THEM.at }, THEM.at);
     w.repo.peer.remove('question', q.id, { ...THEM, from: 'PC C' });
-    await w.repo.sync(); await settle(); await settle();
+    await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]?.versions.length).toBe(3);
     w.answer(); await until(() => w.store.hasKeptReply(opId));
     const versions = w.store.get().conflicts[q.id].versions;
@@ -371,7 +399,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     await until(() => w.now(q.id).draft?.status === 'found');
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: '', draft: { text: TEXT } });
     expect(w.calls.draft).toBe(1);
-  }, 120000);
+  });
 
   it('Carried draft keeps its earlier text', async () => {
     const w = await world();
@@ -400,7 +428,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     });
     other.dispose();
     w.store.dispose();
-  }, 120000);
+  });
 
   it('two crossing drafts are never merged: keeping a version without a draft carries neither', async () => {
     const w = await world(); const q = w.qs()[20];
@@ -412,12 +440,12 @@ describe('a reply held while its question has two versions (#22)', () => {
     // one coworker asks for a draft of their own, and another closes it, both on the version before this PC's draft
     pcWriting(w.repo.shared, HOME)(q, base, { ...was, draft: theirs, updatedAt: HOME.at }, HOME.at);
     pcWriting(w.repo.shared, OFFICE)(q, base, { ...was, status: 'closed', updatedAt: OFFICE.at }, OFFICE.at);
-    await w.repo.sync(); await settle(); await settle();
+    await w.store.refreshSync();
     const versions = w.store.get().conflicts[q.id]?.versions ?? [];
     expect(new Set(versions.map((x) => (x.data as Question | null)?.draft?.opId)).size).toBe(3);   // two drafts, none
     const bare = versions.find((x) => x.data && !(x.data as Question).draft)!;
     expectOk(await keep(w, q.id, bare.id));
     expect(w.now(q.id)).toMatchObject({ status: 'closed' });
     expect(w.now(q.id).draft).toBeUndefined();
-  }, 120000);
+  });
 });

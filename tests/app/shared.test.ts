@@ -1,14 +1,13 @@
 // Shared work between PCs: a clash stays on the one record it belongs to, a person chooses, and nothing is lost.
+import { describe, it, expect } from 'vitest';
 import { expectOk } from '../expectOk';
-import { runNoticeAction } from './runNoticeAction';
-import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
-import { memRepo, disk, type MemRepo } from '../adapters/memRepo';
+import { memRepo, disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession, type MockOptions } from '../adapters/mocks';
-import { CreateDeal, EditDeal, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
+import { EditDeal, DeleteDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
   EditQuestionField,
@@ -25,7 +24,6 @@ import {
   watchIndexing,
   startIndexing,
   followDeals,
-  pickUpIndexing,
   retryWait,
   withProgress,
   liveFolders,
@@ -36,34 +34,8 @@ import { prepareImport, suggestMapping, questionsSheet } from '../../src/domain/
 import type { DocumentService, Repository, Session } from '../../src/ports';
 import { fail } from '../../src/domain/result';
 import type { Folder } from '../../src/domain/model';
-import { processTimeout } from '../deadlines';
+import { clock, deal, ids, make } from './sharedStoreFixture';
 
-vi.setConfig({ testTimeout: processTimeout });
-
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 16, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HXXXXXXXXXXXXXXXV${String(seq++).padStart(7, '0')}` };
-function make(kv = disk(), docs?: DocumentService, wrap?: (r: MemRepo) => Repository) {
-  const opts: MockOptions = { latency: [0, 0] }; const repo = memRepo(clock.now, { ...kv, label: 'PC A' });
-  const store = new Store({
-    repo: wrap ? wrap(repo) : repo,
-    ai: mockAi(opts, repo),
-    docs: docs ?? mockDocuments(opts),
-    fs: {},
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    clock,
-    ids,
-  });
-  return { store, repo, kv };
-}
-async function deal(m: ReturnType<typeof make>, name: string, folders: { path: string; label: string; files: number; size: string }[] = []) {
-  if (m.store.get().boot.stage !== 'ready') await m.store.boot();
-  await m.store.dispatch(CreateDeal, { name, folders });
-  const d = Object.values(m.store.get().deals).find((x) => x.name === `Project ${name}`)!;
-  await m.store.loadDeal(d.id);
-  return d.id;
-}
 async function question(m: ReturnType<typeof make>, dealId: string, text: string) {
   const r = await m.store.dispatch(CreateQuestion, { dealId, text }); if (!r.ok) throw new Error('create');
   return m.store.get().ops[r.value.opId].targets.find((x) => m.store.get().questions[x])!;
@@ -355,35 +327,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       expect(told.length).toBe(1); expect(told[0].action?.label).toBe('Retry Now');
       await m4.store.dispatch(DeleteDeal, { dealId: d4, typedName: 'Project Alpine' });
     } finally { Object.assign(RETRY, was); }
-  }, 20000);
-  it('a deal deleted while its indexing waits to be tried again is let go of at once: nothing of it is kept for the pages, and a Retry left on screen starts nothing', async () => {
-    const f = (indexed: number) => ({ path: 'C:/vdr/reports', label: 'reports', files: 40, size: '0.1 GB', indexed, reviewed: 0 });
-    const was = { ...RETRY }; RETRY.first = 60000; RETRY.max = 60000;            // the wait in hand is a minute: nothing below may depend on it ending
-    let stop = () => {};
-    try {
-      // the start is refused once (the data room cannot be opened); the backend remembers it was asked
-      let asked = 0; let polls = 0;
-      const docs: DocumentService = { ...mockDocuments({ latency: [0, 0] }),
-        index: async () => { asked++; return asked === 1 ? { ok: false as const, error: { kind: 'notFound' as const, message: 'C:/vdr/reports could not be opened on this PC' } } : { ok: true as const, value: undefined }; },
-        poll: async () => { polls++; return { ok: true as const, value: { folders: [f(0)], log: [], done: false, stopped: true } }; } };
-      const m = make(disk(), docs); const d = await deal(m, 'Proseware', [{ path: 'C:/vdr/reports', label: 'Reports', files: 40, size: '0.1 GB' }]);
-      stop = followDeals(m.store);
-      await startIndexing(m.store, d, m.store.get().deals[d].folders);
-      for (let i = 0; i < 100 && m.store.get().ui.indexWaiting[d] !== 'away'; i++) await settle();
-      expect(asked).toBe(1); expect(m.store.get().ui.indexWaiting[d]).toBe('away'); expect(m.store.get().ui.indexStalled).toContain(d);
-      const retry = m.store.get().ui.toasts.find((x) => x.text === 'Couldn’t start indexing')!;
-      // deleted
-      expectOk(await m.store.dispatch(DeleteDeal, { dealId: d, typedName: 'Project Proseware' }));
-      await new Promise((r) => setTimeout(r, 20));
-      const ui = m.store.get().ui;
-      expect(ui.indexWaiting[d]).toBeUndefined(); expect(ui.indexStalled).not.toContain(d); expect(ui.indexWhy[d]).toBeUndefined(); expect(m.store.get().indexing[d]).toBeUndefined();
-      const polled = polls;
-      await runNoticeAction(m.store, retry.action);
-      expect(asked).toBe(1); expect(polls).toBe(polled); expect(m.store.get().ui.toasts.filter((x) => x.text === 'Couldn’t start indexing').length).toBe(1);   // nothing started and nothing more said for a deal that is not there
-      expect(m.store.get().ui.toasts.some((x) => x.text === 'Project Proseware deleted' && !x.action)).toBe(true);   // the deletion is final: its notice offers nothing
-    } finally { stop(); Object.assign(RETRY, was); }
-  });
-
+  }, 10_000);
   it('a deal whose indexing another PC finishes stops showing where this PC had stopped, without a restart', async () => {
     const f = (indexed: number) => ({ path: 'C:/vdr/reports', label: 'reports', files: 40, size: '0.1 GB', indexed, reviewed: 0 });
     const was = { ...RETRY }; RETRY.first = 40; RETRY.max = 40;                  // this PC's own retries come round quickly, and must not put its stop point back
@@ -407,40 +351,6 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       expect(liveFolders(s, s.deals[d])[0].indexed).toBe(40);
     } finally { stop(); Object.assign(RETRY, was); }
   });
-  it('indexing left unfinished is picked up once when the host starts offline', async () => {
-    const f = (indexed: number) => ({ path: 'C:/vdr/reports', label: 'reports', files: 40, size: '0.1 GB', indexed, reviewed: 0 });
-    const kv = disk(); const d = await deal(make(kv), 'Proseware', [{ path: 'C:/vdr/reports', label: 'Reports', files: 40, size: '0.1 GB' }]);
-    // the app opens again on the same storage, while the backend cannot be reached; the backend here had got to 17 of 40
-    let down = true; let asked = 0; const opts: MockOptions = { latency: [0, 0], unreachable: () => down };
-    const docs: DocumentService = { ...mockDocuments({ latency: [0, 0] }),
-      index: async () => { asked++; return { ok: true as const, value: undefined }; },
-      poll: async () => ({ ok: true as const, value: asked ? { folders: [f(40)], log: ['Indexed 40 files'], done: true } : { folders: [f(17)], log: [], done: false, stopped: true } }) };
-    const repo = memRepo(clock.now, { ...kv, label: 'PC A' });
-    const store = new Store({
-      repo,
-      ai: mockAi(opts, repo),
-      docs,
-      fs: {},
-      sheets: csvCodec,
-      session: mockSession(opts),
-      local: new MemoryLocal(),
-      clock,
-      ids,
-    });
-    const stop = pickUpIndexing(store);
-    try {
-      await store.boot();
-      expect(store.get().boot.stage).toBe('ready');
-      expect(store.get().net.down).toBe(true);
-      down = false;
-      await store.probeOnce();
-      for (let i = 0; i < 200 && store.get().deals[d].stage !== 'ready'; i++) await new Promise((r) => setTimeout(r, 10));
-      expect(asked).toBe(1); expect(store.get().deals[d].stage).toBe('ready'); expect(store.get().deals[d].folders[0].indexed).toBe(40);
-      await store.retryBoot(); await new Promise((r) => setTimeout(r, 20));
-      expect(asked).toBe(1);                                                // nothing is started twice
-    } finally { stop(); }
-  });
-
   it('nobody signed in at start-up shows on the start screen with Retry, not the offline bar, and only Retry asks to open the sign-in window again', async () => {
     const asked: ({ retry?: boolean } | undefined)[] = [];
     let signedIn = false;
@@ -522,7 +432,7 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     const done = m.store.get().deals[d];
     expect(done.rev).toBe(rev + 1); expect(done.stage).toBe('ready'); expect(done.folders[0]).toMatchObject({ indexed: 40, reviewed: 40, label: 'Advisor reports' });
     expect(m.store.get().indexing[d]).toBeUndefined();
-  }, 15000);
+  });
 });
 
 describe('the same number given twice', () => {

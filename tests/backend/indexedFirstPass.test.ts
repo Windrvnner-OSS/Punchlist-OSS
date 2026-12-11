@@ -1,12 +1,15 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { tmp } from './docsKit';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { IndexedFirstPass } from '../../src/backend/indexedFirstPass';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 /** A local folder that keeps its files in memory. */
 function memoryFolder(files: Record<string, string> = {}) {

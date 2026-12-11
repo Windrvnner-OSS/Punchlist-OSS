@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The connector for OpenAI-compatible servers, on a stand-in server in memory: what it sends, what it reads
 // back, the conversations it keeps on each API, the three ways of calling tools, and how it fails. No network and no key.
+import { deferred } from '../fixtures/deferred';
 import { describe, it, expect } from 'vitest';
 import { zipOf } from './fixtures/zipOf';
 import { openAiService } from '../../src/backend/openai';
@@ -185,11 +186,29 @@ describe('the OpenAI-compatible connector', () => {
   }
 
   it('a refused sign-in token asks for a new one and the call goes on with it', async () => {
-    const api = fakeServer(); let calls = 0;
-    const inner = api.fetch; const fetch = (async (u: any, i?: any) => { const auth = new Headers(i?.headers).get('authorization'); if (auth === 'Bearer old' && calls++ === 0) return new Response('{"error":{"message":"expired"}}', { status: 401 }); return inner(u, i); }) as typeof globalThis.fetch;
-    const holder = tokenHolder({ token: 'old' }); const s = svc(api, { key: holder, fetch });
-    const going = s.complete({ model: 'fast', prompt: 'q' }); setTimeout(() => holder.set('new'), 10);
-    expect(await going).toBe('ok'); expect(api.keys.at(-1)).toBe('Bearer new');
+    const api = fakeServer();
+    const auth: (string | null)[] = [];
+    const needed = deferred<void>();
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      const header = new Headers(init?.headers).get('authorization');
+      auth.push(header);
+      if (auth.length === 1) return Response.json({ error: { message: 'expired' } }, { status: 401 });
+      return api.fetch(url, init);
+    };
+    const holder = tokenHolder({ token: 'old', needed: needed.resolve });
+    const service = svc(api, { key: holder, fetch });
+    const going = service.complete({ model: 'fast', prompt: 'q' });
+    const completed = Promise.allSettled([going]);
+    try {
+      await needed.promise;
+      expect(auth).toEqual(['Bearer old']);
+      expect(holder.signedIn()).toBe(false);
+    } finally {
+      holder.set('new');
+      await completed;
+    }
+    expect(await going).toBe('ok');
+    expect(auth).toEqual(['Bearer old', 'Bearer new']);
   });
 
   it.each([false, true])('keeps credentials on a permission refusal (timed-out body: %s)', async (bodyTimesOut) => {

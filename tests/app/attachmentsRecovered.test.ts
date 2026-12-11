@@ -1,3 +1,5 @@
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { hostPreferences } from '../../src/backend/hostPreferences';
 import { tmp } from '../backend/docsKit';
@@ -17,14 +19,15 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 import { okd, syncAll, twoPcs, type PC } from './pcs';
-import { processTimeout, waitForStep } from '../deadlines';
+import { waitForStep } from '../deadlines';
 
 import { copyRecoveryDisk, recoveryApp, recoveryDeal } from './recoveryKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
+const wording = diligenceQuestions();
 const ROWS = Array.from({ length: 2000 }, (_, i) => ({
-  n: i + 1, text: `Please provide the lender consent for facility ${i + 1}.`, askedBy: 'Lender A', received: '',
+  n: i + 1, text: wording[i], askedBy: 'Lender A', received: '',
   workstream: 'Legal', priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const,
 }));
 

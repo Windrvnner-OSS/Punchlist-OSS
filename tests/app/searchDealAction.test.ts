@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
 import { expectOk } from '../expectOk';
@@ -14,28 +15,22 @@ import { AttachDocumentToFinding, CreateFinding } from '../../src/app/commands/f
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
 import { mockDocId } from '../adapters/mocks';
+import { savedDealFixture } from './savedDealFixture';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { scaleQuestionText } from '../fixtures/qaScale';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
-/** Two large deals that repeat each other's words: the second must never answer a search of the first. */
-async function twoDeals() {
-  const made = make();
-  const first = await largeDeal(made, 'Proseware');
-  const second = await largeDeal(made, 'Fabrikam');
-  return { ...made, first, second };
-}
+/** Both complete deals, with private journals for each case. */
+const twoDeals = savedDealFixture(async (made) => ({
+  first: await largeDeal(made, 'Proseware'),
+  second: await largeDeal(made, 'Fabrikam'),
+}));
 
 type Made = Awaited<ReturnType<typeof twoDeals>>;
 const search = (made: Made, input: { query: string; page?: number }, dealId = made.first) =>
   SearchDeal.run(made.store, { dealId, ...input });
-
-// Every test in the group below builds two deals of 150 findings and 2,000 questions: 1.3 to 3.5 s each on a quiet
-// machine, and 5.2 s on a loaded CI runner against vitest's 5 s default (#131). The tests in that group wait longer.
-const TWO_DEALS_DEADLINE_MS = 20_000;
 
 it('the search deal action is a catalog action that requires no confirmation', () => {
   const found = CATALOG.find((entry) => entry.name === 'SearchDeal');
@@ -43,7 +38,7 @@ it('the search deal action is a catalog action that requires no confirmation', (
   expect(found).toMatchObject({ kind: 'action', confirms: false });
 });
 
-describe('the search deal action', { timeout: TWO_DEALS_DEADLINE_MS }, () => {
+describe('the search deal action', () => {
   it('returns 150 matching findings in three disjoint pages of 50 in the Store hit order', async () => {
     const made = await twoDeals();
     const everything = allHits(made.store.get(), 'finding', made.first).map((hit) => hit.key);

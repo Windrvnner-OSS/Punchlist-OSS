@@ -2,12 +2,14 @@
 // The check agent at the size of a real deal: the repo's 2,400-item checklist against a data room of about 1,000
 // documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects with no document.
 // The stand-in agent finds each item's subject by name and the stand-in standard model judges what it cites.
+import { beforeAll, describe, it, expect } from 'vitest';
+import { noted, installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { deferred } from '../fixtures/deferred';
-import { it, expect } from 'vitest';
-import { setup, doc, val, deal, Mem, LISTED_ID, runState, type Call, recordMatches, qid, question } from './reviewKit';
+import {
+  setup, doc, val, deal, Mem, LISTED_ID, runState, type Call, recordMatches, isAgentAsk, qid, question,
+} from './reviewKit';
 import { dealList } from './dealList';
 import { auditScale } from '../fixtures/auditScale';
-import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { fencedPattern } from './fence';
 import type { Finding } from '../../src/domain/model';
 import { ATTACHED, roomPath } from '../../src/backend/roomPath';
@@ -91,14 +93,59 @@ const standard = (c: Call) => ({ items: recordMatches(c.prompt).map((m) => {
     : { id: m[1], result: 'ok', where };
 }) });
 
-it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, missing subjects gaps', async () => {
+const runsPerStage = 50;
+// The 600 initial four-item batches and the follow-up searches advance through the same first pass.
+const stages = 13;
+
+function firstPassScale() {
+  const checkpoints = Array.from({ length: stages - 1 }, () => deferred<void>());
   const s = setup(standard, { d1: room }, {
-    shared: new Mem(), installId: 'pc', agent: agent(), checklist: () => ({ broad: items, product: [], sector: [] }),
-  } as never);
-  await deal(s.repo);
-  const startedAt = performance.now();
-  val(await s.ai.firstPass('d1'));
-  const ms = performance.now() - startedAt;
+    shared: new Mem(), installId: 'pc', agent: agent(),
+    checklist: () => ({ broad: items, product: [], sector: [] }),
+  });
+  const answer = s.svc.script;
+  let started = 0;
+  s.svc.script = (input) => {
+    // Observe the same batch boundaries without pausing the timed first pass.
+    if (isAgentAsk(input) && /This is turn 1 of/.test(input.prompt)) {
+      const position = started++;
+      if (position > 0 && position % runsPerStage === 0) checkpoints[position / runsPerStage - 1]?.resolve();
+    }
+    return answer(input);
+  };
+  const result = (async () => {
+    await deal(s.repo);
+    const start = performance.now();
+    val(await s.ai.firstPass('d1'));
+    return { s, elapsed: performance.now() - start };
+  })();
+  // Report a failed or prematurely completed run at the checkpoint that was waiting for it.
+  void result.catch((error) => noted(error, 'settling the first-pass checkpoint observer'));
+  const reach = async (stage: number) => {
+    const reached = await Promise.race([checkpoints[stage - 1].promise.then(() => true), result.then(() => false)]);
+    expect(reached, `First pass ended before checkpoint ${stage}`).toBe(true);
+  };
+  return { result, reach };
+}
+
+describe('2,400 items, 1,000 documents: one outcome per item', { concurrent: false, shuffle: false }, () => {
+  let run: ReturnType<typeof firstPassScale>;
+  beforeAll(() => { run = firstPassScale(); });
+  for (let stage = 1; stage <= stages; stage++) {
+    it(`checks batch group ${stage} of ${stages} in the same first pass`, async () => {
+      if (stage === stages) await run.result;
+      else await run.reach(stage);
+    });
+  }
+
+  it('keeps all outcomes, conflicts, missing subjects and attachment sources in under 180 seconds', async () => {
+    const { s, elapsed } = await run.result;
+    await checkScaleOutcomes(s);
+    expect(elapsed).toBeLessThan(180_000);
+  });
+});
+
+async function checkScaleOutcomes(s: ReturnType<typeof setup>) {
   const rows = val(await s.ai.checklist('d1'));
   const prompts = s.agentCalls.map((call) => call.prompt).join('\n');
   const attachments = room.filter((r) => r.folder === ATTACHED);
@@ -110,6 +157,7 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   expect(/@attachments|d1\/scale-install/.test(prompts)).toBe(false);
   expect(rows).toHaveLength(items.length);
   expect(new Set(rows.map((r) => r.id)).size).toBe(items.length);
+  expect(new Map(rows.map(({ id, text }) => [id, text]))).toEqual(new Map(items.map(({ id, text }) => [id, text])));
   expect(planted.size).toBeGreaterThan(100);
   for (const r of rows) {
     if (!hasDoc(r.text)) {
@@ -122,8 +170,7 @@ it('2,400 items, 1,000 documents: one outcome per item, conflicts are findings, 
   }
   expect(rows.filter((r) => r.result === 'finding')).toHaveLength(planted.size);
   await expectAttachmentFindings(s.repo, attachments);
-  expect(ms).toBeLessThan(180_000);
-}, 300_000);
+}
 
 async function expectAttachmentFindings(repo: ReturnType<typeof setup>['repo'], attachments: typeof room) {
   const findings = val(await repo.list('finding', 'd1')).map((row) => row.envelope.data as Finding);

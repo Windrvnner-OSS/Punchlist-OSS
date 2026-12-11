@@ -8,10 +8,13 @@ import { processRunning } from '../backend/processIdentity';
  * returns at once; `same` says the pid is still that process, checked before SIGTERM and again before SIGKILL. On
  * Windows SIGTERM already ends the process outright (Node docs), so no drain runs there.
  */
-export async function endProcess(pid: number, waitMs: number, same: () => boolean = () => true): Promise<void> {
+export async function endProcess(
+  pid: number, waitMs: number, same: () => boolean = () => true,
+  kill: (pid: number, signal: NodeJS.Signals) => boolean = process.kill,
+): Promise<void> {
   if (!same()) return; // its pid already belongs to another process
   try {
-    process.kill(pid, 'SIGTERM');
+    kill(pid, 'SIGTERM');
   } catch (error) {
     // Only a process that is gone ends here; one this user may not signal is the caller's to hear about.
     if (isKind(error, 'ESRCH')) return;
@@ -21,7 +24,7 @@ export async function endProcess(pid: number, waitMs: number, same: () => boolea
   while (processRunning(pid) && Date.now() < until) await sleep(50);
   if (!processRunning(pid) || !same()) return; // gone, or its pid now belongs to another process
   try {
-    process.kill(pid, 'SIGKILL');
+    kill(pid, 'SIGKILL');
   } catch (error) {
     if (isKind(error, 'ESRCH')) return;
     throw error;

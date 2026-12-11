@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
@@ -7,9 +8,8 @@ import {
   agentWalks, isAgentAsk, isAffectsAsk, isDescribeAsk, itemsIn, listed, OK, sentNames, val,
 } from '../backend/reviewKit';
 import { newDeal, pcApp, pdf, put, StandInService, tmp, until, untilIndexed } from './kit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const LATEST = 'Merger Agreement v4.pdf';
 const LATEST_TEXT = 'The draft sets the closing conditions.';

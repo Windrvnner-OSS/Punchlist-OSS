@@ -2,6 +2,7 @@
  * A question closed while its draft is being written. A coworker's close never throws drafting
  * work away. The draft still arrives, and taking it fills the response and leaves the status the person set.
  */
+import { diligenceQuestions } from '../backend/dealList';
 import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
@@ -12,14 +13,12 @@ import { CreateQuestion, SetQuestionStatus } from '../../src/app/commands/questi
 import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { readCsv } from '../../src/domain/sheets';
-import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import { sheet } from './importKit';
 import { MemoryLocal } from '../adapters/local';
 import { ok } from '../../src/domain/result';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-const rowsFrom = (csv: string) => { const r = readCsv(new TextEncoder().encode(csv)); if (!r.ok) throw new Error('csv'); return prepareImport(r.value.rows, suggestMapping(r.value.columns)).rows; };
 
 /** A deal of 2,000 questions; the draft for the last one is held open until the test lets it answer. */
 async function world() {
@@ -39,7 +38,8 @@ async function world() {
   });
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
-  const rows = rowsFrom(['No.,Question', ...Array.from({ length: 1999 }, (_, i) => `${i + 1},"Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?"`)].join('\n'));
+  const cells = diligenceQuestions().slice(0, 1_999).map((text, index) => [String(index + 1), text]);
+  const rows = sheet('No.,Question', cells);
   expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
   await store.dispatch(CreateQuestion, { dealId, text: 'What is the liability cap under the EPC contract?' });
   const q = Object.values(store.get().questions).find((x) => x.text.startsWith('What is the liability cap'))!;
@@ -63,12 +63,12 @@ describe('a question closed while its draft is being written', () => {
     expect(w.store.get().ui.toasts.at(-1)!.text).toBe(`Response recorded on Q${w.q.n}`);
     expectOk(await w.store.undo(a.ok ? a.value.opId : ''));
     expect(w.now()).toMatchObject({ status: 'closed', response: '', draft: before.draft });
-  }, 120000);
+  });
 
   it('an open question is still marked Answered when its draft is used', async () => {
     const w = await world();
     const r = await w.store.dispatch(RequestDraft, { dealId: w.dealId, questionId: w.q.id }); w.answer(); await w.store.settled(r.ok ? r.value.opId : '');
     expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: w.q.id }));
     expect(w.now()).toMatchObject({ status: 'answered', response: 'The cap is 20% of the contract price.' });
-  }, 120000);
+  });
 });

@@ -49,3 +49,8 @@ export function variedList(): { items: string[]; repeats: [number, number][] } {
   for (let at = 100; at < items.length; at += 37) { const from = Math.floor(rnd() * at); const w = items[from].split(' '); items[at] = [w[0], w[2], w[4], w[6], word(), word(), word()].join(' '); repeats.push([from, at]); }
   return { items, repeats };
 }
+
+/** Distinct requests from the deal diligence checklist, phrased for a Q&A log. */
+export function diligenceQuestions(): string[] {
+  return [...new Set(dealList().items)].map((item) => `Please confirm: ${item}.`);
+}

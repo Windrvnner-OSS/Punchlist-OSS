@@ -2,6 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { folder, pc, put, tmp, val } from './docsKit';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const csv = (value: number | string) => `Item,Value\nline ${value},${value}\n`;
 
@@ -43,6 +46,7 @@ it('lists a 3,000-file room without opening documents and re-reads only changed 
     vi.spyOn(fs, 'statSync'),
     vi.spyOn(fs, 'lstatSync'),
   ];
+  const started = Date.now();
   try {
     expect(val(await x.docs.freshen!('d1'))).toBe('same');
     const calls = metadata.map((method) =>
@@ -52,6 +56,7 @@ it('lists a 3,000-file room without opening documents and re-reads only changed 
     spy.restore();
     for (const method of metadata) method.mockRestore();
   }
+  expect(Date.now() - started).toBeLessThan(5_000);
   expect(spy.n.count).toBe(0);
   expect(lines()).toBe(before);
   expect(x.done).toEqual(['d1']);

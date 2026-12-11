@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { packFingerprints, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { commentWorkbook } from './fixtures/commentWorkbook';
@@ -39,10 +41,9 @@ import {
   tmp, put, bytesOf, idOf, clock, later, pdf, FA, SHA, EYR, NOTES, MODEL_SHEETS, MODEL, room, standInConverter, pc,
   folder, val, keepLines, indexAll, olderLine,
 } from './docsKit';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 /**
  * The model's most-used words: "line" in every row, then its numbers (#1147), "5" from every half figure such as "1.5";
@@ -759,7 +760,7 @@ describe('documents on real folders', () => {
     expect(text).not.toContain('COMMENTTEXT');
     // nothing is left behind
     expect(fs.readdirSync(dir).sort()).toEqual(['Tracked.docx', 'marked.pdf']);
-  }, 120000);
+  }, processTimeout);
 
   // a comparison tool's name, 240 characters: Windows takes up to 255 for one name, but older programs stop at 260 for the whole path
   const LONG = `Project Bellows - Senior Credit Agreement (Execution Version) - DMS#7654321v12 - Comparison of DMS#7654321v11 to DMS#7654321v12 - Changes Marked for review and further`.padEnd(228, '.') + ' REDLINE.docx';
@@ -821,7 +822,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const text = (await pdfText(fs.readFileSync(await lo(file, dir, 'marked.pdf')))).join(' ');
     for (const k of ['INSERTEDROW', 'FOOTERNEW']) expect(text).toContain(k);
     expect((await lo.changes!(file)).tracked).toBe(13);
-  }, 120000);
+  }, processTimeout);
 
   // a Word file with a field that prints its file name, and one that prints its folder and name (FILENAME, FILENAME \\p)
   it.skipIf(!hasOffice)(
@@ -835,7 +836,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     // an attached file is kept under its id: the name it was attached under is what is printed
     const kept = (await pdfText(fs.readFileSync(await lo(put(dir, 'doc_0123.docx', field), dir, 'b.pdf', undefined, "Revenue US$'000 v2.docx")))).join(' ');
     expect(kept).toContain("Document name: Revenue US$'000 v2.docx"); expect(kept).not.toContain('doc_0123');
-  }, 120000);
+  }, processTimeout);
 
   it.skipIf(!hasImpress())('a presentation prints its own file name (requires LibreOffice Impress, #423)', async () => {
     const dir = tmp();
@@ -846,7 +847,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(deck).toContain('Deck name: Project Bellows Deck v3.odp');
     expect(deck).toContain('Deck ref: Project Bellows Deck v3.odp');
     expect(deck).not.toMatch(/punchlist-in|lo\/user|\/tmp\//);
-  }, 120000);
+  }, processTimeout);
 
   it.skipIf(!hasOffice)(
     'two LibreOffice conversions at once on one settings folder both finish, each with its own PDF',
@@ -858,7 +859,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     ]);
     const words = async (f: string) => (await pdfText(fs.readFileSync(f))).join(' ');
     expect(await words(first)).toContain('1.10x'); expect(await words(second)).toContain('1.10x');
-  }, 120000);
+  }, processTimeout);
 
   it.skipIf(!hasOffice)(
     'LibreOffice lists the tracked changes and comments: what, who, when, and each passage before and after',
@@ -878,7 +879,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     has('Draft FOOTEROLD', 'Draft FOOTERNEW', [{ kind: 'delete', ...sroe, text: 'FOOTEROLD' }, { kind: 'insert', ...sroe, text: 'FOOTERNEW' }]);                                       // the footer is looked in too
     expect(await convert.changes!(put(dir, 'Notes.docx', NOTES))).toEqual({ passages: [], tracked: 0, complete: true });
     expect(fs.readdirSync(dir).sort()).toEqual(['Notes.docx', 'Tracked.docx']);                                                          // listing writes nothing beside the file
-  }, 120000);
+  }, processTimeout);
 
   it('the list says so when it does not reach every change, and joins a passage whose change runs across a paragraph break', () => {
     const T = '\t'; const text = ['N' + T + '3', 'C' + T + 'Insert' + T + 'A' + T + '2026-01-01T00:00:00' + T + 'new', 'P' + T + 'old' + T + 'old new', 'P' + T + 'one' + T + 'one', 'C' + T + 'Insert' + T + 'A' + T + '2026-01-01T00:00:00' + T, 'P' + T + 'two' + T + 'two', ''].join('\n');
@@ -908,7 +909,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     await a.keeper.ensure(await a.docs.wanted('d1', [idOf(TRACKED)])); expect(a.docs.records('d1')[1]).toMatchObject({ tracked: 13, pages: 1, via: 'libreoffice' });       // sent: converted, and LibreOffice's count agrees
     const first = val(await a.docs.changes('d1', idOf(TRACKED))); expect(first.tracked).toBe(13); expect(first.passages.length).toBeGreaterThan(8);
     expect(val(await a.docs.changes('d1', idOf(TRACKED)))).toBe(first); expect(asked).toBe(1);
-  }, 120000);
+  }, processTimeout);
 
   it.skipIf(!hasOffice)(
     'LibreOffice refuses a file that is not what its name says, and a missing one, and carries on with the next',
@@ -919,7 +920,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     await expect(convert(path.join(dir, 'Nowhere.docx'), dir, 'b.pdf')).rejects.toThrow();
     expect(await pdfPages(fs.readFileSync(await convert(put(dir, 'Notes.docx', NOTES), dir, 'c.pdf')))).toBe(3);
     expect(fs.readdirSync(dir).sort()).toEqual(['Garbage.docx', 'Notes.docx', 'c.pdf']);
-  }, 120000);
+  }, processTimeout);
 
   it('a data room bigger than the store is indexed all the same, and when its documents are sent the store never goes over its limit', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 1; i <= 12; i++) put(vdr, `Report ${String(i).padStart(2, '0')}.pdf`, pdf(`report ${i}`));

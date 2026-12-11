@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
@@ -9,9 +10,8 @@ import { render } from '../../src/cli/output';
 import { Item, itemId as checklistItemId } from '../../src/domain/checklist';
 import { ok, resultValue } from '../../src/domain/result';
 import { emptyDeal, freshStore, largeDeal, make } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 test('finding and checklist reads show the asked marks and stored headings at deal scale', async () => {
   const made = make();

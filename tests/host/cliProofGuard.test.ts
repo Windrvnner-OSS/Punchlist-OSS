@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { hasHostOffice } from './hostWorkData';
 import { typedNameOf } from '../cli/proof/program';
@@ -42,4 +41,4 @@ office('every public command is run through the built program by a proof scenari
   const missing = publicNames.filter((name) => !called.has(name) && !(name in LEFT_OUT));
   expect(missing).toEqual([]);
   for (const name of Object.keys(LEFT_OUT)) expect(publicNames).toContain(name);
-}, processTimeout);
+});

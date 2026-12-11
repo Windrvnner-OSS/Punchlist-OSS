@@ -4,7 +4,7 @@ import { afterAll, beforeAll } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
-import { processTimeout, waitedTestTimeout } from '../deadlines';
+import { processTimeout } from '../deadlines';
 import { holdsUnder } from './cliProofStopKit';
 
 export const QUESTIONS = 2000;
@@ -13,18 +13,23 @@ export const WORKERS = 4;
 type Program = Awaited<ReturnType<typeof buildProofProgram>>;
 export type DraftRow = { id: string; text: string; draft?: { status: string } };
 
-export function stopProof(name: string, pageSize?: number) {
+export function stopProof(name: string, proofPageSize?: number, options: { observeStopProof?: boolean } = {}) {
   let program: Program;
   let root: string;
   beforeAll(async () => {
-    program = await buildProofProgram('tests/cli/proof/standInHold.ts', pageSize);
+    program = await buildProofProgram(
+      options.observeStopProof ? 'tests/cli/proof/standInStopEvery.ts' : 'tests/cli/proof/standInHold.ts',
+      { ...options, proofPageSize },
+    );
     root = mkdtempSync(path.resolve(`out/cli-proof-${name}-`));
-  }, processTimeout * 3);
+  }, processTimeout);
   afterAll(async () => {
-    await stopHostsUnder(root);
-    rmSync(program.dir, { recursive: true, force: true });
-    rmSync(root, { recursive: true, force: true });
-  }, waitedTestTimeout);
+    if (root) {
+      await stopHostsUnder(root);
+      rmSync(root, { recursive: true, force: true });
+    }
+    if (program) rmSync(program.dir, { recursive: true, force: true });
+  }, processTimeout);
   return {
     get program() {
       return program;
@@ -49,11 +54,11 @@ export async function startCheckedTeam(pc: Pc, root: string) {
   done(await pc.json('check', '--deal', '1'));
 }
 
-type DraftTeamOptions = { trace?: string; checklist?: boolean };
+type DraftTeamOptions = { trace?: string; checklist?: boolean; observe?: Record<string, string> };
 
-export async function startDraftTeam(program: Program, root: string, { trace, checklist }: DraftTeamOptions) {
+export async function startDraftTeam(program: Program, root: string, { trace, checklist, observe }: DraftTeamOptions) {
   const gates = holdsUnder(root);
-  const env = { ...gates.env, ...(trace ? { PUNCHLIST_PROOF_DRAFT_SUBMISSIONS: trace } : {}) };
+  const env = { ...gates.env, ...observe, ...(trace ? { PUNCHLIST_PROOF_DRAFT_SUBMISSIONS: trace } : {}) };
   const client = profile(program.file, path.join(root, 'pc'), env);
   if (checklist) await startCheckedTeam(client, root);
   else await startTeam(client, root, writeDataRoom(root));

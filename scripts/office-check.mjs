@@ -34,17 +34,17 @@ function flatWorkbook() {
  * the profile argument as a whole word of its command line is ended, and this waits until none is left (Windows ends
  * the whole tree with the launcher). A problem ending them is returned as text, for the caller to add to its error.
  */
-export function endLeftovers(profile) {
+export function endLeftovers(profile, sync = spawnSync) {
   if (process.platform !== 'linux') return '';
   const argument = `-env:UserInstallation=${pathToFileURL(profile).href}`;
   const pattern = `(^| )${argument.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( |$)`;
-  const killed = spawnSync('pkill', ['-KILL', '-f', '--', pattern], { encoding: 'utf8' });
+  const killed = sync('pkill', ['-KILL', '-f', '--', pattern], { encoding: 'utf8' });
   // pkill's status 1 means that nothing was left to end
   if (killed.error || (killed.status ?? 2) > 1) {
     return `; could not end LibreOffice: ${killed.error?.message ?? killed.stderr.trim()}`;
   }
   for (let look = 0; look < 100; look++) {
-    const found = spawnSync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' });
+    const found = sync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' });
     // pgrep's status 1 means that none is left; anything else that is not 0 is a failure to look
     if (found.error || (found.status ?? 2) > 1) {
       return `; could not look for LibreOffice: ${found.error?.message ?? found.stderr.trim()}`;
@@ -56,13 +56,13 @@ export function endLeftovers(profile) {
 }
 
 /** Runs the converter on a fresh profile; throws with the reason when it fails or takes longer than STEP_MS. */
-function run(soffice, dir, args) {
+function run(soffice, dir, args, sync) {
   const profile = fs.mkdtempSync(path.join(dir, 'profile-'));
-  const result = spawnSync(soffice, [`-env:UserInstallation=${pathToFileURL(profile).href}`, ...args], {
+  const result = sync(soffice, [`-env:UserInstallation=${pathToFileURL(profile).href}`, ...args], {
     encoding: 'utf8', timeout: STEP_MS,
   });
   if (result.error?.code === 'ETIMEDOUT') {
-    const leftovers = endLeftovers(profile);
+    const leftovers = endLeftovers(profile, sync);
     throw new Error(`no result within ${STEP_MS / 1000} s: ${args.join(' ')}${leftovers}`);
   }
   if (result.error) throw new Error(`could not start: ${result.error.message}`);
@@ -71,16 +71,16 @@ function run(soffice, dir, args) {
 }
 
 /** Converts the workbook to XLSX and back to one CSV per sheet, and checks every sheet's text came back. */
-export function checkOffice(soffice) {
+export function checkOffice(soffice, sync = spawnSync) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-check-'));
   try {
-    const version = run(soffice, dir, ['--version']);
+    const version = run(soffice, dir, ['--version'], sync);
     fs.writeFileSync(path.join(dir, 'in.fods'), flatWorkbook());
     const xlsx = 'xlsx:Calc MS Excel 2007 XML';
-    run(soffice, dir, ['--headless', '--convert-to', xlsx, '--outdir', dir, path.join(dir, 'in.fods')]);
+    run(soffice, dir, ['--headless', '--convert-to', xlsx, '--outdir', dir, path.join(dir, 'in.fods')], sync);
     const out = path.join(dir, 'out');
     const csv = 'csv:Text - txt - csv (StarCalc):44,34,76,1,,1033,true,true,false,false,false,-1';
-    run(soffice, dir, ['--headless', '--convert-to', csv, '--outdir', out, path.join(dir, 'in.xlsx')]);
+    run(soffice, dir, ['--headless', '--convert-to', csv, '--outdir', out, path.join(dir, 'in.xlsx')], sync);
     for (const [name, ...lines] of SHEETS) {
       const file = path.join(out, `in-${name}.csv`);
       const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').replace(/^﻿/, '').trim() : '(no file)';
@@ -95,10 +95,10 @@ export function checkOffice(soffice) {
 }
 
 /** The converter and its version once it has converted the workbook; throws with the reason it cannot be used. */
-export function usableOffice(soffice = SOFFICE) {
+export function usableOffice(soffice = SOFFICE, sync = spawnSync) {
   if (!fs.existsSync(soffice)) throw new Error(`LibreOffice was not found: install it at ${soffice}`);
   try {
-    return { soffice, version: checkOffice(soffice) };
+    return { soffice, version: checkOffice(soffice, sync) };
   } catch (error) {
     throw new Error(`LibreOffice ${soffice} cannot convert spreadsheets: ${error.message}`, { cause: error });
   }

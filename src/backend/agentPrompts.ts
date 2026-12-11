@@ -4,6 +4,7 @@ import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
  * service's own function tools (`NATIVE_TOOLS` and `toolSpecs`), the prompts for a search and for a folder batch, and
  * the small text helpers its messages to the main session share.
  */
+import { UNIT_RULE, UNIT_SCHEMA, UNIT_SHAPE } from './citationUnits';
 import { asData } from './documentData';
 import type { AgentKit } from './agentKit';
 import type { ToolSpec } from './service';
@@ -27,14 +28,12 @@ export function journalNotice(deals: readonly string[], kit: Pick<AgentKit, 'rej
 
 const ROLE = 'You are researching a question about a project-finance deal from its data room, its findings and its Q&A '
   + 'log. You work in turns.';
-export const SENTENCE_CITATIONS = 'End each sentence with a citation written [^n], where n is the source number. '
-  + 'Each source names the document, page or cell, and a verbatim "quote". Mark an unsupported sentence [^absent].';
 export const DOCUMENT_JSON_RULE = 'Answer only from the documents you are given. '
   + 'Reply with one JSON object and nothing else.';
 export const DOCUMENT_CITATION_RULE = 'Never cite a document you were not given.';
 const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. '
   + 'Name a question of the Q&A log only as "response <id>", with the id its row is shown by. '
-  + SENTENCE_CITATIONS;
+  + 'Each source names its document, page or cell, and a verbatim quote.';
 const SEARCH_HELP = 'Use search when you need evidence from the deal. Describe what you want to find. '
   + 'A helper reads a page of ranked documents and returns passages with document and page. '
   + '"findings" and "qa" search the deal’s findings and its questions and responses. '
@@ -62,7 +61,7 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
   + 'only once the person has agreed: you are told when to ask them, and then';
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
-export const inlineTools = (width: number, adding = false, workbooks = true) => [
+export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true) => [
   `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
   '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
     + '"page": 1, "notes": "what you have learned so far, with document and page"}',
@@ -77,18 +76,20 @@ export const inlineTools = (width: number, adding = false, workbooks = true) => 
     '{"tool": "add_questions", "questions": ["a question, exactly as the person wrote it"], "notes": "…"}',
     `  ${ADD_HELP}`,
   ] : []),
-  '{"text": "the answer, with [^n] markers", "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that '
+  `{"text": ${idsOnly ? '"the requested ids"' : UNIT_SHAPE}, `
+    + '"sources": [{"doc": "its id", "page": 12, "quote": "a few words from that '
     + 'page"}], "offer": {"action": "open page" | "add unresolved" | "log question", "deal": "…", '
     + '"page": "overview" | "findings" | "checklist" | "qa", "question": "…"}}',
-  `  Your answer, once you have what you need. ${CITE_RULE} "offer" is optional. ${OFFER_HELP}`,
+  `  Your answer, once you have what you need. ${CITE_RULE} ${idsOnly ? '' : UNIT_RULE}`
+    + ` "offer" is optional. ${OFFER_HELP}`,
   '"notes" carry what you have learned from one turn to the next: only your notes and the results listed below are '
     + 'kept.',
 ].join('\n');
 
 /** the same tools, called natively (`native` and `hybrid`): the model calls one each turn */
-export const nativeTools = (adding = false) => [
+export const nativeTools = (adding = false, idsOnly = false) => [
   `${ROLE} Each turn, call one tool: search, read, folder, brief${adding ? ', add_questions' : ''} or answer.`,
-  CITE_RULE,
+  idsOnly ? 'Give the requested ids as plain text.' : `${CITE_RULE} ${UNIT_RULE}`,
   '"notes" carry what you have learned from one turn to the next.',
 ].join('\n');
 
@@ -135,8 +136,22 @@ const ADD_QUESTIONS_SPEC: ToolSpec = {
   },
 };
 
+const answerSpec = (idsOnly: boolean): ToolSpec => ({
+  name: 'answer',
+  description: 'Your answer, once you have what you need.',
+  parameters: {
+    type: 'object',
+    properties: {
+      text: idsOnly ? text('The requested ids.') : UNIT_SCHEMA,
+      sources: { type: 'array', items: answerSource },
+      offer: answerOffer,
+    },
+    required: ['text', 'sources'],
+  },
+});
+
 /** the tools as the service's own function tools */
-export const toolSpecs = (width: number, adding = false, workbooks = true): ToolSpec[] => [
+export const toolSpecs = (width: number, adding = false, idsOnly = false, workbooks = true): ToolSpec[] => [
   {
     name: 'search',
     description: SEARCH_HELP,
@@ -175,19 +190,7 @@ export const toolSpecs = (width: number, adding = false, workbooks = true): Tool
     },
   },
   ...(adding ? [ADD_QUESTIONS_SPEC] : []),
-  {
-    name: 'answer',
-    description: 'Your answer, once you have what you need, with [^n] markers for its sources.',
-    parameters: {
-      type: 'object',
-      properties: {
-        text: text(SENTENCE_CITATIONS),
-        sources: { type: 'array', items: answerSource },
-        offer: answerOffer,
-      },
-      required: ['text', 'sources'],
-    },
-  },
+  answerSpec(idsOnly),
 ];
 
 /**
@@ -196,8 +199,8 @@ export const toolSpecs = (width: number, adding = false, workbooks = true): Tool
  */
 export function findAsk(whose: string, about: string, question: string): string {
   return `Find what ${whose} say about: ${asData(about)}\nIt is wanted to answer this question: ${question}\n`
-    + `In "text", say in a few sentences what they say about it. ${SENTENCE_CITATIONS} `
-    + 'If they say nothing about it, reply {"text": "", "sources": []}.';
+    + `In "text", say in a few sentences what they say about it. ${UNIT_RULE} `
+    + 'If they say nothing about it, reply {"text": [], "sources": []}.';
 }
 
 /** what one batch of a folder read asks of the fast model; `first` and `last` are the batch's places in the folder */
@@ -206,7 +209,7 @@ export function batchAsk(at: { first: number; last: number; count: number; label
   return `These are documents ${at.first} to ${at.last} of the ${at.count} in `
     + `${at.label}, which is being read a batch at a time, the most important first. `
     + `${findAsk('they', lookFor, question)}\n`
-    + 'Reply as JSON: {"text": "what they say, with [^n] markers", '
+    + `Reply as JSON: {"text": ${UNIT_SHAPE}, `
     + '"sources": [{"doc": "its id", "page": 2, "quote": "a '
     + 'few words from that page"}]}';
 }

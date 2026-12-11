@@ -2,9 +2,9 @@
  * Reported data-integrity bugs. Each test sets up its situation with the app's own commands and says how in its
  * first comment.
  */
+import { describe, it, expect } from 'vitest';
 import { expectOk } from '../expectOk';
 import type { Result } from '../../src/domain/result';
-import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type Disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -19,10 +19,8 @@ import { MemoryLocal } from '../adapters/local';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { AiService, Repository } from '../../src/ports';
-import { ok } from '../../src/domain/result';
-import { processTimeout } from '../deadlines';
-
-vi.setConfig({ testTimeout: processTimeout });
+import { ok, resultValue } from '../../src/domain/result';
+import { deferred } from '../fixtures/deferred';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 10, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -62,8 +60,27 @@ const opOf = (r: Result<{ opId: string }>) => {
   return r.value.opId;
 };
 const drafted = async (store: Store, qid: string) => { for (let i = 0; i < 80; i++) { if (store.get().questions[qid]?.draft?.status === 'found') return; await sleep(10); } throw new Error('no draft'); };
-/** Every write to storage takes `ms` while `slow.on` is set: the reports used a console wrapper to delay one backend call. */
-function slowRepo(slow: { on: boolean }, ms: number) { return (repo: Repository): Repository => ({ get: (k, i) => repo.get(k, i), list: (k, d) => repo.list(k, d), audit: (r) => repo.audit(r), watch: (f) => repo.watch(f), transaction: async (tx) => { if (slow.on) await sleep(ms); return repo.transaction(tx); } }); }
+function holdFindingWrite() {
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const saved: string[] = [];
+  let held = '';
+  const wrap = (repo: Repository): Repository => ({
+    get: repo.get.bind(repo), list: repo.list.bind(repo), audit: repo.audit.bind(repo), watch: repo.watch.bind(repo),
+    async transaction(tx) {
+      const finding = tx.writes.find(({ kind, id }) => kind === 'finding' && id === held);
+      const status = (finding?.data as { status?: string } | undefined)?.status;
+      if (status === 'closed' && !saved.length) {
+        entered.resolve();
+        await release.promise;
+      }
+      const result = await repo.transaction(tx);
+      if (status && result.ok) saved.push(status);
+      return result;
+    },
+  });
+  return { wrap, entered, release, saved, watch: (id: string) => { held = id; } };
+}
 
 describe('data integrity', () => {
   it('deleting a finding does not delete a finding in another deal', async () => {
@@ -97,22 +114,32 @@ describe('data integrity', () => {
   });
 
   it('a slow save of Closed cannot land after the Undo that followed it', async () => {
-    // Mockup: saveFinding was delayed 900ms for Closed; Undo ran first and the late Closed save then won, surviving reload.
-    const slow = { on: false }; const { store, kv } = windowOn(disk(), slowRepo(slow, 40)); await store.boot();
-    const dealId = await newDeal(store, 'Proseware'); await store.dispatch(CreateFinding, { dealId, title: 'Cycling assumption', workstream: 'Technical' });
-    const f = dealFindings(store.get(), dealId)[0];
-    slow.on = true;
-    const closing = store.dispatch(SetFindingStatus, { dealId, findingId: f.id, status: 'closed' });   // still being saved…
-    const reopening = store.dispatch(SetFindingStatus, { dealId, findingId: f.id, status: 'open' });   // …when the person goes back on it
-    expectOk(await closing);
-    expectOk(await reopening);
-    expect(store.get().findings[f.id].status).toBe('open');
-    // and the Undo of a close that has been saved, issued while storage is slow
-    const op = opOf(await store.dispatch(SetFindingStatus, { dealId, findingId: f.id, status: 'closed' }));
-    expectOk(await store.undo(op));
-    slow.on = false; await sleep(120);                                                                  // anything late has had its chance
-    expect(store.get().findings[f.id].status).toBe('open');
-    expect((await restarted(kv, dealId)).get().findings[f.id].status).toBe('open');
+    const gate = holdFindingWrite();
+    const { store, kv } = windowOn(disk(), gate.wrap);
+    await store.boot();
+    const dealId = await newDeal(store, 'Proseware');
+    resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Cycling assumption', workstream: 'Technical' }));
+    const [{ id: findingId }] = dealFindings(store.get(), dealId);
+    gate.watch(findingId);
+    const closing = store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' });
+    let reopening: typeof closing | undefined;
+    try {
+      await gate.entered.promise;
+      reopening = store.dispatch(SetFindingStatus, { dealId, findingId, status: 'open' });
+      expect(gate.saved).toEqual([]);
+    } finally {
+      gate.release.resolve();
+      await Promise.allSettled(reopening ? [closing, reopening] : [closing]);
+    }
+    await store.settled(resultValue(await closing).opId);
+    await store.settled(resultValue(await reopening!).opId);
+    expect(gate.saved).toEqual(['closed', 'open']);
+    const op = resultValue(await store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' }));
+    const undone = resultValue(await store.undo(op.opId));
+    await store.settled(undone.opId);
+    expect(gate.saved).toEqual(['closed', 'open', 'closed', 'open']);
+    expect(store.get().findings[findingId].status).toBe('open');
+    expect((await restarted(kv, dealId)).get().findings[findingId].status).toBe('open');
   });
 
   it('undoing a draft action after moving to another deal is saved to the question it belongs to', async () => {

@@ -1,25 +1,22 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { startQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
-import { resultValue } from '../../src/domain/result';
-import { RequestDraft } from '../../src/app/commands/drafts';
+import { resultValue, ok } from '../../src/domain/result';
+import { RequestDraft, canRequestDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { canRequestDraft } from '../../src/app/commands/drafts';
 import { eligibleForDraft } from '../../src/app/actions/draftAll';
-import { wordingHash } from '../../src/domain/model';
+import { wordingHash, type Question } from '../../src/domain/model';
 import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
-import type { Question } from '../../src/domain/model';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { ok } from '../../src/domain/result';
 import { type AiService } from '../../src/ports';
 import { disk, ELSEWHERE, refuse, toAQuestion } from '../adapters/memRepo';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const apps: RecoveryApp[] = [];
 const QUESTIONS = portfolioQuestions();

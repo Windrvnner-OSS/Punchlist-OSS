@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
-import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { capped, isCheck, listOf, okReply, room } from './cutOffKit';
 import { type Call, agentFinds, deal, finding, itemsIn, Mem, recordMatches, sentNames, setup, val } from './reviewKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('limits the service sets', () => {
   it('the check sizes its parts to the output limit the service reports', async () => {

@@ -1,8 +1,9 @@
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
 import { describing, FA, TS, val, quoted, tag } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { memoContent } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -26,7 +27,7 @@ import {
   testPeriod,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('deal memo model replies', () => {
   it.each(overlong)('retries and escalates a deal memo key risk write-up with $name', async ({ paragraphs }) => {
@@ -155,7 +156,7 @@ describe('deal memo model replies', () => {
       );
       expectOk(exported);
     },
-    120_000,
+    processTimeout,
   );
 
   it('sends a long deal memo key risk write-up back to shorten and uses the shorter reply (#806)', async () => {

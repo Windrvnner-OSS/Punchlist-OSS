@@ -15,6 +15,7 @@ export const POSITIONALS: Readonly<Record<string, readonly string[]>> = {
   GetQuestion: ['question'],
   GetFinding: ['finding'],
   GetChecklistItem: ['item'],
+  MarkItems: ['itemId'],
   GetDocument: ['document'],
   Model: ['model'],
   EditQuestionField: ['questionId'],

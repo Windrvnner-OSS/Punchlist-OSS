@@ -9,8 +9,7 @@ import type { Item } from '../../src/domain/checklist';
 import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { id, noCatalogEffects, seedHeaders, withCatalogHost } from './dispatchCatalogFixture';
-import { processTimeout } from './hostLifecycleHarness';
-import { seed } from './hostLifecycleHarness';
+import { processTimeout, seed } from './hostLifecycleHarness';
 
 const signedOut = { ok: false, error: { kind: 'rejected', reason: 'signedOut' } };
 

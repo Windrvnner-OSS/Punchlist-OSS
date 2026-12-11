@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -87,7 +89,7 @@ describe.each(codecs)('$ext checklist templates', ({ ext, available, codec }) =>
     expect(readList).not.toHaveBeenCalled();
     expect(await ApplyChecklistImport.run(store, preview.value)).toMatchObject({ ok: true });
     expect(unmatched(store.get().firmList[id].items)).toEqual(items);
-  }, 30_000);
+  }, processTimeout);
 });
 
 it('reads the three-column template, except when worksheet options are explicit', async () => {
@@ -190,3 +192,6 @@ it('keeps requests as written when one item\'s text is another item\'s earlier w
   expect(preview.ok && preview.value.items.map((item) => item.text))
     .toEqual(['Provide all executed leases.', 'Provide leases.']);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

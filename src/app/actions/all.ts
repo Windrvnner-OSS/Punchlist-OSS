@@ -10,6 +10,7 @@ import { ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport } fro
 import { ReadChecklistImport } from './checklistRead';
 import { ReviewChecklistImport } from './checklistReview';
 import { ChecklistStanding } from './checklistStanding';
+import { MarkItems } from './markItems';
 import { DealBrief } from './dealBrief';
 import { DraftAll, StopDraftAll } from './draftAll';
 import { MakeDealMemo } from './dealMemo';
@@ -59,7 +60,8 @@ import { PlaceKeptEdit } from './qaLogPlacement';
 import { SetQaLogFolder } from './setQaLogFolder';
 import { RetryQaLog } from './retryQaLog';
 
-export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Chat, CheckAnswer,
+export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, MarkItems,
+  Chat, CheckAnswer,
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, StopDraftAll,
   ListDeals, ListAvailableDeals, GetDeal, ReadMemory, ListFailures,
   ListQuestions, GetQuestion,

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import './actionConfirmationRaces';
@@ -43,7 +44,7 @@ const shared = [
   'KeepImportedLog', 'MarkQuestionsSeen', 'PlaceKeptEdit', 'QaLogStatus', 'RetryQaLog', 'SetQaLogFolder',
   'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
-  'UndoChecklistImport', 'StopDraftAll',
+  'UndoChecklistImport', 'StopDraftAll', 'MarkItems',
 ];
 
 const confirmed = [
@@ -492,3 +493,6 @@ test('conflict preview identifies each alternative', async () => {
     });
   }, async (options) => { seeded = await seedCatalogPortfolio(options); });
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

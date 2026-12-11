@@ -83,6 +83,6 @@ export function fitModelCitations(context: CitationContext): FitAnswer {
     }
     const out = renumberMarkers(raw, renumber, citations.length, once, keepInvalid)
       .replace(/\{([^{}|]+)\|[^{}]*\}/g, '$1');
-    return { text: out, sources, unplaced, invalid };
+    return { text: out, sources, unplaced, invalid, sourceRefs: renumber };
   };
 }

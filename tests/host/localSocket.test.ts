@@ -1,4 +1,6 @@
-import { execFileSync, fork, type ChildProcess } from 'node:child_process';
+import { runSyncOutput } from '../processChild';
+import { startChildChannel } from '../childMessage';
+import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -7,17 +9,15 @@ import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
-import { receivePublicHello } from '../../src/host/publicHello';
+import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
 import { readFrames } from '../../src/host/socketFrames';
 import { processTimeout } from './hostLifecycleHarness';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
-import { noted } from '../../src/ports/errorNotes';
 
 let root: string;
-const children = new Set<ChildProcess>();
-// A fixture's standard error, so a failed process explains itself in the test report.
-const errors = new WeakMap<ChildProcess, string>();
+type SocketFixture = ReturnType<typeof startChildChannel>;
+const children = new Set<SocketFixture>();
 
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'pl-socket-'));
@@ -31,37 +31,24 @@ afterAll(async () => {
 
 function start(role: string, endpoint: string, barrier?: string) {
   const args = barrier ? [role, endpoint, barrier] : [role, endpoint];
-  const child = fork(join(root, 'build', 'localSocketProcess.mjs'), args, { execArgv: [], silent: true });
-  errors.set(child, '');
-  child.stderr?.on('data', (chunk) => errors.set(child, errors.get(child) + String(chunk)));
-  children.add(child);
-  child.once('exit', () => children.delete(child));
-  return child;
+  const fixture = startChildChannel({
+    name: `the socket fixture ${role}`, kind: 'fork', file: join(root, 'build', 'localSocketProcess.mjs'), args,
+    options: { execArgv: [], silent: true },
+  }, 'Socket fixture exited');
+  children.add(fixture);
+  return fixture;
 }
 
-function message(child: ChildProcess): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const exited = (code: number | null) => {
-      reject(new Error(`Socket fixture exited: ${code}\n${errors.get(child) ?? ''}`));
-    };
-    child.once('exit', exited);
-    child.once('message', (value: unknown) => {
-      child.off('exit', exited);
-      resolve(value);
-    });
-  });
+const message = (fixture: SocketFixture) => fixture.receive();
+
+async function stop(fixture: SocketFixture) {
+  await fixture.child.stop('hard');
+  children.delete(fixture);
 }
 
-async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, 'exit');
-  child.kill('SIGKILL');
-  await exited;
-}
-
-function resume(child: ChildProcess): Promise<unknown> {
-  const next = message(child);
-  child.send('go');
+function resume(fixture: SocketFixture): Promise<unknown> {
+  const next = fixture.receive();
+  fixture.child.send('go');
   return next;
 }
 
@@ -89,7 +76,7 @@ test('measures plain Node lockfile recovery and verifies listener ownership', as
   console.info('Plain Node lockfile recovery outcomes:', outcomes);
   await Promise.all(recoverers.map(stop));
   await verifyStaleRecovery(endpoint);
-}, 20_000);
+}, processTimeout);
 
 test('a host survives clients that disconnect the moment they connect', async () => {
   const endpoint = process.platform === 'win32'
@@ -104,7 +91,7 @@ test('a host survives clients that disconnect the moment they connect', async ()
   }
   const survivor = start('client', endpoint);
   expect(await message(survivor)).toBe('exchanged');
-  expect(host.exitCode).toBeNull();
+  expect(host.child.exitCode).toBeNull();
   await stop(survivor);
   await stop(host);
 }, processTimeout);
@@ -113,17 +100,44 @@ test('a client survives a host that drops it while the handshake is written', as
   const endpoint = process.platform === 'win32'
     ? `\\\\.\\pipe\\punchlist-dropping-${randomUUID()}`
     : join(root, 'dropping.sock');
-  const dropping = createServer((peer) => peer.destroy());
+  const host = { installId: 'fixture', epoch: 'following-hello', key: Buffer.alloc(32) };
+  const exchanges: Promise<unknown>[] = [];
+  let healthy = false;
+  const dropping = createServer((peer) => {
+    const frames = readFrames(peer);
+    const exchange = healthy
+      ? answerPublicHello(peer, frames, host)
+      : frames.next().then(({ value }) => {
+        peer.end();
+        return value?.kind;
+      });
+    exchanges.push(exchange);
+  });
   await once(dropping.listen(endpoint), 'listening');
   try {
     for (let attempt = 0; attempt < 300; attempt += 1) {
       const peer = await connectLocal(endpoint);
-      await receivePublicHello(peer, readFrames(peer), 'fixture', async () => Buffer.alloc(32))
-        .catch((error) => noted(error, 'a failure this test lets happen'));
+      try {
+        await expect(receivePublicHello(peer, readFrames(peer), host.installId, async () => host.key))
+          .rejects.toMatchObject({ code: 'EOF', message: 'Peer closed before hello' });
+      } finally {
+        peer.destroy();
+      }
+    }
+    expect(await Promise.all(exchanges)).toEqual(Array(300).fill('publicClientHello'));
+    healthy = true;
+    const peer = await connectLocal(endpoint);
+    try {
+      await expect(receivePublicHello(peer, readFrames(peer), host.installId, async () => host.key))
+        .resolves.toMatchObject({ installId: host.installId, epoch: host.epoch });
+      await exchanges.at(-1);
+    } finally {
       peer.destroy();
     }
   } finally {
+    const closed = once(dropping, 'close');
     dropping.close();
+    await closed;
   }
 }, processTimeout);
 
@@ -269,7 +283,7 @@ function windowsPowerShellEnv() {
 
 // Allow time to create a local user and start its process on a loaded Windows runner (#1739).
 const WINDOWS_POWERSHELL_TIMEOUT_MS = 100_000;
-const WINDOWS_PIPE_TEST_TIMEOUT_MS = 120_000;
+const WINDOWS_PIPE_TEST_TIMEOUT_MS = 150_000;
 
 function windowsPipeCheck(script: string) {
   return async () => {
@@ -277,7 +291,7 @@ function windowsPipeCheck(script: string) {
     const host = start('host', endpoint);
     try {
       expect(await message(host)).toBe('listening');
-      execFileSync('powershell.exe', [
+      runSyncOutput('powershell.exe', [
         '-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint),
       ], { stdio: 'inherit', timeout: WINDOWS_POWERSHELL_TIMEOUT_MS, env: windowsPowerShellEnv() });
     } finally {
@@ -294,3 +308,6 @@ if (process.platform === 'win32') {
       windowsPipeCheck('tests/host/localSocketOtherUser.ps1'), WINDOWS_PIPE_TEST_TIMEOUT_MS);
   }
 }
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

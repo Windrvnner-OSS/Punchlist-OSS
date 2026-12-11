@@ -1,6 +1,6 @@
 /** Every AI call is asked again quietly before a failure is shown (decisions: Retries; src/backend/retry.ts). */
+import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { expectOk } from '../expectOk';
-import { describe, it, expect, vi } from 'vitest';
 import { retrier, curable } from '../../src/backend/retry';
 import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, runState, type Call, nth } from './reviewKit';
 import type { Checklist } from '../../src/backend/ai';
@@ -164,13 +164,20 @@ describe('every AI feature gets it', () => {
   const docs = { d1: [doc(1, 'Credit Agreement.pdf', { summary: 'Senior credit agreement.', keywords: ['lock-up'] }), doc(2, 'Term sheet.pdf', { summary: 'Term sheet.', keywords: ['margin'] })] };
   const reply = (c: Call) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...OK(c) })) });
 
-  it('a first pass of 2,100 items whose every call fails once, or comes back empty once, settles every item, and the usage log counts each try', async () => {
+  let expected: { gaps: unknown[]; written: unknown[] };
+  beforeAll(async () => {
     const clean = setup((c) => (itemsIn(c).length ? reply(c) : {}), docs, { checklist: () => big, shared: new Mem(), installId: 'pc' }); await deal(clean.repo);
-    const expected = val(await clean.ai.firstPass('d1')); expect(expected.unsettled).toEqual([]);
+    const result = val(await clean.ai.firstPass('d1'));
+    expect(result.unsettled).toEqual([]);
+    expected = result;
     // every item really goes to the check agent; the standard model settles the spot check of the passes: a flat 5
     expect(clean.agentCalls.length).toBeGreaterThan(100);
     expect(clean.calls.flatMap((c) => itemsIn(c)).length).toBe(5);
-    for (const how of ['fails', 'empty'] as const) {
+  });
+
+  it.each(['fails', 'empty'] as const)(
+    'settles all 2,100 items and counts both tries when every first request %s',
+    async (how) => {
       const seen = new Set<string>(); const usage: { calls: { calls: number }[] }[] = [];
       // each call fails or comes back empty the first time it is asked
       const flaky = () => { if (how === 'fails') throw fail(); return ''; };
@@ -206,8 +213,8 @@ describe('every AI feature gets it', () => {
       expect(s.agentCalls.length % 2).toBe(0);
       const counted = usage.flatMap((u) => u.calls).reduce((a, l) => a + l.calls, 0);
       expect(counted).toBeGreaterThanOrEqual(asked.length + s.agentCalls.length);
-    }
-  }, 60_000);
+    },
+  );
 
   it('a draft whose first reply is empty is asked again and drafted; one that fails every try says so, as it always has', async () => {
     let n = 0;

@@ -1,10 +1,14 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
 import { deal, itemsIn, Mem, seedCheckBaseline, sentNames, setup } from './reviewKit';
+
+vi.setConfig(processDeadlines('hookTimeout'));
+
 it.each([false, true])('checks the surviving selection of a departed owner in the common packed call (all gone=%s)',
   async (allGone) => {
     const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf', 'Permit.pdf'], 3);

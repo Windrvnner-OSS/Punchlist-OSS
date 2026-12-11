@@ -1,11 +1,14 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { pc } from './docsKit';
 import { roomAtScale } from './presenceRoom';
 import { checkLines, deal, itemsIn, seedCheckBaseline, val } from './reviewKit';
+
+vi.setConfig(processDeadlines('hookTimeout'));
 
 it.each([{ route: 'packed', width: 2 }, { route: 'wide', width: 1 }])(
   'holds $route Fast work before asking on an incomplete selection',

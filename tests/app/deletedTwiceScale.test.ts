@@ -5,10 +5,10 @@
 // while answered on the other. Every response anyone typed must end up either on a live question or under
 // Deleted, on every PC, and a PC that starts afresh must read the same.
 import { folderWork, withoutBackgroundPolling } from '../adapters/folderWork';
-import { waitedTestTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { chained } from '../../src/domain/errors';
-import { describe, it, expect } from 'vitest';
-import { Mem, carry, pc, syncAll, row, okd, settle, type PC } from './pcs';
+import { describe, it, expect, vi } from 'vitest';
+import { Mem, carry, pc, syncAll, row, okd, type PC } from './pcs';
 import { dealList } from '../backend/dealList';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
@@ -63,7 +63,7 @@ async function startDeal() {
   carry(A.shared, B.shared);
   await B.store.boot();
   await B.store.loadDeal(dealId, { gaps: false });
-  await settle();
+  await B.drain();
   const initial = await publicQuestions(A, dealId);
   expect(initial).toHaveLength(2400);
   expect(new Set(initial.map(({ id }) => id)).size).toBe(2400);
@@ -84,8 +84,8 @@ async function setAsideBeforeLaterConflict(
   const fromB = new Mem();
   carry(B.shared, fromB);
   carry(fromB, A.shared);
-  okd(await A.repo.sync());
-  await settle();
+  await A.store.refreshSync();
+  await A.drain();
   await choose(A, dealId, questionId, false);
   // B deletes without seeing the choice, opening another conflict while the earlier words stay in Deleted (#1928).
   okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId }));
@@ -198,6 +198,9 @@ async function checkLiveAndDeleted(
   return deleted;
 }
 
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
+
 describe('deletes across PCs at deal scale, realistic list', () => {
   it('2,400 questions and 390 crossed deletes keep all typed work on every PC', withoutBackgroundPolling(async () => {
     const { A, B, dealId, initial } = await startDeal();
@@ -231,7 +234,7 @@ describe('deletes across PCs at deal scale, realistic list', () => {
     carry(A.shared, C.shared);
     await C.store.boot();
     await C.store.loadDeal(dealId, { gaps: false });
-    await settle();
+    await C.drain();
     await checkLiveAndDeleted(A, dealId, initial, crossed);
     await checkLiveAndDeleted(B, dealId, initial, crossed);
     const freshDeleted = await checkLiveAndDeleted(C, dealId, initial, crossed);
@@ -246,5 +249,5 @@ describe('deletes across PCs at deal scale, realistic list', () => {
     const final = new Map((await publicQuestions(C, dealId)).map((question) => [question.id, question.response]));
     expect([...final.keys()].sort()).toEqual(initial.map(({ id }) => id).sort());
     for (const id of restored) expect([final.get(id)]).toEqual(responses.get(id));
-  }), waitedTestTimeout * 2);
+  }), 120_000);
 });

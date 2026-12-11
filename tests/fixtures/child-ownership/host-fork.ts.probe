@@ -1,0 +1,55 @@
+import cp from 'node:child_process';
+import { once } from 'node:events';
+import { resolve } from 'node:path';
+import { expect, vi } from 'vitest';
+import * as owner from '__TESTS__/processChild';
+import { connectOrStart } from '__TESTS__/../src/host/connect';
+import { resolveInstall } from '__TESTS__/../src/host/install';
+
+vi.mock('__TESTS__/../src/control', async (load) => {
+  const actual = await load();
+  return { ...actual, control: { ...actual.control, host: { ...actual.control.host, outsideAccess: true } } };
+});
+
+export async function hostForkCase(stage: string) {
+  const inherited = stage === 'host inherited';
+  const install = { ...resolveInstall({ appData: resolve('install'), env: {} }), soffice: () => resolve('office') };
+  let original;
+  let handle;
+  let message;
+  let disconnected;
+  let exited;
+  const fork = vi.spyOn(cp, 'fork').mockImplementation((file, args, options) => {
+    expect(file).toMatch(/host\.mjs$/);
+    expect(options.execArgv).toEqual([]);
+    expect(options.stdio).toContain('ipc');
+    expect(options.serialization).toBe('advanced');
+    const forwarded = inherited ? { ...options, execArgv: undefined } : options;
+    return owner.forwardOwnedFork(resolve('fork-child.cjs'),
+      [resolve('host-descendant-marker'), '--require', 'processChildGuard.cjs', ...args], forwarded, (child) => {
+        original = child;
+        handle = child._handle;
+        message = once(child, 'message');
+        disconnected = once(child, 'disconnect');
+        exited = once(child, 'exit');
+      });
+  });
+  try {
+    expect(await connectOrStart(install)).toMatchObject({
+      ok: false, error: { message: expect.stringContaining('guarded fork witness') },
+    });
+    expect(fork).toHaveBeenCalledTimes(1);
+    expect(fork.mock.results[0].value).toBe(original);
+    expect(handle).toBeTruthy();
+    expect(await message).toEqual([expect.objectContaining({
+      delivered: true, flag: '--require', payload: 'processChildGuard.cjs', unrelated: inherited,
+    }), undefined]);
+    // Production unrefs the launcher and disconnects locally after bootstrap.
+    // Confirm IPC teardown and exit separately: a local disconnect need not emit Node's aggregate close.
+    original.ref();
+    expect(await disconnected).toEqual([]);
+    expect(await exited).toEqual([0, null]);
+  } finally {
+    fork.mockRestore();
+  }
+}

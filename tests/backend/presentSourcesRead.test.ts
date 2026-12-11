@@ -2,11 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { nodeAi } from '../../src/backend/ai';
 import { memoEvidenceAvailable, readWithEvidence } from '../../src/backend/readEvidence';
 import { ok } from '../../src/domain/result';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
@@ -226,3 +227,6 @@ it('shows a finding with a saved rating as unrated while its cited evidence is w
     await reopened.close();
   }
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

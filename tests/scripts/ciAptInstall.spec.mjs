@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../plainNodeSync.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -96,10 +96,9 @@ function runInstaller(context, { stall = '', status = 1, cache, archives, failCo
     fs.writeFileSync(path.join(bin, name), command, { mode: 0o755 });
   }
 
-  const result = spawnSync('/bin/sh', [installer, ...packages], {
+  const result = runSync('/bin/sh', [installer, ...packages], {
     encoding: 'utf8',
     timeout: 20_000,
-    killSignal: 'SIGKILL',
     env: {
       PATH: bin,
       PUNCHLIST_APT_NODE: process.execPath,

@@ -4,6 +4,9 @@ import { readLocalDataBytes, readLocalDataFile, retainLocalData } from '../../sr
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { isolateClaim } from '../../src/backend/temporaryFile.mjs';
 import { tmp } from './docsKit';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 test.each([null, 'new selection'])('re-reads %j when a second rename finds the source gone', (replacement) => {
   const folder = nodeFolder(tmp());

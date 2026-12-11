@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -18,9 +19,9 @@ import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { largeDeal, make as makeLarge, QUESTIONS } from './dealKit';
 import { deal, make } from './importKit';
-import { processTimeout, waitForStep } from '../deadlines';
+import { waitForStep } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const answer = (id: string): Message => ({
   id, role: 'ai', state: 'done', text: `Answer ${id}.`, at: '2026-11-01T00:00:01Z',

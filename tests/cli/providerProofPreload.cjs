@@ -1,7 +1,7 @@
 // Installed before the CLI and its detached host import a vendor SDK.
 const { appendFileSync, readFileSync } = require('node:fs');
 const { register } = require('node:module');
-const { basename, join } = require('node:path');
+const { basename, join, resolve } = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const config = JSON.parse(readFileSync(process.env.PROVIDER_PROOF_CONFIG, 'utf8'));
@@ -22,7 +22,11 @@ globalThis.fetch = async (input, init) => {
 };
 
 if (process.argv[1] && basename(process.argv[1]) === 'host.mjs') {
-  appendFileSync(config.pids, process.pid + '\n');
+  // Keep this synchronous so the handoff exists before the host can start or the CLI can return.
+  const { processStartTime } = require(resolve(config.identityFile));
+  const start = processStartTime(process.pid);
+  if (!start) throw new Error('Cannot confirm the provider proof host start identity');
+  appendFileSync(config.pids, JSON.stringify({ pid: process.pid, start }) + '\n');
 }
 
 register(pathToFileURL(join(__dirname, 'providerProofConfig.mjs')), { data: config });

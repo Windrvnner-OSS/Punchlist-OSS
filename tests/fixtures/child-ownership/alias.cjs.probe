@@ -1,0 +1,42 @@
+const Module = require('node:module');
+const { createRequire } = Module;
+const builtin = 'child' + '_process';
+
+module.exports = (name) => {
+  switch (name) {
+    case 'P8 CJS node spelling': {
+      const { spawn } = require('node:child_process');
+      return spawn;
+    }
+    case 'P8 CJS short spelling': {
+      const { spawn } = require('child_process');
+      return spawn;
+    }
+    case 'P9 aliased createRequire': {
+      const create = createRequire;
+      return create(__filename)(builtin).spawn;
+    }
+    case 'P9 bound createRequire':
+      return createRequire.bind(null, __filename)()(builtin).spawn;
+    case 'P9 reflected createRequire':
+      return Reflect.apply(createRequire, null, [__filename])(builtin).spawn;
+    case 'P9 module.require':
+      return module.require(builtin).spawn;
+    case 'P9 Module._load':
+      return Module._load(builtin, module).spawn;
+    case 'P9 Module.prototype.require':
+      return Module.prototype.require.call(module, builtin).spawn;
+    case 'P9 mainModule.require':
+      return process.mainModule.require(builtin).spawn;
+    case 'P9 real require':
+      return require(builtin).spawn;
+    case 'P10 CJS process':
+      return require('node:process').getBuiltinModule(builtin).spawn;
+    case 'P11 eval':
+      return eval("require('child' + '_process').spawn");
+    case 'P11 Function':
+      return new Function('load', "return load('child' + '_process').spawn")(require);
+    default:
+      throw new Error('Unknown CJS witness ' + name);
+  }
+};

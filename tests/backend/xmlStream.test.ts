@@ -41,4 +41,4 @@ it('reads a 100 MiB XML part without retaining a tree', () => {
   });
   expect(rows).toBe(Math.ceil(100 * 1024 ** 2 / row.length));
   expect(peak - baseline).toBeLessThan(80 * 1024 ** 2);
-}, 20000);
+});

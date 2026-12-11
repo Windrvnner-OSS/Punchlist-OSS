@@ -1,12 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { Duplex, duplexPair, PassThrough } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
 import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
 import {
   FILE_CHUNK_BYTES, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, WIRE_VERSION, writeFrame,
 } from '../../src/host/socketFrames';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const key = Buffer.alloc(32, 0x72);
 const readKey = async () => key;
@@ -146,24 +146,25 @@ test.each(['', '\n'])('rejects aggregate hello bytes over the allowance before d
 });
 
 test.each([
-  ['retired GUI protocol', { ...client, version: 3 }],
-  ['previous catalog-only protocol', { ...client, version: 4 }],
-  ['version', { ...client, version: WIRE_VERSION + 1 }],
-  ['install ID', { ...client, installId: 'other' }],
-  ['missing challenge', { kind: 'publicClientHello', version: WIRE_VERSION, installId: client.installId }],
-  ['short challenge', { ...client, challenge: 'ab' }],
-  ['added epoch', { ...client, epoch: host.epoch }],
-  ['wrong role', host],
-  ['EOF', null],
-  ['request before hello', { kind: 'request', id: '1', method: 'catalog.describe', payload: null }],
-] as const)('rejects a public client hello with %s without replying', async (_label, incoming) => {
+  ['retired GUI protocol', { ...client, version: 3 }, /Incompatible socket wire version/],
+  ['previous catalog-only protocol', { ...client, version: 4 }, /Incompatible socket wire version/],
+  ['version', { ...client, version: WIRE_VERSION + 1 }, /Incompatible socket wire version/],
+  ['install ID', { ...client, installId: 'other' }, /Incompatible install identity/],
+  ['missing challenge', { ...client, challenge: undefined }, /"challenge"/],
+  ['short challenge', { ...client, challenge: 'ab' }, /"challenge"/],
+  ['added epoch', { ...client, epoch: host.epoch }, /"epoch"/],
+  ['wrong role', host, /Expected a public client hello/],
+  ['EOF', null, /Peer closed before hello/],
+  ['request before hello', { kind: 'request', id: '1', method: 'catalog.describe', payload: null },
+    /Expected a public client hello/],
+] as const)('rejects a public client hello with %s without replying', async (_label, incoming, reason) => {
   const [peer, remote] = duplexPair();
   const received: Buffer[] = [];
   remote.on('data', (chunk) => received.push(chunk));
   try {
     if (incoming) remote.write(JSON.stringify(incoming) + '\n');
     else remote.end();
-    await expect(answerPublicHello(peer, readFrames(peer), hostProof)).rejects.toThrow();
+    await expect(answerPublicHello(peer, readFrames(peer), hostProof)).rejects.toThrow(reason);
     expect(received).toEqual([]);
   } finally {
     peer.destroy();

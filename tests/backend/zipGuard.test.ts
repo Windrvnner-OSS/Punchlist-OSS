@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Unpacking a zip package stops at a size, so one that unpacks to far more than it weighs cannot fill memory.
 import { describe, it, expect, vi } from 'vitest';
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { deflatedZip } from './zipFixture';
 import {
   UnzipTooLarge, endOfDirectory, inflateWithin, partText, readZip, unzipLimitBytes,
@@ -26,8 +26,16 @@ describe('inflateWithin', () => {
   });
 
   it('leaves a corrupt stream as its own error', () => {
-    const corrupt = () => inflateWithin(new Uint8Array([1, 2, 3, 4, 5]), 1000);
-    expect(corrupt).toThrow();
+    const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+    let code: string | undefined;
+    try {
+      inflateRawSync(bytes);
+    } catch (error) {
+      code = (error as NodeJS.ErrnoException).code;
+    }
+    expect(code).toBe('Z_DATA_ERROR');
+    const corrupt = () => inflateWithin(bytes, 1000);
+    expect(corrupt).toThrow(expect.objectContaining({ code }));
     expect(corrupt).not.toThrow(UnzipTooLarge);
   });
 });

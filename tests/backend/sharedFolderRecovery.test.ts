@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -6,12 +7,11 @@ import { publishExclusiveBytes, WriterFlushes } from '../../src/backend/publishe
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
-import { processTimeout } from '../deadlines';
+import { errorText } from '../../src/domain/result';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 import { combineErrors } from '../../src/backend/sharedSavePlacement';
-import { errorText } from '../../src/domain/result';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+
 
 it('reports the link cause and retains the copy error code when both placements fail', () => {
   const { shared } = fixture();
@@ -471,6 +471,8 @@ it('blocks a needs-flush name until retirement after a different physical copy p
   expect(read).toHaveBeenCalledWith(target);
 });
 
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 it('keeps both failures as error objects when a cleanup failure follows a placement failure', () => {
   const first = Object.assign(new Error('placement failed'), { code: 'ENOSPC' });
   const second = Object.assign(new Error('cleanup failed'), { code: 'EACCES' });

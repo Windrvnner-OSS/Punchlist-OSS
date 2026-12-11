@@ -60,7 +60,7 @@ const killProcess = (pid: number) => {
 
 export interface EndOptions {
   /** how a process is ended */
-  kill?: (pid: number) => void;
+  kill?: (pid: number, folder: string) => void;
   /** how long to wait for them all; a process that is still there after it is an error */
   waitMs?: number;
 }
@@ -77,7 +77,7 @@ export async function endLeftovers(folder: string, options: EndOptions = {}): Pr
     if (Date.now() > deadline) {
       throw new Error(`LibreOffice process ${left.join(', ')} did not end (-env:UserInstallation=${url})`);
     }
-    left.forEach(kill);
+    for (const pid of left) kill(pid, folder);
     await sleep(LOOK_EVERY_MS);
   }
 }
@@ -117,13 +117,13 @@ function freeSlot(all: Owned[]): number {
  * process started in it by another call would otherwise be ended too (Decision: Child processes are owned, #2047).
  */
 async function removeEnded(
-  dead: Owned, protectedPaths: readonly string[], sharedPath: string | undefined,
+  dead: Owned, protectedPaths: readonly string[], sharedPath: string | undefined, options: EndOptions,
 ): Promise<void> {
   if (overlapsCleanup(dead.folder, protectedPaths)) return;
   holding.add(dead.folder);
   try {
     try {
-      await endLeftovers(dead.folder);
+      await endLeftovers(dead.folder, options);
     } catch (error) {
       noted(error, 'stopping LibreOffice left by an ended process');
       return;
@@ -158,7 +158,9 @@ export function privateProfilePath(at: string, sharedPath: string | undefined): 
  * another copy of the app on the same folder) never read each other's job or overwrite each other's settings. It is an
  * idle folder of this process, else a new one. Folders of ended processes are removed on the way.
  */
-export async function holdFolder(profile: string, sharedPath?: string): Promise<{ folder: string; free: () => void }> {
+export async function holdFolder(
+  profile: string, sharedPath?: string, options: EndOptions = {},
+): Promise<{ folder: string; free: () => void }> {
   const parent = path.dirname(profile);
   const protectedPaths = sharedPath === undefined ? [] : cleanupPaths(sharedPath);
   if (protectedPaths.length && cleanupPaths(parent).some((at) => protectedPaths.some((root) => atOrInside(at, root)))) {
@@ -168,7 +170,7 @@ export async function holdFolder(profile: string, sharedPath?: string): Promise<
   const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !processRunning(entry.pid);
   for (const dead of ownedFolders(profile)) {
     // looked at again for each folder: another call may have claimed it, or taken it, during an earlier wait
-    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead, protectedPaths, sharedPath);
+    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead, protectedPaths, sharedPath, options);
   }
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);

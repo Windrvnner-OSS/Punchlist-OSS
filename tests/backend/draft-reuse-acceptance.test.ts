@@ -50,13 +50,15 @@ function draftStore(repo: Repository, ai: AiService) {
   });
 }
 
-async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${documentText} [^1]`) {
+async function mixedDraft(earlierResponse = savedResponse, withAbsence = false) {
+  const units = [{ sentence: documentText, cites: [1] }];
+  const documentAnswer = [withAbsence ? [...units, { sentence: 'The reset date is unknown.', absent: true }] : units];
   const backend = setup((call) => {
     if (!call.prompt.includes('Draft a response to this question')) return {};
     // the earlier response that was drafted by AI (question 2's accepted draft); the model sees only question ids
     // (#286, #1105)
     const reusedDraft = earlierIn(call.prompt).find((r) => r.text.includes('\nResponse (drafted by AI'));
-    if (reusedDraft) return { status: 'found', text: '', sources: [], reused: [reusedDraft.tag] };
+    if (reusedDraft) return { status: 'found', text: [], sources: [], reused: [reusedDraft.tag] };
     return {
       status: 'found',
       text: documentAnswer,
@@ -98,7 +100,8 @@ async function mixedDraft(earlierResponse = savedResponse, documentAnswer = `${d
     return store.get().questions[target.questionId].draft;
   };
   const firstDraft = await draft(second);
-  expect(renderPieces(firstDraft?.text ?? '')).toContain(`${earlierResponse}\n\n${documentAnswer}`);
+  const absence = withAbsence ? ' The reset date is unknown. [^absent]' : '';
+  expect(renderPieces(firstDraft?.text ?? '')).toContain(`${earlierResponse}\n\n${documentText} [^1]${absence}`);
   expect(firstDraft?.sources.map((source) => source.loc)).toEqual(['p. 14']);
   const accept = async () => {
     const action = val(await store.dispatch(AcceptDraft, second));
@@ -161,7 +164,7 @@ it('stores typed brackets literally after a cited response', async () => {
 });
 
 it('removes an absence annotation when a draft becomes the saved response', async () => {
-  const world = await mixedDraft(savedResponse, `${documentText} [^1] The reset date is unknown. [^absent]`);
+  const world = await mixedDraft(savedResponse, true);
   await world.accept();
   expect(world.store.get().questions[world.second.questionId].response)
     .toEqual([
@@ -172,7 +175,7 @@ it('removes an absence annotation when a draft becomes the saved response', asyn
 
 it('keeps literal absence brackets in the earlier response quoted in an accepted draft', async () => {
   const earlierResponse = savedResponse + ' Schedule [^absent] is the placeholder.';
-  const world = await mixedDraft(earlierResponse, `${documentText} [^1] The reset date is unknown. [^absent]`);
+  const world = await mixedDraft(earlierResponse, true);
   await world.accept();
   expect(world.store.get().questions[world.second.questionId].response)
     .toEqual([

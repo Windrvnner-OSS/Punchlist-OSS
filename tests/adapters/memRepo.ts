@@ -4,7 +4,7 @@ import { MemoryJournal } from './memoryJournal';
 import { LogRepository, type Folder, type LogRepositoryOptions } from '../../src/backend/logRepository';
 import { OtherPC } from './otherPC';
 
-class StampedFiles extends Map<string, string> {
+export class StampedFiles extends Map<string, string> {
   readonly #stamps = new Map<string, number>();
   #last = 0;
 
@@ -48,6 +48,11 @@ export class Mem extends MemoryJournal implements Folder {
 
   modifiedAt(name: string) {
     return this.files.modifiedAt(name);
+  }
+
+  hasTornTail(name: string): boolean {
+    const text = this.files.get(name);
+    return Boolean(text && !text.endsWith('\n'));
   }
 
   protected journalStamp(name: string): number {

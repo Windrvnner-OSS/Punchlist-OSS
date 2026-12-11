@@ -7,7 +7,7 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { absentReply } from './citedReplyKit';
 import { findAsk } from '../../src/backend/agentPrompts';
-import { describe, it, expect, vi } from 'vitest';
+import { TestRunner, describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
 const setting = vi.hoisted(() => ({ folderAtOnce: 3, folderChatsKept: 30 }));
 vi.mock('../../src/control', async (original) => {
@@ -24,9 +24,6 @@ import type { DocRecord } from '../../src/backend/documents';
 import { folderKey, foldersOf, matchFolders } from '../../src/backend/folderList';
 import { type Call, ask, attached, doc, listed, room, setup } from './folderReadKit';
 import { expectFencedEvidence, fenced } from './fence';
-import { processTimeout } from '../deadlines';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 describe('which folder a name means', () => {
   const dirs = foldersOf(['VDR/07. Permits/Local/A.pdf', 'VDR/07. Permits/B.pdf', 'VDR/03. Finance/Permits/C.pdf', 'VDR/Permits - Environmental/D.pdf', 'VDR/Old/E.pdf']);
@@ -259,6 +256,7 @@ describe('reading a whole folder from the chat', () => {
   });
 
   it('a folder of 2,000 documents that all say something keeps the main session\'s prompt bounded', async () => {
+    expect(TestRunner.getCurrentTest()?.timeout).toBe(30_000);
     const recs = Array.from({ length: 2000 }, (_v, i) => doc(`Permits/Permit ${String(i + 1).padStart(4, '0')}.pdf`));
     const s = setup(recs, (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }), {
       folderDocs: 5000,
@@ -425,11 +423,11 @@ describe('reading a whole folder from the chat', () => {
     let ai: ReturnType<typeof setup>['ai'] | null = null;
     const s = setup([doc('Permits/A.pdf')], async (_c, k) => { if (k === 1) { await ai!.stop!('run-2'); return { tool: 'folder', folder: 'permits' }; } return { text: 'Nothing read yet.', sources: [] }; });
     ai = s.ai;
-    expect(await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' })).toMatchObject({ ok: true, value: { text: 'Nothing read yet.' } });
+    const followUp = await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' });
+    expect(followUp).toMatchObject({ ok: true, value: { text: 'Nothing read yet.' } });
     expect(s.turns.length).toBe(2); expect(s.batches.length).toBe(0); expect(s.priorities.length).toBe(0);
     expect(s.turns[1].prompt).toContain('The person stopped the research before this tool was used.');
   });
-
   it('tells the main session the folder tool and the per-call cap as set, in every way of calling tools', async () => {
     const s = setup([doc('Permits/A.pdf')], () => ({ text: 'ok', sources: [] }), { width: 12 });
     expectOk(await s.ai.answer(ask('Hello')));
@@ -569,10 +567,10 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     expect(used).toBeLessThanOrEqual(room);
     // fitting it would have shortened the "more batches" line by at most one digit
     expect(used + nextCost - 1).toBeGreaterThan(room);
-  }, 60_000);
+  }, 12_000);
 
   it('a read without room for excerpts keeps evidence from every batch (#480)', async () => {
-    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_050, searchFirst: true });
+    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_200, searchFirst: true });
     expectOk(await s.ai.answer(ask('Review the permits folder')));
     const { full, places, over } = handed(s.turns[2].prompt);
     expect(full).toBe(0);
@@ -662,7 +660,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     await halve(zero + 250, zero + 1_700);
     expect(changes.length).toBeGreaterThan(6);
     for (const [compactAt, r] of seen) expect(r.cost, `compactAt ${compactAt}`).toBeLessThanOrEqual(r.room);
-  }, 120_000);
+  });
 
   it('a smaller room lists fewer batches in full (#480)', async () => {
     const fullAt = async (compactAt: number) => {

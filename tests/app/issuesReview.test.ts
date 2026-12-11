@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The issues list dialog shows what Import will do: over random lists, the new findings it lists are the ones
 // ImportIssuesList makes, and every point lands on the finding its row names. The lists mix points a deal already holds
@@ -19,9 +20,8 @@ import type { Finding } from '../../src/domain/model';
 import type { IssuePoint } from '../../src/ports';
 import { reviewIssuesList } from '../../src/app/issuesList';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

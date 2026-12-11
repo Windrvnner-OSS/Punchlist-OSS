@@ -1,9 +1,11 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, test, vi } from 'vitest';
 import type { CatalogRequest } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 test('the public catalog refuses private requests and request fields', async () => {
@@ -20,6 +22,7 @@ test('the public catalog refuses private requests and request fields', async () 
         { name: 'PatchPreferences', input: target },
         { name: 'RequestKeyInformation', input: { dealId } },
         { name: 'ApplyKeyInformation', input: { dealId } },
+        { name: 'ApplyItemResolution', input: { dealId } },
       ];
       const rejectedShapes = [
         { name: 'UseAsResponse', input: { ...target, text: 'Answer', sources: [], over: '' },
@@ -48,3 +51,7 @@ test('the public catalog refuses private requests and request fields', async () 
     cleanFixture(enabled);
   }
 }, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

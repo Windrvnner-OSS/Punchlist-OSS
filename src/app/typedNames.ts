@@ -157,6 +157,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
     ],
   }),
   row('add items', ['AddDealItems']),
+  row('mark items', ['MarkItems']),
   row('group items', ['RegroupDealItems']),
   row('disable items', ['SetItemsOff'], {
     aliases: ['enable items'],

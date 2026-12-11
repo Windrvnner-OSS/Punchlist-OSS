@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import childProcess, { type ChildProcess } from 'node:child_process';
@@ -34,7 +35,7 @@ vi.mock('node:fs/promises', async (original) => ({
   readFile: vi.fn(),
 }));
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const homes: string[] = [];
 afterEach(() => {

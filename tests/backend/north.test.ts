@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The North connector against the stand-in North server (tests/backend/northStandIn.ts), which follows North's
 // published API reference. Real North is never reached from here.
@@ -13,9 +14,8 @@ import { Mem } from './reviewKit';
 import type { Converter } from '../../src/backend/convert';
 import { modelService } from '../../src/backend/model';
 import { commentWorkbook } from './fixtures/commentWorkbook';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
 const text = (s: string) => new TextEncoder().encode(s);
@@ -143,7 +143,12 @@ describe('asking', () => {
     const said = (b: ChatBody) => String([...(b.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '');
     const read = (files: { bytes: Uint8Array }[]) => files.map((f) => new TextDecoder().decode(f.bytes)).join(' ');
     let got = '';                                                                                    // what the model read: the conversation keeps its files, so it is read on the turn they come with
-    const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => { got ||= read(files); return said(b).includes('You searched documents for “ratio”') ? { text: `Read: ${got || 'nothing'}`, sources: [] } : { tool: 'search', what: 'documents', query: 'ratio' }; };
+    const readTurn = (b: ChatBody) => said(b).includes('You searched documents for “ratio”');
+    const answer = () => ({ text: [[{ sentence: `Read: ${got || 'nothing'}`, absent: true }]], sources: [] });
+    const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => {
+      got ||= read(files);
+      return readTurn(b) ? answer() : { tool: 'search', what: 'documents', query: 'ratio' };
+    };
     const north = await northStandIn({ toolResultStatus, fileTool: 'file_reader', answer: (b, files) => {
       if (!(b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('You work in turns')) && !b.conversation) return '{"text": "", "sources": []}';   // the search helper
       const r = reply(b, files); if (!b.tools) return JSON.stringify(r);
@@ -168,7 +173,7 @@ describe('asking', () => {
   }
   it.each(['inline', 'hybrid', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
     const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);
-    expect(r).toMatchObject({ ok: true, value: { text: 'Read: The lock-up ratio is 1.25x.' } });
+    expect(r).toMatchObject({ ok: true, value: { text: 'Read: The lock-up ratio is 1.25x. [^absent]' } });
     for (const turn of turns) {
       if (mode === 'inline') expect(turn.tools).toBeUndefined();
       else expect(turn.tools).toContainEqual({ type: 'north_tool', north_tool: { name: 'file_reader' } });
@@ -195,7 +200,7 @@ describe('asking', () => {
     },
   );
   it('without North\'s file tool named, a call with tools does not read the attached file: what the setting is for', async () => {
-    const { r } = await agentOnNorth('hybrid', []); expect(r.ok && r.value.text).toBe('Read: nothing');
+    const { r } = await agentOnNorth('hybrid', []); expect(r.ok && r.value.text).toBe('Read: nothing [^absent]');
   });
   it('a request that stalls past the timeout counts as unreachable, so a check carries on later', async () => {
     const stalled = (async (_u: unknown, i?: RequestInit) => new Promise<Response>((_, no) => i?.signal?.addEventListener('abort', () => no(i.signal!.reason)))) as typeof fetch;

@@ -1,17 +1,16 @@
 // @vitest-environment node
-// The firm's checklist and each deal's items (linking design, sections 4, 5 and 13), on the real record store, two PCs.
 import { expectOk } from '../expectOk';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { describeCatalog } from '../../src/app/catalog';
+import { TYPED_NAMES } from '../../src/app/typedNames';
+import { POSITIONALS } from '../../src/cli/positionals';
+import { setup as cliRunner } from '../cli/runnerHarness';
+import { ok, resultValue } from '../../src/domain/result';
 import { describe, it, expect } from 'vitest';
-import { LogRepository } from '../../src/backend/logRepository';
-import { Mem as BaseMem } from '../adapters/memRepo';
-import { Store } from '../../src/app/store';
-import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
-import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
+import { EditDeal } from '../../src/app/commands/deals';
 import { AddDealItems, SetItemsOff, BringInList, offeredItems } from '../../src/app/commands/checklist';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
-import { CreateQuestion, SetQuestionsStatus } from '../../src/app/commands/questions';
+import { CreateQuestion, SetQuestionsStatus, SetResponse } from '../../src/app/commands/questions';
 import { settledQuestions, unresolvedPoints } from '../../src/app/state';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { linkApproval } from '../../src/app/unresolvedLinks';
@@ -21,43 +20,10 @@ import { bringIn } from '../../src/app/checklistImport';
 import { undoChecklistImport } from '../../src/app/checklistImportUndo';
 import { conflictLabel } from '../../src/app/recordLabel';
 import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
+import { pc, list, deal, syncAll, itemsOf, settle, type PC } from './checklistItemsKit';
+
 import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
 import { ITEMS } from '../fixtures/pastedList';
-
-/** The shared test folder, measuring size in bytes as the disk does. */
-class Mem extends BaseMem {
-  override size(name: string) {
-    const text = this.files.get(name);
-    return text == null ? -1 : Buffer.byteLength(text);
-  }
-}
-function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-let idn = 0;
-function pc(label: string, user: string, shared = new Mem()) {
-  const local = new Mem();
-  let tick = 0;
-  const now = () => new Date(Date.UTC(2026, 10, 14, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
-  const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: {}, sheets: csvCodec,
-    session: fixedSession({
-      user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
-    }), local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, store, label };
-}
-type PC = ReturnType<typeof pc>;
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
-const list = (layer: Layer, name: string, items: string[]) => ({ layer, name, items: items.map((text) => ({ text })), file: 'list.xlsx', fileDate: '' });
-const itemsOf = (p: PC, dealId: string) => Object.values(p.store.get().items).filter((i) => i.dealId === dealId).sort((a, b) => a.text.localeCompare(b.text));
-async function deal(p: PC, name: string, kinds: { product?: string; sector?: string; technology?: string } = {}) {
-  const r = await p.store.dispatch(CreateDeal, { name, folders: [], ...kinds });
-  expectOk(r);
-  await p.store.settled((r as any).value.opId);
-  const id = Object.values(p.store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await p.store.loadDeal(id, { gaps: false }); return id;
-}
 
 describe('the firm’s checklist and each deal’s items', () => {
   it('questions whose item is settled are offered to be closed, closed together, and opened again with one Undo', async () => {
@@ -668,4 +634,158 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => once(q))));
     expect(Math.max(...broad)).toBeLessThan(40);
   }, 60000);
+});
+
+async function resolutionFixture() {
+  const owner = pc('PC A', 'adoe');
+  const { store } = owner;
+  await store.boot();
+  const dealId = await deal(owner, 'Proseware');
+  const text = 'Insurance is in place';
+  const id = itemId(dealId, text);
+  expectOk(await store.dispatch(AddDealItems, {
+    dealId, items: [{ text, from: [{ layer: 'deal', value: '' }] }],
+  }));
+  const catalog = createCatalogSession(store);
+  const mark = (fields: Record<string, unknown>) => catalog.dispatch({
+    name: 'MarkItems', input: { dealId, itemId: id, ...fields },
+  });
+  return { owner, store, dealId, id, catalog, mark, current: () => store.get().items[id] };
+}
+
+describe('item resolution', () => {
+  it('keeps each source verbatim and restores the preceding mark on Undo of Clear', async () => {
+    const { store, dealId, catalog, mark, current } = await resolutionFixture();
+    const before = current();
+    const question = resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Confirm insurance' }));
+    const questionId = question.created!.id;
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId, response: 'Confirmed' }));
+    store.services.docs.list = async () => ok([{ docId: 'policy', name: 'Policy.pdf', folder: '' }]);
+    const cli = cliRunner({
+      rows: TYPED_NAMES, descriptions: describeCatalog(), positionals: POSITIONALS, reply: catalog.dispatch,
+    });
+    const exitCode = await cli.go('mark', 'items', before.id, '--status', 'resolved', '--doc-id', 'policy',
+      '--page', '7', '--deal', dealId, '--format', 'json');
+    expect(exitCode, cli.err.join('')).toBe(0);
+    expect(JSON.parse(cli.out.join(''))).toMatchObject({
+      ok: true, data: { opId: expect.any(String), undo: { handle: expect.any(String) } },
+    });
+    expect(current().resolution).toEqual({
+      status: 'resolved', source: { kind: 'document', docId: 'policy', page: 7 },
+    });
+    const marks = [
+      [{ status: 'resolved', questionId }, { kind: 'response', questionId }],
+      [{ status: 'resolved', note: '  Confirmed on call.  ' }, { kind: 'note', text: '  Confirmed on call.  ' }],
+    ] as const;
+    for (const [input, source] of marks) {
+      expect(await mark(input)).toMatchObject({ ok: true, value: { data: { opId: expect.any(String) } } });
+      expect(current().resolution).toEqual({ status: 'resolved', source });
+    }
+    const reason = '  Exclusion applies.  ';
+    expectOk(await mark({ status: 'not-resolved', reason }));
+    const marked = current();
+    expect(marked.resolution).toEqual({ status: 'not-resolved', reason });
+    expectOk(await mark({ status: 'not-resolved', reason }));
+    expect(current()).toEqual(marked);
+    const cleared = resultValue(await mark({ status: 'clear' }));
+    expect(current()).not.toHaveProperty('resolution');
+    expect(current()).toEqual({ ...before, rev: current().rev, updatedAt: current().updatedAt });
+    if (cleared.kind !== 'action') throw new Error('Expected Clear operation');
+    expectOk(await catalog.dispatch({ name: 'Undo', input: { opId: (cleared.data as { opId: string }).opId } }));
+    expect(current().resolution).toEqual(marked.resolution);
+    catalog.dispose();
+  });
+
+  it('refuses incompatible input, missing sources, and off items without editing the item', async () => {
+    const { store, dealId, id, catalog, mark, current } = await resolutionFixture();
+    const before = current();
+    for (const input of [
+      { status: 'resolved', note: 'Confirmed', page: 7 },
+      { status: 'resolved', docId: 'missing' },
+      { status: 'resolved', note: '   ' },
+      { status: 'clear', reason: 'An exclusion' },
+    ]) {
+      expect(await mark(input)).toMatchObject({ ok: false, error: { recordId: id } });
+      expect(current()).toEqual(before);
+    }
+    const applied = resultValue(await mark({ status: 'resolved', note: 'Confirmed' }));
+    expectOk(await store.dispatch(SetItemsOff, { dealId, off: [id] }));
+    expect(await mark({ status: 'clear' })).toMatchObject({ ok: false, error: { recordId: id } });
+    if (applied.kind !== 'action') throw new Error('Expected mark operation');
+    const opId = (applied.data as { opId: string }).opId;
+    expect(await catalog.dispatch({ name: 'Undo', input: { opId } })).toMatchObject({ ok: false });
+    expect(current().resolution).toEqual({ status: 'resolved', source: { kind: 'note', text: 'Confirmed' } });
+    catalog.dispose();
+  });
+});
+
+it('refuses wrong-deal and flagged items without changing them', async () => {
+  const { owner, store, dealId, id, catalog, mark, current } = await resolutionFixture();
+  const before = current();
+  const otherDeal = await deal(owner, 'Wingtip');
+  const input = { status: 'resolved', note: 'Confirmed' };
+  try {
+    expect(await mark({ ...input, dealId: otherDeal }))
+      .toMatchObject({ ok: false, error: { kind: 'notFound', recordId: id } });
+    const finding = resultValue(await store.dispatch(CreateFinding, {
+      dealId, title: 'Policy excludes the acquisition', workstream: 'Legal',
+    }));
+    store.services.ai.checklist = async () => ok([{
+      id, text: before.text, result: 'finding', findingId: finding.created!.id, docs: [],
+    }]);
+    expect(await mark(input)).toMatchObject({ ok: false, error: {
+      recordId: id, message: 'This checklist item is flagged',
+    } });
+    expect(current()).toEqual(before);
+  } finally {
+    catalog.dispose();
+  }
+});
+
+it('refuses to mark an item with competing versions', async () => {
+  const { owner, dealId, id, catalog, mark, store } = await resolutionFixture();
+  const peer = pc('PC B', 'sroe');
+  await syncAll(owner, peer);
+  await peer.store.boot();
+  await peer.store.loadDeal(dealId, { gaps: false });
+  try {
+    expectOk(await mark({ status: 'resolved', note: 'Confirmed' }));
+    expectOk(await peer.store.dispatch(SetItemsOff, { dealId, off: [id] }));
+    await syncAll(owner, peer);
+    await store.retryDeal(dealId);
+    const before = store.get().conflicts[id];
+    expect(before.versions).toHaveLength(2);
+    expect(await mark({ status: 'clear' })).toMatchObject({ ok: false, error: { recordId: id } });
+    expect(store.get().conflicts[id]).toEqual(before);
+  } finally {
+    catalog.dispose();
+  }
+});
+
+it('can cite a response from a draft and Undo restores the citation after withdrawal', async () => {
+  const { owner, store, dealId, id, catalog, mark, current } = await resolutionFixture();
+  const questionId = resultValue(await store.dispatch(CreateQuestion, {
+    dealId, text: 'Confirm the coverage', linkedItem: id,
+  })).created!.id;
+  const question = store.get().questions[questionId];
+  resultValue(await owner.repo.transaction({ writes: [{
+    kind: 'question', id: questionId, expectedRev: question.rev, data: {
+      ...question, response: 'The endorsement covers the acquisition.',
+      provenance: { origin: 'ai', sources: [], actor: '', at: question.createdAt },
+    },
+  }] }));
+  await store.retryDeal(dealId);
+  try {
+    expect(store.get().questions[questionId].provenance?.origin).toBe('ai');
+    expectOk(await mark({ status: 'resolved', questionId }));
+    const marked = current().resolution;
+    const clear = resultValue(await mark({ status: 'clear' }));
+    if (clear.kind !== 'action') throw new Error('Expected Clear operation');
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId, response: '' }));
+    expectOk(await catalog.dispatch({ name: 'Undo', input: { opId: (clear.data as { opId: string }).opId } }));
+    expect(current().resolution).toEqual(marked);
+    expect(store.get().questions[questionId].linkedItem).toEqual({ id });
+  } finally {
+    catalog.dispose();
+  }
 });

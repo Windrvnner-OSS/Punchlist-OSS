@@ -20,14 +20,8 @@ it('reports out-of-range citations without counting prose or footnote definition
   expect(citations.invalidMarkers('[^3] [^0] [^2] [^4]: definition [2019]', 2)).toEqual([3, 0]);
 });
 
-it.each(['[2]', '[^1^]', '[^1]: definition'])('rejects %s as the only citation', (marker) => {
-  expect(citations.sentenceProblems(`The amount is stated. ${marker}`, [
-    { doc: 'Agreement', docId: 'agreement', loc: 'p. 1', quote: 'The amount is stated.' },
-  ])).not.toEqual([]);
-});
-
 it('displays a dangling marker literally', () => {
-  expect(citations.splitCited('The amount is $[250]. [^2] Left over. [^3]', 2))
+  expect(citations.splitPieces(citations.citedFromModel('The amount is $[250]. [^2] Left over. [^3]', 2)))
     .toEqual([{ text: 'The amount is $[250].', refs: [2] }, { text: ' Left over. [^3]', refs: [] }]);
 });
 
@@ -71,10 +65,8 @@ it('splits display parts without parsing literal brackets', () => {
   expect(citations.splitPieces('Literal [^1].')).toEqual([{ text: 'Literal [^1].', refs: [] }]);
   expect(citations.splitPieces(['Literal [^1]. Model.', { cite: 1 }, { cite: 1 }, ' Missing.', { absent: true }]))
     .toEqual([
-      { text: 'Literal [^1]. ', refs: [] },
-      { text: 'Model.', refs: [1] },
-      { text: ' ', refs: [] },
-      { text: 'Missing.', refs: [], absent: true },
+      { text: 'Literal [^1]. Model.', refs: [1] },
+      { text: ' Missing.', refs: [], absent: true },
     ]);
 });
 

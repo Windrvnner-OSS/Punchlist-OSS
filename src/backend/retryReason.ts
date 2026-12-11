@@ -5,6 +5,7 @@ import { expected } from '../domain/errors';
 import {
   FOLDER_TEXT_FIELDS, InvalidTextList, MODEL_TEXT_FIELDS, RISK_TITLE_FIELD, invalidTextMember, isObject, readJson, word,
 } from './lenient';
+import { isUnitList } from './citationUnits';
 import { overlongText, OVER_TARGET_REASON } from './overlongText';
 
 /** the reason a call's last reply failed, kept for its next try; `said` is what an `Unusable` answered */
@@ -46,7 +47,7 @@ function scanTextLists(reply: unknown, parent?: string, scope?: 'memo' | 'riskRo
     // The memo keeps usable risk groups. Its row reader validates and logs rejected titles.
     if (scope === 'riskRows' && field === RISK_TITLE_FIELD) return false;
     if (textFields.has(field) || (parent === 'risks' && field === RISK_TITLE_FIELD)) {
-      return invalidTextMember(value) !== 0;
+      return invalidTextMember(value) !== 0 && !isUnitList(field, value);
     }
     return scanTextLists(value, field, scope === 'memo' && field === 'risks' ? 'riskRows' : undefined);
   });

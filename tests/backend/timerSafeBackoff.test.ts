@@ -43,10 +43,14 @@ describe('no connector asks a timer for more than it holds', () => {
       return real(run, 0);
     }) as typeof setTimeout);
     try {
+      const fetch = vi.fn(busy);
       const service = openAiService({
-        base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: busy, maxRetries: 30, retryMs: 1000,
+        base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch, maxRetries: 30, retryMs: 1000,
       });
-      await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toBeTruthy();
+      await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({
+        code: 'unreachable', status: 503, cause: 'busy',
+      });
+      expect(fetch).toHaveBeenCalledTimes(31);
     } finally {
       spy.mockRestore();
     }
@@ -54,27 +58,36 @@ describe('no connector asks a timer for more than it holds', () => {
   });
 
   it('a failed report sweep, tried again after each failure in a row', async () => {
-    const waits: number[] = [];
-    const real = globalThis.setTimeout;
-    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => {
-      waits.push(ms ?? 0);
-      return real(run, 0);
-    }) as typeof setTimeout);
+    vi.useFakeTimers();
+    const first = 1_500_000_000;
+    const spy = vi.spyOn(globalThis, 'setTimeout');
+    const sweep = vi.fn(async () => { throw new Error('refused'); });
     const sweeps = new ReportSweeps({
       later: (work) => { void work(); },
-      sweep: async () => { throw new Error('refused'); },
+      sweep,
       unreachable: () => false,
-      retryEvery: () => 1_500_000_000,
+      retryEvery: () => first,
     });
     try {
       sweeps.soon('d1');
-      for (let round = 0; round < 8; round++) await new Promise((done) => real(done, 5));
-    } finally {
-      spy.mockRestore();
+      await vi.advanceTimersByTimeAsync(0);
+      const delays = [first, timerMax, timerMax];
+      for (const [index, expected] of delays.entries()) {
+        expect(sweep).toHaveBeenCalledTimes(index + 1);
+        const delay = spy.mock.calls[index]?.[1];
+        expect(delay).toBe(expected);
+        await vi.advanceTimersByTimeAsync(delay! - 1);
+        expect(sweep).toHaveBeenCalledTimes(index + 1);
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      expect(sweep).toHaveBeenCalledTimes(4);
       sweeps.close();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      sweeps.close();
+      spy.mockRestore();
+      vi.useRealTimers();
     }
-    expect(waits.length).toBeGreaterThan(2);
-    nearTimerMax(Math.max(...waits));
   });
 
   it('the cloud connector, after 30 busy answers', async () => {

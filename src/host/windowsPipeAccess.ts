@@ -1,8 +1,5 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ToolExecFile } from '../backend/toolProcess';
 import { basename } from 'node:path/win32';
-import { promisify } from 'node:util';
-
-const run = promisify(execFile);
 
 // #1739: Node creates a pipe with the default descriptor, which lets Everyone and anonymous callers connect. Replace it
 // with one explicit entry for the current user and a denial for network logons. Windows PowerShell and .NET ship with
@@ -49,14 +46,20 @@ export function pipeRestrictionFailure(error: unknown, timeoutMs: number): Error
   return new Error(`${FAILED} ${reason}`, { cause: error });
 }
 
-export async function restrictPipeToCurrentUser(endpoint: string): Promise<void> {
+export async function restrictPipeToCurrentUser(endpoint: string, run: ToolExecFile = execFile): Promise<void> {
   // A parent shell can leave a module path that Windows PowerShell cannot load its own types from.
   const { PSModulePath: _ignored, ...environment } = process.env;
   try {
-    await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RESTRICT_SCRIPT], {
-      env: { ...environment, PUNCHLIST_PIPE_NAME: basename(endpoint) },
-      timeout: RESTRICT_TIMEOUT_MS,
-      windowsHide: true,
+    await new Promise<void>((resolve, reject) => {
+      run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RESTRICT_SCRIPT], {
+        env: { ...environment, PUNCHLIST_PIPE_NAME: basename(endpoint) },
+        timeout: RESTRICT_TIMEOUT_MS,
+        windowsHide: true,
+      }, (error, stdout, stderr) => {
+        // Keep the same diagnostic fields as Node's promisified execFile.
+        if (error) reject(Object.assign(error, { stdout, stderr }));
+        else resolve();
+      });
     });
   } catch (error) {
     throw pipeRestrictionFailure(error, RESTRICT_TIMEOUT_MS);

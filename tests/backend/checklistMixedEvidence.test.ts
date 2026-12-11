@@ -1,7 +1,8 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { memRepo } from '../adapters/memRepo';
 import { nodeAi } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
@@ -147,3 +148,6 @@ it('keeps a supported peer finding when a later unshown citation cannot replace 
     await ai.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

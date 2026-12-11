@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
@@ -6,9 +7,8 @@ import { ATTACHED } from '../../src/backend/roomPath';
 import { namedUngiven } from './reviewKit';
 import { ask, attached, doc, setup } from './folderReadKit';
 import { quoted } from './aiKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('a file attached in the app, in a folder read (#1678)', () => {
   it('names an unavailable clean draft by handle in the batch prompt when its path is shared', async () => {

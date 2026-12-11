@@ -9,7 +9,8 @@ export const QUESTION = 'What does the agreement say?';
 
 export function citedAnswer(said: string) {
   const doc = said.match(/doc_[\w-]+(?=:)/)?.[0] ?? 'missing';
-  return { text: 'The agreement supports the answer [^1].', sources: [{ doc, page: 1, quote: 'Agreement' }] };
+  const text = [[{ sentence: 'The agreement supports the answer.', cites: [1] }]];
+  return { text, sources: [{ doc, page: 1, quote: 'Agreement' }] };
 }
 
 export function modelReply(said: string) {

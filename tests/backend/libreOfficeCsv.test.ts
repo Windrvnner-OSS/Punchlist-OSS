@@ -4,11 +4,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import * as officeProcess from '../../src/backend/officeProcess';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
 import { observeImmediateTurns } from './immediateTurns';
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 
 it('reports a failed LibreOffice initialization that still leaves a usable profile', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-init-'));

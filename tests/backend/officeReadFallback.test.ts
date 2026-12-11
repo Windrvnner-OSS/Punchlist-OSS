@@ -4,6 +4,8 @@ import { libreOfficeConverter } from '../../src/backend/convert';
 import * as profileTools from '../../src/backend/libreOfficeProfile';
 import { errorText } from '../../src/domain/result';
 import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { type ErrorNote, installErrorNotes } from '../../src/ports/errorNotes';
 import { folder, pc, put, standInConverter, tmp, val } from './docsKit';
 import { wordPart } from './fixtures/officeParts';
@@ -67,6 +69,9 @@ it('keeps a malformed comment unread without converting and logs the parser diag
   }
 });
 
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
+
 it('keeps both header access errors and cleanup diagnostics at the conversion boundary', async () => {
   const root = tmp();
   const input = path.join(root, 'Terms.docx');
@@ -91,4 +96,4 @@ it('keeps both header access errors and cleanup diagnostics at the conversion bo
   } finally {
     cleanup.mockRestore();
   }
-});
+}, processTimeout);

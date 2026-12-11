@@ -1,22 +1,22 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { ask, BARE, deal, isFirstTurn, isTurn, searchFor, searching, val, type Call, quoted } from './aiKit';
-import { recordMatches } from './reviewKit';
+import { recordMatches, LISTED_ID, itemsIn, isAgentAsk } from './reviewKit';
 import { describe, it, expect, vi } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { processTimeout } from '../deadlines';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
-import { LISTED_ID, itemsIn, isAgentAsk } from './reviewKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('what a document is', () => {
   it('every call is counted by what it was for and which model took it, and each run reports its own', async () => {
     // the search helper's first answer cannot be read: it is sent back once
-    const fix = () => ({ text: 'No relevant passage. [^absent]', sources: [] });
+    const fix = () => ({ text: [[{ sentence: 'No relevant passage.', absent: true }]], sources: [] });
     const reply = (_c: Call, n: number) => (n === 1 ? 'not json at all' : fix());
     const query = (c: Call) => (c.prompt.includes('And the margin?') ? 'margin' : 'lock-up ratio');
     const s = searching(reply, query, BARE(), { describes: true, fix });

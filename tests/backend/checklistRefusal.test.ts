@@ -6,12 +6,12 @@ import { checklistRun } from '../../src/backend/checklistRunState';
 import { failureLog } from '../../src/backend/failureLog';
 import { cutOff, tooLong } from '../../src/backend/limits';
 import { classify, isGenericRefusal } from '../../src/backend/modelError';
-import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { readHandfuls } from './checklistHandfulKit';
 import { FA, TS, flagAll, isCheck, items, listOf, okReply, room } from './cutOffKit';
 import { deal, doc, itemsIn, Mem, setup, val } from './reviewKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 it.each([
   ['scopes terminal refusal to the model and ordered comparison unit', 'standard'],
