@@ -1,25 +1,38 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
-import { checkKey, validateKey } from '../../src/backend/keyCheck';
-import { tokenHolder } from '../../src/backend/signInToken';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { validateKey } from '../../src/backend/keyCheck';
+import { type SignInToken, tokenHolder } from '../../src/backend/signInToken';
 import { hostModel } from '../../src/host/hostModel';
+import { processTimeout, waitForStep } from '../deadlines';
+import { claudeTestService } from './claudeTestService';
+
+vi.setConfig({ testTimeout: processTimeout });
 
 const canary = 'sk-test-CANARY';
 
-it.each(['ok', 'refused', 'unreachable', 'unchecked'] as const)('classifies a probe as %s', async (result) => {
+it.each([
+  ['ok', { ok: true, value: undefined }],
+  ['refused', { ok: false, error: { kind: 'invalid', cause: 'Refused key' } }],
+  ['unreachable', { ok: false, error: { kind: 'unreachable', cause: 'offline' } }],
+  ['unchecked', { ok: false, error: { kind: 'unreachable', reason: 'keyUnchecked', cause: 'unexpected reply' } }],
+] as const)('classifies a probe as %s', async (outcome, expected) => {
   let usedCandidate = false;
-  expect(await checkKey(canary, (token) => ({
+  const result = await validateKey(canary, (token) => ({
     async checkSignIn() {
       const key = await token.get();
       usedCandidate = key === canary;
-      if (result === 'refused') {
+      if (outcome === 'refused') {
         token.refused(key);
         await token.get();
       }
-      if (result === 'unreachable') throw Object.assign(new Error('offline'), { code: result });
-      if (result === 'unchecked') throw new Error('unexpected reply');
+      if (outcome === 'unreachable') throw Object.assign(new Error('offline'), { code: outcome });
+      if (outcome === 'unchecked') throw new Error('unexpected reply');
     },
-  }))).toBe(result);
+  }));
+  expect(result).toMatchObject(expected);
+  if (outcome === 'unreachable') expect(result).not.toHaveProperty('error.reason');
   expect(usedCandidate).toBe(true);
 });
 
@@ -64,4 +77,105 @@ it('keeps what the check said as the failure’s cause, without the key', async 
   expect(result).toMatchObject({ ok: false, error: { kind: 'unreachable', reason: 'keyUnchecked' } });
   const cause = (result as { error: { cause?: string } }).error.cause;
   expect(cause).toBe('Incorrect API key provided: ***');
+});
+
+const modelListReplies = {
+  ok: [200, 'application/json', '{"data":[],"has_more":false,"first_id":null,"last_id":null}'],
+  refused: [
+    401, 'application/json', '{"type":"error","error":{"type":"authentication_error","message":"invalid key"}}',
+  ],
+  error: [500, 'application/json', '{"type":"error","error":{"type":"api_error","message":"internal"}}'],
+  html: [403, 'text/html', '<html>Sign in to the proxy</html>'],
+} as const;
+
+const serverBody = modelListReplies.error[2];
+const proxyBody = modelListReplies.html[2];
+const serverCause = `Intelligence said 500: 500 ${serverBody}: 500 ${serverBody}`;
+const proxyCause = `Intelligence said 403: 403 ${proxyBody}: 403 ${proxyBody}`;
+
+const modelListCases = [
+  ['ok', { ok: true, value: undefined }],
+  ['refused', { ok: false, error: { kind: 'invalid', cause: 'Refused key' } }],
+  ['error', { ok: false, error: { kind: 'unreachable', cause: serverCause } }],
+  ['html', {
+    ok: false,
+    error: { kind: 'unreachable', reason: 'keyUnchecked', cause: proxyCause },
+  }],
+] as const;
+
+describe('checking a key against a loopback model endpoint', () => {
+  let answer: keyof typeof modelListReplies | 'slow';
+  let requestReceived: (() => void) | undefined;
+  const server = http.createServer((_request, response) => {
+    requestReceived?.();
+    if (answer === 'slow') return;
+    const [status, contentType, body] = modelListReplies[answer];
+    response.writeHead(status, { 'content-type': contentType });
+    response.end(body);
+  });
+
+  beforeAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+    vi.stubEnv('ANTHROPIC_BASE_URL', `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    if (!server.listening) return;
+    server.closeAllConnections();
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  });
+
+  const probe = (token: SignInToken) => claudeTestService(undefined, { key: token });
+
+  it.each(modelListCases)('handles the %s model-list reply', async (reply, expected) => {
+    answer = reply;
+    const result = await validateKey(canary, probe);
+    expect(result).toMatchObject(expected);
+    if (reply === 'error') expect(result).not.toHaveProperty('error.reason');
+  });
+
+  it('waits 20 seconds before reporting no answer', async () => {
+    answer = 'slow';
+    const received = new Promise<void>((resolve) => { requestReceived = resolve; });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let settled = false;
+      const pending = validateKey(canary, probe).then((result) => {
+        settled = true;
+        return result;
+      });
+      await waitForStep(received, 'model-list request');
+      await vi.advanceTimersByTimeAsync(19_999);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      const result = await pending;
+      expect(result).toMatchObject({
+        ok: false,
+        error: { kind: 'unreachable', cause: 'No answer' },
+      });
+      expect(result).not.toHaveProperty('error.reason');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+it('keeps a probe fault as the cause when the key cannot be checked', async () => {
+  const result = await validateKey(canary, () => ({
+    async checkSignIn() {
+      throw new SyntaxError('Unexpected token <');
+    },
+  }));
+  expect(result).toMatchObject({
+    ok: false,
+    error: { kind: 'unreachable', reason: 'keyUnchecked', cause: 'Unexpected token <' },
+  });
 });
