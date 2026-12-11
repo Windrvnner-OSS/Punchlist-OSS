@@ -331,8 +331,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   it. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has
   (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked
   for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than
-  `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet:
-  opening a folder shows only its direct contents (see the check loop under AI and models).
+  `limits.folderDocs` documents asks first, and **Stop** answers from what was found.
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - Questions a person pastes into a deal's conversation are added to its Q&A log by a tool call the AI makes. The AI
@@ -404,8 +403,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and all findings were placed, and reused while findings, ratings and the title word target match (#660).
 - Decision: A fitted key risk write-up is reused while its findings, words, citations, the deal's documents, group rating, rating
   definitions and word target match. A fallback to the findings' own words is not saved (#660).
-- Decision: The memo summary is reused while the deal facts, open findings, ratings, groups, word target and
-  document evidence match (#660).
+- Decision: The memo summary is reused while the deal's name, counterparty, structure, sector and technology,
+  open findings, ratings, groups, word target and document evidence match (#660).
 - When ratings are unresolved, the memo asks the model to say so and describe risks from the evidence. The first-page
   counts show the ratings and the number of unrated open findings (#661).
 - The memo currently uses a built-in plain template; custom Word templates are planned. The memo is for internal use only.
@@ -812,7 +811,9 @@ decisions. Beyond it, these rules apply:
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
-- Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub (the merge from `main`); the attribution check refuses any other identity, so a squash merge adds no `Co-authored-by` trailer.
+- Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub
+  (the merge from `main`); the attribution check refuses any other identity.
+  A squash merge adds a `Co-authored-by` trailer for each other commit author, and one on `main` cannot be removed.
 - A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
   each offending line and never edits the pull request (#1808).
 - Never guess identities.
@@ -927,8 +928,9 @@ decisions. Beyond it, these rules apply:
 ## Deal memory notes
 
 - Decision: A deal's memory replaces a separate fact record; the app keeps no second list of deal facts.
-- Decision: A note has no Reviewed mark.
-- Decision: A deleted note that a later document states again comes back as a new note.
+- Decision: The app holds no side information; a deal records its parties and their roles in its deal memory.
+- Decided, not built yet: a note has no Reviewed mark.
+- Decided, not built yet: a deleted note that a later document states again comes back as a new note.
 
 ## Built, awaiting confirmation
 
