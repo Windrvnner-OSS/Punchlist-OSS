@@ -288,7 +288,10 @@ type ChecklistRetry = {
   standard: string;
   thorough: string;
   standardRoom: () => { whole?: boolean; stuck: number } | undefined;
-  revalidateRetained?: (id: string, reply: Seen, reads: Map<string, Set<string>>) => Promise<Seen>;
+  revalidateRetained?: (
+    id: string, reply: Seen, reads: Map<string, Set<string>>,
+    requireOwnSurvivor: ChecklistReadPolicy['attempt']['requireOwnSurvivor'],
+  ) => Promise<Seen>;
 };
 
 /** All direct checks and tier retries stop here before rebuilding their evidence. */
@@ -360,13 +363,15 @@ export function checklistReplySettler(deps: ChecklistRetry): ChecklistReplyReade
       return [it.id, keepChecklistPlaces(it.id, reply, [first, secondLook], correctionDocs, readFor)];
     }));
     const revalidate = policy.attempt.onReplyLoss === 'withhold' ? deps.revalidateRetained : undefined;
-    return withSelectedChecklistReceipts(selected, [seen, resumed, correction, third], readFor, revalidate);
+    return withSelectedChecklistReceipts(selected, [seen, resumed, correction, third], readFor,
+      policy.attempt.requireOwnSurvivor, revalidate);
   };
 }
 
 /** #417: The retained verdict carries its own attempt's receipt, never a later retry's. */
 async function withSelectedChecklistReceipts(
   selected: SeenChecked, attempts: readonly (Checked | undefined)[], readFor: Map<string, Set<string>>,
+  requireOwnSurvivor: ChecklistReadPolicy['attempt']['requireOwnSurvivor'],
   revalidate?: ChecklistRetry['revalidateRetained'],
 ): Promise<SeenChecked> {
   const reads = new Map<string, ReadonlySet<string>>();
@@ -383,7 +388,7 @@ async function withSelectedChecklistReceipts(
     }
     const credit = new Set(receipt);
     readFor.set(id, credit);
-    const verified = await revalidate(id, reply, readFor);
+    const verified = await revalidate(id, reply, readFor, requireOwnSurvivor);
     selected.set(id, verified);
     if (verified.kind !== 'weak') reads.set(id, credit);
     else credit.clear();
