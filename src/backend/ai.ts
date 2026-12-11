@@ -182,7 +182,7 @@ import {
 } from './recordIds';
 import { codeOf, type Talked } from './agentKit';
 import type { SendBack } from './reportTypes';
-import { readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
+import { readReassessment, type ReadAgain } from './reassessReads';
 import { checklistWeakWhy, keepChecklistRefusal } from './checklistRunStop';
 import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
@@ -1853,10 +1853,6 @@ export function nodeAi(o: AiOptions) {
     if (unreachable(e)) throw e;
     return [];
   }
-  /** the documents a read starts with: what it must have, then what the agent chose, `room` in all, each once */
-  function startFrom(dealId: string, must: string[], found: string[], room: number): DocRecord[] {
-    return withClean(dealId, evidence(dealId, must, found, room).records);
-  }
   /**
    * What the model is told of a blackline: the clean draft is the truth for the deal's terms,
    * and a change it reports from the blackline is its reading of the markup, cited to the blackline's page. With
@@ -2109,10 +2105,8 @@ export function nodeAi(o: AiOptions) {
     if (page) return page.map((x) => ({ dealId: x.dealId, recs: [x.rec], left: [] }));
     const dealId = deals[0];
     const given = must[dealId] ?? [];
-    // a call the documents it must have already fill leaves nothing for the agent to choose
     const found = evidence(dealId, given).records.length >= width ? [] : await findFor(dealId, lookFor);
-    const recs = startFrom(dealId, given, found, width);
-    // what the agent chose and the call could not hold goes to the second round, never dropped
+    const recs = evidence(dealId, given, found, width).records;
     const sentIds = new Set(recs.map((r) => r.docId));
     const left = evidence(dealId, [], found).records.filter((r) => !sentIds.has(r.docId));
     return [{ dealId, recs, left: left.map((r) => r.docId) }];
@@ -2123,21 +2117,15 @@ export function nodeAi(o: AiOptions) {
     shown?: string[]; using: string; canRetry: boolean; why: Why; comparisonNotices?: string[];
     required?: ReadonlySet<string>;
   };
-  function readRound(sent: Sent[], round: number, asking: ReadAsking) {
-    const readOnce = () => readRoundOnce(sent, round, asking);
-    return asking.kind === 'reassess'
-      ? readReassessmentRound(sent, readOnce, cleanDraftsOf, failure)
-      : readOnce();
-  }
-
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
    * tracked changes, while it lists any, before `read` leaves a document out (#1381). What cannot be opened on this PC
    * is taken out of `sent`, since it was not read and cannot be cited.
    */
-  async function readRoundOnce(sent: Sent[], round: number, asking: ReadAsking):
-    Promise<Result<Record<string, unknown> | null>> {
-    const earlier = asking.again?.earlier ?? [];
+  async function readRound(
+    sent: Sent[], round: number, asking: ReadAsking, prior?: { sent: Sent[]; reply: Record<string, unknown> },
+  ): Promise<Result<Record<string, unknown> | null>> {
+    const earlier = [...(asking.again?.earlier ?? []), ...(prior?.sent ?? [])];
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
     return withFewerChanges(async (share) => {
       const spansDeals = asking.deals.length > 1;
@@ -2160,7 +2148,7 @@ export function nodeAi(o: AiOptions) {
         return readReplyCheck(asking.kind,
           docsUnusable(present, spansDeals, asking.keys, where, asking.shown, gone, handles))(text);
       };
-      const prompt = readPrompt(listing, sent.length, round, asking);
+      const prompt = readPrompt(listing, sent.length, round, asking, prior?.reply);
       const reply = await askRead(asking, { files, preparation }, prompt, unusable, [...earlier, ...sent]);
       return acceptedRead(asking, sent, preparation, reply);
     });
@@ -2184,15 +2172,23 @@ export function nodeAi(o: AiOptions) {
   }
 
   /** the prompt of an answer's read: in the first round the model may say what else it needs */
-  function readPrompt(listing: string, count: number, round: number, asking: ReadAsking): string {
+  function readPrompt(
+    listing: string, count: number, round: number, asking: ReadAsking, prior?: Record<string, unknown>,
+  ): string {
     const inAll = asking.deals.reduce((sum, d) => sum + o.docs.records(d).length, 0);
     const room = asking.deals.length > 1 ? 'these data rooms' : 'the data room';
     const need = round === 1
       ? ' If a document you were not given is needed to answer, add "need": ["a few words describing it"].'
       : '';
+    // Like readEvidenceBatches, pass the earlier reply as fenced data for the next batch.
+    const carried = prior
+      ? '\n\nRevise the full earlier answer using these additional documents. Earlier answer:\n'
+        + asData(JSON.stringify(prior))
+      : '';
     return `Documents:\n${listing}\n\nThese are ${count} of the ${inAll} documents in ${room}: the ones chosen as `
       + 'likeliest to bear on this. You have not seen the others, so do not say what the data room as a whole does or '
-      + `does not contain; say what these documents show.\n\n${asking.ask}\n\nReply as JSON: ${asking.shape}${need}`;
+      + `does not contain; say what these documents show.\n\n${asking.ask}${carried}`
+      + `\n\nReply as JSON: ${asking.shape}${need}`;
   }
   /**
    * Ask an answer's read: a reply that cannot be used is sent back once to the same model, and only if that fails too
@@ -2263,8 +2259,8 @@ export function nodeAi(o: AiOptions) {
   }
 
   /**
-   * One question, read from documents, in up to two rounds: the second only if the model says what is missing and
-   * something answers to it. With `again`, a reply that cannot be used is sent back to the same model with what is
+   * One question, read from documents in as many batches as needed, with a follow-up search if the first reply
+   * says what is missing. With `again`, a reply that cannot be used is sent back to the same model with what is
    * wrong with it (`wrong`), to be put right; and only if that fails too, the question goes once to the `escalate` model.
    * A reply its `unusable` names (one naming a question id it was not shown) is asked again as an empty one is, and
    * fails the read if it is still unusable when its tries run out (#1105).
@@ -2283,9 +2279,13 @@ export function nodeAi(o: AiOptions) {
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     return readDocumentRounds({
-      first: () => firstRead(deals, lookFor, must, page), withClean,
+      first: () => firstRead(deals, lookFor, must, page), cleanDrafts: cleanDraftsOf, width,
       page: !!page, required: !!required?.size,
-      ask: (sent, round) => readRound(sent, round, asking),
+      refusedPageUnit: (error) => {
+        keptFailure('document search', deals.join(', '), error);
+        comparisonNotices?.push(asData(causeOf(error)));
+      },
+      ask: (sent, round, earlier) => readRound(sent, round, asking, earlier),
       accept: documentReply, unusable: () => unusableFailure(asking.why.error),
       followUp: (sent, leftOver, need) => followUpEvidence({
         deals, width, sent, must, extra: async (dealId) => {

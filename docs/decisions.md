@@ -531,6 +531,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   A file whose properties cannot be read is treated as having none and is not read again for properties while its
   bytes are unchanged.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
+- Decision: Documents the person names and each blackline's clean draft count against `limits.docsPerCall`. A blackline
+  stays with its clean draft, so one pair alone may exceed the setting. Documents that do not fit a call are read in the
+  next rounds, even when the model asks for nothing more.
+- Decision: A request refused as too long never drops a document: the part set aside is read in a later round, or the
+  read fails with the provider's error and the names of the unread documents.
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.checklistBatch`,

@@ -2,8 +2,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
 import { processTimeout } from '../deadlines';
-import { capped, isCheck, listOf, okReply, room, searchForMargin } from './cutOffKit';
-import { type Call, deal, finding, itemsIn, Mem, nth, recordMatches, setup, val } from './reviewKit';
+import { capped, isCheck, listOf, okReply, room } from './cutOffKit';
+import { type Call, agentFinds, deal, finding, itemsIn, Mem, recordMatches, sentNames, setup, val } from './reviewKit';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -33,24 +33,25 @@ describe('limits the service sets', () => {
     expect(sizes.slice(0, 2)).toEqual([23, 23]);
   });
 
-  it('a request refused as too long is asked again with the likeliest half of the documents', async () => {
-    const s = setup(
-      searchForMargin((c) => ({ text: 'The margin is 2.25%. [^1]', sources: [{ doc: nth(c, 1), page: 3 }] })),
-      room(),
-    );
+  it('a draft request refused as too long reads both halves of the evidence', async () => {
+    const recs = room();
+    const s = setup(() => ({ status: 'none' }), recs, { agent: agentFinds(recs, [recs.d1]) });
     await deal(s.repo);
     const complete = s.svc.complete.bind(s.svc);
+    const sizes: number[] = [];
     s.svc.complete = async (input) => {
-      if ((input.files?.length ?? 0) > 1) throw tooLong('too long', 400);
+      if (input.prompt.startsWith('Documents:')) {
+        const count = input.files?.length ?? 0;
+        sizes.push(count);
+        if (count > 1) throw tooLong('too long', 400);
+      }
       return complete(input);
     };
-    const answer = val(await s.ai.answer({
-      dealId: 'd1', message: 'What margin applies under the credit agreement and the term sheet?',
-      history: [], model: 'standard',
-    }));
-    expect((answer as { text: string }).text).toContain('2.25%');
-    const asked = s.calls.filter((c) => c.prompt.startsWith('Documents:')).map((c) => c.files.length);
-    expect(asked.at(-1)).toBe(1);
+    val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What margin applies?' }));
+    expect(sizes).toEqual([2, 1, 1]);
+    expect(s.calls.filter((call) => call.prompt.startsWith('Documents:')).flatMap(sentNames)).toEqual(
+      recs.d1.map(({ name }) => name),
+    );
   });
 
   it('a memo rates 150 open findings whatever the output limit, keeping each rating that came back whole', async () => {

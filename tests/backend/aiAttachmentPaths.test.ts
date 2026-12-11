@@ -61,7 +61,9 @@ describe('answers', () => {
     const records = ['office', 'laptop'].map((install, index) =>
       doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
     const s = setup((call) => {
-      if (call.files.length > 1) throw tooLong('one document per call');
+      if (call.files.length > 1 || call.prompt.includes(`${records[1].docId}: Attachments/SPA.pdf`)) {
+        throw tooLong('search context limit');
+      }
       return { text: '', sources: [] };
     }, { d1: records }, {
       turn: (call, turn) => {
@@ -74,7 +76,7 @@ describe('answers', () => {
       },
     });
     const answer = await s.ai.answer(ask('What does the SPA say?'));
-    expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
+    expect(s.calls.map((call) => call.files.length)).toEqual([2, 1, 1]);
     const opened = tag(s.calls[1], records[0]);
     const unread = records.find((record) => record.docId !== opened)!;
     expect(s.turns[1].prompt).toContain(`Attachments/SPA.pdf (id: ${unread.docId})`);
@@ -101,7 +103,9 @@ describe('a kept conversation', () => {
         doc(220 + index, 'SPA.pdf', { folder: ATTACHED, rel: `d1/${install}/file.pdf` }));
       let handle: string | undefined;
       const s = setup((call) => {
-        if (call.files.length > 1) throw tooLong('one document per call');
+        if (call.files.length > 1 || call.prompt.includes(`${records[1].docId}: Attachments/SPA.pdf`)) {
+          throw tooLong('search context limit');
+        }
         return { text: '', sources: [] };
       }, { d1: records }, {
         talks: true,
@@ -119,7 +123,7 @@ describe('a kept conversation', () => {
         },
       });
       const one = val(await s.ai.answer(ask('What does the SPA say?')));
-      expect(s.calls.slice(0, 2).map((call) => call.files.length)).toEqual([2, 1]);
+      expect(s.calls.map((call) => call.files.length)).toEqual([2, 1, 1]);
       expect(handle).toMatch(/^doc_/);
       expect(one.text).toBe(`The attachment ${handle} remains unread. [^absent]`);
       expect(one.thread?.listedHandles).toEqual([handle]);
