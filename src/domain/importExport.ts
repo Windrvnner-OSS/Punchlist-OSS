@@ -146,6 +146,7 @@ export interface ImportRow {
 }
 interface SkippedRow {
   line: number;
+  reason: string;
   cells: NonNullable<ImportRow['columns']>;
 }
 
@@ -192,7 +193,7 @@ function readColumns(
 /** Keep the original cells of a row that has no question (#1779). */
 function noteSkippedRow(prepared: Prepared, source: string[], line: number, options: PrepareOptions): void {
   const raw = readColumns(source, options.headings ?? []);
-  prepared.skippedRows.push({ line, cells: raw });
+  prepared.skippedRows.push({ line, reason: 'No question text', cells: raw });
   if (!raw.length) return;
   const labels = source.map((_, index) => {
     const heading = options.headings?.[index];
