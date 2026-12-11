@@ -35,7 +35,7 @@ type Continuation = {
   check?(answer: ConfirmationAnswer): Result<void>;
 };
 
-const missingReceipt = () => fail(notFound('Confirmation is no longer available'));
+const missingReceipt = (receipt?: string) => fail(notFound('Confirmation is no longer available', receipt));
 
 export interface ReceiptLifetime {
   /** How long a receipt can be approved after it is issued; with none it lasts until the registry ends. */
@@ -82,7 +82,7 @@ export function confirmationRegistry(
   async function confirm(receipt: string, rawAnswer: unknown): Promise<Result<ActionOutcome>> {
     dropExpired();
     const continuation = live() ? pending.get(receipt) : undefined;
-    if (!continuation) return missingReceipt();
+    if (!continuation) return missingReceipt(receipt);
     const parsed = ConfirmationAnswer.safeParse(rawAnswer);
     if (!parsed.success) return fail(invalid('Invalid confirmation answer'));
     const answer = parsed.data;

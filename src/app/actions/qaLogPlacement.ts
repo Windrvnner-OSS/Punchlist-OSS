@@ -35,10 +35,10 @@ export const PlaceKeptEdit = defineAction({
   async run(store, { dealId, choices }) {
     const missing = dealMissing(store, dealId);
     if (missing) return missing;
-    if (!logOf(store, dealId)) return fail(notFound('This deal has no Q&A log yet'));
+    if (!logOf(store, dealId)) return fail(notFound('This deal has no Q&A log yet', dealId));
     const outcome = await updateQaLog(store, dealId, { place: placement(choices) });
     if (outcome.kind === 'failed') return fail(outcome.error);
-    if (outcome.kind === 'busy') return fail(rejected('Q&A log is being updated'));
+    if (outcome.kind === 'busy') return fail(rejected(`Q&A log is being updated (${dealId})`));
     return ok(outcome);
   },
 });
@@ -59,7 +59,7 @@ function placement(choices: Choice[]): PlaceKept {
     for (const ask of asks) {
       const choice = byFile.get(ask.file)?.shift();
       if (!choice || hashes.get(ask.file) !== choice.hash) {
-        return fail(rejected('The retained log edits changed. Run log again'));
+        return fail(rejected(`The retained log edits changed (${ask.file}). Run log again`));
       }
       rows.push(placementIndex(ask.rows, choice.row));
     }

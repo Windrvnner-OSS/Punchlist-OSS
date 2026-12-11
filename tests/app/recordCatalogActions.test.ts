@@ -2,6 +2,7 @@
 import { expect, test } from 'vitest';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateFinding } from '../../src/app/commands/findings';
+import { CreateQuestion } from '../../src/app/commands/questions';
 import { resultValue } from '../../src/domain/result';
 import { deal } from './conversationsKit';
 import { usingHostedCatalog } from './recordCatalogFixture';
@@ -30,11 +31,26 @@ test('linked Ask logs exactly once through the record catalog', async () => {
     }));
     expect(await logLinkedQuestion({ ...input, dealId: other })).toMatchObject({ ok: false });
     expect(await logLinkedQuestion({ ...input, askOrigin: { ...finding, itemId } }))
-      .toMatchObject({ ok: false });
+      .toMatchObject({ ok: false, error: { message: expect.stringContaining(itemId) } });
     resultValue(await logLinkedQuestion({ ...input, askOrigin: checklist }));
     expect(Object.values(store.get().questions)).toMatchObject([
       { dealId, linkedFinding: findingId, workstream: 'Legal' },
       { dealId, linkedItem: { id: itemId }, linkedFinding: findingId, workstream: 'Legal' },
     ]);
+  });
+});
+
+test('record refusals identify the lone question and the deal missing its folder', async () => {
+  await usingHostedCatalog(async ({ store }, session) => {
+    const dealId = await deal(store);
+    const made = resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Only question?' }));
+    const questionId = made.created!.id;
+    expect(await session.dispatch({ name: 'RenumberQuestion', input: { dealId, questionId } })).toMatchObject({
+      ok: false, error: { message: expect.stringContaining(questionId) },
+    });
+    const path = 'C:\\Absent folder';
+    expect(await session.dispatch({ name: 'RemoveFolder', input: { dealId, path } })).toMatchObject({
+      ok: false, error: { recordId: dealId, message: expect.stringContaining(path) },
+    });
   });
 });

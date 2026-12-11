@@ -147,7 +147,9 @@ export const RenumberQuestion = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-    if (!sharedNumbers(state, q.dealId).has(q.n)) return fail(rejected(`Q${q.n} is the only question with that number`));
+    if (!sharedNumbers(state, q.dealId).has(q.n)) {
+      return fail(rejected(`Q${q.n} (${q.id}) is the only question with that number`));
+    }
     const n = nextQuestionNumber(state, q.dealId);
     return ok({
       dealId: q.dealId,
@@ -190,7 +192,8 @@ export function repeatedQuestionRefusal(state: Pick<State, 'questions'>, ids: re
   const id = repeatedId(ids);
   if (id === undefined) return null;
   const number = state.questions[id]?.n;
-  return rejected(`${number === undefined ? 'A question' : `Q${number}`} is listed twice`);
+  const label = number === undefined ? 'A question' : `Q${number}`;
+  return Object.assign(rejected(`${label} is listed twice`), { recordId: id });
 }
 
 /**
@@ -219,7 +222,7 @@ export const SetQuestionsStatus = define({
       if (!q || q.dealId !== input.dealId) return fail(notFound('A question is no longer here', questionId));
       const r = setQuestionStatus(q, status, { at: ctx.at, actor: ctx.actor });
       // biome-ignore lint/plugin: render-error allowance, area PR 14
-      if (!r.ok) return fail(rejected(`Q${q.n}: ${r.error.message}`));
+      if (!r.ok) return fail({ ...r.error, message: `Q${q.n} (${q.id}): ${r.error.message}` });
       if (!r.value.audit.length) continue;
       upserts.push({ kind: 'question' as const, record: r.value.record, expectedRev: q.rev });
       audit.push(...r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: q.id, dealId: q.dealId })));

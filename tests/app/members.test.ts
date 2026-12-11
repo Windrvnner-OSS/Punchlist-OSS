@@ -59,7 +59,9 @@ describe('my deals', () => {
     const r = await sroe.store.dispatch(SetDealMember, { dealId: d.id, on: true });
     expect(r.ok).toBe(true);
     expect(isMine(sroe.store.get(), d.id)).toBe(true);
-    expect((await sroe.store.dispatch(SetDealMember, { dealId: d.id, on: true })).ok).toBe(false);
+    expect(await sroe.store.dispatch(SetDealMember, { dealId: d.id, on: true })).toMatchObject({
+      ok: false, error: { message: expect.stringContaining(d.id) },
+    });
     await sroe.store.undo((r as any).value.opId);
     expect(isMine(sroe.store.get(), d.id)).toBe(false);
     expect(isMine(adoe.store.get(), d.id)).toBe(true);                    // sroe's record is sroe's alone

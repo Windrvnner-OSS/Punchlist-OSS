@@ -360,7 +360,7 @@ async function executeHostedRequest(
     const result = await entry.runParsed(store, input, 'hosted', connection);
     return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
   }
-  if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));
+  if (entry.kind !== 'command') return fail(notFound('Catalog entry not found', entry.name));
   const prepare = recordsLoader(policy.loadRecords);
   // #1739: A caller's base is compared inside the record queue, right before planning.
   const admit = base === undefined ? undefined : staleBaseAdmission(store, entry.name, input, base);

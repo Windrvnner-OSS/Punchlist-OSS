@@ -41,7 +41,8 @@ export const SetDealMember = define({
     const id = memberId(d.id, ctx.actor); const cur = state.members[id];
     const label = dealLabel(state, d);      // says which of two same-named deals it is (#27)
     if ((cur?.on ?? false) === input.on) {
-      return fail(rejected(input.on ? `${label} is already in your deals` : `${label} is not in your deals`));
+      const message = input.on ? `${label} is already in your deals` : `${label} is not in your deals`;
+      return fail(rejected(`${message} (${d.id})`));
     }
     const record: Member = cur ? { ...cur, on: input.on, updatedAt: ctx.at } : { ...firstMember(d.id, ctx.actor, ctx.at), on: input.on };
     return ok({

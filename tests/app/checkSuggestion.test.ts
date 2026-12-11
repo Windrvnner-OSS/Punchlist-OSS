@@ -134,7 +134,7 @@ it('reads a running check and rejects a duplicate while it waits for a verdict',
   try {
     for (const row of await suggestionReads(fixture)) expect(row).toMatchObject({ check: 'asking' });
     await expect(checkSuggestion(store, conversation, questionId, answerId)).resolves.toMatchObject({
-      ok: false, error: { message: 'This check is already running' },
+      ok: false, error: { message: expect.stringContaining(questionId) },
     });
     expect(addresses).toHaveBeenCalledTimes(1);
   } finally {
