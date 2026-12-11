@@ -16,6 +16,7 @@ import {
   canLinkUnresolved, isApprovedLink, linkApproval, unresolvedPointFingerprint,
   type ApprovedLinks, type LinkApproval, type UnresolvedLink,
 } from './unresolvedLinks';
+import { storeMap } from './storeMap';
 
 type DraftedPoint = Unresolved & { text: string };
 /** A link an action's input sends back: its question by id, and the approval the preview gave it (#1627). */
@@ -27,11 +28,10 @@ type Changed = { kind: 'changed'; count: number; keys: ReadonlySet<string>; inva
 type Phrase = NonNullable<AiService['phrase']>;
 type PointInput = Parameters<Phrase>[0]['items'][number];
 type Phrasing = { text: Map<string, string>; run?: SharedRead<Result<void>> };
-const byStore = new WeakMap<Store, Map<string, Phrasing>>();
+const phrasingByDeal = storeMap<Phrasing>();
 
 function phrasingFor(store: Store, dealId: string): Phrasing {
-  const deals = byStore.get(store) ?? new Map<string, Phrasing>();
-  byStore.set(store, deals);
+  const deals = phrasingByDeal(store);
   const phrasing = deals.get(dealId) ?? { text: new Map<string, string>() };
   deals.set(dealId, phrasing);
   return phrasing;

@@ -21,14 +21,15 @@ import type { Store } from './store';
 import { proposeQuestion, questionsForSuggestion } from './suggestedQuestion';
 import { answeredTexts, carriedThread, transcriptEvents, versionedModelThread } from './threads';
 import { noted } from '../ports/errorNotes';
+import { storeMap } from './storeMap';
 
 type Origin = { person: string | undefined; event: ConversationEvent | undefined };
 type AnswerOptions = { person: string | undefined; model?: string; live: () => boolean };
 
-const activeAnswers = new WeakMap<Store, Map<string, Promise<Result<ReplySelection | undefined>>>>();
+const activeAnswers = storeMap<Promise<Result<ReplySelection | undefined>>>();
 
 export function answerWork(store: Store, key: string, target: MessageTarget) {
-  return activeAnswers.get(store)?.get(JSON.stringify([key, targetKey(target)]));
+  return activeAnswers(store).get(JSON.stringify([key, targetKey(target)]));
 }
 
 export function answer(
@@ -38,8 +39,7 @@ export function answer(
   const key = convKey(scope);
   const { person } = options;
   const event = store.services.conversations?.savedEvent?.(pending);
-  const work = activeAnswers.get(store) ?? new Map<string, Promise<Result<ReplySelection | undefined>>>();
-  activeAnswers.set(store, work);
+  const work = activeAnswers(store);
   const target = messageTarget(pending, event);
   const token = JSON.stringify([key, targetKey(target)]);
   const before = work.get(key);
