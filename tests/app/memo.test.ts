@@ -154,7 +154,7 @@ it('refuses the stand-in without a document converter', async () => {
   const { store, dealId, memo } = await setupMemo();
   store.services.sheets.document = undefined;
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.docx' }))
-    .toMatchObject({ ok: false, error: { message: `The deal memo cannot be made here (${dealId})` } });
+    .toMatchObject({ ok: false, error: { recordId: dealId, message: 'The deal memo cannot be made here' } });
   expect(memo).not.toHaveBeenCalled();
 });
 

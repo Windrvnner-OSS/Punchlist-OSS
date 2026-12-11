@@ -17,7 +17,7 @@ import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS, SetItemsOff } from '../..
 import { firmOf, listId } from '../../src/domain/checklist';
 import { WORKSTREAMS } from '../../src/domain/model';
 import type { LineRead } from '../../src/domain/listRead';
-import { fail, ok, rejected } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { operations, refusal } from './dealKit';
 import { recoveryApp } from './recoveryKit';
@@ -334,11 +334,10 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     expectOk(await bringIn(app.store, other));
     const before = operations(app.store);
     const undone = await UndoChecklistImport.run(app.store, { handle });
-    expect(refusal(undone)).toEqual(
-      rejected(
-        `Not undone: “Import a checklist” still stands because the list (${listId('broad', '')}) changed since.`,
-      ),
-    );
+    expect(refusal(undone)).toEqual({
+      kind: 'rejected', recordId: listId('broad', ''),
+      message: 'Not undone: “Import a checklist” still stands because the list changed since.',
+    });
     expect(operations(app.store)).toBe(before);
   });
 

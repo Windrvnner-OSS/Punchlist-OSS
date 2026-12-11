@@ -166,7 +166,7 @@ it('refuses an explicit out-of-range object but not the same text', async () => 
   });
   expect(edit).toMatchObject({
     ok: false,
-    error: { message: expect.stringContaining(findingId) },
+    error: { recordId: findingId, message: 'A citation does not name a source on this finding' },
   });
   expect(store.get().findings[findingId].body).toEqual([['See [2], [2019] and $[250].', { cite: 1, before: ' ' }]]);
   const literal = ['New text. [^3]'];

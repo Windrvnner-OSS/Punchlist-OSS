@@ -382,7 +382,10 @@ export const RevertImport = define({
     for (const t of input.buried) { const q = state.questions[t.id]; if (!q) continue; removes.push({ kind: 'question' as const, id: t.id, rev: q.rev }); upserts.push({ kind: 'tombstone', record: t, expectedRev: null }); reburied.push(t.id); }
     for (const snap of input.restore) {
       const q = state.questions[snap.id];
-      if (!q) return fail(rejected(`Q${snap.n} (${snap.id}) was deleted since the import`));
+      if (!q) {
+        const message = `Q${snap.n} was deleted since the import`;
+        return fail({ kind: 'rejected', message, recordId: snap.id });
+      }
       upserts.push({ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev });
     }
     for (const snap of input.findings) { const f = state.findings[snap.id]; if (f) upserts.push({ kind: 'finding', record: { ...snap, rev: f.rev, updatedAt: ctx.at }, expectedRev: f.rev }); }

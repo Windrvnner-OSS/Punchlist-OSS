@@ -39,7 +39,7 @@ export const QaLogStatus = defineAction({
     if (!log) return fail(notFound('This deal has no Q&A log yet', deal));
     const read = await pendingEdits(store, deal, log);
     if (!sameLogLink(logOf(store, deal), log)) {
-      return fail(notFound(`The linked Q&A log changed (${log.name}). Run log again`, deal));
+      return fail(notFound('The linked Q&A log changed. Run log again', deal));
     }
     const { running, outcome, undo } = qaLogStatus(store, deal);
     const { file, folder, sheet } = log;

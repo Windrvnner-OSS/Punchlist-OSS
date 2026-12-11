@@ -83,7 +83,7 @@ export function createCatalogPeer(peer: AbortSignal) {
   function stage(runtime: FolderRuntime, payload: unknown, bytes?: Uint8Array) {
     if (peer.aborted || runtime.retired.aborted) {
       grants.discardStaging();
-      return fail(notFound('Catalog entry not found', 'catalog.stageFile'));
+      return fail(notFound('Catalog entry not found'));
     }
     // A partly staged file belongs to the runtime that received its first chunk.
     if (stagedRuntime !== runtime.retired) grants.discardStaging();
@@ -101,7 +101,7 @@ export function createCatalogPeer(peer: AbortSignal) {
     if (bytes !== undefined) return fail(invalid('Catalog requests do not carry file contents'));
     const take: TakeIntake = (grant) => stagedRuntime === runtime.retired
       ? grants.take(grant)
-      : fail(notFound('Unknown or spent file grant', grant));
+      : fail(notFound('Unknown or spent file grant'));
     return sessionReply(outsideSession(runtime), method, payload, peer, take);
   }
 

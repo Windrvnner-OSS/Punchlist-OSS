@@ -120,8 +120,7 @@ function replyResult(store: Store, scope: Scope, { target, snapshot }: ReplySele
   // Another edit may supersede this exact occurrence while the caller waits for its ready follow-ups.
   const message = selectIn(store, key, target) ?? snapshot;
   if (!message) {
-    const version = target.version ? `/${target.version}` : '';
-    return fail(rejected(`This conversation answer is unavailable (${target.id}${version})`));
+    return fail({ kind: 'rejected', message: 'This conversation answer is unavailable', recordId: target.id });
   }
   const home = scope.kind === 'all' ? 'home' : { dealId: scope.dealId };
   const number = chatNumbers(state, home).get(key);

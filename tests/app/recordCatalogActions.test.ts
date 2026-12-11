@@ -31,7 +31,9 @@ test('linked Ask logs exactly once through the record catalog', async () => {
     }));
     expect(await logLinkedQuestion({ ...input, dealId: other })).toMatchObject({ ok: false });
     expect(await logLinkedQuestion({ ...input, askOrigin: { ...finding, itemId } }))
-      .toMatchObject({ ok: false, error: { message: expect.stringContaining(itemId) } });
+      .toMatchObject({
+        ok: false, error: { recordId: itemId, message: 'The checklist item changed or could not be read' },
+      });
     resultValue(await logLinkedQuestion({ ...input, askOrigin: checklist }));
     expect(Object.values(store.get().questions)).toMatchObject([
       { dealId, linkedFinding: findingId, workstream: 'Legal' },
@@ -46,7 +48,7 @@ test('record refusals identify the lone question and the deal missing its folder
     const made = resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Only question?' }));
     const questionId = made.created!.id;
     expect(await session.dispatch({ name: 'RenumberQuestion', input: { dealId, questionId } })).toMatchObject({
-      ok: false, error: { message: expect.stringContaining(questionId) },
+      ok: false, error: { recordId: questionId, message: 'Q1 is the only question with that number' },
     });
     const path = 'C:\\Absent folder';
     expect(await session.dispatch({ name: 'RemoveFolder', input: { dealId, path } })).toMatchObject({

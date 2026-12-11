@@ -44,5 +44,5 @@ it('says a refusal from the command’s own plan, which names the deal, by the i
   await store.dispatch(CreateDeal, { name: LONG, folders: [] });
   const id = Object.keys(store.get().deals)[0];
   expect((await store.dispatch(SetDealMember, { dealId: id, on: true })).ok).toBe(false);   // already in the list
-  expect(lastToast(store)).toMatchObject({ text: `${LONG} is already in your deals (${id})`, dealIds: [id] });
+  expect(lastToast(store)).toMatchObject({ text: `${LONG} is already in your deals`, dealIds: [id] });
 });

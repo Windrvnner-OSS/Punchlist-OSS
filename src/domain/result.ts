@@ -54,7 +54,7 @@ export type Failure =
   // a business rule said no; `versions`: it is because a choice between versions is open
   | {
     kind: 'rejected'; message: string; versions?: true; reason?: Reason | 'quota' | 'notInPreview'; cause?: string;
-    stale?: StaleValues; versionConflict?: VersionConflict;
+    recordId?: string; stale?: StaleValues; versionConflict?: VersionConflict;
     matches?: { id: string; name: string }[];
   }
   | { kind: 'storageFull'; message: string }

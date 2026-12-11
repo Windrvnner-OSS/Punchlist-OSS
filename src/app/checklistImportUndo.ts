@@ -16,7 +16,7 @@ function undoListRefusal(operation: Operation) {
   const list = input.success ? input.data.list : undefined;
   const label = list && list.layer !== 'broad' ? `the “${list.name}” list` : 'the list';
   const [id] = operation.targets;
-  return fail(undoRefusal(operation.command, `${label} (${id}) changed since`, operation.input));
+  return fail(undoRefusal(operation.command, `${label} changed since`, operation.input, id));
 }
 
 function revertedRecords(store: Store, opId: string) {
@@ -39,7 +39,8 @@ async function undoList(store: Store, operation: Operation) {
   if (!got.ok) return got;
   // Identical concurrent imports appear as one version. Reverting it would also undo the other import.
   if (got.value?.alike?.some((version) => !version.here)) {
-    return fail(undoRefusal(BringInList.name, `the same list (${id}) was also imported elsewhere`, operation.input));
+    const reason = 'the same list was also imported elsewhere';
+    return fail(undoRefusal(BringInList.name, reason, operation.input, id));
   }
   if (!checked.ok || !got.value || got.value.conflict?.length) {
     return undoListRefusal(operation);
@@ -97,8 +98,7 @@ export const importHandle = (opIds: string[]) => opIds.join(HANDLE_SEPARATOR);
 export function handleOperations(handle: string): Result<string[]> {
   if (!handle) return ok([]);
   const parts = handle.split(HANDLE_SEPARATOR);
-  return parts.some((part) => !part) || new Set(parts).size !== parts.length
-    ? fail(rejected(`${badHandle} (${handle})`)) : ok(parts);
+  return parts.some((part) => !part) || new Set(parts).size !== parts.length ? fail(rejected(badHandle)) : ok(parts);
 }
 
 function importOperations(store: Store, handles: string[]) {
@@ -106,15 +106,12 @@ function importOperations(store: Store, handles: string[]) {
   const deals: Operation[] = [];
   for (const handle of new Set(handles)) {
     const operation = store.get().ops[handle];
-    if (!operation) return fail(rejected(`${badHandle} (${handle})`));
+    if (!operation) return fail(rejected(badHandle));
     if (operation.command === 'BringInList') lists.push(operation);
     else if (operation.command === 'AddDealItems' || operation.command === 'RegroupDealItems') deals.push(operation);
-    else return fail(rejected(`Use only handles returned by the checklist import (${handle})`));
+    else return fail(rejected('Use only handles returned by the checklist import'));
   }
-  if (lists.length > 1) {
-    const ids = lists.map(({ id }) => id).join(', ');
-    return fail(rejected(`Use the handles from one checklist import at a time (${ids})`));
-  }
+  if (lists.length > 1) return fail(rejected('Use the handles from one checklist import at a time'));
   return ok({ list: lists[0], deals });
 }
 

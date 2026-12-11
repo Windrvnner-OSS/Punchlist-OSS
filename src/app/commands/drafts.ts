@@ -227,14 +227,17 @@ export const AcceptDraft = define({
     plan(state, input, ctx) {
       const q = liveQuestion(state, input);
       if (!q) return fail(notFound('Question not found', input.questionId));
-      if (!q.draft || q.draft.status !== 'found') return fail(rejected(`There is no draft to take (${q.id})`));
+      if (!q.draft || q.draft.status !== 'found') {
+        return fail({ kind: 'rejected', message: 'There is no draft to take', recordId: q.id });
+      }
       if (isDraftStale(q)) {
-        return fail(rejected(`The question changed since this was drafted; draft it again (${q.id})`));
+        const message = 'The question changed since this was drafted; draft it again';
+        return fail({ kind: 'rejected', message, recordId: q.id });
       }
       const hasResponse = !!plainCited(q.response).trim();
       const needsReplacement = hasResponse && !input.replace;
       if (needsReplacement) {
-        return fail(rejected(`This question already has a response (${q.id})`));
+        return fail({ kind: 'rejected', message: 'This question already has a response', recordId: q.id });
       }
       const over = input.over ?? q.response;
       if (!sameCited(over, q.response)) {
@@ -327,7 +330,8 @@ export const RestoreQuestionSnapshot = define({
     if (!q) return fail(notFound('Question not found', input.questionId));
     const snap = input.snapshot;
     if (snap.id !== q.id || snap.dealId !== q.dealId) {
-      return fail(rejected(`Snapshot ${snap.dealId}/${snap.id} does not match this question (${q.dealId}/${q.id})`));
+      const message = 'Snapshot does not match this question';
+      return fail({ kind: 'rejected', message, recordId: q.id });
     }
     const record = { ...snap, rev: q.rev, updatedAt: ctx.at };
     const upserts: Plan['upserts'] = [{ kind: 'question', record, expectedRev: q.rev }];

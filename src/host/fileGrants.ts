@@ -67,7 +67,7 @@ export function createFileGrants() {
   }
 
   function take(grant: FileGrant): Result<ImportFile> {
-    if (!pending || pending.grant !== grant) return fail(notFound('Unknown or spent file grant', grant));
+    if (!pending || pending.grant !== grant) return fail(notFound('Unknown or spent file grant'));
     const { file } = pending;
     pending = undefined;
     return ok(file);

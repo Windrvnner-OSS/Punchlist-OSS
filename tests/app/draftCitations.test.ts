@@ -194,6 +194,10 @@ it('changed response keeps old points in history and snapshot', async () => {
 it('rejects an out-of-range question atom through restore or kept choice', async () => {
   const { store, target, qid } = await questionWithEvidence();
   const original = store.get().questions[qid];
+  const mismatched = { ...original, id: 'q_01HZZZZZZZZZZZZZZZZ0000001' };
+  expect(await store.dispatch(RestoreQuestionSnapshot, { ...target, snapshot: mismatched })).toMatchObject({
+    ok: false, error: { recordId: qid, message: 'Snapshot does not match this question' },
+  });
   const invalid = ['A', { cite: 2 }];
   const draft = { status: 'found' as const, text: invalid, sources: [draftSource], forWording: '' };
   for (const snapshot of [{ ...original, response: invalid }, { ...original, draft }]) {

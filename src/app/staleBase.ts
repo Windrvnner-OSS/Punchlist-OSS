@@ -42,14 +42,11 @@ export function parseBase(name: string, raw: unknown): Result<number | undefined
   return wellFormed && acceptsBase(name) ? ok(raw) : refuseBase();
 }
 
-/** The refusal for an edit whose record has been written since the caller read it, else nothing. */
-export function staleBaseRefusal(state: State, name: string, input: unknown, base: number): Result<never> | undefined {
+function editedRecord(state: State, name: string, input: unknown): { id: string; rev: number } | undefined {
   const { records, field } = EDITED[name];
   const id = (input as Record<string, unknown>)[field];
   const held = state[records] as Record<string, { rev: number }>;
-  if (typeof id === 'string' && Object.hasOwn(held, id) && held[id].rev !== base) {
-    return fail(changedElsewhere('conflict', id));
-  }
+  return typeof id === 'string' && Object.hasOwn(held, id) ? { id, rev: held[id].rev } : undefined;
 }
 
 /**
@@ -60,4 +57,10 @@ export function staleBaseAdmission(
   store: Store, name: string, input: unknown, base: number,
 ): () => Result<never> | undefined {
   return () => staleBaseRefusal(store.get(), name, input, base);
+}
+
+/** The refusal for an edit whose record has been written since the caller read it, else nothing. */
+export function staleBaseRefusal(state: State, name: string, input: unknown, base: number): Result<never> | undefined {
+  const record = editedRecord(state, name, input);
+  if (record && record.rev !== base) return fail({ ...changedElsewhere('conflict'), recordId: record.id });
 }
