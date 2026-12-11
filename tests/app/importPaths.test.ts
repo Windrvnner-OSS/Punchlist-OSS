@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -181,7 +182,7 @@ it('previews and applies the issues and checklist files with the original file t
   const reviewed = value(await PreviewChecklistImport.run(store, { layer: 'broad', path: checklist }));
   expect(reviewed.file).toBe('Facility checklist.txt');
   expect(reviewed.items).toEqual([{ text: item, workstream: 'Other' }]);
-  expect((await ApplyChecklistImport.run(store, reviewed)).ok).toBe(true);
+  expectOk(await ApplyChecklistImport.run(store, reviewed));
 });
 
 it('reads and reviews the captured checklist through the public catalog after the file changes', async () => {

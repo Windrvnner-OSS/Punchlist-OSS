@@ -2,6 +2,7 @@
 // and reads back as the value (#1149).
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
@@ -120,7 +121,7 @@ it('restores export text that OpenDocument cannot carry', async () => {
   const converter = Object.assign(async () => '', { id: 'test', workbook: async () => book() });
   const value = 'a\u000bb\rc\r\nd';
   const result = await libreOfficeSheets(converter).write(SHEET, [[value]]);
-  expect(result.ok).toBe(true);
+  expectOk(result);
   if (!result.ok) return;
   const cells = xlsxCells(result.value.bytes, 'xl/worksheets/sheet1.xml', new Set(['A1']));
   expect(cells.get('A1')).toBe(value);

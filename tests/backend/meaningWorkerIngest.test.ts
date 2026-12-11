@@ -4,12 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { expect, test, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { ingestMeaning, windowsFromUnits } from '../../src/backend/meaningIngest';
 import { meaningRecords } from '../../src/backend/meaningRecords';
 import { startMeaningWorker } from '../../src/host/meaningWorkerClient';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
 import { buildWorker } from './meaningWorkerBuildKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 test.each(['document', 'question'] as const)('%s ingest keeps the missing-model diagnostic from the worker',
   async (kind) => {
@@ -40,4 +42,4 @@ test.each(['document', 'question'] as const)('%s ingest keeps the missing-model 
       await search.close();
       await rm(root, { recursive: true, force: true });
     }
-  }, processTimeout);
+  });

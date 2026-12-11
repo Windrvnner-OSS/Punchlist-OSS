@@ -1,5 +1,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { ATTACHED } from '../../src/backend/roomPath';
 import { namedUngiven } from './reviewKit';
@@ -18,16 +20,16 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const s = setup(recs, (_call, turn) => turn === 1
       ? { tool: 'folder', folder: 'Attachments' }
       : { text: 'Finished.', sources: [] }, {
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => recs,
         wanted: async (_deal, ids) => [marked, other]
           .filter((rec) => ids.includes(rec.docId))
           .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
-      },
+      }),
     });
     const answer = await s.ai.answer(ask('Review the attached draft marks'));
-    expect(answer.ok).toBe(true);
+    expectOk(answer);
     expect(s.batches[0]?.prompt).toContain('Unavailable clean draft:');
     expect(s.batches[0]?.prompt).toContain(`Attachments/SPA.pdf (id: ${clean.docId})`);
     expect(s.batches[0]?.prompt).not.toContain(`${marked.docId}: Attachments/`);
@@ -55,13 +57,13 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
       reads: (_call, turn) => home && turn === 1
         ? { ...reply, text: reply.text.replace(handle, wrong) }
         : reply,
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => records,
         wanted: async (_deal, ids) => [marked, copy, notice]
           .filter((rec) => ids.includes(rec.docId))
           .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
-      },
+      }),
     });
     const input = ask('Review the attached draft marks');
     const answer = await s.ai.answer(home ? { ...input, dealId: undefined, dealIds: [dealId] } : input);
@@ -89,15 +91,15 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
       reads: (_call, turn) => turn === 1
         ? { text: `No changes to ${handle}. [^absent]`, sources: [] }
         : { text: 'No changes. [^absent]', sources: [] },
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => records,
         wanted: async () => [{ docId: notice.docId, name: notice.name, read: () => new Uint8Array() }],
-      },
+      }),
     });
     const input = ask(`Do these files change ${handle}?`);
     const answer = await s.ai.answer({ ...input, dealId: undefined, dealIds: [dealId] });
-    expect(answer.ok).toBe(true);
+    expectOk(answer);
     expect(s.batches).toHaveLength(1);
     expect(s.batches[0]?.prompt).toContain(input.message);
   });
@@ -116,18 +118,18 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
       }
       return { text: 'Finished.', sources: [] };
     }, {
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: () => recs,
         wanted: async (_deal, ids) => recs
           .filter((rec) => ids.includes(rec.docId) && (available || rec.docId !== away))
           .map((rec) => ({ docId: rec.docId, name: rec.name, read: () => new Uint8Array() })),
-      },
+      }),
     });
     const answer = await s.ai.answer(ask('Review the attachments folder'));
     expect(s.turns[1].prompt).toContain(`Unavailable files:\n- Attachments/SPA.pdf (id: ${away})`);
     expect(s.turns[2].prompt).toContain(`${away}: Attachments/SPA.pdf`);
-    expect(answer.ok).toBe(true);
+    expectOk(answer);
   });
 
   it.each([

@@ -1,6 +1,8 @@
 // @vitest-environment node
 // What a run of indexing may and may not record, and what the app writes to the deal when runs stop, resume and overlap.
 import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { readFingerprintLine, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 // the cap on the fingerprint cache is read from the control file by the indexing code; a test can set it here
@@ -70,7 +72,10 @@ function make(docs: any) { const opts = { latency: [0, 0] as [number, number] };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 
-const val = (r: any) => { expect(r.ok).toBe(true); return r.value; };
+function val<T>(result: Result<T>): T {
+  expectOk(result);
+  return result.value;
+}
 const watch = (m: any, d: string) => { const seen: string[] = []; const off = m.store.subscribe((s: any) => { const dd = s.deals[d]; if (!dd) return; const line = liveFolders(s, dd).map((f: any) => `${f.label}:${f.indexed}/${f.files}`).join(' ') + (s.ui.indexStalled.includes(d) ? ' STALLED' : '') + (s.ui.indexWaiting[d] ? ' wait=' + s.ui.indexWaiting[d] : '') + ' stage=' + dd.stage + (s.indexing[d] ? ' [live]' : ''); if (seen[seen.length - 1] !== line) seen.push(line); }); return { seen, off }; };
 const until = async (ok: () => boolean, ms = 6000) => { for (let i = 0; i < ms / 20 && !ok(); i++) await sleep(20); return ok(); };
 
@@ -236,7 +241,7 @@ describe('what a run reads and says of itself', () => {
       const first = await once(x, vdr);
       expect([...w.opens].sort()).toEqual(['Locked.docx', 'ok.pdf']);
       expect(first.log).toContain(line);
-      expect(first.timing.brought).toBe(2);
+      expect(first.timing!.brought).toBe(2);
       for (let run = 0; run < 2; run++) {
         w.opens.length = 0;
         const progress = await once(x, vdr);
@@ -284,7 +289,7 @@ describe('what a run reads and says of itself', () => {
     expect(rec).toMatchObject({ size: now, pages: 2 });
     fs.mkdirSync(path.join(vdr, 'sub'));
     fs.renameSync(a, path.join(vdr, 'sub', 'a.pdf'));
-    expect((await x.docs.page('d1', { doc: 'a.pdf', docId: rec.docId }, 'p. 1')).ok).toBe(true);
+    expectOk(await x.docs.page('d1', { doc: 'a.pdf', docId: rec.docId }, 'p. 1'));
   });
 
   it('a record left with the wrong size is put right by the next run, without the file being read again', async () => {

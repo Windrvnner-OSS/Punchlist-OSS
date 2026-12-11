@@ -3,6 +3,7 @@
 import { diligenceQuestions } from './dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { runSyncOutput } from '../processChild';
 import { libreOfficeConverter } from '../../src/backend/convert';
@@ -44,7 +45,9 @@ describe('a Q&A log of 2,000 questions', () => {
     const folder = bigLog(fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-scale-')));
     const files = nodeQaLogs({ convert: libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-scale-lo-')) }) });
     const t: Record<string, number> = {}; let at = Date.now(); const lap = (k: string) => { t[k] = Date.now() - at; at = Date.now(); };
-    const r = await files.read({ folder, file: 'Proseware Q&A.xlsx' }, { sheet: 'Log', headerRow: 1 }); lap('read'); expect(r.ok).toBe(true); if (!r.ok) return;
+    const r = await files.read({ folder, file: 'Proseware Q&A.xlsx' }, { sheet: 'Log', headerRow: 1 });
+    lap('read');
+    expectOk(r);
     expect(r.value.rows).toHaveLength(N);
     // the app's questions: what it sent last time for each, then 100 answers changed in the app and 50 questions the log lacks
     const qs = Array.from({ length: N + 50 }, (_, k) => { const i = k + 1; return { id: `q${i}`, n: i, text: text(i), askedBy: i % 2 ? 'Lender A' : 'Bidder C', response: i > 150 && i <= 250 ? `${answer(i)}, updated` : i % 3 ? answer(i) : '', status: i % 3 ? 'answered' : 'open' } as unknown as Question; });

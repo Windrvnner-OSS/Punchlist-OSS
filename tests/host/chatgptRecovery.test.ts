@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { resultValue } from '../../src/domain/result';
@@ -143,7 +144,7 @@ it('replaces a scheduled host renewal when single sign-on starts explicitly', as
   await testHost.renew();
   expect((await testHost.status()).problem).toBeUndefined();
   testHost.mode('ready');
-  expect((await testHost.service.signIn()).ok).toBe(true);
+  expectOk(await testHost.service.signIn());
   expect(testHost.forms).toHaveLength(2);
   expect(testHost.holder.signedIn()).toBe(true);
   await vi.advanceTimersByTimeAsync(100);

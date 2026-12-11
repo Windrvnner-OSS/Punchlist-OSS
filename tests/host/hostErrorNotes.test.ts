@@ -1,4 +1,3 @@
-import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -50,7 +49,7 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
     expect(inTouchWith(shared, 'win32', run)()).toBe(true);
     expect(whats()).toEqual(['checking whether OneDrive is running']);
     fs.rmSync(shared, { recursive: true, force: true });
-  }, processTimeout);
+  });
 
   it('records a failed trim and keeps the timer running', async () => {
     vi.useFakeTimers();
@@ -82,7 +81,7 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
-  }, processTimeout);
+  });
 
   it('reports a working file it could not remove and keeps the saved result', () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-replace-'));
@@ -96,5 +95,5 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
     });
     vi.restoreAllMocks();
     fs.rmSync(folder, { recursive: true, force: true });
-  }, processTimeout);
+  });
 });

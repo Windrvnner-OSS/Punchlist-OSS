@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import * as officeProcess from '../../src/backend/officeProcess';
-import { processTimeout } from '../deadlines';
 import { observeImmediateTurns } from './immediateTurns';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('paces LibreOffice CSV output while preserving dates and line breaks (#444)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-csv-'));
@@ -49,4 +51,4 @@ it('paces LibreOffice CSV output while preserving dates and line breaks (#444)',
     await Promise.all([callTurns.done, parseTurns?.done]);
     fs.rmSync(dir, { recursive: true, force: true });
   }
-}, processTimeout);
+});

@@ -6,6 +6,7 @@ import { journalRecords, journalSeed, trackJournalAppends } from '../adapters/jo
  * keep reaching the folder first or the folder cannot be written, it waits and is written as soon as it can be: the draft
  * keeps showing as being written meanwhile, and a restart in between still writes it. Deal of 2,000 questions, three PCs.
  */
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import {
   advanceClock, clock, draftLines, limit, open, pendingApply, seedQuestions, TEXT, world, type World,
@@ -501,7 +502,8 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
     w.answer(); await w.store.settled(opId); await pause(10);
     // this PC types a response, and another PC closes the question without having seen it: two versions
     const base = w.repo.peek('question', q.id)!.envelope.data as Question;
-    expect((await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId: q.id, response: 'Typed here' } as any, { quiet: true })).ok).toBe(true);
+    expectOk(await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId: q.id,
+      response: 'Typed here' } as any, { quiet: true }));
     expect(w.repo.peer.edit('question', q.id, { ...base, status: 'closed', updatedAt: clock.now() }, { ...PCS[0], at: clock.now() })).toBe('conflict');
     await w.store.loadDeal(w.dealId); await (w.store as any).reloadTargets([q.id]);
     back();
@@ -516,7 +518,7 @@ describe('every reply gets its own five tries, start-up waits its turn, and two 
     const refused = await w.store.dispatch(SetResponse, more, { quiet: true });
     expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected', versions: true } });
     const c = w.store.get().conflicts[q.id]; const mine = c.versions.find((v) => (v.data as Question | null)?.response === 'Typed here')!;
-    expect((await w.store.dispatch(ResolveConflict, { dealId: w.dealId, recordId: q.id, keep: mine.id })).ok).toBe(true);
+    expectOk(await w.store.dispatch(ResolveConflict, { dealId: w.dealId, recordId: q.id, keep: mine.id }));
     w.store.retryKeptReply(opId);
     await until(() => w.now(q.id).draft?.status === 'found');
     expect(asked).toBe(1);

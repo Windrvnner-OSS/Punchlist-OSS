@@ -3,6 +3,7 @@
 // work the old folder already started (a draft's model call) finish, as the folder keeper's change wait expects, and
 // `stop host` still ends them, also on a folder whose backend is still opening.
 import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -119,7 +120,7 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   request.gate.resolve();
   draft.gate.resolve();
   expect(await waiting).toEqual(ok('finished'));
-  expect((await switching).ok).toBe(true);
+  expectOk(await switching);
   expect(savedFolder(localPath)).toBe(other);
   expect(store.get().questions[questionId].draft?.status).not.toMatch(/failed|pending/);
   await host.close();

@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { ListFindings } from '../../src/app/actions/readFindings';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
@@ -68,7 +69,7 @@ it('keeps complete checklist labels and renders each conflict with its record ID
       .toBe(`The checklist item “${title}” (${id}) has two versions. Choose one first`);
   }
   const result = await Conflicts.run(firstPc.store, { deal: dealId, kind: 'item' });
-  expect(result.ok).toBe(true);
+  expectOk(result);
   if (!result.ok) return;
   const shown = render('conflicts', null, ok({ kind: 'action', data: result.value }), 'text').text;
   for (const [index, id] of ids.entries()) {
@@ -93,7 +94,7 @@ it('renders full kept-version titles with distinct entry IDs without changing th
     state.tombstones[note.id] = note;
   }
   const deleted = await Deleted.run(firstPc.store, { deal: dealId });
-  expect(deleted.ok).toBe(true);
+  expectOk(deleted);
   if (!deleted.ok) return;
   const shown = render('deleted', null, ok({ kind: 'action', data: deleted.value }), 'text').text;
   for (const [index, id] of ids.entries()) {

@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A reply the app cannot use is kept once for every try, with the model that wrote it and the reply as it came, so
 // the failure log can say why a call failed. A reword call stands in for any call that reads JSON.
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { setup, Mem, type Call } from './reviewKit';
 import { OVER_TARGET_REASON } from '../../src/backend/overlongText';
@@ -114,7 +115,7 @@ describe('a reply that needed repair', () => {
     const repaired = JSON.stringify({ items: [{ n: 1, text: 'Item 1 is complete' }] });
     s.svc.complete = async (input) => (input.prompt.includes('Send it again as valid JSON') ? repaired : 'Prose only.');
     const result = await s.ai.reword!({ items: ['Item 1 is in place'] });
-    expect(result.ok).toBe(true);
+    expectOk(result);
     expect(failures.lines.map((line) => [line.what, line.reply])).toEqual([
       ['unreadable reply (repaired)', 'Prose only.'],
     ]);

@@ -89,7 +89,7 @@ test('a pending hosted Reassess runs once and a model failure keeps the original
     expect(await session.dispatch({ name: 'AppStatus', input: {} })).toMatchObject({
       ok: true,
       value: { data: { notices: expect.arrayContaining([expect.objectContaining({
-        text: 'Couldn’t update the finding. Nothing was changed.', action: expect.objectContaining({ label: 'Retry' }),
+        text: 'Finding not updated. Service refused', action: expect.objectContaining({ label: 'Retry' }),
       })]) } },
     });
   });

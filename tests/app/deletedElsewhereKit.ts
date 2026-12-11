@@ -2,6 +2,7 @@ import { scaleQuestionText } from '../fixtures/qaScale';
 import { Mem } from '../adapters/memRepo';
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
 import { expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { LogRepository } from '../../src/backend/logRepository';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
@@ -99,7 +100,7 @@ export async function until(ok: () => boolean, what: string) {
 
 export const run = async (one: PC, cmd: any, input: any) => {
   const result = await one.store.dispatch(cmd, input, { quiet: true });
-  expect(result.ok, JSON.stringify(!result.ok && result.error)).toBe(true);
+  expectOk(result);
   await one.store.settled((result as any).value.opId);
   return result as any;
 };

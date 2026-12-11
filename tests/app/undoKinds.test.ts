@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Undo checks each record it wrote or removed by kind and id: a tombstone shares its record's id.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { LogRepository } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
@@ -42,11 +43,11 @@ describe('Undo across a record and its tombstone', () => {
   it('refuses to undo an older delete after another person restored the question, answered it and deleted it again', async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
     const { dealId, qid } = await oneQuestion(A);
-    const del1 = await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid }); expect(del1.ok).toBe(true); const op1 = (del1 as any).value.opId;
+    const del1 = await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid }); expectOk(del1); const op1 = (del1 as any).value.opId;
     carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await B.drain();
-    expect((await B.store.dispatch(RestoreQuestion, { dealId, questionId: qid })).ok).toBe(true);
-    expect((await B.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond issued March 3.' })).ok).toBe(true);
-    expect((await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid })).ok).toBe(true);
+    expectOk(await B.store.dispatch(RestoreQuestion, { dealId, questionId: qid }));
+    expectOk(await B.store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Bond issued March 3.' }));
+    expectOk(await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid }));
     await syncAll(A, B);
     expect(A.store.get().questions[qid]).toBeUndefined();
     const u = await A.store.dispatch(Undo, { opId: op1 });
@@ -65,7 +66,7 @@ describe('Undo across a record and its tombstone', () => {
     const del1 = await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid }); const op1 = (del1 as any).value.opId;
     const del2 = await A.store.dispatch(DeleteQuestion, { dealId, questionId: q2 }); const op2 = (del2 as any).value.opId;
     carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await B.drain();
-    expect((await B.store.dispatch(RestoreQuestion, { dealId, questionId: qid })).ok).toBe(true);
+    expectOk(await B.store.dispatch(RestoreQuestion, { dealId, questionId: qid }));
     await syncAll(A, B);
     expect(A.store.get().questions[qid]).toBeDefined();
     const u1 = await A.store.dispatch(Undo, { opId: op1 });
@@ -73,7 +74,8 @@ describe('Undo across a record and its tombstone', () => {
       'Not undone: “Delete question” still stands because “Q1” changed since.',
     );
     const u2 = await A.store.dispatch(Undo, { opId: op2 });
-    expect(u2.ok).toBe(true); expect(A.store.get().questions[q2]).toBeDefined();
+    expectOk(u2);
+    expect(A.store.get().questions[q2]).toBeDefined();
   });
 
   it('refuses to undo a restore after the question was deleted again elsewhere', async () => {
@@ -82,7 +84,7 @@ describe('Undo across a record and its tombstone', () => {
     await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid });
     const back = await A.store.dispatch(RestoreQuestion, { dealId, questionId: qid }); const op = (back as any).value.opId;
     carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await B.drain();
-    expect((await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid })).ok).toBe(true);
+    expectOk(await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid }));
     await syncAll(A, B);
     const u = await A.store.dispatch(Undo, { opId: op });
     expect(!u.ok && u.error.message).toBe(

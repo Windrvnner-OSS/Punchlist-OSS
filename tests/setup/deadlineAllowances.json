@@ -191,13 +191,6 @@
       "count": 1
     }
   ],
-  "tests/app/interruptedNoticeRetry.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 1
-    }
-  ],
   "tests/app/journalImportScale.test.ts": [
     {
       "kind": "test",
@@ -545,13 +538,6 @@
       "count": 1
     }
   ],
-  "tests/backend/libreOfficeCsv.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 1
-    }
-  ],
   "tests/backend/localChanges.test.ts": [
     {
       "kind": "test",
@@ -571,13 +557,6 @@
       "kind": "afterAll",
       "timeout": 60000,
       "count": 1
-    }
-  ],
-  "tests/backend/meaningWorkerIngest.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 2
     }
   ],
   "tests/backend/officeMarginalia.test.ts": [
@@ -611,29 +590,6 @@
   "tests/backend/presentSources.test.ts": [
     {
       "kind": "afterAll",
-      "timeout": 60000,
-      "count": 1
-    }
-  ],
-  "tests/backend/presentSourcesDispatch.test.ts": [
-    {
-      "kind": "test",
-      "timeout": "processTimeout",
-      "count": 17,
-      "issues": [
-        "#2084",
-        "#2098"
-      ]
-    },
-    {
-      "kind": "afterAll",
-      "timeout": 60000,
-      "count": 1
-    }
-  ],
-  "tests/backend/qaLogCsvPaging.test.ts": [
-    {
-      "kind": "test",
       "timeout": 60000,
       "count": 1
     }
@@ -710,13 +666,6 @@
     {
       "kind": "afterEach",
       "timeout": 120000,
-      "count": 1
-    }
-  ],
-  "tests/backend/sheetReadPaging.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
       "count": 1
     }
   ],
@@ -811,13 +760,6 @@
       "count": 1
     }
   ],
-  "tests/host/catalogFiles.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 2
-    }
-  ],
   "tests/host/cliProofDraft.test.ts": [
     {
       "kind": "test",
@@ -828,11 +770,6 @@
   "tests/host/cliProofGuard.test.ts": [
     {
       "kind": "afterAll",
-      "timeout": 60000,
-      "count": 1
-    },
-    {
-      "kind": "test",
       "timeout": 60000,
       "count": 1
     }
@@ -872,23 +809,9 @@
       "count": 1
     }
   ],
-  "tests/host/hostErrorNotes.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 3
-    }
-  ],
   "tests/host/hostPlace.test.ts": [
     {
       "kind": "afterAll",
-      "timeout": 60000,
-      "count": 1
-    }
-  ],
-  "tests/host/hostSignIn.test.ts": [
-    {
-      "kind": "test",
       "timeout": 60000,
       "count": 1
     }
@@ -945,13 +868,6 @@
       "kind": "afterEach",
       "timeout": 60000,
       "count": 1
-    }
-  ],
-  "tests/host/stopFailureDetails.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 2
     }
   ],
   "tests/scripts/deadlines.test.ts": [

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
 import { afterEach, expect, test, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { StandInService } from '../../src/backend/service';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { ok, resultValue } from '../../src/domain/result';
@@ -90,7 +91,7 @@ test('a write is refused before sign-in and while the session reloads, then goes
   expect((await create()).ok).toBe(false);                      // signed in, but the session has not loaded yet
   release();
   expect(await waitFor(() => store.get().models.length > 0 && store.readOnly() === null)).toBe(true);
-  expect((await create()).ok).toBe(true);
+  expectOk(await create());
 }, processTimeout);
 
 test('a saved sign-in being renewed counts as signed in for the session load, so it waits for the renewal', () => {

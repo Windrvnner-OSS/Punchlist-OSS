@@ -1,5 +1,6 @@
 import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { PreviewQaImport } from '../../src/app/actions/qaImport';
 import { previewImport } from '../../src/app/transfer';
@@ -21,13 +22,13 @@ it('the preview lists the cells an import would keep, for every question it upda
     return [String(i + 1), question(i + 1), '', '', 'Lender'];
   }));
   const seeded = await store.dispatch(ImportQuestions, { dealId, rows: seed });
-  expect(seeded.ok).toBe(true);
+  expectOk(seeded);
 
   const rows = sheet(headers, Array.from({ length: 1000 }, (_, i) => [
     i < 120 ? `Q${i + 1}` : String(i + 1), question(i + 1), i < 120 ? 'Urgent' : '', i < 120 ? 'Pending' : '', 'Lender',
   ]));
   const preview = previewImport(store, dealId, rows);
-  expect(preview.ok).toBe(true);
+  expectOk(preview);
   if (!preview.ok) return;
 
   const kept = preview.value.cellChanges ?? [];
@@ -46,7 +47,7 @@ it('shows replacement columns alongside retained mapped cells in the preview', a
   const [row] = sheet(headers, [['1', question(1), 'Urgent', '', 'Lender']]);
   const columns = [{ heading: 'Date sent', value: '2026-12-01' }, { heading: 'Note', value: 'Previous' }];
   const seeded = await store.dispatch(ImportQuestions, { dealId, rows: [{ ...row, columns }] });
-  expect(seeded.ok).toBe(true);
+  expectOk(seeded);
   const next = { ...row, columns: [{ heading: 'Note', value: 'Updated' }] };
   const preview = previewImport(store, dealId, [next]);
   expect(preview.ok && preview.value.cellChanges).toContainEqual({
@@ -63,7 +64,7 @@ it('shows a replacement when a value contains the preview separator and a headin
   const [row] = sheet(headers, [['1', question(1), '', '', 'Lender']]);
   const columns = [{ heading: 'Note', value: 'Alpha' }, { heading: 'Team', value: 'Credit' }];
   const seeded = await store.dispatch(ImportQuestions, { dealId, rows: [{ ...row, columns }] });
-  expect(seeded.ok).toBe(true);
+  expectOk(seeded);
   const next = { ...row, columns: [{ heading: 'Note', value: 'Alpha · Team: Credit' }] };
   const preview = previewImport(store, dealId, [next]);
   expect(preview.ok && preview.value.cellChanges).toContainEqual({
@@ -81,7 +82,7 @@ it('lists a retained cell replacement in the changes page of the hosted preview'
   const seeded = await store.dispatch(ImportQuestions, {
     dealId, rows: [{ ...row, columns: [{ heading: 'Note', value: 'Previous' }] }],
   });
-  expect(seeded.ok).toBe(true);
+  expectOk(seeded);
   const next = { ...row, columns: [{ heading: 'Note', value: 'Updated' }] };
   const page = await PreviewQaImport.run(store, { dealId, rows: [next], list: 'changes' }, 'hosted');
   expect(page.ok && page.value).toMatchObject({
@@ -97,9 +98,9 @@ it('lists a retained cell replacement for a restored question on the hosted chan
   const seeded = await store.dispatch(ImportQuestions, {
     dealId, rows: [{ ...row, columns: [{ heading: 'Note', value: 'Previous' }] }],
   });
-  expect(seeded.ok).toBe(true);
+  expectOk(seeded);
   const [kept] = dealQuestions(store.get(), dealId);
-  expect((await store.dispatch(DeleteQuestion, { dealId, questionId: kept.id })).ok).toBe(true);
+  expectOk(await store.dispatch(DeleteQuestion, { dealId, questionId: kept.id }));
   const next = { ...row, columns: [{ heading: 'Note', value: 'Updated' }] };
   const page = await PreviewQaImport.run(store, { dealId, rows: [next], list: 'changes' }, 'hosted');
   expect(page.ok && page.value).toMatchObject({

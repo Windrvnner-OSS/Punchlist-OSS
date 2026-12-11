@@ -1,9 +1,10 @@
 import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // ListQuestions filters, row marks and counts, on a 2,000 question deal (step 3 of the CLI plan).
+import { expectOk } from '../expectOk';
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { markQaLogSeen } from '../../src/app/qaLog';
-import { chained } from '../../src/domain/errors';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, qaWorkstreamChoices } from '../../src/app/state';
@@ -31,7 +32,7 @@ async function deal() {
     status: STATUSES[index % STATUSES.length],
   }));
   const imported = await made.store.dispatch(ImportQuestions, { dealId, rows });
-  expect(imported.ok, JSON.stringify(imported)).toBe(true);
+  expectOk(imported);
   return { made, dealId };
 }
 
@@ -154,7 +155,7 @@ describe('ListQuestions filters', () => {
   it('returns the workstream choices and how many listed questions each sender asked', async () => {
     const { made, dealId } = await deal();
     const result = await ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, from: 'COUNSEL' }));
-    expect(result.ok).toBe(true);
+    expectOk(result);
     if (!result.ok) return;
     const asked = dealQuestions(made.store.get(), dealId).filter((question) => question.askedBy === 'Counsel');
     expect(result.value.askers).toEqual([{ name: 'Counsel', count: asked.length }]);

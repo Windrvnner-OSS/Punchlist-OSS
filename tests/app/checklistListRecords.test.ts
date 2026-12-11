@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
 import { AddDealItems, BringInList, offeredItems } from '../../src/app/commands/checklist';
@@ -37,8 +38,8 @@ describe('each list of the firm’s is a record of its own', () => {
     });
 
     it('keeps both independently imported sector lists without a conflict', async () => {
-      expect((await bringIn(office.store, list('sector', 'Solar', big('Solar', 400)))).ok).toBe(true);
-      expect((await bringIn(home.store, list('sector', 'Storage', big('Storage', 400)))).ok).toBe(true);
+      expectOk(await bringIn(office.store, list('sector', 'Solar', big('Solar', 400))));
+      expectOk(await bringIn(home.store, list('sector', 'Storage', big('Storage', 400))));
       await syncAll(office, home);
       for (const peer of [office, home]) {
         expect(Object.keys(peer.store.get().conflicts)).toEqual([]);
@@ -114,7 +115,7 @@ describe('each list of the firm’s is a record of its own', () => {
     expect(Object.keys(A.store.get().conflicts)).toEqual([sid]);
     expect(conflictLabel(A.store.get(), A.store.get().conflicts[sid])).toBe('The Storage list');
     // other lists carry on: the general list can still be replaced
-    expect((await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Hedging is in place']))).ok).toBe(true);
+    expectOk(await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Hedging is in place'])));
     // bringing in the split list again is refused until a person chooses
     expect((await bringIn(A.store, list('sector', 'Storage', ['Battery warranty']))).ok).toBe(false);
     const fresh = await deal(A, 'Trey', {}); await A.store.dispatch(EditDeal, { dealId: fresh, sector: 'Storage' });
@@ -122,7 +123,7 @@ describe('each list of the firm’s is a record of its own', () => {
       ['Battery warranty', 'Fire plan', 'Hedging is in place', 'Insurance is in place']);
     const keep = A.store.get().conflicts[sid].versions.find(
       (v) => (v.data as any).items.some((i: any) => i.text === 'Round-trip efficiency'))!;
-    expect((await A.store.dispatch(ResolveConflict, { dealId: '', recordId: sid, keep: keep.id })).ok).toBe(true);
+    expectOk(await A.store.dispatch(ResolveConflict, { dealId: '', recordId: sid, keep: keep.id }));
     expect(A.store.get().conflicts[sid]).toBeUndefined();
   });
 
@@ -142,7 +143,7 @@ describe('each list of the firm’s is a record of its own', () => {
           const name = names[index];
           const input = { list: list(layers[index % 3], name, ['Insurance is in place']) };
           const written = await office.store.dispatch(BringInList, input);
-          expect(written.ok, name.slice(0, 40)).toBe(true);
+          expectOk(written, name.slice(0, 40));
         }
       });
     }
@@ -160,7 +161,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const id = await deal(A, 'Longnames', kinds);
     expect(A.store.get().deals[id]).toMatchObject(kinds);
     const edited = { product: long('Structure two'), sector: long('Sector two'), technology: long('Technology two') };
-    expect((await A.store.dispatch(EditDeal, { dealId: id, ...edited })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditDeal, { dealId: id, ...edited }));
     expect(A.store.get().deals[id]).toMatchObject(edited);
   });
 
@@ -171,9 +172,9 @@ describe('each list of the firm’s is a record of its own', () => {
     const a = await deal(A, 'Proseware');
     await syncAll(A, B); await B.store.boot();
     // B brings the list in again without Proseware loaded: the list changes, the deal does not
-    expect((await B.store.dispatch(BringInList,
+    expectOk(await B.store.dispatch(BringInList,
       { list: list('broad', '', ['insurance is in place.', 'Model is audited', 'Lenders’ counsel opinion',
-      'Security is perfected']) })).ok).toBe(true);
+      'Security is perfected']) }));
     await syncAll(A, B);
     const offered = () => offeredItems(A.store.get(), a).map((w) => w.text);
     expect(offered()).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
@@ -183,10 +184,10 @@ describe('each list of the firm’s is a record of its own', () => {
     expect(offered()).toEqual([]);
     await A.store.dispatch(EditDeal, { dealId: a, group: 'live' });
     const r = await A.store.dispatch(AddDealItems, { dealId: a, items: offeredItems(A.store.get(), a) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(offered()).toEqual([]);
     // Undo turns them off: they stay on the deal, so they are not offered again
-    expect((await A.store.dispatch(Undo, { opId: (r as any).value.opId })).ok).toBe(true);
+    expectOk(await A.store.dispatch(Undo, { opId: (r as any).value.opId }));
     expect(itemsOf(A, a).filter((i) => i.off).map((i) => i.text)).toEqual(
       ['Lenders’ counsel opinion', 'Security is perfected']);
     expect(offered()).toEqual([]);
@@ -212,7 +213,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const lid = listId('broad', ''); const old = B.store.get().firmList[lid];
     // A brings in a new version, which adds its item to the deal under the list's new rev
     const a = await deal(A, 'Proseware');
-    expect((await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Tax opinion']))).ok).toBe(true);
+    expectOk(await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Tax opinion'])));
     const tax = itemsOf(A, a).find((i) => i.text === 'Tax opinion')!;
     expect(tax.from).toEqual([{ layer: 'broad', value: '', rev: A.store.get().firmList[lid].rev }]);
     // the same deal, read with that older copy of the list and a third item it does not hold: nothing is offered
@@ -258,7 +259,7 @@ describe('each list of the firm’s is a record of its own', () => {
     await bringIn(B.store, list('sector', 'Storage', ['Battery warranty', 'Round-trip efficiency']));
     await syncAll(A, B); await A.store.retryDeal(d);
     expect(A.store.get().conflicts[listId('sector', 'Storage')]?.versions.length).toBe(2);
-    expect((await A.store.dispatch(EditDeal, { dealId: d, sector: 'Solar', swap: true })).ok).toBe(true);
+    expectOk(await A.store.dispatch(EditDeal, { dealId: d, sector: 'Solar', swap: true }));
     expect(itemsOf(A, d).map((i) => [i.text, i.off])).toEqual(
       [['Augmentation plan', true], ['Battery warranty', true], ['Module warranty', false],
       ['Round-trip efficiency', true]]);

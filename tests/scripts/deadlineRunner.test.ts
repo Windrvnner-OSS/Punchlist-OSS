@@ -208,7 +208,7 @@ test('held credits are exact and reset for each file collection', () => {
   expect(credit('test', 60_000)).toBe(true);
   expect(credit('test', 60_000)).toBe(false);
   expect(deadlineCredits(name)('test', 60_000)).toBe(true);
-  const processCredit = deadlineCredits('tests/backend/presentSourcesDispatch.test.ts');
+  const processCredit = deadlineCredits('tests/backend/ai.test.ts');
   expect(processCredit('test', processTimeout + 1)).toBe(false);
   expect(processCredit('test', processTimeout)).toBe(true);
 });

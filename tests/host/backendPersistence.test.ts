@@ -1,4 +1,5 @@
 import { diligenceQuestions } from '../backend/dealList';
+import { expectOk } from '../expectOk';
 import { callHosted } from './hostedCatalogCall';
 import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
@@ -161,7 +162,7 @@ it('keeps a deal deleted on another PC as a recovered copy, at deal scale', asyn
   const B = storeOn(backendAt(root, 'laptop'));
   await A.boot();
   await B.boot();
-  expect((await A.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
+  expectOk(await A.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
   const dealId = Object.values(A.get().deals)[0].id;
   await A.loadDeal(dealId, { gaps: false });
   const rows = diligenceQuestions().slice(0, 2_000).map((text, index) => ({
@@ -169,15 +170,15 @@ it('keeps a deal deleted on another PC as a recovered copy, at deal scale', asyn
     askedBy: 'Lender A', received: '2026-11-02', workstream: 'Financial', priority: '' as const,
     response: '', respondedBy: '', responded: '', status: '' as const,
   }));
-  expect((await A.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
+  expectOk(await A.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
   await B.refreshSync();
   await B.loadDeal(dealId, { gaps: false });
   const q = Object.values(B.get().questions).find((x) => x.dealId === dealId && x.n === 1234)!;
   // Capture what the first PC has seen before another PC changes the deal.
   const seen = resultValue(await A.services.repo.seen!());
-  expect((await B.dispatch(SetResponse, { dealId, questionId: q.id, response: 'Typed on the laptop' })).ok).toBe(true);
+  expectOk(await B.dispatch(SetResponse, { dealId, questionId: q.id, response: 'Typed on the laptop' }));
   await A.refreshSync(); // The first PC takes in the queued changes during confirmation.
-  expect((await A.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware', seen })).ok).toBe(true);
+  expectOk(await A.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware', seen }));
   await B.refreshSync();
   const recoveries = () => Object.values(B.get().deals).find((deal) => deal.name === 'Project Proseware (recovered)');
   // no event marks the recovered copy: it appears when the other PC's queued changes are applied
@@ -201,7 +202,7 @@ it('reads the Q&A log stamp and settles its kept edits', async () => {
   const file = 'Log.csv';
   fs.writeFileSync(path.join(folder, file), 'No.,Question,Response\n1,DSCR?,\n');
   const contents = await qaLogs.read({ folder, file }, { sheet: 'Sheet1', headerRow: 1 });
-  expect(contents.ok).toBe(true);
+  expectOk(contents);
   if (contents.ok) expect(await qaLogs.stamp({ folder, file })).toEqual(ok(contents.value.stamp));
   expect(await qaLogs.settle!({ folder: tmp(), file: 'Log.csv', kept: [] })).toEqual(ok({ gone: [] }));
 }, processTimeout);

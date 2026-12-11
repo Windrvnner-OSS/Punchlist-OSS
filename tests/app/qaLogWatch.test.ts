@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -57,12 +58,11 @@ async function fixture(linked = true, source = LOG, target = 0) {
   const port = { ...sheet.f, read, save, stamp: vi.fn(async () => ok(stamp)) };
   store.services.qaLogs = port;
   const imported = prepareImport(rows, importedLog.mapping);
-  expect((await store.dispatch(ImportQuestions, { dealId, rows: imported.rows })).ok).toBe(true);
-  if (linked) expect((await keepImportedLog(store, dealId, { ...importedLog, rows, path: PATH })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows: imported.rows }));
+  if (linked) expectOk(await keepImportedLog(store, dealId, { ...importedLog, rows, path: PATH }));
   const question = dealQuestions(store.get(), dealId)[target];
   const edit = async (response: string) => {
-    expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response }, { quiet: true })).ok)
-      .toBe(true);
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId: question.id, response }, { quiet: true }));
   };
   const direct = (response: string) => {
     rows[0][2] = response;
@@ -194,7 +194,7 @@ it('takes a workbook edit on the next poll after its question conflict is resolv
   const reads = port.read.mock.calls.length;
   await tick();
   expect(port.read).toHaveBeenCalledTimes(reads);
-  expect((await store.dispatch(ResolveConflict, { dealId, recordId: question.id, keep: keep.id })).ok).toBe(true);
+  expectOk(await store.dispatch(ResolveConflict, { dealId, recordId: question.id, keep: keep.id }));
   expect(store.get().questions[question.id].response).toBe('A');
   await tick();
   expect(store.get().questions[question.id].response).toBe('B');

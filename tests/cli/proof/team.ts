@@ -11,7 +11,8 @@ type Json = Run & { body: { ok: boolean; data: any; error?: { code: string; mess
 /** The data of a command that did what was asked, or a failure that shows the command's own words. */
 export function done(result: Json) {
   expect(result.code, `${result.stdout}${result.stderr}`).toBe(0);
-  expect(result.body.ok).toBe(true);
+  const bodyOk = result.body.ok;
+  expect(bodyOk).toBe(true);
   return result.body.data;
 }
 

@@ -2,6 +2,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The questions the chat model took from a paste are added as one import with one Undo, to a log that already holds
 // 2,000+ questions.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { nestedCause, nestedFailure } from '../fixtures/nestedFailure';
 import { fail } from '../../src/domain/result';
@@ -51,12 +52,12 @@ const texts = (store: Store, dealId: string) => dealQuestions(store.get(), dealI
 it('adds 250 pasted questions to a log of 2,150 as one import with one Undo, text unchanged', async () => {
   const { store, dealId } = await start();
   const done = await addPasted(store, dealId, pasted, 'run-1');
-  expect(done.ok).toBe(true);
+  expectOk(done);
   expect(texts(store, dealId).sort((a, b) => a.n - b.n).map((q) => q.text)).toEqual(pasted);
   expect(dealQuestions(store.get(), dealId)).toHaveLength(items.length);
   const imports = Object.values(store.get().ops).filter((op) => op.command === 'ImportQuestions');
   expect(imports).toHaveLength(2);                                             // the log's own, and this paste
-  expect((await store.undo((done as { value: { opId: string } }).value.opId)).ok).toBe(true);
+  expectOk(await store.undo((done as { value: { opId: string } }).value.opId));
   expect(dealQuestions(store.get(), dealId)).toHaveLength(existing.length);
 });
 
@@ -76,7 +77,7 @@ it('adds nothing a second time when the same paste is added again', async () => 
 
 it('adds nothing for nothing taken', async () => {
   const { store, dealId } = await start();
-  expect((await addPasted(store, dealId, [], 'run-5')).ok).toBe(true);
+  expectOk(await addPasted(store, dealId, [], 'run-5'));
   expect(dealQuestions(store.get(), dealId)).toHaveLength(existing.length);
 });
 

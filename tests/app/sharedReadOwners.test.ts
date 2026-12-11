@@ -2,6 +2,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a shared read belongs to the callers waiting on it. It ends when the last of them is stopped, and goes on
 // while another still waits; a caller's own stop always ends its own wait at once.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ok } from '../../src/domain/result';
@@ -55,5 +56,5 @@ it('a caller that finds the read already ended by a stop starts a new read', asy
   await firstWait;
   store.services.ai.issuesList = (async () => ok({ points })) as never;
   const later = await inRequest(new AbortController(), () => PreviewIssuesList.run(store, { dealId, text, page: 2 }));
-  expect(later.ok).toBe(true);
+  expectOk(later);
 });

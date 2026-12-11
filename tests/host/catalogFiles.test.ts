@@ -1,6 +1,6 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, test, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { stageFileAtPath } from '../../src/host/stageFile';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
@@ -42,7 +42,7 @@ test('hosted spreadsheet intake uses the grant, not a caller path', async () => 
   expect(await peer(runtime, unnamed)).toMatchObject(stageFirst);
   expect(reads).not.toHaveBeenCalled();
   const staged = await peer(runtime, stage);
-  expect(staged.ok).toBe(true);
+  expectOk(staged);
   const { fileGrant } = resultValue(staged as Result<{ fileGrant: string }>);
   const request = { ...preview, payload: { ...preview.payload, fileGrant } };
   expect(await other(runtime, request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
@@ -90,7 +90,7 @@ test('attachment uses the selected PDF and settles the grant once', async () => 
   expect(hash(attached.bytes)).toBe(hash(bytes));
   expect(await peer(runtime, send(dealId))).toMatchObject({ ok: false, error: { kind: 'notFound' } });
   retirement.abort();
-}, processTimeout);
+});
 
 test('typed paths resolve in the caller and filesystem errors return failed results', async () => {
   const retirement = new AbortController();
@@ -111,7 +111,7 @@ test('typed paths resolve in the caller and filesystem errors return failed resu
   });
   expect(await stageFileAtPath(client, 'tests/fixtures')).toMatchObject({ ok: false, error: { kind: 'failed' } });
   retirement.abort();
-}, processTimeout);
+});
 
 test('reviewed preview rows apply without the consumed grant', async () => {
   const made = make();

@@ -1,6 +1,7 @@
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describing, FA, TS, val, quoted, tag } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
 import { memoContent } from '../../src/domain/memo';
@@ -153,7 +154,7 @@ describe('deal memo model replies', () => {
       const exported = await libreOfficeSheets(libreOfficeConverter({ soffice, profile })).document!(
         memoDocument(content, 'AI').xml!,
       );
-      expect(exported.ok, exported.ok ? undefined : exported.error.message).toBe(true);
+      expectOk(exported);
     },
     processTimeout,
   );

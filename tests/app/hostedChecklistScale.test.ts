@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Store } from '../../src/app/store';
+import { expectOk } from '../expectOk';
 import { bringIn } from '../../src/app/checklistImport';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { fail, resultValue } from '../../src/domain/result';
@@ -144,5 +145,5 @@ it('gives position guidance only for choices outside the held preview', async ()
     ok: false, error: { kind: 'rejected', message: NOT_IN_PREVIEW, cause: 'Fixture write refusal' },
   });
   app.repo.transaction = transaction;
-  expect((await app.apply(preview)).ok).toBe(true);
+  expectOk(await app.apply(preview));
 });

@@ -2,6 +2,7 @@ import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -97,7 +98,7 @@ async function largeDeal(store: Store, count = QUESTIONS, name = 'Proseware') {
     await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal' }, { quiet: true });
   }
   const imported = await store.dispatch(ImportQuestions, { dealId, rows: questionRows(count) });
-  expect(imported.ok).toBe(true);
+  expectOk(imported);
   return dealId;
 }
 
@@ -246,7 +247,7 @@ describe('the draft all action', () => {
     const store = make();
     const dealId = await largeDeal(store, 20);
     const first = await DraftAll.run(store, { dealId });
-    expect(first.ok).toBe(true);
+    expectOk(first);
     // only a question that found nothing, or failed, is asked again: new documents may answer it
     const unanswered = new Set((first.ok ? first.value : [])
       .filter((entry) => entry.outcome === 'noAnswer' || entry.outcome === 'failed').map((entry) => entry.questionId));
@@ -318,8 +319,7 @@ describe('the draft all action', () => {
     const target = questionAt(store, dealId, 12);
     const run = DraftAll.run(store, { dealId });
     try {
-      expect((await store.dispatch(DeleteQuestion, { dealId, questionId: target.id }, { quiet: true })).ok)
-        .toBe(true);
+      expectOk(await store.dispatch(DeleteQuestion, { dealId, questionId: target.id }, { quiet: true }));
       expect(store.get().questions[target.id]).toBeUndefined();
       expect(store.get().tombstones[target.id]).toBeDefined();
     } finally {
@@ -372,7 +372,7 @@ describe('the draft all action', () => {
     const dealId = await largeDeal(store, 5);
     stopDraftAll(store, dealId);
     const result = await DraftAll.run(store, { dealId });
-    expect(result.ok).toBe(true);
+    expectOk(result);
   });
 
   it('reports a question whose draft was discarded while it was being made as gone', async () => {

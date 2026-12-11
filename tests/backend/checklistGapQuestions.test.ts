@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { asRecord } from '../../src/backend/documentData';
 import { setup, val, Mem, type Call } from './reviewKit';
@@ -259,12 +260,12 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     let k = 0; const s = setup((c) => (!isPhrase(c) ? {} : f(c, k++)), {}, { shared: new Mem(), installId: 'pc' });
     const got: (string | null)[] = all.map(() => null);
     let ask = range(0, n);
-    const runs: { calls: number; ok: boolean; left: number }[] = [];
+    const runs: { calls: number; result: { ok: true } | { ok: false; error: unknown }; left: number }[] = [];
     for (let run = 0; run <= retries && ask.length; run++) {
       const before = k;
       const r = await s.ai.phrase!({ dealId: 'd', items: ask.map((j) => all[j]) });
-      runs.push({ calls: k - before, ok: r.ok, left: ask.length });
-      if (!r.ok) { if (runs.length > 1 && !runs.at(-2)!.ok) break;
+      runs.push({ calls: k - before, result: r, left: ask.length });
+      if (!r.ok) { if (runs.length > 1 && !runs.at(-2)!.result.ok) break;
       continue; }
       // the person presses Retry again after a failure, not after two
       r.value.forEach((t, j) => { if (t !== null) got[ask[j]] = t; });
@@ -296,10 +297,10 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       : holds(call, (index) => index < count);
     const actual = await retrying(size, (call) => fails(call) ? fail() : answer(call), 6, all);
     const [first] = actual.runs;
-    expect(first.ok).toBe(true);
+    expectOk(first.result);
     expect(first.left).toBeLessThanOrEqual(count + 40);
     expect(actual.left).toEqual(range(0, count));
-    expect(actual.runs.at(-1)!.ok).toBe(false);
+    expect(actual.runs.at(-1)!.result.ok).toBe(false);
     expect(actual.runs.at(-1)!.calls).toBeLessThanOrEqual(bound(count));
   });
 
@@ -311,7 +312,7 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     const actual = await retrying(size, (call) => holds(call, fails) ? cut() : answer(call), 10);
     expect(Math.max(...actual.runs.map((run) => run.calls))).toBeLessThanOrEqual(bound(size));
     expect(actual.left).toEqual(range(0, size).filter(fails));
-    expect(actual.runs.at(-1)!.ok).toBe(false);
+    expect(actual.runs.at(-1)!.result.ok).toBe(false);
   });
 
   it('keeps permanently failing points separate when Retry recovers after a passing outage (#1109)', async () => {
@@ -327,7 +328,7 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       const script = (call: Call, index: number) => holds(call, fails) || trouble(index) ? cut() : answer(call);
       const actual = await retrying(size, script, 10);
       expect(actual.left).toEqual(range(0, size).filter(fails));
-      expect(actual.runs.at(-1)!.ok).toBe(false);
+      expect(actual.runs.at(-1)!.result.ok).toBe(false);
     }
   });
 
@@ -346,7 +347,7 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
     const { runs } = await retrying(size, fail, 4);
     const more = runs.every((run, index) => {
       const previous = index ? runs[index - 1].left : size;
-      return run.calls <= bound(size) && (!run.ok || run.left < previous);
+      return run.calls <= bound(size) && (!run.result.ok || run.left < previous);
     });
     expect(more).toBe(true);
   });
@@ -359,10 +360,10 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
         index >= 500 ? fail() : lines(call).length > 2 ? cut() : answer(call), 8);
       const more = runs.every((run, index) => {
         const previous = index ? runs[index - 1].left : size;
-        return run.calls <= bound(size) && (!run.ok || run.left < previous);
+        return run.calls <= bound(size) && (!run.result.ok || run.left < previous);
       });
       expect(more).toBe(true);
-      expect(runs.at(-1)!.ok).toBe(false);
+      expect(runs.at(-1)!.result.ok).toBe(false);
       expect(runs.at(-1)!.calls).toBeLessThanOrEqual(bound(runs.at(-1)!.left));
       expect(size - left.length).toBeGreaterThan(800);
     },
@@ -389,13 +390,13 @@ describe('questions for the counterparty on what is unresolved (#2)', () => {
       ['third and fourth left out', drop([2, 3]), 3], ['third and sixth left out', drop([2, 5]), 3],
       ['third and seventh swapped', swap, 1], ['third to sixth reversed', reverse, 1]] as const) {
       const a = await retrying(2000, (c) => ({ items: f(answer(c).items) }), 10, real);
-      const bounded = a.runs.every((r) => r.ok && r.calls <= bound(2000));
+      const bounded = a.runs.every((r) => r.result.ok && r.calls <= bound(2000));
       expect([name, a.left, bounded, a.runs.length <= most]).toEqual([name, [], true, true]);
     }
     // a model that gives running numbers in place of the ids is never understood, even for a point asked alone: no
     // question lands on any point, each run is bounded, and every point is offered for Retry
     const n = await retrying(2000, (c) => ({ items: numbered(answer(c).items) }), 4, real);
-    expect([n.left.length, n.runs.every((r) => !r.ok && r.calls <= bound(2000))]).toEqual([2000, true]);
+    expect([n.left.length, n.runs.every((r) => !r.result.ok && r.calls <= bound(2000))]).toEqual([2000, true]);
     // spread-out points that bring back an empty reply (1 in 30), and 200 failing points of both kinds at the top, cut
     // off: each run is bounded, and the Retries reach every good point
     for (const [bad, f] of [[(j: number) => j % 30 === 3, () => ({ items: [] })], [(j: number) => j < 200, cut]

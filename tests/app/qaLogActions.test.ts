@@ -1,6 +1,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Keeping an imported log and updating the log are actions: they return how they ended as data (#1628).
+import { expectOk } from '../expectOk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { RetryQaLog } from '../../src/app/actions/retryQaLog';
@@ -49,7 +50,7 @@ async function loggedDeal(over: Partial<QaLogFiles> = {}) {
   const read: QaLogFiles['read'] = async () => ok(table);
   app.store.services.qaLogs = { ...app.f, read, ...over };
   const kept = await keepImportedLog(app.store, dealId, keepInput(rows));
-  expect(kept.ok).toBe(true);
+  expectOk(kept);
   return { ...app, dealId };
 }
 

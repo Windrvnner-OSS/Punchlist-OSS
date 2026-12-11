@@ -4,6 +4,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { TOO_LONG_REPLY, tokensOf } from '../../src/backend/limits';
 import { memoContent, type Rating } from '../../src/domain/memo';
+import { plainCited } from '../../src/domain/citedValue';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { memRepo } from '../adapters/memRepo';
 import { by, clock, deal, finding, Mem, setup, val, type Call } from './memoKit';
@@ -50,7 +51,9 @@ async function scriptedScaleMemo(testCase: (typeof ratingCases)[number]) {
   const reply = (call: Call) => ({ ratings: rate(call).ratings.filter((row) => row.rating) });
   const s = setup(reply, summaryFromPrompt);
   await deal(s.repo);
-  for (const f of findings) await finding(s.repo, f.id, f.title, { ...f, dealId: 'd1' });
+  for (const f of findings) {
+    await finding(s.repo, f.id, f.title, { ...f, dealId: 'd1', body: f.body.map(plainCited), sources: [] });
+  }
   const result = val(await s.ai.memo!('d1'));
   const content = memoContent({
     ...scaleMemoInput, findings, summary: result.summary, ratings: result.ratings, groups: result.risks,

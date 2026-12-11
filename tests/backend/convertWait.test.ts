@@ -88,6 +88,33 @@ it('stops and reaps a converter that exceeds timings.convertWait', async () => {
   });
 }, processTimeout);
 
+it('preserves the startup error when stale profile removal fails', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-error-'));
+  const profile = path.join(dir, 'profile');
+  const stale = `${profile}-${process.pid}-1`;
+  const busy = Object.assign(new Error('EBUSY: stale settings folder is locked'), { code: 'EBUSY' });
+  const rm = fs.rmSync;
+  const removal = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+    if (target === stale) throw busy;
+    return rm(target, options);
+  });
+  fixture.script = "console.error('javaldx failed: no usable profile'); process.exitCode = 3;";
+  try {
+    fs.mkdirSync(stale);
+    const convert = libreOfficeConverter({ soffice: 'test-office', profile });
+    const doc = path.join(__dirname, 'fixtures', 'Notes.docx');
+    await expect(convert(doc, dir, 'Notes.pdf')).rejects.toMatchObject({
+      message: 'LibreOffice did not start',
+      cause: { message: 'exit 3: javaldx failed: no usable profile' },
+    });
+    expect(removal.mock.calls.some(([target]) => target === stale)).toBe(true);
+    expect(fs.existsSync(stale)).toBe(true);
+  } finally {
+    removal.mockRestore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}, processTimeout);
+
 it('keeps what the converter said on its error stream when it fails', async () => {
   const script = "console.error('javaldx failed: no usable profile'); process.exitCode = 3;";
   await withConverter(script, async (run, child) => {

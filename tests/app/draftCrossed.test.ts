@@ -5,6 +5,7 @@
  */
 import { diligenceQuestions } from '../backend/dealList';
 import { describe, it, expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -50,7 +51,7 @@ async function world() {
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   const cells = diligenceQuestions().slice(0, 2_000).map((text, index) => [String(index + 1), text]);
   const rows = sheet('No.,Question', cells);
-  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
   const qs = () => Object.values(store.get().questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
   expect(qs().length).toBe(2000);
   /** The coworker's PC changes the question as it stood before the draft was asked for: the pending draft has not reached it. */
@@ -58,7 +59,11 @@ async function world() {
     const { draft: _d, ...rest } = before; const was = sawMarker ? before : rest;
     repo.peer.edit('question', before.id, { ...was, ...patch, updatedAt: THEM.at }, THEM); await store.refreshSync();
   };
-  const draft = async (q: Question) => { const r = await store.dispatch(RequestDraft, { dealId, questionId: q.id }); expect(r.ok).toBe(true); return r.ok ? r.value.opId : ''; };
+  const draft = async (q: Question) => {
+    const r = await store.dispatch(RequestDraft, { dealId, questionId: q.id });
+    expectOk(r);
+    return r.ok ? r.value.opId : '';
+  };
   Object.assign(store.replyWait, { first: 20, max: 80 });                    // a held reply's tries go by quickly
   return { store, repo, dealId, qs, answer, theyChange, draft, calls, now: (id: string) => store.get().questions[id] };
 }
@@ -110,9 +115,10 @@ describe('a coworker on another PC changes a question while its draft is being w
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'found', text: TEXT } });
     const before = w.now(q.id);
-    const a = await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }); expect(a.ok).toBe(true);
+    const a = await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id });
+    expectOk(a);
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: TEXT, provenance: { origin: 'ai' } });
-    expect((await w.store.undo(a.ok ? a.value.opId : '')).ok).toBe(true);
+    expectOk(await w.store.undo(a.ok ? a.value.opId : ''));
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: '', draft: before.draft });
   });
 
@@ -123,7 +129,7 @@ describe('a coworker on another PC changes a question while its draft is being w
     await w.theyChange(seenThere, { status: 'closed' }, true);
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'found', text: TEXT } });
-    expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id })).ok).toBe(true);
+    expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }));
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: TEXT });
   });
 
@@ -203,7 +209,8 @@ describe('a coworker on another PC changes a question while its draft is being w
     w.answer(); for (const o of ops) await w.store.settled(o);
     expect(Object.keys(w.store.get().conflicts)).toEqual([]);
     expect(picked.every((q) => w.now(q.id).status === 'closed' && w.now(q.id).draft?.status === 'found')).toBe(true);
-    for (const q of picked.slice(0, 20)) expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }, { quiet: true })).ok).toBe(true);
+    for (const q of picked.slice(0, 20)) expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId,
+      questionId: q.id }, { quiet: true }));
     expect(picked.slice(0, 20).every((q) => w.now(q.id).status === 'closed' && w.now(q.id).response === TEXT)).toBe(true);
   });
 });
@@ -232,7 +239,7 @@ describe('two coworkers close a question while it is being drafted, one before t
     await w.store.refreshSync();
     expect(w.store.get().conflicts[q.id]).toBeUndefined();
     expect(w.now(q.id)).toMatchObject({ status: 'closed', draft: { status: 'found', text: TEXT } });
-    expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id })).ok).toBe(true);
+    expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: q.id }));
     expect(w.now(q.id)).toMatchObject({ status: 'closed', response: TEXT });
   });
 
@@ -318,11 +325,11 @@ describe('a reply held while its question has two versions (#22)', () => {
     await w.repo.sync(); const v = folderView(w.repo.shared);
     const markers = new Map(picked.map((q) => [q.id, v.state('question', q.id).tips[0]]));
     w.answer(); for (const q of picked) await w.store.settled(ops.get(q.id)!);
-    for (const q of picked) expect((await type(w, q)).ok).toBe(true);
+    for (const q of picked) expectOk(await type(w, q));
     await theyCloseAndGiveUp(w, picked, markers);
     expect(picked.every((q) => w.store.get().conflicts[q.id])).toBe(true);
     // Q100 keeps the typed version; the rest keep the coworker's close
-    for (const [i, q] of picked.entries()) expect((await keep(w, q.id, versionOf(w, q.id, i === 99).id)).ok).toBe(true);
+    for (const [i, q] of picked.entries()) expectOk(await keep(w, q.id, versionOf(w, q.id, i === 99).id));
     const written = (q: Question) => w.now(q.id).draft?.status === 'found' && w.now(q.id).draft?.text === TEXT;
     expect(picked.every((q) => written(q) && w.now(q.id).draft?.opId === ops.get(q.id))).toBe(true);
     expect(w.calls.draft).toBe(100);
@@ -346,9 +353,9 @@ describe('a reply held while its question has two versions (#22)', () => {
     });
     const before = shown();
     const r = await keep(w, q.id, versionOf(w, q.id, false).id);
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(w.now(q.id).draft?.opId).toBe(opId);
-    expect((await w.store.undo(r.ok ? r.value.opId : '')).ok).toBe(true);
+    expectOk(await w.store.undo(r.ok ? r.value.opId : ''));
     expect(shown()).toEqual(before);
   });
 
@@ -363,11 +370,11 @@ describe('a reply held while its question has two versions (#22)', () => {
     pcWriting(w.repo.shared, THEM)(q, found, { ...theirs, updatedAt: THEM.at }, THEM.at);
     await w.store.refreshSync();
     const r = await keep(w, q.id, versionOf(w, q.id, false).id);
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(w.now(q.id)).toMatchObject({ status: theirs.status, response: theirs.response });
     expect(w.now(q.id).draft).toBeUndefined();
-    expect((await w.store.undo(r.ok ? r.value.opId : '')).ok).toBe(true);
-    expect((await keep(w, q.id, versionOf(w, q.id, false).id)).ok).toBe(true);
+    expectOk(await w.store.undo(r.ok ? r.value.opId : ''));
+    expectOk(await keep(w, q.id, versionOf(w, q.id, false).id));
     expect(w.now(q.id).draft).toBeUndefined();
   });
 
@@ -382,7 +389,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     w.answer(); await until(() => w.store.hasKeptReply(opId));
     const versions = w.store.get().conflicts[q.id].versions;
     const closed = versions.find((v) => (v.data as Question | null)?.status === 'closed')!;
-    expect((await keep(w, q.id, closed.id)).ok).toBe(true);
+    expectOk(await keep(w, q.id, closed.id));
     expect(w.now(q.id).draft?.opId).toBe(opId);
     w.store.retryKeptReply(opId);
     await until(() => w.now(q.id).draft?.status === 'found');
@@ -404,7 +411,7 @@ describe('a reply held while its question has two versions (#22)', () => {
     const versions = w.store.get().conflicts[q.id]?.versions ?? [];
     expect(new Set(versions.map((x) => (x.data as Question | null)?.draft?.opId)).size).toBe(3);   // two drafts, none
     const bare = versions.find((x) => x.data && !(x.data as Question).draft)!;
-    expect((await keep(w, q.id, bare.id)).ok).toBe(true);
+    expectOk(await keep(w, q.id, bare.id));
     expect(w.now(q.id)).toMatchObject({ status: 'closed' });
     expect(w.now(q.id).draft).toBeUndefined();
   });

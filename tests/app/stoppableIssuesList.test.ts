@@ -2,6 +2,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: previewing and applying an issues list stop with their caller. The preview read is shared by later pages, so
 // a stop ends only the caller's own wait, never a read another caller joined.
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { control } from '../../src/control';
@@ -80,7 +81,7 @@ it('does not keep a failed read after its first caller stopped', async () => {
   answer.resolve({ ok: false, error: { kind: 'failed', message: 'Model refused' } });
   store.services.ai.issuesList = (async () => ok({ points })) as never;
   await vi.waitFor(async () => {
-    expect((await PreviewIssuesList.run(store, { dealId, text, page: 2 })).ok).toBe(true);
+    expectOk(await PreviewIssuesList.run(store, { dealId, text, page: 2 }));
   });
 });
 
@@ -95,5 +96,5 @@ it('ends an apply that reads the list itself when the caller stops, and writes n
   expect((await stopped).ok).toBe(false);
   expect(Object.keys(store.get().ops)).toHaveLength(before);
   store.services.ai.issuesList = (async () => ok({ points })) as never;
-  expect((await ApplyIssuesList.run(store, { dealId, text })).ok).toBe(true);
+  expectOk(await ApplyIssuesList.run(store, { dealId, text }));
 });

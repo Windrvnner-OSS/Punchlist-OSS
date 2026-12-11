@@ -1,5 +1,6 @@
 /** Every AI call is asked again quietly before a failure is shown (decisions: Retries; src/backend/retry.ts). */
 import { beforeAll, describe, it, expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { retrier, curable } from '../../src/backend/retry';
 import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, runState, type Call, nth } from './reviewKit';
 import type { Checklist } from '../../src/backend/ai';
@@ -233,7 +234,8 @@ describe('every AI feature gets it', () => {
     );
     await deal(s.repo);
     const r = await s.ai.draft({ dealId: 'd1', questionId: 'q1', questionText: 'What is the lock-up ratio?' });
-    expect(r.ok).toBe(true); expect(n).toBeGreaterThanOrEqual(2);
+    expectOk(r);
+    expect(n).toBeGreaterThanOrEqual(2);
     const down = setup((c) => { if (!itemsIn(c).length && !c.prompt.includes('Which')) throw fail(); return {}; }, docs, {});
     await deal(down.repo);
     const d = await down.ai.draft({ dealId: 'd1', questionId: 'q1', questionText: 'What is the lock-up ratio?' });

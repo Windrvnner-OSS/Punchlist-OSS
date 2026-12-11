@@ -3,6 +3,8 @@
  * The chat's search of documents comes in fixed pages of 8 from the keyword ranking, which the search helper reads as
  * they are: no fast-model pick, and a blackline's clean draft beside it, within the 8 (#1102).
  */
+import { withEvidenceDocs } from './evidenceDocsKit';
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { fail, ok, resultValue } from '../../src/domain/result';
@@ -54,12 +56,13 @@ function setupIn(
   });
   (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs = {
+  const records = (dealId: string) => dealId === 'd1' ? room : other;
+  const docs = withEvidenceDocs({
     attachedRoom: () => 'Attachments',
-    records: (dealId: string) => dealId === 'd1' ? room : other,
-    wanted: async (dealId: string, ids: string[]) => docs.records(dealId).filter((r) => ids.includes(r.docId))
+    records,
+    wanted: async (dealId: string, ids: string[]) => records(dealId).filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-  };
+  });
   const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, meaning });
   return { ai, turns, reads, picks };
 }
@@ -80,13 +83,13 @@ describe('searching documents from the chat, a page at a time', () => {
     expect(ranked.map(({ name }) => name)).toEqual([
       ...RANKED.slice(0, 4), 'Turbine warranty 05 (blackline).pdf', 'Turbine warranty 05.pdf', ...RANKED.slice(6),
     ]);
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     expect(s.reads.map(names)).toEqual([RANKED.slice(0, 8), RANKED.slice(8, 16)]);
   });
 
   it('reads the first and second 8 of the ranking, with no pick, and says how many pages there are', async () => {
     const s = setup(docs(), docs(2));
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     const [first, second] = s.reads.slice(-2);
     expect(names(first)).toEqual(RANKED.slice(0, 8));
     expect(names(second)).toEqual(RANKED.slice(8, 16));
@@ -96,7 +99,7 @@ describe('searching documents from the chat, a page at a time', () => {
 
   it('puts a blackline\'s clean draft just before it, within the 8', async () => {
     const s = setup(docs());
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     const got = names(s.reads[s.reads.length - 1]);
     expect(got).toHaveLength(8);
     expect(got.indexOf('Turbine warranty 05.pdf') + 1).toBe(got.indexOf('Turbine warranty 05 (blackline).pdf'));
@@ -104,7 +107,7 @@ describe('searching documents from the chat, a page at a time', () => {
 
   it('never splits a blackline from its clean draft across pages: the pair starts the next page', async () => {
     const s = setupIn(roomWith('08'), [docs(), docs(2)]);
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     const [first, second] = s.reads.slice(-2).map(names);
     const warranty = (x: string) => `Turbine warranty ${x}.pdf`;
     expect(first).toEqual(['01', '02', '03', '04', '05', '06', '07'].map(warranty));
@@ -114,7 +117,7 @@ describe('searching documents from the chat, a page at a time', () => {
 
   it('names the documents of a page the service took as too long to read together, so none is lost', async () => {
     const s = setupIn(ROOM, [docs()], 4);
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     expect(names(s.reads[s.reads.length - 1])).toEqual(RANKED.slice(0, 4));
     const left = RANKED.slice(4, 8).map((name) => `vdr/${name}`).join('; ');
     expect(s.turns[1].prompt).toContain(`with the others): ${left}. Read them by id or path`);
@@ -122,14 +125,14 @@ describe('searching documents from the chat, a page at a time', () => {
 
   it('can be asked for the last page first: it holds the last 7', async () => {
     const s = setup(docs(4));
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     expect(names(s.reads[s.reads.length - 1])).toEqual(RANKED.slice(24));
     expect(s.turns[1].prompt).toContain('Page 4 of 4.');
   });
 
   it('after the model searches everything, page 2 of documents is the second 8', async () => {
     const s = setup({ ...docs(), what: 'all' }, docs(2));
-    expect((await s.ai.answer(ask('turbine warranty'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('turbine warranty')));
     const footer = 'Page 1 of 4. Ask for page 2 of "documents" for more.';
     expect(s.turns[0].prompt).not.toContain(footer);
     expect(s.turns[1].prompt).toContain(footer);
@@ -138,7 +141,7 @@ describe('searching documents from the chat, a page at a time', () => {
 
   it('a page past the last says how many pages there are, and reads nothing', async () => {
     const s = setup(docs(9));
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     expect(s.reads).toHaveLength(0);
     expect(s.turns[1].prompt).toContain('Documents: no page 9: there are 4 pages.');
   });
@@ -147,7 +150,7 @@ describe('searching documents from the chat, a page at a time', () => {
 describe('what the search helper writes is kept as written', () => {
   it('reaches the next turn with its leading and trailing spacing', async () => {
     const s = setupIn(ROOM, [docs()], Infinity, { text: ' Helper words.\t', sources: [] });
-    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expectOk(await s.ai.answer(ask('Hello')));
     expect(s.turns[1].prompt).toContain('opened');
     expect(s.turns[1].prompt).toContain(' Helper words.\t');
   });
@@ -244,7 +247,7 @@ it('leaves a blank catalog query empty and refuses a blank chat search before ra
   expect(resultValue(await s.ai.rankDocuments!('d1', '  '))).toEqual({
     items: [], meaningIndex: { serving: null, indexed: 0, total: 0, unembedded: 0 },
   });
-  expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+  expectOk(await s.ai.answer(ask('Hello')));
   expect(s.turns[1].prompt).toContain('search without a query');
   expect(rank).not.toHaveBeenCalled();
 });
@@ -286,7 +289,7 @@ describe('a turn whose reply cannot be read', () => {
       const svc = new StandInService(async (c) => (isTurn(c as Call) ? 'Sorry, I cannot help with that.' : '{}'));
       if (afresh) (svc as { converse?: unknown }).converse = undefined;
       const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-      const docs = { attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] };
+      const docs = withEvidenceDocs({ attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] });
       const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
       const result = await ai.answer(ask('Hello'));
       expect(result.ok).toBe(false);
@@ -304,7 +307,7 @@ describe('a repair the service refuses in a kept conversation', () => {
       return isTurn(c as Call) ? 'Sorry, I cannot help with that.' : '{}';
     });
     const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-    const docs = { attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] };
+    const docs = withEvidenceDocs({ attachedRoom: () => 'Attachments', records: () => ROOM, wanted: async () => [] });
     const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
     const result = await ai.answer(ask('Hello'));
     expect(result.ok).toBe(false);

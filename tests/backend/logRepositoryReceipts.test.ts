@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { Mem } from '../adapters/memRepo';
 import { expect, test, vi } from 'vitest';
 import { Journal } from '../../src/backend/operationJournal';
@@ -63,6 +64,6 @@ test.each(['ENOSPC', 'EIO'])('a damaged snapshot refusal keeps its diagnostic (%
   });
   expect(folder.list()).toEqual(['ops.json']);
   refuse = false;
-  expect((await journal.transaction({ writes: [] })).ok).toBe(true);
+  expectOk(await journal.transaction({ writes: [] }));
   expect([...folder.files.values()]).toContain(original);
 });

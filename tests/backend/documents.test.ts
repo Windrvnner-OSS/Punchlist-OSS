@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import { packFingerprints, unpackFingerprints } from '../../src/backend/fingerprintFile';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { deckWithNotes, wordWithComments, emptyWorkbook } from './fixtures/zipOf';
@@ -172,7 +173,8 @@ describe('documents on real folders', () => {
     expect(a.docs.records('d1').map((r) => r.name)).toContain('Side Letter.pdf');
     now = [vdr + path.sep];                                                    // as the deal names it, with a trailing separator
     const names = a.docs.records('d1').map((r) => r.name); expect(names).not.toContain('Side Letter.pdf'); expect(names).toContain('Credit Agreement.pdf');
-    expect((await a.docs.page('d1', { doc: 'Side Letter.pdf', docId: idOf(pdf('side letter')) }, 'p. 1')).ok).toBe(true);   // a citation already made still opens
+    expectOk(await a.docs.page('d1', { doc: 'Side Letter.pdf', docId: idOf(pdf('side letter')) }, 'p. 1'));
+    // a citation already made still opens
     now = null; expect(a.docs.records('d1').map((r) => r.name)).toContain('Side Letter.pdf');   // a deal that cannot be read hides nothing
   });
   it('a deal folder written with / or a trailing separator in another case still keeps its documents', async () => {
@@ -1943,7 +1945,7 @@ describe('a data room that cannot be reached for a while', () => {
     // another PC reading the shared folder meanwhile still has them all
     expect(pc(path.dirname(vdr), 'home').docs.records('d1').length).toBe(N);
     fs.renameSync(`${vdr}-away`, vdr);
-    for (let i = 0; i < N; i += 7) expect((await open(i)).ok).toBe(true);
+    for (let i = 0; i < N; i += 7) expectOk(await open(i));
     expect((await a.docs.wanted('d1', ids)).length).toBe(N);
   });
 
@@ -1967,7 +1969,7 @@ describe('a data room that cannot be reached for a while', () => {
       const r = await open(3); expect(!r.ok && r.error.kind).toBe('notFound');
       expect(a.docs.records('d1').length).toBe(N); expect(said()).not.toMatch(TOOK); expect(a.docs.away('d1', [ids[3]])).toEqual([ids[3]]);   // an i/o error is the data room not answering, as indexing takes it: a check waits for it
     } finally { s1.mockRestore(); s2.mockRestore(); s3.mockRestore(); }
-    expect((await open(3)).ok).toBe(true);
+    expectOk(await open(3));
   });
 
   it('a file deleted, a subfolder deleted whole, and a new version saved over a file, each seen with the folder there, still leave the deal', async () => {
@@ -2071,7 +2073,8 @@ describe('a data room that cannot be reached for a while', () => {
     const s2 = vi.spyOn(fs, 'existsSync').mockImplementation((p) => exists(p === old ? now : p));
     try { await indexAll(a, vdr); } finally { s1.mockRestore(); s2.mockRestore(); }
     const r = a.docs.records('d1').find((x) => x.docId === ids[6])!; expect(r.rel).toBe('06 Legal/AGREEMENT 6.pdf'); expect(r.copies).toBeUndefined();
-    expect(said()).toMatch(/"left":\{"folder":"[^"]*","rel":"06 Legal\/Agreement 6.pdf"\}/); expect((await open(6)).ok).toBe(true);
+    expect(said()).toMatch(/"left":\{"folder":"[^"]*","rel":"06 Legal\/Agreement 6.pdf"\}/);
+    expectOk(await open(6));
   });
 
   it('a read of the folder that loses files from its listing because the folder stops answering part-way takes none of them out', async () => {

@@ -1,15 +1,17 @@
 // @vitest-environment node
-import { docsHash } from '../../src/backend/rounds';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { combineOwnLooks, groupOwnChunks } from '../../src/backend/ownReads';
+import { docsHash } from '../../src/backend/rounds';
 import {
-  affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, seedCheckBaseline, sentNames, setup, val,
+  affectsShown, checkLines, deal, itemsIn, recordsIn, listedIds, Mem, OK, sentNames, setup, val,
   type Call,
 } from './reviewKit';
 import {
   allNames, arrivals, base, baseline, evidence, evidenceCheck, findings, gapArrival, items,
   namedForFinding, namedForItem, namesOf,
 } from './arrivalEvidenceKit';
+
+import { citedItems, nineSources, quotedPlace, seedBaseline, sourceChecklist, sourceItem } from './ownReadsKit';
 
 describe('arrival evidence at deal scale', () => {
   let result: Awaited<ReturnType<typeof evidence>>;
@@ -53,16 +55,31 @@ describe('arrival evidence at deal scale', () => {
   });
 });
 
-const nineSources = [base, ...arrivals.slice(0, 8)];
-const sourceItem = items[0];
-/** a page-1 place with a quote the stand-in document is read to hold (#1678's fixtures need quotes to be confirmed) */
-const quotedPlace = (docId: string) => ({ doc: docId, page: 1, quote: 'As the item requires.' });
 const places = nineSources.map((record) => quotedPlace(record.docId));
-const sourceChecklist = () => ({ broad: [sourceItem], product: [], sector: [] });
 
-const seedBaseline = (
-  shared: Mem, settled = [sourceItem], sourcesFor: (item: typeof sourceItem) => typeof nineSources = () => nineSources,
-) => seedCheckBaseline(shared, settled, sourcesFor);
+it('folds checklist replies in item order', async () => {
+  const shared = new Mem();
+  const selected = items.slice(0, 3);
+  const [first, second, third] = selected.map(({ id }) => id);
+  seedBaseline(shared, selected, () => [base]);
+  const s = setup((call) => ({
+    items: citedItems(call).items.reverse().map((row) =>
+      row.id === second ? { id: second, result: 'more', need: 'The executed schedule' } : row),
+  }), { d1: [base] }, {
+    shared, installId: 'pc', checklist: () => ({ broad: selected, product: [], sector: [] }),
+  });
+  try {
+    await deal(s.repo);
+    val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+    const nextLookIds = s.agentCalls.filter(({ prompt }) => prompt.includes('This is turn 1 of'))
+      .flatMap(({ prompt }) => recordsIn(prompt).map(({ tag }) => tag));
+    const foldedIds = checkLines(shared).slice(selected.length).flatMap(({ item }) => item ? [item] : []);
+    expect(foldedIds).toEqual([first, third, second]);
+    expect(nextLookIds).toEqual([second]);
+  } finally {
+    await s.ai.close();
+  }
+});
 
 it('sends every baseline file to each item when a shared-document batch rolls over', async () => {
   const shared = new Mem();
@@ -137,11 +154,20 @@ it('sends all nine agent citations to Standard', async () => {
 
 const retryArrival = arrivals[0];
 
-async function arrivalRetry(reply: (call: Call) => unknown, available = () => true) {
+async function arrivalRetry(reply: (call: Call) => unknown, available = () => true, departAfterPlan = false) {
   const shared = new Mem();
   const recs = { d1: [base] };
+  let gone: typeof recs.d1 = [];
+  if (departAfterPlan) {
+    const append = shared.append.bind(shared);
+    vi.spyOn(shared, 'append').mockImplementation((name, text) => {
+      append(name, text);
+      if (!text.includes('"plan":') || !text.includes(`"also":["${retryArrival.docId}"]`)) return;
+      gone = [retryArrival];
+    });
+  }
   const s = setup(reply, recs, {
-    shared, installId: 'pc', checklist: sourceChecklist,
+    shared, installId: 'pc', checklist: sourceChecklist, goneRecords: () => gone,
     affects: () => ({ affected: [`${sourceItem.id} ${retryArrival.docId}`] }),
     wanted: async (_dealId, ids) => recs.d1.filter((record) =>
       ids.includes(record.docId) && (record !== retryArrival || available()))
@@ -156,6 +182,17 @@ async function arrivalRetry(reply: (call: Call) => unknown, available = () => tr
 
 const okItems = (call: Call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, ...OK(call) })) });
 
+it('names a departed triggering arrival and judges on the surviving baseline', async () => {
+  const s = await arrivalRetry(okItems, () => true, true);
+  val(await s.ai.firstPass('d1'));
+  const lines = checkLines(s.shared);
+  expect(lines.flatMap((line) => line.plan?.pieces ?? []).at(-1)?.also).toEqual([retryArrival.docId]);
+  const look = lines.flatMap((line) => line.looked?.items ?? []).at(-1);
+  expect(look).toMatchObject({ result: 'ok', docs: [base.docId] });
+  const [item] = val(await s.ai.checklist('d1'));
+  expect(item).toMatchObject({ result: 'satisfied', why: expect.stringContaining(retryArrival.name) });
+});
+
 it.each(['missing', 'too long'])('flags a baseline-only fast reply when a named arrival is %s', async (failure) => {
   const s = await arrivalRetry((call) => {
     if (failure === 'too long' && call.model === 'fast' && sentNames(call).includes(retryArrival.name)) {
@@ -165,11 +202,16 @@ it.each(['missing', 'too long'])('flags a baseline-only fast reply when a named 
   }, () => failure !== 'missing');
   val(await s.ai.firstPass('d1'));
   const fast = s.calls.filter((call) => call.model === 'fast');
-  expect(sentNames(fast.at(-1)!)).toEqual([base.name]);
+  expect(fast.flatMap(sentNames).includes(base.name)).toBe(failure !== 'missing');
   const look = checkLines(s.shared).flatMap((line) => line.looked?.items ?? []).at(-1);
-  expect(look).toMatchObject({ result: 'held', docs: [base.docId] });
+  expect(look).toMatchObject({ result: 'held', docs: failure === 'missing' ? [] : [base.docId] });
   const standard = s.calls.filter((call) => call.model === 'standard');
   expect(allNames(standard)).toEqual(namesOf(failure === 'missing' ? [base] : [base, retryArrival]));
+  if (failure === 'too long') {
+    const [item] = val(await s.ai.checklist('d1'));
+    expect(item.result).toBe('satisfied');
+    expect(item.why).toBeUndefined();
+  }
 });
 
 it.each(['missing', 'too long'])('leaves a baseline-only standard reply unsettled when an arrival is %s', async (
@@ -184,7 +226,8 @@ it.each(['missing', 'too long'])('leaves a baseline-only standard reply unsettle
   }, () => failure !== 'missing');
   val(await s.ai.firstPass('d1'));
   const standard = s.calls.filter((call) => call.model === 'standard');
-  expect(sentNames(standard.at(-1)!)).toEqual([base.name]);
+  expect(standard.length ? sentNames(standard.at(-1)!) : [])
+    .toEqual([base.name]);
   const check = checkLines(s.shared).filter((line) => line.item === sourceItem.id).at(-1);
   expect(check?.result).toBe('unsettled');
 });
@@ -225,7 +268,7 @@ it('does not credit an arrival from an unusable standard reply to a baseline-onl
   }, () => available);
   val(await s.ai.firstPass('d1'));
   const standard = s.calls.filter((call) => call.model === 'standard');
-  expect(standard.map(sentNames)).toEqual([namesOf([base, retryArrival]), [base.name]]);
+  expect(standard.map(sentNames)).toEqual([namesOf([base, retryArrival])]);
   const check = checkLines(s.shared).filter((line) => line.item === sourceItem.id).at(-1);
   expect(check?.result).toBe('unsettled');
 });
@@ -275,12 +318,6 @@ it('shares each of three fast chunks of 21 documents within each round block acr
     const calls = fast.filter((call) => itemsIn(call).some(({ tag }) => tag === item.id));
     expect(calls.flatMap(sentNames).sort()).toEqual(namesOf([...baseline, ...namedForItem]));
   }
-});
-
-const citedItems = (call: Call) => ({
-  items: itemsIn(call).map(({ tag }) => ({
-    id: tag, result: 'ok', where: listedIds(call).map(quotedPlace),
-  })),
 });
 
 it('uses code-unit document order for wide chunks under a different collation', async () => {
@@ -365,7 +402,7 @@ it.each(['ok', 'halved', 'none', 'unsendable', 'refused'])('combines a wide look
     return;
   }
   if (mode === 'unsendable') {
-    expect(check).toMatchObject({ result: 'unsettled', why: expect.stringMatching(/document.*could not be read/i) });
+    expect(check).toMatchObject({ result: 'unsettled', why: expect.stringContaining(missing.name) });
     return;
   }
   expect(look).toMatchObject({ result: 'ok', same: true });
@@ -377,22 +414,23 @@ it.each(['ok', 'halved', 'none', 'unsendable', 'refused'])('combines a wide look
   }
 });
 
-it('combines successful citations, keeps weak replies, and gives findings precedence', () => {
+it('keeps weak replies and uses the latest successful conclusion', () => {
   const first = { kind: 'ok' as const, where: [{ doc: base.name, docId: base.docId, loc: 'p. 1' }] };
   const second = { kind: 'ok' as const, where: [{ doc: arrivals[0].name, docId: arrivals[0].docId, loc: 'p. 2' }] };
   const weak = { kind: 'weak' as const, why: 'A batch failed.' };
   const finding = { kind: 'finding' as const, title: 'Issue', workstream: 'Legal', body: [], sources: [] };
   expect(combineOwnLooks(first, second)).toEqual({ kind: 'ok', where: [...first.where, ...second.where] });
   expect(combineOwnLooks(first, weak)).toBe(weak);
-  expect(combineOwnLooks(weak, finding)).toBe(finding);
-  expect(combineOwnLooks(finding, weak)).toBe(finding);
+  expect(combineOwnLooks(weak, finding)).toBe(weak);
+  expect(combineOwnLooks(finding, weak)).toBe(weak);
+  expect(combineOwnLooks(finding, second)).toBe(second);
 });
 
 it('groups identical chunks in document ID order without changing the source lists', () => {
   const [first, second] = items;
   const reversed = [...nineSources].reverse();
   const own = new Map([[first.id, reversed], [second.id, nineSources]]);
-  expect(groupOwnChunks([first, second], own, 8)).toEqual([
+  expect(groupOwnChunks([first, second], own, 8).map(({ items, docs }) => ({ items, docs }))).toEqual([
     { items: [first, second], docs: nineSources.slice(0, 8) },
     { items: [first, second], docs: nineSources.slice(8) },
   ]);

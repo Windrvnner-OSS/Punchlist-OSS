@@ -11,6 +11,8 @@ import { accountProofServer } from './providerProofAccount';
 import { noted } from '../../src/ports/errorNotes';
 import { signInWait } from './providerDeadlines';
 
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+
 test('built Claude CLI signs in through Models with the API key and version', async () => {
   const api = fakeApi();
   const seen: Request[] = [];
@@ -24,7 +26,7 @@ test('built Claude CLI signs in through Models with the API key and version', as
   expect(new URL(seen[0].url).pathname).toBe('/v1/models');
   expect(seen[0].headers.get('authorization')).toBe('Bearer fixture-key');
   expect(seen[0].headers.get('anthropic-version')).toBe('2026-10-21');
-}, processTimeout);
+});
 
 async function prepareDeal(run: (argv: string[]) => Promise<string>, home: string) {
   await mkdir(path.join(home, 'team'));
@@ -44,6 +46,7 @@ function verifyAnswer(answer: string) {
 }
 
 const claudeProviders = ['claude', 'bedrock', 'vertex'] as const;
+const proofAsk = ['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json'];
 
 test.each(claudeProviders)('built %s CLI returns a cited answer from a PDF', async (provider) => {
   const api = claudeProofServer(provider);
@@ -51,7 +54,7 @@ test.each(claudeProviders)('built %s CLI returns a cited answer from a PDF', asy
   await providerProof(provider, api.serve, async ({ run, home }) => {
     await run(['login'], 'fixture-key');
     await prepareDeal(run, home);
-    verifyAnswer(await run(['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json']));
+    verifyAnswer(await run(proofAsk));
   });
   const pdf = await readFile(PDF);
   const paths = seen.map((request) => new URL(request.url).pathname);
@@ -94,31 +97,61 @@ test.each(claudeProviders)('built %s CLI returns a cited answer from a PDF', asy
   expect(inference).toMatchObject({ anthropic_version: version });
   expect(inference).not.toHaveProperty('model');
   expect(JSON.stringify(inference)).toContain('"media_type":"application/pdf"');
-}, processTimeout);
+});
 
-test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cited SSE reply', async () => {
-  const account = accountProofServer();
-  const { api, attempts } = account;
+type AccountProof = ReturnType<typeof accountProofServer>;
+
+async function withAccountDeal(account: AccountProof, work: (ask: () => Promise<string>) => Promise<void>) {
   await providerProof('chatgpt', account.serve, async ({ run, home }) => {
     await account.signIn(run);
     await prepareDeal(run, home);
-    await expect.poll(account.grants).toEqual(['authorization_code', 'refresh_token']);
-    const ask = () => run(['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json']);
+    // The initial credential expires in the fixture. Wait for the host to exchange it, not for a fixed delay.
+    await vi.waitFor(() => {
+      expect(account.grants()).toEqual(['authorization_code', 'refresh_token']);
+    }, { timeout: processTimeout / 2 });
+    await work(() => run(proofAsk));
+  });
+}
+
+test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cited SSE reply', async () => {
+  const account = accountProofServer();
+  await withAccountDeal(account, async (ask) => {
     verifyAnswer(await ask());
-    for (const scenario of ['busy', 'empty', 'cutoff', 'forbidden', 'disconnect', 'context'] as const) {
+    expect(account.refreshes()).toBe(1);
+  });
+  const requests = account.api.sent.filter((request) => request.path === '/v1/responses');
+  expect(requests).not.toHaveLength(0);
+  expect(requests.some((request) => request.auth === 'Bearer access-2')).toBe(true);
+});
+
+// Give the intentional retry sleeps a separate budget from the account lifecycle and from terminal failures.
+test('built ChatGPT account CLI recovers from busy, empty and cut-off replies', async () => {
+  const account = accountProofServer();
+  const { attempts } = account;
+  await withAccountDeal(account, async (ask) => {
+    verifyAnswer(await ask());
+    for (const scenario of ['busy', 'empty', 'cutoff'] as const) {
       account.inject(scenario);
-      const result = await ask();
-      if (scenario === 'busy' || scenario === 'empty' || scenario === 'cutoff') {
-        verifyAnswer(result);
-        expect(attempts).toHaveLength(scenario === 'busy' ? 3 : 2);
-        if (scenario === 'busy') {
-          expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(2850);
-          expect(attempts[2] - attempts[1]).toBeGreaterThanOrEqual(2850);
-        }
-      } else {
-        expect(JSON.parse(result).data.state).toBe('failed');
-        expect(attempts).toHaveLength(scenario === 'disconnect' ? 3 : 1);
+      verifyAnswer(await ask());
+      expect(attempts).toHaveLength(scenario === 'busy' ? 3 : 2);
+      if (scenario === 'busy') {
+        expect(attempts[1] - attempts[0]).toBeGreaterThanOrEqual(2850);
+        expect(attempts[2] - attempts[1]).toBeGreaterThanOrEqual(2850);
       }
+    }
+    expect(account.refreshes()).toBe(1);
+  });
+});
+
+test('built ChatGPT account CLI keeps its sign-in through terminal failures and renews on 401', async () => {
+  const account = accountProofServer();
+  const { api, attempts } = account;
+  await withAccountDeal(account, async (ask) => {
+    verifyAnswer(await ask());
+    for (const scenario of ['forbidden', 'disconnect', 'context'] as const) {
+      account.inject(scenario);
+      expect(JSON.parse(await ask()).data.state).toBe('failed');
+      expect(attempts).toHaveLength(scenario === 'disconnect' ? 3 : 1);
     }
     expect(account.refreshes()).toBe(1);
     account.inject('unauthorized');
@@ -127,33 +160,38 @@ test('built ChatGPT account CLI exchanges a callback, refreshes, and reads a cit
     expect(account.refreshes()).toBe(2);
   });
   const requests = api.sent.filter((request) => request.path === '/v1/responses');
-  expect(requests).not.toHaveLength(0);
-  expect(requests.some((request) => request.auth === 'Bearer access-2')).toBe(true);
   expect(requests.at(-1)).toMatchObject({ auth: 'Bearer access-3', body: { store: false, stream: true } });
   const pdf = await readFile(PDF);
   const inline = 'data:application/pdf;base64,' + pdf.toString('base64');
   expect(requests.at(-1)?.body.input).toContainEqual(expect.objectContaining({
     content: expect.arrayContaining([expect.objectContaining({ type: 'input_file', file_data: inline })]),
   }));
-}, processTimeout);
+});
 
-test.each(claudeProviders)('built %s CLI classifies inference failures', async (provider) => {
+test.each(claudeProviders)('built %s CLI recovers from busy and empty replies', async (provider) => {
   const api = claudeProofServer(provider);
-  await providerProof(provider, api.serve, async ({ run, home, invoke }) => {
+  await providerProof(provider, api.serve, async ({ run, home }) => {
     await run(['login'], 'fixture-key');
     await prepareDeal(run, home);
-    const args = ['ask', '--message', QUESTION, '--deal', '1', '-f', PDF, '--format', 'json'];
-    const ask = () => run(args);
     api.inject('busy');
-    verifyAnswer(await ask());
+    verifyAnswer(await run(proofAsk));
     expect(api.attempts).toHaveLength(3);
     const [rateLimited, unavailable, recovered] = api.attempts;
     expect(unavailable.at - rateLimited.at).toBeGreaterThanOrEqual(2850);
     expect(recovered.at - unavailable.at).toBeGreaterThanOrEqual(2850);
 
     api.inject('empty');
-    verifyAnswer(await ask());
+    verifyAnswer(await run(proofAsk));
     expect(api.attempts).toHaveLength(2);
+  });
+});
+
+test.each(claudeProviders)('built %s CLI classifies inference failures', async (provider) => {
+  const api = claudeProofServer(provider);
+  await providerProof(provider, api.serve, async ({ run, home, invoke }) => {
+    await run(['login'], 'fixture-key');
+    await prepareDeal(run, home);
+    const ask = () => run(proofAsk);
 
     for (const fault of ['forbidden', 'disconnect', 'context'] as const) {
       api.inject(fault);
@@ -168,7 +206,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     expect(api.attempts).toHaveLength(2);
 
     api.inject('unauthorized');
-    const pending = invoke(args);
+    const pending = invoke(proofAsk);
     void pending.catch((error) => noted(error, 'a failure this test lets happen'));
     await vi.waitFor(async () => {
       const status = JSON.parse(await run(['login', '--status', '--format', 'json'])).data;
@@ -186,7 +224,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     const retry = api.attempts[1];
     expect(retry.auth).toBe(provider === 'vertex' ? 'replacement-key' : 'Bearer replacement-key');
   });
-}, processTimeout);
+});
 
 test('the provider harness does not follow a redirect even to another loopback path', async () => {
   const requests: string[] = [];
@@ -199,7 +237,4 @@ test('the provider harness does not follow a redirect even to another loopback p
   });
   expect(requests.length).toBeGreaterThan(0);
   expect(new Set(requests)).toEqual(new Set(['/v1/models']));
-}, processTimeout);
-
-vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
-export const keepDefaultDeadlines = true;
+});

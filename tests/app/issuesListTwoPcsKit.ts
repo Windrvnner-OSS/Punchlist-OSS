@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect } from 'vitest';
 import { LogRepository } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
@@ -46,7 +47,7 @@ export async function twoPcs() {
   const a = pc('PC A', 'aroe');
   const b = pc('PC B', 'broe');
   const created = await a.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-  expect(created.ok).toBe(true);
+  expectOk(created);
   await syncAll(a, b);
   const [dealId] = Object.keys(a.store.get().deals);
   expect(b.store.get().deals[dealId]).toBeTruthy();

@@ -7,6 +7,7 @@ import type { Folder } from '../../src/backend/logRepository';
 import { describe, it, expect, vi } from 'vitest';
 import { contract, type Made } from './contract';
 import { Mem, memRepo, quota } from './memRepo';
+import { expectOk } from '../expectOk';
 import { mockDocuments } from './mocks';
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -71,9 +72,13 @@ describe('mock document service', () => {
     const started = await docs.index('d1', [{
       path: 'C:/Deals/Proseware/A', label: 'A', files: 40, size: '0.1 GB', indexed: 0, reviewed: 0,
     }]);
-    expect(started.ok).toBe(true);
+    expectOk(started);
     let done = false; let polls = 0;
-    while (!done && polls++ < 60) { const p = await docs.poll('d1'); expect(p.ok).toBe(true); if (p.ok) done = p.value.done; }
+    while (!done && polls++ < 60) {
+      const p = await docs.poll('d1');
+      expectOk(p);
+      if (p.ok) done = p.value.done;
+    }
     expect(done).toBe(true); expect(announced).toBe(1);
     await docs.poll('d1'); expect(announced).toBe(1);
   });

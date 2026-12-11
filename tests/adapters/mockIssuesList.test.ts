@@ -1,10 +1,15 @@
 // The stand-in for reading an issues list: a text file's numbered lines are its points, a line that does not start
 // with a number carries the point above it on, and a point repeats a finding or an earlier point as the stand-in
 // duplicate check pairs checklist items.
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { describe, it, expect } from 'vitest';
 import { mockAi, mockDocuments } from './mocks';
 
-const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
+const val = <T,>(r: Result<T>) => {
+  expectOk(r);
+  return r.value;
+};
 async function read(text: string, findings: { id: string; title: string; text: string }[] = []) {
   const opts = { latency: [0, 0] as [number, number] };
   const doc = val(await mockDocuments(opts).attach('d1', { name: 'list.txt', bytes: new TextEncoder().encode(text) }));

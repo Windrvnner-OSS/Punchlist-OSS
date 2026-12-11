@@ -1,5 +1,6 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { preview } from './recordCatalogFixture';
 import { deferred } from '../host/hostLifecycleHarness';
@@ -34,7 +35,7 @@ async function createFixtureDeal(
   input: Omit<typeof form, 'folders'> & { folders: (typeof debt)[] },
 ) {
   const before = new Set(Object.keys(store.get().deals));
-  expect((await store.dispatch(CreateDeal, { ...input, indexHere: true })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { ...input, indexHere: true }));
   return { deal: Object.values(store.get().deals).find(({ id }) => !before.has(id)) };
 }
 
@@ -78,7 +79,7 @@ describe('folder actions', () => {
       id, folders: expect.arrayContaining([expect.objectContaining({ path: permits.path })]),
     });
     await store.dispatch(RemoveFolder, { dealId: id, path: permits.path });
-    expect((await store.dispatch(AddFolders, { dealId: id, folders: [permits], indexHere: true })).ok).toBe(true);
+    expectOk(await store.dispatch(AddFolders, { dealId: id, folders: [permits], indexHere: true }));
     expect(store.get().deals[id].folders.map(({ path }) => path)).toEqual([debt.path, permits.path, insurance.path]);
     expect(index.mock.calls[1][1]).toEqual([{ ...permits, indexed: 0, reviewed: 0 }]);
     const nested = { ...debt, path: debt.path + '/Term sheets' };
@@ -92,10 +93,10 @@ describe('folder actions', () => {
     await store.dispatch(RemoveFolder, { dealId: id, path: debt.path });
     await store.dispatch(RemoveFolder, { dealId: id, path: insurance.path });
     const [finished, unfinished] = store.get().deals[id].removed;
-    expect((await store.dispatch(RestoreFolder, { dealId: id, path: finished.path, indexHere: true })).ok).toBe(true);
+    expectOk(await store.dispatch(RestoreFolder, { dealId: id, path: finished.path, indexHere: true }));
     expect(index).toHaveBeenCalledTimes(2);
     const restored = await store.dispatch(RestoreFolder, { dealId: id, path: unfinished.path, indexHere: true });
-    expect(restored.ok).toBe(true);
+    expectOk(restored);
     expect(index.mock.calls[2][1]).toEqual([partial]);
     expect(store.get().deals[id].removed).toEqual([]);
   });

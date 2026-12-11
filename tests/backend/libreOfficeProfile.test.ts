@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { runSync } from '../processChild';
 import { startChild } from '../processChild';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { endLeftovers, holdFolder, processesUsing } from '../../src/backend/libreOfficeProfile';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { makeZombie } from './zombieProcess';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
@@ -21,13 +21,17 @@ const scratch = () => {
   return path.join(dir, 'lo');
 };
 /** a pid that belonged to a process that has ended */
-const deadPid = (): number => {
-  const result = runSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { timeout: 5_000 });
-  if (result.error) throw result.error;
-  const pid = Number(result.stdout);
-  if (!(pid > 0)) throw new Error(`no process number came back: ${result.stderr}`);
-  return pid;
-};
+async function deadPid(): Promise<number> {
+  const child = startChild({
+    name: 'the fixture for an ended LibreOffice profile owner',
+    file: process.execPath,
+    args: ['-e', ''],
+  });
+  const result = await child.result;
+  expect(result.code).toBe(0);
+  if (!child.pid) throw new Error('The LibreOffice profile owner fixture did not report a PID');
+  return child.pid;
+}
 /** waits until the processes carrying the profile argument are running */
 const running = async (url: string, count: number) => {
   const end = Date.now() + 10000;
@@ -51,6 +55,47 @@ afterEach(async () => {
 });
 const named = (profile: string, pid: number, slot: number) => `${profile}-${pid}-${slot}`;
 
+async function expectLockedStaleProfileRecovery(profile: string, stale: string, otherDead?: string): Promise<void> {
+  const busy = Object.assign(new Error('EBUSY: stale settings folder is locked'), { code: 'EBUSY' });
+  let locked = true;
+  const real = fs.rmSync;
+  const refuse = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+    if (String(target) === stale && locked) throw busy;
+    return real(target, options);
+  });
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  const removalNote = { what: 'removing a settings folder of an ended process', text: busy.message };
+  try {
+    const runs = await Promise.allSettled([holdFolder(profile), holdFolder(profile)]);
+    for (const run of runs) {
+      if (run.status === 'fulfilled') run.value.free();
+    }
+    const folders = runs.map((run) => {
+      if (run.status === 'rejected') throw run.reason;
+      return run.value.folder;
+    });
+    expect(folders.sort()).toEqual([named(profile, process.pid, 2), named(profile, process.pid, 3)]);
+    expect(fs.existsSync(stale)).toBe(true);
+    if (otherDead !== undefined) expect(fs.existsSync(otherDead)).toBe(false);
+    expect(refuse).toHaveBeenCalledWith(stale, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    expect(notes).toEqual([removalNote]);
+
+    const retry = await holdFolder(profile);
+    retry.free();
+    expect(retry.folder).not.toBe(stale);
+    expect(notes).toEqual([removalNote, removalNote]);
+    locked = false;
+    const recovered = await holdFolder(profile);
+    recovered.free();
+    expect(fs.existsSync(stale)).toBe(false);
+    expect(notes).toEqual([removalNote, removalNote]);
+  } finally {
+    installErrorNotes(undefined);
+    refuse.mockRestore();
+  }
+}
+
 describe('a settings folder belongs to the process named in its folder name', () => {
   it('two runs at once get two folders and a freed folder is reused', async () => {
     const profile = scratch();
@@ -67,7 +112,7 @@ describe('a settings folder belongs to the process named in its folder name', ()
 
   it('a folder of an ended process is removed and this process makes its own', async () => {
     const profile = scratch();
-    const old = named(profile, deadPid(), 1);
+    const old = named(profile, await deadPid(), 1);
     fs.mkdirSync(path.join(old, 'user'), { recursive: true });
     const held = await holdFolder(profile);
     expect(held.folder).toBe(named(profile, process.pid, 1));
@@ -95,6 +140,13 @@ describe('a settings folder belongs to the process named in its folder name', ()
     expect(held.folder).toBe(earlier);
     expect(fs.existsSync(path.join(earlier, 'user', 'old.txt'))).toBe(false);
     held.free();
+  });
+
+  it('skips and retries a locked stale folder without a leftover process', async () => {
+    const profile = scratch();
+    const stale = named(profile, process.pid, 1);
+    fs.mkdirSync(stale);
+    await expectLockedStaleProfileRecovery(profile, stale);
   });
 
   it('a folder of a process that is still running is left alone', async () => {
@@ -128,7 +180,7 @@ describe('runs that start together', () => {
 describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of an ended owner\'s folder', () => {
   it('end before the folder is removed; other profiles\' processes are not touched', async () => {
     const profile = scratch();
-    const old = named(profile, deadPid(), 1);
+    const old = named(profile, await deadPid(), 1);
     fs.mkdirSync(old, { recursive: true });
     carrying(`-env:UserInstallation=${pathToFileURL(old).href}`);
     carrying(`-env:UserInstallation=${pathToFileURL(old).href}`);
@@ -175,29 +227,62 @@ describe.skipIf(process.platform !== 'linux')('leftover LibreOffice processes of
     second.free();
   });
 
-  it('a folder that could not be removed is never handed out as idle', async () => {
+  it.each(['first', 'last'])('an unremovable folder is never handed out as idle (listed %s)', async (order) => {
     const profile = scratch();
     const stale = named(profile, process.pid, 1);
     fs.mkdirSync(stale, { recursive: true });
-    const otherDead = named(profile, deadPid(), 1);
+    const otherDead = named(profile, await deadPid(), 1);
     fs.mkdirSync(otherDead, { recursive: true });
     carrying(`-env:UserInstallation=${pathToFileURL(stale).href}`);
     carrying(`-env:UserInstallation=${pathToFileURL(otherDead).href}`);
-    await running(pathToFileURL(stale).href, 1);
-    const real = fs.rmSync;
-    const refuse = vi.spyOn(fs, 'rmSync').mockImplementation((target, options) => {
-      if (String(target) === stale) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
-      return real(target, options);
-    });
+    await Promise.all([running(pathToFileURL(stale).href, 1), running(pathToFileURL(otherDead).href, 1)]);
+    const read = fs.readdirSync;
+    const listing = vi.spyOn(fs, 'readdirSync').mockImplementation(((folder: fs.PathLike, options?: never) => {
+      const names = read(folder, options);
+      if (folder !== path.dirname(profile) || options !== undefined) return names;
+      const others = names.filter((name) => name !== path.basename(stale));
+      if (!names.includes(path.basename(stale))) return others;
+      return order === 'first' ? [path.basename(stale), ...others] : [...others, path.basename(stale)];
+    }) as typeof fs.readdirSync);
     try {
-      const [first, second] = await Promise.allSettled([holdFolder(profile), holdFolder(profile)]);
-      expect(first.status).toBe('rejected');
-      if (second.status === 'fulfilled') {
-        expect(second.value.folder).not.toBe(stale);
-        second.value.free();
-      }
+      await expectLockedStaleProfileRecovery(profile, stale, otherDead);
     } finally {
-      refuse.mockRestore();
+      listing.mockRestore();
+    }
+  });
+
+  it('keeps a stale folder when its leftover cannot be stopped and retries on the next call', async () => {
+    const profile = scratch();
+    const stale = named(profile, process.pid, 1);
+    fs.mkdirSync(stale);
+    const url = pathToFileURL(stale).href;
+    const child = carrying(`-env:UserInstallation=${url}`);
+    await running(url, 1);
+    expect(processesUsing(url)).toEqual([child.pid]);
+
+    const stopFailure = Object.assign(new Error('EPERM: cannot stop leftover LibreOffice'), { code: 'EPERM' });
+    const refuse = { kill: () => { throw stopFailure; } };
+    const removal = vi.spyOn(fs, 'rmSync');
+    const notes: ErrorNote[] = [];
+    installErrorNotes((note) => notes.push(note));
+    const stopNote = { what: 'stopping LibreOffice left by an ended process', text: stopFailure.message };
+    try {
+      for (const expectedNotes of [[stopNote], [stopNote, stopNote]]) {
+        const held = await holdFolder(profile, refuse);
+        held.free();
+        expect(held.folder).toBe(named(profile, process.pid, 2));
+        expect(notes).toEqual(expectedNotes);
+        expect(fs.existsSync(stale)).toBe(true);
+        expect(removal.mock.calls.some(([target]) => target === stale)).toBe(false);
+      }
+
+      const recovered = await holdFolder(profile);
+      recovered.free();
+      expect(fs.existsSync(stale)).toBe(false);
+      expect(notes).toEqual([stopNote, stopNote]);
+    } finally {
+      removal.mockRestore();
+      installErrorNotes(undefined);
     }
   });
 

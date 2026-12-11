@@ -3,6 +3,7 @@
 // its own copy of the data room and syncs its own folder; a link stands in for OneDrive; the model is a stand-in.
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
@@ -818,7 +819,8 @@ describe('two PCs share a deal\'s checks', () => {
       // as when the round stalls and is written off: an `abandoned` line for it
       fs.writeFileSync(`${p.sync.A}/checks-ghost-${p.dealId}.jsonl`, JSON.stringify({ v: 1, at: new Date().toISOString(), n: 1e9, pc: 'ghost', abandoned: { round: quick } }) + '\n');
       await until('the round to be written off', () => { p.net.now(); return roundsOf(p.sync.A, p.dealId).get(quick!)?.end?.kind === 'abandoned'; }, 10000); held = false; release();
-      const r = await ask; expect(r.ok, r.ok ? '' : r.error.message).toBe(true);
+      const r = await ask;
+      expectOk(r);
       const ends = [...roundsOf(p.sync.A, p.dealId).values()].filter((x) => x.def.kind === 'quick').map((x) => [x.def.id === quick, x.end?.kind]);
       expect(ends).toEqual(expect.arrayContaining([[true, 'abandoned'], [false, 'done']]));
     } finally { await p.close(); }

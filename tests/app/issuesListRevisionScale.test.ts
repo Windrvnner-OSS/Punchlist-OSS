@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import {
   CreateFinding
@@ -21,12 +22,12 @@ describe('a revised list under the same name, at deal scale', () => {
     // the revised list repeats its first 1,500 points as they were, and the comparison names none of them
     const r = await b.store.dispatch(ImportIssuesList,
       { dealId, doc: 'doc_v2', list: LIST, points: pts('revised', 1500) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(b.store.get().ui.toasts.at(-1)?.text).toBe('Imported 500 findings · 1,500 already raised');
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(N + 500);
     expect(Object.keys(p.store.get().conflicts)).toEqual([]); }
-    expect((await a.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' })).ok).toBe(true);
+    expectOk(await a.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' }));
     await syncAll(a, b);
     for (const p of [a, b]) { const left = findingsOf(p, dealId);
     expect(left.length).toBe(N);
@@ -45,7 +46,7 @@ describe('a revised list under the same name, at deal scale', () => {
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(2 * N);
     expect(Object.keys(p.store.get().conflicts)).toEqual([]);
     expect(v1(p).length).toBe(N); }
-    expect((await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' })).ok).toBe(true);
+    expectOk(await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_v2' }));
     await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(N); expect(v1(p).length).toBe(N); }
   });
@@ -62,7 +63,7 @@ describe('a revised list under the same name, at deal scale', () => {
       { dealId, doc: 'doc_x', list: 'Seller issues.pdf', points: small('first wrote') });
     await b.store.dispatch(ImportIssuesList,
       { dealId, doc: 'doc_y', list: 'Lender issues.pdf', points: small('revised') });
-    expect((await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_y' })).ok).toBe(true);
+    expectOk(await b.store.dispatch(RemoveIssuesList, { dealId, doc: 'doc_y' }));
     await syncAll(a, b); await syncAll(a, b);
     for (const p of [a, b]) { expect(findingsOf(p, dealId).length).toBe(200);
     expect(findingsOf(p, dealId).every((f) => f.onLists!.map((m) => m.doc).join() === 'doc_x')).toBe(true); }

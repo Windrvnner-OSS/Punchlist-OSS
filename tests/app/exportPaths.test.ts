@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -83,7 +84,7 @@ it('creates a complete new Q&A log at the first free destination from a cold cli
   const fresh = await freshStore(made.store, dealId);
   fresh.services.qaLogs = nodeQaLogs({});
   const file = path.join(root, 'Project Proseware Q&A log (2).csv');
-  expect((await startLog(fresh, dealId, root)).ok).toBe(true);
+  expectOk(await startLog(fresh, dealId, root));
   expect(savedRows(file)).toHaveLength(QUESTIONS);
   expect(fs.readFileSync(occupied, 'utf8')).toBe('Existing file');
   expect(await updateQaLog(fresh, dealId)).toMatchObject({ kind: 'updated' });

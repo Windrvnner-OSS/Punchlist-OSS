@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   ApplyChecklistImport, UndoChecklistImport
@@ -54,7 +55,7 @@ describe('reviews selected omissions before applying a checklist', { concurrent:
     const wording = vi.fn<NonNullable<AiService['reword']>>(async () => ok([reword]));
     app.store.services.ai.reword = wording;
     const original = { layer: 'broad' as const, name: '', file: '', fileDate: '', items: [held] };
-    expect((await bringIn(app.store, original)).ok).toBe(true);
+    expectOk(await bringIn(app.store, original));
     activeBefore = dealItems(app.store).map(marks);
     const read = resultValue(await ReadChecklistImport.run(app.store, { text: fixture.text }));
     const reading = JSON.parse(JSON.stringify(read.reading));

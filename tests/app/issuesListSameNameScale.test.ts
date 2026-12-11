@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import {
   EditFinding,
@@ -59,16 +60,16 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
       c = pc('PC C', 'Cat');
       await syncAll(a, b, c);
       const result = await a.store.dispatch(ImportIssuesList, { dealId, doc: FIRST, list: LIST, points: first() });
-      expect(result.ok).toBe(true);
+      expectOk(result);
       await syncAll(a, b, c);
     });
 
     it('imports the revision on both peers before they sync and checks the two lists', async () => {
       // B and C import the revision under the same name before they sync.
       const onB = { dealId, doc: REVISED, list: LIST, points: revised(findingsOf(b, dealId)) };
-      expect((await b.store.dispatch(ImportIssuesList, onB)).ok).toBe(true);
+      expectOk(await b.store.dispatch(ImportIssuesList, onB));
       const onC = { dealId, doc: REVISED, list: LIST, points: revised(findingsOf(c, dealId)) };
-      expect((await c.store.dispatch(ImportIssuesList, onC)).ok).toBe(true);
+      expectOk(await c.store.dispatch(ImportIssuesList, onC));
       await syncAll(a, b, c);
       await syncAll(a, b, c);
       for (const peer of [a, b, c]) {
@@ -109,7 +110,7 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
 
     it('undoes the removal and restores the revision to all PCs', async () => {
       // its Undo, on A, puts the revised list back as it was, on every PC
-      expect((await a.store.dispatch(Undo, { opId: undoId })).ok).toBe(true);
+      expectOk(await a.store.dispatch(Undo, { opId: undoId }));
       await syncAll(a, b, c);
       await syncAll(a, b, c);
       for (const peer of [a, b, c]) {
@@ -122,7 +123,7 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
     it('removes the first list from a different PC, keeping the joined findings', async () => {
       // The 500 joined findings are on both lists. They stay with both marks.
       const r2 = await b.store.dispatch(RemoveIssuesList, { dealId, doc: FIRST });
-      expect(r2.ok).toBe(true);
+      expectOk(r2);
       const removed = (N - JOINED).toLocaleString('en-US');
       expect(b.store.get().ui.toasts.at(-1)?.text)
         .toBe(`Removed ${removed} findings · ${JOINED} findings kept, changed since`);

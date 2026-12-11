@@ -1,4 +1,5 @@
 // ListDeals and GetDeal: the deals a person has, read by id (#1616).
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { GetDeal, ListDeals } from '../../src/app/actions/readDeals';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -99,7 +100,7 @@ describe('ListDeals', () => {
     ];
     const index = { dealId: '_', add };
     const written = await made.repo.transaction({ writes, index });
-    expect(written.ok).toBe(true);
+    expectOk(written);
     const again = make({ repo: made.repo });
     await again.store.boot();
     const result = await ListDeals.run(again.store, ListDeals.input.parse({}));

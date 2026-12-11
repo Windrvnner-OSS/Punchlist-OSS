@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -44,7 +45,7 @@ describe('ImportQuestions', () => {
       + '2,Who holds the land?,The project company,,\n'
       + '3,No response yet,,,\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const [q1, q2, q3] = dealQuestions(store.get(), dealId); const me = store.get().user!.name;
     expect(q1.respondedBy).toBe('Northwind Sponsor LP'); expect(q1.provenance).toMatchObject({ origin: 'human', actor: 'Northwind Sponsor LP' }); expect(q1.responded).toBe('2026-11-02');
     expect(q2.respondedBy).toBe(''); expect(q2.provenance?.actor).toBe(''); expect(q2.provenance?.actor).not.toBe(me);
@@ -92,7 +93,7 @@ describe('ImportQuestions', () => {
       + ',A question with no number\n'
       + '3,The file\'s own question 3\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const m = byN(store, dealId); const texts = dealQuestions(store.get(), dealId).map((q) => q.text);
     expect(m[3]?.text).toBe('A question with no number');
     expect(m[4]?.text).toBe("The file's own question 3");
@@ -110,7 +111,7 @@ describe('ImportQuestions', () => {
       + '900,Original question,First response,\n'
       + '900,Second update,Second response,\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const all = dealQuestions(store.get(), dealId);
     expect(all.map((q) => [q.n, q.text, q.response, q.workstream])).toEqual([
       [1, 'Original question', 'First response', 'Legal'], [2, 'Second update', 'Second response', ''],
@@ -146,7 +147,7 @@ describe('ImportQuestions', () => {
       + '1,Linked?,QA response to undo\n'
       + '5,Brand new,\n',
     ) });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().findings[f.id].updated).toBe(true);
     expect(dealQuestions(store.get(), dealId).length).toBe(2);
     await store.undo((r as any).value.opId);
@@ -190,7 +191,7 @@ describe('ImportQuestions', () => {
     await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom('Number,Question\n1,One\n') });
     const ops = Object.keys(store.get().ops).length;
     const r = await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom('Number,Question\n1,One\n') });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(Object.keys(store.get().ops).length).toBe(ops);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Nothing in the file differs from the log');
   });

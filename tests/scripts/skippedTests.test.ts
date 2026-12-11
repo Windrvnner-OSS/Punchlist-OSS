@@ -21,10 +21,11 @@ function lint(files: Record<string, string>) {
   const dir = mkdtempSync(path.join(tmpdir(), 'skipped-tests-'));
   directories.push(dir);
   copyFileSync('biome.json', path.join(dir, 'biome.json'));
-  // the repository's Biome settings name the keep-the-error plugin by its path
+  // The repository's Biome settings name the plugins by path.
   mkdirSync(path.join(dir, 'scripts/grit'), { recursive: true });
   copyFileSync('scripts/grit/keep-the-error.grit', path.join(dir, 'scripts/grit/keep-the-error.grit'));
   copyFileSync('scripts/grit/render-the-error.grit', path.join(dir, 'scripts/grit/render-the-error.grit'));
+  copyFileSync('scripts/grit/require-expect-ok.grit', path.join(dir, 'scripts/grit/require-expect-ok.grit'));
   runSync('git', ['init', '-q'], { timeout: processTimeout, cwd: dir });
   for (const [file, source] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });

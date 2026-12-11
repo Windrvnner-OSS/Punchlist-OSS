@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { singleLineDisplayText } from '../../src/domain/displayText';
@@ -95,7 +94,7 @@ it('exposes the same sign-in service from the active host runtime', async () => 
   } finally {
     await host.close();
   }
-}, processTimeout);
+});
 
 it.each([
   ['text', canary],

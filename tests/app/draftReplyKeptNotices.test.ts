@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { clock, draftLines, seedQuestions, usePortfolioDrafts, world, type World } from './draftReplyFixture';
 import { refuse, toAQuestion, quota } from '../adapters/memRepo';
@@ -22,7 +23,7 @@ async function crossResponses(w: World, picked: Question[]) {
   for (const question of picked) {
     const base = w.repo.peek('question', question.id)!.envelope.data as Question;
     const input = { dealId: w.dealId, questionId: question.id, response: 'Typed here' };
-    expect((await w.store.dispatch(SetResponse, input, { quiet: true })).ok).toBe(true);
+    expectOk(await w.store.dispatch(SetResponse, input, { quiet: true }));
     const data = { ...base, status: 'closed' as const, updatedAt: clock.now() };
     closes.push({ id: question.id, data, at: clock.now() });
   }
@@ -42,7 +43,7 @@ async function published(w: World, text: string) {
 async function chooseTyped(w: World, { id }: Question) {
   const conflict = w.store.get().conflicts[id];
   const kept = conflict.versions.find(({ data }) => (data as Question | null)?.response === 'Typed here')!;
-  expect((await w.store.dispatch(ResolveConflict, { dealId: w.dealId, recordId: id, keep: kept.id })).ok).toBe(true);
+  expectOk(await w.store.dispatch(ResolveConflict, { dealId: w.dealId, recordId: id, keep: kept.id }));
 }
 
 describe('120 drafts held by conflicting versions share one notice', { concurrent: false, shuffle: false }, () => {
@@ -195,7 +196,7 @@ it('stops counting a held draft when discarded after its version is chosen', asy
   await vi.waitFor(() => expect(w.store.get().conflicts[picked[0].id]).toBeDefined(), { timeout: 1500 });
   await chooseTyped(w, picked[0]);
   const { id } = picked[0];
-  expect((await w.store.dispatch(DiscardDraft, { dealId: w.dealId, questionId: id })).ok).toBe(true);
+  expectOk(await w.store.dispatch(DiscardDraft, { dealId: w.dealId, questionId: id }));
   await published(w, heldText(119));
   expect(heldIds(w, w.qs())).toEqual(picked.slice(1).map((question) => question.id));
   expect(w.now(id).response).toBe('Typed here');

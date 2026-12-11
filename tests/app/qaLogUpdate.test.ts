@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import { TestRunner, afterAll, afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
@@ -128,7 +129,7 @@ it('finishes an update when a first log response arrives for a question deleted 
   const update = updateQaLog(store, dealId);
   await waitForStep(held.entered, 'the first log response save to start');
   try {
-    expect((await store.dispatch(DeleteQuestion, { dealId, questionId: deleted.id })).ok).toBe(true);
+    expectOk(await store.dispatch(DeleteQuestion, { dealId, questionId: deleted.id }));
   } finally {
     held.finish();
   }
@@ -152,7 +153,7 @@ it('keeps the competing app response under Deleted when the log withdraws its fi
   table.rows[1][2] = '';
   save.mockClear();
   const revised = 'See the executed agreement, section 4.1.';
-  expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response: revised })).ok).toBe(true);
+  expectOk(await store.dispatch(SetResponse, { dealId, questionId: question.id, response: revised }));
   expect(await updateQaLog(store, dealId)).toMatchObject({
     kind: 'updated', counts: { changed: 1 },
   });
@@ -189,7 +190,7 @@ it.each(['', 'The executed agreement is in Financing.'])(
   table.rows[0][2] = response;
   table.rows[1][2] = '';
   save.mockClear();
-  if (edit) expect((await store.dispatch(SetResponse, { dealId, questionId, response: edit })).ok).toBe(true);
+  if (edit) expectOk(await store.dispatch(SetResponse, { dealId, questionId, response: edit }));
   expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
   const state = store.get();
   expect(state.questions[questionId].response).toBe('');
@@ -427,7 +428,7 @@ it('leaves the replacement log and app cells alone when reassociated during a sa
   try {
     const name = logOf(store, dealId)!.name;
     const linked = await store.dispatch(MoveQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
-    expect(linked.ok).toBe(true);
+    expectOk(linked);
     replacement = logOf(store, dealId);
   } finally {
     held.finish();

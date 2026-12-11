@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Recheck chosen checklist items: only those items are judged again, by the same path a deep check takes, and the
 // rest of the checklist and the deal's last full-check date stay as they were.
+import { expectOk } from '../expectOk';
 import { it, expect } from 'vitest';
 import {
   setup, doc, val, deal, Mem, itemsIn, OK, agentReads, finding, question, checkLines, type Call,
@@ -138,7 +139,7 @@ it('rechecks an item whose finding is closed', async () => {
   const three = val(await s.ai.checklist('d1')).find((r) => r.text.includes('point 3 about'))!;
   await closeFinding(s.repo, three.findingId!);
   const result = await s.ai.checkAll({ dealId: 'd1', items: [three.id] });
-  expect(result.ok).toBe(true);
+  expectOk(result);
 });
 
 it('a recheck that raises a finding hears responses about that finding only', async () => {

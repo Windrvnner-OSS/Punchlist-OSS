@@ -1,11 +1,12 @@
 // @vitest-environment node
-import { expect } from 'vitest';
 import { Mem as MemoryFolder } from '../adapters/memRepo';
 import { Store } from '../../src/app/store';
 import { LogRepository } from '../../src/backend/logRepository';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import type { Repository } from '../../src/ports';
 
 /** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
@@ -40,10 +41,6 @@ export function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
   }
 }
 
-export function val<T>(result: { ok: boolean; value?: T }): T {
-  expect(result.ok).toBe(true);
-  return result.value as T;
-}
 
 let pcs = 0;
 
@@ -78,6 +75,11 @@ export function pc(label: string, user: string, shared = new Mem(), local = new 
     newId: () => `${label.replace(/\W/g, '').toLowerCase()}${nextId++ || ''}`,
   });
   return { repo, shared, local };
+}
+
+export function val<Value>(result: Result<Value>): Value {
+  expectOk(result);
+  return result.value;
 }
 
 export const q = (id: string, text: string, number = 1) => ({

@@ -114,9 +114,18 @@ function freeSlot(all: Owned[]): number {
 async function removeEnded(dead: Owned, options: EndOptions): Promise<void> {
   holding.add(dead.folder);
   try {
-    await endLeftovers(dead.folder, options);
+    try {
+      await endLeftovers(dead.folder, options);
+    } catch (error) {
+      noted(error, 'stopping LibreOffice left by an ended process');
+      return;
+    }
     // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
-    fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
+    try {
+      fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
+    } catch (error) {
+      noted(error, 'removing a settings folder of an ended process');
+    }
   } finally {
     holding.delete(dead.folder);
   }

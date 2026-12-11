@@ -2,6 +2,7 @@
  * "Update from documents" while a person works on the same finding. The update's call to the model is held open,
  * the person acts, and then the reply lands: nothing they did may be dropped. Run on a deal of realistic size.
  */
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, ELSEWHERE } from '../adapters/memRepo';
@@ -56,7 +57,7 @@ async function world(reply: { body: string[]; sources: Source[] }) {
   // the Q&A log comes in as one import; the two questions asked about the finding are added by hand
   const questions = dealList().items.slice(0, QUESTIONS - 2);
   const rows = rowsFrom(['No.,Question', ...questions.map((text, index) => `${index + 1},"${text}"`)].join('\n'));
-  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
   for (const text of ['What is the liability cap under the EPC contract?', 'Has the cap been amended?']) await store.dispatch(CreateQuestion, { dealId, text, linkedFinding: findingId }, { quiet: true });
   const linked = Object.values(store.get().questions).filter((q) => q.linkedFinding === findingId);
   expect(Object.keys(store.get().questions).length).toBe(QUESTIONS); expect(linked.length).toBe(2);
@@ -129,7 +130,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.f().sources[0].loc).toBe('p. 82');                                   // [1] in the new words still points at the place the reply cited
     expect(w.f()).toMatchObject({ updated: true, updatedWhy: 'EPC amendment 3.pdf attached' });
     // Undo of the update gives up only the new words: the source and the mark stay
-    expect((await w.store.undo(w.last('ApplyReassessment').id)).ok).toBe(true);
+    expectOk(await w.store.undo(w.last('ApplyReassessment').id));
     expect(w.f().body).toEqual(originalBody);
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']); expect(w.f().updated).toBe(true);
   });
@@ -171,7 +172,7 @@ describe('Update from documents while a person works on the finding', () => {
     const previous = w.f();
     const { done } = await w.press();
     const removed = await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId, response: '' });
-    expect(removed.ok).toBe(true);
+    expectOk(removed);
     expect(w.f().updated).toBe(false);
     w.answer();
     await done;
@@ -182,7 +183,7 @@ describe('Update from documents while a person works on the finding', () => {
       updatedWhy: 'A linked response changed during the update',
     });
     expect(w.f().updatedOn).toBeUndefined();
-    expect((await w.store.undo(w.last('ApplyReassessment').id)).ok).toBe(true);
+    expectOk(await w.store.undo(w.last('ApplyReassessment').id));
     expect(w.f()).toMatchObject({ body: previous.body, sources: previous.sources, updated: false, updatedWhy: '' });
     expect(w.store.get().questions[questionId].response).toBe('');
   });
@@ -201,7 +202,7 @@ describe('Update from documents while a person works on the finding', () => {
     await peer.boot();
     await peer.loadDeal(w.dealId);
     const removed = await peer.dispatch(SetResponse, { dealId: w.dealId, questionId: second.id, response: '' });
-    expect(removed.ok).toBe(true);
+    expectOk(removed);
     await w.store.refreshSync();
     expect(w.store.get().questions[second.id].response).toBe('');
     expect(w.f().updated).toBe(false);
@@ -220,7 +221,7 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer(); await done;
     expect(w.f()).toEqual(closed);                                                // the closed finding is exactly as the person left it
     expect(w.store.get().ui.toasts.at(-1)!.text).toMatch(/^Not updated: the finding was closed meanwhile$/);
-    expect((await w.store.undo(close.id)).ok).toBe(true);
+    expectOk(await w.store.undo(close.id));
     expect(w.f()).toMatchObject({ status: 'open', note: '', body: originalBody });
   });
 

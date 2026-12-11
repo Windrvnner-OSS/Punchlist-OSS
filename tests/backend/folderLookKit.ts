@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { expect, afterAll } from 'vitest';
+import type { Result } from '../../src/domain/result';
+import { expectOk } from '../expectOk';
+import { afterAll } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,9 +67,9 @@ export const folder = (directory: string) => ({
   path: directory, label: path.basename(directory), files: 0, size: '', indexed: 0, reviewed: 0,
 });
 
-export function val<T>(result: { ok: boolean; value?: T }): T {
-  expect(result.ok).toBe(true);
-  return result.value as T;
+export function val<T>(result: Result<T>): T {
+  expectOk(result);
+  return result.value;
 }
 
 export const names = (docs: ReturnType<typeof nodeDocuments>) => docs.records('d1').map(({ rel }) => rel).sort();

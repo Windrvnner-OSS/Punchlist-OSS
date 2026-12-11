@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { processDeadlines } from '../setup/processDeadlines';
 // ListQuestions and GetQuestion: a deal's questions, read by number or id on a 2,000 question deal (#1616).
 import { describe, expect, it, vi } from 'vitest';
@@ -100,7 +101,7 @@ describe('ListQuestions', () => {
     const changed = await made.store.dispatch(SetResponse, {
       dealId, questionId: first.value.items[0].id, response: 'Still awaiting the signature.',
     });
-    expect(changed.ok).toBe(true);
+    expectOk(changed);
     const updated = await list(1);
     expect(updated.ok && updated.value.items[0].response).toBe('Still awaiting the signature.');
   });

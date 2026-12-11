@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -22,12 +23,12 @@ const coverage = 'The certificates show construction and operating coverage.';
 async function setup() {
   const { store, repo } = pc('This PC', 'Reviewer');
   await store.boot();
-  expect((await store.dispatch(CreateDeal, { name: 'Sample deal', folders: [] })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Sample deal', folders: [] }));
   const [dealId] = Object.keys(store.get().deals);
   await store.loadDeal(dealId, { gaps: false });
 
   for (const finding of [reserve, insurance]) {
-    expect((await store.dispatch(CreateFinding, { dealId, workstream: 'Financial', ...finding })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateFinding, { dealId, workstream: 'Financial', ...finding }));
   }
   const [reserveFinding, insuranceFinding] = [reserve, insurance].map(({ title }) =>
     dealFindings(store.get(), dealId).find((finding) => finding.title === title)!);
@@ -36,7 +37,7 @@ async function setup() {
     ['What is the opening reserve balance?', reserveFinding.id],
     ['What do the insurance certificates cover?', insuranceFinding.id],
   ]) {
-    expect((await store.dispatch(CreateQuestion, { dealId, text, linkedFinding })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateQuestion, { dealId, text, linkedFinding }));
   }
   const [fundingQuestion, balanceQuestion, coverageQuestion] = dealQuestions(store.get(), dealId);
   return { store, repo, dealId, reserveFinding, insuranceFinding, fundingQuestion, balanceQuestion, coverageQuestion };
@@ -48,7 +49,7 @@ describe('marks from one Q&A log update', () => {
       store, repo, dealId, reserveFinding, insuranceFinding, fundingQuestion, balanceQuestion, coverageQuestion,
     } = await setup();
     const rows = dealList().items.map((text, index) => row(index + 4, text));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    expectOk(await store.dispatch(ImportQuestions, { dealId, rows }));
     expect(dealQuestions(store.get(), dealId)).toHaveLength(2_403);
     const writes = vi.spyOn(repo, 'transaction');
     const taken = await store.dispatch(TakeFromQaLog, { dealId, set: {
@@ -73,7 +74,7 @@ describe('marks from one Q&A log update', () => {
     expect(store.get().questions[coverageQuestion.id].response).toBe(coverage);
 
     writes.mockClear();
-    expect((await store.dispatch(Undo, { opId: taken.value.opId })).ok).toBe(true);
+    expectOk(await store.dispatch(Undo, { opId: taken.value.opId }));
     expect(findingWrites().sort()).toEqual([reserveFinding.id, insuranceFinding.id].sort());
     for (const finding of [reserveFinding, insuranceFinding]) {
       expect(store.get().findings[finding.id]).toMatchObject({ updated: false, updatedWhy: '' });
@@ -87,12 +88,11 @@ describe('marks from one Q&A log update', () => {
   it.each([false, true])('keeps the new mark when a response is withdrawn (withdrawal first: %s)', async (first) => {
     const { store, repo, dealId, reserveFinding, fundingQuestion, balanceQuestion } = await setup();
     const findingId = reserveFinding.id;
-    expect((await store.dispatch(SetResponse, { dealId, questionId: fundingQuestion.id, response: funding })).ok)
-      .toBe(true);
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId: fundingQuestion.id, response: funding }));
     const withdrawal = [fundingQuestion.id, { response: '' }] as const;
     const arrival = [balanceQuestion.id, { response: balance }] as const;
     const set = Object.fromEntries(first ? [withdrawal, arrival] : [arrival, withdrawal]);
-    expect((await store.dispatch(TakeFromQaLog, { dealId, set })).ok).toBe(true);
+    expectOk(await store.dispatch(TakeFromQaLog, { dealId, set }));
 
     const saved = await repo.get('finding', findingId);
     expect(saved.ok && saved.value?.conflict).toBeUndefined();
@@ -101,9 +101,9 @@ describe('marks from one Q&A log update', () => {
     expect(store.get().questions[balanceQuestion.id].response).toBe(balance);
 
     const revisedFunding = 'The reserve will be funded by a letter of credit.';
-    expect((await store.dispatch(SetResponse, {
+    expectOk(await store.dispatch(SetResponse, {
       dealId, questionId: fundingQuestion.id, response: revisedFunding,
-    })).ok).toBe(true);
+    }));
     expect(store.get().findings[findingId].updatedOn?.questions).toEqual([balanceQuestion.id, fundingQuestion.id]);
   });
 });
