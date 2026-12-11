@@ -174,7 +174,7 @@ describe('when something changes', () => {
       );
       expect(s.calls[0].prompt).toContain(
         'Take these into account. A response is not a document: refer to it as "response <id>", ' +
-          'with the id its question is shown by, and give it no [^n] marker.',
+          'with the id its question is shown by, and give it no source number.',
       );
       expect(s.calls[0].prompt).not.toMatch(/Q13|Q14|Q15|Unrelated/);
       // a response that was an AI draft from the data room is said to be one, not passed off as received from the firm

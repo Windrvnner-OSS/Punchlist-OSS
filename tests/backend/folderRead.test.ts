@@ -352,7 +352,7 @@ describe('reading a whole folder from the chat', () => {
     expect(s.turns[1].prompt).toContain('The person stopped the research: answer now from what you have, with no tool');
     const v = r.ok ? r.value : null; const steps = v!.research!.steps;
     expect(steps.at(-1)).toEqual({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
-    expect(v!.text).toBe('Read part of it.');
+    expect(v!.text).toBe('Read part of it. [^absent]');
     expect(await s.ai.stop!('run-1')).toEqual({ ok: true, value: false });   // no longer being worked on
     // the next message, "read the rest": it reads on from the next document, in the same order, and not from the top
     stopAt = -1; const before = s.batches.length;
@@ -425,7 +425,8 @@ describe('reading a whole folder from the chat', () => {
     let ai: ReturnType<typeof setup>['ai'] | null = null;
     const s = setup([doc('Permits/A.pdf')], async (_c, k) => { if (k === 1) { await ai!.stop!('run-2'); return { tool: 'folder', folder: 'permits' }; } return { text: 'Nothing read yet.', sources: [] }; });
     ai = s.ai;
-    expect(await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' })).toMatchObject({ ok: true, value: { text: 'Nothing read yet.' } });
+    const followUp = await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' });
+    expect(followUp).toMatchObject({ ok: true, value: { text: 'Nothing read yet. [^absent]' } });
     expect(s.turns.length).toBe(2); expect(s.batches.length).toBe(0); expect(s.priorities.length).toBe(0);
     expect(s.turns[1].prompt).toContain('The person stopped the research before this tool was used.');
   });
@@ -572,7 +573,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   }, 60_000);
 
   it('a read without room for excerpts keeps evidence from every batch (#480)', async () => {
-    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_050, searchFirst: true });
+    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_200, searchFirst: true });
     expectOk(await s.ai.answer(ask('Review the permits folder')));
     const { full, places, over } = handed(s.turns[2].prompt);
     expect(full).toBe(0);

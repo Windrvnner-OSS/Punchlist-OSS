@@ -289,7 +289,7 @@ class CheckLoop {
       seen.add(given.id);
       const { sources: where, unplaced } = await this.kit.fit('', given.where as Cited[], this.attached);
       if (!last && !this.itemsBeforeCorrection) {
-        const problem = await answerProblem('', where, unplaced);
+        const problem = answerProblem(null, 'body', { sources: where, unplaced, invalid: [] });
         if (problem) problems.push(`${given.id}: ${problem}`);
       }
       // only the citations that found their place count, as the standard model's check counts them

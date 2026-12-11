@@ -40,7 +40,8 @@
 import { fitMemoRisk, MEMO_RISK_SHAPE, memoRiskReadOptions } from './memoRiskCitations';
 import { fitModelCitations } from './fitModelCitations';
 import {
-  briefProse, completeDraft, draftCheck, draftedResponse, readCitationProblem, searchCitationChecks, withoutMemoMarks,
+  briefProse, checkCitations, completeDraft, draftCheck, draftedResponse, readCitationProblem, searchCitationChecks,
+  withoutMemoMarks,
 } from './aiCitationReplies';
 import {
   answeredQuestions, findingsForSweep, openFindingsForResponses, openHighlights, responseLines, reusableQuestions,
@@ -150,10 +151,9 @@ import type { Compare } from './sameSplit';
 import { comparisonQuota } from './comparisonQuota';
 import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
-import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE, SENTENCE_CITATIONS } from './agentPrompts';
-import {
-  answerProblem, confirming, quoteFields, type CitationCheck,
-} from './quoteCheck';
+import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE } from './agentPrompts';
+import { passageShapeProblem, readReplyKeys, replyUnits, UNIT_RULE, UNIT_SHAPE, unitParagraphs } from './citationUnits';
+import { confirming, quoteFields, type CitationCheck } from './quoteCheck';
 import type { Family } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder } from './roomPath';
 import {
@@ -196,9 +196,7 @@ import {
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
-import type {
-  DealDoc, FittedAnswer, FolderFound, Looked, Unusable,
-} from './agentKit';
+import type { DealDoc, FolderFound, Looked, Unusable } from './agentKit';
 import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
 import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
@@ -428,8 +426,7 @@ const stoppedOn = (stopped: unknown) => (stopped as { code?: string }).code === 
 const SHORTER = 'Your reply to this was cut off at the length limit. Send the whole reply again in the same form, about half as long: keep what matters most and say less about the rest.';
 
 const BASE_RULES = `${DOCUMENT_JSON_RULE}
-${SENTENCE_CITATIONS}
-List the sources in marker order:
+List the sources in citation order:
 "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that page"}]. \
 For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
 Cite pages only: no clause, section or paragraph numbers. ${DOCUMENT_CITATION_RULE}
@@ -524,7 +521,8 @@ const namedId = (text: string, shown: readonly string[]) =>
 const namesOneShown = (text: string, shown: readonly string[]) =>
   namesOnlyShown(text, shown) && (namedId(text, shown) !== null || /\bnone\b/i.test(text));
 /** the rules for a draft from earlier responses alone, when no document bears on the question */
-const PRIOR_RULES = 'Answer only from the earlier responses you are given: choose those that answer the question as it is asked. Reply with one JSON object and nothing else. Cite no documents: give "sources": [].';
+const PRIOR_RULES = 'Answer only from the earlier responses you are given: choose those that answer the question '
+  + 'as it is asked. Reply with one JSON object and nothing else. Give empty "text" and "sources" arrays.';
 /**
  * The record ids a page of the chat's document search was given besides its documents: those in its own question,
  * which carries what the main model looked for (#1665); nothing for a read that is not a page, which says its own
@@ -1776,7 +1774,7 @@ export function nodeAi(o: AiOptions) {
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
   async function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
-    const shape = '{"text": "what they say, with [^n] or [^absent]", "sources": [...]}';
+    const shape = `{"text": ${UNIT_SHAPE}, "sources": [...]}`;
     const comparisonNotices: string[] = [];
     const result = await budget.run(budgetOf, () =>
       read('search', deals, model, ask, '', {}, shape, undefined, { page: docs, comparisonNotices }));
@@ -2068,9 +2066,15 @@ export function nodeAi(o: AiOptions) {
       const keepOriginal = await originalCorrectionIsBetter(
         ask.kind, reply, corrected, checked, readable, usable, citations, complete,
       );
-      return keepOriginal ? reply : corrected;
+      const accepted = keepOriginal ? reply : corrected;
+      if (accepted && (ask.kind === 'search' || ask.kind === 'folder')) {
+        const problem = passageShapeProblem(accepted);
+        if (problem) throw unusedReply(ask.kind, ask.model, accepted, problem);
+      }
+      return accepted;
     } catch (error) {
-      if (checked?.problem && (isTooLong(error) || isCutOff(error) || codeOf(error) === 'spent')) return reply;
+      if (checked?.problem && checked.usable
+        && (isTooLong(error) || isCutOff(error) || codeOf(error) === 'spent')) return reply;
       throw error;
     }
   }
@@ -2083,7 +2087,8 @@ export function nodeAi(o: AiOptions) {
   ): Promise<boolean> {
     if (!corrected) return !!checked?.problem;
     if (!original || !checked?.problem || !checked.usable || !readable || !citations) return false;
-    if ((kind === 'search' || kind === 'folder') && corrected.text === '') return true;
+    const emptyPassages = Array.isArray(corrected.text) && !corrected.text.length;
+    if ((kind === 'search' || kind === 'folder') && emptyPassages) return true;
     if ((await complete?.(original, corrected)) === false) return true;
     return !await usable(corrected) || !(await citations(corrected)).usable;
   }
@@ -2194,7 +2199,8 @@ export function nodeAi(o: AiOptions) {
     asking: ReadAsking, source: Pick<Ask, 'files' | 'preparation'>, prompt: string, unusable: Unusable, sent: Sent[],
   ): Promise<Record<string, unknown> | null> {
     const { kind, again, keys, shape, shared } = asking;
-    const input = { kind, model: asking.using, system: readSystem(kind, RULES, ADVISOR_RULE),
+    const rules = again?.cited || kind === 'search' ? `${UNIT_RULE}\n${RULES}` : RULES;
+    const input = { kind, model: asking.using, system: readSystem(kind, rules, ADVISOR_RULE),
       ...source, prompt, unusable,
       why: asking.why, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
@@ -2205,7 +2211,8 @@ export function nodeAi(o: AiOptions) {
     if (codeOf(asking.why?.error) === SOURCE_GONE || !again || !asking.canRetry) return reply;
     const problem = again.cited && readCitationProblem(fitConfirmed, again.cited, sent, { once: kind !== 'draft' });
     const usable = reply && await again.usable(reply);
-    const quoteProblem = reply && usable && problem ? await problem(reply) : null;
+    const malformed = again.cited && reply && !replyUnits(reply, again.cited).ok;
+    const quoteProblem = reply && problem && (usable || malformed) ? await problem(reply) : null;
     if (usable && !quoteProblem) return reply;
     const canEscalate = readCanRetry(asking.using, again);
     if (!canEscalate && !quoteProblem) return reply;
@@ -2217,7 +2224,7 @@ export function nodeAi(o: AiOptions) {
       && (!earlier || (await again.complete?.(earlier, candidate, sent)) !== false)
       && supportsCitationCorrection(kind, candidate, sent, earlier);
     const usableCorrection = async (candidate: Record<string, unknown>) =>
-      quoteProblem ? keepsReadable(reply, candidate) : await again.usable(candidate);
+      quoteProblem && !malformed ? keepsReadable(reply, candidate) : await again.usable(candidate);
     const correctedUsable = corrected && await usableCorrection(corrected);
     if (corrected && correctedUsable && (!problem || !(await problem(corrected)))) return corrected;
     if (!canEscalate) return correctedUsable ? corrected : reply;
@@ -2225,7 +2232,7 @@ export function nodeAi(o: AiOptions) {
     asking.using = again.escalate;
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
       .catch((error) => readCorrectionLimit(error, quoteProblem ?? (correctedUsable ? 'correction' : null)));
-    const readable = quoteProblem ? reply : correctedUsable ? corrected : null;                 // the one to keep
+    const readable = quoteProblem && !malformed ? reply : correctedUsable ? corrected : null;
     if (final && readable && !await keepsReadable(readable, final)) return readable;
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
@@ -2248,7 +2255,7 @@ export function nodeAi(o: AiOptions) {
     const hasDocument = (r: Record<string, unknown>) =>
       fit('', r.sources as Cited[], sent).sources.some((source) => mainIn(sent, source));
     if (kind === 'draft') {
-      if (word(reply.status) !== 'found' || !prose(reply.text).length) return false;
+      if (word(reply.status) !== 'found' || !unitParagraphs(reply, 'text').length) return false;
       if (listOf(reply.reused).length && !(original && hasDocument(original))) return true;
     }
     return hasDocument(reply);
@@ -2268,7 +2275,7 @@ export function nodeAi(o: AiOptions) {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
     } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: MemoOriginal }>> {
-    const keys = [...shape.matchAll(/"([a-z]+)":/g)].map((match) => match[1]).concat('need');
+    const keys = readReplyKeys(kind, shape, again?.cited);
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared, comparisonNotices, required, using: model,
@@ -2662,7 +2669,9 @@ export function nodeAi(o: AiOptions) {
     { quick, scope, fix }: Pick<CheckHow, 'quick' | 'scope' | 'fix'>,
   ): Promise<Seen> {
     const title = typeof r.title === 'string' ? r.title : '';
-    const paras = prose(r.body);
+    const parsed = replyUnits(r, 'body');
+    if (!parsed.ok) return { kind: 'weak', why: failureText(parsed.error), said: r };
+    const paras = unitParagraphs(r, 'body');
     const fitted = await fitConfirmed(paras.join(PARAGRAPH_SEAM), r.sources as Cited[], sent, { once: true });
     const scoped = !quick && scope
       && scopeVerdict(itemWords(it), labelsFor(r.sources, sent, fitted.unplaced), scope.parties);
@@ -2687,7 +2696,7 @@ export function nodeAi(o: AiOptions) {
     const raised: Seen = { kind: 'finding', title, workstream, body, sources: fitted.sources };
     const unsupported = 'A finding was raised on it that could not be supported from a place in the documents.';
     const weak: Seen = { kind: 'weak', why: `As a finding ${short.join(', ')}.`, said: r, reason: unsupported };
-    return short.length ? weak : checkCitations(fitted.text, fitted, fix, raised, weak);
+    return short.length ? weak : checkCitations(r, fitted, fix, raised, weak);
   }
 
   async function acceptedChecklistPass(
@@ -2709,20 +2718,8 @@ export function nodeAi(o: AiOptions) {
     const settled: Seen = { kind: 'ok', where };
     const weak: Seen = { kind: 'weak', why, said: row, reason };
     return quick ? settled : where.length
-      ? checkCitations('', { sources: where, unplaced, invalid: [] }, fix, settled, weak)
+      ? checkCitations(null, { sources: where, unplaced, invalid: [] }, fix, settled, weak)
       : weak;
-  }
-
-  /** Send back citation errors through the checklist retry, keeping the readable item if no correction comes back. */
-  async function checkCitations(
-    text: string,
-    fitted: Pick<FittedAnswer, 'sources' | 'unplaced' | 'invalid'>,
-    fix: boolean,
-    item: Extract<Seen, { kind: 'ok' | 'finding' }>,
-    weak: Extract<Seen, { kind: 'weak' }>,
-  ): Promise<Seen> {
-    const problem = fix && await answerProblem(text, fitted.sources, fitted.unplaced, fitted.invalid);
-    return problem ? { ...weak, why: problem, beforeCorrection: item } : item;
   }
 
   const answeredBeforeDraft = (dealId: string, questionId: string) => reusableQuestions(o.repo, dealId, questionId);
@@ -2754,7 +2751,8 @@ export function nodeAi(o: AiOptions) {
       const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable, why,
         ...(shared ? { shared } : {}) };
       let reply = await askJson(input, keys, shape);
-      if (reply && !(await again.usable(reply))) {
+      if (reply && (!(await again.usable(reply))
+        || (word(reply.status) === 'found' && !replyUnits(reply, 'text').ok))) {
         const correction = await readCorrection(prompt, reply, again);
         reply = await askJson({ ...input, prompt: correction }, keys, shape, false);
       }
@@ -2769,7 +2767,7 @@ export function nodeAi(o: AiOptions) {
   ) {
     const ask = draftPrompt(question, priorResponses(earlier), earlier.length > 0);
     const reused = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
-    const fields = '"status": "found" | "none", "text": "the response, with [^n] or [^absent]", "sources": [...]';
+    const fields = `"status": "found" | "none", "text": ${UNIT_SHAPE}, "sources": [...]`;
     const shape = `{${fields}${reused}}`;
     const again = draftCheck(earlier, models.thorough, modelTextCells(), completeDraft(fit, mainIn, earlier));
     const shared = sharedParties(parties);
@@ -2864,7 +2862,9 @@ export function nodeAi(o: AiOptions) {
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
       const reply = r.value.reply;
-      if (draftOverTarget(prose(reply.text), listOf(reply.sources).length)) {
+      const units = replyUnits(reply, 'text');
+      if (word(reply.status) === 'found' && !units.ok) return notRead(failureText(units.error));
+      if (draftOverTarget(unitParagraphs(reply, 'text'), listOf(reply.sources).length)) {
         return notRead('The drafted response was over its length target, even after being asked again.');
       }
       return ok(await draftedResponse(fitConfirmed, mainIn, r.value, earlier));

@@ -26,7 +26,8 @@ test.each(cases)('$provider $api answers with the document and the configured ro
       const doc = [...server.files.values()][0]?.name.split('__')[0]
         ?? server.sent.at(-1)?.body.input?.at(-1)?.content?.find((part: { filename?: string }) => part.filename)
           ?.filename.split('__')[0];
-      return { text: JSON.stringify({ text: `${quote} [^1]`, sources: [{ doc, page: 1, quote }] }) };
+      const text = [[{ sentence: quote, cites: [1] }]];
+      return { text: JSON.stringify({ text, sources: [{ doc, page: 1, quote }] }) };
     },
   });
   try {

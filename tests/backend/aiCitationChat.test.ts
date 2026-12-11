@@ -183,7 +183,7 @@ describe('answers', () => {
       expect(s.turns.map((c) => [c.model, c.files])).toEqual(Array.from({ length: 3 }, () => ['thorough', []]));
       expect(r.text).toBe(
         'The draft sets the lock-up at 1.25x. [^1] An unknown file says otherwise. So does a page ' +
-          'that is not there. The model uses 1.25x. [^2] Not a link',
+          'that is not there. The model uses 1.25x. [^2] Not a link [^absent]',
       );
       expect(r.sources).toEqual([
         { doc: 'Credit Agreement.pdf', loc: 'p. 14', docId: FA.docId, quote: 'Lock-up Ratio means 1.25:1' },
@@ -259,7 +259,11 @@ describe('answers', () => {
           { doc: tag(c, MINUTES), page: 2 },
           { doc: tag(c, SIDE), page: 1 },
         ]);
-      const reply = (c: Call) => ({ text: 'Approved. [^1] [^2]', sources: sources(c) });
+      const reply = (c: Call) => {
+        const places = sources(c);
+        const text = [[{ sentence: 'Approved.', cites: places.map((_, index) => index + 1) }]];
+        return { text, sources: places };
+      };
       const s = searching(reply, 'hedging', undefined, { width: 3 });
       const attachments = [{ doc: SIDE.name, docId: SIDE.docId }];
       const r = val(await s.ai.answer(ask('Did the directors agree to the hedging?', { attachments })));
@@ -388,7 +392,8 @@ describe('the chat agent', () => {
     const recs = { d1: [doc(8, 'Schedule B.pdf'), doc(9, 'Section 5.pdf'), doc(10, 'Annex.pdf')] };
     const queries = ['B', '5'];
     const search = (n: number) => ({ tool: 'search', what: 'documents', query: queries[n - 1], notes: '' });
-    const turn = (_c: Call, n: number) => (n <= 2 ? search(n) : { text: 'Done. [^1]', sources: [] });
+    const turn = (_c: Call, n: number) =>
+      n <= 2 ? search(n) : { text: [[{ sentence: 'Done.', absent: true }]], sources: [] };
     const s = setup(citedSearchReply, recs, { turn });
     const r = val(await s.ai.answer({ ...ask('Which schedule?'), runId: 'r2' }));
     const searched = r.research!.steps.filter((x) => x.kind === 'search' && /“[B5]”/.test(x.text));
@@ -462,4 +467,20 @@ describe('what a document is', () => {
     val(await s.ai.answer(ask('Who is the sponsor?')));
     expect(sentNames(s.calls[1])).toEqual(['Information memorandum.pdf']);
   });
+});
+
+it('accepts a chat sentence unit without guessing at its punctuation', async () => {
+  const world = setup(() => ({
+    text: [[{ sentence: 'Approx. 1.25x.', absent: true }]],
+    sources: [],
+  }));
+  const result = await world.ai.answer({ dealId: 'd1', message: 'What is the ratio?', history: [], model: 'standard' });
+  expect(val(result).text).toBe('Approx. 1.25x. [^absent]');
+});
+
+it('sends a chat answer not in unit shape back once, then keeps the text the model wrote', async () => {
+  const world = setup(() => ({ text: ['Hello there.', { sentence: 'not a paragraph' }], sources: [] }));
+  const result = await world.ai.answer({ dealId: 'd1', message: 'Hello?', history: [], model: 'standard' });
+  expect(val(result).text).toBe('Hello there.');
+  expect(world.turns).toHaveLength(2);
 });

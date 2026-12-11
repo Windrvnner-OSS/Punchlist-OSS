@@ -33,7 +33,7 @@ const DOCS = Array.from({ length: 12 }, (_, k) => ({
 function testKit(overrides: object): AgentKit {
   return {
     models: async () => ({ fast: 'fast' }),
-    askJson: async () => ({ text: 'Done.' }),
+    askJson: async () => ({ text: [[{ sentence: 'Done.', absent: true }]], sources: [] }),
     fit: async (text: string) => ({ text, sources: [] }),
     records: () => DOCS,
     explicitEvidence: async (_: string, ids: string[]) => ({
@@ -57,7 +57,7 @@ async function firstPage(first: object = { tool: 'search', what: 'qa', query: 'l
   const kit = testKit({
     askJson: async (ask: Ask) => {
       prompts.push(ask.prompt);
-      return prompts.length === 1 ? first : { text: 'Done.', sources: [] };
+      return prompts.length === 1 ? first : { text: [[{ sentence: 'Done.', absent: true }]], sources: [] };
     },
   });
   await chatAgent(kit).answer({
@@ -110,7 +110,8 @@ it('restarts a kept conversation without summarizing when its fresh Q&A request 
       return {
         conversation: request.conversation ?? `thread-${requests.length}`,
         tokens: searching ? 38_000 : 1_000,
-        reply: searching ? { tool: 'search', what: 'qa', query: 'lock-up' } : { text: 'Done.' },
+        reply: searching ? { tool: 'search', what: 'qa', query: 'lock-up' }
+          : { text: [[{ sentence: 'Done.', absent: true }]], sources: [] },
       };
     },
     askJson: async ({ kind }: Ask) => { summaries.push(kind); return { summary: 'Research summary.' }; },
@@ -125,7 +126,7 @@ it('restarts a kept conversation without summarizing when its fresh Q&A request 
   expectOk(first);
   if (!first.ok) return;
   const answer = await agent.answer({ ...input, message: 'Check the Q&A.', thread: first.value.thread });
-  expect(answer).toMatchObject({ ok: true, value: { text: 'Done.' } });
+  expect(answer).toMatchObject({ ok: true, value: { text: 'Done. [^absent]' } });
   expect(requests[1].conversation).toBe(first.value.thread?.id);
   expect(requests[2]).not.toHaveProperty('conversation');
   expect(requests[2].prompt).toContain('The response confirms the lock-up ratio.');

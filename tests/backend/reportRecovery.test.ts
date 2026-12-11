@@ -20,7 +20,9 @@ describe('an advisor report read that does not finish (#1212)', () => {
   const cutWith = (issues: unknown[], rest: Record<string, unknown> = {}) =>
     Object.assign(new Error('cut'), { code: 'cutoff', partial: { advisor: 'the advisor', issues, ...rest } });
   const row = (title: string, text = title) => ({
-    title, workstream: 'Technical', body: [text], sources: [{ doc: doc(), page: 3, quote: text }],
+    title, workstream: 'Technical',
+    body: [[{ sentence: text, cites: [1] }]],
+    sources: [{ doc: doc(), page: 3, quote: text }],
   });
   /** the reply once the model is asked: `first` the first time, then `then` for each later read */
   const replies = (first: () => unknown, then: (prompt: string) => unknown) => {
@@ -119,7 +121,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
     await sweep(k);
     await sweep(k);
     const bodies = [...findings.values()].map((f) => f.issue?.body[0]);
-    expect(bodies.sort()).toEqual([1, 2, 3, 4, 5, 6, 7].map(wording));
+    expect(bodies.sort()).toEqual([1, 2, 3, 4, 5, 6, 7].map((id) => `${wording(id)} [^1]`));
   });
 
   it('two issues with one title in one reply, in different case and spacing, are two findings', async () => {
@@ -127,7 +129,7 @@ describe('an advisor report read that does not finish (#1212)', () => {
     const answer = ({ kind }: Asked) => (kind === 'report' ? { advisor: 'a', issues } : undefined);
     const { k, findings } = kit(docs(), { answer });
     await sweep(k);
-    expect([...findings.values()].map((f) => f.issue?.body[0]).sort()).toEqual(['one', 'two']);
+    expect([...findings.values()].map((f) => f.issue?.body[0]).sort()).toEqual(['one [^1]', 'two [^1]']);
   });
 
   it('a known issue the model gives again as a new row becomes a second finding, never a lost one', async () => {

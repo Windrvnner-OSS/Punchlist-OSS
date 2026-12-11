@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
 import { planConversations } from '../../src/backend/chatgptTalk';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import type { Folder } from '../../src/backend/logRepository';
@@ -53,7 +53,7 @@ type Call = { model: string; system?: string; prompt: string };
 let t = 0;
 const clock = () => new Date(Date.UTC(2026, 10, 26, 9, 0, 0, t++)).toISOString();
 const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
-const answer = { text: 'ok', sources: [] };
+const answer = { text: [[{ sentence: 'ok', absent: true }]], sources: [] };
 /** a 1,200-character response on the lock-up, with its number in it so each one is told apart */
 const longText = (i: number) =>
   `Response ${i}: the lock-up ratio is conformed. ${'The lenders accept it. '.repeat(50)}`;
@@ -263,7 +263,7 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     expectOk(await answering.repo.transaction({ writes: [update] }));
     const answered = await answering.ai.answer(ask('What is outstanding?'));
     const shown = 'The response to Q3 says R1.2 billion and R50 million; the response to Q3 and Q3 agree.';
-    expect(answered.ok && answered.value.text).toBe(shown);
+    expect(answered.ok && answered.value.text).toBe(`${shown} [^absent]`);
     const drafted = { action: 'log question', question: 'Does the response to Q3 cover R1.2 billion?' };
     expect(answered.ok && answered.value.offer).toEqual(drafted);
     const last = answering.turns[2].prompt;
@@ -428,7 +428,7 @@ describe('the chat stops using tools once the same call has been refused twice',
     const s = setup((_c, n) => (n < 3 ? noQuery : { ...qa(), text: 'So far.', sources: [] }));
     await questions(s.repo, 40);
     const answered = await s.ai.answer(ask('What is outstanding?'));
-    expect(answered.ok && answered.value.text).toBe('So far.');
+    expect(answered.ok && answered.value.text).toBe('So far. [^absent]');
     expect(s.turns).toHaveLength(3);
   }, 60_000);
 

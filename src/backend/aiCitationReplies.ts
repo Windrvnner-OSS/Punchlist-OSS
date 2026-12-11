@@ -1,13 +1,18 @@
+import { failureText } from '../domain/result';
 import { keepsPlaces, stripMarkers } from '../domain/cite';
 import type { Source } from '../domain/model';
 import type { DraftReply } from '../ports';
-import type { Cited, FitAnswer, FitOptions, FittedAnswer, Sent } from './agentKit';
+import type { Cited, FitAnswer, FitOptions, Sent } from './agentKit';
 import type { Alike } from './aiRecordProjections';
+import { renderUnits, replyUnits, unitParagraphs } from './citationUnits';
 import { draftOverTarget, withoutDraftCredits } from './draftReply';
 import { replaceFindingLinks } from './findingLinks';
 import { list as listOf, PARAGRAPH_SEAM, prose, word } from './lenient';
+import type { Seen } from './ownReads';
 import type { presentCitations } from './presentCitations';
-import { answerProblem, checkPassageCitations, completePassages, type CitationCheck } from './quoteCheck';
+import {
+  answerProblem, checkPassageCitations, completePassages, type CheckedSources, type CitationCheck,
+} from './quoteCheck';
 import { notGivenNote, unshownIdsReason } from './recordIds';
 import type { ReadAgain } from './reassessReads';
 
@@ -41,15 +46,14 @@ function reusedResponses(reply: Record<string, unknown>, earlier: Alike[]): Alik
     .filter((q): q is Alike => !!q);
 }
 
-/** A draft's own text comes from documents, with credits to earlier responses removed (#286). */
-function draftOwnReply(
-  out: FittedAnswer, sent: Sent[], credited: string[], mainIn: MainSource,
-): { text: string; sources: Source[] } {
-  const none = { text: '', sources: [] };
-  if (!out.sources.some((source) => mainIn(sent, source))) return none;
-  const own = withoutDraftCredits(out, credited);
-  // After removing credits, a source-free draft can only quote earlier responses (#2062).
-  return own.sources.length ? own : none;
+/** Strip credits before fitting, while the units still refer to the original source list (#286). */
+function draftOwnInput(reply: Record<string, unknown>, credited: string[]) {
+  const parsed = replyUnits(reply, 'text');
+  const own = withoutDraftCredits({
+    units: parsed.ok ? parsed.value : [],
+    sources: listOf(reply.sources) as Cited[],
+  }, credited);
+  return { text: renderUnits(own.units, PARAGRAPH_SEAM), sources: own.sources };
 }
 
 /** A draft correction keeps its own paragraphs' places and the earlier responses it reused. */
@@ -58,9 +62,10 @@ export function completeDraft(
 ): NonNullable<ReadAgain['complete']> {
   const ids = earlier.map((response) => response.id);
   const fitted = (reply: Record<string, unknown>, sent: Sent[]) => {
-    const out = fit(prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true });
-    const { text, sources } = draftOwnReply(out, sent, ids, mainIn);
-    return { paragraphs: prose(text.split(/\n\s*\n/)), sources };
+    const input = draftOwnInput(reply, ids);
+    const out = fit(input.text, input.sources, sent, { keepInvalid: true });
+    const { text, sources } = out.sources.some((source) => mainIn(sent, source)) ? out : { text: '', sources: [] };
+    return { paragraphs: prose(text.split(PARAGRAPH_SEAM)), sources };
   };
   return (original, corrected, sent) => {
     const reused = reusedResponses(corrected, earlier);
@@ -83,34 +88,35 @@ export async function draftedResponse(
 ): Promise<DraftReply> {
   const { reply, sent } = read;
   const none = { status: 'none' as const, text: '', sources: [] };
-  const out = await fitConfirmed(
-    prose(reply.text).join('\n\n'), reply.sources as Cited[], sent, { keepInvalid: true },
-  );
+  const input = draftOwnInput(reply, earlier.map((response) => response.id));
+  const out = await fitConfirmed(input.text, input.sources, sent, { keepInvalid: true });
   // in the order the model named them; a reply escalated past its retry may still name one never shown: not reused
   const reused = reusedResponses(reply, earlier);
   if (word(reply.status) !== 'found') return none;
   const quoted = reused.map((q) => `${asAnswered(q)}: ${q.response}`);
-  const ownReply = draftOwnReply(out, sent, earlier.map((response) => response.id), mainIn);
-  const own = ownReply.text.charAt(0).toUpperCase() + ownReply.text.slice(1);
+  const text = out.sources.some((source) => mainIn(sent, source)) ? out.text.replaceAll(PARAGRAPH_SEAM, '\n\n') : '';
+  const own = text.charAt(0).toUpperCase() + text.slice(1);
   if (!quoted.length && !own) return none;
   const quotation = quoted.join('\n\n');
   return {
     status: 'found',
     text: own,
     ...(quotation ? { quotation } : {}),
-    sources: own ? ownReply.sources : [],
+    sources: own ? out.sources : [],
   };
 }
 
 /** Check the fitted citations in a model reply before accepting it. */
 export function readCitationProblem(
   fitConfirmed: ConfirmedFit,
-  paragraphs: (reply: Record<string, unknown>) => string[], sent: Sent[], options: FitOptions,
+  key: string, sent: Sent[], options: FitOptions,
 ) {
   return async (reply: Record<string, unknown>) => {
-    const fitted = await fitConfirmed(paragraphs(reply).join(PARAGRAPH_SEAM),
-      reply.sources as Cited[], sent, options);
-    return answerProblem(fitted.text, fitted.sources, fitted.unplaced, fitted.invalid);
+    if (key === 'text' && word(reply.status) === 'none') return null;
+    const parsed = replyUnits(reply, key);
+    if (!parsed.ok) return failureText(parsed.error);
+    const fitted = await fitConfirmed('', reply.sources as Cited[], sent, options);
+    return answerProblem(reply, key, fitted);
   };
 }
 
@@ -127,21 +133,33 @@ export function draftCheck(
     listOf(reply.reused).filter((x) => !ids.includes(String(x).trim()));
   const reusedShown = (reply: Record<string, unknown>) => unshownReused(reply).length === 0;
   const usable = (reply: Record<string, unknown>) =>
-    !draftOverTarget(prose(reply.text), listOf(reply.sources).length) && reusedShown(reply);
+    !draftOverTarget(unitParagraphs(reply, 'text'), listOf(reply.sources).length) && reusedShown(reply);
   const wrong = (reply: Record<string, unknown>) => `"text" must be under ${cells} characters, `
     + 'and "reused" may name only the earlier responses above, by the ids on the lines that open and close each'
     + `${notGivenNote(unshownReused(reply))}: put it right`;
   const unusable = (text: string) => unshownIdsReason(text, ids);
   return {
-    escalate, usable, wrong, shown: ids, unusable, complete,
-    cited: (reply: Record<string, unknown>) => word(reply.status) === 'found' ? prose(reply.text) : [],
+    escalate, usable, wrong: (reply: Record<string, unknown>) => {
+      const parsed = replyUnits(reply, 'text');
+      return word(reply.status) === 'found' && !parsed.ok ? failureText(parsed.error) : wrong(reply);
+    }, shown: ids, unusable, complete,
+    cited: 'text' as const,
   };
 }
 
 /** Check search citations and require any correction to keep the passages' placed sources. */
 export function searchCitationChecks(fitConfirmed: ConfirmedFit, sent: Sent[], withDeal: boolean) {
   const fitted = (reply: Record<string, unknown>) =>
-    fitConfirmed(prose(reply.text).join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { withDeal });
+    fitConfirmed(unitParagraphs(reply, 'text').join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { withDeal });
   const citations: CitationCheck = async (reply) => checkPassageCitations(reply, await fitted(reply));
   return { citations, complete: completePassages(fitted) };
+}
+
+/** Send back checklist citation errors while keeping a readable item for a failed correction. */
+export function checkCitations(
+  reply: Record<string, unknown> | null, fitted: CheckedSources, fix: boolean,
+  item: Extract<Seen, { kind: 'ok' | 'finding' }>, weak: Extract<Seen, { kind: 'weak' }>,
+): Seen {
+  const problem = fix && answerProblem(reply, 'body', fitted);
+  return problem ? { ...weak, why: problem, beforeCorrection: item } : item;
 }

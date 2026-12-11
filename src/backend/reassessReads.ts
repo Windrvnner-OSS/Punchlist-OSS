@@ -6,6 +6,7 @@ import { keepsPlaces, type Fitted } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
+import { UNIT_SHAPE, unitParagraphs } from './citationUnits';
 import { batchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
@@ -20,7 +21,7 @@ export type ReadAgain = {
   /** what is wrong with a reply, as the send-back says it: fixed, or told from the reply (#1665) */
   wrong: string | ((reply: Record<string, unknown>) => string | Promise<string>);
   shown?: string[];
-  cited?: (reply: Record<string, unknown>) => string[];
+  cited?: 'text' | 'body' | 'paragraphs';
   complete?: (original: ReadReply, corrected: ReadReply, sent: Sent[]) => boolean | Promise<boolean>;
   earlier?: Sent[];
 };
@@ -87,8 +88,7 @@ export async function readReassessmentRound(
   }
 }
 
-const reassessedParas = (reply: Record<string, unknown>) => prose(reply.body)
-  .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim());
+const reassessedParas = (reply: Record<string, unknown>) => unitParagraphs(reply, 'body');
 
 /** Fit markers without reading documents again when comparing citation corrections. */
 export function fittedRead(paragraphs: string[], reply: ReadReply, sent: Sent[], fit: FitRead): Fitted {
@@ -109,14 +109,14 @@ export async function readReassessment(
   const { clean, width, read, fit, fitConfirmed } = dependencies;
   // A reply naming a question id it was not shown is asked again (#1105).
   const again = {
-    escalate, shown, cited: reassessedParas, complete: completeReassessment(fit),
+    escalate, shown, cited: 'body' as const, complete: completeReassessment(fit),
     usable: (reply: Record<string, unknown>) => {
       const paragraphs = reassessedParas(reply);
       return paragraphs.length > 0 && !overTarget(paragraphs);
     },
     wrong: `"body" has no paragraphs in it, or is over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`,
   };
-  const shape = '{"body": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
+  const shape = `{"body": ${UNIT_SHAPE}, "sources": [...]}`;
   const queue = reassessmentBatches(page, clean, width).map((batch) => batch.recs);
   const earlier = new Map<string, Sent>();
   let carried: { text: string; sources: Source[] } = { text: original, sources: [] };

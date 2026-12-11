@@ -122,7 +122,7 @@ export const usualFor = (id: string, c: Call): object | undefined =>
                   : {
                       result: 'finding',
                       title: 'Debt sizing',
-                      body: [`${unusableSizingText} [^1] [^2]`],
+                      body: [[{ sentence: unusableSizingText, cites: [1, 2] }]],
                       sources: [
                         quoted({ doc: tag(c, MODEL), cell: 'B2' }),
                         quoted({ doc: tag(c, MODEL), page: 1 }),

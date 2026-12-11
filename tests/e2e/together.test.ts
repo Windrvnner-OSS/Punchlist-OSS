@@ -37,7 +37,7 @@ function model() {
             : { id: it.tag, result: 'more', need: 'The model audit report' },
         ),
       });
-    return JSON.stringify({ text: 'ok', sources: [] });
+    return JSON.stringify({ text: [[{ sentence: 'ok', absent: true }]], sources: [] });
   });
   return svc;
 }

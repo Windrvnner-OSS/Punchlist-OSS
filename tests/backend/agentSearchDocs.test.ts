@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';

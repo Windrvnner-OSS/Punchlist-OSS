@@ -40,12 +40,12 @@ describe('toolCall reads a call’s arguments', () => {
 describe('the chat tells the model its arguments could not be read', () => {
   /** a service whose model calls search with arguments that cannot be read, then answers once told */
   function service(inputs: ConverseInput[], answers: string[]) {
-    const svc = new StandInService(async () => '{"text": "", "sources": []}');
+    const svc = new StandInService(async () => '{"text": [], "sources": []}');
     svc.converse = async (input: ConverseInput): Promise<Conversed> => {
       inputs.push(input);
       const told = inputs.length > 1;
       const call = told
-        ? { id: 'c2', name: 'answer', args: { text: answers[0], sources: [] } }
+        ? { id: 'c2', name: 'answer', args: { text: [[{ sentence: answers[0], absent: true }]], sources: [] } }
         : { id: 'c1', name: input.tools?.[0]?.name ?? 'search', args: {}, unreadable: '{cut' };
       return { text: '', conversation: 'k1', calls: [call] };
     };
@@ -55,7 +55,7 @@ describe('the chat tells the model its arguments could not be read', () => {
   it.each(['native', 'hybrid'] as const)('in %s mode, and goes on to an answer', async (mode) => {
     const inputs: ConverseInput[] = [];
     const answered = await answerOn(service(inputs, ['Done.']), mode);
-    expect(answered.ok && answered.value.text).toBe('Done.');
+    expect(answered.ok && answered.value.text).toBe('Done. [^absent]');
     const told = mode === 'native' ? inputs[1].results![0].text : inputs[1].prompt;
     expect(told).toContain('could not be read');
     expect(told).toMatch(fenced('search'));

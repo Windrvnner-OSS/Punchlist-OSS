@@ -36,6 +36,7 @@ export interface FittedAnswer {
   text: string;
   sources: Source[];
   unplaced?: number[];
+  sourceRefs?: ReadonlyMap<number, number>;
   invalid: number[];
   missing?: string[];
 }

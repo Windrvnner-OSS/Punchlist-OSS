@@ -15,7 +15,6 @@ const riskRow = z.object({
   findings: z.unknown().transform(list).pipe(z.array(z.unknown()).min(1)),
 });
 const paragraphs = z.unknown().transform(prose).pipe(z.array(z.string()).min(1));
-const writeUpReply = z.object({ paragraphs, sources: z.unknown() });
 const summaryReply = z.object({ paragraphs });
 
 interface RejectedRow {
@@ -85,11 +84,6 @@ export function memoGrouping(value: unknown) {
     if (findings.length) return { title: row.title, findings };
   });
 }
-
-export const memoWriteUp = (value: unknown) => {
-  const parsed = writeUpReply.safeParse(value);
-  return parsed.success ? parsed.data : null;
-};
 
 export const memoSummary = (value: unknown) => {
   const parsed = summaryReply.safeParse(value);

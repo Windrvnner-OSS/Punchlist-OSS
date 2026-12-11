@@ -7,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { checkingSays } from '../../src/app/checking';
 import type { nodeAi } from '../../src/backend/ai';
 import { composeBackend } from '../../src/backend/compose';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { failureLog } from '../../src/backend/failureLog';
 import { withStopSignal } from '../../src/backend/signInToken';
 import { fail, resultValue } from '../../src/domain/result';

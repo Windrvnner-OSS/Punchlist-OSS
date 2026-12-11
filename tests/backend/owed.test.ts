@@ -5,7 +5,7 @@ import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import type { DocRecord } from '../../src/backend/documents';

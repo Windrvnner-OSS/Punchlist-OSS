@@ -6,7 +6,7 @@ import { expectOk } from '../expectOk';
 import { nodeAi } from '../../src/backend/ai';
 import { memoEvidenceAvailable, readWithEvidence } from '../../src/backend/readEvidence';
 import { ok } from '../../src/domain/result';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
