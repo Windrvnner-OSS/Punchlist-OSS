@@ -282,7 +282,8 @@ export class AgentRun {
         this.gone.push(kept);
         continue;
       }
-      const doc = { dealId: kept.dealId, rec };
+      const doc: Sent = { dealId: kept.dealId, rec };
+      if (kept.shown) doc.workbook = { text: '', remaining: [], partial: true, shown: kept.shown };
       if (this.opened.some((x) => sameDoc(x, doc))) continue;
       this.opened.push(doc);
       if (!kept.listed) this.quiet.add(doc);
@@ -493,7 +494,7 @@ export class AgentRun {
 }
 
 /** Cells an earlier read of this workbook showed stay citable; an earlier whole read shows every cell (#2248). */
-function withEarlierCoverage(earlier?: WorkbookPage, page?: WorkbookPage): WorkbookPage | undefined {
+export function withEarlierCoverage(earlier?: WorkbookPage, page?: WorkbookPage): WorkbookPage | undefined {
   if (!page?.shown || !earlier) return page;
   return { ...page, shown: earlier.shown && [...earlier.shown, ...page.shown] };
 }

@@ -52,10 +52,11 @@ function rangeOptions(reply: Record<string, unknown>): SheetPreviewOptions | und
   };
 }
 
-function continuation(run: AgentRun, doc: DealDoc, workbook: WorkbookPage): string {
+export function continuation(run: AgentRun, doc: DealDoc, workbook: WorkbookPage, separator = '\n'): string {
   if (!workbook.remaining.length) return '';
-  const calls = workbookRemainders(run.idOf(doc), workbook);
-  return `\nRectangles not shown for ${run.idOf(doc)}. Call read with these arguments:\n${calls.join('\n')}`;
+  const handle = run.idOf(doc);
+  const calls = workbookRemainders(handle, workbook);
+  return `\nRectangles not shown for ${handle}. Call read with these arguments:${separator}${calls.join(separator)}`;
 }
 
 async function prepareReadBatch(

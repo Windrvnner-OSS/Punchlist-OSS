@@ -291,6 +291,7 @@ export class KeptConversation {
     const listedHandles = this.run.keptListedHandles();
     const kept = opened.map((doc) => ({
       dealId: doc.dealId, docId: doc.rec.docId, listed: !this.run.quiet.has(doc),
+      ...(doc.workbook?.shown && { shown: doc.workbook.shown }),
     }));
     return {
       id: this.id,

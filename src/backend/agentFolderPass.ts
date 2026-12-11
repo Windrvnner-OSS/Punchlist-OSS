@@ -6,15 +6,17 @@ import { control } from '../control';
 import { PARAGRAPH_SEAM, modelProse } from './lenient';
 import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
-import { cites, dealDocKey, foundAt, withPlaces, type AgentRun } from './agentRun';
+import { cites, dealDocKey, foundAt, withEarlierCoverage, withPlaces, type AgentRun } from './agentRun';
+import { continuation } from './agentWorkbookRead';
 import { asData } from './documentData';
-import { splitBatch, type Batch } from './agentBatches';
+import { sameDoc, splitBatch, type Batch } from './agentBatches';
 import { codeOf, type Cited, type DealDoc, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, quoted } from './agentPrompts';
 import { docsUnusable, promptIdsIn } from './recordIds';
 import { withFewerChanges, type ChangeShare } from './limits';
+import { createWorkbookProjection, hasUnshownWorkbookRows } from './workbookReads';
 import { preparedHandles, preparedPresent, SOURCE_GONE, sourceKey } from './presentSources';
 
 /** The fields a batch's reply is read for. */
@@ -176,10 +178,14 @@ export class FolderPass {
 
   /** a part's documents sent and the fast model's reply on them; null when none of them could be opened on this PC */
   private async askBatch(reading: BatchReading, share: ChangeShare) {
-    const { kit } = this.run;
+    const { kit, question } = this.run;
+    const { label, lookFor, toRead } = this.folder;
+    // The workbook projection query combines the look-for words and the question.
+    const projectWorkbook = createWorkbookProjection(kit)(`${lookFor} ${question.message}`);
     delete reading.attempt;
     const { files, preparation, listing, got, listedHandles = [], comparisonNotices } = await kit.send(
-      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc), this.fast, true,
+      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+      this.fast, true, projectWorkbook,
     );
     if (comparisonNotices?.length) reading.outcome.failures.push(...comparisonNotices);
     const present = ({ dealId, rec }: Sent) => preparedPresent(preparation, dealId, rec.docId);
@@ -189,9 +195,8 @@ export class FolderPass {
     if (!available.length) {
       return null;
     }
-    const { label, lookFor, toRead } = this.folder;
     const { first, last } = reading.batch;
-    const body = batchAsk({ first, last, count: toRead, label }, lookFor, this.run.question.message);
+    const body = batchAsk({ first, last, count: toRead, label }, lookFor, question.message);
     const prompt = `Documents:\n${listing}\n\n${body}`;
     // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
     // given its documents and what its prompt says, which carries what the main model looked for
@@ -249,14 +254,21 @@ export class FolderPass {
   /** After the batch workers finish, put successful reads into the conversation in folder order. */
   private recordRead({ at, got, text, sources }: BatchAnswer): void {
     const cited: Sent[] = [];
+    const remainders: string[] = [];
     for (const doc of got) {
       this.readNow.add(dealDocKey(doc));
       const named = sources.some((source) => cites(source, doc));
+      const alreadyOpened = this.run.opened.some((sent) => sameDoc(sent, doc));
       const sent = this.run.open(doc.dealId, doc.rec, named);
+      // A restored whole read has no workbook page (#2248).
+      if (!alreadyOpened || sent.workbook) sent.workbook = withEarlierCoverage(sent.workbook, doc.workbook);
+      if (doc.workbook) remainders.push(continuation(this.run, doc, doc.workbook, ' '));
       if (named) cited.push(sent);
     }
+    const unshown = remainders.join('');
     if (!sources.length) {
-      if (text) this.findings.push({ full: `${at}: ${text}`, short: `${at}: ${text}`, cited });
+      const finding = text ? `${at}: ${text}${unshown}` : unshown.trimStart();
+      if (finding) this.findings.push({ full: finding, short: finding, cited });
       return;
     }
     const ids = this.run.idsOf(sources);
@@ -266,8 +278,8 @@ export class FolderPass {
     const unmarked = places.filter((place) => !excerpt.includes(`[${place}]`));
     const otherPlaces = unmarked.length ? `\nPassages at ${unmarked.join(', ')}.` : '';
     this.findings.push({
-      full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}`,
-      short: `${at}: passages at ${places.join(', ')}.`,
+      full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}${unshown}`,
+      short: `${at}: passages at ${places.join(', ')}.${unshown}`,
       cited,
     });
   }
@@ -360,7 +372,8 @@ function whyNotRead(code: string | undefined, records: number): string {
 
 /** whether a batch was read and returned no text or sources */
 function quietOutcome({ answers }: BatchOutcome): boolean {
-  return answers.length > 0 && answers.every((answer) => !answer.text && !answer.sources.length);
+  return answers.length > 0 && answers.every(({ text, sources, got }) =>
+    !text && !sources.length && !got.some(hasUnshownWorkbookRows));
 }
 
 /** a batch's places in the folder, as its step and its failures name them */

@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
+import { carriedThread } from '../../src/app/threads';
 import { directWorkbookReader } from '../../src/backend/modelDocuments';
 import { projectedCellWasShown } from '../../src/backend/workbookReads';
+import { KeptConversation } from '../../src/backend/agentTalk';
+import type { ModelThread } from '../../src/ports/modelThread';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit, Sent } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
@@ -9,15 +12,19 @@ import type { Sheet } from '../../src/domain/sheets';
 import { expectOk } from '../expectOk';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
-// #2248: a paged read names the rectangle it showed, so a cell past the page cannot be cited.
-it('rejects a citation to a row past the first page of a paged workbook', async () => {
+async function firstWorkbookPage() {
   const grid = Array.from({ length: 2001 }, (_, index) => [`Row ${index + 1}`]);
   const sheets: Sheet[] = [{ name: 'Inputs', grid, comments: [] } as unknown as Sheet];
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const read = directWorkbookReader(convert);
   const page = await read({ name: 'Model.xlsx', bytes: modelWorkbookFixture(sheets) } as never);
   expectOk(page);
-  const sent = { workbook: page.value } as unknown as Sent;
+  return page.value;
+}
+
+// #2248: a paged read names the rectangle it showed, so a cell past the page cannot be cited.
+it('rejects a citation to a row past the first page of a paged workbook', async () => {
+  const sent = { workbook: await firstWorkbookPage() } as Sent;
   expect(projectedCellWasShown(sent, 'Inputs!A2000')).toBe(true);
   expect(projectedCellWasShown(sent, 'Inputs!A2001')).toBe(false);
 });
@@ -52,4 +59,33 @@ it('keeps every cell citable after a whole read is followed by a narrower range'
   run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, whole]]));
   run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, narrow]]));
   expect(projectedCellWasShown(run.whole[0], 'Inputs!A1')).toBe(true);
+});
+
+it('keeps the citation boundary of a paged workbook when a kept thread is restored', async () => {
+  const selected = { dealId: 'deal', rec: { docId: 'd0', name: 'Model.xlsx' } as DocRecord };
+  const kit = {
+    records: () => [selected.rec], where: (rec: DocRecord) => rec.name, talk: () => {},
+  } as unknown as AgentKit;
+  const start = (thread: ModelThread) => new AgentRun(kit, { deals: ['deal'], model: 'standard', thread } as never,
+    { steps: [] } as never, { width: 8, searchPage: 25, chars: 1000, limit: 2000 });
+  const run = start({ id: 'context', model: 'standard', tokens: 0, opened: [] });
+  run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, await firstWorkbookPage()]]));
+  run.confirmRead(run.whole);
+  expect(projectedCellWasShown(run.opened[0], 'Inputs!A2001')).toBe(false);
+
+  const thread = new KeptConversation(run, () => 1000).thread();
+  const logged = JSON.parse(JSON.stringify(thread));
+  const carried = carriedThread([{ role: 'ai', state: 'done', thread: logged }]);
+  expect(carried).toBeDefined();
+  const restored = start(carried!);
+  expect(projectedCellWasShown(restored.opened[0], 'Inputs!A2001')).toBe(false);
+  expect(projectedCellWasShown(restored.opened[0], 'Inputs!A5')).toBe(true);
+});
+
+it('declines to carry a shared thread with invalid workbook ranges', () => {
+  const thread = JSON.parse(JSON.stringify({
+    id: 'context', model: 'standard', tokens: 0,
+    opened: [{ dealId: 'deal', docId: 'd0', listed: true, shown: 'invalid' }],
+  }));
+  expect(carriedThread([{ role: 'ai', state: 'done', thread }])).toBeUndefined();
 });

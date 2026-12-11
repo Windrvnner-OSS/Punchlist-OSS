@@ -10,9 +10,7 @@ import { memoryFolder } from '../adapters/memoryFolder';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
 // #2248: an issues list is read in one call with no range tools, so every row of it must reach the model.
-it('uploads every point of an issues-list workbook larger than the cell budget', async () => {
-  const grid = Array.from({ length: 2001 }, (_, index) => [`Point ${index + 1}`]);
-  const sheets: Sheet[] = [{ name: 'Issues', grid } as Sheet];
+async function uploaded(sheets: Sheet[]) {
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const service = Object.assign(new StandInService(), { prepareWorkbook: directWorkbookReader(convert) });
   const rawUpload = service.upload.bind(service);
@@ -25,8 +23,30 @@ it('uploads every point of an issues-list workbook larger than the cell budget',
   const preview = { docId: doc.docId, name: doc.doc, read: () => bytes };
   const o = { docs: { wanted: async () => [], wantedPreview: () => preview }, keeper, service } as never;
   const file = await issuesListFile(o, () => {}, () => {}, { dealId: 'd1', doc, bytes } as never, 'fast');
+  return { service, file };
+}
+
+it('uploads every point of an issues-list workbook larger than the cell budget', async () => {
+  const grid = Array.from({ length: 2001 }, (_, index) => [`Point ${index + 1}`]);
+  const { service, file } = await uploaded([{ name: 'Issues', grid } as Sheet]);
   expectOk(file);
   const sent = new TextDecoder().decode([...service.files.values()][0].bytes);
   expect(sent).toContain('Point 2001');
+  expect(sent).not.toContain('Rectangles not shown');
+});
+
+// A layout with one column per person raising issues: every person's column and every row reach the model whole.
+it('uploads every row and every person column of a one-column-per-person issues list', async () => {
+  const people = Array.from({ length: 12 }, (_, index) => `Person ${index + 1}`);
+  const grid = [['No.', 'Issue', ...people], ...Array.from({ length: 200 }, (_, row) => [
+    String(row + 1), `Issue text ${row + 1}`, ...people.map((_, column) => (
+      (row + column) % 5 === 0 ? `Comment ${row + 1} from person ${column + 1}` : '')),
+  ])];
+  const { service, file } = await uploaded([{ name: 'Issues', grid } as Sheet]);
+  expectOk(file);
+  const sent = new TextDecoder().decode([...service.files.values()][0].bytes);
+  for (const row of [1, 100, 200]) expect(sent).toContain(`Issue text ${row}`);
+  for (const column of [1, 12]) expect(sent).toContain(`from person ${column}`);
+  expect(sent).toContain('Person 12');
   expect(sent).not.toContain('Rectangles not shown');
 });
