@@ -250,8 +250,7 @@ class DocumentJournal {
     return log;
   }
 
-  private refreshed(dealId: string, needFolder: boolean) {
-    const view = this.stream(dealId).refresh();
+  private acceptView(dealId: string, needFolder: boolean, view: ReturnType<SharedFirstStream['refresh']>) {
     const delivery = deliveryOf(view, 'journal');
     delivery.incomplete ||= view.readEvidence.length > 0;
     this.deliveries.set(dealId, delivery);
@@ -261,13 +260,18 @@ class DocumentJournal {
       }
       noted(error, `Reading document save ${name}`);
     }
-    return view;
   }
 
   read = (dealId: string, refresh = false): Journal => {
     const cached = this.cache.get(dealId);
     if (!refresh && cached && this.indexing.getStore() === dealId) return cached.journal;
-    const { records } = this.refreshed(dealId, refresh);
+    return this.replay(dealId, this.stream(dealId).refresh(), refresh);
+  };
+
+  private replay(dealId: string, view: ReturnType<SharedFirstStream['refresh']>, refresh = false): Journal {
+    this.acceptView(dealId, refresh, view);
+    const { records } = view;
+    const cached = this.cache.get(dealId);
     this.roomHints.delete(dealId);
     const retry = this.retryProjection.delete(dealId) || this.attachments?.needsProjection(dealId);
     const prefix = !retry && cached?.records.every((save, index) => save.sealedDigest === records[index]?.sealedDigest)
@@ -284,7 +288,13 @@ class DocumentJournal {
     if (effects.length) this.cache.delete(dealId);
     else this.cache.set(dealId, { records, journal });
     return journal;
-  };
+  }
+
+  readScopes(dealIds: readonly string[]): ReadonlyMap<string, Journal> {
+    const streams = new Map(dealIds.map((dealId) => [dealId, this.stream(dealId)]));
+    const views = SharedFirstStream.refreshTogether('journal', streams);
+    return new Map(Array.from(views, ([dealId, view]) => [dealId, this.replay(dealId, view)]));
+  }
 
   // #1678: A stable directory can reuse the display name, never authorize a write or an effect.
   roomSnapshot = (dealId: string) => {

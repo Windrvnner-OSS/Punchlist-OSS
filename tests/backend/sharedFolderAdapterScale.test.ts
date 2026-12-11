@@ -3,8 +3,8 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
-import { PendingSaves } from '../../src/backend/pendingSaves';
 import { documentJournal } from '../../src/backend/documentJournal';
+import { PendingSaves } from '../../src/backend/pendingSaves';
 import { admittedPlacement } from '../../src/backend/placementIndex';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { countFolderReads, fixture, save } from './sharedFolderAdapterKit';
@@ -316,19 +316,25 @@ it('hands same-pass verification to the owner and reads a later first-owner plac
   expect(reads.mock.calls.filter(([name]) => name === secondName)).toHaveLength(1);
 });
 
-it('bounds durable reads across eight sequential document scopes', () => {
-  const { folder, privateFolder, shared } = fixture();
-  const scopes = Array.from({ length: 8 }, (_, index) => `me_${String(index).padStart(16, '0')}`);
-  const at = '2024-01-01T00:00:00.000Z';
+const scaleTime = '2024-01-01T00:00:00.000Z';
+
+function seedJournalScopes(shared: string, count: number) {
+  const scopes = Array.from({ length: count }, (_, index) => `me_${String(index).padStart(16, '0')}`);
   for (const scope of scopes) {
-    for (let order = 0; order < 8; order++) {
+    for (let order = 0; order < 64 / count; order++) {
       const docId = `${scope}-${order}`;
-      const line = { v: 1, pc: 'peer', at, docId, folder: 'room', rel: `${docId}.pdf`, order };
+      const line = { v: 1, pc: 'peer', at: scaleTime, docId, folder: 'room', rel: `${docId}.pdf`, order };
       const sealed = sealSave('journal', scope, docId, [order], Buffer.from(JSON.stringify(line)));
       fs.writeFileSync(path.join(shared, publishedName(sealed)), sealed.bytes);
     }
   }
-  const journal = documentJournal({ shared: folder, local: privateFolder, installId: 'local', clock: () => at });
+  return scopes;
+}
+
+it('bounds durable reads across eight sequential document scopes', () => {
+  const { folder, privateFolder, shared } = fixture();
+  const scopes = seedJournalScopes(shared, 8);
+  const journal = documentJournal({ shared: folder, local: privateFolder, installId: 'local', clock: () => scaleTime });
   const disk = countFolderReads(shared);
   for (const scope of scopes) expect(journal.read(scope).docs.size).toBe(8);
   disk.stop();
@@ -359,4 +365,59 @@ it('does not admit an alias blocked by a participating peer recovery', () => {
   expect(admittedPlacement(folder, draft.target)).toBeUndefined();
   expect(views.get('sibling')).toMatchObject({ incomplete: true, evidence: [{ name: draft.target }] });
   expect(views.get('deal')?.records).toEqual([sealed]);
+});
+
+it.each([2, 8])('lists and verifies the journal once for %i participating scopes', (count) => {
+  const { folder, privateFolder, shared } = fixture();
+  const scopes = seedJournalScopes(shared, count);
+  const journal = documentJournal({ shared: folder, local: privateFolder, installId: 'local', clock: () => scaleTime });
+  const list = vi.spyOn(folder, 'list');
+  const lstat = vi.spyOn(fs, 'lstatSync');
+  const stat = vi.spyOn(fs, 'statSync');
+  const fstat = vi.spyOn(fs, 'fstatSync');
+  const statsByScope = new Map<string, number>();
+  const readBytes = folder.readPublishedBytes;
+  vi.spyOn(folder, 'readPublishedBytes').mockImplementation((name) => {
+    const before = fstat.mock.calls.length;
+    const bytes = readBytes(name);
+    const scope = scopes.find((candidate) => name.startsWith(`journal.${candidate}-`))!;
+    statsByScope.set(scope, (statsByScope.get(scope) ?? 0) + fstat.mock.calls.length - before);
+    return bytes;
+  });
+  const disk = countFolderReads(shared);
+  try {
+    for (const expected of [64, 4]) {
+      const snapshots = journal.readScopes(scopes);
+      for (const scope of scopes) {
+        expect(snapshots.get(scope)?.docs.size).toBe(64 / count);
+        const reads = disk.reads.filter((name) => admittedPlacement(folder, name)?.scope === scope);
+        const stats = lstat.mock.calls.filter(([file]) => typeof file === 'string' &&
+          admittedPlacement(folder, path.basename(file))?.scope === scope && path.dirname(file) === shared);
+        expect(stats).toHaveLength(reads.length * 2);
+        expect(statsByScope.get(scope) ?? 0).toBe(reads.length);
+      }
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(disk.reads).toHaveLength(expected);
+      expect(stat.mock.calls.filter(([file]) => typeof file === 'string' && path.dirname(file) === shared)).toEqual([]);
+      if (process.platform !== 'win32') {
+        expect(disk.flushes.filter((name) => name.endsWith('.sealed'))).toHaveLength(expected);
+        expect(disk.parentFlushes).toHaveLength(expected);
+      }
+      list.mockClear();
+      lstat.mockClear();
+      stat.mockClear();
+      statsByScope.clear();
+      disk.reads.length = 0;
+      disk.flushes.length = 0;
+      disk.parentFlushes.length = 0;
+    }
+  } finally {
+    disk.stop();
+  }
+  list.mockImplementationOnce(() => { throw new Error('batch listing unavailable'); });
+  const cached = journal.readScopes(scopes);
+  for (const scope of scopes) {
+    expect(cached.get(scope)?.docs.size).toBe(64 / count);
+    expect(journal.delivery(scope)?.incomplete).toBe(true);
+  }
 });

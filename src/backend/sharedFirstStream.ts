@@ -33,8 +33,13 @@ export class SharedFirstStream {
       new VerifiedSaveCache(folders.local, binding), { kind, scope });
   }
 
-  refresh() {
-    const view = this.adapter.poll();
+  static refreshTogether(kind: Kind, streams: ReadonlyMap<string, SharedFirstStream>) {
+    const adapters = new Map(Array.from(streams, ([scope, stream]) => [scope, stream.adapter]));
+    const { views } = SharedFolderAdapter.pollTogether(kind, adapters);
+    return new Map(Array.from(views, ([scope, view]) => [scope, streams.get(scope)!.refresh(view)]));
+  }
+
+  refresh(view = this.adapter.poll()) {
     const drafts = view.drafts.filter(({ sealed }) => this.matches(sealed));
     const pending = new Set(drafts.map(({ sealed }) => sealed.saveId));
     const records = view.records.filter((save) => this.matches(save) && !pending.has(save.saveId));
