@@ -980,6 +980,14 @@
       "count": 1
     }
   ],
+  "tests/host/cliProofItemResolution.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 360000,
+      "count": 1,
+      "processReason": "The built CLI checks 2,400 items in one run and settles 120 answers; it took about 90 s alone."
+    }
+  ],
   "tests/host/cliProofStopHost.test.ts": [
     {
       "kind": "test",

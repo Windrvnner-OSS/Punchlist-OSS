@@ -173,8 +173,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and `refresh findings` updates it from the documents.
-- The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
-  anything that resolves or closes a record, and anything that changes a person's own edits or reviews.
+- The app may update its own AI-written content when documents change and keeps the earlier text. A person decides
+  changes to their own edits or reviews.
+- The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
+  undo it (#2).
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
 - An update that replaces the finding's words clears Reviewed and keeps the earlier text as its previous version,
   which History returns.
@@ -280,7 +282,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   checklist items in both check paths. Otherwise the readable reply is kept and its failing sources are flagged (#1743).
 - A question can link to a checklist item. `add unresolved` offers one for each gap or open finding that has none.
   `close settled` describes eligible questions and requires approval to close them (#2).
-- Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
+- Checklist gaps show linked Q&A responses. An answer that fully settles a gap records a response citation in
+  its resolved mark. The mark shows as `person` and counts for approved `close settled`. `mark items` keeps a
+  source or unresolved reason, with Clear and Undo (#2).
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
   accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.

@@ -54,7 +54,8 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   each quarantined record and shows an aggregate warning.
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
-  A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
+  The app closes a gap or a finding itself when an answer settles it, shows what settled it, and offers Undo.
+  A person decides changes to their own edits or reviews.
   The backend adds findings and may mark a finding "to reassess".
   Any automatic update to AI-written content keeps the earlier text.
 
@@ -153,7 +154,8 @@ are read and applied in batches, with one state publication per batch.
   `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
   catalog order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
   app's value kept aside) and the status counts. `ChecklistStanding` takes the checklist's filter and
-  returns each item's standing; `ListOfferedItems` lists the firm items a deal lacks. `History`, `Conflicts`, `Deleted`,
+  returns each item's standing, mark, and linked responses on gaps. `ListOfferedItems` lists the firm items a deal
+  lacks. `History`, `Conflicts`, `Deleted`,
   `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read the Store and
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
   the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals.
@@ -939,7 +941,11 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An unchanged import checks its revisions without appending a list version.
   An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
-- **A deal's items** (kind `item`) are only ever added, never removed. An item's ID is `i_` derived from the deal and its wording's `key()` (`norm()`, with case folded and any trailing period removed), so the same wording added on two PCs is one item. The wording, `from` (the list and its `rev`), and the section are bookkeeping fields. Turned off (`off`) is the only field a person sets, and a write of bookkeeping fields alone folds into a concurrent change of `off` (#19).
+- **A deal's items** (kind `item`) are added and kept in the record store. An item's ID is `i_` derived from the deal
+  and its wording's `key()` (`norm()`, with case folded and any trailing period removed). The wording, `from` (the
+  list and its `rev`), and the section are bookkeeping. Turning an item off or on and marking its resolution are
+  content changes. A bookkeeping write or a base-free re-creation of the original content gives way to a concurrent
+  edit of that item. Diverging content changes keep competing versions for a person to choose (#2, #19).
 - **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same
   change); by a bring-in; and by `add items` when the master checklist's lists hold items the deal lacks (`items
   --offered`). The offer exists only for a loaded deal that is not marked Closed and not in two versions, and only
@@ -948,8 +954,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   turned back on when a list that holds them returns.
 - **Order:** Items are ordered by layer (general, structure, sector, technology), then in the order of the master
   checklist's lists for that layer (`orderItems`).
-- **`items --standing`** reads its rows, filter counts, each gap's searches and each turned-off item's findings
-  from `src/app/checklistView.ts`.
+- **`items --standing`** reads its rows and filter counts through `src/app/checklistView.ts`. Each gap includes the
+  check's `need` and its Asked questions with their numbers, permanent IDs, and plain responses. Use the need and
+  response with `check answers` to request advisory judgment.
 - **The checks** read a deal's items that are turned on, in this order. A deal with no items is checked against the checklist the backend was given.
 - **Links:** A question records the item it was asked for (`linkedItem`), which is set when a question is asked from
   an item (`AskOrigin` of kind `checklist`, with an item id) and by `add unresolved`. A finding raised by a check
@@ -958,11 +965,28 @@ A deal's checklist is made up of its own item records, linked to the findings an
   (`findingItem` in `src/app/state.ts`).
 - **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
   - An open finding on the item makes it `finding`.
-  - If a person closed that finding, the item is `person`.
+  - If that finding is closed, the item is `person`.
   - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
-  - Otherwise, the item shows the check's result: `satisfied`, `gap`, or `open` (not settled or not checked).
-- `close settled` runs `CloseSettledQuestions`. The app rereads the rows just before planning.
-  If any selected question is no longer settled, none are closed. Each close is one change with one `undo`.
+  - A resolved mark makes an active item `person` when the check has no finding result. A not-resolved mark makes
+    it a `gap` with the recorded reason.
+  - An unmarked item with no finding result shows `satisfied`, `gap`, or `open` (not settled or not checked).
+- **`mark items`** checks the selected item and source, then writes `Item.resolution` through `ApplyItemResolution`.
+  A resolved mark cites one document ID with an optional page, question ID, or note. Clear removes the field.
+  The operation records actor and time in the audit and uses the previous field value as the Undo inverse. The
+  write checks the item's revision and any cited question's revision. Standing reports unavailable sources with
+  the original reference, and shows the current response text for a response citation.
+- **Answer settlement** runs after a response commits or an answered question is linked. The app checks the
+  response against the gap's item and recorded need or the finding's title and detail using the same judgment
+  as `check answers`. It sends only the criterion and response text to the model. A full answer with a reason
+  writes an `ApplyItemResolution` response citation or closes an open finding through `SetFindingStatus` with a
+  note naming the question and quoting the response. Automatic marks use the `person` standing. Both writes
+  have Undo, preserve existing marks and closures, and refuse changes to the question or target during judgment.
+  Loading or reloading a deal does not trigger settlement, and changing or withdrawing an answer does not reopen
+  its gap or finding.
+- `close settled` runs `CloseSettledQuestions`. The app rereads the rows just before planning. The preview shows
+  each eligible question and its settlement basis, including a resolution mark's citation. Source availability is
+  reported separately on standing. Approval checks the item and finding revisions behind the settlement. If any
+  selected question is no longer settled, none are closed. Each close is one change with one `undo`.
   `PreviewCloseSettledQuestions` pages the questions it would close and, as `out`, those it leaves out and why.
 - `add unresolved` (`PreviewUnresolved`, `ApplyUnresolved`) reads the rows again before writing and applies one change
   with one `undo`. The fast model phrases questions for gaps and open findings that do not get a link offer. It works in

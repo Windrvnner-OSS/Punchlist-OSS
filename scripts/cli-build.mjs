@@ -27,6 +27,14 @@ const outsideAccessOn = {
   },
 };
 
+/** Scale proofs check thousands of items: one agent run takes many together, not four, to keep the run short. */
+function withCheckBatch(code, size) {
+  const batch = /(checkBatch: count\()4\b/;
+  if (!batch.test(code)) throw new Error('control.ts no longer declares checkBatch as expected');
+  return code.replace(batch, (_match, prefix) => prefix + String(size));
+}
+
+
 /** @param {string} script @param {string} source @param {string} id */
 export function stopProofObservation(script, source, id) {
   const watcher = new RegExp("noted\\(error, 'looking at the rounds'\\); /\\* looked at again next time \\*/ }\\r?\\n"
@@ -68,8 +76,9 @@ export function stopProofObservation(script, source, id) {
  * @param {string} script
  * @param {boolean} observeStopProof
  * @param {number | undefined} proofPageSize
+ * @param {number | undefined} proofCheckBatch
  */
-const scriptedStandIn = (script, observeStopProof, proofPageSize) => ({
+const scriptedStandIn = (script, observeStopProof, proofPageSize, proofCheckBatch) => ({
   name: 'scripted-stand-in',
   enforce: 'pre',
   /** @param {string} source @param {string} id */
@@ -79,11 +88,12 @@ const scriptedStandIn = (script, observeStopProof, proofPageSize) => ({
       const anchor = 'meaningSearch: flag(true';
       if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
       const code = source.replace(anchor, 'meaningSearch: flag(false');
-      if (proofPageSize === undefined) return { code, map: null };
+      const batched = proofCheckBatch === undefined ? code : withCheckBatch(code, proofCheckBatch);
+      if (proofPageSize === undefined) return { code: batched, map: null };
       // Scale proofs assert on whole lists, not page boundaries. Avoid starting a CLI per 25 rows.
       const page = /(searchPage: count\(\s*)25\b/;
-      if (!page.test(code)) throw new Error('control.ts no longer declares searchPage as expected');
-      return { code: code.replace(page, (_match, prefix) => prefix + String(proofPageSize)), map: null };
+      if (!page.test(batched)) throw new Error('control.ts no longer declares searchPage as expected');
+      return { code: batched.replace(page, (_match, prefix) => prefix + String(proofPageSize)), map: null };
     }
     if (observeStopProof) {
       const observation = stopProofObservation(script, source, id);
@@ -105,13 +115,15 @@ const scriptedStandIn = (script, observeStopProof, proofPageSize) => ({
  * The meaning search models are bundled only when `models` is given: `npm run cli:build` passes it, so no test build
  * downloads them.
  * @param {{ realModel?: boolean, standIn?: string, observeStopProof?: boolean, proofPageSize?: number,
- *   models?: Parameters<typeof bundleMeaningModels>[1] }} options
+ *   proofCheckBatch?: number, models?: Parameters<typeof bundleMeaningModels>[1] }} options
  */
 export async function buildCli(
-  outDir = 'dist-cli', { realModel = true, standIn, observeStopProof = false, models, proofPageSize } = {},
+  outDir = 'dist-cli',
+  { realModel = true, standIn, observeStopProof = false, models, proofPageSize, proofCheckBatch } = {},
 ) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, observeStopProof, proofPageSize)] : [])];
+  const plugins = [outsideAccessOn, ...(standIn
+    ? [scriptedStandIn(standIn, observeStopProof, proofPageSize, proofCheckBatch)] : [])];
   const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir, banner) => build({

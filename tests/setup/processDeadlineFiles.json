@@ -285,6 +285,7 @@
   "tests/host/cliProofDraftHostDeath.test.ts",
   "tests/host/cliProofDraftInterrupted.test.ts",
   "tests/host/cliProofFailures.test.ts",
+  "tests/host/cliProofItemResolution.test.ts",
   "tests/host/cliProofKept.test.ts",
   "tests/host/cliProofKeptText.test.ts",
   "tests/host/cliProofLog.test.ts",

@@ -84,6 +84,7 @@ import { runCheck } from './actions/checkEverything';
 import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
+import { settleAnswersAfterCommit } from './answerSettlement';
 import { publishResponseCheckNotice } from './responseCheckNotices';
 import { indexCommittedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
@@ -593,7 +594,7 @@ export class Store {
     else if (this.unsettledHere.size) await this.settleLeftovers();
     if (FIELD_SAVES.has(command)) await this.settleField(command, input);
     await this.dropDuplicateReply(command, input, opts.idempotencyKey);
-    this.scheduleRefreshesAfterCommit(plan);
+    this.scheduleRefreshesAfterCommit(plan, receipt.operation);
     this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
@@ -626,7 +627,8 @@ export class Store {
   }
 
   /** Schedule follow-up checks once the command has committed. */
-  private scheduleRefreshesAfterCommit(plan: Plan) {
+  private scheduleRefreshesAfterCommit(plan: Plan, operation: Operation) {
+    settleAnswersAfterCommit(this, plan, operation);
     if (plan.dealId && (plan.upserts.some((u) => u.kind === 'finding')
       || plan.removes?.some((r) => r.kind === 'finding'))) {
       this.track(this.refreshGaps(plan.dealId));

@@ -190,6 +190,7 @@ jobs:
               tests/host/cliProofStopImports.test.ts
           - part: proof-qa
             files: >-
+              tests/host/cliProofItemResolution.test.ts
               tests/host/cliProofKept.test.ts
               tests/host/cliProofQa.test.ts
           - part: proofs

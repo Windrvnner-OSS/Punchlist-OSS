@@ -1,12 +1,13 @@
 import { describe, it, expect } from 'vitest';
+import { itemId } from '../../src/domain/checklist';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { Combined, type Line, type RecChange } from '../../src/backend/changeLog';
 
-// A checklist item's wording, sources and section are bookkeeping: only turning it off or on is a change a person makes
-// (linking design, section 5). These are judged on the lines alone, in every order they could be read in.
+// Item wording, sources and section are bookkeeping. Turning an item off or marking it changes its content.
+// Compare heads in every delivery order.
 const at = (s: number) => `2026-11-14T10:00:${String(s).padStart(2, '0')}.000Z`;
 const line = (pc: string, seq: number, s: number, recs: RecChange[]): Line => ({ v: 1, pc, seq, at: at(s), by: pc, from: pc, recs });
-const ID = 'i_0123456789abcdef01234567';
+const ID = itemId('d1', 'Insurance is in place');
 const item = (ver: string, base: string[], data: Record<string, unknown>): RecChange => ({ kind: 'item', id: ID, ver, base, data: { id: ID, dealId: 'd1', text: 'Insurance is in place', off: false, from: [{ layer: 'broad', value: '' }], ...data } });
 function orders<T>(xs: T[]): T[][] { if (xs.length <= 1) return [xs]; return xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r])); }
 const heads = (lines: Line[]) => { const c = new Combined(); for (const l of lines) c.add(l); return c.state('item', ID).heads.map((h) => (h.data as any).off); };
@@ -64,5 +65,75 @@ describe('versions of the firm’s list', () => {
       for (const event of journal) replica.add(event);
       expect(replica.state('firmList', L).heads.map(({ ver, data }) => ({ ver, data }))).toEqual(expected);
     }
+  });
+});
+
+describe('replaying item resolution writes', () => {
+  const resolution = { status: 'resolved', source: { kind: 'note', text: 'Confirmed' } };
+  const start = line('A', 1, 1, [item('A.1', [], {})]);
+  const mark = line('A', 2, 2, [item('A.2', ['A.1'], { resolution })]);
+
+  function expectHeads(lines: Line[], versions: string[]) {
+    for (const order of orders(lines)) {
+      const combined = new Combined();
+      for (const entry of order) combined.add(entry);
+      expect(combined.state('item', ID).heads.map(({ ver }) => ver).sort()).toEqual(versions);
+    }
+  }
+
+  it('keeps the mark over an equivalent independent re-creation', () => {
+    expectHeads([start, mark, line('B', 1, 3, [item('B.1', [], {})])], ['A.2']);
+  });
+
+  it('keeps a marked descendant after a bookkeeping edit and an equivalent re-creation', () => {
+    const regroup = line('A', 3, 3, [item('A.3', ['A.2'], { resolution, section: 'Insurance' })]);
+    const recreate = line('B', 1, 4, [item('B.1', [], {})]);
+    expectHeads([start, mark, regroup, recreate], ['A.3']);
+  });
+
+  it('keeps the mark over based bookkeeping', () => {
+    expectHeads([start, mark, line('B', 1, 3, [item('B.1', ['A.1'], { section: 'Insurance' })])], ['A.2']);
+  });
+
+  it.each([
+    { resolution: { status: 'not-resolved', reason: 'Exclusion' } },
+    { off: true },
+  ])('preserves competing user edits: %j', (edit) => {
+    expectHeads([start, mark, line('B', 1, 3, [item('B.1', ['A.1'], edit)])], ['A.2', 'B.1']);
+  });
+
+  it('preserves Clear and a concurrent replacement', () => {
+    const clear = line('A', 3, 3, [item('A.3', ['A.2'], {})]);
+    const replacement = { status: 'not-resolved', reason: 'Exclusion' };
+    const replace = line('B', 1, 4, [item('B.1', ['A.2'], { resolution: replacement })]);
+    expectHeads([start, mark, clear, replace], ['A.3', 'B.1']);
+  });
+
+  it('keeps Clear competing after an independent copy of the unmarked item arrives', () => {
+    const recreate = line('C', 1, 0, [item('C.1', [], {})]);
+    const clear = line('A', 3, 3, [item('A.3', ['A.2'], {})]);
+    const replacement = { status: 'not-resolved', reason: 'Exclusion' };
+    const replace = line('B', 1, 4, [item('B.1', ['A.2'], { resolution: replacement })]);
+    expectHeads([start, mark, recreate, clear, replace], ['A.3', 'B.1']);
+  });
+
+  it('keeps a divergent mark that a later bookkeeping write still carries', () => {
+    const regroup = line('A', 3, 3, [item('A.3', ['A.2'], { resolution, section: 'Insurance' })]);
+    const replacement = { status: 'not-resolved', reason: 'Exclusion' };
+    const replace = line('B', 1, 4, [item('B.1', ['A.1'], { resolution: replacement })]);
+    expectHeads([start, mark, regroup, replace], ['A.3', 'B.1']);
+  });
+
+  it('keeps Clear competing when older bookkeeping carries the same unmarked content', () => {
+    const regroup = line('C', 1, 2, [item('C.1', ['A.1'], { section: 'Insurance' })]);
+    const clear = line('A', 3, 3, [item('A.3', ['A.2'], {})]);
+    const replacement = { status: 'not-resolved', reason: 'Exclusion' };
+    const replace = line('B', 1, 4, [item('B.1', ['A.2'], { resolution: replacement })]);
+    expectHeads([start, mark, regroup, clear, replace], ['A.3', 'B.1']);
+  });
+
+  it('preserves a copy explicitly written alongside', () => {
+    const copy = line('B', 1, 3, [{ ...item('B.1', [], {}), beside: true }]);
+    expectHeads([start, mark, copy], ['A.2', 'B.1']);
   });
 });

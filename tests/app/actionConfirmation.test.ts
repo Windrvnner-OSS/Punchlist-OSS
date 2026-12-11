@@ -44,7 +44,7 @@ const shared = [
   'KeepImportedLog', 'MarkQuestionsSeen', 'PlaceKeptEdit', 'QaLogStatus', 'RetryQaLog', 'SetQaLogFolder',
   'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
-  'UndoChecklistImport', 'StopDraftAll',
+  'UndoChecklistImport', 'StopDraftAll', 'MarkItems',
 ];
 
 const confirmed = [
