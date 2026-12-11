@@ -433,9 +433,7 @@ export class AgentRun {
   private selectForRead(doc: DealDoc, workbook?: WorkbookPage): Sent {
     const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
     const sent = this.open(doc.dealId, doc.rec, false);
-    // Cells shown by an earlier ranged read of this workbook stay citable (#2248).
-    const earlier = sent.workbook?.shown;
-    sent.workbook = workbook?.shown && earlier ? { ...workbook, shown: [...earlier, ...workbook.shown] } : workbook;
+    sent.workbook = withEarlierCoverage(sent.workbook, workbook);
     if (!alreadyOpened) this.pendingRead.add(sent);
     return sent;
   }
@@ -492,4 +490,10 @@ export class AgentRun {
     this.pendingRead.clear();
     this.whole = got;
   }
+}
+
+/** Cells an earlier read of this workbook showed stay citable; an earlier whole read shows every cell (#2248). */
+function withEarlierCoverage(earlier?: WorkbookPage, page?: WorkbookPage): WorkbookPage | undefined {
+  if (!page?.shown || !earlier) return page;
+  return { ...page, shown: earlier.shown && [...earlier.shown, ...page.shown] };
 }

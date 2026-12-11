@@ -38,3 +38,18 @@ it('keeps cells from an earlier read citable after a later ranged read', () => {
   expect(projectedCellWasShown(sent, 'Inputs!A2001')).toBe(true);
   expect(projectedCellWasShown(sent, 'Inputs!A2002')).toBe(false);
 });
+
+it('keeps every cell citable after a whole read is followed by a narrower range', () => {
+  const selected = { dealId: 'deal', rec: { docId: 'd0', name: 'Model.xlsx', pages: 1 } as DocRecord };
+  const kit = { records: () => [selected.rec], where: (rec: { name: string }) => rec.name } as unknown as AgentKit;
+  const run = new AgentRun(kit, { deals: ['deal'] } as never, { steps: [] } as never,
+    { width: 8, searchPage: 25, chars: 375_000, limit: 750_000 });
+  const whole: WorkbookPage = { text: '', remaining: [], partial: false };
+  const narrow: WorkbookPage = {
+    text: '', remaining: [], partial: true,
+    shown: [{ sheet: 'Inputs', rows: { first: 2, last: 2 }, columns: { first: 1, last: 1 } }],
+  };
+  run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, whole]]));
+  run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, narrow]]));
+  expect(projectedCellWasShown(run.whole[0], 'Inputs!A1')).toBe(true);
+});
