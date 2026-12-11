@@ -27,7 +27,7 @@ describe('a folder in the data room closed from the first indexing', () => {
     const r2 = val(await A.backend.ai.checkAll!({ dealId })); await A.backend.idle();
     expect(recs(A, dealId).length).toBe(N_DOCS); expect(r2.at).not.toBeNull();
     await A.backend.close();
-  }, processTimeout);
+  }, 120_000);
 });
 
 vi.setConfig(processDeadlines('testTimeout'));

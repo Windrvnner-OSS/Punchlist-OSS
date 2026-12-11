@@ -1121,5 +1121,13 @@
       "count": 4,
       "processReason": "500 deals per case: 2.8 to 7.2 s measured on a loaded Linux box, default 5 s fails."
     }
+  ],
+  "tests/e2e/data-room-shut-first.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "28 s alone; over 60 s in a loaded CI shard (unit 9 run, 74 s file); main kept 900 s."
+    }
   ]
 }
