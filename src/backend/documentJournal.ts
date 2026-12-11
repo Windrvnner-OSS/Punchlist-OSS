@@ -2,10 +2,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import path from 'node:path';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
-import type { ConversationFolders } from './conversationDelivery';
 import { attachmentPayload, type AttachmentJob, JournalAttachments, journalObservation } from './journalAttachment';
 import { SharedFirstStream } from './sharedFirstStream';
-import { parsePublishedName, readSealedSave, type SealedSave } from './sealedSave';
+import type { SealedSave } from './sealedSave';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
 import type { CheckDelivery } from '../ports';
 import {
@@ -157,36 +156,11 @@ function applyObservation(journal: Journal, line: DocLine) {
   journal.docs.set(line.docId, record);
 }
 
-function knownDocumentScopes(shared: ConversationFolders['shared']): Set<string> | undefined {
-  const scopes = new Set<string>();
-  for (const name of shared.list()) {
-    const parsed = parsePublishedName(name);
-    if (parsed?.kind !== 'journal') continue;
-    try {
-      const bytes = shared.readPublishedBytes(name);
-      if (!bytes) return undefined;
-      const save = readSealedSave(bytes);
-      // An unknown or unreadable scope is not proof that it lost the document.
-      if (save.kind !== 'journal' || save.sealedDigest !== parsed.digest) return undefined;
-      scopes.add(save.scope);
-    } catch (error) {
-      noted(error, `Reading document scope ${name}`);
-      return undefined;
-    }
-  }
-  return scopes;
-}
-
 /** Store ids are content ids and can be shared by multiple deals or Home attachments. */
-function goneFromEveryScope(
-  shared: ConversationFolders['shared'], read: (scope: string) => Journal, ids: readonly string[],
-) {
-  const scopes = knownDocumentScopes(shared);
-  if (!scopes) return new Set<string>();
+function goneInJournals(journals: Iterable<Journal>, ids: readonly string[]) {
   const gone = new Set<string>();
   const standing = new Set<string>();
-  for (const scope of scopes) {
-    const journal = read(scope);
+  for (const journal of journals) {
     for (const id of ids) {
       if (journal.docs.has(id)) (isGone(journal.sight, id) ? gone : standing).add(id);
     }
@@ -292,7 +266,7 @@ class DocumentJournal {
 
   readScopes(dealIds: readonly string[]): ReadonlyMap<string, Journal> {
     const streams = new Map(dealIds.map((dealId) => [dealId, this.stream(dealId)]));
-    const views = SharedFirstStream.refreshTogether('journal', streams);
+    const { views } = SharedFirstStream.refreshTogether('journal', streams);
     return new Map(Array.from(views, ([dealId, view]) => [dealId, this.replay(dealId, view)]));
   }
 
@@ -415,7 +389,23 @@ class DocumentJournal {
     return { incomplete: true, saves: [...(delivery?.saves ?? []), ...saves] };
   };
 
-  goneFromEveryScope = (ids: readonly string[]) => goneFromEveryScope(this.options.shared, this.read, ids);
+  goneFromEveryScope = (ids: readonly string[]) => {
+    const scan = SharedFirstStream.refreshTogether('journal', this.streams, {
+      folder: this.options.shared, open: (scope) => this.stream(scope),
+    });
+    if (!scan.complete) {
+      for (const { name, error } of scan.evidence ?? []) noted(error, `Checking document scopes ${name}`);
+      return new Set<string>();
+    }
+    const journals: Journal[] = [];
+    for (const scope of scan.scopes) {
+      const view = scan.views.get(scope)!;
+      const journal = this.replay(scope, view);
+      if (this.delivery(scope)?.incomplete) return new Set<string>();
+      journals.push(journal);
+    }
+    return goneInJournals(journals, ids);
+  };
 }
 
 export function documentJournal(options: JournalOptions, attachments?: JournalAttachments) {

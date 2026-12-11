@@ -22,6 +22,7 @@ export type PublishedFolder = Pick<ReturnType<typeof nodeFolder>,
   'retryWriterFlush' | 'releaseWriterFlush' | 'listingHint'>;
 
 type StreamSelection = Pick<SealedSave, 'kind' | 'scope'>;
+type OwnerDiscovery = { folder: PublishedFolder; open: (scope: string) => SharedFolderAdapter };
 type RecoveryTrigger = 'fresh' | 'explicit' | 'poll';
 type Outcome = { status: 'committed' | 'pending' | 'refused'; save: PendingSave; error?: unknown };
 
@@ -436,11 +437,11 @@ export class SharedFolderAdapter {
   }
 
   static pollTogether(
-    kind: SealedSave['kind'], owners: ReadonlyMap<string, SharedFolderAdapter>,
+    kind: SealedSave['kind'], owners: ReadonlyMap<string, SharedFolderAdapter>, discovery?: OwnerDiscovery,
   ) {
-    const folder = owners.values().next().value?.folder;
+    const folder = discovery?.folder ?? owners.values().next().value?.folder;
     const requested = new Map(Array.from(owners, ([scope, owner]) => [scope, () => owner.prepareOwner(scope)]));
-    return pollPlacements(folder, kind, requested);
+    return pollPlacements(folder, kind, requested, discovery && ((scope) => discovery.open(scope).prepareOwner(scope)));
   }
 
   private prepareOwner(scope: string): BatchOwner<ReturnType<SharedFolderAdapter['poll']>> {
@@ -449,6 +450,8 @@ export class SharedFolderAdapter {
       ...recovery,
       needsReplay: ({ digest, path }) => !this.history.hasRecord(digest) || this.evidence.has(path),
       replay: (save) => this.remember(save),
+      evidence: () => [...this.evidence.values()],
+      preserveFaults: (scan) => this.history.keepBatchFaults(scope, scan, this.evidence),
       complete: (scan, blocks) => {
         const missing = this.history.finishBatch(scope, scan, blocks, placementsFor(this.folder), this.evidence);
         if (scan.listed) this.keepCache();
@@ -461,9 +464,11 @@ export class SharedFolderAdapter {
     const blockEvidence = new Map<string, Evidence>();
     const drafts: PendingSave[] = [];
     let incomplete = false;
+    let attempted = false;
     let listed: string[] | undefined;
     const list = () => listed ??= this.folder.list();
     for (const save of this.savesOnPoll()) {
+      attempted ||= save.status !== 'committed';
       const result = this.resolveOnPoll(save, list);
       for (const name of unflushedTargets(result.save)) {
         blockEvidence.set(name, { name, error: result.error ?? new Error(`Unresolved writer flush: ${name}`) });
@@ -477,7 +482,7 @@ export class SharedFolderAdapter {
       }
       incomplete ||= result.status !== 'committed';
     }
-    return { blockEvidence, drafts, incomplete };
+    return { blockEvidence, drafts, incomplete, attempted };
   }
 
   private resolveOnPoll(save: PendingSave, list: () => string[]): Outcome {

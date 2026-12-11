@@ -1,10 +1,15 @@
 // @vitest-environment node
-import { holdSharedStage } from './sharedFolderAdapterKit';
+import { countFolderReads, fixture, holdSharedStage } from './sharedFolderAdapterKit';
 import { plantJournal } from './journalFixtures';
+import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { documentJournal, isGone } from '../../src/backend/documentJournal';
+import { admittedPlacement } from '../../src/backend/placementIndex';
+import { PendingSaves } from '../../src/backend/pendingSaves';
+import { publishedName, sealSave } from '../../src/backend/sealedSave';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { errorText } from '../../src/domain/result';
 import { SaveNotConfirmed } from '../../src/backend/streamDelivery';
 import { tmp } from './docsKit';
@@ -122,4 +127,102 @@ it('keeps a committed retry successful when the journal reread fails', async () 
     expect(office.read('deal').docs.has('agreement')).toBe(true);
   });
   expect(disk.list().filter((name) => name.startsWith('journal.'))).toHaveLength(1);
+});
+
+const at = '2026-12-09T00:00:00Z';
+const seen = { v: 1, pc: 'peer', docId: 'agreement', at, folder: '/deal', rel: 'Agreement.pdf' };
+const left = { v: 1, pc: 'peer', docId: seen.docId, at, left: { folder: seen.folder, rel: seen.rel } };
+
+it('trims from one journal listing and reads only due or newly listed payloads', () => {
+  const { folder, shared } = fixture();
+  plantJournal(folder, 'departed', [left]);
+  plantJournal(folder, 'standing', [{ ...seen, docId: 'other' }]);
+  const journal = journalAt(folder, 'office', at);
+  journal.readScopes(['departed', 'standing']);
+  const list = vi.spyOn(folder, 'list');
+  const disk = countFolderReads(shared);
+  try {
+    expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set([seen.docId]));
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(disk.reads).toHaveLength(1); // one scheduled payload, no first-owner or classification reads
+
+    const existing = new Set(folder.list());
+    plantJournal(folder, 'new-owner', [seen]);
+    const added = folder.list().find((name) => !existing.has(name));
+    list.mockClear();
+    disk.reads.length = 0;
+    expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set()); // standing sighting vetoes removal
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(disk.reads.filter((name) => name === added)).toHaveLength(1);
+    expect(disk.reads.filter((name) => existing.has(name))).toHaveLength(1);
+  } finally {
+    disk.stop();
+  }
+});
+
+function presenceSave(scope: string, id: string, line = seen) {
+  return sealSave('journal', scope, id, [1], Buffer.from(JSON.stringify(line)));
+}
+
+function scopeRecovery(local: ReturnType<typeof nodeFolder>, scope: string) {
+  const binding = JSON.stringify(['journal', scope, '']);
+  return new PendingSaves(local, binding, binding);
+}
+
+it('does not trim when the listing or an unknown placement is unreadable', () => {
+  const { folder, shared, privateFolder: local } = fixture();
+  const journal = documentJournal({ shared: folder, local, installId: 'office', clock: () => at });
+  plantJournal(folder, 'departed', [left]);
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set([seen.docId]));
+  const list = vi.spyOn(folder, 'list').mockImplementationOnce(() => {
+    throw new Error('incomplete journal listing');
+  });
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
+  list.mockRestore();
+
+  const sealed = presenceSave('unknown', 'standing');
+  const name = publishedName(sealed);
+  const file = path.join(shared, name);
+  fs.writeFileSync(file, Buffer.from('incomplete'));
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
+});
+
+it('does not trim while a recovery block with no draft is unresolved', () => {
+  const { folder, privateFolder: local } = fixture();
+  const journal = documentJournal({ shared: folder, local, installId: 'office', clock: () => at });
+  plantJournal(folder, 'departed', [left]);
+  const sealed = presenceSave('blocked', 'alias', { ...seen, docId: 'other' });
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set([seen.docId]));
+  const recovery = scopeRecovery(local, 'blocked');
+  const draft = recovery.freeze(sealed);
+  recovery.update({ ...draft, unflushedTargets: [draft.target] }, 'committed');
+  const alias = `${draft.target} (conflict)`;
+  folder.publishExclusiveBytes(alias, sealed.bytes);
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
+  expect(admittedPlacement(folder, alias)).toBeUndefined();
+});
+
+it('does not infer absence from a listing taken before a newly found scope recovers', () => {
+  const { folder, privateFolder: local } = fixture();
+  const journal = documentJournal({ shared: folder, local, installId: 'office', clock: () => at });
+  plantJournal(folder, 'departed', [left]);
+  plantJournal(folder, 'late', [{ ...seen, docId: 'other' }]);
+  const standing = presenceSave('late', 'late-standing');
+  const draft = scopeRecovery(local, 'late').freeze(standing);
+  const corrupt = publishedName(presenceSave('unknown', 'corrupt'));
+  const list = folder.list;
+  vi.spyOn(folder, 'list').mockImplementationOnce(() => [corrupt, ...list()]);
+  expect(list()).not.toContain(draft.target);
+  const notes: string[] = [];
+  installErrorNotes(({ text }) => notes.push(text));
+  try {
+    expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
+    expect(notes.join(' ')).toContain(corrupt);
+    expect(notes.join(' ')).toContain('Listed save is not readable yet');
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(folder.list()).toContain(draft.target);
+  expect(journal.goneFromEveryScope([seen.docId])).toEqual(new Set());
 });

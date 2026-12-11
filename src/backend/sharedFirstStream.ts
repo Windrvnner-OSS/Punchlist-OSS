@@ -33,10 +33,19 @@ export class SharedFirstStream {
       new VerifiedSaveCache(folders.local, binding), { kind, scope });
   }
 
-  static refreshTogether(kind: Kind, streams: ReadonlyMap<string, SharedFirstStream>) {
+  static refreshTogether(
+    kind: Kind, streams: ReadonlyMap<string, SharedFirstStream>,
+    discovery?: { folder: ConversationFolders['shared']; open: (scope: string) => SharedFirstStream },
+  ) {
     const adapters = new Map(Array.from(streams, ([scope, stream]) => [scope, stream.adapter]));
-    const { views } = SharedFolderAdapter.pollTogether(kind, adapters);
-    return new Map(Array.from(views, ([scope, view]) => [scope, streams.get(scope)!.refresh(view)]));
+    const opened = new Map(streams);
+    const owners = discovery && { folder: discovery.folder, open: (scope: string) => {
+      const stream = discovery.open(scope);
+      opened.set(scope, stream);
+      return stream.adapter;
+    } };
+    const { views, ...scan } = SharedFolderAdapter.pollTogether(kind, adapters, owners);
+    return { ...scan, views: new Map(Array.from(views, ([scope, view]) => [scope, opened.get(scope)!.refresh(view)])) };
   }
 
   refresh(view = this.adapter.poll()) {

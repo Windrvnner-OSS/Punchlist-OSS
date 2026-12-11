@@ -158,13 +158,17 @@ export class PublishedSaveView {
     }
     evidence.delete('');
     for (const name of evidence.keys()) if (index.get(name) && scan.listed.has(name)) evidence.delete(name);
-    for (const fault of [...(scan.faults.get(undefined) ?? []), ...(scan.faults.get(scope) ?? [])]) {
-      evidence.set(fault.name, fault);
-    }
+    this.keepBatchFaults(scope, scan, evidence);
     const observed = scan.observed.get(scope) ?? new Map<string, string>();
     const disappeared = this.pathsDisappeared(scan.listed);
     for (const name of observed.keys()) this.verifiedPaths.add(name);
     return disappeared || this.historyMissing(new Set(observed.values()));
+  }
+
+  keepBatchFaults(scope: string, scan: PlacementScan, evidence: Map<string, Evidence>) {
+    for (const fault of [...(scan.faults.get(undefined) ?? []), ...(scan.faults.get(scope) ?? [])]) {
+      evidence.set(fault.name, fault);
+    }
   }
 
   project() {

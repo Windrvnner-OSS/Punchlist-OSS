@@ -98,30 +98,53 @@ type BatchOwner<View> = {
   needsReplay: (placement: Placement) => boolean;
   replay: (save: SealedSave) => void;
   complete: (scan: PlacementScan, blocks: ReadonlyMap<string, Evidence>) => View;
+  preserveFaults: (scan: PlacementScan) => void;
+  evidence: () => Evidence[];
+  attempted: boolean;
 };
 
 type PlacementScan = {
   listed?: Set<string>;
   observed: Map<string, Map<string, string>>;
   faults: Map<string | undefined, Evidence[]>;
+  invalidated?: boolean;
   listingFault?: Evidence;
 };
 
 export function pollPlacements<View>(
   folder: PublishedFolder | undefined, kind: Kind, requested: ReadonlyMap<string, () => BatchOwner<View>>,
+  discover?: (scope: string) => BatchOwner<View>,
 ) {
   const views = new Map<string, View>();
-  if (!folder) return { views };
+  if (!folder) return { views, complete: true, evidence: [], scopes: [] as string[] };
   const owners = new Map(Array.from(requested, ([scope, prepare]) => [scope, prepare()]));
   const blocks = collectPollBlocks([...owners.values()]);
-  const scan = scanPlacements(folder, kind, blocks, owners);
-  for (const [scope, owner] of owners) views.set(scope, owner.complete(scan, blocks));
-  return { views };
+  const prepareScope = discover && ((scope: string) => {
+    if (owners.has(scope)) return true;
+    const owner = discover(scope);
+    owners.set(scope, owner);
+    // Recovery found after listing can publish placements that this scan cannot see.
+    return !owner.attempted && !owner.blockEvidence.size && !owner.evidence().length;
+  });
+  const scan = scanPlacements(folder, kind, blocks, owners, prepareScope);
+  const evidence = [...blocks.values(), ...Array.from(scan.faults.values()).flat()];
+  if (scan.listingFault) evidence.push(scan.listingFault);
+  if (scan.invalidated) {
+    for (const owner of owners.values()) {
+      evidence.push(...owner.evidence(), ...owner.blockEvidence.values());
+      owner.preserveFaults(scan);
+    }
+  } else {
+    for (const [scope, owner] of owners) views.set(scope, owner.complete(scan, blocks));
+  }
+  const scopes = [...scan.observed.keys()];
+  return { views, complete: !!scan.listed && !scan.invalidated && !evidence.length, evidence, scopes };
 }
 
 function scanPlacements(
   folder: PublishedFolder, kind: Kind, blocks: ReadonlyMap<string, Evidence>,
   owners: ReadonlyMap<string, Pick<BatchOwner<unknown>, 'needsReplay' | 'replay'>>,
+  prepareScope?: (scope: string) => boolean,
 ): PlacementScan {
   const scan: PlacementScan = { observed: new Map(), faults: new Map() };
   try {
@@ -141,8 +164,13 @@ function scanPlacements(
       continue;
     }
     const prior = index.get(name);
-    const entry = prior && !due.has(name) && !owners.get(prior.scope)?.needsReplay(prior)
-      ? prior : verifyPlacement(name, parsed, (file) => folder.readPublishedBytes(file));
+    const owner = (scope: string) => owners.get(scope);
+    const verify = () => verifyPlacement(name, parsed, (file) => folder.readPublishedBytes(file));
+    const entry = observePlacement(prior, due.has(name), verify, owner, prepareScope);
+    if (!entry) {
+      scan.invalidated = true;
+      break;
+    }
     if ('error' in entry) {
       index.forget(name, kind);
       const faults = scan.faults.get(prior?.scope) ?? [];
@@ -165,6 +193,18 @@ function recordObservation(scan: PlacementScan, name: string, entry: Placement |
   const paths = scan.observed.get(scope) ?? new Map<string, string>();
   paths.set(name, digest);
   scan.observed.set(scope, paths);
+}
+
+function observePlacement(
+  prior: Placement | undefined, due: boolean, verify: () => { save: SealedSave } | Evidence,
+  owner: (scope: string) => Pick<BatchOwner<unknown>, 'needsReplay'> | undefined,
+  prepareScope?: (scope: string) => boolean,
+) {
+  if (prior && prepareScope?.(prior.scope) === false) return undefined;
+  if (prior && !due && !owner(prior.scope)?.needsReplay(prior)) return prior;
+  const entry = verify();
+  if (!prior && 'save' in entry && prepareScope?.(entry.save.scope) === false) return undefined;
+  return entry;
 }
 
 export function showPollBlocks(evidence: Map<string, Evidence>, blocks?: ReadonlyMap<string, Evidence>) {
