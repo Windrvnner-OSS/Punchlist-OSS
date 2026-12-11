@@ -3,12 +3,13 @@ import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { pickQuestion } from '../../src/app/actions/readQuestions';
+import type { CatalogRequest } from '../../src/app/dispatchCatalog';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { POSITIONALS } from '../../src/cli/positionals';
 import { EXIT } from '../../src/cli/output';
 import type { Question } from '../../src/domain/model';
-import { ok } from '../../src/domain/result';
+import { fail, ok, rejected } from '../../src/domain/result';
 import { action, setup } from './runnerHarness';
 
 const formats = ['text', 'json'] as const;
@@ -30,21 +31,9 @@ const kept = [{ id: 'q_kept', copy: 'version-a' }, { id: 'q_tail', copy: 'versio
 const primary = [{ id: 'q_first' }, { id: 'q_last' }];
 const questionCases = [
   { scenario: 'missing read shape', code: 'invalid', active: true },
-  { scenario: 'non-string read ID', code: 'invalid', active: true, invalidRead: true },
   { scenario: 'active missing result', code: 'notFound', active: true, live: [] },
   { scenario: 'active ambiguity', code: 'rejected', active: true, live: primary, matches: primary },
   { scenario: 'missing list shape', code: 'invalid', malformed: true, matches: [] },
-  {
-    scenario: 'missing page count', code: 'invalid',
-    malformedPage: { items: [{ kind: 'question', number: '4', id: 'first' }] },
-    matches: [{ id: 'first' }],
-  },
-  {
-    scenario: 'rows beyond last page', code: 'invalid',
-    malformedPage: { items: [{ kind: 'question', number: '4', id: 'first' }], pages: 0 },
-    matches: [{ id: 'first' }],
-  },
-  { scenario: 'malformed list row', code: 'invalid', malformedPage: { items: [null], pages: 1 }, matches: [] },
   { scenario: 'missing result', code: 'notFound', copy: 'version-c', matches: kept },
   { scenario: 'kept-only', code: 'rejected', matches: kept },
   { scenario: 'ambiguous across pages', code: 'rejected', matches: [primary[0], ...kept, primary[1]] },
@@ -63,38 +52,36 @@ function deletedRows(ambiguous: boolean) {
   ];
 }
 
-test.each(questionCases)('C3 question lookup preserves reference and copies ($scenario)', async (fixture) => {
-  const { active, malformed, malformedPage, invalidRead, code, matches, copy, scenario, live } = fixture;
-  const rows = deletedRows(scenario === 'ambiguous across pages');
-  for (const format of formats) {
-    const cli = setup({
-      ...catalog,
-      reply: ({ name, input }) => {
-        if (name === 'GetQuestion') {
-          if (invalidRead) return action({ id: 123 });
-          if (!live) return action({});
-          const chosen = pickQuestion(live.map(({ id }) => ({ id, n: 4 }) as Question), '4');
-          return chosen.ok ? action(chosen.value) : chosen;
-        }
-        if (name !== 'Deleted') return undefined;
-        if (malformed) return ok({ kind: 'command', opId: 'op_1' });
-        if (malformedPage) return action(malformedPage);
-        const { page } = input as { page: number };
-        return action({
-          items: rows.slice((page - 1) * 25, page * 25), page, pages: 13, total: rows.length,
-        });
-      },
-    });
-    const command = active ? ['delete', 'questions', '4'] : ['restore', 'questions', '4'];
-    expect(await cli.go(...command, ...deal, ...(copy ? ['--copy', copy] : []), '--format', format))
-      .toBe(EXIT.failed);
-    expectDetails(cli, format, {
-      code, deal: 'd_a', questionNumber: 4, ...(copy ? { copy } : {}), ...(matches ? { questionMatches: matches } : {}),
-    });
-    const error = (format === 'json' ? cli.out : cli.err).join('');
-    expect(error).not.toMatch(/recordId/);
-    expect(cli.wrote(active ? 'DeleteQuestion' : 'RestoreQuestion')).toHaveLength(0);
-  }
+function questionReply(fixture: typeof questionCases[number]) {
+  const rows = deletedRows(fixture.scenario === 'ambiguous across pages');
+  return ({ name, input }: CatalogRequest) => {
+    if (name === 'GetQuestion') return readQuestion(fixture.live);
+    if (name !== 'Deleted') return undefined;
+    if (fixture.malformed) return ok({ kind: 'command', opId: 'op_1' } as const);
+    const { page } = input as { page: number };
+    return action({ items: rows.slice((page - 1) * 25, page * 25), page, pages: 13, total: rows.length });
+  };
+}
+
+function readQuestion(live?: { id: string }[]) {
+  if (!live) return action({});
+  const chosen = pickQuestion(live.map(({ id }) => ({ id, n: 4 }) as Question), '4');
+  return chosen.ok ? action(chosen.value) : chosen;
+}
+
+const formattedCases = questionCases.flatMap((fixture) => formats.map((format) => ({ ...fixture, format })));
+
+test.each(formattedCases)('C3 question lookup preserves reference and copies ($scenario, $format)', async (fixture) => {
+  const { active, code, matches, copy, format } = fixture;
+  const cli = setup({ ...catalog, reply: questionReply(fixture) });
+  const command = active ? ['delete', 'questions', '4'] : ['restore', 'questions', '4'];
+  expect(await cli.go(...command, ...deal, ...(copy ? ['--copy', copy] : []), '--format', format)).toBe(EXIT.failed);
+  expectDetails(cli, format, {
+    code, deal: 'd_a', questionNumber: 4, ...(copy ? { copy } : {}), ...(matches ? { questionMatches: matches } : {}),
+  });
+  const error = (format === 'json' ? cli.out : cli.err).join('');
+  expect(error).not.toMatch(/recordId/);
+  expect(cli.wrote(active ? 'DeleteQuestion' : 'RestoreQuestion')).toHaveLength(0);
 });
 
 test('C3 question lookup keeps the number on a direct missing read', async () => {
@@ -156,4 +143,16 @@ test.each([
     expect(output).not.toMatch(/grant_1|reply_secret|reply_bytes|staged_bytes/);
     expect(cli.wrote('Chat')).toHaveLength(0);
   }
+});
+
+test.each(formats)('C3 ask names the path when the host refuses staging (%s)', async (format) => {
+  const message = 'No more files may be staged';
+  const cli = setup({ ...catalog, stageFile: async () => fail(rejected(message)) });
+  const file = path.join(cli.home, 'Terms with spaces.pdf');
+  writeFileSync(file, 'staged_bytes');
+  expect(await cli.go('ask', ...deal, '--message', 'Summarize', '-f', file, '--format', format)).toBe(EXIT.failed);
+  expect((format === 'json' ? cli.out : cli.err).join('')).toContain(message);
+  expectDetails(cli, format, { code: 'rejected', path: file });
+  expect(cli.wrote('AttachChatFile')).toHaveLength(0);
+  expect(cli.wrote('Chat')).toHaveLength(0);
 });

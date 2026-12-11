@@ -7,7 +7,7 @@ import { History } from '../../src/app/actions/readAudit';
 import { EditQuestionField, SetQuestionStatus, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { AttachDocumentToFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { dealFindings, dealQuestions } from '../../src/app/state';
-import { largeDeal, make, refusal } from './dealKit';
+import { emptyDeal, largeDeal, make, refusal } from './dealKit';
 import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
@@ -33,6 +33,16 @@ describe('History', () => {
     expect(history.value.lastEditor).toBe(history.value.items[0].actor);
     const times = history.value.items.map((entry) => entry.at);
     expect([...times].sort().reverse()).toEqual(times);
+  });
+
+  it.each([
+    ['42', { questionNumber: 42 }],
+    ['q_missing', { recordId: 'q_missing' }],
+  ] as const)('names the missing question %s', async (reference, detail) => {
+    const made = make();
+    const dealId = await emptyDeal(made);
+    const result = await read(made, dealId, 'question', reference);
+    expect(result).toMatchObject({ ok: false, error: { kind: 'notFound', ...detail } });
   });
 
   it('lists a finding by its id after it is closed and reopened', async () => {
