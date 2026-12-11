@@ -94,6 +94,7 @@ export interface AgentKit {
     input: Ask, keys: string[], shape: string, citations?: CitationCheck, complete?: SendBack['complete'],
   ): Promise<Record<string, unknown> | null>;
   records(dealId: string): DocRecord[];
+  rejectedJournalLines?(dealId: string): number;
   explicitEvidence(dealId: string, ids: string[]): Promise<{
     available: DocRecord[]; missing: { docId: string; name: string; reason?: string }[];
   }>;

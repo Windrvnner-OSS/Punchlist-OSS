@@ -50,7 +50,7 @@ function catalogReceiver(
   socket: Duplex, host: RunningHost, setup: ReturnType<typeof hostSetup>, log: HostEventLog, peer: AbortController,
 ) {
   const catalog = createCatalogPeer(peer.signal);
-  // #1739: With no runtime yet (a fresh install), only the setup commands answer.
+  // #1739: While the host is in setup, only the setup commands answer.
   const settingUp = () => host.inSetup() || setup.busy();
 
   return async ({ id, method, payload, bytes }: CatalogFrame) => {
@@ -180,20 +180,22 @@ async function startBackend(o: BackendStart) {
   const { install, real, machine, holder } = o;
   const { localPath, workPath, libreOfficeProfile } = install.places();
   useOwnTempFolder(path.join(workPath, 'temp'));
-  const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile });
   return resultValue(await startHost({
     install,
     ownsInstall: true, // startOwned acquired the exclusive endpoint before calling startBackend.
-    backendOptions: (sharedPath, person) => ({
-      sharedPath, localPath, workPath, person,
-      label: real ? os.hostname() : 'Test host',
-      user: () => real ? os.userInfo().username : 'Test user',
-      ...(machine ? { machine: () => machine } : {}),
-      ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
-      ...hostModelOptions(holder, convert),
-      meaning: hostMeaning(localPath),
-      convert,
-    }),
+    backendOptions: (sharedPath, person) => {
+      const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile, sharedPath });
+      return {
+        sharedPath, localPath, workPath, person,
+        label: real ? os.hostname() : 'Test host',
+        user: () => real ? os.userInfo().username : 'Test user',
+        ...(machine ? { machine: () => machine } : {}),
+        ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
+        ...hostModelOptions(holder, convert),
+        meaning: hostMeaning(localPath),
+        convert,
+      };
+    },
     storeServices: hostServices,
     signin: o.signin,
     holder,

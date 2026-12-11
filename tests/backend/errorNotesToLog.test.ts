@@ -75,7 +75,7 @@ it('keeps the startup sweep failure when model failure logging is off', async ()
   const lines: FailureLine[] = [];
   try {
     await sweepAtStart({
-      localPath: where, workPath: where, sharedPath: `${where}.team`, installId: 'install',
+      localPath: where, workPath: where, sharedPath: `${where}.team`,
       failures: {
         record: (line) => {
           lines.push(line);

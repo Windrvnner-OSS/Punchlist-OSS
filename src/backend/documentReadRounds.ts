@@ -3,7 +3,7 @@ import { fail, ok, type Result } from '../domain/result';
 import { failure } from './aiFailure';
 import type { Sent } from './agentKit';
 import type { DocRecord } from './documents';
-import { prose } from './lenient';
+import { modelProse } from './lenient';
 import { isTooLong } from './limits';
 import { isStopCut } from './stopped';
 
@@ -100,7 +100,7 @@ export async function readDocumentRounds<T extends { reply: Reply; sent: Sent[] 
     if (!asked.ok) return fail(asked.error);
     const reply = asked.value;
     if (!reply) return input.unusable();
-    const need = prose(reply.need);
+    const need = modelProse(reply, 'need');
     if (round > 1 || !need.length || input.page) return input.accept(reply, state.sent);
     const more = await extendReading(state, input, need);
     if (!more.ok) return more;

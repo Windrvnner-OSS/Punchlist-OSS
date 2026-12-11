@@ -4,7 +4,8 @@ import { withoutSecrets } from '../../domain/errors';
 import { signInAddressSecrets } from '../../domain/signInAddress';
 import { keyFailureMessage } from '../../domain/keyFailure';
 import {
-  errorText, fail, failureText, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
+  errorText, fail, failureParts, failureText, invalid, notFound, ok, rejected, settled, unavailable,
+  type Failure, type Result,
 } from '../../domain/result';
 import type { AiSignIn, SignInStatus } from '../../ports';
 import { defineAction } from '../action';
@@ -75,7 +76,7 @@ const safeKeyFailure = (key: string) => (error: Failure) => {
     return fail({ ...error, message, ...(error.cause ? { cause: withoutSecrets(error.cause, [key]) } : {}) });
   }
   const message = keyFailureMessage(kind, reason);
-  const said = 'cause' in error && error.cause ? error.cause : error.message === message ? '' : error.message;
+  const said = failureParts(error).cause ?? (error.message === message ? '' : error.message);
   return fail({ kind, message, ...(said ? { cause: withoutSecrets(said, [key]) } : {}) } as Failure);
 };
 

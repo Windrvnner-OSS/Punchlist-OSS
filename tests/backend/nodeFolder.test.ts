@@ -156,8 +156,9 @@ describe('a folder on disk, when a file is held by another program', () => {
     expect(() => folder.write('prefs.json', '{"new":2}')).toThrow('EPERM: resource busy or locked, renameSync');
     expect(remove).toHaveBeenCalledOnce();
     expect(folder.read('prefs.json')).toBe('{"old":1}');
-    const [workingCopy] = folder.list().filter((name) => name.endsWith('.tmp'));
-    expect(folder.read(workingCopy)).toBe('{"new":2}');
+    const stage = folder.list().find((name) => name.startsWith('punchlist-staging-'))!;
+    const [workingCopy] = fs.readdirSync(path.join(dir, stage));
+    expect(folder.read(path.join(stage, workingCopy!))).toBe('{"new":2}');
   });
 
   it('leaves an earlier working copy when staging its own write fails (#213)', () => {

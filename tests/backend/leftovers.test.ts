@@ -122,6 +122,49 @@ describe('sweeping what a run that ended left behind', () => {
     expect(fs.existsSync(shared)).toBe(true);
   });
 
+  it('does not remove an ancestor of an excluded folder, but still cleans an unrelated sibling', async () => {
+    const staging = `punchlist-staging-${DEAD}-abc123`;
+    const journal = put(`${staging}/team/changes-team.jsonl`);
+    put(left('local.json'));
+    expect.soft(await sweepLeftovers(root, { alive, skip: [here(`${staging}/team`)] })).toBe(1);
+    expect(fs.readFileSync(journal, 'utf8')).toBe('data');
+  });
+
+  it('does not sweep a root inside the excluded folder', async () => {
+    const journal = put(`shared/inner/${left('changes-team.jsonl')}`);
+    expect.soft(await sweepLeftovers(here('shared/inner'), { alive, skip: [here('shared')] })).toBe(0);
+    expect(fs.readFileSync(journal, 'utf8')).toBe('data');
+  });
+
+  it.each(['prefix', 'target'])('keeps an ancestor introduced by a directory alias %s', async (kind) => {
+    const staging = `punchlist-staging-${DEAD}-abc123`;
+    const scratch = here('scratch');
+    fs.mkdirSync(path.join(scratch, staging), { recursive: true });
+    put('real-team/changes-team.jsonl');
+    fs.symlinkSync(scratch, here('alias'), 'junction');
+    fs.symlinkSync(here('real-team'), path.join(scratch, staging, 'team'), 'junction');
+    const throughPrefix = here(`alias/${staging}/team`);
+    const throughTarget = here('configured');
+    fs.symlinkSync(path.join(scratch, staging, 'team'), throughTarget, 'junction');
+    const shared = kind === 'prefix' ? throughPrefix : throughTarget;
+    put(`scratch/${left('local.json')}`);
+
+    expect.soft(await sweepLeftovers(here('alias'), { alive, skip: [shared] })).toBe(1);
+    expect(fs.readFileSync(path.join(shared, 'changes-team.jsonl'), 'utf8')).toBe('data');
+  });
+
+  it('protects a shared folder whose alias changes during a sweep', async () => {
+    const staging = `temp/punchlist-staging-${DEAD}-abc123`;
+    const journal = put(`${staging}/team/changes-team.jsonl`);
+    fs.mkdirSync(here('old-team'));
+    fs.symlinkSync(here('old-team'), here('shared'), 'junction');
+    const sweep = sweepLeftovers(here('temp'), { alive, skip: [here('shared')], depth: 1 });
+    fs.unlinkSync(here('shared'));
+    fs.symlinkSync(here(`${staging}/team`), here('shared'), 'junction');
+    expect.soft(await sweep).toBe(0);
+    expect(fs.readFileSync(journal, 'utf8')).toBe('data');
+  });
+
   it('leaves what another user made, which it could not remove anyway', async () => {
     const theirs = put(left('a.json'));
     const mine = put(left('b.json'));

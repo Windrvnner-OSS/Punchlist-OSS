@@ -10,6 +10,19 @@ import { errorText } from '../../src/domain/result';
 
 vi.mock('node:fs/promises', { spy: true });
 
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const files = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...files,
+    async access(file: string, mode?: number) {
+      if (file.endsWith(path.join('missing', 'small', 'tokenizer.json'))) {
+        throw Object.assign(new Error(`ENOENT: inaccessible tokenizer: ${file}`), { code: 'ENOENT', path: file });
+      }
+      await files.access(file, mode);
+    },
+  };
+});
+
 const runtime = vi.hoisted(() => ({
   env: { allowRemoteModels: true, useFSCache: true },
   load: vi.fn(),
@@ -164,3 +177,12 @@ test('builds the model inputs at the widest of 1.1 million token rows', async ()
     runtime.tokenize.mockReset();
   }
 }, 30_000);
+
+
+test('reports the first required missing model file even when later checks would finish sooner', async () => {
+  const missingRoot = path.join(root, 'missing');
+  const first = path.join(missingRoot, 'small', 'config.json');
+  await expect(localMeaningEncoder(missingRoot).check!('small')).rejects.toMatchObject({
+    code: 'missingModel', cause: { code: 'ENOENT', path: first },
+  });
+});

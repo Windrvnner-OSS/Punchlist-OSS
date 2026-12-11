@@ -122,3 +122,17 @@ it('rejects bytes read from a file that no longer matches its listing', async ()
   expect(copied).toMatchObject({ hash: null, local: null, changing: true });
   expect(fs.existsSync(path.join(into, 'Term sheet.pdf'))).toBe(false);
 });
+
+it('keeps unrelated files in the working directory if a copy fails', async () => {
+  const into = path.join(root, 'work', '0');
+  fs.mkdirSync(into, { recursive: true });
+  const journal = path.join(into, 'changes-team.jsonl');
+  fs.writeFileSync(journal, 'saved work');
+  const source = room(Buffer.from('terms'));
+  vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+    throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+  });
+  expect((await bringFile(port, 'd1', source, into, tally())).local).toBeNull();
+  expect(fs.readdirSync(into)).toEqual(['changes-team.jsonl']);
+  expect(fs.readFileSync(journal, 'utf8')).toBe('saved work');
+});

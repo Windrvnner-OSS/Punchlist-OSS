@@ -481,7 +481,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   PATH. A converted document shows tracked changes as markup (#1739).
 - LibreOffice ends with the host after a crash or a kill: on Linux through the parent-death signal (`setpriv`), on
   Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
-  the next start ends any leftover on Linux and removes an ended owner's folder (#2047).
+  the next start ends any leftover on Linux and removes an ended owner's folder (#2047), unless removing that folder
+  would touch the shared tree (#2156).
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
@@ -606,6 +607,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#2100).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
+- Decision: Damaged local app data is set aside in a named copy. The CLI reports its path and cause on the command's
+  stderr. The host reports them through `punchlist failures`, or on stderr if the log is unavailable. A read or
+  set-aside refusal leaves or restores the saved file. If restoration is also refused, its recovery copy
+  is reported and the live name is not treated as missing data (#1739).
+  A sole confirmed replacement is restored only to an absent live name. Published files and retained recovery
+  sources have independent bytes, so an in-place write cannot change both (#2108).
+  A damaged selection becomes unselected. Before replacing an unreadable local slot, the exact saved file is
+  set aside. Edits leave unrelated unreadable slots in place (#2108).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
 - `discard` asks before discarding an interrupted operation and names that operation (#1055).
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
@@ -616,6 +625,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached to an ask that names no deal is
   kept with the person's conversations.
+- Decision: An attachment never replaces a different file at its path. An exact retry can register identical bytes
+  left in place by a refused journal write (#671, #2071).
 - A deal's recovered copy keeps the deal's attached files (#117).
 - A retried message goes with all of its attached files or not at all. The refusal names a file this PC cannot send
   (#671).
@@ -627,7 +638,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - Decision: Every file the app keeps for itself is replaced whole through one helper (a working file beside it, flushed, moved over it); an export never replaces a file, and where the disk can link, a stop never leaves a half file under the final name (#2040).
 - Decision: Folders the app makes for itself are readable by their owner only (0700, files 0600 on POSIX); the shared team folder keeps default modes (#2040).
-- Decision: When the backend starts, working files and staging folders named for a process that is gone are removed; a name must match the app's own pattern exactly and the process must not be running, and a leftover that cannot be removed goes to the failure log (#2040).
+- Decision: The Punchlist folder cannot overlap this PC’s local, preference or working folders, including
+  through links. Startup reports a saved overlap and opens setup without relocating or deleting files.
+  Exports and Q&A logs stay outside app storage (#2108).
+- Decision: At startup, cleanup removes app working files and staging folders in local scratch locations only when
+  their names match the app's pattern and their process is gone. Refusals go to the failure log (#2040).
+  Cleanup never removes the Punchlist folder, its contents (including attachment staging), or its ancestors (#2156).
 
 ## AI and models
 
@@ -659,6 +675,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
   the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the
   documents it opened and the questions its searches showed, kept with the conversation, are the ones given.
+- Decision: A model reply with a non-text member in a text list is unusable and is asked again (#1105).
+  In memo grouping, a malformed risk title rejects only its row, and the rejected row is kept in the failure log.
+- Decision: Omitted families and not-read reasons are counted in model tool results. Chat and check turns count
+  rejected document journal lines. Their originals stay in place and their causes are in the failure log
+  (#1805, #2071).
 - A reply cut off at the output limit keeps the entries before its last; one of those entries naming an id the call
   did not show fails the reply as a whole reply naming one does, and none of it is kept (#1162).
 - A part of items sent to a model is sized with every id counted as it is written, the documents listed beside it
@@ -743,6 +764,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   work. Only an unreachable failure lets it open offline (#1739, #450).
 - Decision: The offline host uses the last service name or the PC user, offers no models, permits local work, and
   shows the provider's text in status while retrying. A different service name restores that person's chats (#1739).
+- Decision: A damaged sign-in keeps its original bytes privately and logs the full original parse error (#1739).
 - Decision: A saved sign-in is already loaded at offline open. A later sign-in revision change, or a revision that
   could not be read at open, still makes the app read-only until its session loads. A service that lists no models
   counts as an outage (#1739).
@@ -756,7 +778,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
   remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
   that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
-  one. A missing or unusable file means signed out. Access tokens, pasted keys and North account state stay in memory (#1739).
+  one. A missing sign-in file means signed out. A damaged file is set aside with its cause and is never silently
+  replaced. Access tokens, pasted keys and North account state stay in memory (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
   A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops

@@ -101,6 +101,7 @@ async function copyAcross(
 ): Promise<RoomBytes> {
   // which end failed first: the data room being read, or this PC being written to
   let side: 'room' | 'pc' | null = null;
+  const staged = temporaryFileName(local);
   try {
     try {
       makePrivateFolder(path.dirname(local));
@@ -113,7 +114,6 @@ async function copyAcross(
     const from = fs.createReadStream(f.abs, { highWaterMark: 1 << 20 });
     // written under a working name and moved into place when whole: a stop part way leaves no half copy under the
     // name of a whole one
-    const staged = temporaryFileName(local);
     const to = fs.createWriteStream(staged, { mode: PRIVATE_FILE_MODE });
     from.once('error', () => { side ??= 'room'; });
     to.once('error', () => { side ??= 'pc'; });
@@ -142,9 +142,9 @@ async function copyAcross(
   } catch (e) {
     noted(e, 'copying a room file');
     try {
-      fs.rmSync(path.dirname(local), { recursive: true, force: true });
-    } catch (cleanup) {
-      noted(cleanup, 'removing a failed room copy');
+      fs.rmSync(staged, { force: true });
+    } catch (error) {
+      noted(error, `removing a failed room file copy: ${staged}`);
     }
     return unbrought(port, dealId, folder, f, hash, side, e);
   }

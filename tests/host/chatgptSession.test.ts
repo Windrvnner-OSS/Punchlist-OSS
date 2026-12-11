@@ -4,11 +4,26 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
+import { errorNotesTo } from '../../src/backend/errorNotesToLog';
+import { failureLog } from '../../src/backend/failureLog';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { replaceFile } from '../../src/backend/temporaryFile.mjs';
 import { fileSession } from '../../src/host/chatgptSession';
+import { installErrorNotes } from '../../src/ports/errorNotes';
+import { errorText } from '../../src/domain/result';
 import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
+
+function parseFailure(text: string): SyntaxError {
+  try {
+    JSON.parse(text);
+  } catch (error) {
+    if (error instanceof SyntaxError) return error;
+    throw error;
+  }
+  throw new Error('Expected malformed JSON');
+}
 
 describe('file session', () => {
   const session = { hostId: 'urn:uuid:test', clientId: 'oaiapp_test', refreshToken: 'test-refresh' };
@@ -39,8 +54,30 @@ describe('file session', () => {
     expect(fileSession(file()).read()).toBeUndefined();
   }, processTimeout);
 
+  it.each([false, true])('restores a sign-in written before the move (copy fallback: %s)', (copyFallback) => {
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), '{"hostId":', { mode: 0o600 });
+    const rename = fs.renameSync;
+    const move = vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+      fs.writeFileSync(file(), JSON.stringify(session), { mode: 0o600 });
+      rename(from, to);
+    });
+    const link = copyFallback ? vi.spyOn(fs, 'linkSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('Hard links are unsupported'), { code: 'EOPNOTSUPP' });
+    }) : undefined;
+    try {
+      expect(fileSession(file()).read()).toEqual(session);
+      expect(JSON.parse(fs.readFileSync(file(), 'utf8'))).toEqual(session);
+      expect(fs.readdirSync(path.dirname(file()))).toEqual(['account-session.json']);
+      if (process.platform !== 'win32') expect(fs.statSync(file()).mode & 0o777).toBe(0o600);
+    } finally {
+      link?.mockRestore();
+      move.mockRestore();
+    }
+  });
+
   it.each(['', 'not json', '{}', '{"hostId":5}', '{"hostId":""}', '{"hostId":"urn:uuid:x","refreshToken":7}'])(
-    'treats an unusable file (%j) as signed out and replaces it on the next write', (content) => {
+    'treats an unusable file (%j) as signed out and sets it aside before replacement', (content) => {
       fs.mkdirSync(path.dirname(file()));
       fs.writeFileSync(file(), content);
       const store = fileSession(file());
@@ -48,6 +85,126 @@ describe('file session', () => {
       store.write(session);
       expect(fileSession(file()).read()).toEqual(session);
     }, processTimeout);
+
+  it.each([
+    ['read', 'EACCES: permission denied, read'],
+    ['move', 'EPERM: operation not permitted, rename'],
+  ])('names the saved sign-in and what to do after a refused %s', (step, osError) => {
+    fs.mkdirSync(path.dirname(file()));
+    const original = '{"hostId":';
+    fs.writeFileSync(file(), original);
+    const refused = () => {
+      throw Object.assign(new Error(osError), { code: osError.split(':')[0] });
+    };
+    const spy = step === 'read' ? vi.spyOn(fs, 'readFileSync') : vi.spyOn(fs, 'renameSync');
+    const unreadable = () => step === 'read' ? fileSession(file()).read() : fileSession(file()).write(session);
+    let message: string;
+    try {
+      spy.mockImplementationOnce(refused);
+      try {
+        unreadable();
+        message = '';
+      } catch (error) {
+        message = errorText(error);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect.soft(message).toContain(file());
+    expect.soft(message).toContain(osError);
+    expect.soft(message).toContain('The saved sign-in could not be read');
+    expect.soft(message).toContain('permissions or move it away');
+    expect.soft(message).toContain('sign-in starts fresh');
+    expect.soft(message).toContain('login --logout cannot clear an unreadable sign-in file.');
+    expect(fs.readFileSync(file(), 'utf8')).toBe(original);
+  });
+
+  it('Unreadable sign-in is not replaced', () => {
+    fs.mkdirSync(path.dirname(file()));
+    for (const content of ['{"hostId":', '{"hostId":5}']) {
+      fs.writeFileSync(file(), content, { mode: 0o600 });
+      const store = fileSession(file());
+      const move = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+        throw Object.assign(new Error('Move refused'), { code: 'EPERM' });
+      });
+      try {
+        expect(() => {
+          try {
+            store.write(session);
+          } catch (error) {
+            throw new Error(errorText(error), { cause: error });
+          }
+        }).toThrow('Move refused');
+        expect(fs.readFileSync(file(), 'utf8')).toBe(content);
+      } finally {
+        move.mockRestore();
+      }
+      store.write(session);
+      const backups = fs.readdirSync(path.dirname(file())).filter((name) => name.includes('.damaged-'));
+      expect(backups.some((name) => fs.readFileSync(path.join(path.dirname(file()), name), 'utf8') === content))
+        .toBe(true);
+    }
+    const read = vi.spyOn(fs, 'readFileSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('Read refused'), { code: 'EIO' });
+    });
+    try {
+      expect(() => fileSession(file()).write({ ...session, refreshToken: 'next' })).toThrow(
+        expect.objectContaining({ cause: expect.objectContaining({
+          cause: expect.objectContaining({ message: 'Read refused' }),
+        }) }),
+      );
+    } finally {
+      read.mockRestore();
+    }
+    expect(fileSession(file()).read()).toEqual(session);
+  });
+
+  it('retains the unmodified parser cause when set-aside fails', () => {
+    const content = '{"hostId":"local","refreshToken":SYNTHETIC_CREDENTIAL}';
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), content);
+    const original = parseFailure(content);
+    const move = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('Move refused'), { code: 'EPERM' });
+    });
+    try {
+      expect(() => {
+        try {
+          fileSession(file()).read();
+        } catch (error) {
+          const rendered = errorText(error);
+          expect(rendered).toContain('Move refused');
+          expect.soft(rendered).toContain(original.message);
+          throw error;
+        }
+      }).toThrow(expect.objectContaining({
+        cause: expect.objectContaining({ cause: expect.objectContaining({
+          cause: expect.objectContaining({ name: 'SyntaxError', message: original.message }),
+        }) }),
+      }));
+    } finally {
+      move.mockRestore();
+    }
+  });
+
+  it('backs up malformed sign-in bytes and logs the full original parse error', () => {
+    const content = '{"hostId":"local","refreshToken":SYNTHETIC_CREDENTIAL}';
+    fs.mkdirSync(path.dirname(file()));
+    fs.writeFileSync(file(), content);
+    const log = failureLog(nodeFolder(folder));
+    installErrorNotes(errorNotesTo(log));
+    try {
+      expect(fileSession(file()).read()).toBeUndefined();
+      const logged = log.read().map(({ cause }) => cause).join('\n');
+      expect(logged).toContain('invalid JSON');
+      expect(logged).toContain(parseFailure(content).message);
+      const directory = path.dirname(file());
+      const copies = fs.readdirSync(directory).filter((name) => name !== path.basename(file()));
+      expect(copies.some((name) => fs.readFileSync(path.join(directory, name), 'utf8') === content)).toBe(true);
+    } finally {
+      installErrorNotes(undefined);
+    }
+  });
 
   it('keeps only the three session fields', () => {
     fs.mkdirSync(path.dirname(file()));

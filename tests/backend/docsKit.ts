@@ -179,3 +179,9 @@ export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
     fs.writeFileSync(path.join(root, 'local-office', `docs-office-${dealId}.jsonl`), text);
   }
 };
+
+/** a line this PC saved about a document under older rules, with the words they gave */
+export const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: string[], pages?: number) => ({
+  v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
+  name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
+});

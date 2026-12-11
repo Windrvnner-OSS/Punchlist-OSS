@@ -44,3 +44,17 @@ it('keeps valid group members and reports each rejected member at its position',
     { index: 1, raw: 4, issues: expect.stringContaining('risks[1].findings[2]') },
   ]);
 });
+
+
+it('reports a non-text risk title at the end of a 501-row model reply without throwing', () => {
+  const rows = Array.from({ length: 500 }, (_, index) => {
+    const finding = scaleMemoInput.findings[index % scaleMemoInput.findings.length];
+    return { title: finding.title, findings: [finding.id] };
+  });
+  const malformed = { title: ['Approvals outstanding', 42], findings: [rows[0].findings[0]] };
+  const result = memoGrouping([...rows, malformed]);
+  expect(result.kept).toEqual(rows);
+  expect(result.rejected).toEqual([
+    { index: 500, raw: malformed, issues: expect.stringContaining('Text list member 2 is not a string') },
+  ]);
+});

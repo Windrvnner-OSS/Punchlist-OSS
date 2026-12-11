@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import fs from 'node:fs';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { errorText } from '../../src/domain/result';
-import { placeWithoutReplacing } from '../../src/backend/temporaryFile.mjs';
+import { isRetainedStagingFolder, placeWithoutReplacing } from '../../src/backend/temporaryFile.mjs';
 import { checkExportPath, writeFileAtPath } from '../../src/backend/exportFile';
+import { sweepLeftovers } from '../../src/backend/leftovers';
 
 let folder: string;
 const bytes = new TextEncoder().encode('new');
@@ -116,7 +117,9 @@ test('where it cannot link, a write that fails removes the name it created and s
   const result = await writeFileAtPath(path, bytes);
   vi.restoreAllMocks();
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('ENOSPC') } });
-  expect(await readdir(folder)).toEqual([]);
+  const [recovery] = await readdir(folder);
+  expect(recovery).toMatch(/^~punchlist-recovery-/);
+  expect(await readFile(join(folder, recovery, 'captured.xlsx'))).toEqual(Buffer.alloc(0));
   expect(await checkExportPath(path)).toEqual({ ok: true, value: undefined });
 });
 
@@ -124,9 +127,9 @@ test('where it cannot link, a destination that is not ours is never removed when
   const path = join(folder, 'file.xlsx');
   vi.spyOn(fs, 'linkSync').mockImplementation(() => {
     fs.writeFileSync(path, 'other work');
+    vi.spyOn(fs, 'readFileSync').mockImplementation(() => { throw refused('ENOENT'); });
     throw refused('EPERM');
   });
-  vi.spyOn(fs, 'readFileSync').mockImplementation(() => { throw refused('ENOENT'); });
   expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false });
   vi.restoreAllMocks();
   expect(await readFile(path, 'utf8')).toBe('other work');
@@ -138,7 +141,12 @@ test('where it cannot link, a file that appears is still never replaced', async 
     fs.writeFileSync(path, 'appeared');
     throw refused('EPERM');
   });
-  expect(await writeFileAtPath(path, bytes)).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  const result = await writeFileAtPath(path, bytes);
+  expect(result).toMatchObject({
+    ok: false,
+    error: { kind: 'conflict', message: expect.stringContaining('EPERM: refused') },
+  });
+  expect(result).toMatchObject({ error: { message: expect.stringContaining('EEXIST') } });
   vi.restoreAllMocks();
   expect(await readFile(path, 'utf8')).toBe('appeared');
   expect(await readdir(folder)).toEqual(['file.xlsx']);
@@ -169,6 +177,38 @@ test('a long name made of two-byte letters is cut between letters, not inside on
   expect(await readdir(folder)).toEqual([`${'é'.repeat(120)}.xlsx`]);
 });
 
+test.each(['EIO', 'ENOENT'])(
+  'startup keeps the complete export when the exclusive claim acknowledgment is lost (%s)', async (code) => {
+    const destination = join(folder, 'file.xlsx');
+    const open = fs.openSync;
+    let staged = '';
+    vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+      const retained = fs.readdirSync(folder).find(isRetainedStagingFolder);
+      if (!retained) throw new Error('The export was not staged');
+      const [source] = fs.readdirSync(join(folder, retained));
+      staged = join(folder, retained, source);
+      throw refused('ENOTSUP');
+    });
+    vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, flag: fs.OpenMode, mode?: fs.Mode) => {
+      const fd = open(file, flag, mode);
+      if (file !== destination || flag !== 'wx') return fd;
+      fs.closeSync(fd);
+      throw refused(code);
+    }) as typeof fs.openSync);
+
+    try {
+      const result = await writeFileAtPath(destination, bytes);
+      expect(staged).not.toBe('');
+      expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining(staged) } });
+    } finally {
+      vi.restoreAllMocks();
+    }
+    expect(await readFile(staged)).toEqual(Buffer.from(bytes));
+    expect(await sweepLeftovers(folder, { alive: () => false })).toBe(0);
+    expect(await readFile(staged)).toEqual(Buffer.from(bytes));
+  },
+);
+
 test('reports the link failure when the fallback copy succeeds', () => {
   const staged = join(folder, 'stage');
   const target = join(folder, 'target');
@@ -180,7 +220,7 @@ test('reports the link failure when the fallback copy succeeds', () => {
   });
 
   try {
-    placeWithoutReplacing(staged, target, report);
+    placeWithoutReplacing(staged, target, undefined, { reportLinkFailure: report });
     expect(fs.readFileSync(target, 'utf8')).toBe('full staged content');
     expect(report).toHaveBeenCalledExactlyOnceWith(link);
   } finally {
@@ -203,19 +243,45 @@ test('preserves the link failure and both the copy and cleanup failures', () => 
     expect(noteLink).toHaveBeenCalledExactlyOnceWith(link);
     throw copy;
   });
-  vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw cleanup; });
+  vi.spyOn(fs, 'renameSync').mockImplementation(() => { throw cleanup; });
   try {
     let failure: unknown;
     try {
-      placeWithoutReplacing(staged, target, noteLink);
+      placeWithoutReplacing(staged, target, undefined, { reportLinkFailure: noteLink });
     } catch (error) {
       failure = error;
     }
-    expect(failure).toMatchObject({ cause: copy, errors: [copy, cleanup] });
+    expect(failure).toMatchObject({
+      cause: link,
+      errors: [{ cause: copy, errors: [copy, cleanup] }, link],
+    });
     expect(noteLink).toHaveBeenCalledExactlyOnceWith(link);
+    expect(errorText(failure)).toContain(link.message);
     expect(errorText(failure)).toContain(copy.message);
     expect(errorText(failure)).toContain(cleanup.message);
   } finally {
     vi.restoreAllMocks();
   }
+});
+
+test('keeps a retained export independent if working-file cleanup is refused', async () => {
+  const target = join(folder, 'file.xlsx');
+  const remove = fs.rmSync;
+  let retained: string | undefined;
+  const fault = vi.spyOn(fs, 'rmSync').mockImplementation((at, options) => {
+    const name = String(at);
+    if (name.includes('~punchlist-retained-stage-') && name.endsWith('.tmp')) {
+      retained = name;
+      throw refused('EBUSY');
+    }
+    remove(at, options);
+  });
+  try {
+    expect(await writeFileAtPath(target, bytes)).toMatchObject({ ok: true });
+  } finally {
+    fault.mockRestore();
+  }
+  expect(retained).toBeDefined();
+  await writeFile(target, 'edited in place');
+  expect(await readFile(retained!)).toEqual(Buffer.from(bytes));
 });

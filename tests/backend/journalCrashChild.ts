@@ -16,11 +16,18 @@ const stop = (at: string) => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
 };
 
+function isJournalStage(target: string): boolean {
+  const staging = path.dirname(target);
+  return path.dirname(staging) === directory
+    && path.basename(staging).startsWith('punchlist-staging-')
+    && path.basename(target).startsWith(`${name}.`);
+}
+
 function watchStage() {
   const write = fs.writeFileSync;
   const rename = fs.renameSync;
   fs.writeFileSync = (target, data, options) => {
-    if (typeof target === 'string' && target.startsWith(`${file}.`)) {
+    if (typeof target === 'string' && isJournalStage(target)) {
       stop('before-stage');
       if (boundary === 'partial-stage') {
         const bytes = typeof data === 'string' ? Buffer.from(data) : new Uint8Array(data.buffer,
