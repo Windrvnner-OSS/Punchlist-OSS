@@ -63,6 +63,20 @@ async function answerGaps(pc: Pc, gaps: Standing[]) {
   return linked.slice(0, fullCount);
 }
 
+async function markGapResolved(pc: Pc, gaps: Standing[]) {
+  const target = gaps[fullCount]; // a gap whose partial answer left it open
+  const note = 'Confirmed by phone call';
+  const read = async () => (await standing(pc)).find(({ id }) => id === target.id);
+  const marked = done(await pc.json('mark', 'items', target.id, '--status', 'resolved', '--note', note, ...deal));
+  expect(await read()).toMatchObject({
+    standing: 'person', resolution: { status: 'resolved', source: { text: note } },
+  });
+  done(await pc.json('undo', marked.undo.handle));
+  const restored = await read();
+  expect(restored?.standing).toBe('gap');
+  expect(restored?.resolution).toBeUndefined();
+}
+
 async function standing(pc: Pc): Promise<Standing[]> {
   return (await allPages(pc, (data) => data.items, 'items', '--standing', ...deal)).rows;
 }
@@ -120,6 +134,7 @@ test('the built CLI checks the whole deal and settles linked gaps with sources a
     await startTeam(pc, root, writeDataRoom(root));
     const gaps = await seedChecklist(pc);
     const linked = await answerGaps(pc, gaps);
+    await markGapResolved(pc, gaps);
     await closeSettled(pc, linked);
     await closeFindingFromAnswer(pc);
   } finally {
