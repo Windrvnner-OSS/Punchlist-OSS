@@ -1,3 +1,4 @@
+import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
 /**
  * What the chat agent (agent.ts) tells the models: its tools, as the JSON blocks of a reply (`inlineTools`) or as the
  * service's own function tools (`NATIVE_TOOLS` and `toolSpecs`), the prompts for a search and for a folder batch, and
@@ -39,8 +40,10 @@ const SEARCH_HELP = 'Use search when you need evidence from the deal. Describe w
   + '"findings" and "qa" search the deal’s findings and its questions and responses. '
   + 'Use read for a known document id or path. Try different wording when a search finds nothing useful. '
   + 'Results come a page at a time: give "page" for the next one.';
-const readHelp = (width: number) => `Have up to ${width} documents attached to your next turn, by id or by path, so `
-  + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.';
+const readHelp = (width: number, workbooks: boolean) =>
+  `Have up to ${width} documents attached to your next turn, by id or by path, so `
+  + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.'
+  + (workbooks ? WORKBOOK_READ_HELP : '');
 const FOLDER_WHEN = 'Have every document in a folder read, the most important first, when you are asked to read or '
   + 'review a folder, or when the answer needs all of a folder rather than a few documents from it.';
 const FOLDER_NAMED = 'Name the folder as it is named in the data room, or as the question names it.';
@@ -59,13 +62,13 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
   + 'only once the person has agreed: you are told when to ask them, and then';
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
-export const inlineTools = (width: number, adding = false) => [
+export const inlineTools = (width: number, adding = false, workbooks = true) => [
   `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
   '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
     + '"page": 1, "notes": "what you have learned so far, with document and page"}',
   `  ${SEARCH_HELP}`,
   '{"tool": "read", "docs": ["a document\'s id", "or its path"], "notes": "…"}',
-  `  ${readHelp(width)}`,
+  `  ${readHelp(width, workbooks)}`,
   '{"tool": "folder", "folder": "Permits", "lookFor": "what to look for in it", "notes": "…"}',
   `  ${FOLDER_WHEN} ${FOLDER_NAMED} ${FOLDER_RESULT} add "all": true once they have.`,
   '{"tool": "brief", "page": 1, "notes": "…"}',
@@ -133,7 +136,7 @@ const ADD_QUESTIONS_SPEC: ToolSpec = {
 };
 
 /** the tools as the service's own function tools */
-export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
+export const toolSpecs = (width: number, adding = false, workbooks = true): ToolSpec[] => [
   {
     name: 'search',
     description: SEARCH_HELP,
@@ -148,15 +151,7 @@ export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
       required: ['what', 'query'],
     },
   },
-  {
-    name: 'read',
-    description: readHelp(width),
-    parameters: {
-      type: 'object',
-      properties: { docs: { type: 'array', items: { type: 'string' }, description: 'Ids or paths.' }, notes },
-      required: ['docs'],
-    },
-  },
+  readToolSpec(readHelp(width, workbooks), 'Ids or paths.', notes, workbooks),
   {
     name: 'folder',
     description: `${FOLDER_WHEN} ${FOLDER_RESULT} set "all" once they have.`,

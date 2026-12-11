@@ -126,10 +126,13 @@ type ReadFollowUp = {
   width: number;
   sent: Sent[];
   must: Record<string, string[]>;
+  workbookRows?: DealDoc[];
   extra: (dealId: string) => Promise<DocRecord[]>;
 };
 
-export async function followUpEvidence({ deals, width, sent, must, extra }: ReadFollowUp) {
+export async function followUpEvidence({
+  deals, width, sent, must, workbookRows = [], extra,
+}: ReadFollowUp) {
   const half = Math.ceil(width / 2);
   const room = Math.max(1, Math.ceil(half / deals.length));
   const selected = new Set(sent.map(({ rec }) => rec.docId));
@@ -144,7 +147,7 @@ export async function followUpEvidence({ deals, width, sent, must, extra }: Read
   const optional = sent.filter((doc) => !keep(doc));
   const added = interleave(pools).slice(0, Math.max(0, Math.min(half, width - kept.length)));
   const rest = optional.slice(0, Math.max(0, width - kept.length - added.length));
-  return { added, kept: [...kept, ...rest] };
+  return { added: [...workbookRows, ...added], kept: [...kept, ...rest] };
 }
 
 export function memoSummaryReadFailure(error: Failure) {

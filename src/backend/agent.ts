@@ -1,3 +1,4 @@
+import { readAgentDocuments } from './agentWorkbookRead';
 /**
  * The chat agent calls search, read, folder and brief until the selected model answers or the run ends.
  * Search and brief are paged. Folder reads run batches in priority order and record what each one found.
@@ -143,7 +144,8 @@ class Answering {
     const { width, searchPage } = limits;
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
-    const instructions = Buffer.byteLength(inlineTools(width, !!question.pasted) + kit.rules + DATA_RULE);
+    const tools = inlineTools(width, !!question.pasted, !!kit.prepareWorkbook);
+    const instructions = Buffer.byteLength(tools + kit.rules + DATA_RULE);
     const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
     const chars = Math.max(0, (limit - instructions - context) / 2);
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
@@ -278,9 +280,9 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width, adding)}\n\n${kit.rules}`,
+      system: `${inlineTools(this.limits.width, adding, !!kit.prepareWorkbook)}\n\n${kit.rules}`,
       native: nativeTools(adding),
-      specs: toolSpecs(this.limits.width, adding),
+      specs: toolSpecs(this.limits.width, adding, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,
       shape: REPLY_SHAPE,
       unusable: (text) => this.namesUngiven(text),
@@ -321,7 +323,7 @@ class Answering {
       `Question: ${question.message}\n\n`,
       journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      listing ? `${run.whole.length ? 'Given to you whole with this message:\n' : ''}${listing}\n\n` : '',
+      listing ? `${run.readHeading()}${listing}\n\n` : '',
       research ? `What you have done so far:\n${research}` : '',
       run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
@@ -374,22 +376,24 @@ class Answering {
     }
     if (tool === 'read') {
       const named = listOf(reply.docs).map(String);
-      return this.run.read(named, this.limits.width);
+      return readAgentDocuments(this.run, named, this.limits.width, reply);
     }
-    if (tool === 'folder') {
-      const said = modelStrings(reply, 'folder', 'path', 'name').join(' ');
-      const lookFor = modelStrings(reply, 'lookFor', 'lookfor', 'query', 'focus').join(' ')
-        || this.question.message;
-      const agreed = reply.all === true || String(reply.all).toLowerCase() === 'true';
-      if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
-      return this.folders.read(said, lookFor, agreed);
-    }
+    if (tool === 'folder') return this.readFolder(reply);
     if (tool === 'brief') return catchUp(this.run, pageNumber(reply.page));
     if (tool === 'add_questions' && this.question.pasted) return this.addQuestions(reply);
     const names = ['search', 'read', 'folder', 'brief', ...(this.question.pasted ? ['add_questions'] : [])]
       .map((name) => `"${name}"`);
     return this.run.refuse(
       `There is no tool:\n${asData(tool)}\nUse ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`);
+  }
+
+  private readFolder(reply: Record<string, unknown>): Promise<string> | string {
+    const said = modelStrings(reply, 'folder', 'path', 'name').join(' ');
+    const lookFor = modelStrings(reply, 'lookFor', 'lookfor', 'query', 'focus').join(' ')
+      || this.question.message;
+    const agreed = reply.all === true || String(reply.all).toLowerCase() === 'true';
+    if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
+    return this.folders.read(said, lookFor, agreed);
   }
 
   private async unfinished(ending: AnswerEnding, notes: string): Promise<Result<Answered>> {

@@ -1,21 +1,56 @@
 // Load model-store files without treating a stopped checklist as a document failure.
 import { excludedSources, recordUploadLoss } from './checklistLosses';
 import { checklistRun, isChecklistRefusal } from './checklistRunState';
-import { fail, ok } from '../domain/result';
+import { errorText, fail, ok } from '../domain/result';
 import type { AiService } from '../ports';
 import type { AiOptions } from './ai';
 import { failure } from './aiFailure';
 import type { DocRecord } from './documents';
+import { sha256 } from '../domain/sha256';
+import type { WantedDoc } from './storeKeeper';
+import { MissingSourceRead, unavailableSource } from './presence';
+import type { AgentKit } from './agentKit';
+import type { ModelService } from './service';
+import type { WorkbookPage } from './modelWorkbook';
 import { prepareSources, sourceKey, type MissingSource } from './presentSources';
 
+type ModelSource = Pick<DocRecord, 'docId'> & { workbook?: WorkbookPage };
 type KeepFailure = (what: string, id: string, error: unknown) => void;
+
+function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
+  if (!page) return doc;
+  const bytes = new TextEncoder().encode(page.text);
+  return {
+    ...doc, ...(page.partial && { variant: sha256(bytes) }), uploadName: `${doc.name}.txt`, read: () => bytes,
+  };
+}
+
+/** A tool page is prepared from the same verified source bytes as a regular model upload. */
+export function workbookSource(
+  docs: Pick<AiOptions['docs'], 'wanted'>, prepare?: ModelService['prepareWorkbook'],
+): AgentKit['prepareWorkbook'] {
+  if (!prepare) return undefined;
+  return async ({ dealId, rec }, options, query) => {
+    const [wanted] = await docs.wanted(dealId, [rec.docId], 'model');
+    if (!wanted) return fail({ kind: 'notFound', message: unavailableSource(rec.name) });
+    const presence = await wanted.confirm?.([rec.docId]);
+    const missing = presence?.missing.find(({ docId }) => docId === rec.docId);
+    if (missing) return fail({ kind: 'notFound', message: missing.reason });
+    try {
+      return await prepare({ name: wanted.name, bytes: await wanted.read() }, options, query);
+    } catch (error) {
+      if (!(error instanceof MissingSourceRead)) throw error;
+      return fail({ kind: 'notFound', message: errorText(error) });
+    }
+  };
+}
 
 export function modelSourceLoading(
   o: { docs: Pick<AiOptions['docs'], 'wanted'>; keeper: AiOptions['keeper'] }, keptFailure: KeepFailure,
 ) {
   /** Unavailable files do not hold up the other uploads in the same request (#417). */
   async function loadModelSources(
-    dealId: string, docs: Pick<DocRecord, 'docId'>[], model: string, mode: 'model' | 'plan' = 'model',
+    dealId: string, docs: ModelSource[], model: string, mode: 'model' | 'plan' = 'model',
     missing?: MissingSource,
   ): Promise<Record<string, string>> {
     if (!docs.length) return {};
@@ -26,7 +61,9 @@ export function modelSourceLoading(
       const excluded = (docId: string) => !!uploads?.has(sourceKey(dealId, docId));
       const ids = selected.filter((docId) => !excluded(docId));
       if (!ids.length) return {};
-      const wanted = await o.docs.wanted(dealId, ids, mode);
+      const workbooks = new Map(docs.map(({ docId, workbook }) => [docId, workbook]));
+      const sources = await o.docs.wanted(dealId, ids, mode);
+      const wanted = sources.map((doc) => wantedWorkbook(doc, workbooks.get(doc.docId)));
       return await o.keeper.ensure(wanted, losses && ((doc, reason) => {
         recordUploadLoss(losses, sourceKey(dealId, doc.docId), { kind: 'upload', name: doc.name, reason });
         keptFailure('sending documents', dealId, reason);

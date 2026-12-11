@@ -1,3 +1,4 @@
+import { readAgentDocuments } from './agentWorkbookRead';
 /**
  * The check agent: the chat agent's loop (agent.ts), turned to a batch of checklist items. A model works in turns with
  * `open_folder`, `find` and `read` (agentCheckTools.ts) and answers each item as satisfied (`ok`), a `finding` or a
@@ -144,7 +145,7 @@ class CheckLoop {
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (!tool) return this.answered(reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-    this.run.addToolResult(toolCall(tool, reply), this.usedTool(tool, reply));
+    this.run.addToolResult(toolCall(tool, reply), await this.usedTool(tool, reply));
     return null;
   }
 
@@ -210,9 +211,9 @@ class CheckLoop {
     return {
       full: () => this.prompt(listing, turnLine, docLine),
       files, preparation, listing, turnLine, docLine,
-      system: `${inlineCheckTools(limits.width)}\n\n${kit.rules}`,
+      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook)}\n\n${kit.rules}`,
       native: CHECK_NATIVE,
-      specs: checkToolSpecs(limits.width),
+      specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook),
       keys: CHECK_KEYS,
       shape: CHECK_SHAPE,
       unusable: (text) => this.unusable(text),
@@ -240,7 +241,7 @@ class CheckLoop {
       `${question.message}\n\n`,
       journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      run.whole.length ? `Given to you whole with this message:\n${listing}\n\n` : '',
+      run.whole.length ? `${run.readHeading()}${listing}\n\n` : '',
       done ? `What you have done so far:\n${done}` : '',
       run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
@@ -253,14 +254,14 @@ class CheckLoop {
   }
 
   /** the tool used, and a note to the model when its call was declined for the second time */
-  private usedTool(tool: string, reply: Record<string, unknown>): string {
-    const found = this.useTool(tool, reply);
+  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
+    const found = await this.useTool(tool, reply);
     const declined = this.run.takeRefused();
     return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
   }
 
   /** the tool the model asked for, used; what it found, for the next turn */
-  private useTool(tool: string, reply: Record<string, unknown>): string {
+  private useTool(tool: string, reply: Record<string, unknown>): string | Promise<string> {
     const { run, tree, limits } = this;
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {
@@ -274,7 +275,7 @@ class CheckLoop {
     }
     if (tool === 'read') {
       const names = listOf(reply.docs).map(String);
-      return run.read(names, limits.width);
+      return readAgentDocuments(run, names, limits.width, reply, (doc) => this.unread.add(doc.rec.docId));
     }
     return run.refuse(
       `There is no tool:\n${asData(tool)}\nUse "open_folder", "find" or "read", or answer.`,

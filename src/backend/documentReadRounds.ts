@@ -7,6 +7,7 @@ import type { DocRecord } from './documents';
 import { modelProse } from './lenient';
 import { isTooLong } from './limits';
 import { isStopCut } from './stopped';
+import { hasUnshownWorkbookRows } from './workbookReads';
 
 type Reply = Record<string, unknown>;
 type FirstRead = { dealId: string; recs: DocRecord[]; left: string[] };
@@ -27,15 +28,18 @@ type ReadRounds<T extends EarlierRead> = {
   required: boolean;
 };
 
-function addRecords(records: Sent[], sources: Sent[]) {
+/** A later projection carries the earlier ranges as well as the newly shown rows. */
+export function addReadSources(records: Sent[], sources: Sent[]) {
   for (const source of sources) {
-    if (!records.some((record) => sameDoc(record, source))) records.push(source);
+    const index = records.findIndex((record) => sameDoc(record, source));
+    if (index < 0) records.push(source);
+    else if (source.workbook) records[index] = source;
   }
 }
 
 function queueRecords<T extends EarlierRead>(state: ReadState, input: ReadRounds<T>, records: Sent[]) {
   const unique: Sent[] = [];
-  addRecords(unique, records);
+  addReadSources(unique, records);
   state.pending.push(...pairedBatchesOf(unique, input.cleanDrafts, input.width));
   state.continued ||= state.pending.length > 1;
 }
@@ -57,7 +61,7 @@ async function startReading<T extends EarlierRead>(input: ReadRounds<T>) {
 
 function unreadNames(batch: Batch, pending: Batch[] = []): string {
   const unread: Sent[] = [];
-  for (const unreadBatch of [batch, ...pending]) addRecords(unread, unreadBatch.recs);
+  for (const unreadBatch of [batch, ...pending]) addReadSources(unread, unreadBatch.recs);
   return unread.map(({ rec }) => rec.name).join(', ');
 }
 
@@ -119,7 +123,7 @@ async function readTurn<T extends EarlierRead>(
       if (!asked.ok) return failedRound(asked.error, state, batch);
       if (!asked.value) return unusableRound(input, state, batch);
       if (!state.continued) state.read.length = 0;
-      addRecords(state.read, sent);
+      addReadSources(state.read, sent);
       return ok(asked.value);
     } catch (error) {
       const narrower = narrowOrFail(input, state, batch, error);
@@ -143,6 +147,8 @@ async function extendReading<T extends EarlierRead>(
     const more = await input.followUp(state.read, state.leftOver, need);
     if (more.added.length) {
       input.trace(more.added, need);
+      // A continuation adds evidence to an existing source without reattaching its earlier page.
+      state.continued ||= more.added.some((doc) => state.read.some((read) => sameDoc(doc, read)));
       queueRecords(state, input, state.continued ? more.added : [...more.kept, ...more.added]);
     }
     need.length = 0;
@@ -150,6 +156,10 @@ async function extendReading<T extends EarlierRead>(
   } catch (error) {
     return failure(error, 'The documents could not be read');
   }
+}
+
+function firstNeed(reply: Reply, state: ReadState, page: boolean): string[] {
+  return !page || state.read.some(hasUnshownWorkbookRows) ? modelProse(reply, 'need') : [];
 }
 
 /** Read every queued batch, then do the ordinary follow-up search once if the first reply requested it. */
@@ -166,7 +176,7 @@ export async function readDocumentRounds<T extends EarlierRead>(input: ReadRound
     if (!asked.ok) return asked;
     if (!asked.value) continue;
     previous = asked.value;
-    if (round === 1 && !input.page) need = modelProse(previous, 'need');
+    if (round === 1) need = firstNeed(previous, state, input.page);
     round++;
     const more = await extendReading(state, input, need);
     if (!more.ok) return more;

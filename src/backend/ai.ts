@@ -113,8 +113,9 @@ import { explicitChatDocuments } from './chatEvidence';
 import {
   followUpEvidence, memoEvidenceAvailable, memoSummaryReadFailure, readWithEvidence,
 } from './readEvidence';
-import { readDocumentRounds } from './documentReadRounds';
-import { issuesListFile, modelSourceLoading } from './modelSourceLoading';
+import { addReadSources, readDocumentRounds } from './documentReadRounds';
+import { createWorkbookProjection, projectsWorkbook, readNeedPrompt, unshownWorkbooks } from './workbookReads';
+import { issuesListFile, modelSourceLoading, workbookSource } from './modelSourceLoading';
 import { modelDocumentListing } from './modelDocumentListing';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
@@ -316,8 +317,8 @@ export interface AiOptions {
   /** where a failure that was met and carried on from is kept */
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
-  service: Pick<ModelService, 'complete' | 'models'> &
-    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'>>;
+  service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService,
+    'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes' | 'prepareWorkbook'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -1975,7 +1976,7 @@ export function nodeAi(o: AiOptions) {
     },
     records: (d) => o.docs.records(d),
     rejectedJournalLines: o.docs.rejectedJournalLines,
-    send,
+    send, prepareWorkbook: workbookSource(o.docs, o.service.prepareWorkbook),
     fit: fitConfirmed, where,
     words: (text, dealId) => {
       if (dealId) shortNamesFor(dealId);
@@ -2111,9 +2112,12 @@ export function nodeAi(o: AiOptions) {
     const left = evidence(dealId, [], found).records.filter((r) => !sentIds.has(r.docId));
     return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
-  /** what an answer's read asks with, and the model it is on */
+  const workbookProjection = createWorkbookProjection(agentKit);
+
+  /** What an answer's read asks with, and the model it is on. */
   type ReadAsking = {
-    kind: string; ask: string; shape: string; keys: string[]; deals: string[]; again?: ReadAgain; shared?: string;
+    kind: string; ask: string; workbookQuery: string; shape: string; keys: string[]; deals: string[];
+    again?: ReadAgain; shared?: string;
     shown?: string[]; using: string; canRetry: boolean; why: Why; comparisonNotices?: string[];
     required?: ReadonlySet<string>;
   };
@@ -2127,32 +2131,37 @@ export function nodeAi(o: AiOptions) {
   ): Promise<Result<Record<string, unknown> | null>> {
     const earlier = [...(asking.again?.earlier ?? []), ...(prior?.sent ?? [])];
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
+    const project = asking.kind === 'search' ? undefined : workbookProjection(asking.workbookQuery, prior?.sent);
     return withFewerChanges(async (share) => {
       const spansDeals = asking.deals.length > 1;
       const { files, preparation, listing, got, listedHandles, comparisonNotices } = await sendForDeals(
-        sent, spansDeals, share, asking.using, asking.deals, asking.kind === 'search',
+        sent, spansDeals, share, asking.using, asking.deals, asking.kind === 'search', project,
       );
       asking.comparisonNotices?.push(...comparisonNotices);
       if (asking.required) {
         requireDispatchedEvidence(asking.required, sent, got, preparation);
         requirePreparedEvidence(preparation, asking.required);
       }
-      if (!got.length) {
-        const failure = unopenedSources(sent);
-        return fail(comparisonNotices.length ? { ...failure, message: comparisonNotices.join('\n') } : failure);
-      }
-      if (got.length < sent.length) sent.splice(0, sent.length, ...got);
+      if (!got.length) return unopenedRound(sent, preparation, comparisonNotices);
+      sent.splice(0, sent.length, ...got);
       const unusable = (text: string) => {
         const present = sent.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
         const handles = preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, spansDeals));
         return readReplyCheck(asking.kind,
           docsUnusable(present, spansDeals, asking.keys, where, asking.shown, gone, handles))(text);
       };
-      const prompt = readPrompt(listing, sent.length, round, asking, prior?.reply);
-      const reply = await askRead(asking, { files, preparation }, prompt, unusable, [...earlier, ...sent]);
+      const prompt = readPrompt(listing, sent, round, asking, prior?.reply);
+      const citedSources = [...earlier];
+      addReadSources(citedSources, sent);
+      const reply = await askRead(asking, { files, preparation }, prompt, unusable, citedSources);
       return acceptedRead(asking, sent, preparation, reply);
     });
   }
+  function unopenedRound(sent: Sent[], preparation: Preparation, notices: string[]) {
+    const error = unopenedSources(sent, preparation.missing.size ? preparation.missing.values() : undefined);
+    return fail(notices.length ? { ...error, message: notices.join('\n') } : error);
+  }
+
   /** A reassessment cannot keep a revision made without some of its chosen evidence (#417). */
   function acceptedRead(
     asking: ReadAsking, sent: Sent[], preparation: Preparation, reply: Record<string, unknown> | null,
@@ -2173,21 +2182,20 @@ export function nodeAi(o: AiOptions) {
 
   /** the prompt of an answer's read: in the first round the model may say what else it needs */
   function readPrompt(
-    listing: string, count: number, round: number, asking: ReadAsking, prior?: Record<string, unknown>,
+    listing: string, sent: Sent[], round: number, asking: ReadAsking, prior?: Record<string, unknown>,
   ): string {
     const inAll = asking.deals.reduce((sum, d) => sum + o.docs.records(d).length, 0);
     const room = asking.deals.length > 1 ? 'these data rooms' : 'the data room';
-    const need = round === 1
-      ? ' If a document you were not given is needed to answer, add "need": ["a few words describing it"].'
-      : '';
+    const need = round === 1 ? readNeedPrompt(sent) : '';
     // Like readEvidenceBatches, pass the earlier reply as fenced data for the next batch.
     const carried = prior
-      ? '\n\nRevise the full earlier answer using these additional documents. Earlier answer:\n'
+      ? '\n\nRevise the full earlier answer using this additional evidence. Earlier answer:\n'
         + asData(JSON.stringify(prior))
       : '';
-    return `Documents:\n${listing}\n\nThese are ${count} of the ${inAll} documents in ${room}: the ones chosen as `
-      + 'likeliest to bear on this. You have not seen the others, so do not say what the data room as a whole does or '
-      + `does not contain; say what these documents show.\n\n${asking.ask}${carried}`
+    return `Documents:\n${listing}\n\nThese are ${sent.length} of the ${inAll} documents in ${room}: `
+      + 'the ones chosen as likeliest to bear on this. You have not seen the others, so do not say '
+      + 'what the data room as a whole does or does not contain; say what these documents show.'
+      + `\n\n${asking.ask}${carried}`
       + `\n\nReply as JSON: ${asking.shape}${need}`;
   }
   /**
@@ -2276,6 +2284,7 @@ export function nodeAi(o: AiOptions) {
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared, comparisonNotices, required, using: model,
+      workbookQuery: lookFor || ask,
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     return readDocumentRounds({
@@ -2287,13 +2296,17 @@ export function nodeAi(o: AiOptions) {
       },
       ask: (sent, round, earlier) => readRound(sent, round, asking, earlier),
       accept: documentReply, unusable: () => unusableFailure(asking.why.error),
-      followUp: (sent, leftOver, need) => followUpEvidence({
-        deals, width, sent, must, extra: async (dealId) => {
-          const still = remainingEvidencePrompt(lookFor, need);
-          const found = await findFor(dealId, still).catch(sameUnlessUnreachable);
-          return evidence(dealId, [], [...found, ...(leftOver.get(dealId) ?? [])]).records;
-        },
-      }),
+      followUp: async (sent, leftOver, need) => {
+        asking.workbookQuery = [lookFor || ask, ...need].join('\n');
+        const workbooks = unshownWorkbooks(sent);
+        if (page) return { added: workbooks, kept: [] };
+        return followUpEvidence({
+          deals, width, sent, must, workbookRows: workbooks, extra: async (dealId) => {
+            const found = await findFor(dealId, remainingEvidencePrompt(lookFor, need)).catch(sameUnlessUnreachable);
+            return evidence(dealId, [], [...found, ...(leftOver.get(dealId) ?? [])]).records;
+          },
+        });
+      },
       trace: (added, need) => {
         for (const dealId of deals) {
           const docs = added.filter((doc) => doc.dealId === dealId).map(({ rec }) => rec.docId);
@@ -2567,7 +2580,10 @@ export function nodeAi(o: AiOptions) {
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ): Promise<Checked> {
     const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, attempt } = how;
-    const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
+    const project = workbookProjection(items.map(({ text }) => text).join('\n'));
+    const { files, preparation, listing, got, listedHandles } = await sendForDeals(
+      sent, false, share, model, undefined, false, project,
+    );
     const standardWithhold = !quick && attempt.onReplyLoss === 'withhold';
     if (standardWithhold) recordUnavailableChecklistPreparation(sent, got, preparation, confirmedPreparationWhy);
     const admitting = redo && attempt.onReplyLoss === 'withhold';
@@ -3395,7 +3411,9 @@ export function nodeAi(o: AiOptions) {
    */
   async function verifyAsk(sent: Sent[], required: Set<string>, model: string, ask: string, why?: Why) {
     return withFewerChanges(async (share) => {
-      const { files, preparation, listing, got } = await sendForDeals(sent, false, share, model);
+      const { files, preparation, listing, got } = await sendForDeals(
+        sent, false, share, model, undefined, false, workbookProjection(ask),
+      );
       requireDispatchedEvidence(required, sent, got, preparation);
       if (!got.length) return undefined;
       requirePreparedEvidence(preparation, required);
@@ -3456,7 +3474,10 @@ export function nodeAi(o: AiOptions) {
     const clean = comparisonDrafts(o.docs, dealId, pairs);
     const verdict = await verifyEvidence(dealId, selected.records, clean, width, async (docs, earlier) => {
       const unsent: string[] = [];
-      const ready = await sendable(dealId, docs, model, unsent);
+      // Direct workbook preparation verifies and uploads the selected rows during dispatch.
+      const ordinary = docs.filter((doc) => !projectsWorkbook(agentKit, doc));
+      await sendable(dealId, ordinary, model, unsent);
+      const ready = docs.filter(({ docId }) => !unsent.includes(docId));
       const unavailable = new Set(unsent.filter((id) => required.has(id)));
       assertEvidenceAvailable(docs.filter(({ docId }) => unavailable.has(docId))
         .map(({ docId, name }) => describeMissing(docId, unavailableSource(name))));

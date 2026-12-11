@@ -11,7 +11,7 @@ import { SOURCE_GONE, type Preparation } from './presentSources';
 import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
-import { dealDocKey, type AgentRun } from './agentRun';
+import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
 import type { ToolSpec } from './service';
@@ -128,7 +128,7 @@ export class KeptConversation {
   held(turn: Turn, charsPerToken: number): number {
     const kept = this.id && this.count.next(0) < this.compactAt(this.run.question.model);
     if (!kept) return (systemTokens(turn.system) + this.messageTokens(this.message(turn, true, ''))) * charsPerToken;
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = JSON.stringify(turn.files);
     return this.count.next(this.messageTokens(this.message(turn, false, now))) * charsPerToken;
   }
 
@@ -139,7 +139,7 @@ export class KeptConversation {
     if (turn.compact) await this.fit(turn, system, true);
     else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.forget();
     const fresh = !this.id;
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = JSON.stringify(turn.files);
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
     const input = this.talkAsk(turn, message, fresh ? { system } : { conversation: this.id }, tried, reason);
@@ -223,7 +223,7 @@ export class KeptConversation {
     const { question, ledger } = this.run;
     const inputLimit = this.inputLimit;
     const trigger = Math.min(this.compactAt(question.model), inputLimit);
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = JSON.stringify(turn.files);
     if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
     this.forget();
     if (kept) await this.keepTranscript();

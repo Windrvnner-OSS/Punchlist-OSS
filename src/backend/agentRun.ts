@@ -11,7 +11,7 @@ import { oneLine } from '../domain/whitespace';
 import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { questionIdsIn } from './qaRow';
-import { docHandle, documentHandlesIn, listedDocumentPath, uniqueDisplayedPath } from './recordIds';
+import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
@@ -22,6 +22,8 @@ import {
 } from './presentSources';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
+import { resolveReadNames } from './agentWorkbookRead';
+import type { WorkbookPage } from './modelWorkbook';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
 
@@ -362,21 +364,13 @@ export class AgentRun {
 
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
-    const recs = this.readRecords();
-    const picked: DealDoc[] = [];
-    const missing: string[] = [];
-    for (const name of named) {
-      // a name is tried as the model wrote it first, so a document whose own name starts or ends with a bracket or
-      // quote is found; only when nothing matches is the model's wrapping quote or bracket taken off
-      const said = name.trim();
-      const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
-      const found = this.opened.find((x) => this.idOf(x) === name) ?? recs.find((x) => this.idOf(x) === name)
-        ?? uniqueDisplayedPath(recs, ({ rec, dealId }) => this.kit.where(rec, dealId), said, unwrapped);
-      if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
-      else if (!found) missing.push(unwrapped);
-    }
+    const { picked, missing } = this.pickRead(named);
     const result = this.readDocs(picked, width, missing);
     return this.whole.length ? result : this.refuse(result);
+  }
+
+  pickRead(named: string[]) {
+    return resolveReadNames(named, this.opened, this.readRecords(), (doc) => this.idOf(doc), this.kit.where);
   }
 
   /**
@@ -385,8 +379,23 @@ export class AgentRun {
    * opened, so only they count as searched and may be cited (#1213)
    */
   readDocs(docs: DealDoc[], width: number, missing: string[] = []): string {
-    const batch = batchesOf(docs, this.kit.cleanDrafts, width)[0]?.recs ?? [];
-    this.whole = batch.map((d) => this.selectForRead(d));
+    return this.attachReadBatch(docs, this.firstReadBatch(docs, width), width, missing);
+  }
+
+  readHeading(): string {
+    if (!this.whole.length) return '';
+    return this.whole.some(({ workbook }) => workbook?.partial)
+      ? 'Given to you with this message:\n' : 'Given to you whole with this message:\n';
+  }
+
+  firstReadBatch(docs: DealDoc[], width: number) {
+    return batchesOf(docs, this.kit.cleanDrafts, width)[0]?.recs ?? [];
+  }
+
+  attachReadBatch(
+    docs: DealDoc[], batch: DealDoc[], width: number, missing: string[], workbooks = new Map<DealDoc, WorkbookPage>(),
+  ): string {
+    this.whole = batch.map((doc) => this.selectForRead(doc, workbooks.get(doc)));
     for (const s of this.whole) {
       const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
       const step: ResearchStep = { kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true };
@@ -421,9 +430,10 @@ export class AgentRun {
     return [...choices].map((handle) => `Note: a person chose ${handle} as the current draft.\n`).join('');
   }
 
-  private selectForRead(doc: DealDoc): Sent {
+  private selectForRead(doc: DealDoc, workbook?: WorkbookPage): Sent {
     const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
     const sent = this.open(doc.dealId, doc.rec, false);
+    sent.workbook = workbook;
     if (!alreadyOpened) this.pendingRead.add(sent);
     return sent;
   }
