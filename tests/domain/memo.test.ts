@@ -96,14 +96,30 @@ describe('the deal memo’s content', () => {
       body: [
         ['The advisor supports a lower figure.', { cite: 1, before: ' ' },
           ' The base case uses the higher one.', { cite: 2, before: ' ' }],
-        ['Second paragraph is left out.', { cite: 1, before: ' ' }],
+        [' '],
+        ['The sensitivity uses the lower figure.', { cite: 3, before: ' ' }],
       ],
-      sources: [report, { doc: 'Financial model.xlsx', docId: 'doc_2', loc: 'Revenue!D14' }],
+      sources: [
+        report,
+        { doc: 'Financial model.xlsx', docId: 'doc_2', loc: 'Revenue!D14' },
+        { doc: 'Sensitivity.xlsx', docId: 'doc_3', loc: 'Yield!B4' },
+      ],
     });
     const b = finding('B', { body: [['Same report again.', { cite: 1, before: ' ' }]], sources: [report] });
     const m = memoContent(input({ findings: [a, b], ratings: { [a.id]: 'High', [b.id]: 'Medium' } }));
-    expect(m.refs).toEqual(['Technical advisor report, p. 41', 'Financial model, Revenue!D14']);
-    expect(m.risks[0].paras).toEqual([[{ text: 'The advisor supports a lower figure.', refs: [1] }, { text: ' ', refs: [] }, { text: 'The base case uses the higher one.', refs: [2] }]]);
+    expect(m.risks[0].paras).toEqual([
+      [
+        { text: 'The advisor supports a lower figure.', refs: [1] },
+        { text: ' ', refs: [] },
+        { text: 'The base case uses the higher one.', refs: [2] },
+      ],
+      [{ text: 'The sensitivity uses the lower figure.', refs: [3] }],
+    ]);
+    expect(m.refs).toEqual([
+      'Technical advisor report, p. 41',
+      'Financial model, Revenue!D14',
+      'Sensitivity, Yield!B4',
+    ]);
     expect(m.risks[1].paras).toEqual([[{ text: 'Same report again.', refs: [1] }]]);
     expect(m.risks.flatMap((r) => r.paras.flat().map((p) => p.text)).join('')).not.toMatch(/\[\d/);
   });
@@ -257,7 +273,7 @@ describe('the deal memo’s content', () => {
     const condition = 'The notice is ineffective until the agent acknowledges receipt in writing.';
     expect((first + second + condition).length).toBeGreaterThan(240);
     const terms = finding('Notice terms', {
-      body: [[first, { cite: 1, before: ' ' }, ' ' + second, { cite: 2, before: ' ' }]],
+      body: [[first, { cite: 1, before: ' ' }], [' '], [second, { cite: 2, before: ' ' }]],
       sources: [
         { doc: 'Agreement.pdf', docId: 'doc_agreement', loc: 'p. 1' },
         { doc: 'Schedule.pdf', docId: 'doc_schedule', loc: 'p. 2' },

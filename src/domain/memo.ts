@@ -6,7 +6,7 @@
  *
  * Key risks are not findings ("Key risks dont correspond to findings - multiple findings can be a single
  * risk"): the model groups related open findings into risks, and each key risk is written up in a paragraph or two from
- * the documents. Smaller risks quote the first nonblank paragraph of each finding.
+ * the documents. Smaller risks quote every nonblank paragraph of each finding.
  */
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
@@ -238,25 +238,23 @@ export function memoContent(i: MemoInput): Memo {
   const workstreams = (g: Grouped) => (
     [...new Set(g.findings.map((id) => head(byId.get(id)!.workstream)))].sort(byWorkstream).join(', ')
   );
-  // a finding's own words: its first paragraph, as written
-  const own = (f: Finding) => memoParts(f.body.find((p) => plainCited(p).trim()) ?? '', f.sources);
+  // a finding's own words: every nonblank paragraph, as written
+  const own = (f: Finding) => f.body.filter((p) => plainCited(p).trim()).map((p) => memoParts(p, f.sources));
   const grouped = riskGroups(open, i.ratings, i.groups);
   const { key, rest } = keyRisksOf(grouped, i.keyRisks);
   const risks: MemoRisk[] = key.map((g) => {
     const fs = g.findings.map((id) => byId.get(id)!); const sources = g.sources ?? [];
-    // the model's write-up when there is one; else each finding's own first paragraph, as before
+    // use the findings' own words when there is no model write-up
     const written = (g.body ?? []).filter((p) => p.trim());
-    const paras = written.length ? written.map((p) => modelMemoParts(p, sources)) : fs.map(own).filter((p) => p.length);
+    const paras = written.length ? written.map((p) => modelMemoParts(p, sources)) : fs.flatMap(own);
     return { rating: g.rating!, title: g.title, workstream: workstreams(g), paras, open: stillOpen(g.findings, i.questions, i.today) };
   });
   const minor: MemoMinor[] = rest.map((group) => ({
     rating: group.rating,
     title: group.title,
     workstream: workstreams(group),
-    detail: group.findings.flatMap((id, index) => {
-      const parts = own(byId.get(id)!);
-      return index && parts.length ? [{ text: ' ', refs: [] }, ...parts] : parts;
-    }),
+    detail: group.findings.flatMap((id) => own(byId.get(id)!))
+      .flatMap((parts, index) => index ? [{ text: ' ', refs: [] }, ...parts] : parts),
   }));
   const glance = riskGlance([...key, ...rest], byId, i.ratings, openQs, head);
 
