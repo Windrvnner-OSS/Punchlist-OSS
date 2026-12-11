@@ -122,7 +122,7 @@ it('keeps both issues that share a title when a citation correction repeats one 
   expect(bodies).toContainEqual(['Parcel 2 zoning consent is missing.', { cite: 1, before: ' ' }]);
 });
 
-it('report and direct check save pieces', async () => {
+it.each([false, true])('report and direct check save pieces (rewrite report wording: %s)', async (rewrite) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
   const contract = doc(202, 'Construction Contract.pdf');
   const reportWords = 'The engineer identifies a missing consent.';
@@ -138,9 +138,23 @@ it('report and direct check save pieces', async () => {
     checklist: () => ({ broad: [{ id: 'c1', text: 'Confirm the completion guarantee' }], product: [], sector: [] }),
     flags: () => 'finding',
   });
-  s.svc.reports = (call) => JSON.stringify(call.prompt.includes('List every issue')
-    ? { advisor: 'Independent engineer', issues: [reply('Missing consent', reportWords, report.docId)] }
-    : { reports: [report.docId], unsure: [] });
+  if (rewrite) {
+    const complete = s.svc.complete.bind(s.svc);
+    s.svc.complete = (input, ...rest) => {
+      const prompt = input.prompt
+        .replaceAll('reports by a third-party advisor', 'external advisor reports')
+        .replaceAll('is a report by an outside advisor', 'was prepared by an external advisor');
+      return complete({ ...input, prompt }, ...rest);
+    };
+  }
+  s.svc.reports = (call) => {
+    if (!call.files.length) return JSON.stringify({ reports: [], unsure: [report.docId] });
+    if (call.model === 'fast') return JSON.stringify({ report: true });
+    return JSON.stringify({
+      advisor: 'Independent engineer',
+      issues: [reply('Missing consent', reportWords, report.docId)],
+    });
+  };
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   await s.ai.settled();
