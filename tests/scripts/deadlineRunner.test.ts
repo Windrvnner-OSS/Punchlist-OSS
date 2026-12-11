@@ -4,6 +4,7 @@ import {
   closeSync, cpSync, existsSync, mkdtempSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { expect, test, TestRunner, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { deadlineCredits } from '../setup/deadlineRunner';
@@ -11,11 +12,15 @@ import { writeVitestProjectFixture } from './vitestProjectFixture';
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
-async function runShard(root: string, gate: string, isolated: boolean, override = true) {
+async function runShard(root: string, gate: string, isolated: boolean, { override = true, forceColor = false } = {}) {
   expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
   env.PUNCHLIST_GATE_DIR = gate;
   env.PUNCHLIST_EXCLUDE_TESTS = '';
+  if (forceColor) {
+    delete env.NO_COLOR;
+    env.FORCE_COLOR = '1';
+  }
   const logPath = path.join(gate, 'child.log');
   const config = override ? path.resolve('vitest.config.ts') : entryProjectConfig(root);
   const log = openSync(logPath, 'w');
@@ -213,7 +218,7 @@ test('held credits are exact and reset for each file collection', () => {
   expect(processCredit('test', processTimeout)).toBe(true);
 });
 
-test.each([true, false])('launch entry and admission through Vitest (isolation: %s)', async (isolated) => {
+test.each([true, false])('launch entry and admission through colored Vitest (isolation: %s)', async (isolated) => {
   mkdirSync('out/gate', { recursive: true });
   const root = mkdtempSync(path.resolve('out/gate/process-entry-'));
   try {
@@ -248,12 +253,12 @@ test.each([true, false])('launch entry and admission through Vitest (isolation: 
     `);
     const gate = path.join(root, 'out/gate/probe');
     mkdirSync(gate, { recursive: true });
-    const { status, output } = await runShard(root, gate, isolated, false);
+    const { status, output } = await runShard(root, gate, isolated, { override: false, forceColor: true });
     const sentinels = ['default-hook-sentinel', 'default-body-sentinel'];
     expect(sentinels.filter((file) => existsSync(path.join(root, file))), 'unauthorized child launched').toEqual([]);
     expect(status, output).toBe(1);
     expect(output).toContain("expected 'original ready assertion' to be 'intentional failure'");
-    expect(output).toMatch(/1 failed \| 3 passed \(4\)/);
+    expect(stripVTControlCharacters(output), output).toMatch(/Test Files\s+1 failed \| 3 passed \(4\)/);
     expect(existsSync(path.join(root, 'admission-confirmed')), output).toBe(true);
     expect(existsSync(path.join(root, 'watchdog-confirmed')), output).toBe(true);
   } finally {

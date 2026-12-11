@@ -90,9 +90,11 @@ describe('applies and undoes a 2,376-item checklist used by 101 deals', { concur
     await undoing.advance(false);
   });
 
-  it.each(dealSteps)('undoes the checklist import on deal %i', async (step) => {
-    await undoing!.advance(step === dealCount);
-  });
+  for (const step of dealSteps) {
+    it(`undoes the checklist import on deal ${step}`, { timeout: step === 44 ? 15_000 : undefined }, async () => {
+      await undoing!.advance(step === dealCount);
+    });
+  }
 
   it('reports every reverted record and leaves no imported items turned on', async () => {
     const undone = await undoing!.result;

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from './toolProcess';
 import { readFileSync } from 'node:fs';
 import { isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';

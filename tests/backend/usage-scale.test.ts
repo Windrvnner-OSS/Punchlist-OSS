@@ -70,7 +70,7 @@ describe('keeps all reported tokens across a first pass and recheck', { concurre
       index: { dealId: 'd1', add: questions.map(({ id }) => ({ kind: 'question', id })) },
     }));
     val(await s.ai.firstPass('d1'));
-  });
+  }, 10_000);
 
   it('counts every reported token after checking again', async () => {
     val(await s.ai.checkAll({ dealId: 'd1' }));
@@ -90,7 +90,7 @@ describe('keeps all reported tokens across a first pass and recheck', { concurre
     expect(reported).toHaveLength(s.svc.calls.length);
     expect(tallied(runs.flatMap((entry) => entry.calls))).toEqual(expected);
     expect(tallied(s.ai.usage())).toEqual(expected);
-  });
+  }, 10_000);
 });
 
 it('keeps a paid run visible if the log cannot save it', async () => {

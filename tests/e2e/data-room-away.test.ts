@@ -44,7 +44,7 @@ describe('a data room that cannot be reached for a while', () => {
     const B = await pcApp(root, 'Office', { service: model(), checklist: LIST }); await B.store.loadDeal(dealId, { gaps: false }); await B.backend.idle();
     expect(recs(B, dealId).length).toBe(N_DOCS);
     await B.backend.close();
-  }, processTimeout);
+  }, 120_000);
 });
 
 vi.setConfig(processDeadlines('testTimeout'));

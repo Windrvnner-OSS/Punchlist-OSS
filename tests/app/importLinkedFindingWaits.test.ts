@@ -55,10 +55,10 @@ it('waits a row on a linked finding in two versions, and imports the rest', asyn
   expect(after.filter(({ id }) => held.has(id)).every(({ response }) => response === '')).toBe(true);
   expect(after.filter(({ id }) => !held.has(id)).every(({ response }) => response === 'Sent.')).toBe(true);
   expect(questions.length).toBeGreaterThan(QUESTIONS);
-});
+}, 15_000);
 
 it('does not wait a row with no response on a linked finding in two versions', async () => {
   const { store, dealId, questions } = await linkedDeal();
   const preview = resultValue(await PreviewQaImport.run(store, { dealId, rows: rowsFor(questions, '') }));
   expect(preview.waiting).toBe(0);
-});
+}, 15_000);

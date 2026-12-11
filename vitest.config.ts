@@ -34,10 +34,15 @@ export default defineConfig({ plugins: [{
   },
 }], envDir: false, test: { environment: 'node', runner: './tests/setup/deadlineRunner.ts',
   // absolute, because the shard test runs this config from another folder
-  execArgv: ['--require', path.join(import.meta.dirname, 'tests/processChildGuard.cjs')],
+  execArgv: [
+    '--require', path.join(import.meta.dirname, 'tests/processChildGuard.cjs'),
+    ...(process.platform === 'win32'
+      ? ['--require', path.join(import.meta.dirname, 'tests/setup/preloadVite.cjs')] : []),
+  ],
   setupFiles: [
     path.join(import.meta.dirname, 'tests/setup/showFailedResult.ts'),
     path.join(import.meta.dirname, 'tests/setup/officeTransport.ts'),
+    path.join(import.meta.dirname, 'tests/setup/windowsToolTransport.ts'),
   ],
   ...(gateDir ? { cache: false, projects: [
     {

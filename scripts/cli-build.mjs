@@ -28,9 +28,9 @@ const outsideAccessOn = {
 };
 
 /** @param {string} script @param {string} source @param {string} id */
-function stopProofObservation(script, source, id) {
-  const watcher = "noted(error, 'looking at the rounds'); /* looked at again next time */ }\n"
-    + "    finally { looking = false;";
+export function stopProofObservation(script, source, id) {
+  const watcher = new RegExp("noted\\(error, 'looking at the rounds'\\); /\\* looked at again next time \\*/ }\\r?\\n"
+    + "    finally \\{ looking = false;", 'g');
   const sites = [
     {
       file: '/src/host/main.ts', anchor: 'return async ({ id, method, payload, bytes }: CatalogFrame) => {',
@@ -53,9 +53,14 @@ function stopProofObservation(script, source, id) {
   const site = sites.find(({ file }) => id.endsWith(file));
   if (!site) return;
   const { file, anchor, observer, append } = site;
-  if (source.split(anchor).length !== 2) throw new Error(`Expected one proof observation point in ${file}`);
+  let matches = 0;
+  const code = source.replaceAll(anchor, (matched) => {
+    matches++;
+    return `${matched} ${append}`;
+  });
+  if (matches !== 1) throw new Error(`Expected one proof observation point in ${file}`);
   const use = `import { ${observer} } from ${JSON.stringify(script)};\n`;
-  return { code: use + source.replace(anchor, `${anchor} ${append}`), map: null };
+  return { code: use + code, map: null };
 }
 /**
  * A test build's host answers model asks from a scripted module instead of the empty stand-in (#1739). The module

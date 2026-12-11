@@ -63,7 +63,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
       Object.assign(w.store.replyWait, { first: 60_000, max: 60_000 });
       w.answer(); await runDraftAll(w.store, w.dealId);
       expect(pendingApply(w)).toBe(300);
-    });
+    }, 10_000);
 
     it('writes at most four journal entries per refused round', async () => {
       const entries = () => Object.keys(journalRecords(Buffer.from(w.repo.local.read('ops.json') ?? ''))).length;

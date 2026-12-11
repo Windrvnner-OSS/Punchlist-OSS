@@ -1,4 +1,5 @@
 import type { ChildProcess, ForkOptions, SpawnOptions, SpawnSyncOptions } from 'node:child_process';
+import type { ToolCallback } from '../src/backend/toolProcess';
 import { getSystemErrorName } from 'node:util';
 import type { ChildPhases } from './processChildLadder';
 import { currentProcessEntry, type ProcessEntry } from './setup/processLaunchContext';
@@ -19,6 +20,7 @@ type Facade = {
     void;
   spawnOwned(file: string, args: string[], options: SpawnOptions, token: object): ChildProcess;
   forkOwned(file: string, args: string[], options: ForkOptions, token: object): ChildProcess;
+  execFileOwned(file: string, args: string[], options: SpawnOptions, token: object, done: ToolCallback): ChildProcess;
   syncOwned<T>(file: string, args: string[], options: SpawnSyncOptions, token: object, call: SyncCall<T>): T;
   killOwned(child: ChildProcess, signal: number): number;
   pidOwned(pid: number, signal: number, child?: ChildProcess): number;
@@ -35,7 +37,7 @@ type Launch = {
 type Delivery = { operation: 'handleKill' | 'pidKill'; target: number; signal: number; child?: ChildProcess };
 type Intent = Launch | SyncLaunch | Delivery;
 type Owner = {
-  launch(intent: Launch, args: string[], options: ForkOptions): void;
+  launch(intent: Launch, args: string[], options: ForkOptions, done?: ToolCallback): void;
   sync<T>(intent: SyncLaunch, args: string[], options: SpawnSyncOptions, call: SyncCall<T>): T;
   handle(child: ChildProcess, pid: number, signal: number): number;
   pid(target: number, signal: number, child?: ChildProcess): number;
@@ -83,9 +85,13 @@ export function bindTestChildOwner() {
     }
   }
   const bridge: Owner = {
-    launch(intent, args, options) {
-      const command = intent.operation === 'spawn' ? native.spawnOwned : native.forkOwned;
-      run(intent, () => command(intent.target, args, options, intent.token));
+    launch(intent, args, options, done) {
+      run(intent, () => {
+        const { target, token, operation } = intent;
+        if (done) native.execFileOwned(target, args, options, token, done);
+        else if (operation === 'spawn') native.spawnOwned(target, args, options, token);
+        else native.forkOwned(target, args, options, token);
+      });
     },
     sync(intent, args, options, call) {
       return run(intent, () => native.syncOwned(intent.target, args, options, intent.token, call));
@@ -102,7 +108,7 @@ export function bindTestChildOwner() {
 
 export function nativeOwnedLaunch<T>(
   operation: LaunchOperation, file: string, args: string[], options: ForkOptions, phases: ChildPhases,
-  attach: (child: ChildProcess) => T, workLeft: () => boolean, cleanup: boolean,
+  attach: (child: ChildProcess) => T, workLeft: () => boolean, cleanup: boolean, done?: ToolCallback,
 ): T | undefined {
   const bridge = owner();
   if (!bridge) return undefined;
@@ -116,7 +122,7 @@ export function nativeOwnedLaunch<T>(
       outcome = { value: attach(child) };
     },
   };
-  bridge.launch(intent, args, options);
+  bridge.launch(intent, args, options, done);
   if (!outcome) throw new Error('Owned launch returned before attaching ' + file);
   return outcome.value;
 }

@@ -1,7 +1,7 @@
 'use strict';
 
 const { constants } = require('node:os');
-const { spawn, fork } = require('node:child_process');
+const { spawn, fork, execFile } = require('node:child_process');
 const { prepareLaunch } = require('./processChildGuardLaunch.cjs');
 const { int32 } = require('./processChildGuardSignals.cjs');
 
@@ -26,14 +26,16 @@ function createLaunchBridge(admitOperation, attachChild, handles) {
     return true;
   }
 
-  function launchOwned(operation, file, args, options, token) {
+  function launchOwned(operation, file, args, options, token, done) {
     const { target, argv, prepared, executable } = prepareLaunch(operation, file, args, options);
     const detached = prepared.detached === true;
     const admission = admitOperation({ operation, target, detached, token });
     let child;
     pending = { executable };
     try {
-      child = operation === 'fork' ? fork(target, argv, prepared) : spawn(target, argv, prepared);
+      if (operation === 'fork') child = fork(target, argv, prepared);
+      else if (done) child = execFile(target, argv, prepared, done);
+      else child = spawn(target, argv, prepared);
     } finally {
       pending = undefined;
     }
@@ -46,7 +48,10 @@ function createLaunchBridge(admitOperation, attachChild, handles) {
   const spawnOwned = (file, args, options, token) => launchOwned('spawn', file, args, options, token);
   const forkOwned = (file, args, options, token) => launchOwned('fork', file, args, options, token);
 
-  return { enterLaunch, consumeLaunch, spawnOwned, forkOwned };
+  const execFileOwned = (file, args, options, token, done) =>
+    launchOwned('spawn', file, args, options, token, done);
+
+  return { enterLaunch, consumeLaunch, spawnOwned, forkOwned, execFileOwned };
 }
 
 function createSyncBridge(admitOperation) {
@@ -140,10 +145,11 @@ function createBridge(signals) {
     owner.attach(admission, child);
   }
 
-  const { enterLaunch, consumeLaunch, spawnOwned, forkOwned } = createLaunchBridge(admitOperation, attachChild, handles);
+  const { enterLaunch, consumeLaunch, spawnOwned, forkOwned, execFileOwned } =
+    createLaunchBridge(admitOperation, attachChild, handles);
   const { syncOwned, consumeSync } = createSyncBridge(admitOperation);
   const signalCommands = createSignalCommands(signals, admitOperation, handles);
-  const commands = { registerOwner, spawnOwned, forkOwned, syncOwned, ...signalCommands };
+  const commands = { registerOwner, spawnOwned, forkOwned, execFileOwned, syncOwned, ...signalCommands };
   return { enterLaunch, consumeLaunch, consumeSync, commands };
 }
 

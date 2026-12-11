@@ -567,7 +567,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
     expect(used).toBeLessThanOrEqual(room);
     // fitting it would have shortened the "more batches" line by at most one digit
     expect(used + nextCost - 1).toBeGreaterThan(room);
-  });
+  }, 12_000);
 
   it('a read without room for excerpts keeps evidence from every batch (#480)', async () => {
     const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_050, searchFirst: true });

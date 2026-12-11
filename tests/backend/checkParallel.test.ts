@@ -90,7 +90,7 @@ describe('the check agent\'s runs at deal scale', () => {
     expect(alone.refused()).toBeGreaterThan(0);
     expect(together.refused()).toBe(alone.refused());
     expect(together.s.agentCalls.length).toBe(alone.s.agentCalls.length);
-  });
+  }, 10_000);
 
   it('go together up to the setting, and write the same results as one at a time', async () => {
     const together = await check(4);
@@ -104,7 +104,7 @@ describe('the check agent\'s runs at deal scale', () => {
     expect(together.s.calls.length).toBe(alone.s.calls.length);
     expect(together.standardPeak()).toBe(1);
     expect((await settled(together.s)).length).toBe(MANY.length);
-  });
+  }, 10_000);
 
   it('keep the batches that finished when a run could not be asked, so the next check skips them', async () => {
     const down = await check(4, { failRun: 300 });

@@ -1,9 +1,10 @@
 import { constants } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  ChildProcess, fork, type ForkOptions, spawn, type SpawnOptions,
+  ChildProcess, execFile, execFileSync, fork, type ForkOptions, spawn, type SpawnOptions,
   spawnSync, type SpawnSyncOptions, type SpawnSyncReturns,
 } from 'node:child_process';
+import type { ToolExecFile } from '../src/backend/toolProcess';
 import { chained, expected, isKind } from '../src/domain/errors';
 import { noted } from '../src/ports/errorNotes';
 import {
@@ -131,7 +132,7 @@ function ownChild(spec: ChildSpec, phases: ChildPhases, tree: boolean, cleanup =
 function observeChild(
   child: ChildProcess, spec: Pick<ChildSpec, 'name' | 'onOutput' | 'onMessage'>,
   phases: ChildPhases, tree: boolean, arm: boolean, confirm: 'close' | 'exit' = 'close',
-  attached?: (child: ChildProcess) => void,
+  attached?: (child: ChildProcess) => void, captureOutput = true,
 ) {
   let output: ReturnType<typeof childOutput> | undefined;
   const readOutput = () => output?.read() ?? { stdout: '', stderr: '' };
@@ -172,7 +173,7 @@ function observeChild(
   child.on('message', message);
   if (arm) ladder.arm();
   try {
-    output = childOutput(child.stdout, child.stderr, spec.onOutput);
+    if (captureOutput) output = childOutput(child.stdout, child.stderr, spec.onOutput);
     attached?.(child);
   } catch (error) {
     // Attachment has already enrolled the original child. Reap through that same ladder.
@@ -233,6 +234,36 @@ export function forwardOwnedSpawn(
     () => waitBefore(phases.clock, phases.workBy) !== undefined, false) ?? attach(spawn(file, args, options));
 }
 
+/** Keep Node's execFile pipes and diagnostics. Output can contain host key material. */
+export const forwardOwnedExecFile: ToolExecFile = (file, args, options, done) => {
+  const name = `forwarded execFile of ${file}`;
+  const phases = admitChild(name);
+  return nativeOwnedLaunch('spawn', file, args, options, phases, (child) => {
+    // Node's abort, timeout and maxBuffer all call kill on this exact ChildProcess.
+    child.kill = (signal = 'SIGTERM') => {
+      if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return false;
+      return killExecFileChild(child, signal);
+    };
+    observeChild(child, { name }, phases, false, true, 'close', undefined, false);
+    return child;
+  }, () => waitBefore(phases.clock, phases.workBy) !== undefined, false, done)
+    ?? execFile(file, args, options, done);
+};
+
+function killExecFileChild(child: ChildProcess, signal: NodeJS.Signals | number): boolean {
+  const delivery = typeof signal === 'number' ? signal : constants.signals[signal];
+  try {
+    if (!nativeOwnedHandleSignal(child, delivery)) return false;
+    Object.assign(child, { killed: true });
+    return true;
+  } catch (error) {
+    // Like ChildProcess.kill, an already-ended handle was not stopped by this call.
+    if (!isKind(error, 'ESRCH')) throw error;
+    expected(error, 'ESRCH');
+    return false;
+  }
+}
+
 export function signalOwnedChild(child: ChildProcess, signal: NodeJS.Signals): boolean {
   return nativeOwnedHandleSignal(child, constants.signals[signal]) || child.kill(signal);
 }
@@ -279,6 +310,21 @@ export function runSync(
   file: string, args: readonly string[], options: SyncOptions,
 ): SpawnSyncReturns<string | Buffer>;
 export function runSync(file: string, args: readonly string[], options: SyncOptions) {
+  return ownedSync(file, args, options, (argv, prepared) => spawnSync(file, argv, prepared));
+}
+
+/** Keep Node's original synchronous error and stdio contract for application callers. */
+export function forwardOwnedExecFileSync(
+  file: string, args: string[], options: SyncOptions & { encoding: 'utf8' },
+): string {
+  return ownedSync(file, args, options, (argv, prepared) => execFileSync(file, argv, {
+    ...prepared, encoding: options.encoding,
+  }));
+}
+
+function ownedSync<T>(
+  file: string, args: readonly string[], options: SyncOptions, call: (argv: string[], options: SpawnSyncOptions) => T,
+): T {
   const { timeout: requested, ...nativeOptions } = options;
   if (!Number.isSafeInteger(requested) || requested < 1) throw new TypeError('Expected a positive sync timeout');
   const phases = admitChild(file);
@@ -287,9 +333,7 @@ export function runSync(file: string, args: readonly string[], options: SyncOpti
   const bounded: SpawnSyncOptions = {
     ...nativeOptions, timeout: Math.min(requested, remaining), killSignal: 'SIGKILL',
   };
-  return nativeOwnedSync(file, [...args], bounded, (argv, prepared) => {
-    return spawnSync(file, argv, prepared);
-  });
+  return nativeOwnedSync(file, [...args], bounded, call);
 }
 
 /** The throwing form for callers that need the command output or its exact failure. */

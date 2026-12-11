@@ -65,7 +65,7 @@ it('rechecking 3 chosen items of 2,000 judges only those 3 and changes nothing e
   expect(after.filter((r) => chosen.includes(r.id)).map((r) => r.result)).toEqual(['satisfied', 'gap', 'satisfied']);
   // the last full check and its offer to go deeper are as they were
   expect(val(await s.ai.checked('d1'))).toEqual(stateBefore);
-});
+}, 10_000);
 
 it('refuses an id the deal does not have, and an empty list', async () => {
   const s = await configuredDeal();

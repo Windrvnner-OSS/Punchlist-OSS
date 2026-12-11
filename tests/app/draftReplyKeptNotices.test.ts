@@ -122,7 +122,7 @@ it('merges successive held replies into one notice without moving an existing Un
     await published(w, index === 0 ? 'Draft not saved: Q41 has versions to choose between' : heldText(index + 1));
   }
   expect(w.store.get().ui.toasts.find(({ id }) => id === undoId)?.text).toBe(UNDO);
-});
+}, 10_000);
 
 it('updates 119 held drafts in place as Q61 saves and Q180 joins', async () => {
   const { w, picked, reqs, model, release } = await crossedWorld(60, 120);

@@ -4,13 +4,14 @@ const path = require('node:path');
 const { syncBuiltinESMExports } = require('node:module');
 const threads = require('node:worker_threads');
 const fullEntry = path.join(__dirname, 'processChildGuard.cjs');
+const viteEntry = path.join(__dirname, 'setup', 'preloadVite.cjs');
 const workerEntry = path.join(__dirname, 'processChildGuardWorker.cjs');
 
 function isGuardPath(argument) {
   if (typeof argument !== 'string') return false;
   const absolute = path.resolve(argument);
   if (process.platform !== 'win32') return absolute === fullEntry || absolute === workerEntry;
-  return [fullEntry, workerEntry].some((entry) => entry.toLowerCase() === absolute.toLowerCase());
+  return [fullEntry, workerEntry, viteEntry].some((entry) => entry.toLowerCase() === absolute.toLowerCase());
 }
 
 function isInlineGuardPreload(argument) {

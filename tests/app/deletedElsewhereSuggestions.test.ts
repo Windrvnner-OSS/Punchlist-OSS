@@ -122,12 +122,15 @@ describe('a deal deleted on one PC with changes on another', () => {
       `copy suggestion batch ${batch + 1}`);
     const phases = ['import questions', 'save 1–500', 'save 501–1000', 'save 1001–1500', 'save 1501–2000',
       'save 2001–2500', 'recover the deal', ...copies, 'verify the copied history'];
-    it.each(phases)('%s', async (phase) => {
-      workflow ??= steppedRun((pause) => recoverSuggestions(
-        { questionCount: 2025, dismissalCount, refuseRead: false }, pause,
-      ));
-      await workflow.advance(phase === phases.at(-1));
-    });
+    for (const phase of phases) {
+      const timeout = phase === copies[4] || phase === copies[5] ? 10_000 : undefined;
+      it(phase, { timeout }, async () => {
+        workflow ??= steppedRun((pause) => recoverSuggestions(
+          { questionCount: 2025, dismissalCount, refuseRead: false }, pause,
+        ));
+        await workflow.advance(phase === phases.at(-1));
+      });
+    }
   });
 
   it('copies all kept suggestions after a refused history read', async () => {

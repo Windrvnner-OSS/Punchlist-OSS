@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, type ToolExecFile } from '../backend/toolProcess';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -63,12 +63,13 @@ function registryKeyMissing(error: unknown): boolean {
  * when the registry key is absent.
  */
 export async function syncedFolders(
-  platform = process.platform, run: (file: string, args: string[]) => Promise<string> = quietly,
+  platform = process.platform, run?: (file: string, args: string[]) => Promise<string>, launch: ToolExecFile = execFile,
 ): Promise<string[]> {
   if (platform !== 'win32') return [];
   try {
     const key = 'HKCU\\Software\\SyncEngines\\Providers\\OneDrive';
-    const text = await run('reg', ['query', key, '/s', '/v', 'MountPoint']);
+    const args = ['query', key, '/s', '/v', 'MountPoint'];
+    const text = await (run ? run('reg', args) : quietly('reg', args, launch));
     return [...text.matchAll(/MountPoint\s+REG_SZ\s+(.+?)\s*$/gim)].map((match) => match[1]);
   } catch (error) {
     if (registryKeyMissing(error)) return [];
@@ -113,8 +114,8 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
 }
 
 /** Run a command quietly without holding up the main process. */
-const quietly = (file: string, args: string[]) => new Promise<string>((done, failed) => {
-  execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, out) => {
+const quietly = (file: string, args: string[], launch: ToolExecFile) => new Promise<string>((done, failed) => {
+  launch(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (error, out) => {
     if (error) failed(error);
     else done(out);
   });

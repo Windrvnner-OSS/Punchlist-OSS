@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -5,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
-import { runChild } from '../processChild';
+import type { ToolExecFile } from '../../src/backend/toolProcess';
+import { forwardOwnedExecFile, forwardOwnedExecFileSync, runChild } from '../processChild';
 import { registerLadderProbes } from './childOwnershipLadderProbes';
 
 const fixtures = fileURLToPath(new URL('../fixtures/child-ownership/', import.meta.url));
@@ -282,4 +284,64 @@ if (process.env.PUNCHLIST_OWNERSHIP_LADDER_PROBES === '1') {
     expect(result.marker).toBe(false);
     expect(result.code).toBe(1);
   }, processTimeout);
+}
+
+test('Vite probe does not admit neighboring raw executables or shells', async () => {
+  const probe = fileURLToPath(new URL('../setup/viteNetUseGuardProbe.cjs', import.meta.url));
+  const result = await runChild({
+    name: 'Vite probe guard witness',
+    file: process.execPath,
+    args: ['--require', guard, probe],
+  });
+  expect(result.code, result.stderr).toBe(1);
+  expect(result.stdout, result.stderr).toBe('Vite probe routed, neighboring raw launches denied\n');
+}, processTimeout);
+
+test('native tool owner passes stdin through and retains callback output and exit diagnostics', async () => {
+  const result = await nodeTool(
+    "process.stdin.on('data', (data) => process.stdout.write(data)); " +
+    "process.stdin.on('end', () => { console.error('tool fault'); process.exitCode = 7; });",
+    { timeout: 5_000 },
+    (child) => child.stdin?.end('input text'),
+  );
+  expect(result).toMatchObject({
+    error: { code: 7, killed: false, signal: null },
+    stdout: 'input text',
+    stderr: 'tool fault\n',
+  });
+}, processTimeout);
+
+test('native tool owner uses the same handle for abort delivery and keeps Node’s abort reason', async () => {
+  const controller = new AbortController();
+  const reason = new Error('test cancelled');
+  const result = await nodeTool(
+    'setInterval(() => {}, 1000)',
+    { signal: controller.signal },
+    (child) => child.once('spawn', () => controller.abort(reason)),
+  );
+  expect(result.error).toMatchObject({ code: 'ABORT_ERR', cause: reason });
+}, processTimeout);
+
+test('native tool owner preserves the native output cap', async () => {
+  const result = await nodeTool("process.stdout.write('too long')", { maxBuffer: 3 });
+  expect(result).toMatchObject({ error: { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' }, stdout: 'too' });
+}, processTimeout);
+
+test('native tool owner preserves separate sync stdout and stderr on failure', () => {
+  expect(() => forwardOwnedExecFileSync(process.execPath, [
+    '-e', "console.log('output'); console.error('diagnostic'); process.exitCode = 6",
+  ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5_000 })).toThrow(expect.objectContaining({
+    status: 6, stdout: 'output\n', stderr: 'diagnostic\n',
+  }));
+}, processTimeout);
+
+function nodeTool(
+  script: string, options: Parameters<ToolExecFile>[2], attached?: (child: ChildProcess) => void,
+) {
+  return new Promise<{ error: unknown; stdout: string; stderr: string }>((resolve) => {
+    const child = forwardOwnedExecFile(process.execPath, ['-e', script], options, (error, stdout, stderr) => {
+      resolve({ error, stdout, stderr });
+    });
+    attached?.(child);
+  });
 }

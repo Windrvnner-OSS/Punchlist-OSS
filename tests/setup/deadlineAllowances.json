@@ -6,6 +6,14 @@
       "count": 1
     }
   ],
+  "tests/app/chatScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.86 s alone and 2.13 s under suite load."
+    }
+  ],
   "tests/app/checklistItems.test.ts": [
     {
       "kind": "test",
@@ -69,6 +77,14 @@
       ]
     }
   ],
+  "tests/app/deletedElsewhereSuggestions.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "processReason": "Took 1.72 / 1.80 s alone and 2.24 / 2.42 s under suite load."
+    }
+  ],
   "tests/app/deletedTwiceScale.test.ts": [
     {
       "kind": "test",
@@ -122,11 +138,35 @@
       "count": 2
     }
   ],
+  "tests/app/draftReplyKeptNotices.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 2.27 s alone and 2.29 s under suite load."
+    }
+  ],
+  "tests/app/draftReplyKeptScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.56 s alone and 2.07 s under suite load."
+    }
+  ],
   "tests/app/draftResponseConfirmation.test.ts": [
     {
       "kind": "afterAll",
       "timeout": 60000,
       "count": 1
+    }
+  ],
+  "tests/app/hostedChecklistScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 15000,
+      "count": 1,
+      "processReason": "Took 3.63 s alone and 4.68 s under suite load."
     }
   ],
   "tests/app/hostedCloseSettled.test.ts": [
@@ -185,6 +225,14 @@
       "count": 1
     }
   ],
+  "tests/app/importLinkedFindingWaits.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 15000,
+      "count": 2,
+      "processReason": "Took 3.26 / 3.17 s alone and 4.60 / 4.42 s under suite load."
+    }
+  ],
   "tests/app/indexDealAction.test.ts": [
     {
       "kind": "test",
@@ -241,11 +289,27 @@
       "count": 1
     }
   ],
+  "tests/app/qaSeenMark.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 3,
+      "processReason": "Main CI ran all four cases in 3.4 s. A loaded shard exhausted 5 s on one 2,000-question case."
+    }
+  ],
   "tests/app/recordCatalogActions.test.ts": [
     {
       "kind": "afterAll",
       "timeout": 60000,
       "count": 1
+    }
+  ],
+  "tests/app/shared.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 2.05 s alone and 2.07 s under suite load."
     }
   ],
   "tests/app/signInAction.test.ts": [
@@ -339,6 +403,30 @@
       "count": 4
     }
   ],
+  "tests/backend/check-items.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.89 s alone and 2.05 s under suite load."
+    }
+  ],
+  "tests/backend/check-scale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 1.97 s alone and 2.18 s under suite load."
+    }
+  ],
+  "tests/backend/checkParallel.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "processReason": "Took 1.61 / 1.58 s alone and 2.19 / 2.09 s under suite load."
+    }
+  ],
   "tests/backend/checkStorage.test.ts": [
     {
       "kind": "afterAll",
@@ -401,6 +489,14 @@
       "kind": "afterAll",
       "timeout": 60000,
       "count": 1
+    }
+  ],
+  "tests/backend/dealMemoryPrompts.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 1,
+      "processReason": "Took 3.17 s alone and 3.34 s under suite load."
     }
   ],
   "tests/backend/deckCommentsScale.test.ts": [
@@ -523,6 +619,12 @@
       "kind": "test",
       "timeout": 30000,
       "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 12000,
+      "count": 2,
+      "processReason": "Main CI: 54 cases in 21.6 s. Loaded shard: 4,800 docs in 3.8 s, 5,600 docs hit 5 s."
     }
   ],
   "tests/backend/indexingRedesign.test.ts": [
@@ -700,6 +802,14 @@
       "count": 1
     }
   ],
+  "tests/backend/usage-scale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 10000,
+      "count": 2,
+      "processReason": "Took 1.69 / 2.21 s alone and 2.09 / 2.32 s under suite load."
+    }
+  ],
   "tests/cli/folderPaths.test.ts": [
     {
       "kind": "afterAll",
@@ -733,6 +843,22 @@
       "kind": "test",
       "timeout": 300000,
       "count": 1
+    }
+  ],
+  "tests/e2e/check-memory.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 150000,
+      "count": 1,
+      "processReason": "Main CI: 71.2 s for three 2,000-item checks and cleanup. Credit is about twice that."
+    }
+  ],
+  "tests/e2e/data-room-away.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1,
+      "processReason": "Main CI: check and reopen took 45.5 s. The loaded shard exhausted 60 s."
     }
   ],
   "tests/e2e/familyLinks.test.ts": [

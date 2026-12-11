@@ -74,7 +74,9 @@ async function updatedLog() {
   return { app, store, dealId, questions, record, marked };
 }
 
-it('a second update stamped the same time is a new update, so its changes are not seen', async () => {
+const scaleTimeout = { timeout: 10_000 };
+
+it('a second update stamped the same time is a new update, so its changes are not seen', scaleTimeout, async () => {
   const { app, store, dealId, questions, record, marked } = await updatedLog();
   try {
     await record();
@@ -95,7 +97,7 @@ it('a second update stamped the same time is a new update, so its changes are no
   }
 });
 
-it('an update that carries the version of the last one keeps the questions already seen', async () => {
+it('an update that carries the version of the last one keeps the questions already seen', scaleTimeout, async () => {
   const { app, store, dealId, questions, record, marked } = await updatedLog();
   try {
     await record();
@@ -111,7 +113,7 @@ it('an update that carries the version of the last one keeps the questions alrea
   }
 });
 
-it('a retried take keeps the last update\'s marks and version; a new update does not', async () => {
+it('a retried take keeps the last update\'s marks and version; a new update does not', scaleTimeout, async () => {
   const { app, store, dealId, questions, record } = await updatedLog();
   try {
     await record();

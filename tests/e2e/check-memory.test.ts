@@ -77,7 +77,7 @@ describe('memory across repeated checks', () => {
     }
     expect(heap[CHECKS - 1] - heap[0], `heap after each check, MB: ${heap.map(Math.round).join(', ')}`)
       .toBeLessThan(100);
-  }, processTimeout);
+  }, 150_000);
 });
 
 vi.setConfig(processDeadlines('testTimeout'));
