@@ -86,7 +86,7 @@ function previewIdOf(input: Pick<Input, 'dealId' | 'rows' | 'skippedRows' | 'ans
 }
 
 function reviewedRows(input: Input, read?: PathRead) {
-  if (input.previewId !== undefined && input.previewId !== previewIdOf(input)) {
+  if ((input.accepted?.length || input.previewId !== undefined) && input.previewId !== previewIdOf(input)) {
     return fail(rejected('The import source or choices changed. Preview it again'));
   }
   return ok({ input, read });
