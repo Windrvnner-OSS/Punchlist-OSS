@@ -283,7 +283,10 @@ test('what cannot be understood is a usage error and sends nothing', async () =>
 test('with --format json a usage error is the error envelope too', async () => {
   const { go, out } = setup();
   expect(await go('nonsense', '--format', 'json')).toBe(2);
-  expect(JSON.parse(out.join(''))).toMatchObject({ ok: false, error: { code: 'invalid' } });
+  expect(JSON.parse(out.join(''))).toMatchObject({
+    ok: false,
+    error: { code: 'notFound', message: expect.stringContaining('"nonsense" is not a command') },
+  });
   const flagless = setup();
   expect(await flagless.go('questions', '--from', '--format', 'json')).toBe(2);
   expect(JSON.parse(flagless.out.join('')).ok).toBe(false);

@@ -373,23 +373,36 @@ describe('the firm’s checklist and each deal’s items', () => {
   });
 
   it('turned off on one PC and off then on again on another is two versions: named, blocked, and settled by a choice', async () => {
-    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
-    await A.store.boot(); const id = await deal(A, 'Proseware');
-    expectOk(await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{
-      layer: 'deal', value: '' }] }] }));
-    await syncAll(A, B); await B.store.boot(); await B.store.loadDeal(id, { gaps: false });
+    const firstPc = pc('PC A', 'adoe');
+    const secondPc = pc('PC B', 'sroe');
+    await firstPc.store.boot();
+    const id = await deal(firstPc, 'Proseware');
+    const added = await firstPc.store.dispatch(AddDealItems, {
+      dealId: id,
+      items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }],
+    });
+    expect(added.ok).toBe(true);
+    await syncAll(firstPc, secondPc);
+    await secondPc.store.boot();
+    await secondPc.store.loadDeal(id, { gaps: false });
     const iid = itemId(id, 'Insurance is in place');
-    expectOk(await A.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
-    expectOk(await B.store.dispatch(SetItemsOff, { dealId: id, off: [iid] }));
-    expectOk(await B.store.dispatch(SetItemsOff, { dealId: id, on: [iid] }));
-    await syncAll(A, B); await A.store.retryDeal(id);
-    const c = A.store.get().conflicts[iid]; expect(c?.versions.length).toBe(2);
-    expect(conflictLabel(A.store.get(), c)).toBe('The checklist item “Insurance is in place”');
-    const blocked = await A.store.dispatch(SetItemsOff, { dealId: id, ...(A.store.get().items[iid].off ? { on: [iid] } : { off: [iid] }) });
+    expect((await firstPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
+    expect((await secondPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
+    expect((await secondPc.store.dispatch(SetItemsOff, { dealId: id, on: [iid] })).ok).toBe(true);
+    await syncAll(firstPc, secondPc);
+    await firstPc.store.retryDeal(id);
+    const conflict = firstPc.store.get().conflicts[iid];
+    expect(conflict?.versions.length).toBe(2);
+    const expectedLabel = `The checklist item “Insurance is in place” (${iid})`;
+    expect(conflictLabel(firstPc.store.get(), conflict)).toBe(expectedLabel);
+    const toggle = firstPc.store.get().items[iid].off ? { on: [iid] } : { off: [iid] };
+    const blocked = await firstPc.store.dispatch(SetItemsOff, { dealId: id, ...toggle });
     expect(!blocked.ok && blocked.error.message).toMatch(/Two versions\. Choose one first|two versions/i);
-    const on = c.versions.find((v) => (v.data as any)?.off === false)!;
-    expectOk(await A.store.dispatch(ResolveConflict, { dealId: id, recordId: iid, keep: on.id }));
-    expect(A.store.get().conflicts[iid]).toBeUndefined(); expect(A.store.get().items[iid].off).toBe(false);
+    const on = conflict.versions.find((v) => (v.data as any)?.off === false)!;
+    const resolved = await firstPc.store.dispatch(ResolveConflict, { dealId: id, recordId: iid, keep: on.id });
+    expect(resolved.ok).toBe(true);
+    expect(firstPc.store.get().conflicts[iid]).toBeUndefined();
+    expect(firstPc.store.get().items[iid].off).toBe(false);
   });
 });
 

@@ -242,10 +242,10 @@ describe('failures', () => {
     north.faults.push({ path: '/v1/users/me', drop: true }, { path: '/v1/users/me', drop: true });
     expect((await svc.whoami()).name).toBeTruthy();
     expect(waits).toHaveLength(2);
-    expect(waits[0]).toBeGreaterThanOrEqual(750);
-    expect(waits[0]).toBeLessThanOrEqual(1000);
-    expect(waits[1]).toBeGreaterThanOrEqual(1500);
-    expect(waits[1]).toBeLessThanOrEqual(2000);
+    expect(waits[0]).toBeGreaterThanOrEqual(1500);
+    expect(waits[0]).toBeLessThanOrEqual(2000);
+    expect(waits[1]).toBeGreaterThanOrEqual(3000);
+    expect(waits[1]).toBeLessThanOrEqual(4000);
     let n = 0; const refused = (async () => { n++; throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); }) as unknown as typeof fetch;
     const off = northService({ address: 'https://north.example.com', token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, fetch: refused, sleep: async () => {} });
     await expect(off.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' }); expect(n).toBe(3);   // never sent, so a chat is tried again too
@@ -263,8 +263,8 @@ describe('failures', () => {
     expect(await svc.complete({ model: 'fast', prompt: 'q' })).toBe('ok');
     expect(waits).toHaveLength(2);
     expect(waits[0]).toBe(7000);
-    expect(waits[1]).toBeGreaterThanOrEqual(1500);
-    expect(waits[1]).toBeLessThanOrEqual(2000);
+    expect(waits[1]).toBeGreaterThanOrEqual(3000);
+    expect(waits[1]).toBeLessThanOrEqual(4000);
   });
   it('busy for too long counts as unreachable, so the check carries on later', async () => {
     const { north, svc } = await setUp();

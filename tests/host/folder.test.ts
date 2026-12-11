@@ -1,13 +1,14 @@
 // @vitest-environment node
 // This PC's Punchlist folder (folderKeeper in src/host/folderKeeper.ts) on the real backend and stand-in folders: a folder that
 // cannot be used never costs what a person saved, and never leaves the app unable to save or to start.
-import { expectOk } from '../expectOk';
+import { waitForStep } from '../deadlines';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
+import { resultValue } from '../../src/domain/result';
 import { StandInService } from '../../src/backend/service';
-import { plainReason, unusable } from '../../src/backend/teamFolderFiles';
+import { unusable } from '../../src/backend/teamFolderFiles';
 import { folderKeeper, saveSharedFolder, REOPEN_EVERY_MS } from '../../src/host/folderKeeper';
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
@@ -103,28 +104,23 @@ describe('the Punchlist folder', () => {
     const permissionDenied = expect.objectContaining({ code: expect.stringMatching(/^(EACCES|EPERM)$/) });
     withDeniedAccess(noList, 'list', () => {
       expect(() => fs.readdirSync(noList)).toThrow(permissionDenied);
-      expect(unusable(noList)).toBe('you don’t have permission to it');
+      expect(unusable(noList)).toMatch(/^(EACCES|EPERM): .*scandir/);
     });
     withDeniedAccess(noWrite, 'create', () => {
       expect(fs.readdirSync(noWrite)).toEqual([]);
       expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
-      expect(unusable(noWrite)).toBe('you don’t have permission to it');
+      expect(unusable(noWrite)).toMatch(/^(EACCES|EPERM): .*open/);
     });
   }, processTimeout);
 
   it('tries a folder by writing to it, and leaves nothing behind', () => {
     const root = tmp(); const folder = path.join(root, 'Punchlist'); fs.mkdirSync(folder);
     expect(unusable(folder)).toBeNull(); expect(fs.readdirSync(folder)).toEqual([]);
-    expect(unusable(path.join(root, 'not there'))).toBe('it isn’t there');
-    fs.writeFileSync(path.join(root, 'a file'), ''); expect(unusable(path.join(root, 'a file'))).toBe('a file has that name');
+    expect(unusable(path.join(root, 'not there'))).toMatch(/^ENOENT: .*scandir/);
+    const file = path.join(root, 'a file');
+    fs.writeFileSync(file, '');
+    expect(unusable(file)).toMatch(/^ENOTDIR: .*scandir/);
   }, processTimeout);
-
-  it('says why in plain words, never with a system code', () => {
-    expect(plainReason(Object.assign(new Error("EROFS: read-only file system, open 'x'"), { code: 'EROFS' }))).toBe('it is read-only');
-    expect(plainReason(new Error("Cannot read properties of null (reading 'recordId')"))).toBe('the records in it can’t be read');
-    expect(plainReason(Object.assign(new Error('odd'), { code: 'EWHATEVER' }))).toBe('the records in it can’t be read');
-    expect(plainReason(null)).toBe('the records in it can’t be read');
-  });
 
   it('goes back to the folder it had when the backend cannot start on the new one, and keeps saving', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), bad = path.join(root, 'Team library', 'Punchlist');
@@ -133,7 +129,10 @@ describe('the Punchlist folder', () => {
     expectOk(await save(p.keeper.backend(), 'd1', 'Before'));
     const first = p.keeper.backend();
     const r = await p.keeper.use(bad);
-    expect(r.ok).toBe(false); if (!r.ok) expect(r.error.message).toBe('That folder can’t be used: you don’t have permission to it');
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe(`That folder can’t be used: EACCES: permission denied, scandir '${bad}'`);
+    }
     // a backend runs again on the folder it had (the one before was closed for the change), and the setting never moved
     const now = p.keeper.backend();
     expect(now).not.toBeNull(); expect(now).not.toBe(first); expect(p.served.at(-1)).toBe(now);
@@ -169,13 +168,18 @@ describe('the Punchlist folder', () => {
     const p = pc(root, { bad: () => [bad] });
     expectOk(await p.keeper.use(good));
     await p.keeper.backend()!.session.load();                                          // as the host does at startup
-    const msg = (id: string) => ({ id, role: 'me', text: id, state: 'done', at: '2026-11-17T00:00:00.000Z' });
-    expectOk(await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')] as never));
+    const msg = (id: string) => ({
+      id, role: 'me' as const, text: id, state: 'done' as const, at: '2026-11-17T00:00:00.000Z',
+    });
+    expect((await p.keeper.backend()!.conversations.save('deal:d1', [msg('m1')])).ok).toBe(true);
     expect((await p.keeper.use(bad)).ok).toBe(false);
     const back = p.keeper.backend()!;
     expect(back.person()).toBe('jroe');
-    expect(Object.keys((await back.conversations.load() as { ok: true; value: object }).value)).toEqual(['deal:d1']);
-    expectOk(await back.conversations.save('deal:d1', [msg('m1'), msg('m2')] as never));
+    const restored = resultValue(await back.conversations.load());
+    expect(Object.keys(restored)).toEqual(['deal:d1']);
+    expect(restored['deal:d1']).toMatchObject([{ id: 'm1', text: 'm1' }]);
+    // Sealed saves append new events, not snapshots reconciled by message ID.
+    expect((await back.conversations.save('deal:d1', [msg('m2')])).ok).toBe(true);
     await back.close();
     // the next start, signed in as the same person, has both messages
     const again = pc(root); expect(await again.keeper.openReady()).toBe(true); await again.keeper.backend()!.session.load();
@@ -306,7 +310,10 @@ describe('the Punchlist folder', () => {
     let t = 0; let bad = [folder];
     const p = pc(root, { bad: () => bad, now: () => t });
     expect(await p.keeper.openReady()).toBe(false); expect(p.keeper.backend()).toBeNull();
-    expect(p.keeper.state()).toEqual({ path: folder, missing: `${folder} can’t be used: you don’t have permission to it` });
+    expect(p.keeper.state()).toEqual({
+      path: folder,
+      missing: `${folder} can’t be used: EACCES: permission denied, scandir '${folder}'`,
+    });
     // the folder can be read again: it is tried again 30 seconds after the last try, not at every look
     bad = [];
     t = REOPEN_EVERY_MS - 1; expect(await p.keeper.openReady()).toBe(false);
@@ -429,7 +436,7 @@ it('awaits readiness before publishing and drains a candidate on close', async (
     changed,
   });
   const switching = keeper.use(folder);
-  await started;
+  await waitForStep(started, 'the candidate backend to begin opening');
   expect(changed).not.toHaveBeenCalled();
   expect(fs.existsSync(path.join(root, 'settings.json'))).toBe(false);
   const closing = keeper.drain();

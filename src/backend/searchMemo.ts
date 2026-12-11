@@ -245,10 +245,13 @@ export function hasMainSource(
     && (!source.dealId || source.dealId === entry.dealId) && !forDeal(entry.dealId).has(source.docId));
 }
 
-export function rememberDeal<Value>(deals: Map<string, Value>, dealId: string, value: Value): Value {
+export function rememberDeal<Value>(
+  deals: Map<string, Value>, dealId: string, value: Value,
+  max = control.limits.searchMemoMax, kept = control.limits.searchMemoKept,
+): Value {
   deals.set(dealId, value);
-  if (deals.size > 50) {
-    for (const id of [...deals.keys()].slice(0, -25)) deals.delete(id);
+  if (deals.size > max) {
+    for (const id of [...deals.keys()].slice(0, -kept)) deals.delete(id);
   }
   return value;
 }

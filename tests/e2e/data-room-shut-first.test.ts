@@ -2,6 +2,7 @@
 // A folder in the data room closed to this person from the deal's first indexing: its files are never recorded, so no
 // check counts as complete until it opens and is read. Its own file: two checks of 2,000 items each are as much as one test
 // file's memory holds. The real backend on real folders, one PC; only the model is a stand-in.
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { pcApp, newDeal, untilIndexed } from './kit';
 import { N_DOCS, LIST, model, room, val, recs, close } from './awayKit';
@@ -14,7 +15,8 @@ describe('a folder in the data room closed from the first indexing', () => {
       dealId = await newDeal(A, 'Proseware', vdr, 150_000);
       const r = val(await A.backend.ai.checkAll!({ dealId })); await A.backend.idle();
       expect(recs(A, dealId).length).toBeLessThan(N_DOCS);                                             // its files were never recorded
-      expect(r.at).toBeNull(); expect(r.unread).toEqual(['Legal D']);                                  // and says why, naming the folder                                                                          // so the check is not of everything
+      expect(r.at).toBeNull();
+      expect(r.unread?.map((entry) => entry.path)).toEqual([path.join(vdr, 'Legal D')]);
     } finally { open(); open = () => {}; }
     // it opens: the look at the deal's folders (as before a check) reads it, and the check is complete
     expect(val(await A.backend.docs.freshen!(dealId))).toBe('running');

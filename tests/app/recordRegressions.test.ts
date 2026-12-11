@@ -114,3 +114,29 @@ describe('calendar dates', () => {
     } finally { if (was === undefined) delete process.env.TZ; else process.env.TZ = was; }
   });
 });
+
+it('keeps the local day across UTC and New York midnight boundaries', () => {
+  const savedZone = process.env.TZ;
+  const seasons = [
+    { prefix: '2026-01', midnight: '05:00', before: '04:59' },
+    { prefix: '2026-07', midnight: '04:00', before: '03:59' },
+  ];
+  try {
+    for (const zone of ['UTC', 'America/New_York']) {
+      process.env.TZ = zone;
+      for (const { prefix, midnight, before } of seasons) {
+        for (let day = 2; day <= 31; day++) {
+          const current = `${prefix}-${String(day).padStart(2, '0')}`;
+          const prior = `${prefix}-${String(day - 1).padStart(2, '0')}`;
+          expect(localYmd(`${current}T${before}:59.000Z`)).toBe(zone === 'UTC' ? current : prior);
+          expect(localYmd(`${current}T${midnight}:00.000Z`)).toBe(current);
+        }
+      }
+      expect(localYmd('not a timestamp')).toBe('');
+      expect(localYmd('0100-01-02T12:00:00.000Z')).toBe('100-01-02');
+    }
+  } finally {
+    if (savedZone === undefined) delete process.env.TZ;
+    else process.env.TZ = savedZone;
+  }
+});

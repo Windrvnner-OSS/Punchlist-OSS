@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { citedFromModel } from '../../src/domain/cite';
 import { describe, it, expect } from 'vitest';
-import { GLANCE_ROWS, RISK_WEIGHT, memoContent, stillOpen, longDate, type MemoInput, type Rating } from '../../src/domain/memo';
+import { GLANCE_ROWS, RISK_WEIGHT, memoContent, stillOpen, type MemoInput, type Rating } from '../../src/domain/memo';
+import { longDate } from '../../src/domain/dates';
 import { Deal, Finding, Question } from '../../src/domain/model';
 import { scaleMemoInput } from '../fixtures/memoScale';
 
@@ -28,7 +29,8 @@ const input = (more: Partial<MemoInput>): MemoInput => ({
 describe('the deal memo’s content', () => {
   it('writes the date out and lists the deal’s facts that are set', () => {
     const m = memoContent(input({}));
-    expect(m.date).toBe('November 15, 2026'); expect(longDate('2026-01-02')).toBe('January 2, 2026');
+    expect(m.date).toBe('November 15, 2026');
+    expect(longDate('2026-01-02')).toBe('January 2, 2026');
     expect(m.facts).toEqual(['Southridge Solar Holdings LLC', 'Construction-to-term loan', 'Solar']);
   });
 

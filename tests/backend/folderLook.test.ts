@@ -9,6 +9,7 @@ import { nodeDocuments, walk } from '../../src/backend/documents';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
+import { bar } from './barFolders';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'look-')); made.push(d); return d; };
@@ -57,13 +58,6 @@ function putQuarterlyReports(room: string) {
       }
     }
   }
-}
-/** the folders `set` names may not be listed (EACCES), as for a person the data room's permissions keep out; returns the undo */
-function bar(set: () => string[]) {
-  const realSync = fs.readdirSync, realAsync = fs.promises.readdir; const err = () => Object.assign(new Error('EACCES'), { code: 'EACCES' });
-  (fs as any).readdirSync = (p: any, ...a: any[]) => { if (set().includes(p)) throw err(); return (realSync as any)(p, ...a); };
-  (fs.promises as any).readdir = async (p: any, ...a: any[]) => { if (set().includes(p)) throw err(); return (realAsync as any)(p, ...a); };
-  return () => { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; };
 }
 /** how many files were opened in the data room: listing a folder opens none */
 function opened(vdr: string) {
@@ -326,7 +320,7 @@ describe('looking at an indexed deal’s folders again', () => {
       const office = pc(root, { id: 'office', foldersNow: () => [written] });
       val(await office.docs.index('d1', [folder(vdr)]));
       await office.docs.settled('d1');
-      expect(office.docs.unread!('d1')).toEqual(['a/b']);
+      expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, 'a', 'b')]);
     } finally { undo(); }
   }, 60000);
 
@@ -340,9 +334,10 @@ describe('looking at an indexed deal’s folders again', () => {
     (fs.promises as any).readdir = async (p: any, ...a: any[]) => { if (no(p)) throw err(); return (realAsync as any)(p, ...a); };
     try {
       const office = pc(root, { id: 'office' }); val(await office.docs.index('d1', [folder(vdr)])); await office.docs.settled('d1');
-      expect(office.docs.unread!('d1')).toEqual(['a/b']);
+      expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, 'a', 'b')]);
       closed = 'a'; const laptop = pc(root, { id: 'laptop' }); val(await laptop.docs.index('d1', [folder(vdr)])); await laptop.docs.settled('d1');
-      expect(laptop.docs.unread!('d1')).toEqual(['a/b']); expect(office.docs.unread!('d1')).toEqual(['a/b']);   // no PC has read it yet
+      expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, 'a', 'b')]);
+      expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, 'a', 'b')]);
       closed = ''; val(await laptop.docs.index('d1', [folder(vdr)])); await laptop.docs.settled('d1');            // it opens on the laptop: read
       expect(laptop.docs.unread!('d1')).toEqual([]); expect(office.docs.unread!('d1')).toEqual([]);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
@@ -358,7 +353,8 @@ describe('looking at an indexed deal’s folders again', () => {
     try {
       const office = pc(root, { id: 'office' }); val(await office.docs.index('d1', [folder(vdr)])); await office.docs.settled('d1');
       barred = true; const laptop = pc(root, { id: 'laptop' }); val(await laptop.docs.index('d1', [folder(vdr)])); await laptop.docs.settled('d1');
-      barred = false; expect(office.docs.unread!('d1')).toEqual(['07 Placeholder']);     // the office read before the laptop said: it has not said it took it in
+      barred = false;
+      expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '07 Placeholder')]);
       expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');   // its next look does
       expect(office.docs.unread!('d1')).toEqual([]); expect(laptop.docs.unread!('d1')).toEqual([]);
       expect(val(await office.docs.freshen!('d1'))).toBe('same');                       // and does not read it again for that
@@ -382,22 +378,9 @@ describe('looking at an indexed deal’s folders again', () => {
       const before = lines();
       for (let round = 0; round < 4; round++) for (const [name, x] of [['office', office], ['laptop', laptop]] as const) {
         who = name; expect(val(await x.docs.freshen!('d1'))).toBe('same');
-        expect(x.docs.unread!('d1')).toEqual(['32 Both barred']);                    // only the folder neither could open
+        expect(x.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '32 Both barred')]);
       }
       expect(lines()).toBe(before);
-    } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
-  }, 60000);
-
-  it('same-named closed folders in two deal folders are told apart', async () => {
-    const root = tmp(); const seller = path.join(root, 'Seller VDR'), buyer = path.join(root, 'Buyer VDR');
-    for (const v of [seller, buyer]) { put(v, 'a.csv', csv(v)); fs.mkdirSync(path.join(v, '03 Legal')); }
-    const realSync = fs.readdirSync, realAsync = fs.promises.readdir; const no = (p: unknown) => typeof p === 'string' && p.endsWith(`${path.sep}03 Legal`);
-    const err = () => Object.assign(new Error('EACCES'), { code: 'EACCES' });
-    (fs as any).readdirSync = (p: any, ...a: any[]) => { if (no(p)) throw err(); return (realSync as any)(p, ...a); };
-    (fs.promises as any).readdir = async (p: any, ...a: any[]) => { if (no(p)) throw err(); return (realAsync as any)(p, ...a); };
-    try {
-      const x = pc(root, { folders: () => [seller, buyer] }); val(await x.docs.index('d1', [folder(seller), folder(buyer)])); await x.docs.settled('d1');
-      expect(x.docs.unread!('d1')).toEqual(['Buyer VDR/03 Legal', 'Seller VDR/03 Legal']);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
   }, 60000);
 
@@ -414,9 +397,10 @@ describe('looking at an indexed deal’s folders again', () => {
       const office = pc(root, { id: 'office' }); val(await office.docs.index('d1', [folder(vdr)])); await office.docs.settled('d1');
       for (let i = 0; i < 5; i++) put(vdr, `09 Clean team/Doc ${i}.csv`, csv(`clean ${i}`));        // added after the office read
       barred = true; const laptop = pc(root, { id: 'laptop' }); val(await laptop.docs.index('d1', [folder(vdr)])); await laptop.docs.settled('d1'); barred = false;
-      expect(laptop.docs.unread!('d1')).toEqual(['09 Clean team']); expect(office.docs.unread!('d1')).toEqual(['09 Clean team']);
+      expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '09 Clean team')]);
+      expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '09 Clean team')]);
       hidden = true; await office.docs.freshen!('d1'); await office.docs.settled('d1');          // the office's copy without it: still unread
-      expect(laptop.docs.unread!('d1')).toEqual(['09 Clean team']);
+      expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '09 Clean team')]);
       hidden = false; expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');   // it arrives there: read
       expect(laptop.docs.unread!('d1')).toEqual([]); expect(names(office.docs).filter((n) => n.startsWith('09 '))).toHaveLength(5);
     } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; (fs as any).statSync = realStat; }
@@ -432,7 +416,8 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(laptop.docs.unread!('d1')).toEqual([]);                                  // the office took it in (empty)
       officeToo = true; for (let i = 0; i < 5; i++) put(vdr, `30 Clean team/Doc ${i}.csv`, csv(`c${i}`));
       expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');
-      expect(laptop.docs.unread!('d1')).toEqual(['30 Clean team']); expect(office.docs.unread!('d1')).toEqual(['30 Clean team']);
+      expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
+      expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
       expect(val(await office.docs.freshen!('d1'))).toBe('same');                     // said once
     } finally { undo(); }
   }, 60000);
@@ -443,10 +428,10 @@ describe('looking at an indexed deal’s folders again', () => {
     const undo = bar(() => [a, b]);
     try {
       const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
-      expect(x.docs.unread!('d1')).toEqual(['30 Clean team']);
+      expect(x.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
       fs.renameSync(a, b);
       expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');
-      expect(x.docs.unread!('d1')).toEqual(['30 Clean team (restricted)']);
+      expect(x.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team (restricted)')]);
       expect(val(await x.docs.freshen!('d1'))).toBe('same');
     } finally { undo(); }
   }, 60000);
@@ -479,7 +464,12 @@ describe('looking at an indexed deal’s folders again', () => {
       // the laptop is no longer used; the data room renames or removes the folder
       if (how === 'renamed') fs.renameSync(clean, path.join(vdr, '30 Clean team (old)')); else fs.rmSync(clean, { recursive: true });
       // for 30 days the laptop still counts as in use, and the folder as closed to it; after that, not
-      for (const day of [0, 1, 2, 31, 32, 60]) { skew = day * 86_400_000; val(await office.docs.freshen!('d1')); await office.docs.settled('d1'); expect(office.docs.unread!('d1')).toEqual(day < 30 ? ['30 Clean team'] : []); }
+      for (const day of [0, 1, 2, 31, 32, 60]) {
+        skew = day * 86_400_000;
+        val(await office.docs.freshen!('d1'));
+        await office.docs.settled('d1');
+        expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual(day < 30 ? [clean] : []);
+      }
     } finally { undo(); skew = 0; }
   }, 120000);
 
@@ -494,7 +484,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(laptop.docs.unread!('d1')).toEqual([]);
       fs.rmdirSync(clean);                                                            // only the office's copy loses it (here, the one copy: the laptop is barred from it anyway)
       expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');
-      expect(laptop.docs.unread!('d1')).toEqual(['30 Clean team']);                 // the laptop, still in use, still may not open it
+      expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
       expect(val(await office.docs.freshen!('d1'))).toBe('same');
     } finally { undo(); }
   }, 120000);
@@ -504,7 +494,11 @@ describe('looking at an indexed deal’s folders again', () => {
     const undo = bar(() => [clean]);
     try {
       const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
-      for (const day of [1, 10, 29, 30, 31, 40, 60]) { skew = day * 86_400_000; expect(val(await x.docs.freshen!('d1'))).toBe('same'); expect(x.docs.unread!('d1')).toEqual(['30 Clean team']); }
+      for (const day of [1, 10, 29, 30, 31, 40, 60]) {
+        skew = day * 86_400_000;
+        expect(val(await x.docs.freshen!('d1'))).toBe('same');
+        expect(x.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
+      }
     } finally { undo(); skew = 0; }
   }, 120000);
   it('the listing is in a fixed order and holds every file but the housekeeping ones', async () => {

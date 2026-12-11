@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // A build before the Q&A log update's operation ID (#1739) must not rewrite a deal that carries it: its write would
 // drop the ID, and this build would then refuse to read the deal. The schema gate keeps it off those deals only.
@@ -12,7 +13,7 @@ vi.mock('../../src/domain/model', async (original) => ({
   get CURRENT_SCHEMA() { return build.schema; },
 }));
 
-class Memory implements Folder {
+class Memory extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(name: string) { const text = this.files.get(name); return text == null ? -1 : Buffer.byteLength(text); }

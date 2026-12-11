@@ -1,9 +1,10 @@
+import { journalRecords } from '../adapters/journalFixtures';
 // Edge cases of saves that could not be written. Stand-in folders.
 import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
-import { memRepo, disk, refuse, ELSEWHERE, Mem, type Disk } from '../adapters/memRepo';
+import { memRepo, disk, refuse, ELSEWHERE, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -41,7 +42,12 @@ async function deal(store: Store, size = 20) {
 }
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;
 const away = (kv: Disk) => refuse(kv.shared, () => true, () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
-const onDisk = (kv: Disk) => Object.values(JSON.parse((kv.local as Mem).files.get('ops.json') ?? '{}')).map((e: any) => e.data as { id: string; state: string; command: string; input: any });
+function onDisk(kv: Disk) {
+  const records = journalRecords(Buffer.from(kv.local.read('ops.json') ?? ''));
+  return Object.values(records).map(({ data }) => data as DiskReceipt);
+}
+
+type DiskReceipt = { id: string; state: string; command: string; input: any };
 const restart = async (kv: Disk, dealId: string) => { const again = start(kv); await again.store.boot(); await again.store.loadDeal(dealId); return again.store; };
 const edit = (store: Store, dealId: string, n: number, value: string) => store.dispatch(EditQuestionField, { dealId, questionId: q(store, dealId, n).id, field: 'text', value }, { quiet: true });
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
@@ -119,10 +125,16 @@ describe('a save that could not be written, at the edges', () => {
 
   it('a change written while its journal entry could not be settled is not offered by a second window, so it is not made twice', async () => {
     const a = start(); const dealId = await deal(a.store);
-    const write = a.kv.local.write.bind(a.kv.local); let n = 0;
-    a.kv.local.write = (name, x) => { if (name === 'ops.json' && x.includes('Only once please') && ++n > 1) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); write(name, x); };
-    expectOk(await a.store.dispatch(CreateQuestion, { dealId, text: 'Only once please' }));
-    a.kv.local.write = write;
+    const write = a.kv.local.append.bind(a.kv.local);
+    let n = 0;
+    a.kv.local.append = (name, x) => {
+      if (name === 'ops.json' && x.includes('Only once please') && ++n > 1) {
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
+      write(name, x);
+    };
+    expect((await a.store.dispatch(CreateQuestion, { dealId, text: 'Only once please' })).ok).toBe(true);
+    a.kv.local.append = write;
     expect(a.store['lifetime']['heartbeat']).not.toBeNull();
     // The first window's heartbeat goes on meanwhile.
     t += 30_000;
@@ -138,8 +150,14 @@ describe('a save that could not be written, at the edges', () => {
 describe('the notice’s Retry', () => {
   it('runs the action when the journal refused its entry, once the journal is free', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
-    const write = kv.local.write.bind(kv.local); let busy = true;
-    kv.local.write = (name, x) => { if (name === 'ops.json' && busy && x.includes('Asked while the journal was busy')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); write(name, x); };
+    const write = kv.local.append.bind(kv.local);
+    let busy = true;
+    kv.local.append = (name, x) => {
+      if (name === 'ops.json' && busy && x.includes('Asked while the journal was busy')) {
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
+      write(name, x);
+    };
     const r = await store.dispatch(CreateQuestion, { dealId, text: 'Asked while the journal was busy' });
     expect(!r.ok && r.error.kind).toBe('failed');
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·');
@@ -217,10 +235,16 @@ describe('more edge cases', () => {
 
   it('a journal entry the journal refused once is written when the journal takes a write again, and the window stops stamping', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
-    const write = kv.local.write.bind(kv.local); let n = 0;
-    kv.local.write = (name, x) => { if (name === 'ops.json' && x.includes('Once the journal was busy') && ++n > 1) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); write(name, x); };
-    expectOk(await store.dispatch(CreateQuestion, { dealId, text: 'Once the journal was busy' }));
-    kv.local.write = write;
+    const write = kv.local.append.bind(kv.local);
+    let n = 0;
+    kv.local.append = (name, x) => {
+      if (name === 'ops.json' && x.includes('Once the journal was busy') && ++n > 1) {
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
+      write(name, x);
+    };
+    expect((await store.dispatch(CreateQuestion, { dealId, text: 'Once the journal was busy' })).ok).toBe(true);
+    kv.local.append = write;
     expect(store['lifetime']['heartbeat']).not.toBeNull();
     expectOk(await edit(store, dealId, 6, 'A later save'));
     expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);

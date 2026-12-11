@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // The same question list imported on two PCs before they have each other's import: one set of questions, not two.
 // Two Stores on two LogRepository installs, the change files carried across by hand, at deal scale (2,000 rows).
@@ -23,7 +24,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions } from '../../src/app/state';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 
-class Mem implements Folder {
+class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }

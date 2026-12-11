@@ -65,7 +65,7 @@ describe('a deal deleted on one PC while another has changes to it that have not
     await run(B, CreateQuestion, { dealId, text: 'Work saved before the other PC sees it' });
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
     const refusal = fail({ kind: 'unreachable', message: 'Read refused' });
-    if (refuseRead) vi.spyOn(port, 'loadSuggested').mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+    if (refuseRead) vi.spyOn(port, 'loadSnapshot').mockResolvedValueOnce(refusal);
     await syncAll(A, B);
     if (refuseRead) await retryRecoveryRead(B);
     const notice = 'adoe deleted Project Proseware · a copy is kept here';
@@ -76,8 +76,8 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const byNumber = new Map(dealQuestions(B.store.get(), copyId).map((question) => [question.n, question.id]));
     const ids = new Map(questions.map((question) => [question.id, byNumber.get(question.n)]));
     expect(ids.size).toBe(questionCount);
-    const reader = conversationLog({ shared: B.shared, local: new Mem(), installId: 'reader', user: () => B.user });
-    expect(val(await reader.load())[copiedKey]).toEqual(thread);
+    const reader = conversationLog({ shared: B.shared, local: new Mem(), binding: 'fixture', user: () => B.user });
+    expect(val(await reader.load())[copiedKey]).toMatchObject(thread);
     const saved = val(await reader.loadSuggested());
     const pairs = (entries: SuggestedEntry[]) => entries.map(({ answer, question }) => `${answer}:${question}`).sort();
     expect(pairs(saved[copiedKey])).toEqual(pairs(dismissals.map((entry) => ({

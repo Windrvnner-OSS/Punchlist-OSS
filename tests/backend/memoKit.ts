@@ -1,5 +1,5 @@
-import { expectOk } from '../expectOk';
-import type { Result } from '../../src/domain/result';
+import { MemoryJournal } from '../adapters/memoryJournal';
+import { expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -7,7 +7,7 @@ import type { Folder } from '../../src/backend/logRepository';
 import { memRepo, type MemRepo } from '../adapters/memRepo';
 import { recordMatches } from './reviewKit';
 
-export class Mem implements Folder {
+export class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
 
   list() {

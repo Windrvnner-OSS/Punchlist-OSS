@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // Undo checks each record it wrote or removed by kind and id: a tombstone shares its record's id.
 import { expectOk } from '../expectOk';
@@ -14,7 +15,7 @@ import { resultValue } from '../../src/domain/result';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions } from '../../src/app/state';
 
-class Mem implements Folder {
+class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }

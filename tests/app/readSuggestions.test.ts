@@ -2,6 +2,7 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
+import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
@@ -17,7 +18,7 @@ import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { largeDeal, make as makeLarge, QUESTIONS } from './dealKit';
 import { deal, make } from './importKit';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -97,7 +98,8 @@ it('discovers the hosted read and waits for both conversation restoration and th
     const nextTurn = new Promise((resolve) => setImmediate(resolve, 'pending'));
     expect(await Promise.race([read, nextTurn])).toBe('pending');
     history.resolve();
-    expect(await Promise.race([read, started.promise])).toBeUndefined();
+    expect(await waitForStep(Promise.race([read, started.promise]),
+      'the suggestion read to reply or reach the question load')).toBeUndefined();
     expect(await Promise.race([read, new Promise((resolve) => setImmediate(resolve, 'pending'))])).toBe('pending');
     questions.resolve();
     expect(val(await read)).toEqual({
@@ -133,7 +135,8 @@ it('restores messages while a refused suggestion read is retried quietly', async
   try {
     await cold.boot();
     const restored = cold.conversationsRestored();
-    await Promise.race([restored, retryStarted.promise]);
+    await waitForStep(Promise.race([restored, retryStarted.promise]),
+      'conversation restoration or the suggestion retry');
     expect(cold.get().threads[conversation]).toEqual(exchange('first'));
     expect(cold.get().suggested[conversation]).toBeUndefined();
     expect(loadSuggested).toHaveBeenCalledTimes(2);
@@ -172,7 +175,7 @@ it('waits for a warm reload’s suggestion retry before reading a newly availabl
     });
   const refresh = reader.loadConversations();
   try {
-    await retryStarted.promise;
+    await waitForStep(retryStarted.promise, 'the warm suggestion retry to start');
     expect(reader.get().threads[conversation]).toEqual(thread);
     const read = peerFor(reader).dispatch(request(conversation));
     const nextTurn = new Promise((resolve) => setImmediate(resolve, 'pending'));
@@ -359,4 +362,36 @@ it('shows a live check only for the targeted suggestion across deals', async () 
   expect(val(await peer.dispatch(request(otherChat)))).toMatchObject({
     data: { first: [expect.not.objectContaining({ check: expect.anything() })] },
   });
+});
+
+it('shows a live suggestion check only for the selected answer version', async () => {
+  const { store, conversation, question } = await seeded();
+  const [prompt, reply] = exchange('first');
+  const events = [{ id: 'original', digest: 'a' }, { id: 'peer', digest: 'b' }];
+  const entries = events.map(({ id, digest }) => ({
+    answer: reply.id, answerVersion: `${id}:${digest}`, question: question.id, text: question.text,
+    proposed: true as const, order: 0,
+  }));
+  store.publishThreads({ [conversation]: [prompt, ...events.map((event) => ({ ...reply, event }))] },
+    { [conversation]: entries });
+  const started = deferred<void>();
+  const release = deferred<void>();
+  store.services.ai.addresses = async () => {
+    started.resolve();
+    await release.promise;
+    return ok(verdict);
+  };
+  const checking = CheckSuggestion.run(store, {
+    conversation, answerId: reply.id, answerVersion: entries[0].answerVersion, questionId: question.id,
+  });
+  try {
+    await started.promise;
+    const cards = val(await ReadSuggestions.run(store, { conversation }));
+    expect(cards.first.map(({ answerVersion, check }) => [answerVersion, check])).toEqual([
+      ['original:a', 'asking'], ['peer:b', undefined],
+    ]);
+  } finally {
+    release.resolve();
+    await checking;
+  }
 });

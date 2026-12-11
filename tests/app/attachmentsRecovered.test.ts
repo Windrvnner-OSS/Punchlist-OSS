@@ -5,13 +5,14 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { filesSendable, followCopies } from '../../src/app/attachments';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
-import { DRAFT_GIVE_UP_MS, STALE_MS, Store } from '../../src/app/store';
+import { control } from '../../src/control';
+import { STALE_MS, Store } from '../../src/app/store';
 import { dealQuestions } from '../../src/app/state';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 import { okd, syncAll, twoPcs, type PC } from './pcs';
-import { processTimeout } from '../deadlines';
+import { processTimeout, waitForStep } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
@@ -77,7 +78,7 @@ describe('attachment carry after a restart (#744)', () => {
       const catalog = createCatalogSession(B.store);
       const attached = catalog.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant: 'file' },
         () => ok({ name: docs.doc, arrayBuffer: async () => Uint8Array.of(1).buffer }));
-      if (delayUpload) await docs.started.promise;
+      if (delayUpload) await waitForStep(docs.started.promise, 'the attachment upload to start');
       else expect(await attached).toMatchObject({ ok: true });
       await deleteUnseen(A, B, dealId, qid);
       await expect.poll(() => docs.carries.length).toBeGreaterThan(0);
@@ -214,7 +215,7 @@ it('keeps a pending peer draft until its stored first sighting can be read again
   const { store, repo } = recoveryApp(saved);
   const local = store.services.local;
   const key = `draftsSeen:${dealId}`;
-  local.write(key, { [opId]: Date.now() - DRAFT_GIVE_UP_MS });
+  local.write(key, { [opId]: Date.now() - control.timings.draftGiveUp });
   const read = local.read.bind(local);
   let blocked = true;
   vi.spyOn(local, 'read').mockImplementation((entry) => {

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expectOk } from '../expectOk';
+import { waitForStep } from '../deadlines';
 import './actionConfirmationRaces';
 import './operationControlsCases';
 import './operationRetryCases';
@@ -420,7 +420,7 @@ test('queued approval checks its actual write set', async () => {
     });
     try {
       const edit = direct(store, 'EditQuestionField', { ...input, field: 'text', value: 'Peer edit' });
-      await entered.promise;
+      await waitForStep(entered.promise, 'the blocking record write to start');
       const approval = peer.confirm(preview.receipt, { kind: 'approve' });
       release.resolve();
       await edit;

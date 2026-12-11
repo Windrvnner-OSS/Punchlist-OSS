@@ -137,6 +137,7 @@ function jsonOf(value: object): string | undefined {
     const json = JSON.stringify(value, diagnosticReplacer(value));
     return json === '{}' ? undefined : json;
   } catch (error) {
+    // A value the driver fields cannot represent as JSON is named by its type instead.
     expected(error, TypeError);
     return undefined;
   }
@@ -157,27 +158,49 @@ function nodeText(error: unknown): string {
   }
 }
 
-function modelTag(error: unknown): string | undefined {
+function modelTag(error: unknown) {
   const tagged = error as { provider?: unknown; model?: unknown } | null;
   const provider = typeof tagged?.provider === 'string' ? tagged.provider : undefined;
   const model = typeof tagged?.model === 'string' ? tagged.model : undefined;
-  return provider !== undefined && model !== undefined ? `${provider} (${model})` : provider ?? model;
+  if (provider === undefined && model === undefined) return undefined;
+  const text = provider !== undefined && model !== undefined ? `${provider} (${model})` : (provider ?? model);
+  return { provider, model, text };
+}
+
+type ModelTag = NonNullable<ReturnType<typeof modelTag>>;
+
+/** A copied tag or a partial tag adds nothing when the previous tag already identifies those same fields. */
+function newTag(tag: ModelTag | undefined, previous: ModelTag | undefined): tag is ModelTag {
+  return tag !== undefined && (previous === undefined
+    || (tag.provider !== undefined && tag.provider !== previous.provider)
+    || (tag.model !== undefined && tag.model !== previous.model));
 }
 
 function renderSpine(error: unknown, active: Set<unknown>) {
   const nodes = new Set<unknown>();
   const words: string[] = [];
-  let tag: string | undefined;
+  let firstTag: string | undefined;
+  let previousTag: ModelTag | undefined;
+  let lastRaw: string | undefined;
   let node = error;
   do {
     nodes.add(node);
     const text = nodeText(node);
-    if (text !== words.at(-1)) words.push(text);
-    tag ??= modelTag(node);
+    const tag = modelTag(node);
+    // Tagging wrappers can repeat their cause's wording. Skip the duplicate, but never a different tag.
+    if (newTag(tag, previousTag)) {
+      if (previousTag) words.push(`${tag.text}: ${text}`);
+      else {
+        firstTag = tag.text;
+        if (text !== lastRaw) words.push(text);
+      }
+      previousTag = tag;
+    } else if (text !== lastRaw) words.push(text);
+    lastRaw = text;
     node = (node as { cause?: unknown } | null)?.cause;
   } while (node !== undefined && !active.has(node) && !nodes.has(node));
   const text = words.join(': ');
-  return { text: tag === undefined ? text : `${tag}: ${text}`, nodes };
+  return { text: firstTag === undefined ? text : `${firstTag}: ${text}`, nodes };
 }
 
 /** The cause below an aggregate is a sibling of its members, not their ancestor. */
@@ -189,7 +212,10 @@ function* aggregateMembers(nodes: Set<unknown>, active: Set<unknown>): Generator
   for (const node of nodes) active.delete(node);
 }
 
-/** Render the first tag, the cause spine and each aggregate branch, without following cycles. */
+/**
+ * Keep every cause and every member of a compound failure (Decision: No error is thrown away).
+ * Render the cause spine and each aggregate branch with their tags, without following cycles.
+ */
 export function errorText(error: unknown): string {
   const active = new Set<unknown>();
   const branches: string[] = [];

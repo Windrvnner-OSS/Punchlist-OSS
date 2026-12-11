@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // A build that predates the draft citation boundary (#287) reads a log written by this build. Only the records that
 // carry pieces are kept from it; the regular questions around them, at deal scale, stay editable.
@@ -14,7 +15,7 @@ vi.mock('../../src/domain/model', async (original) => ({
   get CURRENT_SCHEMA() { return build.schema; },
 }));
 
-class Memory implements Folder {
+class Memory extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(name: string) { const text = this.files.get(name); return text == null ? -1 : Buffer.byteLength(text); }
