@@ -104,7 +104,7 @@ are read and applied in batches, with one state publication per batch.
   `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
   `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
-  `StopDraftAll` (ends the deal's running batch; refused when none runs),
+  `StopDraftAll` (returns which deal's batch was stopped, or refuses when none runs),
   `RetryUnresolved` (searches again for the points the preview left out, then phrases only the unmatched ones),
   `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
