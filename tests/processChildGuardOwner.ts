@@ -1,11 +1,13 @@
-import type { ChildProcess, ForkOptions, SpawnOptions } from 'node:child_process';
+import type { ChildProcess, ForkOptions, SpawnOptions, SpawnSyncOptions } from 'node:child_process';
 import { getSystemErrorName } from 'node:util';
 import type { ChildPhases } from './processChildLadder';
 import { currentProcessEntry, type ProcessEntry } from './setup/processLaunchContext';
 
 type LaunchOperation = 'spawn' | 'fork';
+type SyncCall<T> = (args: string[], options: SpawnSyncOptions) => T;
+type SyncLaunch = { operation: 'spawnSync'; target: string; token: object; entry: ProcessEntry | undefined };
 type Request = {
-  operation: LaunchOperation | 'handleKill' | 'pidKill' | 'debug';
+  operation: LaunchOperation | 'spawnSync' | 'handleKill' | 'pidKill' | 'debug';
   target: string | number;
   signal?: number;
   child?: ChildProcess;
@@ -17,6 +19,7 @@ type Facade = {
     void;
   spawnOwned(file: string, args: string[], options: SpawnOptions, token: object): ChildProcess;
   forkOwned(file: string, args: string[], options: ForkOptions, token: object): ChildProcess;
+  syncOwned<T>(file: string, args: string[], options: SpawnSyncOptions, token: object, call: SyncCall<T>): T;
   killOwned(child: ChildProcess, signal: number): number;
   pidOwned(pid: number, signal: number, child?: ChildProcess): number;
 };
@@ -30,9 +33,10 @@ type Launch = {
   attach(child: ChildProcess): void;
 };
 type Delivery = { operation: 'handleKill' | 'pidKill'; target: number; signal: number; child?: ChildProcess };
-type Intent = Launch | Delivery;
+type Intent = Launch | SyncLaunch | Delivery;
 type Owner = {
   launch(intent: Launch, args: string[], options: ForkOptions): void;
+  sync<T>(intent: SyncLaunch, args: string[], options: SpawnSyncOptions, call: SyncCall<T>): T;
   handle(child: ChildProcess, pid: number, signal: number): number;
   pid(target: number, signal: number, child?: ChildProcess): number;
 };
@@ -44,19 +48,22 @@ const owner = (): Owner | undefined => Reflect.get(process, ownerKey);
 export const hasNativeTestChildOwner = () => owner() !== undefined;
 export const takeChildOwnershipViolation = () => facade()?.takeViolation();
 
+function matchesAdmission(intent: Intent, request: Request) {
+  if (request.operation !== intent.operation || request.target !== intent.target) return false;
+  if ('token' in intent) {
+    return request.token === intent.token && intent.entry === currentProcessEntry() &&
+      (!('workLeft' in intent) || intent.workLeft());
+  }
+  return intent.child === request.child && intent.signal === request.signal;
+}
+
 export function bindTestChildOwner() {
   const installed = facade();
   if (!installed || owner()) return;
   let pending: Intent | undefined;
   function admit(request: Request) {
     const intent = pending;
-    if (!intent || request.operation !== intent.operation || request.target !== intent.target) return undefined;
-    if ('attach' in intent) {
-      if (request.token !== intent.token || intent.entry !== currentProcessEntry()) return undefined;
-      if (!intent.workLeft()) return undefined;
-    } else if (intent.child !== request.child || intent.signal !== request.signal) {
-      return undefined;
-    }
+    if (!intent || !matchesAdmission(intent, request)) return undefined;
     pending = undefined;
     return intent;
   }
@@ -79,6 +86,9 @@ export function bindTestChildOwner() {
     launch(intent, args, options) {
       const command = intent.operation === 'spawn' ? native.spawnOwned : native.forkOwned;
       run(intent, () => command(intent.target, args, options, intent.token));
+    },
+    sync(intent, args, options, call) {
+      return run(intent, () => native.syncOwned(intent.target, args, options, intent.token, call));
     },
     handle(child, target, signal) {
       return run({ operation: 'handleKill', target, child, signal }, () => native.killOwned(child, signal));
@@ -109,6 +119,14 @@ export function nativeOwnedLaunch<T>(
   bridge.launch(intent, args, options);
   if (!outcome) throw new Error('Owned launch returned before attaching ' + file);
   return outcome.value;
+}
+
+export function nativeOwnedSync<T>(file: string, args: string[], options: SpawnSyncOptions, call: SyncCall<T>): T {
+  const bridge = owner();
+  if (!bridge) return call(args, options);
+  const entry = currentProcessEntry();
+  if (!entry?.approved) throw new Error('Missing approved process entry for ' + file);
+  return bridge.sync({ operation: 'spawnSync', target: file, token: {}, entry }, args, options, call);
 }
 
 export function nativeOwnedHandleSignal(child: ChildProcess, signal: number): boolean {

@@ -2,7 +2,8 @@ import { createRequire } from 'node:module';
 import { Worker } from 'node:worker_threads';
 import { once } from 'node:events';
 import { beforeAll, beforeEach, afterEach, afterAll, aroundEach, aroundAll, expect, test, vi } from 'vitest';
-import { runChild, startChild } from '__TESTS__/processChild';
+import { runChild, runSync, startChild } from '__TESTS__/processChild';
+import { processTimeout } from '__TESTS__/deadlines';
 import { processDeadlines } from '__TESTS__/setup/processDeadlines';
 import { attachmentCase } from './attachment';
 import { withProcessWorkLimitForTest } from '__TESTS__/processChildLadder';
@@ -36,7 +37,33 @@ aroundEach(async (run) => {
   denied('aroundEach teardown');
 });
 
+function syncCase(stage: string) {
+  const { file, args } = spec;
+  const options = { encoding: 'utf8' as const, timeout: processTimeout };
+  if (stage === 'sync leaf' || stage === 'sync second launch') {
+    expect(runSync(file, args, options)).toMatchObject({ status: 0, stdout: 'leaf' });
+  } else if (stage === 'sync permit cleared on throw') {
+    const short = { ...options, timeout: 1000 };
+    expect(() => runSync(file, args, { ...short, cwd: 'bad\0cwd' })).toThrow(/cwd/);
+    expect(() => require('node:child_process').spawnSync(file, args, {
+      ...short, killSignal: 'SIGKILL',
+    })).toThrow(/denied spawnSync/);
+    console.log('CONTINUED ' + stage);
+  } else {
+    const hanging = ['-e', 'process.on("SIGTERM", () => {}); console.log("ready"); setTimeout(() => {}, 8000)'];
+    const start = performance.now();
+    const result = withProcessWorkLimitForTest(1500, () => runSync(file, hanging, options));
+    expect(result).toMatchObject({ status: null, signal: 'SIGKILL', error: { code: 'ETIMEDOUT' } });
+    expect(result.stdout).toContain('ready');
+    expect(performance.now() - start).toBeLessThan(5000);
+  }
+}
+
 test('guarded ladder', async () => {
+  if (stage?.startsWith('sync ') && stage !== 'sync throw') {
+    syncCase(stage);
+    return;
+  }
   denied('body');
   if (stage?.startsWith('host ')) {
     const { hostForkCase } = await import('./host-fork');

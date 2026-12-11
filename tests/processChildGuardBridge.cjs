@@ -1,5 +1,6 @@
 'use strict';
 
+const { constants } = require('node:os');
 const { spawn, fork } = require('node:child_process');
 const { prepareLaunch } = require('./processChildGuardLaunch.cjs');
 const { int32 } = require('./processChildGuardSignals.cjs');
@@ -8,6 +9,7 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess,
   let owner;
   let pending;
   let nativeOptions;
+  let syncPermit;
   const handles = new WeakMap();
 
   function registerOwner(admit, attach) {
@@ -61,6 +63,31 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess,
   const spawnOwned = (file, args, options, token) => launchOwned('spawn', file, args, options, token);
   const forkOwned = (file, args, options, token) => launchOwned('fork', file, args, options, token);
 
+  function syncOwned(file, args, options, token, call) {
+    const { target, argv, prepared } = prepareLaunch('spawnSync', file, args, options);
+    const { timeout, killSignal } = prepared;
+    if (!Number.isSafeInteger(timeout) || timeout < 1 || killSignal !== 'SIGKILL') {
+      throw new TypeError('Owned synchronous spawn requires a positive timeout and SIGKILL');
+    }
+    admitOperation({ operation: 'spawnSync', target, token });
+    const nativeArgs = [target, ...argv];
+    syncPermit = { target, nativeArgs, timeout };
+    try {
+      return call(argv, prepared);
+    } finally {
+      syncPermit = undefined;
+    }
+  }
+
+  function consumeSync(options) {
+    const permit = syncPermit;
+    if (!permit || options?.file !== permit.target || options.timeout !== permit.timeout ||
+        options.killSignal !== constants.signals.SIGKILL || options.args?.length !== permit.nativeArgs.length ||
+        !permit.nativeArgs.every((arg, index) => options.args[index] === arg) || syncPermit !== permit) return false;
+    syncPermit = undefined;
+    return true;
+  }
+
   function killOwned(child, signal) {
     const delivery = int32(signal);
     const record = handles.get(child);
@@ -91,9 +118,9 @@ function createBridge({ deny, signalHandle, effectiveHandleSignal, debugProcess,
     return signalPid(target, delivery);
   }
 
-  const commands = { registerOwner, spawnOwned, forkOwned, killOwned, pidOwned };
+  const commands = { registerOwner, spawnOwned, forkOwned, syncOwned, killOwned, pidOwned };
   if (debugProcess) commands.debugOwned = debugOwned;
-  return { enterLaunch, consumeLaunch, commands };
+  return { enterLaunch, consumeLaunch, consumeSync, commands };
 }
 
 module.exports = { createBridge };

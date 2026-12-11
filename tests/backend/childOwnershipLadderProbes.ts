@@ -20,6 +20,7 @@ async function runLadderProbe(fixtures: string, guard: string, stage: string) {
     writeFixture('ladder.ts', 'tests/scripts/deadlineRunner.test.ts');
     writeFixture('attachment.ts', 'tests/scripts/attachment.ts');
     writeFixture('host-fork.ts', 'tests/scripts/host-fork.ts');
+    writeFixture('before.cjs', 'before.cjs');
     for (const file of ['fork-child.cjs', 'worker-control.cjs', 'payload.cjs']) writeFixture(file, file);
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
     const result = await runChild({
@@ -39,7 +40,7 @@ async function runLadderProbe(fixtures: string, guard: string, stage: string) {
 export function registerLadderProbes(fixtures: string, guard: string) {
   test.each([
     'clean', 'reload', 'cutoff', 'attach failure', 'sync throw', 'async error', 'forward empty', 'forward inherited',
-    'host empty', 'host inherited',
+    'host empty', 'host inherited', 'sync leaf', 'sync timeout',
   ])('P18a/P19 guarded ladder %s', async (stage) => {
     const result = await runLadderProbe(fixtures, guard, stage);
     expect(result.code, result.output).toBe(0);
@@ -49,12 +50,13 @@ export function registerLadderProbes(fixtures: string, guard: string) {
   test.each([
     'collection', 'beforeAll', 'beforeEach', 'body', 'afterEach', 'afterAll',
     'aroundAll setup', 'aroundAll teardown', 'aroundEach setup', 'aroundEach teardown', 'worker',
-    'accessor', 'attach', 'next turn', 'raw tree',
+    'accessor', 'attach', 'next turn', 'raw tree', 'sync second launch', 'sync permit cleared on throw',
   ])('P15/P18 reports a swallowed denial at %s', async (stage) => {
     const result = await runLadderProbe(fixtures, guard, stage);
     expect(result.output).toContain('CONTINUED ' + stage);
     expect(result.output).toContain('ERR_TEST_CHILD_OWNERSHIP');
-    const operation = stage === 'raw tree' && process.platform === 'linux' ? 'pidKill' : 'spawn';
+    const operation = stage.startsWith('sync ') ? 'spawnSync'
+      : stage === 'raw tree' && process.platform === 'linux' ? 'pidKill' : 'spawn';
     expect(result.output).toContain('denied ' + operation);
     expect(result.output).toMatch(/1 failed/);
     expect(result.code, result.output).toBe(1);

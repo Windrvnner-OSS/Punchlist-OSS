@@ -1,5 +1,7 @@
 import { constants } from 'node:os';
-import { type ChildProcess, fork, type ForkOptions, spawn, type SpawnOptions } from 'node:child_process';
+import {
+  type ChildProcess, fork, type ForkOptions, spawn, type SpawnOptions, spawnSync, type SpawnSyncOptions,
+} from 'node:child_process';
 import { chained, expected, isKind } from '../src/domain/errors';
 import { noted } from '../src/ports/errorNotes';
 import {
@@ -8,7 +10,9 @@ import {
 import { childOutput, type OutputObserver } from './processChildOutput';
 import { linuxStat, startTimeCommand, startTimeOutput } from '../src/backend/processIdentity';
 import { type InvokeTaskkill, killTree } from '../src/backend/officeProcess';
-import { nativeOwnedHandleSignal, nativeOwnedLaunch, nativeOwnedPidSignal } from './processChildGuardOwner';
+import {
+  nativeOwnedHandleSignal, nativeOwnedLaunch, nativeOwnedPidSignal, nativeOwnedSync,
+} from './processChildGuardOwner';
 import { captureOwnedGroup } from './processChildGuardGroup';
 import { onTestFinished } from 'vitest';
 
@@ -230,6 +234,23 @@ export function runChild(spec: ChildSpec & { input?: string }): Promise<ChildRes
   } catch (error) {
     return Promise.reject(error);
   }
+}
+
+type SyncOptions = Pick<SpawnSyncOptions, 'cwd' | 'env' | 'input' | 'encoding' | 'stdio'> & { timeout: number };
+
+/** Run one direct leaf with a native timeout, since owner timers cannot run during a synchronous wait. */
+export function runSync(file: string, args: readonly string[], options: SyncOptions) {
+  const { cwd, env, input, encoding, stdio, timeout: requested } = options;
+  if (!Number.isSafeInteger(requested) || requested < 1) throw new TypeError('Expected a positive sync timeout');
+  const phases = admitChild(file);
+  const remaining = waitBefore(phases.clock, phases.workBy);
+  if (remaining === undefined) throw new Error(`No synchronous process work time remains for ${file}`);
+  const bounded: SpawnSyncOptions = {
+    cwd, env, input, encoding, stdio, timeout: Math.min(requested, remaining), killSignal: 'SIGKILL',
+  };
+  return nativeOwnedSync(file, [...args], bounded, (argv, prepared) => {
+    return spawnSync(file, argv, prepared);
+  });
 }
 
 export type ProofHostHandoff = Readonly<{ pid: number; start: string }>;

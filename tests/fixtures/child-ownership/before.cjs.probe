@@ -26,3 +26,24 @@ if (process.argv[1]?.endsWith('fork-child.cjs') && process.env.PUNCHLIST_PROBE_F
     && process.env.PUNCHLIST_OWNERSHIP_PROBE === 'green') {
   require(process.env.PUNCHLIST_PROBE_GUARD);
 }
+
+// Re-enter the installed sink from below it, while the first native call is still on the stack.
+if (process.env.PUNCHLIST_STAGE3_CASE === 'sync second launch') {
+  const binding = process.binding('spawn_sync');
+  const original = binding.spawn;
+  let entered = false;
+  binding.spawn = function spawn(options) {
+    if (entered) return Reflect.apply(original, this, arguments);
+    entered = true;
+    const result = Reflect.apply(original, this, arguments);
+    const target = JSON.stringify(process.execPath);
+    try {
+      binding.spawn(options);
+    } catch (error) {
+      if (error.code !== 'ERR_TEST_CHILD_OWNERSHIP' ||
+          !error.message.includes('denied spawnSync for ' + target)) throw error;
+      console.log('CONTINUED sync second launch');
+    }
+    return result;
+  };
+}

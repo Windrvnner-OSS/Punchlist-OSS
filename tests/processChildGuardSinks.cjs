@@ -90,8 +90,9 @@ function installLaunchSinks(sinks, deny, bridge) {
     if (!bridge?.consumeLaunch(options)) deny(launchLabel(), fileLabel(file));
     return Reflect.apply(original, this, arguments);
   });
-  replace(sinks.spawnSync, () => function spawnSync(options) {
-    deny('spawnSync', fileLabel(options?.file));
+  replace(sinks.spawnSync, (original) => function spawnSync(options) {
+    if (!bridge?.consumeSync(options)) deny('spawnSync', fileLabel(options?.file));
+    return Reflect.apply(original, this, arguments);
   });
   replace(sinks.execve, () => function execve(file) {
     deny('execve', fileLabel(file));

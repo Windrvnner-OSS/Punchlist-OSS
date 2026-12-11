@@ -11,7 +11,11 @@ export default {
   envDir: false,
   test: {
     pool: 'forks',
-    execArgv: ['--require', process.env.PUNCHLIST_PROBE_GUARD, '--require', './worker-control.cjs'],
+    execArgv: [
+      ...(process.env.PUNCHLIST_STAGE3_CASE === 'sync second launch' ? ['--require', './before.cjs'] : []),
+      '--require', process.env.PUNCHLIST_PROBE_GUARD,
+      '--require', './worker-control.cjs',
+    ],
     runner: '__TESTS__/setup/deadlineRunner.ts',
     include: ['tests/scripts/deadlineRunner.test.ts'],
     maxWorkers: 1,
