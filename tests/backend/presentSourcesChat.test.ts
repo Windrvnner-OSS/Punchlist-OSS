@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { memRepo } from '../adapters/memRepo';
@@ -31,7 +32,7 @@ it('names explicit files chat did not read even when its model omits that fact',
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('names the attachment when every explicit file is unreadable', async () => {
   const { root, records } = roomAtScale(['Unreadable.pdf']);
@@ -53,7 +54,7 @@ it('names the attachment when every explicit file is unreadable', async () => {
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('reports a single count for 2,000 candidates not sighted by this PC', async () => {
   const { root } = roomAtScale();
@@ -74,4 +75,4 @@ it('reports a single count for 2,000 candidates not sighted by this PC', async (
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);

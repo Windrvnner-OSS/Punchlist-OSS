@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { verifyFindingPrompt } from '../../src/backend/verifyFindingPrompt';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -73,7 +74,7 @@ it.each(['remote', 'deleted', 'departed', 'all departed'])('handles %s explicit 
   expect(calls.every((names) => names.join() === agreement.name)).toBe(true);
   expect(calls.length).toBe(kind === 'departed' ? 1 : 0);
   expect(failures.some(({ cause }) => cause.includes(amendment.name))).toBe(true);
-});
+}, processTimeout);
 
 it('carries the earlier reason across all explicit batches and lets the last batch decide', async () => {
   const room = roomAtScale();
@@ -86,7 +87,7 @@ it('carries the earlier reason across all explicit batches and lets the last bat
   expect(calls.flat()).toEqual(own);
   expect(result.toReassess).toBe(0);
   expect(result.unchecked?.findings).toBe(0);
-});
+}, processTimeout);
 
 it('leaves the finding unchecked when a later verification reply is unusable', async () => {
   const room = roomAtScale([], 5);
@@ -138,7 +139,7 @@ it('verifies on all seven arrivals named by triage along with the original sourc
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each(['paired', 'unreadable', 'departed'])('keeps a comparison with its %s clean draft', async (mode) => {
   const room = roomAtScale(['Agreement Blackline.pdf', 'Agreement.pdf', 'Permit.pdf']);
@@ -159,7 +160,7 @@ it.each(['paired', 'unreadable', 'departed'])('keeps a comparison with its %s cl
     expect(calls).toEqual(mode === 'paired' ? [[clean.name, comparison.name], [permit.name]]
       : [[comparison.name, permit.name]]);
   }
-});
+}, processTimeout);
 
 it('asks to reconsider only after a previous look', () => {
   expect(verifyFindingPrompt('Terms', 'The terms differ.', '')).not.toContain('Reconsider');

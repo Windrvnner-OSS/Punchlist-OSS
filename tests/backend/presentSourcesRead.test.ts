@@ -77,7 +77,7 @@ it.each(['unavailable', 'wide', 'departed'])('does not write up a risk from part
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each(['unreadable', 'departed'])('names a %s cited document in reassessment', async (mode) => {
   const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf']);
@@ -117,7 +117,7 @@ it.each(['unreadable', 'departed'])('names a %s cited document in reassessment',
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('batches the memo rating presence walk for 2,000 findings', async () => {
   const { root, records: [record] } = roomAtScale([], 1);

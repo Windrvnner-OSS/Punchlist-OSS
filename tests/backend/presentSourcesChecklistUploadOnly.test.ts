@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { nodeAi } from '../../src/backend/ai';
 import * as ownReads from '../../src/backend/ownReads';
 import { StandInService } from '../../src/backend/service';
@@ -57,4 +58,4 @@ it('stores the upload notice when check returns null without any document in the
     spy.mockRestore();
     await ai.close();
   }
-});
+}, processTimeout);

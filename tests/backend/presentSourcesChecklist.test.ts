@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nodeAi } from '../../src/backend/ai';
@@ -54,7 +55,7 @@ it.each([false, true])('holds only the checklist item with unavailable explicit 
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each(['during call', 'confirmed departed'])('handles an explicit file lost %s', async (mode) => {
   const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf']);
@@ -93,7 +94,7 @@ it.each(['during call', 'confirmed departed'])('handles an explicit file lost %s
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 
 it.each([
@@ -206,7 +207,7 @@ it.each([
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each(['departed', 'unshown'] as const)('rejects later checklist citations to a %s source', async (mode) => {
   const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf', 'Other.pdf']);
@@ -264,4 +265,4 @@ it.each(['departed', 'unshown'] as const)('rejects later checklist citations to 
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);

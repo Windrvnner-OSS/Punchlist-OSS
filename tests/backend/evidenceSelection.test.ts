@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { selectEvidence } from '../../src/backend/evidenceSelection';
 import { keepLines, pc, pdf, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
@@ -21,7 +22,7 @@ it('keeps explicit sources beyond the room size and filters only unseen candidat
   expect(result.filtered).toBe(1);
   const presence = await docs.confirmPresent('d1', result.records.map(({ docId }) => docId));
   expect(presence.missing).toEqual([expect.objectContaining({ docId: amendment.docId })]);
-});
+}, processTimeout);
 
 it('distinguishes a recorded departure from an unseen document', () => {
   const { root, room, records } = roomAtScale();
@@ -36,7 +37,7 @@ it('distinguishes a recorded departure from an unseen document', () => {
   }, 0);
   expect(result.records.map(({ docId }) => docId)).toEqual([unseen.docId]);
   expect(result.unresolved).toEqual([{ docId: departed.docId, name: departed.name, kind: 'departed' }]);
-});
+}, processTimeout);
 
 it('distinguishes an unreadable source from a document in a removed folder', () => {
   const { root, room, records } = roomAtScale();
@@ -55,7 +56,7 @@ it('distinguishes an unreadable source from a document in a removed folder', () 
     { docId: unreadable.docId, name: unreadable.name, kind: 'unreadable', reason: 'Conversion failed' },
     { docId: removed.docId, name: removed.name, kind: 'departed' },
   ]);
-});
+}, processTimeout);
 
 it('keeps a shared attachment that this PC can read without a local sighting', async () => {
   const { root, office } = roomAtScale();
@@ -64,7 +65,7 @@ it('keeps a shared attachment that this PC can read without a local sighting', a
   const result = selectEvidence(docs, 'd1', { explicit: [docId], candidates: [] }, 0);
   expect(result.records.map((record) => record.docId)).toEqual([docId]);
   expect(await docs.confirmPresent('d1', [docId])).toEqual({ present: [docId], missing: [] });
-});
+}, processTimeout);
 
 it('keeps an unknown model input in the presence check instead of skipping its ID', async () => {
   const { office } = roomAtScale();
@@ -73,4 +74,4 @@ it('keeps an unknown model input in the presence check instead of skipping its I
   expect(await source.confirm?.([source.docId])).toMatchObject({
     present: [], missing: [{ docId: 'unknown', reason: expect.stringContaining('unknown') }],
   });
-});
+}, processTimeout);

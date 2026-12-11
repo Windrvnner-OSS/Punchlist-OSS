@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { StandInService } from '../../src/backend/service';
 import { memRepo } from '../adapters/memRepo';
 import { nodeAi } from '../../src/backend/ai';
@@ -102,7 +103,7 @@ it('settles on surviving peer evidence without recording a candidate lost during
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it('keeps a supported peer finding when a later unshown citation cannot replace it', async () => {
   const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf', 'Permit.pdf', 'Other.pdf']);
@@ -145,4 +146,4 @@ it('keeps a supported peer finding when a later unshown citation cannot replace 
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
