@@ -37,6 +37,21 @@ export function batchesOf(todo: DealDoc[], cleanDrafts: AgentKit['cleanDrafts'],
   return batches;
 }
 
+/** A listed clean draft travels at the position of the first listed member of its pair. */
+export function pairedBatchesOf(todo: DealDoc[], cleanDrafts: NonNullable<AgentKit['cleanDrafts']>, width: number) {
+  const blacklineFor = new Map<string, Map<string, DealDoc>>();
+  const cleansOf = new Map<string, Map<string, DocRecord>>();
+  for (const doc of todo) {
+    const [clean] = withCleanDraft(doc, cleanDrafts, cleansOf);
+    if (!clean) continue;
+    const pairs = blacklineFor.get(doc.dealId) ?? new Map<string, DealDoc>();
+    if (!pairs.has(clean.rec.docId)) pairs.set(clean.rec.docId, doc);
+    blacklineFor.set(doc.dealId, pairs);
+  }
+  const units = new Set(todo.map((doc) => blacklineFor.get(doc.dealId)?.get(doc.rec.docId) ?? doc));
+  return batchesOf([...units], (dealId) => cleansOf.get(dealId)!, width);
+}
+
 /**
  * A batch the service refused as too long, in two halves by unit, so that a blackline stays with its clean draft; each
  * half has its own first and last place. Nothing when the batch is one unit: it cannot be made smaller (#451).
