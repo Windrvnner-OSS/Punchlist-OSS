@@ -251,7 +251,11 @@ export class SharedFolderAdapter {
   ): Outcome {
     const phase = bytePlacementPhase(failure);
     const outcome = classifyPlacement(failure, phase, readback);
-    if (outcome === 'existing') return this.commit(attempted);
+    if (outcome === 'existing') {
+      // Exact readback lets the save commit, but does not erase a failed placement or recovery check.
+      if (failure !== undefined) noted(cause, `Confirming shared placement of ${attempted.target}`);
+      return this.commit(attempted);
+    }
     if (outcome === 'collision') return this.retryFresh(attempted, cause, ambiguous);
 
     const state = failedAttemptState(outcome, failure, phase, ambiguous);

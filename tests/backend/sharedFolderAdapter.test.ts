@@ -6,6 +6,7 @@ import { classifyPlacement, SharedFolderAdapter } from '../../src/backend/shared
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { sealSave, publishedName } from '../../src/backend/sealedSave';
 import { VerifiedSaveCache } from '../../src/backend/verifiedSaveCache';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
 
@@ -247,6 +248,25 @@ it('keeps a failed read as evidence and retries it on poll', () => {
   const adapter = new SharedFolderAdapter({ ...folder, readPublishedBytes: read }, pending);
   expect(adapter.poll()).toMatchObject({ incomplete: true, records: [], evidence: [{ name: publishedName(sealed) }] });
   expect(adapter.poll()).toMatchObject({ incomplete: false, records: [{ saveId: sealed.saveId }], evidence: [] });
+});
+
+it('reports a placement failure when exact readback proves the save committed', () => {
+  const { folder, pending } = fixture();
+  const sealed = save();
+  const notes: ErrorNote[] = [];
+  const adapter = new SharedFolderAdapter({
+    ...folder,
+    retryWriterFlush: () => true,
+  }, pending);
+  folder.publishExclusiveBytes(publishedName(sealed), sealed.bytes);
+  installErrorNotes((note) => notes.push(note));
+  try {
+    expect(adapter.save(sealed).status).toBe('committed');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].text).toContain('EEXIST');
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
 
 it('accepts an exact existing placement for the same save ID and refuses different input under that ID', () => {

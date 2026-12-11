@@ -133,6 +133,7 @@ function openSession(soffice: string, timeoutMs: number, profile: string): Sessi
       // why it did not start is kept (Decision: No error is thrown away)
       throw new Error('LibreOffice did not start', startError === undefined ? undefined : { cause: startError });
     }
+    if (startError !== undefined) noted(startError, 'Initializing a usable LibreOffice profile');
     installMacro(lib, list);
   }
   return { start, one, user, ready };

@@ -77,20 +77,14 @@ export function replaceFile(target, data, { place = fs.renameSync, attempt = (st
  * someone else's file; only a name this call created is removed again if the write fails.
  */
 export function placeWithoutReplacing(temporary, target, report) {
-  let linkError;
   try {
     fs.linkSync(temporary, target);
     return;
-  } catch (error) {
-    if (error?.code === 'EEXIST') throw error;
-    linkError = error;
-  }
-  try {
-    copyWithoutReplacing(temporary, target);
-  } catch (error) {
+  } catch (linkError) {
+    if (linkError?.code === 'EEXIST') throw linkError;
     report(linkError);
-    throw error;
   }
+  copyWithoutReplacing(temporary, target);
 }
 
 /**
