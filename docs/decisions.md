@@ -240,7 +240,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
 - Decision: A cited model reply gives each sentence as a JSON unit with its source numbers or `absent: true`.
-  Code checks every unit and its sources without splitting prose into sentences.
+  Code checks every unit and its sources without splitting prose into sentences (#2246).
+- Decision: a malformed sentence unit is a citation problem sent back for correction; the readable reply is kept
+  if the correction fails (#2246).
 - Decision: rendered citation markers are `[^n]` and `[^absent]` unless followed by `:`. A footnote definition
   such as `[^1]:` is prose and does not count as a citation (#1482, #9).
 - Decision: a source number outside the reply’s source list is sent back. A marker in a person's typed text is

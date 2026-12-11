@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest';
 import { withoutDraftCredits } from '../../src/backend/draftReply';
-import type { Unit } from '../../src/backend/citationUnits';
+import type { LenientUnit } from '../../src/backend/citationUnits';
 import { qid } from './reviewKit';
 
 const source = (doc: string) => ({ doc, docId: doc, loc: 'p. 1' });
 const sources = ['A', 'B', 'C'].map(source);
 const shown = qid(12);
-const credit: Unit = { sentence: `From ${shown}. Extra wording.`, cites: [1, 2] };
-const quarter: Unit = { sentence: 'COD is Q3 2027.', cites: [2] };
-const retained: Unit = { sentence: 'Date unknown.', absent: true };
+const credit: LenientUnit = { sentence: `From ${shown}. Extra wording.`, cites: [1, 2] };
+const quarter: LenientUnit = { sentence: 'COD is Q3 2027.', cites: [2] };
+const retained: LenientUnit = { sentence: 'Date unknown.', cites: [], absent: true };
 
 it.each([[credit, quarter, retained], [quarter, credit, retained]])(
   'drops a whole credited unit and renumbers only its exclusive source',
@@ -29,4 +29,12 @@ it('removes a paragraph that only credits an earlier response', () => {
 it('keeps a quarter and unshown ids without editing the reply', () => {
   const reply = { units: [[quarter], [{ sentence: `See ${qid(13)}.`, cites: [3] }]], sources };
   expect(withoutDraftCredits(reply, [shown])).toBe(reply);
+});
+
+it('keeps a removed credit’s source when a raw unit still cites it', () => {
+  const raw: LenientUnit = { sentence: 'See the terms. [^2]', cites: [], raw: true };
+  expect(withoutDraftCredits({ units: [[credit, raw]], sources }, [shown])).toEqual({
+    units: [[{ ...raw, sentence: 'See the terms. [^1]' }]],
+    sources: [sources[1], sources[2]],
+  });
 });

@@ -1,10 +1,9 @@
-import { failureText } from '../domain/result';
 import { keepsPlaces, stripMarkers } from '../domain/cite';
 import type { Source } from '../domain/model';
 import type { DraftReply } from '../ports';
 import type { Cited, FitAnswer, FitOptions, Sent } from './agentKit';
 import type { Alike } from './aiRecordProjections';
-import { renderUnits, replyUnits, unitParagraphs } from './citationUnits';
+import { readUnits, renderUnitParagraphs, renderUnits } from './citationUnits';
 import { draftOverTarget, withoutDraftCredits } from './draftReply';
 import { replaceFindingLinks } from './findingLinks';
 import { list as listOf, PARAGRAPH_SEAM, modelProse, prose, word } from './lenient';
@@ -48,9 +47,8 @@ function reusedResponses(reply: Record<string, unknown>, earlier: Alike[]): Alik
 
 /** Strip credits before fitting, while the units still refer to the original source list (#286). */
 function draftOwnInput(reply: Record<string, unknown>, credited: string[]) {
-  const parsed = replyUnits(reply, 'text');
   const own = withoutDraftCredits({
-    units: parsed.ok ? parsed.value : [],
+    units: readUnits(reply.text).units,
     sources: listOf(reply.sources) as Cited[],
   }, credited);
   return { text: renderUnits(own.units, PARAGRAPH_SEAM), sources: own.sources };
@@ -113,9 +111,8 @@ export function readCitationProblem(
 ) {
   return async (reply: Record<string, unknown>) => {
     if (key === 'text' && word(reply.status) === 'none') return null;
-    const parsed = replyUnits(reply, key);
-    if (!parsed.ok) return failureText(parsed.error);
-    const fitted = await fitConfirmed('', reply.sources as Cited[], sent, options);
+    const text = renderUnits(readUnits(reply[key]).units, PARAGRAPH_SEAM);
+    const fitted = await fitConfirmed(text, reply.sources as Cited[], sent, options);
     return answerProblem(reply, key, fitted);
   };
 }
@@ -133,16 +130,14 @@ export function draftCheck(
     listOf(reply.reused).filter((x) => !ids.includes(String(x).trim()));
   const reusedShown = (reply: Record<string, unknown>) => unshownReused(reply).length === 0;
   const usable = (reply: Record<string, unknown>) =>
-    !draftOverTarget(unitParagraphs(reply, 'text'), listOf(reply.sources).length) && reusedShown(reply);
+    !draftOverTarget(renderUnitParagraphs(readUnits(reply.text).units), listOf(reply.sources).length)
+    && reusedShown(reply);
   const wrong = (reply: Record<string, unknown>) => `"text" must be under ${cells} characters, `
     + 'and "reused" may name only the earlier responses above, by the ids on the lines that open and close each'
     + `${notGivenNote(unshownReused(reply))}: put it right`;
   const unusable = (text: string) => unshownIdsReason(text, ids);
   return {
-    escalate, usable, wrong: (reply: Record<string, unknown>) => {
-      const parsed = replyUnits(reply, 'text');
-      return word(reply.status) === 'found' && !parsed.ok ? failureText(parsed.error) : wrong(reply);
-    }, shown: ids, unusable, complete,
+    escalate, usable, wrong, shown: ids, unusable, complete,
     cited: 'text' as const,
   };
 }
@@ -150,7 +145,9 @@ export function draftCheck(
 /** Check search citations and require any correction to keep the passages' placed sources. */
 export function searchCitationChecks(fitConfirmed: ConfirmedFit, sent: Sent[], withDeal: boolean) {
   const fitted = (reply: Record<string, unknown>) =>
-    fitConfirmed(unitParagraphs(reply, 'text').join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { withDeal });
+    fitConfirmed(
+      renderUnits(readUnits(reply.text).units, PARAGRAPH_SEAM), reply.sources as Cited[], sent, { withDeal },
+    );
   const citations: CitationCheck = async (reply) => checkPassageCitations(reply, await fitted(reply));
   return { citations, complete: completePassages(fitted) };
 }

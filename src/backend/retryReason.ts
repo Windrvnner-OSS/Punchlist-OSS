@@ -47,7 +47,7 @@ function scanTextLists(reply: unknown, parent?: string, scope?: 'memo' | 'riskRo
     // The memo keeps usable risk groups. Its row reader validates and logs rejected titles.
     if (scope === 'riskRows' && field === RISK_TITLE_FIELD) return false;
     if (textFields.has(field) || (parent === 'risks' && field === RISK_TITLE_FIELD)) {
-      return invalidTextMember(value) !== 0 && !isUnitList(value);
+      return invalidTextMember(value) !== 0 && !isUnitList(field, value);
     }
     return scanTextLists(value, field, scope === 'memo' && field === 'risks' ? 'riskRows' : undefined);
   });

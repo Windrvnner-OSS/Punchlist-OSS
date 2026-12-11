@@ -183,7 +183,7 @@ describe('answers', () => {
       expect(s.turns.map((c) => [c.model, c.files])).toEqual(Array.from({ length: 3 }, () => ['thorough', []]));
       expect(r.text).toBe(
         'The draft sets the lock-up at 1.25x. [^1] An unknown file says otherwise. So does a page ' +
-          'that is not there. The model uses 1.25x. [^2] Not a link [^absent]',
+          'that is not there. The model uses 1.25x. [^2] Not a link',
       );
       expect(r.sources).toEqual([
         { doc: 'Credit Agreement.pdf', loc: 'p. 14', docId: FA.docId, quote: 'Lock-up Ratio means 1.25:1' },
@@ -478,9 +478,9 @@ it('accepts a chat sentence unit without guessing at its punctuation', async () 
   expect(val(result).text).toBe('Approx. 1.25x. [^absent]');
 });
 
-it('sends a chat answer not in unit shape back once, then keeps the text the model wrote', async () => {
+it('keeps a chat answer with no opened documents even when a unit is uncited', async () => {
   const world = setup(() => ({ text: [[{ sentence: 'Hello there.' }]], sources: [] }));
   const result = await world.ai.answer({ dealId: 'd1', message: 'Hello?', history: [], model: 'standard' });
   expect(val(result).text).toBe('Hello there.');
-  expect(world.turns).toHaveLength(2);
+  expect(world.turns).toHaveLength(1);
 });

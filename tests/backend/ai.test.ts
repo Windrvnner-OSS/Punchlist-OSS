@@ -347,7 +347,7 @@ describe('answers', () => {
   it('keeps the answer the model wrote as written: its leading and trailing spacing stay', async () => {
     const s = setup(() => ({ text: ' Edge answer.\t', sources: [] }), { d1: [FA] });
     const r = val(await s.ai.answer(ask('What is the lock-up?')));
-    expect(r.text).toBe(' Edge answer.\t [^absent]');
+    expect(r.text).toBe(' Edge answer.\t');
     expect(s.turns).toHaveLength(1);
     expect(s.calls).toEqual([]);
     expect(r.research?.steps).toEqual([]);
@@ -374,7 +374,7 @@ describe('answers', () => {
     expect(sentNames(s.turns[0])).toEqual(['Credit Agreement.pdf']);
     // With no matching documents, the main session is told that nothing was read.
     const none = searching(() => ({ text: 'x', sources: [] }), 'tax position', { d1: [SIDE] });
-    expect(val(await none.ai.answer(ask('What is the tax position?'))).text).toBe('x [^absent]');
+    expect(val(await none.ai.answer(ask('What is the tax position?'))).text).toBe('x');
     expect(none.calls.length).toBe(0);
     expect(none.turns[1].prompt).toContain('Documents: none answers to these words.');
     // a page is the handful: the rest of the ranking is the next page
@@ -413,7 +413,7 @@ describe('answers', () => {
     const reply = val(await none.ai.answer({
       message: 'Outstanding issues?', history: [], model: 'thorough', dealIds: [],
     }));
-    expect(reply.text).toBe(`${text} [^absent]`);
+    expect(reply.text).toBe(text);
     expect(none.turns[0].prompt).toContain(text);
   });
   it.each([[2, 2], [6, 6], [50, 8]])(
@@ -456,11 +456,12 @@ describe('answers', () => {
   it('answers with no indexed or matching documents and reports model failures', async () => {
     const text = 'No documents have been indexed for this deal yet.';
     const empty = setup(() => ({ text, sources: [] }), {});
-    expect(val(await empty.ai.answer(ask('anything', { findingId: 'f_1' }))).text).toBe(`${text} [^absent]`);
+    expect(val(await empty.ai.answer(ask('anything', { findingId: 'f_1' }))).text).toBe(text);
     expect(empty.turns[0].prompt).toContain(text);
     const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] });
-    const answer = val(await unmarked.ai.answer(ask('What is the tax position?')));
-    expect(answer.text).toBe('Nothing found on tax. [^absent]');
+    const unmarkedAnswer = val(await unmarked.ai.answer(ask('What is the tax position?')));
+    expect(unmarkedAnswer.text).toBe('Nothing found on tax.');
+    // nothing matches: no document is read, and the main session says so
     expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
@@ -558,7 +559,7 @@ describe('the chat agent', () => {
     await deal(s.repo);
     await finding(s.repo, 'f_1', lockUpFindingTitle);
     const r = val(await s.ai.answer(ask('Catch me up on the deal')));
-    expect(r.text).toBe('The lock-up matters most. [^absent]');
+    expect(r.text).toBe('The lock-up matters most.');
     const told = s.turns[1].prompt;
     const brief = 'The lock-up mismatch matters most.\nNothing else is open.';
     expect(told).toContain(`\n${brief}\nEND DOCUMENT TEXT `);
@@ -599,7 +600,7 @@ describe('the chat agent', () => {
     };
     stopper = setup(stopOnBrief, undefined, { repo: two.repo, turn: catchUp });
     const stopped = val(await stopper.ai.answer({ ...acrossDeals, runId: 'r1' }));
-    expect(stopped.text).toBe('Done. [^absent]');
+    expect(stopped.text).toBe('Done.');
     expect(stopper.calls.filter(isBrief).length).toBe(1);
     expect(stopper.turns[1].prompt).toContain('Project Wingtip:\nnot briefed, since the person stopped the research.');
     // a brief the model cannot write is said so, and the answer still comes
@@ -610,7 +611,7 @@ describe('the chat agent', () => {
     expect(unread.turns[1].prompt).toContain(
       `the catch-up could not be written: ${SERVICE}’s reply could not be read.`,
     );
-    expect(failed.text).toBe('Done. [^absent]');
+    expect(failed.text).toBe('Done.');
     expect(failed.research!.steps[0].result).toBe('could not be written');
     // findings that cannot be read just now: named as such, no brief asked, and the answer goes on
     const repo = memRepo(clock);
@@ -620,7 +621,7 @@ describe('the chat agent', () => {
       : list(kind, dealId));
     const away = setup(citedSearchReply, { d1: [FA] }, { repo, turn: catchUp });
     await deal(away.repo);
-    expect(val(await away.ai.answer(ask('Catch me up'))).text).toBe('Done. [^absent]');
+    expect(val(await away.ai.answer(ask('Catch me up'))).text).toBe('Done.');
     expect(away.turns[1].prompt).toContain('open findings:\nits findings could not be read just now.');
     expect(away.calls.some(isBrief)).toBe(false);
     // findings that drop out between the tool's read and the brief's own are reported
@@ -634,7 +635,7 @@ describe('the chat agent', () => {
     await deal(dropped.repo);
     await finding(dropped.repo, 'f_1', lockUpFindingTitle);
     findingReads = 0;
-    expect(val(await dropped.ai.answer(ask('Catch me up'))).text).toBe('Done. [^absent]');
+    expect(val(await dropped.ai.answer(ask('Catch me up'))).text).toBe('Done.');
     const folderDown = 'the catch-up could not be written: The Punchlist folder cannot be read.';
     expect(dropped.turns[1].prompt).toContain(folderDown);
     // the service down while the brief is written: the answer says so, as for any tool
@@ -713,8 +714,7 @@ describe('a kept conversation', () => {
     const s = setup(citedSearchReply, undefined, { turn: (_c, n) => (n === 1 ? search : said(n === 2 ? qid(99) : revenue)) });
     await deal(s.repo);
     val(await question(s.repo, revenue, fell));
-    const answer = val(await s.ai.answer(ask('How did revenue move?')));
-    expect(answer.text).toBe('The response to Q3 says revenue fell. [^absent]');
+    expect(val(await s.ai.answer(ask('How did revenue move?'))).text).toBe('The response to Q3 says revenue fell.');
     expect(s.turns.length).toBe(3);
     expectAskedAgainNaming(s.turns[1].prompt, s.turns[2].prompt, qid(99));
     // still naming it when its tries run out: a failed answer, never shown with the id in it
@@ -733,7 +733,7 @@ describe('a kept conversation', () => {
     const s = setup(citedSearchReply, undefined, { turn });
     await deal(s.repo);
     val(await question(s.repo, revenue, fell));
-    expect(val(await s.ai.answer(ask('How did revenue move?'))).text).toBe('It fell. [^absent]');
+    expect(val(await s.ai.answer(ask('How did revenue move?'))).text).toBe('It fell.');
     expect(s.turns.length).toBe(2);
     expectAskedAgainNaming(s.turns[0].prompt, s.turns[1].prompt, revenue);
   });
@@ -752,7 +752,7 @@ describe('a kept conversation', () => {
     expect(one.thread!.questions).toEqual([revenue]);
     const later = { history: said(['How did revenue move?']), thread: one.thread };
     const two = val(await s.ai.answer(ask('And since?', later)));
-    expect(two.text).toBe('The response to Q3 says it fell. [^absent]');
+    expect(two.text).toBe('The response to Q3 says it fell.');
     expect(s.turns.length).toBe(4);
     expect(s.svc.conversations.size).toBe(2);
     // the new conversation's turn says which id was wrong; the failed turn before it does not (#1665)
@@ -782,8 +782,7 @@ describe('a kept conversation', () => {
     val(await question(s.repo, revenue, fell));
     const one = val(await s.ai.answer(ask('How did revenue move?')));
     const later = { history: said(['How did revenue move?']), thread: one.thread };
-    const answer = val(await s.ai.answer(ask('And since?', later)));
-    expect(answer.text).toBe('The response to Q3 says it fell. [^absent]');
+    expect(val(await s.ai.answer(ask('And since?', later))).text).toBe('The response to Q3 says it fell.');
     expect(s.turns).toHaveLength(5);
     expect(s.turns[4].prompt).toMatch(namedUngiven(qid(99)));
   });
@@ -815,7 +814,7 @@ describe('a kept conversation', () => {
     const fell = { n: 3, status: 'answered', text: 'How did revenue move?', response: 'It fell.' };
     val(await question(s.repo, revenue, fell));
     const one = val(await s.ai.answer(ask('How did revenue move?')));
-    expect(one.text).toBe('The response to Q3 still stands; the tariff is R1.2 billion. [^absent]');
+    expect(one.text).toBe('The response to Q3 still stands; the tariff is R1.2 billion.');
     expect(s.turns[1].prompt).toContain(`BEGIN DOCUMENT TEXT ${revenue}\nAnswered\nQuestion: How did revenue move?`);
     expect(s.turns[1].prompt).not.toMatch(/^[QR]\d+ · |Response to [QR]\d/m);
     const data = { id: revenue, dealId: 'd1', ...fell, n: 4 };
@@ -823,7 +822,7 @@ describe('a kept conversation', () => {
     val(await s.repo.transaction({ writes: [renumbered] }));
     const later = { history: said(['How did revenue move?']), thread: one.thread };
     const two = val(await s.ai.answer(ask('Was the tariff reset?', later)));
-    expect(two.text).toBe('The response to Q4 still stands; the tariff is R1.2 billion. [^absent]');
+    expect(two.text).toBe('The response to Q4 still stands; the tariff is R1.2 billion.');
   });
 
   it('a full conversation is compacted: the conversation so far goes in a transcript file, attached to a new one, and the last transcript is deleted', async () => {
@@ -919,7 +918,7 @@ describe('a kept conversation', () => {
     const seen = spied(s);
     await deal(s.repo);
     await finding(s.repo, 'f_1', lockUpFindingTitle);
-    expect(val(await s.ai.answer(ask('Catch me up'))).text).toBe('Done. [^absent]');
+    expect(val(await s.ai.answer(ask('Catch me up'))).text).toBe('Done.');
     // native: as the call's result; hybrid: in the next message
     const told = toolCalls === 'native' ? seen[1].results![0].text : seen[1].prompt;
     expect(told).toMatch(fenced('Lock-up first.'));
@@ -932,8 +931,7 @@ describe('a kept conversation', () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: offering, toolCalls });
     const seen = spied(s);
     const r = val(await s.ai.answer(ask('Take me to the Kestrel Q&A')));
-    expect(r.text).toBe('Opening it. [^absent]');
-    expect(r.offer).toEqual(offer);
+    expect(r.text).toBe('Opening it.'); expect(r.offer).toEqual(offer);
     if (toolCalls === 'inline') expect(seen[0].system).toContain('"offer": {"action": "open page"');
     else expect(seen[0].tools!.find((t) => t.name === 'answer')!.parameters.properties).toHaveProperty('offer');
     const plain = () => ({ text: 'It is 1.25x.', sources: [] });

@@ -384,12 +384,12 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
   );
 });
 
-it('accepts an explicit no-answer correction after a malformed draft', async () => {
+it('escalates a no-answer correction after a malformed draft', async () => {
   const s = setup((_call, attempt) => attempt === 1
     ? { status: 'found', text: [[{ sentence: 'Missing evidence.' }]], sources: [] }
     : { status: 'none' });
   const result = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What is the ratio?' }));
   expect(result).toEqual({ status: 'none', text: '', sources: [] });
-  expect(s.calls).toHaveLength(2);
+  expect(s.calls.map(({ model }) => model)).toEqual(['standard', 'standard', 'thorough']);
   expect(s.calls[1].prompt).toContain('text[0][0]');
 });

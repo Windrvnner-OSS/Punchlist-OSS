@@ -1,14 +1,13 @@
 // A model's text goes into one Excel cell. A reply with text over the target (`limits.textShare` of a cell) cannot
 // be used: it is asked again like any reply its caller cannot use, and is never cut (docs/decisions.md, cell limit).
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
-import { replyUnits } from './citationUnits';
+import { isUnitList, readUnits, renderUnits } from './citationUnits';
 import { isObject, objectsIn, readJson } from './lenient';
 
 /** Structured bodies still occupy one cell, independent of their number of units. */
 function overlongUnits(value: Record<string, unknown>): boolean {
-  if (!Array.isArray(value.body) || !value.body.some(Array.isArray)) return false;
-  const parsed = replyUnits(value, 'body');
-  return parsed.ok && overTarget(parsed.value.map((paragraph) => paragraph.map((unit) => unit.sentence).join(' ')));
+  return ['body', 'paragraphs'].some((field) =>
+    isUnitList(field, value[field]) && overTarget(renderUnits(readUnits(value[field]).units)));
 }
 
 /** Whether a string anywhere in a parsed reply, or the strings of a list together, are over the target. */

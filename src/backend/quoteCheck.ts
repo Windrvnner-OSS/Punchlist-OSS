@@ -1,13 +1,12 @@
 /** Check citations by document kind while preserving their original quoted text. */
-import { failureText } from '../domain/result';
 import { markerProblem, findQuote, keepsPlaces } from '../domain/cite';
 import { cellPlace } from '../domain/sheets';
 import type { Source } from '../domain/model';
 import { control } from '../control';
 import { asData } from './documentData';
 import type { FitAnswer, FittedAnswer } from './agentKit';
-import { PARAGRAPH_SEAM, prose } from './lenient';
-import { passageShapeProblem, replyUnits, unitProblems } from './citationUnits';
+import { list, PARAGRAPH_SEAM, prose } from './lenient';
+import { readUnits, unitProblems } from './citationUnits';
 import { usesWordQuoteText, WORD_XML } from './officeText';
 import { noted } from '../ports/errorNotes';
 
@@ -39,16 +38,16 @@ export const confirming = (fit: FitAnswer, pageText?: PageText, unread?: ReadFai
 export type CheckedSources = Pick<FittedAnswer, 'sources' | 'unplaced' | 'invalid' | 'sourceRefs'>;
 
 export function answerProblem(
-  reply: Record<string, unknown> | null, key: string, fitted: CheckedSources,
+  reply: Record<string, unknown> | null, key: string, fitted: CheckedSources, idsOnly = false,
 ): string | null {
   const { sources, unplaced = [], invalid = [], sourceRefs } = fitted;
-  const units = reply && replyUnits(reply, key);
-  if (units && !units.ok) return failureText(units.error);
+  const count = list(reply?.sources).length;
+  const read = reply && !(idsOnly && typeof reply[key] === 'string') && readUnits(reply[key], key);
   const byOriginalRef = sourceRefs
-    ? Array.from({ length: sourceRefs.size + unplaced.length }, (_, index) =>
+    ? Array.from({ length: count }, (_, index) =>
       sources[(sourceRefs.get(index + 1) ?? 0) - 1])
     : sources;
-  const problems = units ? unitProblems(units.value, byOriginalRef, key) : [];
+  const problems = read ? read.problems.concat(unitProblems(read.units, byOriginalRef, key)) : [];
   sources.forEach((source, index) => {
     if (!source.quoteUnconfirmed) return;
     const why = source.quote?.trim() ? 'has a quote that could not be matched' : 'needs a quote';
@@ -67,8 +66,9 @@ export type CitationCheck = (reply: Record<string, unknown>) => Promise<{
 
 /** Search and folder helpers can return passages, or explicitly say they found nothing. */
 export async function checkPassageCitations(reply: Record<string, unknown>, fitted: FittedAnswer) {
-  const shape = passageShapeProblem(reply);
-  return { problem: shape ?? answerProblem(reply, 'text', fitted), usable: !shape };
+  const foundNothing = Array.isArray(reply.text) && !reply.text.length
+    && Array.isArray(reply.sources) && !reply.sources.length;
+  return { problem: answerProblem(reply, 'text', fitted), usable: !!fitted.text.trim() || foundNothing };
 }
 
 /** A helper correction keeps each fitted passage and the places it cites. */

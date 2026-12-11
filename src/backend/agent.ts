@@ -11,7 +11,7 @@
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
  * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
  */
-import { answerUnits, UNIT_SHAPE, unitParagraphs } from './citationUnits';
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { prepareSources, type Preparation } from './presentSources';
 import type { AnswerEnding } from '../domain/answerEnding';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
@@ -161,7 +161,6 @@ class Answering {
     return this.conversation.held(this.turnNow, control.limits.charsPerToken);
   }
 
-  private shapeSentBack = false;
   private answerBeforeCorrection?: { fitted: Fitted; finish: () => Promise<Result<Answered>> };
 
   /** whether the person has stopped the answer: read afresh each time, since they can stop it at any moment */
@@ -216,7 +215,7 @@ class Answering {
   private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (this.answerBeforeCorrection && (tool || !unitParagraphs(reply, 'text').length)) {
+    if (this.answerBeforeCorrection && (tool || !renderUnitParagraphs(readUnits(reply.text).units).length)) {
       return this.answerBeforeCorrection.finish();
     }
     if (!tool || ending) return this.answered(reply, ending);
@@ -408,14 +407,7 @@ class Answering {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
     const notes = modelStrings(reply, 'notes').join(' ');
-    if (ending && !('text' in reply)) return this.unfinished(ending, notes || run.notes);
-    const shaped = answerUnits(reply, !!kit.requireSearchAnswer, this.shapeSentBack || !!ending);
-    if ('correction' in shaped) {
-      this.shapeSentBack = true;
-      run.addToolResult('Correct the answer', shaped.correction);
-      return null;
-    }
-    const { paragraphs, parsed } = shaped;
+    const paragraphs = renderUnitParagraphs(readUnits(reply.text).units);
     const said = paragraphs.join('\n\n');
     if (!said.trim() && ending) return this.unfinished(ending, notes || run.notes);
     const numbers = await run.questionNumbers([said, draftedQuestion(reply.offer) ?? '']);
@@ -434,8 +426,8 @@ class Answering {
     const places = { paragraphs: prose(fitted.text.split(PARAGRAPH_SEAM)), sources: fitted.sources };
     const earlier = this.answerBeforeCorrection;
     if (earlier && !keepsPlaces(earlier.fitted, places)) return earlier.finish();
-    if (!ending && !earlier && parsed) {
-      const problem = answerProblem(reply, 'text', fitted);
+    if (!ending && !earlier && run.opened.length) {
+      const problem = answerProblem(reply, 'text', fitted, kit.requireSearchAnswer);
       if (problem) {
         this.answerBeforeCorrection = { fitted: places, finish: async () => finish(await fit()) };
         if (notes) run.notes = notes;

@@ -1,7 +1,7 @@
 import { expected } from '../../src/domain/errors';
 import { parseCited } from '../../src/domain/cite';
 import { StandInService } from '../../src/backend/service';
-import type { Unit } from '../../src/backend/citationUnits';
+type Unit = { sentence: string; cites?: number[]; absent?: true };
 
 type Reply = Record<string, unknown>;
 
@@ -12,23 +12,22 @@ function object(value: unknown): value is Reply {
 /** Upgrade scripted prose fixtures by their explicit annotations, never by punctuation. */
 function paragraph(text: string): Unit[] {
   const units: Unit[] = [];
-  let sentence = '';
-  let refs: number[] = [];
+  let current: Unit | undefined;
   for (const token of parseCited(text)) {
-    if (typeof token === 'string' && token.trim()) {
-      if (refs.length) units.push({ sentence: sentence.trimEnd(), cites: refs });
-      sentence = refs.length || units.length ? token.trimStart() : sentence + token;
-      refs = [];
-    } else if (typeof token === 'object' && 'cite' in token) {
-      refs.push(token.cite);
-    } else if (typeof token === 'object' && sentence.trim()) {
-      units.push({ sentence: sentence.trimEnd(), absent: true });
-      sentence = '';
-      refs = [];
+    if (typeof token !== 'string') {
+      if (!current) continue;
+      current.sentence = current.sentence.trimEnd();
+      if ('cite' in token) (current.cites ??= []).push(token.cite);
+      else current.absent = true;
+      continue;
     }
-  }
-  if (sentence.trim()) {
-    units.push(refs.length ? { sentence: sentence.trimEnd(), cites: refs } : { sentence, absent: true });
+    if (!token.trim()) continue;
+    if (current && !current.cites && !current.absent) {
+      current.sentence += token;
+      continue;
+    }
+    current = { sentence: units.length ? token.trimStart() : token };
+    units.push(current);
   }
   return units;
 }

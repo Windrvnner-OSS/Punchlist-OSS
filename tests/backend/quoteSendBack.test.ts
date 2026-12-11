@@ -18,6 +18,8 @@ const uncited = 'The rate changes on completion.';
 const missing = 'The consent date is unavailable. [^absent]';
 const source = (quote: string) => ({ doc: CREDIT.docId, page: 1, quote });
 const bad = `${uncited} ${invented} [^1] ${missing}`;
+const malformed = [[{ sentence: exact, cites: [1] }, { sentence: uncited }]];
+const kept = `${exact} [^1] ${uncited}`;
 const good = `${exact} [^1] ${missing}`;
 const message = 'What margin does the credit agreement state?';
 const pageText = async () => exact;
@@ -52,7 +54,7 @@ it.each(['chat', 'draft', 'reassess'] as const)('%s sends back a broken reply an
 });
 
 it.each([
-  [{ sentence: exact, cites: [3] }, 'needs source numbers'],
+  [{ sentence: exact, cites: [3] }, 'Marker [^3] names no source'],
   [{ sentence: exact }, 'needs exactly one'],
   [{ sentence: `${exact} [^1]`, cites: [1] }, 'put attached numbers in cites'],
 ])('sends back a malformed chat unit %j with its path', async (unit, reason) => {
@@ -65,7 +67,7 @@ it.each([
   const attachments = [{ docId: CREDIT.docId, doc: CREDIT.name }];
   const result = val(await s.ai.answer(ask(message, { attachments })));
   expect(calls).toHaveLength(2);
-  expect(calls[1].prompt).toContain('text[0][0]');
+  if (reason.startsWith('needs') || reason.startsWith('put')) expect(calls[1].prompt).toContain('text[0][0]');
   expect(calls[1].prompt).toContain(reason);
   expect(result.text).toBe(good);
 });
@@ -352,6 +354,8 @@ it.each([
 it.each([
   ['search', [source(invented)]],
   ['folder', [source(invented)]],
+  ['search', []],
+  ['folder', []],
 ] as const)('%s keeps the helper text after a correction without usable content (%j)', async (site, sources) => {
   const folder = { ...CREDIT, rel: 'Debt/Credit Agreement.docx' };
   const s = setup((call) => {
@@ -381,8 +385,8 @@ it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
     const advisor = 'Independent engineer';
     const issue = {
       title: 'Unresolved construction consent',
-      body: ['The independent engineer flagged an unresolved construction consent. [^1]'],
-      sources: [{ doc: report.docId, page: 1 }],
+      body: malformed,
+      sources: [{ doc: report.docId, page: 1, quote: exact }],
     };
     const s = setup(() => ({}), { d1: [report] }, {
       checklist: () => ({ broad: [], product: [], sector: [] }),
@@ -408,10 +412,11 @@ it.each(['no issues list', 'no supported issue', 'no issue body'] as const)(
     const rows = val(await s.repo.list('finding', 'd1'));
     expect(rows.map((row) => row.envelope.data)).toMatchObject([{
       title: issue.title,
-      body: issue.body.map((paragraph) => citedFromModel(paragraph, 1)),
-      sources: [{ docId: report.docId, loc: 'p. 1', quoteUnconfirmed: true }],
+      body: [citedFromModel(kept, 1)],
+      sources: [{ docId: report.docId, loc: 'p. 1', quote: exact }],
     }]);
     expect(corrections).toHaveLength(1);
+    expect(corrections[0].prompt).toContain('needs exactly one');
   },
 );
 
@@ -483,7 +488,7 @@ it.each([
 });
 
 
-it('fails a draft when all allowed replies have invalid units', async () => {
+it('returns no draft when all allowed replies lack sources', async () => {
   const replies = [uncited, 'The rate still needs approval.', 'The rate remains disputed.'];
   const s = setup((_call, attempt) => ({
     status: 'found', text: [[{ sentence: replies[attempt - 1] }]], sources: [],
@@ -491,7 +496,7 @@ it('fails a draft when all allowed replies have invalid units', async () => {
   await deal(s.repo);
   const draft = await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: message });
   expect(s.calls).toHaveLength(3);
-  expect(draft).toMatchObject({ ok: false, error: { cause: expect.stringContaining('text[0][0]') } });
+  expect(val(draft)).toEqual({ status: 'none', text: '', sources: [] });
 });
 
 it('keeps a readable chat answer when its citation correction cannot be read', async () => {
@@ -526,15 +531,17 @@ it('keeps a checklist finding when its citation corrections cannot be read', asy
     : { items: [{ id: 'c1', result: 'finding', where: [source(exact)] }] };
   const s = setup((call, attempt) => attempt === 1 ? {
     items: itemsIn(call).map(({ tag }) => ({
-      id: tag, result: 'finding', title: 'Disputed margin', body: [bad], sources: [source(invented)],
+      id: tag, result: 'finding', title: 'Disputed margin', body: malformed, sources: [source(exact)],
     })),
   } : 'Unreadable correction', room, { checklist, pageText, agent });
   await deal(s.repo);
   const result = val(await s.ai.firstPass('d1'));
   expect(result.written).toHaveLength(1);
+  expect(s.calls).toHaveLength(3);
+  expect(s.calls[1].prompt).toContain('needs exactly one');
   const found = val(await s.repo.get('finding', result.written[0]));
   expect(found?.envelope.data).toMatchObject({
-    body: [citedFromModel(bad, 1)], sources: [{ quote: invented, quoteUnconfirmed: true }],
+    body: [citedFromModel(kept, 1)], sources: [{ quote: exact, quoteConfirmed: true }],
   });
 });
 
@@ -866,23 +873,4 @@ it('keeps an item the first look satisfied when a second look withdraws it', asy
   expect(first).toMatchObject({
     result: 'satisfied', sources: [{ loc: 'p. 1', quote: invented, quoteUnconfirmed: true }],
   });
-});
-
-it.each(['search', 'folder'] as const)('reports unreadable %s units after correction fails', async (site) => {
-  const document = { ...CREDIT, rel: 'Debt/Credit Agreement.docx' };
-  const s = setup((call) => {
-    if (call.prompt.includes('Find what ')) {
-      return { text: [[{ sentence: exact, cites: [1] }, { sentence: invented }]], sources: [source(exact)] };
-    }
-    if (call.prompt.includes('This is turn 1 of')) {
-      return site === 'search' ? { tool: 'search', what: 'documents', query: 'margin' }
-        : { tool: 'folder', folder: 'Debt', lookFor: 'margin' };
-    }
-    return { text: [[{ sentence: 'Could not verify.', absent: true }]], sources: [] };
-  }, { d1: [document] }, { pageText });
-  await deal(s.repo);
-  const answer = val(await s.ai.answer(ask(message)));
-  const steps = answer.research!.steps;
-  expect(steps.some((step) => /could not be read/i.test(step.result ?? ''))).toBe(true);
-  expect(steps.flatMap((step) => step.found ?? [])).toEqual([]);
 });

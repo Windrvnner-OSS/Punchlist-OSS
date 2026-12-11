@@ -4,7 +4,7 @@ import type { RiskGroup } from '../domain/memo';
 import { withoutMemoMarks } from './aiCitationReplies';
 import type { Cited, Sent } from './agentKit';
 import { PARAGRAPH_SEAM } from './lenient';
-import { UNIT_SHAPE, unitParagraphs } from './citationUnits';
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { unid } from './memoStages';
 import type { confirming } from './quoteCheck';
 import { fittedRead, type ReadAgain } from './reassessReads';
@@ -29,7 +29,7 @@ function memoRiskFits(paragraphs: string[], ids: Set<string>): boolean {
  * carry (never altered: the findings' own words stand instead) (#806). The prompt is the only guard against advice.
  */
 function memoRiskKept(reply: Record<string, unknown>): boolean {
-  const paragraphs = unitParagraphs(reply, 'paragraphs');
+  const paragraphs = renderUnitParagraphs(readUnits(reply.paragraphs).units);
   return paragraphs.length > 0 && !hasUnwritableText(paragraphs);
 }
 
@@ -66,12 +66,13 @@ export function completeMemoRisk(
 
 /** The memo paragraphs that remain after removing bare parenthetical finding references. */
 function writtenMemoRisk(reply: Record<string, unknown>, ids: Set<string>): string[] {
-  return unitParagraphs(reply, 'paragraphs').map((p) => unid(p, ids)).filter((p) => p.trim());
+  return renderUnitParagraphs(readUnits(reply.paragraphs).units).map((p) => unid(p, ids)).filter((p) => p.trim());
 }
 
 /** Send unusable write-ups through the document reader's retry policy (#659). */
 export function memoRiskReadOptions(escalate: string, ids: Set<string>, fit: Parameters<typeof fittedRead>[3]) {
-  const usable = (reply: Record<string, unknown>) => memoRiskFits(unitParagraphs(reply, 'paragraphs'), ids);
+  const usable = (reply: Record<string, unknown>) =>
+    memoRiskFits(renderUnitParagraphs(readUnits(reply.paragraphs).units), ids);
   const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${control.memo.riskWords} words: shorten it to fit`;
   return {

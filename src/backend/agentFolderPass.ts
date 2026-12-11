@@ -1,4 +1,4 @@
-import { UNIT_SHAPE, unitParagraphs } from './citationUnits';
+import { readUnits, renderUnits, UNIT_SHAPE } from './citationUnits';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { checkPassageCitations, completePassages } from './quoteCheck';
@@ -207,7 +207,7 @@ export class FolderPass {
     const why: { error?: Error } = {};
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
     const fitted = (reply: Record<string, unknown>) => {
-      const text = unitParagraphs(reply, 'text').join(PARAGRAPH_SEAM);
+      const text = renderUnits(readUnits(reply.text).units, PARAGRAPH_SEAM);
       return kit.fit(text, reply.sources as Cited[], available, { withDeal: true });
     };
     const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
@@ -240,7 +240,8 @@ export class FolderPass {
   private async accept(reading: BatchReading, got: Sent[], reply: Record<string, unknown>): Promise<void> {
     const { kit } = this.run;
     const fitted = await kit.fit(
-      unitParagraphs(reply, 'text').join(' '), reply.sources as Cited[], got, { withDeal: true, keepInvalid: true },
+      renderUnits(readUnits(reply.text).units, ' '), reply.sources as Cited[], got,
+      { withDeal: true, keepInvalid: true },
     );
     const { sources } = fitted;
     const text = markerPieces(fitted.text, fitted.sources.length).map((piece) => piece.text).join('');

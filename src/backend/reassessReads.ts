@@ -6,7 +6,7 @@ import { keepsPlaces, type Fitted } from '../domain/cite';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import type { Source } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
-import { UNIT_SHAPE, unitParagraphs } from './citationUnits';
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { batchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
@@ -88,7 +88,7 @@ export async function readReassessmentRound(
   }
 }
 
-const reassessedParas = (reply: Record<string, unknown>) => unitParagraphs(reply, 'body');
+const reassessedParas = (reply: Record<string, unknown>) => renderUnitParagraphs(readUnits(reply.body).units);
 
 /** Fit markers without reading documents again when comparing citation corrections. */
 export function fittedRead(paragraphs: string[], reply: ReadReply, sent: Sent[], fit: FitRead): Fitted {

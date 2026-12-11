@@ -3,7 +3,7 @@
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
 import { knownUnusable, reportReadFamily, survivingReportHandles } from './reportsKit';
-import { UNIT_RULE, UNIT_SHAPE, unitParagraphs } from './citationUnits';
+import { readUnits, renderUnits, UNIT_RULE, UNIT_SHAPE } from './citationUnits';
 import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
 import type { Cited } from './agent';
@@ -215,7 +215,7 @@ export class ReportRead {
     if (covering?.closed && !covering.deleted && !title) return { kind: 'untitled' } as const;
     if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
     if (!title) return { kind: 'untitled' } as const;
-    const body = unitParagraphs(row, 'body').join(PARAGRAPH_SEAM);
+    const body = renderUnits(readUnits(row.body).units, PARAGRAPH_SEAM);
     if (!body) return { kind: 'unplaced' } as const;
     return { kind: 'written', title, body, covering } as const;
   }
@@ -432,9 +432,6 @@ function citableIssue(issue: ReturnType<ReportRead['issueOf']>, text: string): b
   return issue.kind === 'written' ? !!text : issue.kind === 'still' || issue.kind === 'covered';
 }
 
-/** Written issues, and unplaced ones with a title, carry a body in unit shape. */
-const needsBody = (issue: { kind: string }, row: Record<string, unknown>, written: boolean) =>
-  written || (issue.kind === 'unplaced' && !!titleOf(row));
 /** Covered and still-raised issues supply places only; new issues also supply a cited body. */
 async function checkReportCitations(r: ReportRead, reply: Record<string, unknown>, known: Known[]) {
   const problems: string[] = [];
@@ -449,7 +446,7 @@ async function checkReportCitations(r: ReportRead, reply: Record<string, unknown
     const text = written ? issue.body : '';
     const fitted = await r.k.fit(text, row.sources as Cited[], r.s.sent);
     if (fitted.sources.length && citableIssue(issue, fitted.text)) supported = true;
-    const problem = answerProblem(needsBody(issue, row, written) ? row : null, 'body', fitted);
+    const problem = answerProblem(['written', 'unplaced'].includes(issue.kind) ? row : null, 'body', fitted);
     if (problem) problems.push(`Issue ${index + 1}: ${problem}`);
   }
   const noIssues = Array.isArray(reply.issues) && reply.issues.length === 0;

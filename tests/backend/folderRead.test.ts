@@ -352,7 +352,7 @@ describe('reading a whole folder from the chat', () => {
     expect(s.turns[1].prompt).toContain('The person stopped the research: answer now from what you have, with no tool');
     const v = r.ok ? r.value : null; const steps = v!.research!.steps;
     expect(steps.at(-1)).toEqual({ kind: 'stop', text: 'Stopped', result: 'answered from what was found', done: true });
-    expect(v!.text).toBe('Read part of it. [^absent]');
+    expect(v!.text).toBe('Read part of it.');
     expect(await s.ai.stop!('run-1')).toEqual({ ok: true, value: false });   // no longer being worked on
     // the next message, "read the rest": it reads on from the next document, in the same order, and not from the top
     stopAt = -1; const before = s.batches.length;
@@ -426,11 +426,10 @@ describe('reading a whole folder from the chat', () => {
     const s = setup([doc('Permits/A.pdf')], async (_c, k) => { if (k === 1) { await ai!.stop!('run-2'); return { tool: 'folder', folder: 'permits' }; } return { text: 'Nothing read yet.', sources: [] }; });
     ai = s.ai;
     const followUp = await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' });
-    expect(followUp).toMatchObject({ ok: true, value: { text: 'Nothing read yet. [^absent]' } });
+    expect(followUp).toMatchObject({ ok: true, value: { text: 'Nothing read yet.' } });
     expect(s.turns.length).toBe(2); expect(s.batches.length).toBe(0); expect(s.priorities.length).toBe(0);
     expect(s.turns[1].prompt).toContain('The person stopped the research before this tool was used.');
   });
-
   it('tells the main session the folder tool and the per-call cap as set, in every way of calling tools', async () => {
     const s = setup([doc('Permits/A.pdf')], () => ({ text: 'ok', sources: [] }), { width: 12 });
     expectOk(await s.ai.answer(ask('Hello')));

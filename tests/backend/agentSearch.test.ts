@@ -263,7 +263,7 @@ describe('searching the Q&A log from the chat, a page at a time', () => {
     expectOk(await answering.repo.transaction({ writes: [update] }));
     const answered = await answering.ai.answer(ask('What is outstanding?'));
     const shown = 'The response to Q3 says R1.2 billion and R50 million; the response to Q3 and Q3 agree.';
-    expect(answered.ok && answered.value.text).toBe(`${shown} [^absent]`);
+    expect(answered.ok && answered.value.text).toBe(shown);
     const drafted = { action: 'log question', question: 'Does the response to Q3 cover R1.2 billion?' };
     expect(answered.ok && answered.value.offer).toEqual(drafted);
     const last = answering.turns[2].prompt;
@@ -428,7 +428,7 @@ describe('the chat stops using tools once the same call has been refused twice',
     const s = setup((_c, n) => (n < 3 ? noQuery : { ...qa(), text: 'So far.', sources: [] }));
     await questions(s.repo, 40);
     const answered = await s.ai.answer(ask('What is outstanding?'));
-    expect(answered.ok && answered.value.text).toBe('So far. [^absent]');
+    expect(answered.ok && answered.value.text).toBe('So far.');
     expect(s.turns).toHaveLength(3);
   }, 60_000);
 

@@ -555,7 +555,6 @@ describe('decisions, second batch', () => {
     expectOk(ans);
     const cited = citedFromModel(ans.value.text, ans.value.sources.length);
     const parts = splitPieces(cited).filter((part) => part.refs.length);
-    expect(parts.length).toBeGreaterThanOrEqual(2);                             // each sentence carries its own source
     expect(parts.map((p) => p.refs)).toEqual([[1], [2]]);
     expect(stripMarkers(ans.value.text)).not.toMatch(/\[\d+\]/);
     // only real markers go

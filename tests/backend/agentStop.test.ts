@@ -121,7 +121,7 @@ test('a Stop during the final answer leaves that call on the host signal', async
     await holdUntil(() => waiting);
     expect(await ai.stop!('answering')).toMatchObject({ ok: true, value: true });
     release();
-    expect(await result).toMatchObject({ ok: true, value: { text: 'No additional evidence. [^absent]' } });
+    expect(await result).toMatchObject({ ok: true, value: { text: 'No additional evidence.' } });
     expect(signals).toEqual([ambient.signal]);
   } finally {
     release();
