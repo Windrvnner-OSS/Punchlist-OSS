@@ -10,6 +10,7 @@ vi.mock('../../src/control', async (importOriginal) => {
 });
 import { failureLog } from '../../src/backend/failureLog';
 import { writeFailureLine } from '../../src/backend/failureLine';
+import * as errorNotes from '../../src/ports/errorNotes';
 import { memoryFolder } from '../adapters/memoryFolder';
 
 const entry = (n: number, cause = `HTTP 429 number ${n}`) => (
@@ -28,6 +29,31 @@ describe('the failure log in its own numbered files', () => {
     log.record(entry(2));
     expect(log.read()).toEqual([entry(1), entry(2)]);
     expect([...folder.files.keys()]).toEqual(['failures.1.jsonl']);
+  });
+
+  it.each(['EACCES', 'EBUSY'])('notes the original %s rotation error and still records the failure', (code) => {
+    cap.bytes = 1_000;
+    const folder = memoryFolder();
+    const log = failureLog(folder as never);
+    const first = entry(1, 'a'.repeat(500));
+    const second = entry(2);
+    log.record(first);
+    const message = `${code}: rotation create failed`;
+    const denied = Object.assign(new Error(message), { code });
+    vi.spyOn(folder, 'createExclusive').mockImplementationOnce(() => { throw denied; });
+    const noted = vi.spyOn(errorNotes, 'noted');
+    const sink = vi.fn();
+    errorNotes.installErrorNotes(sink);
+    try {
+      expect(log.record(second)).toMatchObject({ ok: true });
+      expect(noted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code, message }), 'rotating the log');
+      expect(sink).toHaveBeenCalledExactlyOnceWith({ what: 'rotating the log', text: message });
+      expect(log.read()).toEqual([first, second]);
+      expect([...folder.files.keys()]).toEqual(['failures.1.jsonl']);
+    } finally {
+      noted.mockRestore();
+      errorNotes.installErrorNotes(undefined);
+    }
   });
 
   it('keeps every file within the cap over 3,000 failures and keeps the newest in order', () => {

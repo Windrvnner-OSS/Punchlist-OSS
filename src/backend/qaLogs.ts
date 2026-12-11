@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Converter } from './convert';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, failedAs, type Result } from '../domain/result';
 import {
   CSV_SHEET, parseCsvPaced, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
@@ -176,13 +176,22 @@ function removeLogWorkFolder(work: string): void {
   }
 }
 
+function finishFailedKeptRead(error: unknown, file: KeptEdit, files: KeptEdit[]): void {
+  noted(error, `reading the kept edit ${file.name}`);
+  if (isRefusal(error)) {
+    if (files.at(-1) !== file) files.push(file);
+  } else if (files.at(-1) === file) {
+    files.pop();
+  }
+}
+
 /** A refusal comes from the log itself. Other edit failures may be transient. */
 async function prepareLogEdit(conv: Converter, base: string, sheet: string, steps: SheetEdit[]) {
   try {
     return ok(await editLog(conv, base, sheet, steps));
   } catch (error) {
     const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
-    return fail({ kind, message: `The log was not saved: ${(error as Error).message}` });
+    return failedAs(kind, 'The log was not saved', error);
   }
 }
 
@@ -259,7 +268,7 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
           // only a typed refusal (the file itself causes it: damaged, or its archive copy gone) is filed as it
           // is, or it would be tried at every update; any other failure (a timeout, a file held for a moment)
           // is left for the next
-          if (isRefusal(e)) { if (files.at(-1) !== k) files.push(k); } else if (files.at(-1) === k) files.pop();
+          finishFailedKeptRead(e, k, files);
         }
       }
     }

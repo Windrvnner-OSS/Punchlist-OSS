@@ -169,6 +169,25 @@ test('a long name made of two-byte letters is cut between letters, not inside on
   expect(await readdir(folder)).toEqual([`${'é'.repeat(120)}.xlsx`]);
 });
 
+test('reports the link failure when the fallback copy succeeds', () => {
+  const staged = join(folder, 'stage');
+  const target = join(folder, 'target');
+  fs.writeFileSync(staged, 'full staged content');
+  const link = refused('EPERM');
+  const report = vi.fn();
+  const linkSync = vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+    throw link;
+  });
+
+  try {
+    placeWithoutReplacing(staged, target, report);
+    expect(fs.readFileSync(target, 'utf8')).toBe('full staged content');
+    expect(report).toHaveBeenCalledExactlyOnceWith(link);
+  } finally {
+    linkSync.mockRestore();
+  }
+});
+
 test('preserves the link failure and both the copy and cleanup failures', () => {
   const staged = join(folder, 'stage');
   const target = join(folder, 'target');
@@ -176,21 +195,24 @@ test('preserves the link failure and both the copy and cleanup failures', () => 
   const link = refused('EPERM');
   const copy = refused('ENOSPC');
   const cleanup = refused('EBUSY');
-  vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw link; });
-  vi.spyOn(fs, 'writeFileSync').mockImplementation(() => { throw copy; });
+  const noteLink = vi.fn();
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+    throw link;
+  });
+  vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+    expect(noteLink).toHaveBeenCalledExactlyOnceWith(link);
+    throw copy;
+  });
   vi.spyOn(fs, 'rmSync').mockImplementation(() => { throw cleanup; });
   try {
     let failure: unknown;
     try {
-      placeWithoutReplacing(staged, target);
+      placeWithoutReplacing(staged, target, noteLink);
     } catch (error) {
       failure = error;
     }
-    expect(failure).toMatchObject({
-      cause: link,
-      errors: [expect.objectContaining({ cause: copy, errors: [copy, cleanup] }), link],
-    });
-    expect(errorText(failure)).toContain(link.message);
+    expect(failure).toMatchObject({ cause: copy, errors: [copy, cleanup] });
+    expect(noteLink).toHaveBeenCalledExactlyOnceWith(link);
     expect(errorText(failure)).toContain(copy.message);
     expect(errorText(failure)).toContain(cleanup.message);
   } finally {

@@ -104,7 +104,7 @@ test('untrusted labels and impact stay on their own lines without changing the c
     { receipt: 'R2', answer: { kind: 'approve' } },
   ]);
   expect(shown).toEqual([
-    '  deal: Project Atlas\n', '  finding: Note Copy\n', '  Impact: {"name":"Archived\\u2028Copy"}\n',
+    '  deal: Project\\tAtlas\n', '  finding: Note\\u0007\\nCopy\n', '  Impact: {"name":"Archived\\u2028Copy"}\n',
     'Type the deal\'s exact name to delete it: ', '  deal: Project Atlas\n', 'Approve? [y/N] ',
   ]);
 });
@@ -170,4 +170,15 @@ test('a hang-up right after the answer was typed, while the question is open, is
   const result = await confirmHere(dealDelete(answers), preview('approve', 'R1'), stdin, shown);
   expect(result).toEqual(ok({ kind: 'canceled' }));
   expect(answers).toEqual([{ receipt: 'R1', answer: { kind: 'cancel' } }]);
+});
+
+test('the displayed confirmation label can be recovered without raw control characters', async () => {
+  const label = 'First\nsecond\tcopy\\path\u0007';
+  const first = { ...preview('approve', 'R1'), affected: [{ ...affected[0], label }] };
+  const { stdin, stdout } = terminal('n\n');
+  await confirmHere(dealDelete([]), first, stdin, stdout);
+  const shown = String(stdout.read());
+  expect(shown).toBe('  deal: First\\nsecond\\tcopy\\\\path\\u0007\nApprove? [y/N] ');
+  const [line] = shown.split('\n');
+  expect(JSON.parse('"' + line.slice('  deal: '.length) + '"')).toBe(label);
 });

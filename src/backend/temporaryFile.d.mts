@@ -9,7 +9,9 @@ export function replaceFile(target: string, data: string | Uint8Array, options?:
   mode?: number;
   stage?: string;
 }): void;
-export function placeWithoutReplacing(temporary: string, target: string): void;
+export function placeWithoutReplacing(
+  temporary: string, target: string, report: (error: unknown) => void,
+): void;
 export function copyWithoutReplacing(
   temporary: string, target: string, options?: {
     created?: () => void;

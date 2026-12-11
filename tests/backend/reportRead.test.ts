@@ -3,7 +3,8 @@ import { read } from '../../src/backend/reportRead';
 import { kit, room } from './reportsFixtures';
 import type { Finding } from '../../src/domain/model';
 import { citedFromModel } from '../../src/domain/cite';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { deal, doc, itemsIn, setup, val, type Call } from './reviewKit';
 
 it.each([
@@ -121,7 +122,7 @@ it('keeps both issues that share a title when a citation correction repeats one 
   expect(bodies).toContainEqual(['Parcel 2 zoning consent is missing.', { cite: 1, before: ' ' }]);
 });
 
-it('report and direct check save pieces', async () => {
+it.each([false, true])('report and direct check save pieces (rewrite report wording: %s)', async (rewrite) => {
   const report = doc(201, 'Independent Engineer Report.pdf');
   const contract = doc(202, 'Construction Contract.pdf');
   const reportWords = 'The engineer identifies a missing consent.';
@@ -137,9 +138,23 @@ it('report and direct check save pieces', async () => {
     checklist: () => ({ broad: [{ id: 'c1', text: 'Confirm the completion guarantee' }], product: [], sector: [] }),
     flags: () => 'finding',
   });
-  s.svc.reports = (call) => JSON.stringify(call.prompt.includes('List every issue')
-    ? { advisor: 'Independent engineer', issues: [reply('Missing consent', reportWords, report.docId)] }
-    : { reports: [report.docId], unsure: [] });
+  if (rewrite) {
+    const complete = s.svc.complete.bind(s.svc);
+    s.svc.complete = (input, ...rest) => {
+      const prompt = input.prompt
+        .replaceAll('reports by a third-party advisor', 'external advisor reports')
+        .replaceAll('is a report by an outside advisor', 'was prepared by an external advisor');
+      return complete({ ...input, prompt }, ...rest);
+    };
+  }
+  s.svc.reports = (call) => {
+    if (!call.files.length) return JSON.stringify({ reports: [], unsure: [report.docId] });
+    if (call.model === 'fast') return JSON.stringify({ report: true });
+    return JSON.stringify({
+      advisor: 'Independent engineer',
+      issues: [reply('Missing consent', reportWords, report.docId)],
+    });
+  };
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   await s.ai.settled();
@@ -153,6 +168,37 @@ it('report and direct check save pieces', async () => {
       title, body: [[text, { cite: 1, before: ' ' }]], sources: [expect.objectContaining({ docId, loc: 'p. 1' })],
     }));
   }
+});
+
+it('names an unrepaired report issue without dropping its valid sibling', async () => {
+  const report = doc(202, 'Independent Engineer Report.pdf');
+  const source = { doc: report.docId, page: 1 };
+  const valid = {
+    title: 'Unresolved planning consent', body: ['Planning consent is unresolved. [^1]'], sources: [source],
+  };
+  const untitled = { body: ['The report flags incomplete surveys. [^1]'], sources: [source] };
+  const s = setup(() => ({}), { d1: [report] }, {
+    checklist: () => ({ broad: [], product: [], sector: [] }),
+  });
+  const reads: Call[] = [];
+  s.svc.reports = (call) => {
+    if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
+    reads.push(call);
+    return JSON.stringify({ advisor: 'Independent engineer', issues: [valid, untitled] });
+  };
+  await deal(s.repo);
+  const note = vi.fn();
+  installErrorNotes(note);
+  try {
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(reads.slice(1).map(({ prompt }) => prompt).join('\n')).toContain('Issue 2: Missing title');
+  const rows = val(await s.repo.list('finding', 'd1')).map(({ envelope }) => (envelope.data as Finding).title);
+  expect(rows).toEqual([valid.title]);
+  expect(note).toHaveBeenCalledWith(expect.objectContaining({ text: 'Issue 2: Missing title.' }));
 });
 
 it('only uses shown earlier-finding handles for still and dropped', async () => {

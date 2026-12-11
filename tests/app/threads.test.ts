@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { MemoryLocal } from '../adapters/local';
 import { localConversations } from '../../src/app/threads';
 
@@ -34,4 +35,21 @@ it('forwards message and suggestion storage notifications', () => {
   expect(changed).toHaveBeenCalledTimes(2);
   stop();
   expect(unsubscribe).toHaveBeenCalledOnce();
+});
+
+it('notes invalid stored handles without losing the message', async () => {
+  const local = new MemoryLocal();
+  const answer = { id: 'a1', role: 'ai', state: 'done', text: 'The answer', at: '2026-11-19' } as const;
+  const thread = { id: 'remote', model: 'test', tokens: 1, opened: [] };
+  local.write('threads', { 'deal:d1:c1': [{ ...answer, thread: { ...thread, listedHandles: 'bad' } }] });
+  const note = vi.fn();
+  installErrorNotes(note);
+  try {
+    const loaded = await localConversations(local).load();
+    expect(loaded).toMatchObject({ ok: true, value: { 'deal:d1:c1': [{ ...answer, thread }] } });
+    expect(note).toHaveBeenCalledOnce();
+    expect(note.mock.calls[0][0].text).toContain('invalid_type');
+  } finally {
+    installErrorNotes(undefined);
+  }
 });

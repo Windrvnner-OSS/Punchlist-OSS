@@ -2,6 +2,7 @@
 // Advisor reports are one of the first places to look and a document an advisor reviewed is not a gap when it is
 // missing: every call that reads documents carries one rule for it (RULES in ai.ts), and the issue sweep keeps its own
 // text so it still raises an advisor's "not provided" points.
+import { StandInService } from '../../src/backend/service';
 import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, finding, itemsIn, Mem, OK, ask, isAgentAsk, type Call } from './reviewKit';
 
@@ -99,4 +100,17 @@ describe('the re-checks and the memo carry it too', () => {
     expect(s.agentCalls.length).toBeGreaterThan(0);
     for (const c of s.agentCalls) hasRule(c.system);
   });
+});
+
+it('uses the ordinary script for untagged requests that quote report instructions', async () => {
+  const service = new StandInService(() => 'ordinary reply');
+  service.reports = () => 'report fixture';
+  const prompt = 'Explain the phrase "reports by a third-party advisor".';
+  await expect(service.complete({ model: 'fast', prompt })).resolves.toBe('ordinary reply');
+});
+
+it('returns the empty report reply for a tagged request without a report fixture', async () => {
+  const service = new StandInService(() => 'ordinary reply');
+  const input = { model: 'fast', prompt: 'Classify these file paths.', operation: 'advisor-report' } as const;
+  await expect(service.complete(input)).resolves.toBe('{"reports": [], "unsure": []}');
 });

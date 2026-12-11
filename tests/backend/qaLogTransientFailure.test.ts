@@ -1,5 +1,6 @@
 // A reader that fails for a moment (a timeout, LibreOffice not starting) never sets a good kept edit aside as damaged:
 // only a failure typed `refused`, which the file itself causes again, files it as it is. 2,000 questions.
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
@@ -121,6 +122,18 @@ describe('a save whose edit fails', () => {
     const r = await nodeQaLogs({ convert: editing(error) }).save({ folder, file, sheet: SHEET, steps, stamp });
     expect(!r.ok && r.error.kind).toBe(kind);
   });
+  it('keeps the nested cause when a workbook edit fails', async () => {
+    const { folder, file, stamp } = log('.xls');
+    try {
+      const converter = editing(new Error('Converter failed', { cause: new Error('profile could not be opened') }));
+      const outcome = await nodeQaLogs({ convert: converter }).save({ folder, file, sheet: SHEET, steps, stamp });
+      expect(outcome).toMatchObject({
+        ok: false, error: { kind: 'failed', message: expect.stringContaining('profile could not be opened') },
+      });
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  });
   it('is failed, not rejected, when a workbook LibreOffice must edit hits a passing failure', async () => {
     const { folder, file, stamp } = log('.xlsx');                       // not a zip, so LibreOffice edits it
     const converter = editing(new Error('LibreOffice did not start'));
@@ -134,4 +147,37 @@ describe('a save whose edit fails', () => {
     const r = await nodeQaLogs({}).save({ folder, file, sheet: SHEET, steps, stamp: sha256(bad) });
     expect(!r.ok && r.error.kind).toBe('rejected');
   });
+});
+
+it('notes the queued filename and the original transient read failure without settling the edit', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-queued-note-'));
+  const file = FILE.replace('.xlsx', '.xls');
+  const archive = archivedAt(folder).replace('.xlsx', '.xls');
+  const base = Buffer.from([0xd0, 0xcf, 0x11, 0xe0]);
+  const keptName = asideFixtureName(file, { base });
+  const cause = new Error('Workbook read failed', { cause: new Error('edit is locked by another process') });
+  const read = vi.fn(async (file: string) => {
+    if (path.basename(file).startsWith('kept')) throw cause;
+    return [{ name: SHEET, grid: [['No.', 'Question'], ['1', 'A question?']] }];
+  });
+  const convert: Converter = Object.assign(async () => '', { id: 'stand-in', sheets: read });
+  const note = vi.fn();
+  installErrorNotes(note);
+  try {
+    fs.mkdirSync(path.dirname(archive));
+    fs.writeFileSync(archive, base);
+    fs.writeFileSync(path.join(folder, file), base);
+    fs.writeFileSync(path.join(folder, keptName), Buffer.concat([base, Buffer.from('kept edit')]));
+    later();
+    const result = await nodeQaLogs({ convert }).read({ folder, file }, OPTIONS);
+    expect(result).toMatchObject({ ok: true, value: { kept: { files: [] } } });
+    expect(note).toHaveBeenCalledWith({
+      what: expect.stringContaining(keptName),
+      text: expect.stringContaining('edit is locked by another process'),
+    });
+  } finally {
+    vi.restoreAllMocks();
+    installErrorNotes(undefined);
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 });
