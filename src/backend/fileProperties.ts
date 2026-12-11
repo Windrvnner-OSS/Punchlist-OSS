@@ -36,7 +36,10 @@ export function propertiesOfPdf(meta: PdfMetadata | null): FileProperties {
 
 export const supportsFileProperties = (name: string): boolean => OFFICE.test(name) || PDF.test(name);
 
-/** A failed read can be retried. Bytes that cannot be decoded carry no properties (#1800). */
+/**
+ * A failed read of the bytes can be retried. Bytes that cannot be decoded carry no properties
+ * and are not read again while unchanged (#1800).
+ */
 export async function fileProperties(name: string, bytes: () => Uint8Array): Promise<FileProperties | undefined> {
   if (!supportsFileProperties(name)) return undefined;
   let content: Uint8Array;
