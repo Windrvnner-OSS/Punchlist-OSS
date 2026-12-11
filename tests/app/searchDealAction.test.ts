@@ -1,6 +1,7 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
@@ -9,7 +10,7 @@ import { resultValue } from '../../src/domain/result';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { AddDealItems } from '../../src/app/commands/checklist';
-import { CreateFinding } from '../../src/app/commands/findings';
+import { AttachDocumentToFinding, CreateFinding } from '../../src/app/commands/findings';
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
 import { mockDocId } from '../adapters/mocks';
@@ -17,6 +18,8 @@ import { savedDealFixture } from './savedDealFixture';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { scaleQuestionText } from '../fixtures/qaScale';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** Both complete deals, with private journals for each case. */
 const twoDeals = savedDealFixture(async (made) => ({
@@ -215,7 +218,8 @@ it('does not index an absence marker as a finding word', async () => {
   const made = make();
   const dealId = await emptyDeal(made);
   const added = await made.store.dispatch(CreateFinding, {
-    dealId, workstream: 'Legal', title: 'Undated permit', body: ['Date unknown. [absent]'],
+    dealId, workstream: 'Legal', title: 'Undated permit', body: ['Date unknown. [^absent]'],
+    origin: 'chat', sources: [{ doc: 'Report.pdf', docId: 'report', loc: 'p. 1' }],
   });
   expect(added.ok).toBe(true);
   const words = await SearchDeal.run(made.store, { dealId, query: 'date unknown' });
@@ -325,4 +329,22 @@ it.each(pairedSearches)('$name searches literal fields with stable pages and wri
     .toEqual(name === 'SearchAllDeals' ? ['deal'] : []);
   expect(resultValue(await run(made, '-')).total).toBe(0);
   expect(resultValue(await run(made, 'dates\nRésumé covenant waiver')).total).toBe(0);
+});
+
+it('keeps a person’s bracketed prose searchable after attaching a source', async () => {
+  const made = make();
+  const dealId = await emptyDeal(made);
+  const title = 'Permit details';
+  const workstream = 'Legal';
+  const body = ['See [2], [2019], $[250], and [^absent]: definition.'];
+  resultValue(await made.store.dispatch(CreateFinding, { dealId, title, workstream, body }));
+  const findingId = Object.values(made.store.get().findings)[0].id;
+  resultValue(await made.store.dispatch(AttachDocumentToFinding, {
+    dealId, findingId, doc: 'Report.pdf', docId: 'report',
+  }));
+  for (const query of ['2019', '250', 'absent']) {
+    const result = resultValue(await SearchDeal.run(made.store, { dealId, query }));
+    expect(result.hits.map((hit) => hit.title)).toContain(title);
+  }
+  expect(made.store.get().findings[findingId].body).toEqual(body);
 });

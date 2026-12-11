@@ -32,7 +32,7 @@ const until = async (done: () => boolean, ms = 8000) => {
 };
 /** a program like soffice: a launcher that starts a long-running child of its own, and notes both pids */
 const launcherSource = (pids: string, kidOptions: string) => `#!${process.execPath}
-const { spawn } = require('child_process');
+const { spawn } = require('node:child_process');
 const kid = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', ...process.argv.slice(2)],
   { stdio: 'ignore', ${kidOptions} });
 require('fs').appendFileSync(${JSON.stringify(pids)}, process.pid + ' ' + kid.pid + '\\n');
@@ -45,7 +45,7 @@ setInterval(() => {}, 1000);
 const ownerScript = (file: string, args: string[], detached: boolean) => `
 const args = ${JSON.stringify(args)};
 args[args.indexOf('sh', 6) + 1] = String(process.pid);
-require('child_process').spawn(${JSON.stringify(file)}, args, { detached: ${detached}, stdio: 'ignore' });
+require('node:child_process').spawn(${JSON.stringify(file)}, args, { detached: ${detached}, stdio: 'ignore' });
 setInterval(() => {}, 1000);`;
 const convertA = async (soffice: string, dir: string, timeoutMs: number) => {
   const profile = path.join(dir, 'lo');

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { expect, vi } from 'vitest';
 import { noted } from '../../src/ports/errorNotes';
 import { placesFor } from '../../src/host/platform';
+import type { Envelope } from '../../src/domain/model';
+import { journalRecords } from '../adapters/journalFixtures';
 import { proofWait } from '../cli/proof/program';
 
 const RECOVERABLE = new Set(['EPERM', 'EBUSY']);
@@ -21,7 +23,7 @@ async function readWhenQuiescent<T>(label: string, read: () => T): Promise<T> {
   return result.value;
 }
 
-type Receipt = { data: { command: string; state: string } };
+type Receipt = Omit<Envelope, 'data'> & { data: { command: string; state: string } };
 
 function evidenceFiles(dir: string, prefix: string, extension: string) {
   return readdirSync(dir).filter((name) => name.startsWith(prefix) && name.endsWith(extension));
@@ -30,7 +32,7 @@ function evidenceFiles(dir: string, prefix: string, extension: string) {
 function readReceipts(dir: string) {
   const receipts = evidenceFiles(dir, 'ops-', '.json');
   expect(receipts).toHaveLength(1);
-  return JSON.parse(readFileSync(path.join(dir, receipts[0]), 'utf8')) as Record<string, Receipt>;
+  return journalRecords(readFileSync(path.join(dir, receipts[0]))) as Record<string, Receipt>;
 }
 
 export const receiptSnapshot = (home: string) =>

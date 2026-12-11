@@ -1,8 +1,9 @@
+import { processDeadlines } from '../setup/processDeadlines';
 /**
  * An update from documents that still fails after the backend's quiet retries says so with Retry on its notice
  * (decisions: Retries), and Retry runs it again. Nothing the person had is changed by the failure. On a deal of 2,000 questions.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -16,6 +17,8 @@ import { readCsv } from '../../src/domain/sheets';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { MemoryLocal } from '../adapters/local';
 import { ok, fail } from '../../src/domain/result';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };

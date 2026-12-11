@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: previewing and retrying the unresolved points stop with their caller, from the request's own stop and not a
 // signal passed down. The phrasing run is shared by callers, so a stop ends only the caller's own wait.
@@ -10,6 +11,8 @@ import { MemoryFailures } from '../adapters/failures';
 import { deferred } from '../fixtures/deferred';
 import { largeDeal, make } from './dealKit';
 import { failingAtStop, hungModel, inRequest } from './stopStandIn';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const phrased = (what: string) => `Please provide the evidence for this point: ${what}`;
 

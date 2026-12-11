@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The AI check (tests/e2e/aiCheck.ts) on a stand-in for each backend the control file can choose, built the way the app
 // and `npm run ai:check -- <backend>` build it (src/backend/model.ts), so the command is known to work before it is run
@@ -17,6 +18,8 @@ import { fakeApi } from '../backend/claudeStandIn';
 import { fakeServer } from '../backend/openaiStandIn';
 import { aiCheck } from './aiCheck';
 import { DATA_RULE } from '../../src/backend/documentData';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const WORD = 'proseware-test';
 const codeWord = (text: string) => /code word is (\S+)\./.exec(text)?.[1] ?? 'none';

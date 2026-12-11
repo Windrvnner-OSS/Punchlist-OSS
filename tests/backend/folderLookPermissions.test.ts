@@ -6,6 +6,11 @@ import path from 'node:path';
 import { processTimeout } from '../deadlines';
 import { tmp, put, csv, pc, folder, val, names, bar, setSkew } from './folderLookKit';
 
+// The unread-folder API identifies a folder by full path, not only its display label.
+function unreadPaths({ docs }: ReturnType<typeof pc>) {
+  return docs.unread!('d1').map((entry) => entry.path);
+}
+
 it('a new file that is locked when the look reads it is read at a later look, though nothing else changed',
   async () => {
   const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 10; i++) put(vdr, `f${i}.csv`, csv(i));
@@ -66,7 +71,7 @@ it('a deal folder written another way still lists its unread folders', async () 
     const office = pc(root, { id: 'office', foldersNow: () => [written] });
     val(await office.docs.index('d1', [folder(vdr)]));
     await office.docs.settled('d1');
-    expect(office.docs.unread!('d1')).toEqual(['a/b']);
+    expect(unreadPaths(office)).toEqual([path.join(vdr, 'a', 'b')]);
   } finally { undo(); }
 }, processTimeout);
 
@@ -88,13 +93,13 @@ it('a folder inside a closed folder stays unread when a PC that cannot open the 
     const office = pc(root, { id: 'office' });
     val(await office.docs.index('d1', [folder(vdr)]));
     await office.docs.settled('d1');
-    expect(office.docs.unread!('d1')).toEqual(['a/b']);
+    expect(unreadPaths(office)).toEqual([path.join(vdr, 'a', 'b')]);
     closed = 'a';
     const laptop = pc(root, { id: 'laptop' });
     val(await laptop.docs.index('d1', [folder(vdr)]));
     await laptop.docs.settled('d1');
-    expect(laptop.docs.unread!('d1')).toEqual(['a/b']);
-    expect(office.docs.unread!('d1')).toEqual(['a/b']);
+    expect(unreadPaths(laptop)).toEqual([path.join(vdr, 'a', 'b')]);
+    expect(unreadPaths(office)).toEqual([path.join(vdr, 'a', 'b')]);
     // no PC has read it yet
     closed = '';
     val(await laptop.docs.index('d1', [folder(vdr)]));
@@ -128,7 +133,7 @@ it(
     val(await laptop.docs.index('d1', [folder(vdr)]));
     await laptop.docs.settled('d1');
     barred = false;
-    expect(office.docs.unread!('d1')).toEqual(['07 Placeholder']);
+    expect(unreadPaths(office)).toEqual([path.join(vdr, '07 Placeholder')]);
     // the office read before the laptop said: it has not said it took it in
     expect(val(await office.docs.freshen!('d1'))).toBe('running');
     await office.docs.settled('d1');
@@ -172,7 +177,7 @@ it(
     const before = lines();
     for (let round = 0; round < 4; round++) for (const [name, x] of [['office', office], ['laptop', laptop]] as const) {
       who = name; expect(val(await x.docs.freshen!('d1'))).toBe('same');
-      expect(x.docs.unread!('d1')).toEqual(['32 Both barred']);                    // only the folder neither could open
+      expect(unreadPaths(x)).toEqual([path.join(vdr, '32 Both barred')]); // only the folder neither could open
     }
     expect(lines()).toBe(before);
   } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
@@ -191,7 +196,9 @@ it('same-named closed folders in two deal folders are told apart', async () => {
     const x = pc(root, { folders: () => [seller, buyer] });
     val(await x.docs.index('d1', [folder(seller), folder(buyer)]));
     await x.docs.settled('d1');
-    expect(x.docs.unread!('d1')).toEqual(['Buyer VDR/03 Legal', 'Seller VDR/03 Legal']);
+    expect(unreadPaths(x)).toEqual([path.join(buyer, '03 Legal'), path.join(seller, '03 Legal')]);
+    expect(x.docs.unread!('d1').map(({ noticePath }) => noticePath))
+      .toEqual(['Buyer VDR/03 Legal', 'Seller VDR/03 Legal']);
   } finally { (fs as any).readdirSync = realSync; (fs.promises as any).readdir = realAsync; }
 }, processTimeout);
 
@@ -228,13 +235,13 @@ it('a PC whose reading is older than a folder, or whose copy does not hold it, d
     val(await laptop.docs.index('d1', [folder(vdr)]));
     await laptop.docs.settled('d1');
     barred = false;
-    expect(laptop.docs.unread!('d1')).toEqual(['09 Clean team']);
-    expect(office.docs.unread!('d1')).toEqual(['09 Clean team']);
+    expect(unreadPaths(laptop)).toEqual([path.join(vdr, '09 Clean team')]);
+    expect(unreadPaths(office)).toEqual([path.join(vdr, '09 Clean team')]);
     hidden = true;
     await office.docs.freshen!('d1');
     await office.docs.settled('d1');
     // the office's copy without it: still unread
-    expect(laptop.docs.unread!('d1')).toEqual(['09 Clean team']);
+    expect(unreadPaths(laptop)).toEqual([path.join(vdr, '09 Clean team')]);
     hidden = false;
     expect(val(await office.docs.freshen!('d1'))).toBe('running');
     await office.docs.settled('d1');
@@ -266,8 +273,8 @@ it(
     expect(laptop.docs.unread!('d1')).toEqual([]);                                  // the office took it in (empty)
     officeToo = true; for (let i = 0; i < 5; i++) put(vdr, `30 Clean team/Doc ${i}.csv`, csv(`c${i}`));
     expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');
-    expect(laptop.docs.unread!('d1')).toEqual(['30 Clean team']);
-    expect(office.docs.unread!('d1')).toEqual(['30 Clean team']);
+    expect(unreadPaths(laptop)).toEqual([path.join(vdr, '30 Clean team')]);
+    expect(unreadPaths(office)).toEqual([path.join(vdr, '30 Clean team')]);
     expect(val(await office.docs.freshen!('d1'))).toBe('same');                     // said once
   } finally { undo(); }
 }, processTimeout);
@@ -280,10 +287,10 @@ it('a closed folder that is renamed is named by its new name only', async () => 
   const undo = bar(() => [a, b]);
   try {
     const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
-    expect(x.docs.unread!('d1')).toEqual(['30 Clean team']);
+    expect(unreadPaths(x)).toEqual([path.join(vdr, '30 Clean team')]);
     fs.renameSync(a, b);
     expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');
-    expect(x.docs.unread!('d1')).toEqual(['30 Clean team (restricted)']);
+    expect(unreadPaths(x)).toEqual([path.join(vdr, '30 Clean team (restricted)')]);
     expect(val(await x.docs.freshen!('d1'))).toBe('same');
   } finally { undo(); }
 }, processTimeout);
@@ -337,10 +344,12 @@ for (const how of ['renamed', 'removed'] as const) it(
     if (how === 'renamed') fs.renameSync(clean, path.join(vdr, '30 Clean team (old)')); else fs.rmSync(clean,
       { recursive: true });
     // for 30 days the laptop still counts as in use, and the folder as closed to it; after that, not
-    for (const day of [0, 1, 2, 31, 32, 60]) { setSkew(day * 86_400_000);
-    val(await office.docs.freshen!('d1'));
-    await office.docs.settled('d1');
-    expect(office.docs.unread!('d1')).toEqual(day < 30 ? ['30 Clean team'] : []); }
+    for (const day of [0, 1, 2, 31, 32, 60]) {
+      setSkew(day * 86_400_000);
+      val(await office.docs.freshen!('d1'));
+      await office.docs.settled('d1');
+      expect(unreadPaths(office)).toEqual(day < 30 ? [clean] : []);
+    }
   } finally { undo(); setSkew(0); }
 }, processTimeout);
 
@@ -366,7 +375,7 @@ it(
     fs.rmdirSync(clean);
     // only the office's copy loses it (here, the one copy: the laptop is barred from it anyway)
     expect(val(await office.docs.freshen!('d1'))).toBe('running'); await office.docs.settled('d1');
-    expect(laptop.docs.unread!('d1')).toEqual(['30 Clean team']);
+    expect(unreadPaths(laptop)).toEqual([path.join(vdr, '30 Clean team')]);
     // the laptop, still in use, still may not open it
     expect(val(await office.docs.freshen!('d1'))).toBe('same');
   } finally { undo(); }
@@ -381,9 +390,11 @@ it('a PC in use that may not open a folder keeps counting it as closed while not
   const undo = bar(() => [clean]);
   try {
     const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
-    for (const day of [1, 10, 29, 30, 31, 40, 60]) { setSkew(day * 86_400_000);
-    expect(val(await x.docs.freshen!('d1'))).toBe('same');
-    expect(x.docs.unread!('d1')).toEqual(['30 Clean team']); }
+    for (const day of [1, 10, 29, 30, 31, 40, 60]) {
+      setSkew(day * 86_400_000);
+      expect(val(await x.docs.freshen!('d1'))).toBe('same');
+      expect(unreadPaths(x)).toEqual([clean]);
+    }
   } finally { undo(); setSkew(0); }
 }, processTimeout);
 

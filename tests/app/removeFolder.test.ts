@@ -1,3 +1,4 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // Taking a folder off a deal, and Undo, on the real record store.
 import { describe, it, expect } from 'vitest';
@@ -16,7 +17,7 @@ import {
   foldersWithRemoved,
 } from '../../src/app/commands/deals';
 
-class Mem implements Folder {
+class Mem extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }

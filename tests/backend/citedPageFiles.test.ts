@@ -1,9 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, it } from 'vitest';
-import { hashBytes } from '../../src/backend/documents';
+import { expect, it, vi } from 'vitest';
+import { sha256 } from '../../src/domain/sha256';
 import { idOf, keepLines, pc, pdf, put, tmp, val } from './docsKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('returns usable local PDF paths after reading more than 500 cited documents', async () => {
   const root = tmp();
@@ -14,7 +17,7 @@ it('returns usable local PDF paths after reading more than 500 cited documents',
   }));
   for (const file of files) put(vdr, file.name, file.bytes);
   keepLines(root, files.map(({ name, bytes }) => ({
-    v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: hashBytes(bytes),
+    v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
     name, folder: vdr, rel: name, size: bytes.length, pages: 1, words: ['facility', 'agreement'],
   })));
   const { docs } = pc(root, 'office');

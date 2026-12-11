@@ -37,7 +37,7 @@ it('rejects a new citation to a file deleted during the model call', async () =>
     if (!call.system?.includes('You work in turns')) return '{}';
     fs.rmSync(path.join(room, removed.name), { force: true });
     return JSON.stringify({
-      text: 'Contract 0 [1]. Contract 1 [2].',
+      text: 'Contract 0 [^1]. Contract 1 [^2].',
       sources: [
         { doc: removed.docId, page: 1, quote: 'Contract 0' },
         { doc: kept.docId, page: 1, quote: 'Contract 1' },
@@ -249,7 +249,7 @@ it.each([false, true])('drops an earlier source and its kept context after remov
   const svc = new StandInService((call) => {
     if (!call.conversation) return '{}';
     return JSON.stringify({
-      text: 'Contract 0 [1]. Contract 1 [2].',
+      text: 'Contract 0 [^1]. Contract 1 [^2].',
       sources: [
         { doc: removed.docId, page: 1, quote: 'Contract 0' },
         { doc: kept.docId, page: 1, quote: 'Contract 1' },
@@ -390,7 +390,7 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
     }
     if (prompt.includes('Write up this risk on the deal')) {
       return JSON.stringify({
-        paragraphs: ['Contract 0 [1]. Contract 1 [2].'],
+        paragraphs: ['Contract 0 [^1]. Contract 1 [^2].'],
         sources: [
           { doc: removed.docId, page: 1, quote: 'Contract 0' },
           { doc: kept.docId, page: 1, quote: 'Contract 1' },
@@ -412,7 +412,7 @@ it('rechecks a completed risk write-up when its memo summary runs later', async 
   const ai = nodeAi({ docs, keeper, service: svc, repo, width: 2, retry: { sleep: async () => {} } });
   const memo = val(await ai.memo!('d1'));
   expect(memo.risks?.flatMap((risk) => risk.sources ?? []).map(({ docId }) => docId)).toEqual([kept.docId]);
-  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1 [1].');
+  expect(memo.risks?.flatMap((risk) => risk.body ?? []).join(' ')).toBe('Contract 0. Contract 1 [^1].');
 }, processTimeout);
 
 it('keeps a risk group but drops its write-up when every risk source is gone', async () => {
@@ -425,7 +425,7 @@ it('keeps a risk group but drops its write-up when every risk source is gone', a
     }
     if (prompt.includes('Write up this risk on the deal')) {
       return JSON.stringify({
-        paragraphs: ['Contract 0 [1].'],
+        paragraphs: ['Contract 0 [^1].'],
         sources: [{ doc: removed.docId, page: 1, quote: 'Contract 0' }],
       });
     }

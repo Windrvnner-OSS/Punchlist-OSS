@@ -12,6 +12,8 @@
  * drafts that crossed each other (two PCs drafting at once, a discard beside a new request), a delete beside a draft, a
  * draft changed in the same step as anything else (Use as response, say). The software never picks between two drafts.
  */
+import { appendAll } from '../domain/appendAll';
+import { maxOf } from '../domain/extrema';
 import { sameContent } from '../domain/versions';
 import type { Ver } from './changeLines';
 import { standingParents, type VersionGraph } from './changeLogHeads';
@@ -79,7 +81,7 @@ export class DraftFold {
       : heads.filter((w) => heads.every((g) => g === w || this.carries(w, g, lines.get(g.ver)!)));
     if (!winners.length || !winners.every((w) => sameDraft(w, winners[0]))) return null;
     const draft = draftOf(winners[0]);
-    const schema = Math.max(...winners.map((w) => w.schema));
+    const schema = maxOf(winners, (winner) => winner.schema);
     const groups = this.groupCarrying(heads, draft, schema, shownHeads);
     // A version that changed only the draft since it parted from another says nothing that one does not, now it has the
     // draft. Equal versions can have different histories, so a group is let go only when every version in it is such a
@@ -177,7 +179,7 @@ export class DraftFold {
       const ver = todo.pop()!;
       if (out.has(ver) || this.graph.withdrawn(ver)) continue;
       out.add(ver);
-      todo.push(...(this.graph.version(ver)?.base ?? []));
+      appendAll(todo, this.graph.version(ver)?.base ?? []);
     }
     return out;
   }

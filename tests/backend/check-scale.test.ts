@@ -16,7 +16,7 @@ const raised = (it: { text: string }) => +/point (\d+)/.exec(it.text)![1] % 40 =
 const reply = (c: Call) => ({ items: itemsIn(c).map((it) => { const k = +/point (\d+)/.exec(it.text)![1];
   return k % 40 ? { id: it.tag, ...OK(c) }
     : { id: it.tag, result: 'finding', title: `Point ${k} differs from the term sheet`, workstream: 'Legal',
-      body: ['It differs. [1]'], sources: [{ doc: nth(c, 1), page: 2 }] }; }) });
+      body: ['It differs. [^1]'], sources: [{ doc: nth(c, 1), page: 2 }] }; }) });
 
 it(`Check again on ${N.toLocaleString('en-US')} items and their findings takes seconds, not minutes`, async () => {
   const s = setup(reply, { d1: [FA] }, {

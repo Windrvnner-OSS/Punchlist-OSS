@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
-import { chatgptSignIn, RefreshUnavailable } from '../../src/host/chatgptSignIn';
+import { RefreshUnavailable } from '../../src/host/accountHost';
+import { chatgptSignIn } from '../../src/host/chatgptSignIn';
 import { browserThat, ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { noted } from '../../src/ports/errorNotes';
 

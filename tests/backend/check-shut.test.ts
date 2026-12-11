@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // A check while a folder of the data room may not be opened by this person: the check agent never sees, finds or cites
 // a document in it, and an item whose search could only have been answered there waits, naming the folder, while the
@@ -10,6 +11,8 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { roomPath } from '../../src/backend/roomPath';
 import { familyLinkId } from '../../src/domain/familyLink';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 // The control file's `limits.modelAtOnce`: one test below needs the runs of a check to go one after another.
 const setting = vi.hoisted(() => ({ atOnce: 4 }));

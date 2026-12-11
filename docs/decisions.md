@@ -65,8 +65,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   command and Draft all entry shows it.
 - Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
 - Decision: A caught error is wrapped only with `chained`, which keeps it as the `cause`; it is ignored only through
-  `expected` (the one named code or class) or `noted` (recorded in the failure log). A lint rule fails the build on a
-  catch that names no error, never uses it, or throws a new error without it, in `src`, `tests` and `scripts`.
+  `expected` (the one named code or class) or `noted` (records the full tagged diagnostic, including aggregate
+  members, #2039). A lint rule fails the build on a catch that names no error, never uses it, or throws a new error
+  without it, in `src`, `tests` and `scripts`.
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
@@ -75,8 +76,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The failure log is kept in its own log file, not in preferences.json. It uses numbered files in this PC's
   local folder, rotated like the usage log.
 - A used draft, or a response taken from a conversation, keeps its label and sources only until a person changes its words.
-- Drafting quotes, word for word and with credit, a response already given to the same question, then adds what the
-  documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
+- Drafting quotes a response already given to the same question, with credit and its exact plain words and spacing,
+  then adds what the documents say. When a response is drafted, a model searches the Q&A log among questions marked Answered or
   Closed that have a response (#1571). Before writing a new gap question, the model instead searches
   every question in the log that is not already linked to an item or finding or in two versions, whatever its
   status or response (#1961). The model sees questions by
@@ -164,7 +165,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Findings
 
-- Findings have no codes and are named by title everywhere; no id is ever cited.
+- Error, refusal and conflict messages and error logs keep full detail, naming a record with its id next to its
+  title, for findings and checklist items alike; what a person sees on screen is a sanitized message with no ids.
+  Leaving ids off the screen is a display choice only: ids stay in all data, CLI output and logs.
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and **Update from Documents**.
 - The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
@@ -233,7 +236,26 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The caller sets whether a check is a quick look, so a full check asks for a citation whatever the tier models are
   (#43).
 - Code checks that every sentence of a cited answer has a citation with a document, a page or cell, and a quote,
-  or is labelled `[absent]`.
+  or is labelled `[^absent]`.
+- Decision: citation markers are `[^n]` and `[^absent]` unless followed by `:`. A citation written `[^1]:`
+  is prose and is sent back when it is the sentence's only citation (#1482, #9).
+- Decision: a numeric marker that names no source is invalid in a model draft and is sent back. A marker in a
+  person's typed text is literal, not a source reference (#1482, #2062).
+- Decision: Anything sent to a counterparty omits attached citations.
+- Decision: Q&A log cells and exports leave out attached citations, retaining literal text. An import compares the
+  cell with that plain form (#288, #2062).
+- Decision: finding detail stores citations as explicit pieces apart from literal text. A plain replacement carries no
+  active citation in that paragraph. Sources stay unchanged, and the old pieces and their source mapping remain in
+  history and Undo (#2062).
+- Decision: a based change with numeric finding citations requires the observed sources as an exact ordered prefix
+  of the current list. It binds citations only to that prefix. A plain-only edit can omit the observation (#2062).
+- Decision: memos use footnotes for present sources. If all finding sources are gone, the memo keeps the finding's
+  prose without those references (#2062).
+- Decision: Q&A drafts and responses store citations as pieces apart from literal text. A new draft quotes earlier
+  responses with credit and exact plain words and spacing. Old atoms stay with the original response and its sources.
+  A source-free draft only quotes earlier responses (#287, #288, #2062).
+- Decision: accepting a sourced draft omits absence atoms from the response only. The prior draft and its exact
+  pieces remain available in history and Undo (#2062).
 - Word (.docx, .docm, .doc, .rtf) quotes are matched word for word against the file's own text. The converter supplies
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
@@ -284,6 +306,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
+- Decision: Every committed pending reply gets a terminal save under its original account. A turn that loses its
+  scope or is superseded before starting settles as failed without asking the model or replacing a peer (#2100).
+- Decision: A released conversation follow-up retries only on explicit resume. Polling reacts to conversation and
+  delivery changes and does not retry released work (#2100).
 - Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
   and accents and count spaces and punctuation within the phrase. “Contrac” finds “contract”, “cat” does not
   find “location”, and “lock up” does not find “lock-up” (#1889).
@@ -413,6 +439,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
 - Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
+- Meaning search is optional: document search uses keywords and logs the error when its model is missing (#2163).
 - Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
   (#1823).
 - Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).
@@ -441,6 +468,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - LibreOffice ends with the host after a crash or a kill: on Linux through the parent-death signal (`setpriv`), on
   Windows through the child job object and its own parent monitor. A settings folder is named for its owner process;
   the next start ends any leftover on Linux and removes an ended owner's folder (#2047).
+- Decision: LibreOffice's Windows process-tree stop starts `taskkill /T /F` without waiting for it. If it fails to
+  start or fails, the stop keeps the exact error in the failure log and tries to kill the main process directly if
+  it is still running (#2130).
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
@@ -526,11 +556,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
 - Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
   and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
-  without appending locally, and heal repairs a local failure after a shared commit. Conversations commit locally,
-  one line at a time, and heal shares any refused lines. An append that throws counts as written when a read
+  without appending locally, and heal repairs a local failure after a shared commit. An append that throws counts as
+  written when a read
   confirms the whole line landed (not when there is no local copy). A local fragment is cut by bytes before the next append. Heal marks a shared fragment
   and restores missing lines without sharing the fragment. Reads wait for busy files. The pending-attempt sidecar
   alone guards refused change lines (#2071, #784, #756, #424).
+- Conversations commit one sealed save locally, then share the same bytes. Unconfirmed delivery stays Pending.
+  A replacement, including a reply completion, names the exact predecessor ID and digest (#2100).
 - The app carries no compatibility code for builds or data from before its release; the schema version gate stays
   (#1119).
 - A damaged undo journal (each PC's record of its actions, used for Undo and to recover interrupted work) is set aside, and its complete entries are still offered.
@@ -704,6 +736,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 - The standard checks use the real backend with stand-in model services. Run the opt-in live checks when requested.
 - Use test fixtures and stand-ins for routine verification.
+- A test deadline may add its few lines to a test file already over the size limit; splitting oversized test files
+  is tracked in #2162.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
 - The required GitHub checks (`check`, `cli-windows` and `pr-body-attribution`) and an adversarial review gate merging.
@@ -736,13 +770,15 @@ decisions. Beyond it, these rules apply:
   accents is saved.
 - Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
+- A spacing-only edit keeps each citation atom with its preceding word. Changed words carry no active citations.
+  History and Undo retain the previous pieces and their source mapping (#1215, #288, #2062).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
 - A `Co-authored-by` trailer already on `main` does not block work: the attribution check skips those commits by id and refuses every new AI co-author trailer (#877, #1560).
 - Every commit a branch adds is authored and committed by the contributor, the Codex relay identity, or GitHub (the merge from `main`); the attribution check refuses any other identity, so a squash merge adds no `Co-authored-by` trailer.
 - A pull request's title and description never carry AI-tool or person attribution. A read-only workflow names
   each offending line and never edits the pull request (#1808).
-- Never guess identities. Never cite finding codes.
+- Never guess identities.
 - The unused references module is removed (#770).
 - Deleting a finding or a question requires approval, as do removing a folder and a list swap that turns items off;
   each keeps its Undo.

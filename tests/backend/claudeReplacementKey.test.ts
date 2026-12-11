@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { fakeApi } from './claudeStandIn';
 
 const refusedKey = 'fixture-rejected-key';
@@ -34,7 +34,7 @@ it.each([
   });
 
   const thrown: unknown = await service.complete({ model: 'fast', prompt: 'q' }).catch((error) => error);
-  const text = errorChainText(thrown);
+  const text = errorText(thrown);
   expect(text).toMatch(/401.*Invalid key \*\*\*/);
   expect(text).not.toContain(refusedKey);
   expect(text).toContain(unavailable);
@@ -56,5 +56,5 @@ it('retains the signed-out marker from the real token holder after a credential 
   });
   const thrown: unknown = await service.complete({ model: 'fast', prompt: 'q' }).catch((error) => error);
   expect(thrown).toMatchObject({ code: 'unreachable', signedOut: true, cause: { signedOut: true } });
-  expect(errorChainText(thrown)).toContain('401');
+  expect(errorText(thrown)).toContain('401');
 });

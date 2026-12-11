@@ -1,8 +1,11 @@
+import { pathToFileURL } from 'node:url';
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
+import { waitForStep } from '../deadlines';
 import childProcess, { type ChildProcess } from 'node:child_process';
-import { EventEmitter, on, once } from 'node:events';
+import { EventEmitter, on } from 'node:events';
 import fs from 'node:fs/promises';
+import { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
@@ -37,6 +40,7 @@ test('checks outside access as a rebuild-time Boolean', () => {
 const roots: string[] = [];
 const endpoints: string[] = [];
 const children: ChildProcess[] = [];
+const observed = new Map<ChildProcess, ReturnType<typeof reapAtTestEnd>>();
 const opened = new Map<ChildProcess, number>();
 const unavailable = { ok: false, error: { kind: 'rejected', reason: 'unavailable' } };
 const busy = { ok: false, error: { kind: 'rejected', reason: 'busy' } };
@@ -50,7 +54,6 @@ let badBootstrap = false;
 async function buildPair(name: string, outside: boolean) {
   const outDir = path.join(output, name);
   await buildHostFixture(outDir, [hostConnectFixturePlugin(outside)]);
-  const { pathToFileURL } = await import('node:url');
   return (await import(/* @vite-ignore */ pathToFileURL(path.join(outDir, 'connect.mjs')).href)).connectOrStart;
 }
 beforeAll(async () => {
@@ -63,12 +66,6 @@ beforeAll(async () => {
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
 });
-async function reap(child: ChildProcess, signal?: NodeJS.Signals) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, 'exit');
-  if (signal) child.kill(signal);
-  await exited;
-}
 
 beforeEach(() => onTestFinished(async () => {
   vi.restoreAllMocks();
@@ -77,6 +74,7 @@ beforeEach(() => onTestFinished(async () => {
   beforeOwnership = undefined;
   badBootstrap = false;
   children.length = 0;
+  observed.clear();
   opened.clear();
   if (process.platform !== 'win32') {
     for (const endpoint of endpoints) await fs.rm(path.dirname(endpoint), { recursive: true, force: true });
@@ -99,7 +97,7 @@ function observeLaunch() {
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
     });
     // This spy owns the fork handle, not handles inherited by detached host work.
-    reapAtTestEnd(child, 'the observed host launch', 'exit');
+    observed.set(child, reapAtTestEnd(child, 'the observed host launch', 'exit'));
     children.push(child);
     child.stderr?.on('data', (chunk) => process.stderr.write(chunk));
     child.on('message', (message) => {
@@ -145,7 +143,7 @@ test('closes a quiet hello then attaches without reading prerequisites or changi
   const third = resultValue(await attach());
   expect(third.epoch).toBe(first.epoch);
   await third.close();
-  await reap(children[0], 'SIGKILL');
+  await observed.get(children[0])!.stop('hard');
   const replacement = resultValue(await enabled(install));
   expect(replacement.installId).toBe(first.installId);
   expect(replacement.epoch).not.toBe(first.epoch);
@@ -180,7 +178,7 @@ test('a missing folder, a non-folder or missing Office is refused without launch
   saveSharedFolder(localPath, shared);
   expect(await enabled({ ...install, soffice: () => null })).toMatchObject({
     ok: false,
-    error: { message: 'Install LibreOffice and check that any saved Punchlist folder can be opened.' },
+    error: { message: 'Install LibreOffice.' },
   });
   expect(spawn).not.toHaveBeenCalled();
   expect(opened.size).toBe(0);
@@ -221,7 +219,7 @@ test('racing starters compose one backend', async () => {
   barrier = true;
   const held = new Promise<ChildProcess>((resolve) => { onHeld = resolve; });
   const starting = enabled(install);
-  const child = await held;
+  const child = await waitForStep(held, 'the starter to reach its launch barrier');
   try {
     expect(await enabled(install)).toMatchObject(busy);
     expect(await disabled(install)).toMatchObject(unavailable);
@@ -270,21 +268,55 @@ test('a spawned contender loses ownership without composing', async () => {
   barrier = true;
   const held = new Promise<ChildProcess>((resolve) => { onHeld = resolve; });
   const attempts = [enabled(install), enabled(install)];
-  await ready;
-  for (const child of contenders) child.send('release');
-  const owner = await held;
-  try {
-    expect(await Promise.race(attempts)).toMatchObject(busy);
-    expect(opened.size).toBe(0);
-  } finally {
-    owner.send('release');
-  }
+  const finished = Promise.race(attempts);
+  const finishedEarly = finished.then((result) => {
+    throw new Error('A launch finished before the contenders were released', {
+      cause: result.ok ? undefined : result.error,
+    });
+  });
+  await waitForStep(Promise.race([ready, finishedEarly]), 'both starters to reach ownership', 25_000);
+  const [owner, contender] = contenders;
+  owner.send('release');
+  // On Linux the abstract reservation precedes the public listener. A loser probing in that gap can launch again.
+  // The child released first cannot lose, because the other is parked at `before ownership` until it is released.
+  expect(await waitForStep(Promise.race([held, finishedEarly]), 'the released starter to pause', 25_000)).toBe(owner);
+  contender.send('release');
+  expect(await finished).toMatchObject(busy);
+  expect(opened.size).toBe(0);
+  owner.send('release');
   const results = await Promise.all(attempts);
   const connections = results.flatMap((result) => result.ok ? [result.value] : []);
   expect(connections).toHaveLength(1);
   expect(spawn).toHaveBeenCalledTimes(2);
   expect([...opened.values()]).toEqual([1]);
   for (const connection of connections) await connection.close();
+}, processTimeout);
+
+function refuseSocketConnection(this: Socket) {
+  queueMicrotask(() => this.destroy(Object.assign(new Error('No host endpoint'), { code: 'ENOENT' })));
+  return this;
+}
+
+test('an endpoint still occupied at the launch deadline reports the last launch cause', async () => {
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  vi.spyOn(Socket.prototype, 'connect').mockImplementation(refuseSocketConnection);
+  let attempts = 0;
+  vi.spyOn(childProcess, 'fork').mockImplementation(() => {
+    // Stand in for a child that cannot bind an endpoint that still refuses connections.
+    const child = Object.assign(new EventEmitter(), { connected: false, unref() {} });
+    const message = `Bind refused on launch attempt ${++attempts}`;
+    queueMicrotask(() => child.emit('message', { kind: 'startupFailed', code: 'EADDRINUSE', message }));
+    return child as ChildProcess;
+  });
+  const result = await enabled(install);
+  expect(attempts, JSON.stringify(result)).toBeGreaterThan(1);
+  expect(result).toMatchObject({
+    ok: false,
+    error: {
+      kind: 'rejected', reason: 'busy', message: expect.stringContaining(`Bind refused on launch attempt ${attempts})`),
+    },
+  });
 }, processTimeout);
 
 test('fatal startup releases ownership for a new start', async () => {
@@ -302,6 +334,20 @@ test('fatal startup releases ownership for a new start', async () => {
   await fs.rmdir(blocked);
   await resultValue(await enabled(install)).close();
 }, processTimeout);
+
+test('a host disconnect during startup renders the bootstrap error once', async () => {
+  observeLaunch();
+  const { install, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  // This test starts at an absent endpoint and exercises the real child bootstrap, not Unix socket permissions.
+  vi.spyOn(Socket.prototype, 'connect').mockImplementationOnce(refuseSocketConnection);
+  beforeOwnership = (child) => { child.disconnect(); };
+  const result = await enabled(install);
+  if (result.ok) throw new Error('Expected a startup failure');
+  expect(result.error.message.match(/Host disconnected during startup/g)).toHaveLength(1);
+  expect(result.error.message).toContain("The host's log files are in");
+}, processTimeout);
+
 function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string, env = process.env) {
   const events = new EventEmitter();
   const child = startChild({
@@ -371,7 +417,7 @@ test('post-ownership setup failure releases ownership before reporting failure',
   barrier = false;
   await resultValue(await enabled(install)).close();
   expect(spawn).toHaveBeenCalledTimes(2);
-  await reap(children[0]);
+  await observed.get(children[0])!.result;
   expect(children[0].exitCode).toBe(1);
 }, processTimeout);
 
@@ -453,7 +499,7 @@ test('dropped catalog requests settle as unreachable when the host dies', async 
   const outside = resultValue(await enabled(install));
   try {
     const waiting = outside.catalog.dispatch({ name: 'ListDeals', input: {} });
-    await accepted;
+    await waitForStep(accepted, 'the child to hold the catalog request');
     await child.stop('hard');
     expect(await waiting).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   } finally {
@@ -468,7 +514,7 @@ test('an incompatible bootstrap stops the child it launched', async () => {
   badBootstrap = true;
   expect(await enabled(install)).toMatchObject(unavailable);
   expect(children[0].connected).toBe(false);
-  await reap(children[0]);
+  await observed.get(children[0])!.result;
   expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull();
   badBootstrap = false;
   await resultValue(await enabled(install)).close();

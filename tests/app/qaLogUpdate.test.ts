@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import { afterAll, afterEach, describe, expect, it, vi, type Mock } from 'vitest';
@@ -15,6 +16,9 @@ import { ok } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
+import { waitForStep } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const setting = vi.hoisted(() => ({ logRetries: 40, logRetryEvery: 30_000 }));
 vi.mock('../../src/control', async (original) => {
@@ -124,7 +128,7 @@ it('finishes an update when a first log response arrives for a question deleted 
 
   const held = holdSave(save, WRITTEN);
   const update = updateQaLog(store, dealId);
-  await held.entered;
+  await waitForStep(held.entered, 'the first log response save to start');
   try {
     expect((await store.dispatch(DeleteQuestion, { dealId, questionId: deleted.id })).ok).toBe(true);
   } finally {
@@ -335,7 +339,7 @@ it('refuses a second update for the same deal while the file save is pending', a
   const { store, dealId, read, save } = await fixture();
   const held = holdSave(save, WRITTEN);
   const first = updateQaLog(store, dealId);
-  await held.entered;
+  await waitForStep(held.entered, 'the first Q&A log save to start');
   try {
     expect(await updateQaLog(store, dealId)).toEqual({ kind: 'busy' });
     expect(read).toHaveBeenCalledTimes(1);
@@ -420,7 +424,7 @@ it('leaves the replacement log and app cells alone when reassociated during a sa
   table.rows[1][2] = 'The lender added a response.';
   const held = holdSave(save, WRITTEN);
   const updating = updateQaLog(store, dealId);
-  await held.entered;
+  await waitForStep(held.entered, 'the Q&A log save before reassociation');
   let replacement: ReturnType<typeof logOf>;
   try {
     const name = logOf(store, dealId)!.name;

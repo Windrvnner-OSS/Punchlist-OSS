@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Every issue an outside advisor raises in a report is a finding (docs/decisions.md, Findings;
 // reports.ts).
@@ -34,6 +35,8 @@ import { asRecord } from '../../src/backend/documentData';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];
@@ -263,7 +266,7 @@ describe('third-party reports at deal scale', () => {
     for (const f of findings.values()) {
       expect(f.issue!.sources.length).toBe(1);
       expect(f.issue!.sources[0].loc).toMatch(/^p\. \d+$/);
-      expect(f.issue!.body[0]).toContain('[1]');
+      expect(f.issue!.body[0]).toContain('[^1]');
     }
     // the tax opinion, unclear from its path, was looked at and read; the legal opinions it said are not reports were
     // not
@@ -589,7 +592,7 @@ describe('third-party reports at deal scale', () => {
             ? {
                 title: 'Two lease parcels lack recorded memoranda',
                 workstream: 'Legal',
-                body: ['Raised again. [1]'],
+                body: ['Raised again. [^1]'],
                 next: '',
                 sources: [{ doc: reportId(prompt), page: 4 + i }],
                 earlier: 'f_closed',
@@ -711,7 +714,7 @@ describe('third-party reports at deal scale', () => {
                   covered: 'f_closed',
                   title: 'Lease parcels unrecorded',
                   workstream: 'Legal',
-                  body: ['Raised again. [1]'],
+                  body: ['Raised again. [^1]'],
                   next: '',
                   sources: [{ doc: reportId(prompt), page: 4 }],
                 },
@@ -825,7 +828,7 @@ describe('third-party reports at deal scale', () => {
             ? {
                 ...x,
                 title: 'Inverter warranty shorter than the debt tenor',
-                body: ['Again. [1]'],
+                body: ['Again. [^1]'],
                 sources: [{ doc: reportId(prompt), page: 3 }],
               }
             : x,
@@ -1070,7 +1073,7 @@ describe('third-party reports in the app’s checks', () => {
     const docs = recs().filter((r) => r.name === 'Legal Due Diligence Report.pdf');
     const s = setupReports(script, { d1: docs }, { shared: new Mem(), installId: 'pc1', checklist, reports: script });
     await deal(s.repo);
-    const body = ['The offtaker has not consented to the assignment of the PPA. [1]'];
+    const body = ['The offtaker has not consented to the assignment of the PPA. [^1]'];
     val(
       await s.repo.transaction({
         writes: [
@@ -1137,7 +1140,7 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
       advisor: 'Counsel',
       issues: [
         { covered: 'f_open', sources: [{ doc: reportId(prompt), page: 3 }] },
-        { title: 'Lease parcels unrecorded', earlier: 'f_closed', workstream: 'Legal', body: ['Again. [1]'],
+        { title: 'Lease parcels unrecorded', earlier: 'f_closed', workstream: 'Legal', body: ['Again. [^1]'],
           sources: [{ doc: reportId(prompt), page: 4 }] },
       ],
     });
@@ -1153,7 +1156,7 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
     await sweep(k);
     const unusable = calls.find((c) => c.kind === 'report')!.unusable!;
     const reply = (body: string[]) => JSON.stringify({ advisor: 'Counsel', issues: [{ title: 'T', body }] });
-    expect(await unusable(reply(['A fact. [1]']))).toBe(false);
+    expect(await unusable(reply(['A fact. [^1]']))).toBe(false);
     expect(await unusable(reply(['It is set at 1.25x. '.repeat(2_000)]))).toBe(true);
   });
 

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
+import { chained } from '../../src/domain/errors';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,7 +34,7 @@ const codecs = [
 
 async function workbook(codec: SpreadsheetCodec, to: string) {
   const file = await codec.read(fs.readFileSync(to), path.basename(to));
-  if (!file.ok) throw new Error(file.error.message);
+  if (!file.ok) throw chained(file.error.message, file.error);
   return file.value;
 }
 

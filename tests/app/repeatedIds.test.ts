@@ -1,11 +1,14 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { AddDealItems, SetItemsOff } from '../../src/app/commands/checklist';
 import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
 import { EditDeal } from '../../src/app/commands/deals';
 import { SetQuestionsStatus } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { largeDeal, make, operations } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function bigDeal() {
   const made = make();

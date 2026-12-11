@@ -53,7 +53,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (bundle) await rm(bundle, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function startCli(env: NodeJS.ProcessEnv, argv: string[], input?: string) {
   return runProviderChild({

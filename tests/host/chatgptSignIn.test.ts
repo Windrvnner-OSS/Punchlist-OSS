@@ -56,15 +56,22 @@ describe('signing in with a ChatGPT account', () => {
     expect(asked.searchParams.has('agent_name_hint')).toBe(false);
   });
 
+  const verificationFailed = /ID token was refused: verification failed/;
   it.each([
-    ['missing client', () => ({}), {}, /did not name this app's client/],
-    ['missing plan permission', undefined, { scope: 'openid profile email offline_access' }, /did not allow/],
-    ['wrong audience', undefined, { audience: 'someone-else' }, /ID token was refused: another audience/],
-    ['wrong signature', undefined, { key: wrongKey }, /ID token was refused: its signature does not match/],
-    ['expired ID token', undefined, { exp: 1 }, /ID token was refused: it has expired/],
-  ] as const)('saves no credentials for %s', async (_name, callback, over, reason) => {
+    ['missing client', () => ({}), {}, /did not name this app's client/, undefined],
+    ['missing plan permission', undefined,
+      { scope: 'openid profile email offline_access' }, /did not allow/, undefined],
+    ['wrong audience', undefined, { audience: 'someone-else' }, verificationFailed, { claim: 'aud' }],
+    ['wrong issuer', undefined, { issuer: 'https://other.example.test' }, verificationFailed, { claim: 'iss' }],
+    ['wrong signature', undefined, { key: wrongKey }, verificationFailed,
+      { code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED' }],
+    ['expired ID token', undefined, { exp: 1 }, verificationFailed, { code: 'ERR_JWT_EXPIRED', claim: 'exp' }],
+  ] as const)('saves no credentials for %s', async (_name, callback, over, reason, cause) => {
     const { seen, store, writes, run } = setup(over);
-    await expect(run(callback)).rejects.toThrow(reason);
+    await expect(run(callback)).rejects.toMatchObject({
+      message: expect.stringMatching(reason),
+      ...(cause ? { cause } : {}),
+    });
     const hostId = seen.url!.searchParams.get('ext_agent_host_id');
     expect(hostId).toMatch(/^urn:uuid:[0-9a-f-]{36}$/);
     expect(writes).toEqual([{ hostId }]);

@@ -5,8 +5,7 @@ import {
   deal, itemsIn, runState, setup, val, type Call,
   recordMatches
 } from './reviewKit';
-import { exact, invented, source, good, bad, room, firstSentence, CREDIT } from './quoteSendBackKit';
-import { pageText } from './quoteSendBackKit';
+import { exact, invented, source, good, bad, room, firstSentence, CREDIT, pageText } from './quoteSendBackKit';
 
 const findingWritesPerGroup = 250;
 

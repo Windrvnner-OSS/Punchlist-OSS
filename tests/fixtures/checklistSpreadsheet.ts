@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import type { SpreadsheetCodec } from '../../src/ports';
@@ -20,6 +21,6 @@ export async function portfolioFile(questions: string[]) {
     [workstream, '', 'Outstanding'],
     rows[0],
   ]);
-  if (!encoded.ok) throw new Error(encoded.error.message);
+  if (!encoded.ok) throw chained(encoded.error.message, encoded.error);
   return new File([encoded.value.bytes.slice().buffer], 'Portfolio checklist.ods');
 }

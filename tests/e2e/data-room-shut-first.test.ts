@@ -5,6 +5,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, vi } from 'vitest';
+import path from 'node:path';
 import { pcApp, newDeal, untilIndexed } from './kit';
 import { N_DOCS, LIST, model, room, val, recs, close } from './awayKit';
 
@@ -16,7 +17,8 @@ describe('a folder in the data room closed from the first indexing', () => {
       dealId = await newDeal(A, 'Proseware', vdr, processTimeout);
       const r = val(await A.backend.ai.checkAll!({ dealId })); await A.backend.idle();
       expect(recs(A, dealId).length).toBeLessThan(N_DOCS);                                             // its files were never recorded
-      expect(r.at).toBeNull(); expect(r.unread).toEqual(['Legal D']);                                  // and says why, naming the folder                                                                          // so the check is not of everything
+      expect(r.at).toBeNull();
+      expect(r.unread?.map((entry) => entry.path)).toEqual([path.join(vdr, 'Legal D')]);
     } finally { open(); open = () => {}; }
     // it opens: the look at the deal's folders (as before a check) reads it, and the check is complete
     expect(val(await A.backend.docs.freshen!(dealId))).toBe('running');

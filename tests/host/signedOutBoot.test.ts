@@ -14,7 +14,7 @@ import { fixture, processTimeout, seed, processWait } from './hostLifecycleHarne
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const clean of cleanups.splice(0)) await clean();
-});
+}, processTimeout);
 
 /** A provider like North's: even listing models needs the signed-in key, so a host with no key cannot ask. */
 function northStandIn(holder: { get(): Promise<string> }) {

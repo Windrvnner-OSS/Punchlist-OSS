@@ -167,11 +167,12 @@ export function startChild(spec: ChildSpec) {
 }
 
 /** Emergency cleanup on the original production handle, only after the test has observed production behavior. */
-export function reapAtTestEnd(child: ChildProcess, name: string, confirm: 'close' | 'exit' = 'close'): void {
+export function reapAtTestEnd(child: ChildProcess, name: string, confirm: 'close' | 'exit' = 'close') {
   const phases = approvedChildPhases(name);
   // The spy does not establish ownership of a process group. Signal only the original handle.
   const { handle } = observeChild(child, { name }, phases, false, false, confirm);
   onTestFinished(() => handle.stop('hard'));
+  return handle;
 }
 
 export function runChild(spec: ChildSpec & { input?: string }): Promise<ChildResult> {

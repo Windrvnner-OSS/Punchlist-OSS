@@ -23,7 +23,7 @@ import { processTimeout } from './hostLifecycleHarness';
 const folders: string[] = [];
 afterAll(() => {
   for (const folder of folders) fs.rmSync(folder, { recursive: true, force: true });
-});
+}, processTimeout);
 
 function setup() {
   // the holder's clock: the first token lasts ten minutes, and `lapse` moves the clock past that without waiting

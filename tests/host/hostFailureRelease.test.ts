@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // A start that fails after the host owns its endpoint releases it inside the host's stop bound (the lifecycle owner).
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -6,6 +7,8 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { markStarting } from '../../src/host/hostLog';
 import { markedStart, releaseAfterFailure } from '../../src/host/hostFailureRelease';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const scratch = () => mkdtempSync(path.join(tmpdir(), 'punchlist-release-'));
 const marks = (folder: string) => readdirSync(folder).filter((name) => name.startsWith('host.starting.'));

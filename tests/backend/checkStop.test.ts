@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a check of everything stops with the request that waits on it. The request ends at once with the stop's
 // reason; its batch in flight ends and lets go of only this PC's claims; what was written stays; the round itself goes
@@ -10,6 +11,8 @@ import { errorNotesTo } from '../../src/backend/errorNotesToLog';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { MemoryFailures } from '../adapters/failures';
 import { checkLines, deal, doc, itemsIn, Mem, OK, setup, Tearing, val, type Call } from './reviewKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const ITEMS = 120;
 const items = Array.from({ length: ITEMS }, (_, i) => ({

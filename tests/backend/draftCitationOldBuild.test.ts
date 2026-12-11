@@ -1,19 +1,20 @@
+import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // A build that predates the draft citation boundary (#287) reads a log written by this build. Only the records that
-// carry the boundary are kept from it; the regular questions around them, at deal scale, stay editable.
+// carry pieces are kept from it; the regular questions around them, at deal scale, stay editable.
 import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import type { Line } from '../../src/backend/changeLines';
 import { resultValue } from '../../src/domain/result';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
-const build = vi.hoisted(() => ({ schema: 2 }));
+const build = vi.hoisted(() => ({ schema: 6 }));
 vi.mock('../../src/domain/model', async (original) => ({
   ...(await original<typeof import('../../src/domain/model')>()),
   get CURRENT_SCHEMA() { return build.schema; },
 }));
 
-class Memory implements Folder {
+class Memory extends MemoryJournal implements Folder {
   files = new Map<string, string>();
   list() { return [...this.files.keys()]; }
   size(name: string) { const text = this.files.get(name); return text == null ? -1 : Buffer.byteLength(text); }
@@ -24,14 +25,17 @@ class Memory implements Folder {
 
 const newer = 'This was last changed on a newer version of Punchlist. Update this PC to change it.';
 const stamp = '2026-11-20T09:00:00.000Z';
-const source = { doc: 'Credit Agreement.pdf', docId: 'doc1', loc: 'p. 14', draftCitationPrefixLength: 83 };
+const source = { doc: 'Credit Agreement.pdf', docId: 'doc1', loc: 'p. 14' };
 const mixed = {
   id: 'q_mixed',
   dealId: 'd1',
   n: 1,
   text: 'Which lock-up ratio applies from financial close?',
   status: 'answered',
-  response: 'The ratio is set in Schedule [1] of the facility agreement.\n\nThe agreement prescribes 1.35x. [1]',
+  response: [
+    'The ratio is set in Schedule [^1] of the facility agreement.\n\nThe agreement prescribes 1.35x.',
+    { cite: 1, before: ' ' },
+  ],
   provenance: { origin: 'ai', sources: [source], actor: 'pc', at: stamp },
 };
 const regular = portfolioQuestions().map((text, index) => ({
@@ -53,10 +57,10 @@ const write = (data: { id: string; [field: string]: unknown }, expectedRev: numb
 const lineSchemas = (shared: Memory) => [...shared.files.values()].join('').split('\n').filter(Boolean)
   .map((text) => JSON.parse(text).schema);
 
-describe('a build without the draft citation boundary reading this build\'s log (#287)', () => {
-  it('keeps the questions that carry the boundary as they are and still edits every other question', async () => {
+describe('a build without citation pieces reading this build\'s log (#287)', () => {
+  it('keeps the questions that carry pieces as they are and still edits every other question', async () => {
     const shared = new Memory();
-    build.schema = 2;
+    build.schema = 6;
     const writer = repository(shared, 'new');
     const add = (rows: { id: string }[]) =>
       ({ dealId: 'd1', add: rows.map(({ id }) => ({ kind: 'question' as const, id })) });
@@ -64,13 +68,13 @@ describe('a build without the draft citation boundary reading this build\'s log 
     await writer.transaction({ writes: [write(mixed, null)], index: add([mixed]) });
     await writer.transaction({ writes: [write({ ...regular[5], response: 'Provided.' }, 1)] });
     expect(regular.length).toBeGreaterThan(2000);
-    expect(lineSchemas(shared)).toEqual([1, 2, 1]);
+    expect(lineSchemas(shared)).toEqual([1, 6, 1]);
 
-    build.schema = 1;
+    build.schema = 5;
     const older = repository(shared, 'old');
     await older.sync();
     const kept = await older.get('question', 'q_mixed');
-    expect(kept.ok && kept.value?.envelope.schema).toBe(2);
+    expect(kept.ok && kept.value?.envelope.schema).toBe(6);
     const edit = await older.transaction({ writes: [write({ ...mixed, response: 'edited' }, 1)] });
     expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
     const deletes = [{ kind: 'question' as const, id: 'q_mixed', expectedRev: 1 }];
@@ -122,4 +126,38 @@ it('a build without explicit restore choices cannot edit a question with a resto
   expect(folded.envelope).toMatchObject({ schema: 3, data: imported });
   const edit = await older.transaction({ writes: [write({ ...imported, response: 'Edited' }, folded.rev)] });
   expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+});
+
+it('schema-5 writer cannot update or delete a schema-6 record', async () => {
+  const shared = new Memory();
+  const data = {
+    ...regular[0], response: ['The ratio is 1.35x.', { cite: 1, before: ' ' }], provenance: mixed.provenance,
+  };
+  const line: Line = {
+    v: 1, pc: 'fixture', seq: 1, at: stamp, by: 'pc', from: 'fixture', schema: 6,
+    recs: [
+      { kind: 'question', id: data.id, ver: 'fixture.1.0', base: [], data, schema: 6 },
+      { kind: 'question', id: regular[1].id, ver: 'fixture.1.1', base: [], data: regular[1], schema: 1 },
+    ],
+  };
+  shared.write('changes-fixture-d1-0001.jsonl', JSON.stringify(line) + '\n');
+
+  build.schema = 5;
+  const older = repository(shared, 'old');
+  const before = [...shared.files];
+  const edit = await older.transaction({ writes: [write({ ...data, response: 'Changed.' }, 1)] });
+  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
+  const deletes = [{ kind: 'question' as const, id: data.id, expectedRev: 1 }];
+  const deletion = await older.transaction({ writes: [], deletes });
+  expect(!deletion.ok && deletion.error).toEqual({ kind: 'rejected', message: newer });
+  expect([...shared.files]).toEqual(before);
+  resultValue(await older.transaction({ writes: [write({ ...regular[1], response: 'Confirmed.' }, 1)] }));
+  expect(resultValue(await older.get('question', data.id))?.envelope).toMatchObject({ schema: 6, data });
+
+  build.schema = 6;
+  const current = repository(shared, 'current');
+  resultValue(await current.transaction({ writes: [write({ ...data, text: 'Does the lock-up ratio apply?' }, 1)] }));
+  expect(resultValue(await current.get('question', data.id))?.envelope).toMatchObject({
+    schema: 6, data: { response: data.response },
+  });
 });

@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { describe, expect, it, vi } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
 import { resultValue } from '../../src/domain/result';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { largeDeal, make } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const keep = (made: ReturnType<typeof make>, input: object) => KeepText.run(made.store, input as never);
 const read = (made: ReturnType<typeof make>, input: object = {}) =>

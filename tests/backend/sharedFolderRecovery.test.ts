@@ -7,9 +7,12 @@ import { expect, it, vi } from 'vitest';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { publishedName } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
-import { errorChainText } from '../../src/domain/result';
+import { errorText } from '../../src/domain/result';
 import { processTimeout } from '../deadlines';
 import { failure, fixture, holdSharedStage, save } from './sharedFolderAdapterKit';
+import { combineErrors } from '../../src/backend/sharedSavePlacement';
+
+
 
 it.each(['EPERM', 'EACCES', 'EIO'])('uses an exclusive copy when linking fails with %s', (code) => {
   const { folder, shared } = fixture();
@@ -190,12 +193,14 @@ it.each(['succeeds', 'fails'] as const)('recovers a Windows writer when its flus
 it('does not place when another writer already marked the frozen draft as attempted', () => {
   const { folder, pending, privateFolder, shared } = fixture();
   const other = new PendingSaves(privateFolder, shared);
+  const sealed = save();
+  pending.freeze(sealed);
   const mark = pending.markAttempt.bind(pending);
   vi.spyOn(pending, 'markAttempt').mockImplementationOnce((id, observed) => {
     other.markAttempt(id);
     return mark(id, observed);
   });
-  expect(new SharedFolderAdapter(folder, pending).save(save()).status).toBe('pending');
+  expect(new SharedFolderAdapter(folder, pending).save(sealed).status).toBe('pending');
   expect(folder.list()).toEqual([]);
 });
 
@@ -315,7 +320,7 @@ it('retains the same 2,001 frozen recovery targets under blocked poll and Check 
     const polled = adapter.poll();
     expect(polled).toMatchObject({ records: [], incomplete: true });
     expect(polled.evidence.map(({ name }) => name).sort()).toEqual([...targets].sort());
-    expect(polled.evidence.map(({ error }) => errorChainText(error))).toEqual(
+    expect(polled.evidence.map(({ error }) => errorText(error))).toEqual(
       targets.map(() => expect.stringContaining('EACCES')),
     );
     for (const [index, sealed] of saves.entries()) {
@@ -386,22 +391,25 @@ it('releases an older failed writer handle and does not keep an unbounded histor
   const firstFd = fs.openSync(first, 'wx');
   const secondFd = fs.openSync(second, 'wx');
   const thirdFd = fs.openSync(third, 'wx');
+  // Tests share one process and its descriptor numbers: a closed number may already belong to another test's
+  // file, so a descriptor counts as released when the writer closed it, not when fstat fails.
+  const closed: number[] = [];
+  const realClose = fs.closeSync;
+  const closing = vi.spyOn(fs, 'closeSync').mockImplementation((fd) => {
+    closed.push(fd);
+    return realClose(fd);
+  });
   try {
     flushes.retain(first, firstFd);
     flushes.retain(second, secondFd);
-    expect(() => fs.fstatSync(firstFd)).toThrow(expect.objectContaining({ code: 'EBADF' }));
+    expect(closed).toEqual([firstFd]);
     expect(flushes.retry(second)).toBe(true);
     flushes.retain(third, thirdFd);
     expect(flushes.retry(third)).toBe(true);
     expect(flushes.retry(second)).toBe(false);
   } finally {
-    for (const fd of [firstFd, secondFd, thirdFd]) {
-      try {
-        fs.closeSync(fd);
-      } catch (error) {
-        expect(error).toMatchObject({ code: 'EBADF' });
-      }
-    }
+    closing.mockRestore();
+    for (const fd of [firstFd, secondFd, thirdFd].filter((fd) => !closed.includes(fd))) fs.closeSync(fd);
   }
 });
 
@@ -478,3 +486,13 @@ it('blocks a needs-flush name until retirement after a different physical copy p
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
+it('keeps both failures as error objects when a cleanup failure follows a placement failure', () => {
+  const first = Object.assign(new Error('placement failed'), { code: 'ENOSPC' });
+  const second = Object.assign(new Error('cleanup failed'), { code: 'EACCES' });
+  const combined = combineErrors('Removing the probe', first, second);
+  const members = (combined.cause as AggregateError).errors;
+  expect(members).toEqual([first, second]);
+  expect(members.map((member: { code: string }) => member.code)).toEqual(['ENOSPC', 'EACCES']);
+  expect(errorText(combined)).toContain('placement failed');
+  expect(errorText(combined)).toContain('cleanup failed');
+});

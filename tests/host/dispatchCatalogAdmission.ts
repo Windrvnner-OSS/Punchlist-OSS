@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { callHosted } from './hostedCatalogCall';
 import { expect, test, vi } from 'vitest';
 import { stopDraftAll } from '../../src/app/actions/draftAll';
@@ -8,8 +9,7 @@ import type { Item } from '../../src/domain/checklist';
 import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { id, noCatalogEffects, seedHeaders, withCatalogHost } from './dispatchCatalogFixture';
-import { processTimeout } from './hostLifecycleHarness';
-import { seed } from './hostLifecycleHarness';
+import { processTimeout, seed } from './hostLifecycleHarness';
 
 const signedOut = { ok: false, error: { kind: 'rejected', reason: 'signedOut' } };
 
@@ -128,7 +128,7 @@ test('catalog batch lets the host close after sign-out during the batch', async 
       return 'Sign in to make changes';
     });
     try {
-      expect(await Promise.race([batch, poll])).toMatchObject({
+      expect(await waitForStep(Promise.race([batch, poll]), 'the batch reply or another poll')).toMatchObject({
         ok: true, value: { kind: 'action', data: [{ outcome: 'skipped' }] },
       });
       expect(closing).toBeDefined();

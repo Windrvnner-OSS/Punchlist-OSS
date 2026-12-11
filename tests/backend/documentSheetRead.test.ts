@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter, type Converter } from '../../src/backend/convert';
-import { hashBytes } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { ReadSheet } from '../../src/app/actions/readSheet';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -27,7 +27,7 @@ function indexedSheet(
   put(vdr, name, bytes);
   const docId = idOf(bytes);
   keepLines(root, [{
-    v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId, hash: hashBytes(bytes),
+    v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId, hash: sha256(bytes),
     name, folder: vdr, rel: name, size: bytes.length,
   }], dealId);
   const { docs } = pc(root, 'office', undefined, { convert });

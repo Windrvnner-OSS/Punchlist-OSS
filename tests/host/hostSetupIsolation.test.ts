@@ -17,7 +17,7 @@ let enabled: string;
 beforeAll(async () => {
   enabled = await buildFixture(true, false);
 }, processTimeout);
-afterAll(() => cleanFixture(enabled));
+afterAll(() => cleanFixture(enabled), processTimeout);
 
 type Dispatch = (request: CatalogRequest) => Promise<unknown>;
 const key = 'sk-test-CANARY';
@@ -69,7 +69,7 @@ test('the outside catalog peer exposes sign-in and the team folder without grant
     await expectPublicTeamFolder(description, dispatch, folder);
     await expectLocalSetupHidden(description, dispatch);
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
-});
+}, processTimeout);
 
 test('outside transport exposes public settings but rejects private setup names and a forged receipt', async () => {
   const options = fixture();

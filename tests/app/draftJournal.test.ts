@@ -3,19 +3,20 @@ import { expect, it } from 'vitest';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { ok } from '../../src/domain/result';
+import { journalRecords } from '../adapters/journalFixtures';
 import { val } from '../backend/reviewKit';
 import { deal, make } from './importKit';
 
 it.each([false, true])('keeps complete draft receipts when the first settlement is refused: %s', async (refuse) => {
   const { store, repo, kv } = make();
-  const write = kv.local.write.bind(kv.local);
+  const append = kv.local.append.bind(kv.local);
   let refusals = 0;
-  kv.local.write = (name, value) => {
+  kv.local.append = (name, value) => {
     if (refuse && !refusals && name === 'ops.json' && hasSettledRequest(value)) {
       refusals++;
       throw new Error('First draft receipt refused');
     }
-    write(name, value);
+    append(name, value);
   };
   const dealId = await deal(store);
   val(await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the terms.' }));
@@ -39,7 +40,7 @@ it.each([false, true])('keeps complete draft receipts when the first settlement 
 });
 
 function hasSettledRequest(journal: string): boolean {
-  const entries = Object.values(JSON.parse(journal) as Record<string, {
+  const entries = Object.values(journalRecords(Buffer.from(journal)) as Record<string, {
     data: { command: string; state: string };
   }>);
   return entries.some(({ data }) => data.command === 'RequestDraft' && data.state === 'succeeded');

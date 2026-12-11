@@ -16,7 +16,7 @@ beforeAll(async () => {
   await buildCli(program, { realModel: false });
 }, processTimeout);
 
-afterAll(() => rmSync(program, { recursive: true, force: true }));
+afterAll(() => rmSync(program, { recursive: true, force: true }), processTimeout);
 
 test('package.json bin names the built program as the punchlist command', () => {
   expect(manifest.bin).toEqual({ punchlist: 'dist-cli/punchlist.mjs' });

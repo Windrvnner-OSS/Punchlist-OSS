@@ -1,3 +1,4 @@
+import { journalRecords, trackJournalAppends } from '../adapters/journalFixtures';
 import { describe, it, expect, vi } from 'vitest';
 import {
   advanceClock, clock, draftLines, limit, open, pendingApply, seedQuestions, world, type World
@@ -65,14 +66,14 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     });
 
     it('writes at most four journal entries per refused round', async () => {
-      const entries = () => Object.keys(JSON.parse(w.repo.local.read('ops.json') ?? '{}')).length;
-      const before = entries(); let writes = 0; const wr = w.repo.local.write.bind(w.repo.local);
-      w.repo.local.write = (n: string, t: string) => { if (n === 'ops.json') writes++; wr(n, t); };
+      const entries = () => Object.keys(journalRecords(Buffer.from(w.repo.local.read('ops.json') ?? ''))).length;
+      const before = entries();
+      const writes = trackJournalAppends(w.repo.local);
       for (let round = 0; round < 3; round++) {
         await w.store['replyRound'].run();
       }
       expect(entries()).toBe(before);
-      expect(writes).toBeLessThanOrEqual(3 * 4);
+      expect(writes()).toBeLessThanOrEqual(3 * 4);
       expect(pendingApply(w)).toBe(300);
     });
 
@@ -112,11 +113,14 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     async () => {
     const w = await world(); const q = w.qs()[301];
     const opId = await w.draft(q);
-    const wr = w.repo.local.write.bind(w.repo.local); let block = true;
-    w.repo.local.write = (n: string, t: string
-      ) => { if (block && n === 'ops.json' && t.includes('"command":"ApplyDraft"')) throw Object.assign(
-      new Error('EPERM'), { code: 'EPERM' });
-      wr(n, t); };
+    const append = w.repo.local.append.bind(w.repo.local);
+    let block = true;
+    w.repo.local.append = (name, text) => {
+      if (block && name === 'ops.json' && text.includes('"command":"ApplyDraft"')) {
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+      }
+      append(name, text);
+    };
     w.answer(); await w.store.settled(opId);
     await until(() => !w.store.liveRequests.has(opId));
     expect(w.now(q.id).draft?.status).toBe('failed');

@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 // @vitest-environment node
 // The proof (#1739), deal memory and the line edits a person makes from it.
 import { processDeadlines } from '../setup/processDeadlines';
@@ -7,7 +8,6 @@ import { expect, test, vi } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { done, startTeam } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
-import { processTimeout } from './hostLifecycleHarness';
 
 test('deal memory is written and party lines are added, edited and removed', async () => {
   const program = await buildProofProgram();

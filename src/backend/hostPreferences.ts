@@ -13,8 +13,8 @@ function saveRefusal(error: unknown) {
 }
 
 /** The host owns these local values. A refused read leaves the file untouched on a later write. */
-export function hostPreferences(folder: Folder, warn: (message: string) => void): LocalStore {
-  const { load, save } = preferenceFiles(folder, warn);
+export function hostPreferences(folder: Folder, warn: (message: string) => void, freshHeartbeat = false): LocalStore {
+  const { load, save } = preferenceFiles(folder, warn, freshHeartbeat);
   const watchers = new Set<(key: string) => void>();
 
   function write(key: string, value: unknown): Result<void> {

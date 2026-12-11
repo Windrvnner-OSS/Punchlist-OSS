@@ -4,6 +4,7 @@ import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
 import { expect, it, vi } from 'vitest';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import type { MeaningEncoder } from '../../src/backend/meaningSearch';
 import { dealId, fakeEncoder, fill, ids, localPath, passages, start } from './meaningIndexKit';
 import { processTimeout } from '../deadlines';
@@ -180,9 +181,16 @@ it('keeps the serving generation when every candidate document is locked and the
     throw Object.assign(new Error('Small model files are missing'), { code: 'missingModel' });
   };
   const replacement = start('small', { ...encoder, check });
-  await replacement.cover(dealId, { docIds: ids, unreadableIds: ids, completeListing: true });
-  expect((await replacement.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('medium');
-  expect(await replacement.needs(dealId, ids[0])).toBe(false);
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  try {
+    await replacement.cover(dealId, { docIds: ids, unreadableIds: ids, completeListing: true });
+    expect((await replacement.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('medium');
+    expect(await replacement.needs(dealId, ids[0])).toBe(false);
+    expect(notes).toEqual([expect.objectContaining({ text: 'Small model files are missing' })]);
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
 
 it('recovers and retires the older model after compacting a serving generation', async () => {

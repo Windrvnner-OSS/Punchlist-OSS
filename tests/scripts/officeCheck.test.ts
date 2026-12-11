@@ -13,6 +13,8 @@ import { spawnSync } from 'node:child_process';
 import { endLeftovers, SOFFICE, usableOffice } from '../../scripts/office-check.mjs';
 import { hasOffice, soffice } from '../backend/officePrerequisites';
 
+
+
 describe('the LibreOffice check', () => {
   it('checks the converter the tests use', () => {
     expect(SOFFICE).toBe(soffice);

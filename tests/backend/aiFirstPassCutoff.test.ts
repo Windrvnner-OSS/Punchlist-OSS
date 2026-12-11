@@ -6,7 +6,7 @@ import {
 
 it.each([
   ['overlong detail', [longFindingDetail]],
-  ['an unshown document ID', ['The draft doc_123456789012345678901234 requires a review. [1]']],
+  ['an unshown document ID', ['The draft doc_123456789012345678901234 requires a review. [^1]']],
 ])('a reply cut off after a whole finding with %s does not store that finding', async (_name, invalid) => {
   let attempts = 0;
   const cutOff = (call: Call) => {
@@ -22,5 +22,7 @@ it.each([
   );
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
-  expect((await storedFindings(s.repo)).map((finding) => finding.body)).toEqual([fittingFindingBody]);
+  const stored = await storedFindings(s.repo);
+  expect(stored).toHaveLength(1);
+  expect(stored[0].body).toEqual([['The draft sets it at 1.25x.', { cite: 1, before: ' ' }]]);
 });

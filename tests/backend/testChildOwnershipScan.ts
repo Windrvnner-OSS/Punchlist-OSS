@@ -20,7 +20,7 @@ function bindings(node: Ast) {
   }).sort().join(',') || '*';
 }
 
-function loadBinding(syntax: Syntax, node: Ast) {
+function enclosingBinding(syntax: Syntax, node: Ast) {
   const declaration = syntax.ancestor(node, ['VariableDeclarator', 'AssignmentExpression', 'ReturnStatement']);
   const id = at(declaration, 'id') ?? at(declaration, 'left');
   return id ? syntax.text(id) : declaration?.type === 'ReturnStatement' ? 'return' : '<unbound>';
@@ -28,30 +28,32 @@ function loadBinding(syntax: Syntax, node: Ast) {
 
 class Scanner {
   readonly found: string[] = [];
-  private used = new Map<string, number>();
 
-  constructor(private file: string, private syntax: Syntax, private fixture = '') {}
+  constructor(
+    private file: string,
+    private syntax: Syntax,
+    private used: Map<string, number>,
+    private fixture?: string,
+  ) {}
 
   private claim(construct: string, binding: string) {
-    const key = `${construct}:${binding}`;
+    const site = this.fixture === undefined ? binding : `fixture ${this.fixture}: ${binding}`;
+    const key = `${construct}: ${site}`;
     const count = (this.used.get(key) ?? 0) + 1;
     this.used.set(key, count);
-    const exact = count === 1 ? binding : `${binding} #${count}`;
-    if (!allowsChildConstruct(this.file, construct, exact)) this.found.push(`${construct}: ${exact}`);
+    if (!allowsChildConstruct(this.file, key, count)) this.found.push(key);
   }
 
-  private location(node: Ast) {
-    return this.syntax.source.slice(0, node.start).split('\n').length;
-  }
-
-  private site(node: Ast) {
-    return `${this.fixture}${this.syntax.text(node)} at ${this.location(node)}`;
+  private callBinding(node: Ast, callee: Ast) {
+    const firstArg = items(node, 'arguments')[0];
+    const command = firstArg ? this.syntax.text(firstArg) : '';
+    return `${this.syntax.text(callee)}(${command}): ${enclosingBinding(this.syntax, node)}`;
   }
 
   private nonliteral(node: Ast, loader: string, source?: Ast) {
-    const binding = `${loadBinding(this.syntax, node)} at ${this.location(node)}`;
-    if (['require', 'import'].includes(loader) && pathOnly(this.syntax, source)) {
-      this.claim(`non-literal ${loader}`, binding);
+    const binding = enclosingBinding(this.syntax, node);
+    if (source && ['require', 'import'].includes(loader) && pathOnly(this.syntax, source)) {
+      this.claim(`non-literal ${loader}`, `${binding}: ${this.syntax.text(source)}`);
     } else {
       this.found.push(`unproven ${loader}: ${binding}`);
     }
@@ -66,7 +68,8 @@ class Scanner {
       this.found.push(`forbidden ${loader}: ${module}`);
     } else if (specifier === 'child_process' || officeModule.test(specifier)) {
       const kind = specifier === 'child_process' ? loader : 'office process load';
-      this.claim(kind, `${this.fixture}${loadBinding(this.syntax, node)}`);
+      const binding = enclosingBinding(this.syntax, node);
+      this.claim(kind, this.fixture === undefined ? binding : `${binding} from ${module}`);
     } else if (ladderModule.test(specifier)) {
       this.found.push(`unapproved loader for the child clock seam: ${loader}`);
     }
@@ -95,7 +98,7 @@ class Scanner {
   }
 
   private launchCall(node: Ast, callee: Ast, called: string) {
-    const key = `${this.fixture}${this.syntax.text(callee)} at ${this.location(node)}`;
+    const key = this.callBinding(node, callee);
     if (rawCall.test(called)) {
       this.claim('raw call', key);
     } else if (syncCall.test(called)) {
@@ -120,9 +123,9 @@ class Scanner {
     if (loaders.includes(called)) {
       this.loaded(node, called, args[0]);
     } else if (called === 'process#kill') {
-      this.claim('PID signal', this.site(node));
+      this.claim('PID signal', this.syntax.text(node));
     } else if (isKillTree(callee, called)) {
-      this.claim('killTree call', `${this.syntax.text(callee)} at ${this.location(node)}`);
+      this.claim('killTree call', this.syntax.text(node));
     } else {
       this.launchCall(node, callee, called);
     }
@@ -134,13 +137,14 @@ class Scanner {
     if (object !== 'child_process' && object !== 'process') return;
     const property = node.computed ? literals(at(node, 'property')) : name(at(node, 'property'));
     if (!property) {
-      this.found.push(`unresolved ${object} member at ${this.location(node)}`);
+      const line = this.syntax.source.slice(0, node.start).split('\n').length;
+      this.found.push(`unresolved ${object} member at ${line}`);
       return;
     }
     if (!syncCall.test(`${object}#${property}`) && !rawCall.test(`${object}#${property}`)) return;
     const parent = this.syntax.parents.get(node);
     if (parent?.type === 'CallExpression' && at(parent, 'callee') === node) return;
-    this.claim('bound access', this.site(node));
+    this.claim('bound access', `${enclosingBinding(this.syntax, node)}: ${this.syntax.text(node)}`);
   }
 
   private inspect(node: Ast) {
@@ -177,9 +181,20 @@ function fixtureText(node: Ast) {
     (part.value as { raw: string }).raw).join('__fixture_value__');
 }
 
+// Only a directly named script or an arrow that returns it can claim fixture exceptions.
+function fixtureBinding(syntax: Syntax, node: Ast) {
+  const parent = syntax.parents.get(node);
+  const value = parent?.type === 'ArrowFunctionExpression' && at(parent, 'body') === node ? parent : node;
+  const declaration = syntax.parents.get(value);
+  const id = at(declaration, 'id');
+  return declaration?.type === 'VariableDeclarator' && at(declaration, 'init') === value &&
+    id?.type === 'Identifier' ? name(id) : undefined;
+}
+
 export function scanChildOwnership(file: string, source: string): string[] {
   const syntax = new Syntax(file, source);
-  const found = new Scanner(file, syntax).scan();
+  const used = new Map<string, number>();
+  const found = new Scanner(file, syntax, used).scan();
   if (syntax.errors.length) found.push('test source did not parse');
   if (file === 'tests/backend/testChildOwnership.test.ts') return found;
   for (const node of syntax.nodes) {
@@ -187,8 +202,8 @@ export function scanChildOwnership(file: string, source: string): string[] {
     // Only inspect strings that can contain executable loader, launch or PID signal syntax.
     if (!text || !/\b(?:require|import|export|createRequire|getBuiltinModule|killTree|kill)\b/.test(text)) continue;
     if (text === source) continue;
-    const fixture = `fixture at ${source.slice(0, node.start).split('\n').length}: `;
-    found.push(...new Scanner(file, new Syntax('fixture.ts', text), fixture).scan());
+    const fixture = fixtureBinding(syntax, node) ?? '<unbound>';
+    found.push(...new Scanner(file, new Syntax('fixture.ts', text), used, fixture).scan());
   }
   return found;
 }

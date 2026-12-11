@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // A verdict that failed to save and is later replaced by a saved one must not come back on reload (#1739).
 import { expect, it, onTestFinished, vi } from 'vitest';
@@ -7,6 +8,8 @@ import { Store } from '../../src/app/store';
 import { localConversations } from '../../src/app/threads';
 import { largeDeal, make } from './dealKit';
 import { runNoticeAction } from './runNoticeAction';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('drops a pending verdict once a newer verdict for the same answer and question is saved', async () => {
   const made = make();

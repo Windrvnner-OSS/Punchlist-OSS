@@ -10,14 +10,40 @@ import {
 } from '../../src/host/meaningWorkerClient';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { rankingKit, RANKING_DEAL, RANKING_ROOM } from './rankingKit';
-import { buildEnglishRoom } from './searchRelevance/englishRoom';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
-import { noted } from '../../src/ports/errorNotes';
+import { installErrorNotes, noted } from '../../src/ports/errorNotes';
 import { root, fixture, searches, WORKER_TIMEOUT, buildWorker, start, batches, waitForEncode, releaseEncode
   } from './meaningWorkerKit';
+
+test('acknowledges encoded batches and serves a waiting rank between batches', async () => {
+  const { search, gate } = start('boundary');
+  await search.put('deal', 'prior', batches('credit agreement'));
+  const yielded = vi.fn();
+  const finalBatch = deferred<void>();
+  async function* input() {
+    yield ['hold'];
+    yielded();
+    await finalBatch.promise;
+    yield ['final page'];
+  }
+  const pending = search.put('deal', 'pending', input());
+  await waitForEncode(gate);
+  expect(yielded).not.toHaveBeenCalled();
+  const rank = search.rank('deal', 'credit', ['prior', 'pending']);
+  // A main-thread task runs while the worker is blocked inside inference.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  releaseEncode(gate);
+  try {
+    expect(await rank).toMatchObject({ result: { ok: true, value: new Map([['prior', 1]]) } });
+  } finally {
+    finalBatch.resolve(undefined);
+  }
+  await pending;
+  expect(await search.needs('deal', 'pending')).toBe(false);
+});
 
 test('settles waiting requests after worker exit and restarts on the next request', async () => {
   const { search, spawn } = start('exit', 1);
@@ -357,7 +383,7 @@ test('separate backend roots keep their frames separate and unused clients spawn
   expect(await second.needs('deal', 'doc')).toBe(true);
 });
 
-test('enabled unstaged search returns model errors and coverage through the document rank', async () => {
+test('enabled unstaged search uses keywords and records the missing model error', async () => {
   const encoderEntry = path.join(root, 'local-worker.mjs');
   await buildWorker('src/host/meaningWorkerEntry.ts', encoderEntry);
   const spawn = vi.fn((options: MeaningWorkerOptions) => new Worker(encoderEntry, { workerData: options }));
@@ -380,44 +406,48 @@ test('the host starts the worker with the models folder beside the program', asy
   expect(bundledMeaningModels(root)).toBe(path.join(root, 'meaning-models'));
   expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ modelPath: path.join(root, 'meaning-models') }));
 });
-
 async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
   const { ai, add, docs, service } = rankingKit(search);
   const score = vi.spyOn(docs.wordIndex!, 'score');
+  // Exercise unstaged keyword search by name, without this PC's optional word index.
+  delete docs.wordIndex;
+  const name = 'Credit Agreement.pdf';
+  const docId = 'doc_000000000000000000000001';
+  docs.wanted = async () => [{ docId, name, read: () => new TextEncoder().encode(name) }];
+  const note = vi.fn();
+  installErrorNotes(note);
   const made = make({ ai });
   try {
     const deal = await emptyDeal(made);
-    for (const { id, name, pages } of buildEnglishRoom(1).docs) {
-      add({ docId: id, name, folder: RANKING_ROOM, rel: name, hash: id, size: 1, pages: pages.length }, null, deal);
-    }
-    const catalog = createCatalogSession(made.store);
-    const message = 'The medium meaning search model files are missing.';
-    expect(await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } })).toMatchObject({
-      ok: false,
-      error: { message, meaningIndex: { serving: null, indexed: 0, total: 1000, unembedded: 1000 } },
-    });
+    add({ docId, name, folder: RANKING_ROOM, rel: name, hash: docId, size: 1, pages: 1 }, null, deal);
+    expect(await createCatalogSession(made.store).dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } }))
+      .toMatchObject({ ok: true, value: { data: { items: [{ docId, name, rank: 1 }], meaningIndex: null } } });
     const reply = vi.fn()
       .mockReturnValueOnce(JSON.stringify({ tool: 'search', what: 'documents', query: 'credit' }))
-      .mockReturnValue(JSON.stringify({ text: 'Search unavailable.', sources: [] }));
+      .mockReturnValue(JSON.stringify({ text: 'Credit agreement found.', sources: [] }));
     service.script = reply;
     const response = resultValue(await ai.answer({
       dealId: deal, message: 'Find the credit agreement.', history: [], model: 'standard',
     }));
-    expect(response.research?.steps[0].result).toContain(message);
-    expect(reply.mock.calls[1][0].prompt).toContain(message);
+    expect(response.research?.steps[0].result).toContain('1 opened');
+    expect(reply.mock.calls[1][0].prompt).toContain(name);
+    const notes = note.mock.calls.flat().filter(({ text }) => text.includes('meaning search model files are missing.'));
+    expect(notes).toHaveLength(2);
+    for (const { text } of notes) expect(text).toContain(path.join(root, 'meaning-models', 'medium'));
     expect(score).not.toHaveBeenCalled();
   } finally {
     made.store.dispose();
+    installErrorNotes(undefined);
   }
 }
-
 async function checkMissingServingModel(search: MeaningSearch): Promise<void> {
   const { search: previous } = start('unstaged-local');
   await previous.put(RANKING_DEAL, 'previous', batches('signed agreement'));
   await previous.cover(RANKING_DEAL, { docIds: ['previous'], completeListing: true });
   await previous.close();
+  const message = expect.stringContaining('The small meaning search model files are missing.');
   expect(await search.rank(RANKING_DEAL, 'credit', ['previous'])).toMatchObject({
-    result: { ok: false, error: { message: 'The small meaning search model files are missing.' } },
+    result: { ok: false, error: { message } },
     status: { serving: 'small', indexed: 0, total: 1, unembedded: 0 },
   });
 }

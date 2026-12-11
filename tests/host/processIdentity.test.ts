@@ -11,7 +11,7 @@ it('gives this process the same start time every time', () => {
   const first = processStartTime(process.pid);
   expect(first).toMatch(/\S/);
   expect(processStartTime(process.pid)).toBe(first);
-});
+}, processTimeout);
 
 it('tells two different processes apart', async () => {
   const child = startChild({
@@ -28,7 +28,7 @@ it('tells two different processes apart', async () => {
 
 it('has no start time for a pid that does not exist', () => {
   expect(processStartTime(2 ** 22 + 54321)).toBeNull();
-});
+}, processTimeout);
 
 it('reads the start time and state from a stat line whose command name holds parentheses', () => {
   const fields = Array.from({ length: 30 }, (_, index) => String(index));

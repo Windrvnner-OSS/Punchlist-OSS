@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The standalone host signing in with a ChatGPT account through the public sign-in, with the session in memory (#1739).
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,8 @@ import type { AccountHost } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 import { standInForLoopback } from './oauthStandIn';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 vi.mock(import('../../src/control'), async (actual) => {
   const real = await actual();

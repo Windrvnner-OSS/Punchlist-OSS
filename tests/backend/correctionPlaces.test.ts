@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { completeMemoRisk } from '../../src/backend/ai';
+import { completeMemoRisk } from '../../src/backend/memoRiskCitations';
 import { ask, deal, doc, finding, setup, val } from './reviewKit';
 
 const credit = doc(1, 'Credit Agreement.docx', { pages: 3 });
@@ -17,10 +17,11 @@ it.each(scenarios)('$site with $count paragraphs handles $scenario', async ({ si
   const unplaced = scenario === 'replaced unplaced citation';
   const added = scenario === 'added citation';
   const lost = scenario === 'lost place';
-  const tail = Array.from({ length: count - 1 }, (_, index) => `Facility ${index + 1} is active. [2]`);
-  const original = [`${invented} [1]${lost ? ' [3]' : ''}`, ...tail];
-  if (unplaced || added) original[1] = added ? 'The facility is active.' : 'The facility is active. [3]';
-  const corrected = [`${exact} [1]`, ...tail];
+  const tail = Array.from({ length: count - 1 }, (_, index) => `Facility ${index + 1} is active. [^2]`);
+  const original = [`${invented} [^1]${lost ? ' [^3]' : ''}`, ...tail];
+  const hasCorrection = unplaced || added;
+  if (hasCorrection) original[1] = added ? 'The facility is active.' : 'The facility is active. [^3]';
+  const corrected = [`${exact} [^1]`, ...tail];
   if (scenario === 'leading paragraph') corrected.unshift('The facility is active.');
   const firstSources = [cite(1, invented), cite(2)];
   if (lost || unplaced) firstSources.push(cite(lost ? 3 : 999));
@@ -53,19 +54,20 @@ it.each(scenarios)('$site with $count paragraphs handles $scenario', async ({ si
 });
 
 it('chat attaches a marker alone on its line to the paragraph before it, as the display does', async () => {
-  const text = [exact, '[1]', 'The facility remains active. [2]'];
+  const text = [exact, '[^1]', 'The facility remains active. [^2]'];
   const s = setup(() => ({ text, sources: [cite(1), cite(2)] }),
   { d1: [credit] }, { pageText: async () => exact });
   await deal(s.repo);
   const attachments = [{ docId: credit.docId, doc: credit.name }];
   const answer = val(await s.ai.answer(ask('What margin applies?', { attachments })));
-  expect(answer.text.startsWith(`${exact} [1]`)).toBe(true);
+  expect(answer.text.startsWith(`${exact} [^1]`)).toBe(true);
 });
 
 it('compares 120 memo paragraphs before the separate two-paragraph retry limit', () => {
-  const paragraphs = Array.from({ length: 120 }, (_, index) => `Facility ${index + 1} remains active. [1]`);
+  const paragraphs = Array.from({ length: 120 }, (_, index) => `Facility ${index + 1} remains active. [^1]`);
   const original = { paragraphs, sources: [cite(1, invented)] };
   const complete = completeMemoRisk(new Set(), (text, citations) => ({
+    invalid: [],
     text,
     sources: citations.map(({ page }) => ({ doc: credit.name, docId: credit.docId, loc: `p. ${page}` })),
   }));
@@ -75,12 +77,12 @@ it('compares 120 memo paragraphs before the separate two-paragraph retry limit',
 
 it.each([2, 120])('keeps all %i draft paragraphs when a correction moves a citation', async (count) => {
   const original = [
-    `${invented} [1]`,
-    ...Array.from({ length: count - 1 }, (_, index) => `Facility ${index + 1} is active. [2]`),
+    `${invented} [^1]`,
+    ...Array.from({ length: count - 1 }, (_, index) => `Facility ${index + 1} is active. [^2]`),
   ];
   const s = setup((_call, attempt) => ({
     status: 'found',
-    text: attempt === 1 ? original.join('\n\n') : [`${exact} [1]`, ...original.slice(1)].join('\n\n'),
+    text: attempt === 1 ? original.join('\n\n') : [`${exact} [^1]`, ...original.slice(1)].join('\n\n'),
     sources: attempt === 1 ? [cite(1, invented), cite(2)] : [cite(1), cite(3)],
   }), { d1: [credit] }, { pageText: async () => exact });
   s.svc.offered.thorough = s.svc.offered.standard;

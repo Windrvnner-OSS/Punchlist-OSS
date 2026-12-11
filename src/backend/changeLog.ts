@@ -18,6 +18,7 @@
  * The rules that settle which versions are current live in changeLogHeads.ts, and the folding of a question's draft in
  * changeLogDrafts.ts.
  */
+import { appendAll } from '../domain/appendAll';
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
 import { byFirstFiled, ChangeLogListings, type FiledRecord } from './changeLogListings';
@@ -142,7 +143,8 @@ export class Combined {
       const before = this.vers.size + this.retracted.size;
       for (const key of this.apply(line)) touched.add(key);
       if (this.vers.size + this.retracted.size === before) continue;
-      for (const ver of [...line.recs.map((r) => r.ver), ...(line.retract ?? [])]) next.push(...this.arrived(ver));
+      const changed = line.recs.map((rec) => rec.ver).concat(line.retract ?? []);
+      for (const ver of changed) appendAll(next, this.arrived(ver));
     }
     return [...touched];
   }
@@ -372,7 +374,7 @@ export class Combined {
         if (seen.has(version.ver)) continue;
         seen.add(version.ver);
         if (!version.del) out.push(version);
-        else back.push(...standingParents(this.graph, version));
+        else appendAll(back, standingParents(this.graph, version));
       }
       next = back;
     }

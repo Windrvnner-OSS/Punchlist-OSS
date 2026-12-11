@@ -51,7 +51,8 @@ export function serveMeaningWorker(options: MeaningWorkerOptions, encoder: Meani
     try {
       reply({ id, value: await handle(search, request) });
     } catch (error) {
-      reply({ id, error: errorText(error) });
+      const missingModel = (error as NodeJS.ErrnoException | null)?.code === 'missingModel';
+      reply({ id, error: errorText(error), ...(missingModel && { code: 'missingModel' }) });
     } finally {
       if (request.kind === 'close') port.close();
     }

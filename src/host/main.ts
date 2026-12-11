@@ -7,13 +7,13 @@ import { startupFailure } from './startupFailure';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { errorChainText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
 import { catalogJson, createCatalogPeer, type Request } from './catalogPeer';
 import { fileSession, type SessionStore } from './chatgptSession';
 import { takeTurn } from './oauth';
 import { hostTeardown } from './hostTeardown';
 import { markedStart, releaseAfterFailure } from './hostFailureRelease';
-import { clearStarting, hostEventLog, type HostEventLog } from './hostLog';
+import { clearStarting, hostEventLog, reportFolderSwitch, type HostEventLog } from './hostLog';
 import { hostLifecycle } from './processLifecycle';
 import { configuredAccount, hostAccount } from './hostAccount';
 import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
@@ -40,13 +40,10 @@ interface HostEnding {
   replies: Set<Promise<void>>;
   /** True from the moment any shutdown starts (a stop request, a signal or a fatal error). */
   closing: () => boolean;
+  log: HostEventLog;
 }
 
 const requestFailed = (error: unknown) => failedWith('The Punchlist host request failed', error);
-
-function reportFolderSwitch(result: Result<void>) {
-  if (!result.ok) process.stderr.write(`${result.error.message}\n`);
-}
 
 async function publicPeer(
   socket: Duplex, local: PublicProofHost, host: RunningHost, setup: ReturnType<typeof hostSetup>, ending: HostEnding,
@@ -76,7 +73,7 @@ async function publicPeer(
       if (peer.signal.aborted) return false;
       await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
       return result.ok && result.value.ok;
-    }).then(reportFolderSwitch);
+    }).then((result) => reportFolderSwitch(ending.log, result));
   }
 
   /** A lifecycle peer may only stop the host; a stopping host answers nothing else. */
@@ -178,6 +175,7 @@ async function startBackend(o: BackendStart) {
   const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile });
   return resultValue(await startHost({
     install,
+    ownsInstall: true, // startOwned acquired the exclusive endpoint before calling startBackend.
     backendOptions: (sharedPath, person) => ({
       sharedPath, localPath, workPath, person,
       label: real ? os.hostname() : 'Test host',
@@ -219,7 +217,7 @@ function ownLifecycle() {
 function sendHello(local: Hello, log: HostEventLog) {
   if (!process.connected) return;
   process.send?.(local, (error) => {
-    if (error) log.event('helloNotSent', { cause: errorChainText(error) });
+    if (error) log.event('helloNotSent', { cause: errorText(error) });
   });
 }
 
@@ -245,7 +243,8 @@ async function main() {
   // The ChatGPT sign-in is saved in this PC's own folder, outside the shared one (#1739).
   const session = fileSession(path.join(install.places().localPath, 'account-session.json'));
   const { holder, signin, renewSaved } = hostModelAccess(real, session);
-  const machine = real ? machineIdentity() : '';
+  // Saved-effect ownership identifies the installation, regardless of which model service the host uses.
+  const machine = machineIdentity();
   const peers = new Set<Duplex>();
   const replies = new Set<Promise<void>>();
   // #1739: Ownership can accept connections while the backend is still starting.
@@ -278,7 +277,7 @@ async function main() {
   try {
     lifecycle.step('opening the host to peers');
     const setup = hostSetup({ place: host.place, signin });
-    const ending = { stop, replies, closing: lifecycle.stopping };
+    const ending = { stop, replies, closing: lifecycle.stopping, log };
     if (control.host.outsideAccess) accept = await publicPeerHandler(install, local, host, setup, peers, ending);
     bindBootstrap(() => lifecycle.shutdown(0));
     // Ready whether or not the launcher is still there to hear the hello: a detached host may outlive it.

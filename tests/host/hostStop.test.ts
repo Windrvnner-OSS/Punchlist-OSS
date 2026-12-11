@@ -14,7 +14,7 @@ import {
 import { resultValue } from '../../src/domain/result';
 
 beforeAll(() => buildFixture(), processTimeout);
-afterAll(() => cleanFixture());
+afterAll(() => cleanFixture(), processTimeout);
 
 async function stopSocket(options: ReturnType<typeof fixture>) {
   const socket = await connectLocal(await ownershipEndpoint(options.install));

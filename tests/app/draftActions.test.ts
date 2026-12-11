@@ -1,5 +1,7 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
+import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { DraftAll, runDraftAll, StopDraftAll, stopDraftAll } from '../../src/app/actions/draftAll';
@@ -20,6 +22,8 @@ import type { AiService } from '../../src/ports';
 import { deferred } from '../host/hostLifecycleHarness';
 import { draftBatch } from './draftBatchFixture';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 
 
@@ -205,7 +209,7 @@ describe('the draft all action', () => {
     }
     gate(store);
     const result = await DraftAll.run(store, { dealId });
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     const entries = result.value;
     expect(entries).toHaveLength(QUESTIONS - ANSWERED);
     expect(new Set(entries.map((entry) => entry.questionId)).size).toBe(entries.length);

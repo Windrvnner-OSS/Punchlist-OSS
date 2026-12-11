@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { enableMeaningSearch, dealId, setup, saveDeal } from './meaningIngestKit';
 import { wordPart } from './fixtures/officeParts';
@@ -13,6 +14,8 @@ import { StandInService } from '../../src/backend/service';
 import { folder, idOf, pdf, put, standInConverter, val } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import * as office from '../../src/backend/officeText';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it('shares one full PDF extraction and keeps the final page and conversion annotations', async () => {
   const standIn = standInConverter();

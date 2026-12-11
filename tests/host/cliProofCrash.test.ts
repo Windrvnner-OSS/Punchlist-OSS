@@ -2,15 +2,19 @@
 // The proof (#1739), work cut short: an action whose write never landed is listed as interrupted, then retried or
 // discarded. The state is what a crash in the middle of a write leaves in the install's journal.
 import { processDeadlines } from '../setup/processDeadlines';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi, onTestFinished } from 'vitest';
 import { buildProofProgram, profile, proofWait, stopHostsUnder } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { resolveInstall } from '../../src/host/install';
 import { connectLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import { processRunning } from '../../src/backend/processIdentity';
+import { syncBuiltinESMExports } from 'node:module';
+import { Operation, type Envelope } from '../../src/domain/model';
+import { journalRecords, journalSeed } from '../adapters/journalFixtures';
+import { setup } from '../cli/runnerHarness';
 import { processTimeout } from './hostLifecycleHarness';
 
 let program: { dir: string; file: string };
@@ -26,23 +30,56 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 }, processTimeout);
 
-type Journal = Record<string, { data: Record<string, any> }>;
+const stateReadCause = Object.assign(new Error('partage indisponible'), { provider: 'Stand-in', model: 'test-model' });
+
+test.each([
+  { thrown: new Error('state read failed', { cause: stateReadCause }),
+    diagnostic: 'Stand-in (test-model): state read failed: partage indisponible' },
+  { thrown: null, diagnostic: 'null' },
+])('a failed current-deal read keeps $diagnostic and the saved choice', async ({ thrown, diagnostic }) => {
+  const { go, home, out, err, wrote } = setup();
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  expect(await go('open', '1')).toBe(0);
+  const state = path.join(home, 'cli.json');
+  const saved = readFileSync(state, 'utf8');
+  const read = fs.readFileSync;
+  const blocked = vi.spyOn(fs, 'readFileSync').mockImplementation((file, options) => {
+    if (file === state) throw thrown;
+    return read(file, options);
+  });
+  syncBuiltinESMExports();
+  try {
+    expect(await go('questions')).toBe(1);
+    expect(await go('questions', '--format', 'json')).toBe(1);
+  } finally {
+    blocked.mockRestore();
+    syncBuiltinESMExports();
+  }
+  expect(readFileSync(state, 'utf8')).toBe(saved);
+  expect(wrote('ListQuestions')).toEqual([]);
+  const message = `cli.json is damaged (${diagnostic});`
+    + ' run `punchlist open <deal>` to replace it';
+  expect.soft(err.at(-1)).toContain(message);
+  expect(JSON.parse(out.at(-1)!)).toMatchObject({ ok: false, error: { message } });
+}, processTimeout);
+
 const RETRIED = 'op_01M93VM8BB93X6NZC17B12NRZ1';
 const DISCARDED = 'op_01M93VM8BB93X6NZC17B12NRZ2';
 
 /** Write a response that never landed: the journal holds its action as pending in a window that is gone. */
 function leaveUnfinished(
-  journal: Journal, template: string, question: { id: string; rev: number }, text: string, id: string,
+  journal: Record<string, Envelope>, template: string, question: { id: string; rev: number }, text: string, id: string,
 ) {
   const key = Object.keys(journal).find((name) => name.endsWith(template)) as string;
-  const { results: _r, resultRevs: _v, resultAt: _a, settledAt: _s, ...rest } = journal[key].data;
-  const entry = key.replace(template, id);
-  const data = {
-    ...rest, id, state: 'pending', window: 'gone', input: { ...rest.input, response: text },
-    targets: [question.id], baseRevs: { [question.id]: question.rev },
+  const { results: _r, resultRevs: _v, resultAt: _a, settledAt: _s, ...rest } = Operation.parse(journal[key].data);
+  journal[key.replace(template, id)] = {
+    ...journal[key],
+    data: {
+      ...rest, id, state: 'pending', window: 'gone',
+      input: { ...(rest.input as Record<string, unknown>), response: text },
+      targets: [question.id], baseRevs: { [question.id]: question.rev },
+    },
   };
-  journal[entry] = { ...journal[key], data };
-  return entry;
 }
 
 /** The detached proof host can outlive the stop command, especially on a busy Windows runner. */
@@ -92,14 +129,10 @@ test('a write cut short is listed as interrupted, then retried, and another is d
   await stopProofHost(home, pidFile, endpoint);
   const opsFile = readdirSync(path.join(home, 'local')).find((name) => name.startsWith('ops-')) as string;
   const file = path.join(home, 'local', opsFile);
-  const journal = JSON.parse(readFileSync(file, 'utf8')) as Journal;
-  const retryEntry = leaveUnfinished(journal, first, now[0], 'Late first', RETRIED);
-  const discardEntry = leaveUnfinished(journal, second, now[1], 'Late second', DISCARDED);
-  expect([retryEntry, discardEntry].map((key) => journal[key].data)).toEqual([
-    expect.objectContaining({ id: RETRIED, state: 'pending', targets: [now[0].id] }),
-    expect.objectContaining({ id: DISCARDED, state: 'pending', targets: [now[1].id] }),
-  ]);
-  writeFileSync(file, JSON.stringify(journal));
+  const journal = journalRecords(readFileSync(file));
+  leaveUnfinished(journal, first, now[0], 'Late first', RETRIED);
+  leaveUnfinished(journal, second, now[1], 'Late second', DISCARDED);
+  writeFileSync(file, journalSeed(journal));
 
   const login = await pc.run(['login'], 'sk-proof\n');
   expect(login.code, login.stdout + login.stderr).toBe(0);

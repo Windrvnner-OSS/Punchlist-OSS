@@ -32,13 +32,22 @@ verdict, and no criteria in your own words.
 >   the provider's name, the model id and the provider's exact error text. Only UI screens may show a tidier, simpler
 >   message in its place, and the real error is still kept.
 >   The lint rule in `scripts/grit/keep-the-error.grit` cannot see an error replaced by fixed text after a status
->   check, or a credential left in an error message: read those by hand.
+>   check, or a credential left in an error message: read those by hand. The render guard does not track aliases or
+>   infer types. Review raw message and cause reads through aliases and typed Failure parameters by hand.
 > - Tests: for a code change, each criterion has a test that fails without the change. A test the diff removes,
->   skips, weakens, or pads with a longer timeout counts as the regression it hides.
+>   skips, weakens, or pads with a longer timeout counts as the regression it hides. Using `processTimeout`
+>   where `docs/development.md` prescribes it is not padding.
 >   The collection runner checks test and suite hook budgets, including afterAll and afterEach registered through
->   the Vitest import facade. Review inner waits and timer races, child and CI deadlines, and changes to project
->   defaults by hand.
->   A named inner wait must leave time to report its failure before the outer deadline.
+>   the Vitest import facade. Managed real launches must be admitted at runtime under the active test or hook's
+>   approved shared `processTimeout` before spawning. Verify that each test child has one lifetime owner in
+>   `tests/processChild*`, that teardown goes through the owner, and that production-launched children use
+>   `reapAtTestEnd` on the original handle without changing the behavior under test.
+>   Exercise the ownership guard in `tests/backend/testChildOwnership.test.ts`. Check that exceptions identify a
+>   file, reason and exact named binding and call form in `testChildOwnershipExceptions.ts`, never a line number.
+>   Review inner waits, timer races, synchronous calls, CI deadlines and project defaults by hand. A named inner
+>   wait must leave time to report its failure before the outer deadline, and owner timers cannot interrupt
+>   synchronous calls. Check the real Windows tree-stop and PowerShell identity probes in the host part of CI's
+>   `cli-windows` check. Local runs do not verify those Windows paths.
 > - Privacy: UI screens name no vendor (the service name and AI label come from the control file), and nothing
 >   names a person, firm, or deployment.
 >   Never read `.env` or `~/.config/`, and run the live model tests only when asked for.

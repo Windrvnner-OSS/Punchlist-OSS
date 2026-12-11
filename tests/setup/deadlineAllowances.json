@@ -1,4 +1,63 @@
 {
+  "tests/app/actionConfirmation.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/checklistItems.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/connectionLiveness.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/conversationAnswerVersion.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/app/conversationSending.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dealFolders.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dealSwapScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 2
+    }
+  ],
   "tests/app/decisions.test.ts": [
     {
       "kind": "test",
@@ -8,6 +67,191 @@
         "#2084",
         "#2086"
       ]
+    }
+  ],
+  "tests/app/dispatchCatalog.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dispatchCatalogPortfolio.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/dispatchCatalogRetry.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/draftReplyFailureLog.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/app/draftReplyKept.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 5
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 2
+    }
+  ],
+  "tests/app/draftResponseConfirmation.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedCloseSettled.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedDealDeleteRetry.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedDiligencePortfolio.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedDraftSnapshot.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedFolderScan.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedQaImportEdges.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedRecordCatalog.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/hostedRecordPortfolio.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/installCatalog.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/interruptedNoticeRetry.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/journalImportScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/app/modelAction.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/peerReloads.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 1
+    }
+  ],
+  "tests/app/recordCatalogActions.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/signInAction.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/staleBase.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/teamFolderAction.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/app/undoRefusalNames.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/backend/agentCheckFolderScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
     }
   ],
   "tests/backend/agentSearch.test.ts": [
@@ -52,6 +296,41 @@
       ]
     }
   ],
+  "tests/backend/aiMemoCitations.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/changeLog.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 3
+    }
+  ],
+  "tests/backend/changeLogWalksScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 4
+    }
+  ],
+  "tests/backend/checkStorage.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/citedPageFiles.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
   "tests/backend/cloudRetriesSetting.test.ts": [
     {
       "kind": "test",
@@ -60,6 +339,74 @@
       "issues": [
         "#2092"
       ]
+    }
+  ],
+  "tests/backend/connectorRetryNotes.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 9
+    },
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 7
+    }
+  ],
+  "tests/backend/conversationDelivery.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/conversationFollowUps.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/dataRoomPaths.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/deckCommentsScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 2
+    }
+  ],
+  "tests/backend/describeStated.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/directReadCounts.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documentFileRead.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documentJournalPresence.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
     }
   ],
   "tests/backend/documents.test.ts": [
@@ -100,6 +447,83 @@
       ]
     }
   ],
+  "tests/backend/documentsList.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/documentsUnzipGuard.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/familyLinksConsumers.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/familyRecordsMemo.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/fileProperties.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/folderLook.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 6
+    }
+  ],
+  "tests/backend/indexingRedesign.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/issuesListPreviewFile.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/journalScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 240000,
+      "count": 1
+    }
+  ],
+  "tests/backend/libreOfficeCsv.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/localChanges.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
   "tests/backend/logEdit.test.ts": [
     {
       "kind": "test",
@@ -118,6 +542,62 @@
       ]
     }
   ],
+  "tests/backend/meaningEncoder.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/backend/meaningIngestRecovery.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/meaningWorkerIngest.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 2
+    }
+  ],
+  "tests/backend/officeMarginalia.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/officeReadFallback.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/pageText.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/pdfPageTexts.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/presentSources.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
   "tests/backend/presentSourcesDispatch.test.ts": [
     {
       "kind": "test",
@@ -127,6 +607,32 @@
         "#2084",
         "#2098"
       ]
+    },
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/qaLogCsvPaging.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/quoteSendBack.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 5
+    }
+  ],
+  "tests/backend/searchMemoTree.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
     }
   ],
   "tests/backend/searchRelevance.test.ts": [
@@ -147,10 +653,109 @@
       ]
     }
   ],
+  "tests/backend/searchRelevance/meaningReal.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 2700000,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderAdapter.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderAdapterScale.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 382050,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 150390,
+      "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderRecovery.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/backend/sheetReadPaging.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/signInRequest.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/backend/unreadFolders.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/cli/folderPaths.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/cli/northProvider.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/cli/openaiProvider.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/domain/pastedQuestions.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
   "tests/e2e/ai-check-live.test.ts": [
     {
       "kind": "test",
       "timeout": 300000,
+      "count": 1
+    }
+  ],
+  "tests/e2e/familyLinks.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
       "count": 1
     }
   ],
@@ -182,10 +787,172 @@
       "count": 1
     }
   ],
-  "tests/backend/searchRelevance/meaningReal.test.ts": [
+  "tests/host/backendPersistence.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/catalogFiles.test.ts": [
     {
       "kind": "test",
-      "timeout": 2700000,
+      "timeout": 60000,
+      "count": 2
+    }
+  ],
+  "tests/host/cliProofDraft.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
+  "tests/host/cliProofGuard.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/failureLogWiring.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folder.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folderReplacement.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folderSwitchKeepsWork.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/folderWriteDrain.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/hostErrorNotes.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 3
+    }
+  ],
+  "tests/host/hostLog.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 16
+    }
+  ],
+  "tests/host/hostPlace.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/hostSignIn.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/hostStopInFlight.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/hostWork.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 120000,
+      "count": 1
+    }
+  ],
+  "tests/host/meaningBuilt.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/notices.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/platform.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/publicHostKey.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    },
+    {
+      "kind": "beforeEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/signedOutBoot.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
+  "tests/host/stopFailureDetails.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 2
+    }
+  ],
+  "tests/scripts/deadlines.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 250,
       "count": 1
     }
   ]

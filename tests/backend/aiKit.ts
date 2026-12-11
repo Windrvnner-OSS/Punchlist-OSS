@@ -3,13 +3,12 @@ import { expect, vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
-import type { Folder } from '../../src/backend/logRepository';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { WordIndex } from '../../src/backend/wordIndex';
 import { Finding } from '../../src/domain/model';
 import type { Repository } from '../../src/ports';
-import { memRepo, type MemRepo } from '../adapters/memRepo';
+import { Mem, memRepo, type MemRepo } from '../adapters/memRepo';
 import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
@@ -47,16 +46,6 @@ vi.mock('../../src/control', async (original) => {
   };
   return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
-
-export class Mem implements Folder {
-  files = new Map<string, string>();
-
-  list() { return [...this.files.keys()]; }
-  size(name: string) { return this.files.get(name)?.length ?? -1; }
-  read(name: string) { return this.files.get(name) ?? null; }
-  append(name: string, text: string) { this.files.set(name, (this.files.get(name) ?? '') + text); }
-  write(name: string, text: string) { this.files.set(name, text); }
-}
 
 export const doc = (number: number, name: string, extra: Partial<DocRecord> = {}): DocRecord => ({
   docId: `doc_${String(number).padStart(24, '0')}`,
@@ -352,7 +341,7 @@ export const LOCKUP = (c: Call) => ({
   result: 'finding',
   title: 'Lock-up ratio differs between the credit agreement and the term sheet',
   workstream: 'Legal',
-  body: ['The draft sets it at 1.25x. [1]', 'The term sheet has 1.30x. [2]'],
+  body: ['The draft sets it at 1.25x. [^1]', 'The term sheet has 1.30x. [^2]'],
   next: 'Confirm with counsel which was agreed.',
   sources: [quoted({ doc: tag(c, FA), page: 14 }), quoted({ doc: tag(c, TS), page: 3 })],
 });
@@ -379,7 +368,7 @@ export const twelve = (say: (n: number, c: Call) => object | undefined = () => u
 });
 
 export const longFindingDetail = 'It is set at 1.25x. '.repeat(2_000);
-export const fittingFindingBody = ['The draft sets it at 1.25x. [1]'];
+export const fittingFindingBody = ['The draft sets it at 1.25x. [^1]'];
 export const lockupChecklist: Checklist = {
   broad: [{ id: 'x1', text: 'The lock-up ratio is agreed' }],
   product: [],

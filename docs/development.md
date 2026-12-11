@@ -185,14 +185,34 @@ if Vitest collected them. A file that was not collected is not checked.
   facade records the effective `afterAll` and `afterEach` deadline at registration, including when the import
   is aliased. Register teardown hooks through these named imports so the runner can see their deadline.
   The shard probe checks teardown, before and around hooks and verifies that rejected bodies do not run.
-- Review inner polls and timer races, child process deadlines, CI job limits and configured defaults by hand.
-  Use named lifecycle polls with `processWait` in process tests and a shorter inner budget in default-deadline
-  tests so they can report what was stuck before the outer deadline.
+- Give every test child one lifetime owner. Use `runChild` or `startChild` in `tests/processChild.ts` for test
+  launches. The `tests/processChild*` helpers own waiting, stopping and draining under one inherited deadline.
+  At runtime, a managed real launch is admitted only from an active test or hook approved for the shared
+  `processTimeout`, with work time left. Admission happens before spawning.
+- Stop long-lived fixtures through their owner during teardown, before removing their folders. When the code under
+  test launches a child, register its original handle with `reapAtTestEnd` at the launch seam. The reaper waits
+  until the test finishes to clean up, so assertions still exercise production behavior.
+- Use named lifecycle polls. In CLI proofs use `proofWait` for a named condition and `until` for a poll with
+  nested reads that share its deadline. Use `processWait` for shorter lifecycle waits and leave time for named
+  failures to report before the outer deadline, including in default-budget tests.
+- The ownership guard in `tests/backend/testChildOwnership.test.ts` checks for raw launches and ways around the
+  owner, including executable fixture scripts. For a necessary exception, record the file, reason and exact named
+  binding and call form in `tests/backend/testChildOwnershipExceptions.ts`. Never allowlist by line number or
+  exempt a whole file. A synchronous launch must specify a statically provable positive integer timeout in
+  milliseconds.
+- Review inner waits, timer races, synchronous calls, CI job limits and configured defaults by hand. Owner timers
+  cannot interrupt a blocked event loop. Real Windows tree stop and PowerShell process identity are verified only
+  in the host part of CI's `cli-windows` check.
+- The shared-folder scale saves use `flushedWritesTimeout` to size the deadline by write count and the measured
+  Windows cost per save for each mode, with `processTimeout` as the floor.
+- Where a hook can itself wait up to `processTimeout`, `waitedTestTimeout` leaves time for it to report the
+  specific failure. Explicit exceptions are counted by the collection runner like other deadline allowances.
+- The 2,100-name pair test in `tests/domain/nameRule.test.ts` sets its own deadline. It makes about 2.2 million
+  comparisons and takes 2.6 seconds on an idle CPU.
 
-Host-lifecycle tests (`tests/host/`) wait on the event that ends the step: a deferred promise resolved by the code
-under test, `once(child, 'exit')`, or a recorded handoff. They poll with `vi.waitFor(..., { timeout: processTimeout })`
-only where no event exists: a state held by another process (a sign-in status read over the socket) or a clock the loop
-itself advances. Each such poll says why in a comment.
+Host-lifecycle tests (`tests/host/`) wait on the event that ends the step, such as a deferred promise resolved by
+the code under test, an owned child's result, or a recorded handoff. They poll only where no event exists, such as
+for sign-in status held by another process or a clock the loop itself advances. Each such poll says why in a comment.
 
 Run one `check:all` at a time on a shared runner. If CPU contention pushes a test past its deadline, retry that
 file with one worker on an idle runner.

@@ -1,10 +1,13 @@
-import { expect, it } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, it, vi } from 'vitest';
 import { PreviewQaImport } from '../../src/app/actions/qaImport';
 import { previewImport } from '../../src/app/transfer';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { DeleteQuestion } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { deal, make, sheet } from './importKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const headers = 'Number,Question,Priority,Status,Submitted by';
 const question = (n: number) => `Confirm covenant headroom for facility ${n}.`;

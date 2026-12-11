@@ -27,9 +27,13 @@ function refuseSharedWrite(local: Folder, shared: Folder) {
   return { reached: () => reached, restore: () => { first.mockRestore(); second.mockRestore(); } };
 }
 
-function repositoryFixture(shared: Folder, local: Folder, newLocal: () => Folder, cleanup: () => void): Made {
+type LocalFolder = Mem | ReturnType<typeof nodeFolder>;
+
+function repositoryFixture(
+  shared: Folder, local: LocalFolder, newLocal: () => LocalFolder, cleanup: () => void,
+): Made {
   const handles: ReturnType<typeof memRepo>[] = [];
-  const open = (folder: Folder, label: string) => {
+  const open = (folder: Mem | ReturnType<typeof nodeFolder>, label: string) => {
     const repo = memRepo(at, { shared, local: folder, label });
     handles.push(repo);
     return repo;

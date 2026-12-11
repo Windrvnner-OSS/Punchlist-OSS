@@ -1,12 +1,13 @@
 // @vitest-environment node
 // The proof (#1739), the deal's work: unresolved points, settled questions, exports and the memo.
 import { processDeadlines } from '../setup/processDeadlines';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import fs, { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
+import { action, deals, setup } from '../cli/runnerHarness';
 import { processTimeout } from './hostLifecycleHarness';
 
 const office = test.skipIf(!hasHostOffice);
@@ -30,6 +31,45 @@ const CHECKLIST = [
   'The term sheet is signed',
   'The financial model has been audited',
 ].join('\n');
+
+test('local save failures keep the thrown text in CLI text and JSON', async ({ onTestFinished }) => {
+  const { go, home, out, err } = setup({
+    reply: ({ name }) => name === 'GetDeal' ? action(deals[1]) : undefined,
+  });
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  expect(await go('open', '1')).toBe(0);
+  const state = path.join(home, 'cli.json');
+  const saved = readFileSync(state, 'utf8');
+  const ledger = path.join(home, 'deal-numbers');
+  const rename = fs.renameSync;
+  const mkdir = fs.mkdirSync;
+  const blockSave = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (to === state) throw 'state storage unavailable';
+    return rename(from, to);
+  });
+  const blockLedger = vi.spyOn(fs, 'mkdirSync').mockImplementation((folder, options) => {
+    if (folder === ledger) {
+      throw new Error('cannot open ledger folder', { cause: new Error('storage offline') });
+    }
+    return mkdir(folder, options);
+  });
+  const cases = [
+    { args: ['open', 'Project Atlas Holdings'], message: 'cli.json could not be saved: state storage unavailable' },
+    { args: ['deals'], message: 'deal numbers could not be saved: cannot open ledger folder: storage offline' },
+  ];
+  try {
+    for (const { args, message } of cases) {
+      expect(await go(...args)).toBe(1);
+      expect(await go(...args, '--format', 'json')).toBe(1);
+      expect.soft(err.at(-1)).toContain(message);
+      expect.soft(JSON.parse(out.at(-1)!)).toMatchObject({ ok: false, error: { code: 'failed', message } });
+    }
+  } finally {
+    blockLedger.mockRestore();
+    blockSave.mockRestore();
+  }
+  expect(readFileSync(state, 'utf8')).toBe(saved);
+}, processTimeout);
 
 office('a checked checklist supports single-item rechecks and search', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });

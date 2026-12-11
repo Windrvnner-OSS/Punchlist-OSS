@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Every connector tells the gate on parallel model work when the service says it is busy (parallel checks), and a
 // busy reply is still asked again as many times as before.
@@ -10,6 +11,8 @@ import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { fakeApi } from './claudeStandIn';
 import { fakeServer } from './openaiStandIn';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {

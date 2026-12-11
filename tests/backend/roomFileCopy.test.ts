@@ -1,11 +1,13 @@
 // A data room file is copied to this PC under a working name and moved to its own name only when whole.
 import { processDeadlines } from '../setup/processDeadlines';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Listed } from '../../src/backend/documents';
 import { bringFile, type RoomCopyPort, type Tally } from '../../src/backend/roomFileCopy';
+import { stableHash } from '../../src/backend/stableHash';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -94,4 +96,26 @@ describe('bringing a data room file across', () => {
     expect(got.local).toBe(path.join(into, 'Term sheet.pdf'));
     expect(fs.readFileSync(got.local as string, 'utf8')).toBe('terms');
   });
+});
+
+it('keeps a whole-file digest across 256 different files and an unequal final read', async () => {
+  for (let index = 0; index < 256; index++) {
+    const bytes = Buffer.alloc(index === 255 ? (1 << 20) + 3 : index + 1, index);
+    const listing = room(bytes);
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    expect(stableHash(listing.f.abs, listing.f)).toBe(digest);
+    const into = path.join(root, 'work', String(index));
+    const copied = await bringFile(port, 'd1', listing, into, tally());
+    expect(copied).toMatchObject({ hash: digest, local: path.join(into, 'Term sheet.pdf'), size: bytes.length });
+  }
+});
+
+it('rejects bytes read from a file that no longer matches its listing', async () => {
+  const listing = room(Buffer.from('terms'));
+  fs.appendFileSync(listing.f.abs, ' changed');
+  expect(() => stableHash(listing.f.abs, listing.f)).toThrow(/changed while it was being read/);
+  const into = path.join(root, 'work', 'changed');
+  const copied = await bringFile(port, 'd1', listing, into, tally());
+  expect(copied).toMatchObject({ hash: null, local: null, changing: true });
+  expect(fs.existsSync(path.join(into, 'Term sheet.pdf'))).toBe(false);
 });

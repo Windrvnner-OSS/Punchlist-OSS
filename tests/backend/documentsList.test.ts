@@ -1,10 +1,13 @@
-import { describe, it, expect } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { describe, it, expect, vi } from 'vitest';
 import path from 'node:path';
 import fs from 'node:fs';
 import {
   ATTACHED, ATTACHED_ROOM, attachedRoomFor, roomPath, shownAsked, shownFolder, shownPath,
 } from '../../src/backend/roomPath';
 import { FA, folder, keepLines, pc, pdf, put, room, val } from './docsKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const IN_APP = 'Attachments (in the app)';
 

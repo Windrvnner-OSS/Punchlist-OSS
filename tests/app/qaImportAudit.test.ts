@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
@@ -12,6 +13,8 @@ import { ok, resultValue } from '../../src/domain/result';
 import { createFileGrants } from '../../src/host/fileGrants';
 import { freshStore } from './dealKit';
 import { deal, make, sheet } from './importKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const path = '/deal/questions.csv';
 const headings = 'Number,Question,Response,Status,Priority';

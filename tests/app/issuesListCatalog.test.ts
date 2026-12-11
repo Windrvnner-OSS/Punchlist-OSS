@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
@@ -10,6 +11,9 @@ import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../host/hostLifecycleHarness';
 import { emptyDeal, make, operations } from './dealKit';
+import { waitForStep } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const path = '/sibling/Issues.pdf';
 const file = { name: 'Issues.pdf', bytes: Uint8Array.of(1, 2, 3) };
@@ -152,7 +156,7 @@ it('refuses an import whose destination disappeared while the command was queued
   const targets = vi.spyOn(ImportIssuesList, 'targets');
   try {
     const deleted = store.dispatch(DeleteFinding, { dealId, findingId: finding.id });
-    await deleting.promise;
+    await waitForStep(deleting.promise, 'the destination deletion to start');
     const importing = dispatch('ApplyIssuesList', { path });
     await vi.waitFor(() => expect(targets).toHaveBeenCalled());
     held.resolve();

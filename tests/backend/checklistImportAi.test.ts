@@ -1,7 +1,13 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call } from './reviewKit';
 import { recordId, lines, asking, isSame } from './checklistImportAiKit';
+// The fast model's two calls as a checklist is brought in: rewording, and items that ask for the same thing. Rewording
+// asks in parts of 120; the duplicate check asks about a list of deal size in one call, and a longer one in parts. These
+// check that the model's numbers come back as the right places in the whole list, and that what answered is kept.
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const isReword = (c: Call) => c.prompt.includes('Propose new wording');
 const items = (n: number) => Array.from({ length: n }, (_, i) => `Item ${i + 1} is in place`);
@@ -128,5 +134,7 @@ it('shows the provider’s spend-cap message when checklist comparison cannot be
   const error = Object.assign(new Error(message), { code: 'unreachable', reason: 'quota' });
   const s = setup(() => { throw error; }, {});
   const result = await s.ai.sameMeaning!({ items: ['Liquidity tests', 'Minimum cash covenants'], against: [] });
-  expect(result).toMatchObject({ error: { kind: 'unreachable', reason: 'quota', message } });
+  expect(result).toEqual({
+    ok: false, error: { kind: 'unreachable', reason: 'quota', message: `claude (fast): ${message}` },
+  });
 });

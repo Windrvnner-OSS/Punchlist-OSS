@@ -1,5 +1,6 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
@@ -19,6 +20,9 @@ import { scaleMemoInput } from '../fixtures/memoScale';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { make } from './importKit';
 import { copyRecoveryDisk, holdRecoveryWrite, recoveryApp } from './recoveryKit';
+import { waitForStep } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const { deal, findings: [sampleFinding] } = scaleMemoInput;
 const agreement: ChecklistRow = { id: 'direct', text: 'Executed direct agreement with lender consents',
@@ -169,7 +173,7 @@ it('reads the checklist after queued work finishes and refuses a selection that 
   const edit = store.dispatch(EditQuestionField, {
     dealId, questionId: ids[0], field: 'text', value: 'Provide the signed direct agreement and lender consent letters.',
   });
-  await pending.held;
+  await waitForStep(pending.held, 'the blocking checklist write to start');
   const close = store.dispatch(CloseSettledQuestions, { dealId, questionIds: ids });
   await new Promise((resolve) => setTimeout(resolve, 0));
   rows([agreement, asGap(insurance)]);
@@ -187,7 +191,7 @@ it('refuses a queued ask after its finding closes', async () => {
   const text = 'Which version of the lock-up ratio governs the first distribution?';
   const pending = holdNextQuestionWrite(repo);
   const created = store.dispatch(CreateQuestion, { dealId, text: 'Provide the exposure summary for the new asset.' });
-  await pending.held;
+  await waitForStep(pending.held, 'the blocking write before a finding closes');
   const ask = store.dispatch(CreateQuestion, {
     dealId, text, askOrigin: { kind: 'finding', findingId, itemId: null },
   });
@@ -222,7 +226,7 @@ it('leaves a queued finding ask unlinked when a check names its item before the 
   expect(findingItem(store.get(), finding)).toBeNull();
   const pending = holdNextQuestionWrite(repo);
   const created = store.dispatch(CreateQuestion, { dealId, text: 'Provide the portfolio insurance certificates.' });
-  await pending.held;
+  await waitForStep(pending.held, 'the blocking write before a check names the item');
   const text = 'Which lender consent is needed before the first draw?';
   const ask = store.dispatch(CreateQuestion, { dealId, text, askOrigin: origin });
   rows([row]);
@@ -246,7 +250,7 @@ it.each(askCases)('retries the %s ask from Home with its original association', 
   const held = holdRecoveryWrite({ store, repo, saved: kv }, (tx) => tx.writes.some(({ kind }) => kind === 'question'));
   const idempotencyKey = origin.kind === 'finding' ? `f-q-${origin.findingId}` : `ck-q-${row.id}`;
   const saving = store.dispatch(CreateQuestion, { dealId, text, askOrigin: origin }, { idempotencyKey });
-  await held.entered;
+  await waitForStep(held.entered, 'the refused ask write to start');
   const snapshot = copyRecoveryDisk(kv);
   held.release();
   expect((await saving).ok).toBe(true);

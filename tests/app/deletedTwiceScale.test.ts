@@ -1,3 +1,4 @@
+import { chained } from '../../src/domain/errors';
 // @vitest-environment node
 // Deletes across PCs at deal scale, on a realistic list: 2,400 due diligence questions of a project-finance deal, with
 // responses as a counterparty writes them. Three kinds of crossing at once, 390 records in all: a question deleted on
@@ -33,7 +34,7 @@ async function allPages<Item>(read: (page: number) => Promise<Result<Page<Item>>
   let total = 0;
   for (let page = 1; page <= pages; page++) {
     const result = await read(page);
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) throw chained(result.error.message, result.error);
     items.push(...result.value.items);
     pages = result.value.pages;
     total = result.value.total;

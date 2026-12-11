@@ -5,13 +5,19 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi, assert } from 'vitest';
 import { buildProofProgram, profile, proofWait, stopHostsUnder, until } from '../cli/proof/program';
 import { pdf, put } from '../e2e/kit';
-import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
+import { allPages, approved, done, readPageRange, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
-import { holdsUnder, killCli, noFailures, startCli, type Holds } from './cliProofStopKit';
+import {
+  holdsUnder, killCli, noFailures, startCli, type Holds, killHost, liveHostPids, privateJournal,
+} from './cliProofStopKit';
 import { proveFinishedOnDisk, provePendingPublication, receiptSnapshot } from './cliProofResumeDisk';
+import { control } from '../../src/control';
+import type { Operation } from '../../src/domain/model';
+import { journalRecords } from '../adapters/journalFixtures';
+import { processTimeout } from './hostLifecycleHarness';
 import { hasHostOffice } from './hostWorkData';
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -48,7 +54,7 @@ afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -214,4 +220,140 @@ office('stop host completes after the interrupted commands', async () => {
   expect(restarted.filter(completed).map(({ id }) => id).sort()).toEqual([...allIds].sort());
   await noFailures(pc);
   expect(done(await pc.json('stop', 'host'))).toEqual({ host: 'stopped' });
+});
+
+type DraftRow = { id: string; text: string; draft?: { status: string } };
+
+async function draftRows(client: Pc): Promise<DraftRow[]> {
+  return (await allPages(client, (data) => data.items, 'questions', '--deal', '1')).rows;
+}
+
+const finishedIds = (rows: DraftRow[]) => rows.filter(({ draft }) =>
+  draft?.status === 'found' || draft?.status === 'none').map(({ id }) => id);
+
+async function startHostDeathTeam(dirname: string, trace: string) {
+  const gates = holdsUnder(dirname);
+  const env = { ...gates.env, PUNCHLIST_PROOF_DRAFT_SUBMISSIONS: trace };
+  const client = profile(program.file, path.join(dirname, 'pc'), env);
+  await startTeam(client, dirname, writeDataRoom(dirname));
+  const { file } = await qaWorkbook(dirname, QUESTIONS);
+  const preview = done(await client.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
+  await approved(client, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
+  return { client, file, gates, env };
+}
+
+async function leaveUndoLink(client: Pc, questionId: string) {
+  const edited = done(await client.json('edit', 'questions', '--question-id', questionId,
+    '--field', 'priority', '--value', 'Low', '--deal', '1'));
+  const inverse = done(await client.json('undo', edited.opId));
+  return { original: edited.opId as string, inverse: inverse.opId as string };
+}
+
+function expectResumedDrafts(
+  rows: DraftRow[], heldRows: DraftRow[], trace: Buffer, resultIds: string[], resumedRows: DraftRow[],
+) {
+  const foundAtKill = new Set(heldRows.filter(({ draft }) => draft?.status === 'found').map(({ id }) => id));
+  const noneAtKill = heldRows.filter(({ draft }) => draft?.status === 'none').map(({ id }) => id);
+  const inFlightAtKill = new Set(heldRows.filter(({ draft }) => draft?.status === 'pending').map(({ id }) => id));
+  expect(inFlightAtKill.size).toBe(WORKERS);
+  const idOf = new Map(rows.map(({ id, text }) => [text, id]));
+  const submitted = trace.toString('utf8').trim().split('\n').map((line) => idOf.get(JSON.parse(line)));
+  const submittedIds = new Set(submitted);
+  // #2175: The next batch includes the interrupted requests, but does not redo found drafts.
+  const expectedIds = new Set(rows.map(({ id }) => id).filter((id) => !foundAtKill.has(id)));
+  expect(submittedIds.size).toBe(submitted.length);
+  expect(submittedIds).toEqual(expectedIds);
+  expect(resultIds.every((id) => submittedIds.has(id))).toBe(true);
+  expect(resultIds).toEqual(expect.arrayContaining(noneAtKill));
+  expect(resultIds).toEqual(expect.arrayContaining([...inFlightAtKill]));
+  expect(finishedIds(resumedRows).sort()).toEqual(rows.map(({ id }) => id).sort());
+}
+
+describe('built CLI resumes Draft All after journal-writing host death', { concurrent: false, shuffle: false }, () => {
+  let fixture: Awaited<ReturnType<typeof startHostDeathTeam>>;
+  let trace: string;
+  let rows: DraftRow[];
+  let heldRows: DraftRow[];
+  let pid: number;
+  let traceOffset: number;
+  let link: Awaited<ReturnType<typeof leaveUndoLink>>;
+  let before: ReturnType<typeof journalRecords>;
+  let resultIds: string[];
+  const receipts = () => journalRecords(privateJournal(fixture.client));
+
+  office('seeds the deal-scale workbook and captures the Undo receipt pair', async () => {
+    const dirname = path.join(root, 'host-death');
+    trace = path.join(dirname, 'draft-submissions.jsonl');
+    fixture = await startHostDeathTeam(dirname, trace);
+    rows = await draftRows(fixture.client);
+    expect(rows).toHaveLength(QUESTIONS);
+    link = await leaveUndoLink(fixture.client, rows[0].id);
+    before = receipts();
+    expect(before[link.original].data).toMatchObject({ undoneBy: link.inverse });
+  });
+
+  office('kills the journal writer after 37 drafts finish and its four workers are held', async () => {
+    const { client, gates, env } = fixture;
+    gates.hold('DRAFT', 37);
+    const waiting = await client.json('draft', 'all', '--deal', '1');
+    expect(waiting.code).toBe(3);
+    const running = startCli(client, program.file, env, '--approve', waiting.body.data.receipt);
+    try {
+      await gates.held('DRAFT', WORKERS);
+      heldRows = await draftRows(client);
+      expect(finishedIds(heldRows)).toHaveLength(37);
+      [pid] = liveHostPids(client);
+      expect(liveHostPids(client)).toEqual([pid]);
+      expect(pid).not.toBe(running.child.pid);
+      await killHost(pid);
+      traceOffset = readFileSync(trace).length;
+    } finally {
+      gates.release('DRAFT');
+      await killCli(running);
+    }
+  });
+
+  office('reopens the exact receipts and resumes the unfinished Draft All work', async () => {
+    const { client } = fixture;
+    const login = await client.run(['login'], 'sk-proof\n');
+    expect(login.code, login.stdout + login.stderr).toBe(0);
+    const resumed = await Promise.all([client.json('status', '--deal', '1'), client.json('status', '--deal', '1')]);
+    resumed.forEach(done);
+    const replacement = liveHostPids(client);
+    expect(replacement).toHaveLength(1);
+    expect(replacement[0]).not.toBe(pid);
+    expect(receipts()).toMatchObject(before);
+    expect((await client.json('undo', link.original)).body.error?.message).toMatch(/already undone/i);
+    const result = await approved(client, 'draft', 'all', '--deal', '1');
+    resultIds = result.data.map(({ questionId }: { questionId: string }) => questionId);
+  });
+
+  office('checks every submitted draft and the original import receipt', async () => {
+    const resumedRows = await draftRows(fixture.client);
+    expectResumedDrafts(rows, heldRows, readFileSync(trace).subarray(traceOffset), resultIds, resumedRows);
+    const imported = Object.entries(before)
+      .find(([, receipt]) => (receipt.data as Operation).command === 'ImportQuestions');
+    assert(imported, 'expected an ImportQuestions receipt before Draft All');
+    const [importId, importReceipt] = imported;
+    expect(receipts()[importId]).toEqual(importReceipt);
+  });
+
+  const pages = Math.ceil(QUESTIONS / control.limits.searchPage);
+  const pagesPerStage = 8;
+  const ranges = Array.from({ length: Math.ceil(pages / pagesPerStage) }, (_, index) => {
+    const first = index * pagesPerStage + 1;
+    return { first, last: Math.min(first + pagesPerStage - 1, pages) };
+  });
+  for (const { first, last } of ranges) {
+    office(`the recovered import still recognizes unchanged questions on pages ${first}–${last}`, async () => {
+      const { client, file } = fixture;
+      const command = ['import', 'questions', '--preview', '-f', file, '--deal', '1'];
+      if (first === 1) {
+        expect(done(await client.json(...command, '--page', '1')).pages).toBe(pages);
+      }
+      const duplicate = await readPageRange(client, first, last, (page) => page.items, ...command);
+      const count = Math.min(last * control.limits.searchPage, QUESTIONS) - (first - 1) * control.limits.searchPage;
+      expect(duplicate.map(({ outcome }) => outcome)).toEqual(Array<string>(count).fill('unchanged'));
+    });
+  }
 });

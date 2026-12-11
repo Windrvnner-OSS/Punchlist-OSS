@@ -1,4 +1,4 @@
-import { errorChainText, type Failure } from '../domain/result';
+import { errorText, type Failure } from '../domain/result';
 
 /** A newer schema can carry content this build would drop or contradict. */
 export const NEWER = 'This was last changed on a newer version of Punchlist. Update this PC to change it.';
@@ -12,5 +12,5 @@ export function full(error: unknown): boolean {
 
 /** Keep the disk-full classification separate from the filesystem diagnostic. */
 export function diskFull(error: unknown): Failure {
-  return { kind: 'storageFull', message: 'The disk is full', cause: errorChainText(error) };
+  return { kind: 'storageFull', message: 'The disk is full', cause: errorText(error) };
 }

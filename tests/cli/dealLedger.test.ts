@@ -64,11 +64,41 @@ test('a ledger file that is not a list of ids is reported, not renumbered over',
 test('a ledger that cannot be read is an error that does not say it is damaged or tell anyone to remove it', () => {
   const folder = folderIn();
   numberDeals(folder, [row('a')]);
-  const unreadable = { ...folder, read: () => { throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); } };
-  const result = numberDeals(unreadable, [row('a')]);
-  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('EIO') } });
+  const error = Object.assign(new Error('ledger read failed', { cause: new Error('I/O error') }), { code: 'EEXIST' });
+  let reads = 0;
+  const unreadable = { ...folder, read: (name: string) => {
+    reads += 1;
+    if (reads === 1) throw error;
+    return folder.read(name);
+  } };
+  const result = numberDeals(unreadable, [row('a'), row('b')]);
+  expect(reads).toBe(1);
+  expect(folder.list()).toEqual(['ledger-00000001.json']);
+  expect(result).toMatchObject({
+    ok: false, error: { kind: 'failed', message: 'deal numbers could not be read: ledger read failed: I/O error' },
+  });
   expect(JSON.stringify(result)).not.toMatch(/damaged|remove/);
 }, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
+test.each([
+  { thrown: 'ledger storage unavailable', message: 'ledger storage unavailable' },
+  { thrown: null, message: 'null' },
+])('a publication failure ($message) is reported and not retried', ({ thrown, message }) => {
+  const folder = folderIn();
+  numberDeals(folder, [row('a')]);
+  let publishes = 0;
+  const blocked: LedgerFolder = { ...folder, publishExclusive: (name, text) => {
+    publishes += 1;
+    if (publishes === 1) throw thrown;
+    folder.publishExclusive(name, text);
+  } };
+  const result = numberDeals(blocked, [row('a'), row('b')]);
+  expect(publishes).toBe(1);
+  expect(folder.list()).toEqual(['ledger-00000001.json']);
+  expect(folder.read('ledger-00000001.json')).toBe('["a"]');
+  expect(result).toMatchObject({
+    ok: false, error: { kind: 'failed', message: `deal numbers could not be saved: ${message}` },
+  });
+}, processTimeout);

@@ -1,9 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The issues list dialog shows what Import will do: over random lists, the new findings it lists are the ones
 // ImportIssuesList makes, and every point lands on the finding its row names. The lists mix points a deal already holds
 // from an earlier import, repeats of findings (some closed or deleted while the list was read), chains of points
 // repeating earlier points, and random "Keep separate" check marks.
-import { it, expect } from 'vitest';
+import { chained } from '../../src/domain/errors';
+import { it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -17,6 +19,8 @@ import type { Finding } from '../../src/domain/model';
 import type { IssuePoint } from '../../src/ports';
 import { reviewIssuesList } from '../../src/app/issuesList';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -40,7 +44,7 @@ async function seedFindings(store: Store, dealId: string) {
   }));
   const { writes, index } = planIssuesListSeed(store, dealId, clock, inputs);
   const saved = await store.services.repo.transaction({ writes, index });
-  if (!saved.ok) throw new Error(saved.error.message);
+  if (!saved.ok) throw chained(saved.error.message, saved.error);
 }
 
 async function changeFindings(store: Store, dealId: string, findings: Finding[], random: () => number) {

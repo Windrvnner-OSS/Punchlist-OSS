@@ -1,10 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 // The skipped-test gate: a test that skips in CI is listed with a reason, and a test file Vitest never runs fails.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   isTestFile, skippedMatches, skippedProblems, unrunTestFiles, vitestRunFiles,
   // @ts-expect-error the script is plain JavaScript
@@ -12,6 +13,8 @@ import {
 import { isAiCheck, isLive, liveExclude } from '../../scripts/vitest-files.mjs';
 // @ts-expect-error the script is plain JavaScript
 import { vitestResults } from '../../scripts/gate-compare.mjs';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const script = path.resolve('scripts/check-skipped-tests.mjs');
 // the report fixtures live under out/gate/, made when the tests run

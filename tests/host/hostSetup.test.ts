@@ -1,8 +1,10 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 import { StandInService } from '../../src/backend/service';
 import { fail, invalid, ok, resultValue, unavailable } from '../../src/domain/result';
 import { hostSetup } from '../../src/host/hostSetup';
@@ -12,8 +14,12 @@ import { hostServices } from '../../src/host/runtime';
 import type { AiSignIn } from '../../src/ports';
 import { deferred } from './hostLifecycleHarness';
 
-const cleanups: (() => void)[] = [];
-afterEach(() => { for (const clean of cleanups.splice(0)) clean(); });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const clean of cleanups.splice(0).reverse()) await clean();
+}, processTimeout);
 
 /** A fresh profile: no saved folder yet. */
 function freshProfile() {
@@ -48,7 +54,7 @@ async function setupHost() {
     install: profile.install, backendOptions: profile.backendOptions, storeServices: hostServices, signin,
     allowNoFolder: true,
   }));
-  cleanups.push(() => void host.close());
+  cleanups.push(() => host.close());
   return { ...profile, host, setup: hostSetup({ place: host.place, signin }) };
 }
 

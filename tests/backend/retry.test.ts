@@ -3,7 +3,7 @@ import { beforeAll, describe, it, expect, vi } from 'vitest';
 import { retrier, curable } from '../../src/backend/retry';
 import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, runState, type Call, nth } from './reviewKit';
 import type { Checklist } from '../../src/backend/ai';
-import { noted } from '../../src/ports/errorNotes';
+import { installErrorNotes, noted } from '../../src/ports/errorNotes';
 
 const setting = vi.hoisted(() => ({ aiRetries: undefined as number | undefined }));
 vi.mock('../../src/control', async (original) => {
@@ -16,6 +16,25 @@ vi.mock('../../src/control', async (original) => {
 });
 
 const fail = (extra: object = {}) => Object.assign(new Error('said 500: internal'), extra);
+
+it.each([false, true])('retries on the default clock for empty=%s', async (empty) => {
+  vi.useFakeTimers();
+  try {
+    const started = Date.now();
+    const times: number[] = [];
+    const result = retrier()(async () => {
+      times.push(Date.now() - started);
+      if (times.length === 3) return 'ok';
+      if (empty) return ' ';
+      throw fail();
+    }, (reply) => !reply.trim());
+    await vi.runAllTimersAsync();
+    await expect(result).resolves.toBe('ok');
+    expect(times).toEqual([0, 2000, 6000]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 
 describe('the retry policy', () => {
   it.each([[0, 1], [4, 5]])('uses %i retries from the control file for %i attempts', async (retries, attempts) => {
@@ -50,6 +69,26 @@ describe('the retry policy', () => {
       await expect(retried(async () => { n++; throw e; })).rejects.toBe(e); expect(n).toBe(1);
     }
     for (const e of [fail(), fail({ status: 500 }), fail({ status: 503 }), new SyntaxError('Unexpected end of JSON input'), new Error('declined to answer this'), null, undefined]) expect(curable(e)).toBe(true);
+  });
+
+  it('records both failed attempts before a successful reply', async () => {
+    const record = vi.fn();
+    installErrorNotes(record);
+    try {
+      const first = fail({ provider: 'test-provider', model: 'test-model' });
+      const second = new Error('service said: try again\n整');
+      const go = vi.fn<() => Promise<string>>()
+        .mockRejectedValueOnce(first)
+        .mockRejectedValueOnce(second)
+        .mockResolvedValueOnce('ready');
+      await expect(retrier({ retries: 2, sleep: async () => {} })(go)).resolves.toBe('ready');
+      expect(record.mock.calls.map(([note]) => note.text)).toEqual([
+        'test-provider (test-model): said 500: internal',
+        second.message,
+      ]);
+    } finally {
+      installErrorNotes(undefined);
+    }
   });
 
   it('every call gets its retries, however many calls before it failed', async () => {

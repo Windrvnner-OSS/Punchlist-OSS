@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: starting a deal's indexing and looking for new documents only wait on work that outlives the caller. A stop
 // ends the caller's wait at once with its reason; the start or the look goes on and is not cancelled.
@@ -10,6 +11,8 @@ import { currentStopSignal } from '../../src/backend/signInToken';
 import { ok } from '../../src/domain/result';
 import { make } from './dealKit';
 import { inRequest } from './stopStandIn';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const FOLDERS = Array.from({ length: 40 }, (_, i) => ({
   path: `C:\\Deals\\Proseware\\Folder ${i + 1}`, label: `Folder ${i + 1}`, files: 250, size: '0.5 GB',

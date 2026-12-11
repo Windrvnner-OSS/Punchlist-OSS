@@ -17,8 +17,8 @@ export const noun = (count: number, one: string, many = `${one}s`) => (count ===
 
 const ROLE = 'You are researching a question about a project-finance deal from its data room, its findings and its Q&A '
   + 'log. You work in turns.';
-export const SENTENCE_CITATIONS = 'End every sentence with a [n] marker whose source names the document, page or cell, '
-  + 'and a verbatim "quote" of its words. End an unsupported sentence with [absent].';
+export const SENTENCE_CITATIONS = 'End each sentence with a citation written [^n], where n is the source number. '
+  + 'Each source names the document, page or cell, and a verbatim "quote". Mark an unsupported sentence [^absent].';
 export const DOCUMENT_JSON_RULE = 'Answer only from the documents you are given. '
   + 'Reply with one JSON object and nothing else.';
 export const DOCUMENT_CITATION_RULE = 'Never cite a document you were not given.';
@@ -65,7 +65,7 @@ export const inlineTools = (width: number, adding = false) => [
     '{"tool": "add_questions", "questions": ["a question, exactly as the person wrote it"], "notes": "…"}',
     `  ${ADD_HELP}`,
   ] : []),
-  '{"text": "the answer, with [n] markers", "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that '
+  '{"text": "the answer, with [^n] markers", "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that '
     + 'page"}], "offer": {"action": "open page" | "add unresolved" | "log question", "deal": "…", '
     + '"page": "overview" | "findings" | "checklist" | "qa", "question": "…"}}',
   `  Your answer, once you have what you need. ${CITE_RULE} "offer" is optional. ${OFFER_HELP}`,
@@ -173,7 +173,7 @@ export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
   ...(adding ? [ADD_QUESTIONS_SPEC] : []),
   {
     name: 'answer',
-    description: 'Your answer, once you have what you need, with [n] markers for its sources.',
+    description: 'Your answer, once you have what you need, with [^n] markers for its sources.',
     parameters: {
       type: 'object',
       properties: {
@@ -202,6 +202,7 @@ export function batchAsk(at: { first: number; last: number; count: number; label
   return `These are documents ${at.first} to ${at.last} of the ${at.count} in `
     + `${at.label}, which is being read a batch at a time, the most important first. `
     + `${findAsk('they', lookFor, question)}\n`
-    + 'Reply as JSON: {"text": "what they say, with [n] markers", "sources": [{"doc": "its id", "page": 2, "quote": "a '
+    + 'Reply as JSON: {"text": "what they say, with [^n] markers", '
+    + '"sources": [{"doc": "its id", "page": 2, "quote": "a '
     + 'few words from that page"}]}';
 }

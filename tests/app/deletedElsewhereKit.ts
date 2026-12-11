@@ -1,3 +1,4 @@
+import { Mem } from '../adapters/memRepo';
 // Two PCs on two LogRepository installs with the change files carried across by hand, for the deleted-elsewhere tests.
 import { expect, vi } from 'vitest';
 import { LogRepository } from '../../src/backend/logRepository';
@@ -5,7 +6,6 @@ import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
 import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
 import { MemoryLocal } from '../adapters/local';
-import { Mem } from '../adapters/memRepo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -67,7 +67,7 @@ export function pc(label: string, user: string, startMin = 0, disk?: Disk) {
     sheets: csvCodec,
     session: fixedSession(info),
     local: win,
-    conversations: conversationLog({ shared, local, installId: id, user: () => user, clock: now }),
+    conversations: conversationLog({ shared, local, binding: 'fixture', user: () => user, clock: now }),
     clock: { now },
     ids: { next: (prefix: string) => `${prefix}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` },
   } as any);
@@ -142,7 +142,7 @@ export async function world(o: { questions?: number; findings?: number } = {}) {
   if (o.questions) await run(A, ImportQuestions, { dealId, rows: rows(o.questions) });
   for (let i = 0; i < (o.findings ?? 0); i++) {
     const topic = TOPICS[i % TOPICS.length];
-    const body = [`The ${topic} needs a closer look. [1]`];
+    const body = [`The ${topic} needs a closer look. [^1]`];
     const title = `${topic} ${i + 1}`;
     await run(A, CreateFinding, { dealId, title, workstream: 'Legal', body, sources: [EPC], origin: 'chat' });
   }

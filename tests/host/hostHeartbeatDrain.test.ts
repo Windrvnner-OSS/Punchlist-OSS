@@ -10,7 +10,7 @@ import {
 } from './hostLifecycleHarness';
 
 beforeAll(() => buildFixture(), processTimeout);
-afterAll(() => cleanFixture());
+afterAll(() => cleanFixture(), processTimeout);
 
 test('the heartbeat keeps renewing while the runtime close waits after the replies drained', async () => {
   const options = fixture();

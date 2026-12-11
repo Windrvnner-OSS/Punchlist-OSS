@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
+import { waitForStep } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -108,18 +109,18 @@ it.each(cases)('starts the first pass after the lookup ends (%s)', async (end) =
     await beginIndexing(store, dealId, store.get().deals[dealId].folders);
     if (end === 'new documents') {
       // An empty room has nothing to look up and still reaches the first pass.
-      await handedOff(1);
+      await waitForStep(handedOff(1), 'the first pass for the empty room', 25_000);
       expect(released.map((deal) => deal.id)).toEqual([dealId]);
       expect(lookup).not.toHaveBeenCalled();
       released.length = 0;
       addDocument();
       expect(await freshenOutcome(store, dealId)).toBe('finished');
     }
-    await looked.promise;
+    await waitForStep(looked.promise, 'indexed key information lookup to start', 25_000);
     expect(lookup).toHaveBeenCalledOnce();
     expect(released).toEqual([]);
     release.resolve();
-    await handedOff(1);
+    await waitForStep(handedOff(1), 'the first pass after lookup', 25_000);
     expect(released.map((deal) => deal.id)).toEqual([dealId]);
     await backend.idle();
     const [dealAtFirstPass] = released;

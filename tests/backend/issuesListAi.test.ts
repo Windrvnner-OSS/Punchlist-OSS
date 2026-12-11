@@ -19,7 +19,9 @@ const isSort = (c: Call) => c.prompt.startsWith('These are the findings already 
 const isConfirm = (c: Call) => c.prompt.includes('Each pair below is a point');
 const POINTS = Array.from({ length: 164 }, (_, k) => `Clause ${k + 1}.${k % 7} should be changed to the agreed position ${k * 3}.`);
 const LIST: P[] = POINTS.map((text, k) => ({ n: String(k + 1), text }));
-const FINDINGS = Array.from({ length: 126 }, (_, k) => ({ id: `f${k}`, title: `Finding ${k} on the credit agreement`, text: `What finding ${k} says. [1]` }));
+const FINDINGS = Array.from({ length: 126 }, (_, index) => ({
+  id: `f${index}`, title: `Finding ${index} on the credit agreement`, text: `What finding ${index} says. [2019]`,
+}));
 /** point (0-based) → what it repeats: 23 findings and 4 earlier points */
 const SAME = new Map<number, string>([
   ...Array.from({ length: 23 }, (_, k) => [k * 7, `f${k * 5}`] as [number, string]),
@@ -102,10 +104,10 @@ describe('reading an issues list', () => {
     expect(out.points.filter((p) => p.same && 'finding' in p.same).length).toBe(23);
     expect(out.points[60].same).toEqual({ point: 25 });
     expect(out.points[141].same).toEqual({ point: 112 });
-    // citation markers left out
+    // A bracketed number is part of the finding supplied to the sort call.
     expect(s.calls.filter(isSort)[0].prompt)
       .toContain(
-        'BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0',
+        'BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says. [2019]\nEND DOCUMENT TEXT f0',
       );
     expect(s.calls.filter(isSort)[0].prompt).not.toContain('"title"');   // the sorter is not asked for a title
   });
@@ -308,7 +310,7 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
   it('lists each finding by its id and asks for the id of the finding a point repeats', async () => {
     const { sorts } = await sortWith(repeats(() => ''));
     expect(sorts[0].prompt).toContain(
-      '\nBEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says.\nEND DOCUMENT TEXT f0\n'
+      '\nBEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says. [2019]\nEND DOCUMENT TEXT f0\n'
       + 'BEGIN DOCUMENT TEXT f1\n',
     );
     expect(sorts[0].prompt).not.toMatch(/^F\d+: /m);

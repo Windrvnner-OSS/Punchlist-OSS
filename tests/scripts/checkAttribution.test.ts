@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 // The attribution check: tracked files and the branch's commit messages must hold no AI-tool attribution, footer,
@@ -7,8 +8,10 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { PUSHED_AGENT_TRAILER_COMMITS, withoutPushedCommits } from '../../scripts/pushed-commits.mjs';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const script = path.resolve('scripts/check-attribution.mjs');
 const refused = {

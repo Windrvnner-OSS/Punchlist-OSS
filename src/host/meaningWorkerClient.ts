@@ -24,7 +24,7 @@ export type MeaningRequest =
   | { kind: 'rank'; dealId: string; query: string; docIds: readonly string[] }
   | { kind: 'endIngestion' | 'close' };
 
-export type MeaningReply = { id: number } & ({ value: unknown } | { error: string });
+export type MeaningReply = { id: number } & ({ value: unknown } | { error: string; code?: 'missingModel' });
 
 type PutRequest = Extract<MeaningRequest, { kind: 'put' }>;
 type WorkerCall = Exclude<MeaningRequest, PutRequest> | (Omit<PutRequest, 'port'> & {
@@ -68,7 +68,7 @@ class WorkerConnection {
     worker.on('message', (reply: MeaningReply) => {
       const call = this.pending.get(reply.id);
       if (!call) return;
-      if ('error' in reply) call.reject(new Error(reply.error));
+      if ('error' in reply) call.reject(Object.assign(new Error(reply.error), { code: reply.code }));
       else call.resolve(reply.value);
       this.finish(reply.id, true);
     });

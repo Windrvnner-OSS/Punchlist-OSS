@@ -32,6 +32,8 @@ export default defineConfig({ plugins: [{
     if (source === 'vitest' && importer !== deadlineHooks) return deadlineHooks;
   },
 }], envDir: false, test: { environment: 'node', runner: './tests/setup/deadlineRunner.ts',
+  // absolute, because the shard test runs this config from another folder
+  setupFiles: [path.join(import.meta.dirname, 'tests/setup/showFailedResult.ts')],
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,

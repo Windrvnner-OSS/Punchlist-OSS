@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { runDraftAll } from '../../src/app/actions/draftAll';
@@ -60,7 +61,7 @@ async function stopDraftBatch(w: World, picked: Question[], afterBatch?: () => P
     w.answer();
     await runDraftAll(w.store, w.dealId);
     await afterBatch?.();
-    await stopped.promise;
+    await waitForStep(stopped.promise, 'the draft batch to stop', 25_000);
   } finally {
     unsubscribe();
   }
@@ -187,8 +188,8 @@ async function verifyRestartRounds(
   const gate = gateQuestionWrite(again.repo);
   const refused = traceFoundWrites(w.d.shared, again.store, trace.current);
   let opsWrites = 0;
-  const write = w.d.local.write.bind(w.d.local);
-  w.d.local.write = (name, payload) => {
+  const write = w.d.local.append.bind(w.d.local);
+  w.d.local.append = (name, payload) => {
     if (name === 'ops.json') opsWrites++;
     write(name, payload);
   };
@@ -198,7 +199,7 @@ async function verifyRestartRounds(
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await gate.entered;
+    await waitForStep(gate.entered, 'the restarted draft reply write to start', 25_000);
     await again.store.loadDeal(w.dealId, { gaps: false });
     await probeReplyFolder(again.store);
     gate.release();
@@ -218,7 +219,7 @@ async function verifyRestartRounds(
   } finally {
     gate.release();
     stop();
-    w.d.local.write = write;
+    w.d.local.append = write;
     await retireDraftStore(again.store);
     await again.repo.close();
     vi.useRealTimers();
@@ -264,7 +265,7 @@ it.each([1, 5])('Retry Now during a refused round starts a second round at once 
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await gate.entered;
+    await waitForStep(gate.entered, 'the refused draft reply write to start', 25_000);
     again.store['retryNow'].run();
     gate.release();
     await trace.run.mock.results[0].value;
@@ -306,7 +307,7 @@ it('a reconnect during the last refused try retries the reply immediately', asyn
     const boot = again.store.boot();
     await vi.advanceTimersByTimeAsync(0);
     await boot;
-    await refused.promise;
+    await waitForStep(refused.promise, 'the last draft reply write to be refused', 25_000);
     expect(again.store.get().net.down).toBe(true);
     back();
     await probeReplyFolder(again.store);

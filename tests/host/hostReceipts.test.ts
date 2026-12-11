@@ -12,7 +12,7 @@ let enabled: string;
 beforeAll(async () => {
   enabled = await buildFixture();
 }, processTimeout);
-afterAll(() => cleanFixture(enabled));
+afterAll(() => cleanFixture(enabled), processTimeout);
 
 test('a receipt outlives the connection that was given it, for the next run of the program', async () => {
   const options = fixture();

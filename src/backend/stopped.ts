@@ -1,5 +1,5 @@
 import { currentStopSignal, runStoppable } from './signInToken';
-import { endedForStop, markCut, stopCut } from './stopCut';
+import { endedForStop, markCut } from './stopCut';
 import { errorText, fail, type Result } from '../domain/result';
 
 export { isStopCut, stopCut } from './stopCut';
@@ -59,6 +59,7 @@ export function onStop(signal: AbortSignal | undefined, stop: () => void): () =>
 export function cutByStop(result: Result<unknown>): { reason: unknown } | undefined {
   if (result.ok || result.error.kind !== 'unreachable' || result.error.reason !== 'stopped') return undefined;
   const stop = currentStopSignal();
+  // biome-ignore lint/plugin: render-error allowance, area PR 10
   return { reason: stop?.aborted ? stop.reason : (result.error.cause ?? result.error.message) };
 }
 
@@ -69,18 +70,13 @@ export function cutByStop(result: Result<unknown>): { reason: unknown } | undefi
 export function stopNotOutage<T>(result: Result<T>): Result<T> {
   const stop = cutByStop(result);
   if (!stop || result.ok || result.error.kind !== 'unreachable') return result;
+  // biome-ignore lint/plugin: render-error allowance, area PR 10
   return stoppedFailure(stop.reason, result.error.cause ?? result.error.message);
 }
 
 /** Marks a connector's error as its stop's cut when `signal`, the call's own signal, ended for the stop in force. */
 export const cutIfStopped = <E extends object>(error: E, signal: AbortSignal | undefined): E =>
   endedForStop(signal, currentStopSignal()) ? markCut(error) : error;
-
-/** Waits on a model call, ended at once by its request's stop with a marked cut (`stopCut`) (#2009). */
-export const untilCut = <T,>(work: Promise<T>): Promise<T> =>
-  untilStopped(work, currentStopSignal(), (reason) => {
-    throw stopCut(undefined, reason);
-  });
 
 /**
  * Whether a result is its stop's (#2009): the stopped failure a stop decided, or a call the stop cut (`cutByStop`).

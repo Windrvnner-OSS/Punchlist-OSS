@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: previewing and applying an issues list stop with their caller. The preview read is shared by later pages, so
 // a stop ends only the caller's own wait, never a read another caller joined.
@@ -5,12 +6,14 @@ import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { control } from '../../src/control';
 import { currentStopSignal } from '../../src/backend/signInToken';
-import { sha256Bytes } from '../../src/domain/checklist';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import { ok, resultValue } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { hungModel, inRequest } from './stopStandIn';
 import { largeDeal, make } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const text = 'the pasted list';
 const points = [{ n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' }];
@@ -20,7 +23,7 @@ async function listDeal(issuesList: () => Promise<unknown>) {
   const dealId = await largeDeal(made);
   made.store.services.ai.issuesList = issuesList as never;
   made.store.services.docs.attach = (async (_id: string, { name, bytes }: { name: string; bytes: Uint8Array }) =>
-    ok({ doc: name, docId: docIdFor(sha256Bytes(bytes)) })) as never;
+    ok({ doc: name, docId: docIdFor(sha256(bytes)) })) as never;
   return { ...made, dealId };
 }
 
@@ -58,7 +61,7 @@ it('keeps a read a second caller joined when the first caller stops (the second 
   answer.resolve(ok({ points: returned }));
   const preview = resultValue(await secondRun);
   expect(preview).toMatchObject({ total: returned.length, page: 2, pages: 2, waiting: 0 });
-  expect(preview.doc.docId).toBe(docIdFor(sha256Bytes(new TextEncoder().encode(text))));
+  expect(preview.doc.docId).toBe(docIdFor(sha256(new TextEncoder().encode(text))));
   expect(preview.items.map(({ n, title, text, workstream }) => ({ n, title, text, workstream })))
     .toEqual(returned.slice(size));
   // the read runs under its callers' shared stop, not the first caller's own, so it was not ended with it

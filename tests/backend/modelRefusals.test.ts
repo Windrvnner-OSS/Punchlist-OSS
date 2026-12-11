@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, it, vi } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { modelGate } from '../../src/backend/modelGate';
@@ -5,6 +6,8 @@ import { openAiService } from '../../src/backend/openai';
 import { northService } from '../../src/backend/north';
 import { retrier } from '../../src/backend/retry';
 import { tokenHolder } from '../../src/backend/signInToken';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const models = { fast: 'test-fast', standard: 'test-standard', thorough: 'test-thorough' };
 const question = { model: 'fast', prompt: 'Check the evidence' };

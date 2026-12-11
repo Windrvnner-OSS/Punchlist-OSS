@@ -1,6 +1,9 @@
-import { expect, it } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, it, vi } from 'vitest';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { FINDINGS, QUESTIONS, freshStore, largeDeal, make } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('clears the loading mark after a row throws and retries the full deal', async () => {
   const original = make();

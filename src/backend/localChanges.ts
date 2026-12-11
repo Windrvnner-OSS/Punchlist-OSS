@@ -1,6 +1,7 @@
 import { diskFull } from './repositoryFailures';
 /** Record-file recovery: an uncertain append proves ownership, never permission to replay. */
-import { hash } from 'node:crypto';
+import { appendAll } from '../domain/appendAll';
+import { sha256 } from '../domain/sha256';
 import type { Folder } from './logRepository';
 import { failedAs, failedWith, fail, ok, type Result } from '../domain/result';
 import { compareHint, forgetCompared, noteCompared, noteComparedIf, shareOwn, TORN_MARK, wholeLines } from './ownFile';
@@ -37,7 +38,7 @@ function attemptOfLine(file: string, text: string, sidecar: string): Attempt {
   if (!text.endsWith('\n') || text.slice(0, -1).includes('\n')) throw new OwnershipError(UNREADABLE);
   const line = JSON.parse(text);
   const identity = identityOf(file, line, sidecar);
-  return attemptOf({ ...identity, sidecar, sha256: hash('sha256', text.slice(0, -1)) }, line.op);
+  return attemptOf({ ...identity, sidecar, sha256: sha256(text.slice(0, -1)) }, line.op);
 }
 
 /** A line's PC and sequence must match its own file name and sidecar, or it was not written by this PC. */
@@ -88,7 +89,7 @@ export class LocalChanges {
     if (typeof parsed?.pc !== 'string' || typeof parsed.seq !== 'number'
       || !Number.isSafeInteger(parsed.seq) || parsed.seq < 1) return;
     const attempt = this.attempts.get(`${parsed.pc}:${parsed.seq}`);
-    if (attempt && attempt.sha256 !== hash('sha256', line)) throw new OwnershipError(UNREADABLE);
+    if (attempt && attempt.sha256 !== sha256(line)) throw new OwnershipError(UNREADABLE);
     return attempt;
   }
 
@@ -134,7 +135,7 @@ export class LocalChanges {
     try {
       for (const name of this.local.list()) {
         if (!name.startsWith(`changes-${owner}-`) || !/^changes-.+\.jsonl$/.test(name)) continue;
-        lines.push(...wholeLines(this.local.read(name) ?? '').filter((line) => !this.has(line)));
+        appendAll(lines, wholeLines(this.local.read(name) ?? '').filter((line) => !this.has(line)));
       }
     } catch (error) {
       if (error instanceof OwnershipError) throw error;

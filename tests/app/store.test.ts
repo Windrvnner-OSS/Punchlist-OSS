@@ -1,8 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { runIntent } from './runNoticeAction';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { Store, STALE_MS } from '../../src/app/store';
+import { STALE_MS } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type MemRepo } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
@@ -12,32 +12,13 @@ import {
   DeleteQuestion,
 } from '../../src/app/commands/questions';
 import { RequestDraft } from '../../src/app/commands/drafts';
-import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
 import type { Repository } from '../../src/ports';
+import { createStoreFixture } from './storeFixture';
 
+vi.setConfig(processDeadlines('testTimeout'));
 
-let t = 0;
-const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
-let seq = 0;
-const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0').replace(/[^0-9A-HJKMNP-TV-Z]/g, '0')}` };
-
-function makeStore(kv = disk(), repo?: Repository, local = new MemoryLocal()) {
-  const r = repo ?? memRepo(clock.now, kv);
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({
-    repo: r,
-    ai: mockAi(opts),
-    docs: mockDocuments(opts),
-    fs: {},
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local,
-    clock,
-    ids,
-  });
-  return { store, kv, repo: r };
-}
+const { makeStore, clock, resetIds, advanceClock } = createStoreFixture();
 
 /** Repository wrapper that delays the Nth transaction. */
 function delaying(repo: Repository, pick: (n: number) => number): Repository {
@@ -46,7 +27,7 @@ function delaying(repo: Repository, pick: (n: number) => number): Repository {
 }
 
 describe('Store', () => {
-  beforeEach(() => { seq = 0; });
+  beforeEach(resetIds);
 
   it('boots, creates a deal and a question, edits, persists, reloads', async () => {
     const { store, kv } = makeStore();
@@ -128,7 +109,9 @@ describe('Store', () => {
     const e2 = await store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'a' });
     await store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'b' });
     const u = await store.undo((e2 as any).value.opId);
-    expect(!u.ok && u.error.message).toMatch(/^Not undone: .* changed since\.$/);
+    expect(!u.ok && u.error.message).toBe(
+      'Not undone: “Question” still stands because “Q1” changed since.',
+    );
     expect(store.get().questions[qid].text).toBe('b');
   });
 
@@ -222,7 +205,7 @@ describe('Store', () => {
         makeStore(kv, memRepo(clock.now, { shared: kv.shared, local: pc.disk.local }), pc.local).store;
       const b = other(pcB); await b.boot(); await b.loadDeal(dealId);
       expect(b.get().questions[qid].draft?.status).toBe('pending');
-      t += 16 * 60_000;                                                                               // a quarter of an hour on, nothing came back
+      advanceClock(16 * 60_000); // a quarter of an hour on, nothing came back
       // a PC that first sees it now waits its own 15 minutes (#24)
       const fresh = other(); await fresh.boot(); await fresh.loadDeal(dealId);
       expect(fresh.get().questions[qid].draft?.status).toBe('pending');

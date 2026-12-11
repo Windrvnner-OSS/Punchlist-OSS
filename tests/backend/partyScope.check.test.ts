@@ -218,7 +218,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
         result: 'finding',
         title: `${sc.topic} is not settled`,
         workstream: 'Other',
-        body: ['The document says it is open. [1]'],
+        body: ['The document says it is open. [^1]'],
         sources: cites(c).map((x) => ({ ...x, page: 3, quote: 'Words from the document.' })),
       })),
     });

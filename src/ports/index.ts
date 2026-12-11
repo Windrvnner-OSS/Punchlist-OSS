@@ -1,11 +1,12 @@
-import type { AnswerEnding } from '../domain/answerEnding';
-import type { IndexProgress } from './indexProgress';
 /**
  * Ports: the seams between the application and the outside world. The demo
  * uses test adapters and the production Node backend
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { AnswerEnding } from '../domain/answerEnding';
+import type { IndexProgress } from './indexProgress';
+import type { CheckSummary } from './checkSummary';
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
@@ -24,6 +25,7 @@ export type { QaLogFiles } from './qaLogs';
 export type { FailureLine, FailureLog } from './failures';
 export type { Delete, Seen, Transaction, Version, Write } from './transactions';
 export type { Loaded } from './loaded';
+export type { CheckSummary, UnreadFolder } from './checkSummary';
 
 export type { Recovered, Repository, SyncState } from './repository';
 
@@ -38,6 +40,8 @@ export type KeyInformationResult = {
   parties: { role: string; name: string; sources: Source[]; reason?: string }[];
   details: string;
 };
+
+export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
 
 export interface AiService {
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
@@ -94,7 +98,7 @@ export interface AiService {
   stop?(runId: string): Promise<Result<boolean>>;
   /** Propose deal parties and details from indexed documents, retaining parties that could not be cited. */
   keyInformation?(dealId: string): Promise<Result<KeyInformationResult>>;
-  draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<{ status: 'found' | 'none'; text: string; sources: Source[] }>>;
+  draft(input: { dealId: string; questionId: string; questionText: string }): Promise<Result<DraftReply>>;
   reassess(input: { dealId: string; findingId: string }): Promise<Result<{ body: string[]; sources: Source[] }>>;
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */
   dealBrief(dealId: string): Promise<Result<{ paragraphs: string[] }>>;
@@ -294,34 +298,6 @@ export interface DealProgress {
    * `docs` of its `of` documents, and the deals holding them, the one with most first
    */
   alsoIn?: { docs: number; of: number; deals: { dealId: string; docs: number }[] };
-}
-/** What a check of everything did. `sample` is the spot check: how many of the cheap model's passes the standard model looked at, and how many it overturned. */
-/**
- * `unchecked` is what the check could not check: checklist items left unsettled, and findings no model gave a usable
- * answer on. Only when both are zero was everything checked, and only then is `at` given; otherwise it is null and
- * the date of the last complete check stands. A backend that leaves `unchecked` out is taken to have checked everything.
- */
-/**
- * What a check came to. `checklistItems` is every item on the checklist. `itemsInRound` and `findingsInRound` are what
- * this round went over: an item that already has a finding is checked through that finding, so it is not in
- * `itemsInRound`, and findings with no item are in `findingsInRound`; a first pass or a check of what was left out goes
- * over only some of the items. `unchecked` is the part of the round that got no usable answer.
- */
-export interface CheckSummary {
-  at: string | null;
-  checklistItems: number;
-  itemsInRound: number;
-  findingsInRound: number;
-  toReassess: number;
-  newFindings: number;
-  sample: { size: number; overturned: number } | null;
-  offerDeep: boolean;
-  unchecked?: { items: number; findings: number };
-  /**
-   * folders in the data room this PC could not open and no PC has read, as paths inside their deal folder:
-   * while there are any the check is not complete
-   */
-  unread?: string[];
 }
 /**
  * `at` is null until everything has been checked once. `offerDeep` is the spot check that overturned more than

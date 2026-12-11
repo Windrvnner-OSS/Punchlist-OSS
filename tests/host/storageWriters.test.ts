@@ -17,7 +17,7 @@ let root: string;
 
 beforeEach(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-writers-'));
-});
+}, processTimeout);
 
 afterEach(async () => {
   await Promise.all(children.splice(0).map((child) => child.stop('hard')));

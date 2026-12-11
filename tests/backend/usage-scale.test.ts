@@ -15,7 +15,7 @@ const conflicts = new Set(items.filter((_, index) => index % 17 === 0).map((item
 function result(call: Call) {
   return { items: itemsIn(call).map(({ tag, text }) => conflicts.has(text) ? {
     id: tag, result: 'finding', title: `${text} differs from the term sheet`, workstream: 'Legal',
-    body: ['The terms differ. [1]'], sources: [{ doc: nth(call, 1), page: 2 }],
+    body: ['The terms differ. [^1]'], sources: [{ doc: nth(call, 1), page: 2 }],
   } : { id: tag, ...OK(call) }) };
 }
 

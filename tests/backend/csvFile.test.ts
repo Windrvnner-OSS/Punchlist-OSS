@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CsvCells } from '../../src/domain/csvCells';
-import { parseCsv } from '../../src/domain/sheets';
+import { parseCsv, parseCsvPaced } from '../../src/domain/sheets';
 import { eachCsvCell } from '../../src/backend/csvFile';
+import { nextTurn } from '../../src/backend/csvPacing';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -97,4 +98,21 @@ describe('a CSV read a piece at a time', () => {
     expect(count).toBe(16_000_000);
     expect(process.memoryUsage().rss - before).toBeLessThan(80 * 1024 * 1024);
   });
+});
+
+it.each([1, 2, 3, 5, 1024])('preserves CSV text with paced slices of %i code units', async (sliceSize) => {
+  const text = 'a,b\r\n"two\r\nlines","say ""hi""",😀\r\n"unterminated';
+  const options = { preserveLineBreaks: true };
+  const expected = [['a', 'b'], ['two\r\nlines', 'say "hi"', '😀'], ['unterminated']];
+  expect(parseCsv(text, undefined, options)).toEqual(expected);
+  expect(await parseCsvPaced(text, sliceSize, nextTurn, undefined, options)).toEqual(expected);
+});
+
+it('rewrites only bare fields in a paced CSV parse (#444)', async () => {
+  const text = '11/02/2026,"11/02/2026","two\r\nlines"\r\n12/01/2026,42,end';
+  const bare = (field: string) => field.replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$1-$2');
+  const options = { preserveLineBreaks: true };
+  const expected = [['2026-11-02', '11/02/2026', 'two\r\nlines'], ['2026-12-01', '42', 'end']];
+  expect(parseCsv(text, bare, options)).toEqual(expected);
+  expect(await parseCsvPaced(text, 5, nextTurn, bare, options)).toEqual(expected);
 });

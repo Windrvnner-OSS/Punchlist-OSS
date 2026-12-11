@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
-import { AddDealItems, SetItemsOff } from '../../src/app/commands/checklist';
+import { AddDealItems, SetItemsOff, BringInList, offeredItems } from '../../src/app/commands/checklist';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { CreateQuestion, SetQuestionsStatus } from '../../src/app/commands/questions';
 import { settledQuestions, unresolvedPoints } from '../../src/app/state';
@@ -12,8 +12,11 @@ import { Undo } from '../../src/app/commands/undo';
 import { bringIn } from '../../src/app/checklistImport';
 import { undoChecklistImport } from '../../src/app/checklistImportUndo';
 import { conflictLabel } from '../../src/app/recordLabel';
-import { itemId, firmOf } from '../../src/domain/checklist';
-import { pc, list, deal, syncAll, itemsOf, settle } from './checklistItemsKit';
+import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
+import { pc, list, deal, syncAll, itemsOf, settle, type PC } from './checklistItemsKit';
+
+import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
+import { ITEMS } from '../fixtures/pastedList';
 
 describe('the firm’s checklist and each deal’s items', () => {
   it('questions whose item is settled are offered to be closed, closed together, and opened again with one Undo', async () => {
@@ -311,21 +314,296 @@ describe('the firm’s checklist and each deal’s items', () => {
   });
 
   it('turned off on one PC and off then on again on another is two versions: named, blocked, and settled by a choice', async () => {
-    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
-    await A.store.boot(); const id = await deal(A, 'Proseware');
-    expect((await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }] })).ok).toBe(true);
-    await syncAll(A, B); await B.store.boot(); await B.store.loadDeal(id, { gaps: false });
+    const firstPc = pc('PC A', 'adoe');
+    const secondPc = pc('PC B', 'sroe');
+    await firstPc.store.boot();
+    const id = await deal(firstPc, 'Proseware');
+    const added = await firstPc.store.dispatch(AddDealItems, {
+      dealId: id,
+      items: [{ text: 'Insurance is in place', from: [{ layer: 'deal', value: '' }] }],
+    });
+    expect(added.ok).toBe(true);
+    await syncAll(firstPc, secondPc);
+    await secondPc.store.boot();
+    await secondPc.store.loadDeal(id, { gaps: false });
     const iid = itemId(id, 'Insurance is in place');
-    expect((await A.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
-    expect((await B.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
-    expect((await B.store.dispatch(SetItemsOff, { dealId: id, on: [iid] })).ok).toBe(true);
-    await syncAll(A, B); await A.store.retryDeal(id);
-    const c = A.store.get().conflicts[iid]; expect(c?.versions.length).toBe(2);
-    expect(conflictLabel(A.store.get(), c)).toBe('The checklist item “Insurance is in place”');
-    const blocked = await A.store.dispatch(SetItemsOff, { dealId: id, ...(A.store.get().items[iid].off ? { on: [iid] } : { off: [iid] }) });
+    expect((await firstPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
+    expect((await secondPc.store.dispatch(SetItemsOff, { dealId: id, off: [iid] })).ok).toBe(true);
+    expect((await secondPc.store.dispatch(SetItemsOff, { dealId: id, on: [iid] })).ok).toBe(true);
+    await syncAll(firstPc, secondPc);
+    await firstPc.store.retryDeal(id);
+    const conflict = firstPc.store.get().conflicts[iid];
+    expect(conflict?.versions.length).toBe(2);
+    const expectedLabel = `The checklist item “Insurance is in place” (${iid})`;
+    expect(conflictLabel(firstPc.store.get(), conflict)).toBe(expectedLabel);
+    const toggle = firstPc.store.get().items[iid].off ? { on: [iid] } : { off: [iid] };
+    const blocked = await firstPc.store.dispatch(SetItemsOff, { dealId: id, ...toggle });
     expect(!blocked.ok && blocked.error.message).toMatch(/Two versions\. Choose one first|two versions/i);
-    const on = c.versions.find((v) => (v.data as any)?.off === false)!;
-    expect((await A.store.dispatch(ResolveConflict, { dealId: id, recordId: iid, keep: on.id })).ok).toBe(true);
-    expect(A.store.get().conflicts[iid]).toBeUndefined(); expect(A.store.get().items[iid].off).toBe(false);
+    const on = conflict.versions.find((v) => (v.data as any)?.off === false)!;
+    const resolved = await firstPc.store.dispatch(ResolveConflict, { dealId: id, recordId: iid, keep: on.id });
+    expect(resolved.ok).toBe(true);
+    expect(firstPc.store.get().conflicts[iid]).toBeUndefined();
+    expect(firstPc.store.get().items[iid].off).toBe(false);
   });
+});
+
+describe('each list of the firm’s is a record of its own', () => {
+  const big = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix} item ${i + 1}`);
+  const lists = (p: PC) => firmOf(p.store.get().firmList).lists.map((l) => [l.layer, l.name, l.items.length]);
+
+  it('two different lists brought in on two PCs at once both stand, with no choice to make, and reach the deals that use them', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await bringIn(A.store, list('broad', '', big('General', 2000)));
+    const solar = await deal(A, 'Proseware', {}); await A.store.dispatch(EditDeal, { dealId: solar, sector: 'Solar' });
+    const storage = await deal(A, 'Wingtip', {}); await A.store.dispatch(EditDeal, { dealId: storage, sector: 'Storage' });
+    await syncAll(A, B); await B.store.boot(); for (const d of [solar, storage]) await B.store.loadDeal(d, { gaps: false });
+    expect((await bringIn(A.store, list('sector', 'Solar', big('Solar', 400)))).ok).toBe(true);
+    expect((await bringIn(B.store, list('sector', 'Storage', big('Storage', 400)))).ok).toBe(true);
+    await syncAll(A, B);
+    for (const p of [A, B]) {
+      expect(Object.keys(p.store.get().conflicts)).toEqual([]);
+      expect(lists(p)).toEqual([['broad', '', 2000], ['sector', 'Solar', 400], ['sector', 'Storage', 400]]);
+      await p.store.retryDeal(solar); await p.store.retryDeal(storage);
+      expect(itemsOf(p, solar).filter((i) => !i.off).length).toBe(2400);
+      expect(itemsOf(p, storage).filter((i) => !i.off).length).toBe(2400);
+    }
+    // a deal made now starts with the general list and its sector's list
+    const fresh = await deal(B, 'Trey', {}); await B.store.dispatch(EditDeal, { dealId: fresh, sector: 'Storage' });
+    expect(itemsOf(B, fresh).length).toBe(2400);
+  }, 30_000); // 2,800 items on two PCs takes a few seconds
+
+  it('the same items brought in from two files on two PCs at once are one version', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await syncAll(A, B); await B.store.boot();
+    await bringIn(A.store, { ...list('sector', 'Storage', big('Storage', 50)), file: 'Storage.xlsx' });
+    await bringIn(B.store, { ...list('sector', 'storage', big('Storage', 50)), file: 'Storage (1).xlsx' });
+    await syncAll(A, B);
+    for (const p of [A, B]) { expect(Object.keys(p.store.get().conflicts)).toEqual([]); expect(lists(p).length).toBe(1); }
+  });
+
+  it('bringing in a list that is in two versions is refused, even with the items of the version shown', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await syncAll(A, B); await B.store.boot();
+    await bringIn(A.store, list('sector', 'Storage', ['Fire protection plan'])); await bringIn(B.store, list('sector', 'Storage', ['Augmentation plan']));
+    await syncAll(A, B);
+    const shown = A.store.get().firmList[listId('sector', 'Storage')];
+    const r = await bringIn(A.store, list('sector', 'Storage', shown.items.map((i) => i.text)));
+    expect(!r.ok && r.error.message).toMatch(/two versions\. Choose one first/);
+  });
+
+  it('bringing in the same list from the same file writes nothing, and there is nothing of it to undo; from another file, the file is kept', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    await bringIn(A.store, list('broad', '', ['Insurance is in place']));
+    const rev = A.store.get().firmList[listId('broad', '')].rev;
+    const r = await bringIn(A.store, list('broad', '', ['Insurance is in place']));
+    expect(r.ok && r.value.opIds).toEqual([]);
+    expect(A.store.get().firmList[listId('broad', '')].rev).toBe(rev);
+    const o = await bringIn(A.store, { ...list('broad', '', ['Insurance is in place']), file: 'other name.xlsx', fileDate: '2026-11-16' });
+    expect(o.ok && o.value.opIds.length).toBe(1);
+    expect(A.store.get().firmList[listId('broad', '')]).toMatchObject({ file: 'other name.xlsx', fileDate: '2026-11-16' });
+  });
+
+  it('the same list changed on two PCs at once: only it waits for a choice; a deal made meanwhile gets the other lists and the items both versions hold', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await bringIn(A.store, list('broad', '', ['Insurance is in place']));
+    await syncAll(A, B); await B.store.boot();
+    await bringIn(A.store, list('sector', 'Storage', ['Battery warranty', 'Fire plan', 'Augmentation plan']));
+    await bringIn(B.store, list('sector', 'Storage', ['Battery warranty', 'Fire plan', 'Round-trip efficiency']));
+    await syncAll(A, B);
+    const sid = listId('sector', 'Storage');
+    expect(Object.keys(A.store.get().conflicts)).toEqual([sid]);
+    expect(conflictLabel(A.store.get(), A.store.get().conflicts[sid])).toBe('The Storage list');
+    // other lists carry on: the general list can still be replaced
+    expect((await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Hedging is in place']))).ok).toBe(true);
+    // bringing in the split list again is refused until a person chooses
+    expect((await bringIn(A.store, list('sector', 'Storage', ['Battery warranty']))).ok).toBe(false);
+    const fresh = await deal(A, 'Trey', {}); await A.store.dispatch(EditDeal, { dealId: fresh, sector: 'Storage' });
+    expect(itemsOf(A, fresh).map((i) => i.text)).toEqual(['Battery warranty', 'Fire plan', 'Hedging is in place', 'Insurance is in place']);
+    const keep = A.store.get().conflicts[sid].versions.find((v) => (v.data as any).items.some((i: any) => i.text === 'Round-trip efficiency'))!;
+    expect((await A.store.dispatch(ResolveConflict, { dealId: '', recordId: sid, keep: keep.id })).ok).toBe(true);
+    expect(A.store.get().conflicts[sid]).toBeUndefined();
+  });
+
+  it('2,000 structure, sector and technology names of any length are kept whole, never cut or refused', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const layers: Layer[] = ['product', 'sector', 'technology'];
+    // each name shares its first 24 characters with all the others, so a cut name would collide
+    const prefix = 'Long shared list name prefix '.repeat(3);
+    const names = Array.from({ length: 2000 }, (_, i) => `${prefix}${i} ${'x'.repeat(i % 400)}`);
+    for (const [i, name] of names.entries()) {
+      const r = await A.store.dispatch(BringInList, { list: list(layers[i % 3], name, ['Insurance is in place']) });
+      expect(r.ok, name.slice(0, 40)).toBe(true);
+    }
+    const kept = firmOf(A.store.get().firmList).lists.filter((l) => l.layer !== 'broad').map((l) => l.name);
+    expect(kept.sort()).toEqual([...names].sort());
+  }, 120_000);
+
+  it('a deal takes a long structure, sector and technology name as given, on a new deal and when edited', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const long = (tag: string) => `${tag} ${'a list name of any length '.repeat(20).trim()}`;
+    const kinds = { product: long('Structure'), sector: long('Sector'), technology: long('Technology') };
+    const id = await deal(A, 'Longnames', kinds);
+    expect(A.store.get().deals[id]).toMatchObject(kinds);
+    const edited = { product: long('Structure two'), sector: long('Sector two'), technology: long('Technology two') };
+    expect((await A.store.dispatch(EditDeal, { dealId: id, ...edited })).ok).toBe(true);
+    expect(A.store.get().deals[id]).toMatchObject(edited);
+  });
+
+  it('a list changed on another PC offers new items only to loaded deals that are not closed', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Model is audited', 'Hedging is in place']));
+    const a = await deal(A, 'Proseware');
+    await syncAll(A, B); await B.store.boot();
+    // B brings the list in again without Proseware loaded: the list changes, the deal does not
+    expect((await B.store.dispatch(BringInList, { list: list('broad', '', ['insurance is in place.', 'Model is audited', 'Lenders’ counsel opinion', 'Security is perfected']) })).ok).toBe(true);
+    await syncAll(A, B);
+    const offered = () => offeredItems(A.store.get(), a).map((w) => w.text);
+    expect(offered()).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
+    expect(offeredItems(B.store.get(), a)).toEqual([]);                      // not loaded on B: what it holds is not known there
+    await A.store.dispatch(EditDeal, { dealId: a, group: 'closed' });
+    expect(offered()).toEqual([]);
+    await A.store.dispatch(EditDeal, { dealId: a, group: 'live' });
+    const r = await A.store.dispatch(AddDealItems, { dealId: a, items: offeredItems(A.store.get(), a) }); expect(r.ok).toBe(true);
+    expect(offered()).toEqual([]);
+    // Undo turns them off: they stay on the deal, so they are not offered again
+    expect((await A.store.dispatch(Undo, { opId: (r as any).value.opId })).ok).toBe(true);
+    expect(itemsOf(A, a).filter((i) => i.off).map((i) => i.text)).toEqual(['Lenders’ counsel opinion', 'Security is perfected']);
+    expect(offered()).toEqual([]);
+    // the same list changed on both PCs at once: only the items both versions hold are offered
+    await syncAll(A, B);
+    await A.store.dispatch(BringInList, { list: list('broad', '', ['Insurance is in place', 'Model is audited', 'Tax opinion', 'Hedging is in place']) });
+    await B.store.dispatch(BringInList, { list: list('broad', '', ['Insurance is in place', 'Model is audited', 'Tax opinion', 'Hedging is in place', 'Fire plan']) });
+    await syncAll(A, B);
+    expect(Object.keys(A.store.get().conflicts)).toEqual([listId('broad', '')]);
+    expect(offered()).toEqual(['Tax opinion']);
+  });
+
+  it('a PC whose copy of a list is older than the one that added a deal’s items offers no Add them (linking design, section 5)', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await bringIn(A.store, list('broad', '', ['Insurance is in place']));
+    await syncAll(A, B); await B.store.boot();
+    const lid = listId('broad', ''); const old = B.store.get().firmList[lid];
+    // A brings in a new version, which adds its item to the deal under the list's new rev
+    const a = await deal(A, 'Proseware');
+    expect((await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Tax opinion']))).ok).toBe(true);
+    const tax = itemsOf(A, a).find((i) => i.text === 'Tax opinion')!;
+    expect(tax.from).toEqual([{ layer: 'broad', value: '', rev: A.store.get().firmList[lid].rev }]);
+    // the same deal, read with that older copy of the list and a third item it does not hold: nothing is offered
+    const behind = { ...A.store.get(), firmList: { [lid]: { ...old, items: [...old.items, { text: 'An old wording since dropped' }] } } };
+    expect(old.rev).toBeLessThan(tax.from[0].rev!);
+    expect(offeredItems(behind, a)).toEqual([]);
+    // with the list as new as the deal's items, it is offered
+    const current = { ...A.store.get(), firmList: { [lid]: { ...A.store.get().firmList[lid], items: [...A.store.get().firmList[lid].items, { text: 'Hedging is in place' }] } } };
+    expect(offeredItems(current, a).map((w) => w.text)).toEqual(['Hedging is in place']);
+  });
+
+  it('Undo all of a bring-in puts the list back first, and leaves on an item another of the deal’s lists holds', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const id = await deal(A, 'Proseware', {}); await A.store.dispatch(EditDeal, { dealId: id, sector: 'Solar' });
+    const g = await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Taxes are paid']));
+    await bringIn(A.store, list('sector', 'Solar', ['Insurance is in place', 'Module warranties']));
+    expect(await undoChecklistImport(A.store, (g as any).value.opIds)).toMatchObject({ ok: true, value: { left: [] } });
+    expect(A.store.get().firmList[listId('broad', '')]).toBeUndefined();
+    expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Insurance is in place', false], ['Module warranties', false], ['Taxes are paid', true]]);
+  });
+
+  it('Undo all does nothing when the list has changed since', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const id = await deal(A, 'Proseware');
+    const g = await bringIn(A.store, list('broad', '', ['Insurance is in place']));
+    await bringIn(A.store, list('broad', '', ['Insurance is in place', 'Taxes are paid']));
+    expect((await undoChecklistImport(A.store, (g as any).value.opIds)).ok).toBe(false);
+    expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Insurance is in place', false], ['Taxes are paid', false]]);
+  });
+
+  it('a swap away from a list in two versions turns off the items either version brought', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await bringIn(A.store, list('sector', 'Solar', ['Module warranty']));
+    const d = await deal(A, 'Proseware'); await A.store.dispatch(EditDeal, { dealId: d, sector: 'Storage' });
+    await syncAll(A, B); await B.store.boot(); await B.store.loadDeal(d, { gaps: false });
+    await bringIn(A.store, list('sector', 'Storage', ['Battery warranty', 'Augmentation plan']));
+    await bringIn(B.store, list('sector', 'Storage', ['Battery warranty', 'Round-trip efficiency']));
+    await syncAll(A, B); await A.store.retryDeal(d);
+    expect(A.store.get().conflicts[listId('sector', 'Storage')]?.versions.length).toBe(2);
+    expect((await A.store.dispatch(EditDeal, { dealId: d, sector: 'Solar', swap: true })).ok).toBe(true);
+    expect(itemsOf(A, d).map((i) => [i.text, i.off])).toEqual([['Augmentation plan', true], ['Battery warranty', true], ['Module warranty', false], ['Round-trip efficiency', true]]);
+  });
+  it('Undo all leaves an identical concurrent list import without naming who imported it', async () => {
+    const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe');
+    await A.store.boot(); await syncAll(A, B); await B.store.boot();
+    const a = await bringIn(A.store, { ...list('sector', 'Storage', ['Fire protection plan']), file: 'Storage.xlsx' });
+    await bringIn(B.store, { ...list('sector', 'Storage', ['Fire protection plan']), file: 'Storage (1).xlsx' });
+    await syncAll(A, B);
+    expect(Object.keys(A.store.get().conflicts)).toEqual([]);
+    const u = await undoChecklistImport(A.store, (a as any).value.opIds);
+    const refusal = 'Not undone: “Import a checklist” still stands because the same list was also imported elsewhere.';
+    expect(!u.ok && u.error.message).toBe(refusal);
+    await syncAll(A, B);
+    for (const p of [A, B]) expect(lists(p)).toEqual([['sector', 'Storage', 1]]);
+  });
+});
+
+describe('checklist items appear in search (decisions, Checklist; #2)', () => {
+  it('an item is found by its wording under Checklist items, after Findings, and opens on its deal’s Checklist with the item open', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const k = await deal(A, 'Proseware'); const o = await deal(A, 'Wingtip');
+    await bringIn(A.store, list('broad', '', ['Lease term runs at least five years past the PPA term', 'Landowner consents to the lender’s collateral assignment', 'Interconnection agreement is executed']));
+    await A.store.dispatch(SetItemsOff, { dealId: o, off: [itemId(o, 'Lease term runs at least five years past the PPA term')] });
+    await A.store.dispatch(CreateFinding, { dealId: k, title: 'Lease term is short of the PPA term', workstream: 'Legal' }, { quiet: true });
+    await A.store.dispatch(CreateQuestion, { dealId: k, text: 'Please confirm the lease term' }, { quiet: true });
+    const found = allHits(A.store.get(), 'LEASE TERM');
+    const count = (kind: HitKind) => found.filter((h) => h.kind === kind).length;
+    expect([count('finding'), count('item'), count('question')]).toEqual([1, 2, 1]);
+    const hits = found.filter((h) => h.kind === 'item');
+    expect(hits.map((h) => [h.title, h.where])).toEqual([['Lease term runs at least five years past the PPA term', 'Project Proseware'], ['Lease term runs at least five years past the PPA term', 'Project Wingtip']]);   // a turned-off item too, as its Checklist lists it
+    const leaseItem = itemId(k, 'Lease term runs at least five years past the PPA term');
+    expect(hits[0]).toMatchObject({ dealId: k, key: `item|${k}|${leaseItem}` });
+    expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);    // the same wording in two deals is two hits, each its own key
+    // the words in their order, as elsewhere in search
+    expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);
+    expect(allHits(A.store.get(), 'inter-connection')).toEqual([]);
+    expect(allHits(A.store.get(), 'interconnection').map((h) => h.where))
+      .toEqual(['Project Proseware', 'Project Wingtip']);
+  });
+
+  it('a deal with no items of its own is searched by what its check holds, read once when search opens', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const k = await deal(A, 'Proseware');
+    const rows = [{ id: 'm1', text: 'Debt service reserve covers six months', result: 'gap' as const, docs: [] }];
+    let reads = 0; (A.store.services.ai as any).checklist = async () => { reads++; return { ok: true, value: rows }; };
+    expect(allHits(A.store.get(), 'reserve')).toEqual([]);                                // not read yet
+    await loadAllForSearch(A.store); await loadAllForSearch(A.store);
+    expect(reads).toBe(1);
+    expect(allHits(A.store.get(), 'reserve')[0]).toMatchObject({
+      kind: 'item', title: 'Debt service reserve covers six months', dealId: k, key: `item|${k}|m1`,
+    });
+  });
+
+  it('a keystroke across 10 deals of 2,000 items each stays quick', async () => {
+    const A = pc('PC A', 'adoe'); await A.store.boot();
+    const deals: string[] = []; for (const n of ['Proseware', 'Wingtip', 'Trey', 'Alpine', 'Lucerne', 'Adventure Works', 'Coho', 'Munson', 'Yonder', 'Fourth Coffee']) deals.push(await deal(A, n));
+    // the realistic list's 120 items, each asked of the parts of a project a lender's counsel splits them over
+    const parts = ['the array', 'the substation', 'the gen-tie', 'the battery yard', 'the O&M building', 'the access road', 'the laydown area', 'the collection system', 'the met stations', 'the switchyard', 'the inverter pads', 'the fencing', 'the drainage', 'the cable route', 'the water supply', 'the SCADA system', 'the spare parts store'];
+    const texts = parts.flatMap((p) => ITEMS.map((x) => `${x.t.replace(/[.;]$/, '')}, for ${p}`)).slice(0, 2000);
+    const s0 = A.store.get(); const items = { ...s0.items };
+    for (const d of deals) for (const t of texts) { const id = itemId(d, t); items[id] = { id, dealId: d, text: t, off: false } as any; }
+    const s = { ...s0, items };
+    expect(Object.keys(items).length).toBe(20000);
+    const time = (q: string) => { const t0 = performance.now(); const n = allHits(s, q).length; return [performance.now() - t0, n] as const; };
+    // This includes grouping the checklist items.
+    const [first] = time('l');
+    expect(first).toBeLessThan(1500);
+    const [ms, n] = time('lease term');
+    expect(n).toBe(10 * parts.length * ITEMS.filter((x) => /lease term/i.test(x.t)).length);
+    expect(ms).toBeLessThan(150);
+    // the broad first letters, which match most of the 20,000 wordings: each keystroke stays quick
+    // (the best of three, so a busy machine's pauses are not counted as search's)
+    const once = (q: string) => {
+      const t0 = performance.now();
+      allHits(s, q);
+      return performance.now() - t0;
+    };
+    const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => once(q))));
+    expect(Math.max(...broad)).toBeLessThan(40);
+  }, 60000);
 });

@@ -126,6 +126,8 @@ function instrumentRequests(source: string) {
     fixture.control.send('public retired');
   }
   }`);
+  // The fixture exercises heartbeat expiry on its controlled clock, even after it replaces the process.
+  source = replace(source, 'ownsInstall: true,', 'ownsInstall: false,');
   source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
     backendOptions(sharedPath, person) {
       fixture.folder = sharedPath;
@@ -313,6 +315,7 @@ export async function processHost(
   };
   return {
     control, ipc, caller, callerExit, hostExit, eof, pid, command, hello,
+    crash: () => stopLifecycleHost(identity, 'the lifecycle fixture host to crash'),
     isCurrent: async () =>
       typeof identity.start === 'string' && identity.start === await proofHostStart(pid, 'the lifecycle fixture'),
     async close() {

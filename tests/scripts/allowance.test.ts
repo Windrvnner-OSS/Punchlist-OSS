@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -5,11 +6,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   allowanceProblems, committedJson, decisionEntries, gitBytes, groupMatches, lowerAllowance, unlistedMatches,
 // @ts-expect-error the script is plain JavaScript
 } from '../../scripts/allowance.mjs';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const file = 'src/app/a.ts';
 const line = 'x.filter(Boolean)';

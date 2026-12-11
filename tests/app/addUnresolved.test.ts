@@ -64,7 +64,12 @@ it('quietly retries a transient model failure and adds every question to its che
     rows.map((row) => [row.id, questionFor(row.text)]),
   );
   expect(Object.values(store.get().questions)).toEqual([]);
-  expect(await apply(env, preview)).toEqual({ kind: 'added', opId: expect.any(String) });
+  const applied = await apply(env, preview);
+  expect(applied).toMatchObject({ kind: 'added', opId: expect.any(String) });
+  if (applied.kind !== 'added') throw new Error('Unresolved questions were not added');
+  expect(applied.results.map((row) => [row.result, 'linkedItem' in row && row.linkedItem])).toEqual(
+    rows.map(({ id }) => ['created', id]),
+  );
   expect(Object.values(store.get().questions).map((q) => [q.linkedItem?.id, q.text])).toEqual(
     rows.map((row) => [row.id, questionFor(row.text)]),
   );
@@ -107,7 +112,13 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const selected = selectUnresolved(ready, off, linked);
   expect(selected.links).toEqual(old.links);
   expect(selected.points.filter((p) => p.text !== missing)).toEqual(old.points);
-  expect(await apply(env, selected)).toEqual({ kind: 'added', opId: expect.any(String) });
+  const applied = await apply(env, selected);
+  expect(applied).toMatchObject({ kind: 'added', opId: expect.any(String) });
+  if (applied.kind !== 'added') throw new Error('The selected questions were not applied');
+  expect(applied.results).toHaveLength(selected.points.length + selected.links.length);
+  expect(applied.results.at(-1)).toMatchObject({
+    result: 'linked', questionId: existing.id, linkedItem: rows[1].id,
+  });
   const questions = Object.values(store.get().questions);
   expect(questions).toHaveLength(rows.length - 1);
   expect(questions.find((q) => q.id === existing.id)).toMatchObject({

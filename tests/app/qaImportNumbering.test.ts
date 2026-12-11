@@ -1,5 +1,6 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -9,6 +10,8 @@ import { prepareImport, questionsSheet, suggestMapping } from '../../src/domain/
 import { Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { largeDeal, make, QUESTIONS } from './dealKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('assigns new numbers in file order across ten lender logs and skips a deleted number', async () => {
   const made = make();

@@ -40,6 +40,31 @@ it.each([
 
 const readTest = (file: string) => fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8');
 
+it('keeps the guard verdict when fixture declarations and script lines move', () => {
+  const file = 'tests/host/processChildTree.test.ts';
+  const source = readTest(file);
+  expect(scanChildOwnership(file, source)).toEqual([]);
+  const shifted = '\n' + source.replace('const launcher = `', 'const launcher = `\n');
+  expect(scanChildOwnership(file, shifted)).toEqual([]);
+});
+
+it('rejects an unlisted fixture with the same launch code as a listed fixture', () => {
+  const file = 'tests/host/processChildTree.test.ts';
+  const source = readTest(file).replace('const launcher = `', 'const unlistedLauncher = `');
+  expect(scanChildOwnership(file, source)).toEqual(expect.arrayContaining([
+    expect.stringContaining('raw call:'),
+    expect.stringContaining('require:'),
+  ]));
+});
+
+it('rejects a bare child_process load in an otherwise listed fixture', () => {
+  const file = 'tests/host/processChildTree.test.ts';
+  const source = readTest(file).replace("require('node:child_process')", "require('child_process')");
+  expect(scanChildOwnership(file, source)).toEqual(expect.arrayContaining([
+    expect.stringContaining('require:'),
+  ]));
+});
+
 it('rejects a second raw launch in a synchronous-leaf file', () => {
   const file = 'tests/scripts/officeCheck.test.ts';
   const mutated = readTest(file) + "\nimport { fork as launch } from 'child_process'; launch('fixture.cjs');";
@@ -65,7 +90,7 @@ it('rejects a bare builtin even when a path import was approved at the exact bin
     'const module = await import(path.resolve(file));',
     "const builtin = 'child_process'; const module = await import(builtin);",
   );
-  expect(scanChildOwnership(file, mutated)).toContain('unproven import: module at 27');
+  expect(scanChildOwnership(file, mutated)).toContain('unproven import: module');
 });
 
 it('rejects a second blind PID signal in a fault-injection fixture', () => {
@@ -97,11 +122,12 @@ it.each([
 
 it.each([
   'tests/processChild.ts',
+  'tests/app/commandList.test.ts',
   'tests/scripts/officeCheck.test.ts',
   'tests/backend/convertWait.test.ts',
   'tests/host/hostConnect.test.ts',
 ])('accepts only the existing owner, bounded leaf, mock and production-spy bindings in %s', (file) => {
-  expect(scanChildOwnership(file, readTest(file))).toEqual([]);
+  expect(scanChildOwnership(file, '\n' + readTest(file))).toEqual([]);
 });
 
 vi.setConfig(processDeadlines('testTimeout'));

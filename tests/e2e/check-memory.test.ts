@@ -35,7 +35,7 @@ const model = () => { const agent = agentWalks(); return new StandInService((x) 
   if (isAffectsAsk(c)) return JSON.stringify({ items: [], findings: [] });
   if (isHearAsk(c)) return JSON.stringify({ affected: [] });
   if (isVerifyAsk(c)) return JSON.stringify({ stands: true });
-  return JSON.stringify({ text: 'It is signed. [1]', sources: [{ doc: nth(c, 1), page: 1 }] });
+  return JSON.stringify({ text: 'It is signed. [^1]', sources: [{ doc: nth(c, 1), page: 1 }] });
 }); };
 
 /** the heap in use, in MB, after a full garbage collection (`gc` is turned on here, so the test needs no node flag) */

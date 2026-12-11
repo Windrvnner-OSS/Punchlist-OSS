@@ -49,8 +49,8 @@ function checkInjectedDenials(noList: string, noWrite: string, code: string) {
     write(file, data, options);
   });
   try {
-    expect(unusable(noList)).toBe('you don’t have permission to it');
-    expect(unusable(noWrite)).toBe('you don’t have permission to it');
+    expect(unusable(noList)).toBe(denied.message);
+    expect(unusable(noWrite)).toBe(denied.message);
   } finally {
     listing.mockRestore();
     writing.mockRestore();
@@ -61,12 +61,12 @@ function checkActualDenials(noList: string, noWrite: string) {
   const permissionDenied = expect.objectContaining({ code: expect.stringMatching(/^(EACCES|EPERM)$/) });
   withDeniedAccess(noList, 'list', () => {
     expect(() => fs.readdirSync(noList)).toThrow(permissionDenied);
-    expect(unusable(noList)).toBe('you don’t have permission to it');
+    expect(unusable(noList)).toMatch(/^(EACCES|EPERM): .*scandir/);
   });
   withDeniedAccess(noWrite, 'create', () => {
     expect(fs.readdirSync(noWrite)).toEqual([]);
     expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
-    expect(unusable(noWrite)).toBe('you don’t have permission to it');
+    expect(unusable(noWrite)).toMatch(/^(EACCES|EPERM): .*open/);
   });
 }
 

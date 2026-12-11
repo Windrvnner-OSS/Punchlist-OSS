@@ -1,11 +1,12 @@
 import { noted } from '../../src/ports/errorNotes';
 // What the stop proofs share (#2009): a hold file per kind of model ask (tests/cli/proof/standInHold.ts), and the
 // program run as a process that a test can kill the way a person closes the terminal.
-import { startChild } from '../processChild';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { proofHostStart, startChild, stopLifecycleHost } from '../processChild';
+import { existsSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect } from 'vitest';
 import { typedNameOf, until } from '../cli/proof/program';
+import { processRunning } from '../../src/backend/processIdentity';
 import { HOLD_KINDS } from '../cli/proof/standInHold';
 import { done, type Pc } from '../cli/proof/team';
 
@@ -61,4 +62,39 @@ export async function killCli(started: ReturnType<typeof startCli>) {
 /** The failure log holds nothing: no stop was kept as a model service's failure. */
 export async function noFailures(pc: Pc) {
   expect(done(await pc.json('failures'))).toEqual([]);
+}
+
+const localOf = (pc: Pc) => path.join(pc.home, 'local');
+
+export function privateJournal(pc: Pc): Buffer {
+  const local = localOf(pc);
+  const names = readdirSync(local).filter((name) => /^ops-[^.]+\.json$/.test(name));
+  expect(names).toHaveLength(1);
+  return readFileSync(path.join(local, names[0]));
+}
+
+export function liveHostPids(pc: Pc): number[] {
+  const local = localOf(pc);
+  const pids = new Set<number>();
+  for (const name of readdirSync(local)) {
+    if (!/^host\..+\.log$/.test(name)) {
+      continue;
+    }
+    const [line] = readFileSync(path.join(local, name), 'utf8').split('\n');
+    if (!line) {
+      continue;
+    }
+    const { event, pid } = JSON.parse(line);
+    if (event === 'start' && Number.isSafeInteger(pid) && processRunning(pid)) {
+      pids.add(pid);
+    }
+  }
+  return [...pids];
+}
+
+export async function killHost(pid: number): Promise<void> {
+  const name = 'the journal-writing host to exit';
+  const start = await proofHostStart(pid, name);
+  expect(start).not.toBeNull();
+  await stopLifecycleHost({ pid, start: start! }, name);
 }

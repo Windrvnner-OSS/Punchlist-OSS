@@ -5,6 +5,7 @@ import { defineAction } from '../action';
 import { prepareGuardedCommand } from '../actionConfirmation';
 import { CloseSettledQuestions } from '../commands/closeSettled';
 import { UndoImportId, UndoLastImport, undoLastImportPlan } from '../commands/importQuestions';
+import { undoChangeMessage } from '../commands/undo';
 import { operationChanged, readJournalOperation } from '../operationControls';
 import { settledChecklistAvailable, settledPreview, unreadChecklist } from '../settledView';
 import { settledQuestions, type State } from '../state';
@@ -84,9 +85,13 @@ export async function prepareHostedUndoLastImport(
   return prepareGuardedCommand(store, {
     command, input: { ...input, importId: id }, submissionId,
     shouldConfirm: () => true,
+    staleMessage: (state, changedIds) => changedIds.length
+      ? undoChangeMessage(state, planned.value.op, changedIds).message
+      : 'The import Undo preview is no longer current. Review it again',
     observe(state) {
       const plan = undoLastImportPlan(state, input.dealId);
-      if (!plan.ok || plan.value.op.id !== id) return operationChanged(id);
+      if (!plan.ok) return plan;
+      if (plan.value.op.id !== id) return operationChanged(id);
       const undo = undoRows(state, plan.value);
       const affected = undo.rows.filter(({ outcome }) => outcome !== 'changed-since')
         .map(({ questionId, text }) => ({

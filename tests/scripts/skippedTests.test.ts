@@ -23,6 +23,7 @@ function lint(files: Record<string, string>) {
   // the repository's Biome settings name the keep-the-error plugin by its path
   mkdirSync(path.join(dir, 'scripts/grit'), { recursive: true });
   copyFileSync('scripts/grit/keep-the-error.grit', path.join(dir, 'scripts/grit/keep-the-error.grit'));
+  copyFileSync('scripts/grit/render-the-error.grit', path.join(dir, 'scripts/grit/render-the-error.grit'));
   spawnSync('git', ['init', '-q'], { timeout: processTimeout, cwd: dir });
   for (const [file, source] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });

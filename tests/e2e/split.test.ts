@@ -3,6 +3,7 @@
 // its own copy of the data room and syncs its own folder; a link stands in for OneDrive; the model is a stand-in.
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
+import { chained } from '../../src/domain/errors';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
@@ -10,7 +11,7 @@ import {
   allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
-import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
+import { activeOfficeClaims, expectFirstPassLog, expectOpenRound } from './splitRoundLog';
 import { view } from '../../src/backend/rounds';
 import { withStopSignal } from '../../src/backend/signInToken';
 import { roundOfWork } from '../../src/backend/roundsObserver';
@@ -23,7 +24,10 @@ vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 const SAMPLE = { percent: control.limits.samplePercent, least: control.limits.sampleLeast };
 
 afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
-const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => { if (!r.ok) throw new Error(r.error.message); return r.value; };
+const val = <T>(r: { ok: true; value: T } | { ok: false; error: { message: string } }): T => {
+  if (!r.ok) throw chained(r.error.message, r.error);
+  return r.value;
+};
 /** every item checked by the standard model, across both PCs, with how many times */
 const tally = (p: Pair) => { const all = [...checks(p.svcA), ...checks(p.svcB)].filter(([m]) => m !== 'fast').flatMap(([, ns]) => ns); const out = new Map<number, number>(); for (const n of all) out.set(n, (out.get(n) ?? 0) + 1); return out; };
 /**
@@ -518,8 +522,18 @@ describe('two PCs share a deal\'s checks', () => {
   });
 
   it('11. a member whose model service is away while the other PC has gone: it keeps trying in the background and finishes once the service is back; a short outage does not end a lone check', async () => {
-    let stuck = false; const never = new Promise<void>(() => undefined); let down = false;
-    const p = await pair({ meet: true, items: 100, scriptA: { delay: 40, hold: () => (stuck ? never : undefined) }, scriptB: { delay: 40, down: () => down } });
+    let stuck = false;
+    let down = false;
+    let held = false;
+    const never = new Promise<void>(() => undefined);
+    const hold = () => {
+      if (!stuck) return;
+      held = true;
+      return never;
+    };
+    const p = await pair({
+      meet: true, items: 100, scriptA: { delay: 40, hold }, scriptB: { delay: 40, down: () => down },
+    });
     try {
       void aiOf(p.A).firstPass(p.dealId); const b = aiOf(p.B).firstPass(p.dealId);
       await until('both to be at work', () => turns(p.svcA).length >= 1 && turns(p.svcB).length >= 1);
@@ -532,19 +546,20 @@ describe('two PCs share a deal\'s checks', () => {
       const roundId = expectOpenRound(roundsOf(p.sync.B, p.dealId));
       const officeId = p.A.backend.installId;
       const laptopId = p.B.backend.installId;
-      const claims = () => logOf(p.sync.B, p.dealId).filter((line) => line.claim);
-      const officePieces = new Set(claims().filter((line) => line.claim?.pc === officeId)
-        .flatMap((line) => line.claim!.keys));
-      expect(officePieces.size).toBeGreaterThan(0);
+      const claims = () => logOf(p.sync.B, p.dealId);
       stuck = true;
+      await until('the office to hold an unanswered call', () => held);
+      await until('an active office claim in the surviving round to reach the laptop',
+        () => activeOfficeClaims(claims(), officeId, roundId).size > 0);
+      const officePieces = activeOfficeClaims(claims(), officeId, roundId);
+      const existing = new Set(claims().filter((line) => line.claim?.pc === laptopId).map((line) => line.n));
       p.net.pause('ab');
       down = true;
       expect(await b).toMatchObject({ ok: false });
       await until('the laptop to give up foreground waiting', async () =>
         val(await p.B.backend.ai.checked!(p.dealId)).checking?.away === true);
-      const before = new Set(claims().filter((line) => line.claim?.pc === laptopId).map((line) => line.n));
       await until('the laptop to claim a piece held by the lapsed office', () =>
-        claims().some((line) => line.claim?.pc === laptopId && !before.has(line.n)
+        claims().some((line) => line.claim?.pc === laptopId && !existing.has(line.n)
           && line.claim.keys.some((key) => officePieces.has(key))));
       expect(expectOpenRound(roundsOf(p.sync.B, p.dealId))).toBe(roundId);
       down = false;

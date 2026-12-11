@@ -1,10 +1,17 @@
+import { runDraftAll } from '../../src/app/actions/draftAll';
+import { SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
+import { journalRecords, journalSeed, trackJournalAppends } from '../adapters/journalFixtures';
+/**
+ * A draft's reply is never dropped without a word. When it cannot be written, because changes from other PCs
+ * keep reaching the folder first or the folder cannot be written, it waits and is written as soon as it can be: the draft
+ * keeps showing as being written meanwhile, and a restart in between still writes it. Deal of 2,000 questions, three PCs.
+ */
 import { describe, it, expect, vi } from 'vitest';
 import {
   advanceClock, clock, draftLines, limit, open, pendingApply, seedQuestions, TEXT, world, type World,
 } from './draftReplyFixture';
 import { Store } from '../../src/app/store';
 import { disk, refuse, toAQuestion, quota } from '../adapters/memRepo';
-import { SetResponse } from '../../src/app/commands/questions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { MemoryLocal } from '../adapters/local';
 import type { Question } from '../../src/domain/model';
@@ -244,14 +251,13 @@ describe('waiting replies across restarts and windows', () => {
     const back = refuse(w.repo.shared, toAQuestion, gone);
     w.answer(); await w.store.settled(opId); await pause(50);
     // duplicate the pending entry, as the moment between the new try's entry and the old one's settling leaves it
-    const ops = JSON.parse(w.repo.local.read('ops.json')!);
+    const ops = journalRecords(Buffer.from(w.repo.local.read('ops.json')!));
     const [k, e] = Object.entries(ops).find(([, v]: any) => v.data.command === 'ApplyDraft' && v.data.state === 'pending') as any;
     const dupId = 'op_01HZZZZZZZZZZZZZZZZ8888888';
     w.store.services.repo.transaction = (async () => ({ ok: false, error: { kind: 'unreachable', message: 'closed' } })) as any;
     w.store.closing();
-    const dupKey = k.replace(e.data.id, dupId);
-    ops[dupKey] = JSON.parse(JSON.stringify(e).split(e.data.id).join(dupId));
-    w.repo.local.write('ops.json', JSON.stringify(ops));
+    ops[k.replace(e.data.id, dupId)] = JSON.parse(JSON.stringify(e).split(e.data.id).join(dupId));
+    w.repo.local.write('ops.json', journalSeed(ops));
     expect(pendingApply(w)).toBe(2);
     // the folder is still out at the restart
     const again = open(w.d, w.local); Object.assign(again.store.replyWait, { first: 20, max: 80 });
@@ -306,6 +312,155 @@ describe('waiting replies across restarts and windows', () => {
     await b.retryDeal(w.dealId);
     await until(() => (w.repo.peek('question', q.id)!.envelope.data as Question).draft?.status === 'found');
   });
+});
+
+// Edge cases: each reproduced, then fixed.
+describe('waiting replies stay cheap and end when they cannot be written', () => {
+  it('300 replies wait while the folder is out: a round costs one refused try, and the journal does not grow', async () => {
+    const w = await world((i) => i < 300);
+    const stop = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
+    Object.assign(w.store.replyWait, { first: 60_000, max: 60_000 });              // rounds only when the test asks for them
+    w.answer(); await runDraftAll(w.store, w.dealId);
+    expect(pendingApply(w)).toBe(300);
+    const entries = () => Object.keys(journalRecords(Buffer.from(w.repo.local.read('ops.json') ?? ''))).length;
+    const before = entries();
+    const writes = trackJournalAppends(w.repo.local);
+    for (let round = 0; round < 3; round++) {
+      await w.store['replyRound'].run();
+    }
+    expect(entries()).toBe(before);
+    expect(writes()).toBeLessThanOrEqual(3 * 4);
+    expect(pendingApply(w)).toBe(300);
+    stop(); await w.store.probeOnce();
+    await until(() => w.qs().filter((q) => !q.response).every((q) => w.now(q.id).draft?.status === 'found'), 20_000);
+    await until(() => pendingApply(w) === 0);
+  }, 120_000);
+
+  it('a write that keeps failing for another reason stops after a few tries: the draft shows as failed with Retry, and the next start tries once more', async () => {
+    const w = await world(); const q = w.qs()[300];
+    const opId = await w.draft(q);
+    const back = refuse(w.repo.local, (text) => text.includes('"kind":"question"') && text.includes('"status":"found"'), () => new Error('EPERM: operation not permitted'));
+    w.answer(); await w.store.settled(opId);
+    await until(() => !w.store.liveRequests.has(opId));
+    expect(w.now(q.id).draft?.status).toBe('failed');
+    expect(pendingApply(w)).toBe(1);
+    w.store.services.repo.transaction = (async () => ({ ok: false, error: { kind: 'unreachable', message: 'closed' } })) as any;
+    w.store.closing(); back();
+    const again = open(w.d, w.local); await again.store.boot(); await again.store.loadDeal(w.dealId);
+    await until(() => again.store.get().questions[q.id]?.draft?.status === 'found');
+  });
+
+  it('this PC\'s journal refuses the reply\'s entry for a while (a scanner holding it): the tries run out, and Retry writes the kept text', async () => {
+    const w = await world(); const q = w.qs()[301];
+    const opId = await w.draft(q);
+    const unblock = refuse(w.repo.local, (text) => text.startsWith('\nJ1:') && text.includes('"command":"ApplyDraft"'),
+      () => Object.assign(new Error('EPERM'), { code: 'EPERM' }));
+    w.answer(); await w.store.settled(opId);
+    await until(() => !w.store.liveRequests.has(opId));
+    expect(w.now(q.id).draft?.status).toBe('failed');
+    expect(w.store.hasKeptReply(opId)).toBe(true);
+    unblock();
+    w.store.retryKeptReply(opId);
+    expect(w.now(q.id).draft?.status).not.toBe('failed');
+    await until(() => w.now(q.id).draft?.status === 'found');
+    expect(draftLines(w, q.id).length).toBe(1);
+  });
+
+  it('a folder out longer than the five tries: the draft shows failed, Retry writes the kept text without asking the model, and so does the folder coming back', async () => {
+    const w = await world(); let asked = 0;
+    const draftFn = w.store.services.ai.draft; w.store.services.ai.draft = (async (i: any) => { asked++; return draftFn(i); }) as any;
+    const [q1, q2] = [w.qs()[1100], w.qs()[1101]];
+    const op1 = await w.draft(q1); const op2 = await w.draft(q2);
+    const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
+    w.answer(); await w.store.settled(op1); await w.store.settled(op2);
+    await until(() => !w.store.liveRequests.has(op1) && !w.store.liveRequests.has(op2));
+    expect([w.now(q1.id).draft?.status, w.now(q2.id).draft?.status]).toEqual(['failed', 'failed']);
+    expect(pendingApply(w)).toBe(2);                                                // kept for the next start too
+    back();
+    w.store.retryKeptReply(op1);                                                    // the person presses Retry on Q1
+    await until(() => w.now(q1.id).draft?.status === 'found');
+    expect(w.now(q2.id).draft?.status).toBe('failed');
+    await w.store.probeOnce();                                                      // the folder is back: Q2's kept text is written too
+    await until(() => w.now(q2.id).draft?.status === 'found');
+    expect(asked).toBe(2);
+    expect([draftLines(w, q1.id).length, draftLines(w, q2.id).length]).toEqual([1, 1]);
+    await until(() => pendingApply(w) === 0);
+  });
+
+  it.each([1, 2, 5, 8])(
+    'a folder that refuses every write is tried %i times (limits.replyTries),' +
+      ' then the reply is kept',
+    async (tries) => {
+    limit.replyTries = tries;
+    const w = await world(); const q = w.qs()[1200];
+    const opId = await w.draft(q); let refused = 0;
+    const back = refuse(
+      w.repo.shared,
+      (text) => toAQuestion(text) && text.includes('"status":"found"'),
+      () => {
+        refused++;
+        return gone();
+      },
+    );
+    w.answer(); await w.store.settled(opId);
+    await until(() => !w.store.liveRequests.has(opId), 10_000);
+    expect(w.now(q.id).draft?.status).toBe('failed');
+    expect(w.store.hasKeptReply(opId)).toBe(true);
+    expect(w.now(q.id).draft?.error).toMatch(/could not be saved: .+/);
+    expect(refused).toBe(tries);
+    back(); limit.replyTries = 5;
+  }, 30_000);
+
+  it('Draft all over drafts whose tries ran out writes their kept text and asks the model for none of them', async () => {
+    const w = await world((i) => i >= 600 && i < 640); let asked = 0;
+    const draftFn = w.store.services.ai.draft; w.store.services.ai.draft = (async (i: any) => { asked++; return draftFn(i); }) as any;
+    const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
+    w.answer(); await runDraftAll(w.store, w.dealId);
+    const picked = w.qs().filter((q) => !q.response); expect(picked.length).toBe(40);
+    await until(() => picked.every((q) => w.now(q.id).draft?.status === 'failed'));
+    expect(asked).toBe(40);
+    back(); await runDraftAll(w.store, w.dealId);
+    await until(() => picked.every((q) => w.now(q.id).draft?.status === 'found'), 10_000);
+    expect(asked).toBe(40);
+  }, 60_000);
+
+
+  // Edge cases: each reproduced, then fixed.
+  it('a stopped reply\'s journal entry outlives journal pruning, so the next start writes it', async () => {
+    const w = await world(); const q = w.qs()[1100];
+    const opId = await w.draft(q);
+    const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
+    w.answer(); await w.store.settled(opId);
+    await until(() => w.store.hasKeptReply(opId));
+    expect(pendingApply(w)).toBe(1);
+    // a person keeps working: 300 small changes on other questions
+    const others = w.qs().slice(0, 300);
+    for (const o of others) await w.store.dispatch(SetQuestionStatus, { dealId: w.dealId, questionId: o.id, status: 'closed' } as any, { quiet: true });
+    await pause(100);
+    expect(pendingApply(w)).toBe(1);
+    // restart with the folder back
+    w.store.services.repo.transaction = (async () => ({ ok: false, error: { kind: 'unreachable', message: 'closed' } })) as any;
+    w.store.closing(); back();
+    const again = open(w.d, w.local); Object.assign(again.store.replyWait, { first: 20, max: 80 });
+    await again.store.boot(); await again.store.loadDeal(w.dealId);
+    await until(() => again.store.get().questions[q.id]?.draft?.status === 'found');
+  }, 60_000);
+
+  it('another window writes a stopped reply once this one stops stamping, and Retry here does not write it a second time', async () => {
+    const w = await world(); const q = w.qs()[1200];
+    const opId = await w.draft(q);
+    const back = refuse(w.repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'), gone);
+    w.answer(); await w.store.settled(opId);
+    await until(() => w.store.hasKeptReply(opId));
+    back();
+    advanceClock(16 * 60_000);
+    const b = new Store({ ...w.store.services });
+    Object.assign(b.replyWait, { first: 20, max: 80 });
+    await b.boot(); await b.loadDeal(w.dealId);
+    await until(() => (w.repo.peek('question', q.id)!.envelope.data as Question).draft?.status === 'found');
+    w.store.retryKeptReply(opId); await pause(300);
+    expect(draftLines(w, q.id).length).toBe(1);
+  }, 30_000);
 });
 
 // Edge cases: each reproduced, then fixed.

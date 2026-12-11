@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
+import { journalRecords } from '../adapters/journalFixtures';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -853,7 +854,7 @@ describe('change files on one PC', () => {
     expect(fs.readdirSync(path.join(dir, 'local')).sort()).toEqual([
       file(a.id, 'd1'), 'install.json', 'install.spare.json', 'ops.json', `pending-changes-${a.id}.json`,
     ]);
-    expect(Object.keys(JSON.parse(fs.readFileSync(path.join(dir, 'local', 'ops.json'), 'utf8')))).toEqual(['dil/1/op/op1']);   // the journal's one format: each entry under dil/1/op/<id>
+    expect(Object.keys(journalRecords(fs.readFileSync(path.join(dir, 'local', 'ops.json'))))).toEqual(['op1']);
     fs.rmSync(dir, { recursive: true, force: true });
   }, processTimeout);
 });

@@ -1,8 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { mergeKept } from '../../src/domain/keptMerge';
 import { scaleQuestionText } from '../fixtures/qaScale';
 import { LOG_HEAD as HEAD, after, table } from './keptMergeTables';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 // In the reordered log fixture, the current response wins every row changed on both sides.
 function mergedResponseAt(number: number): string {

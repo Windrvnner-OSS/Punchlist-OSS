@@ -5,11 +5,19 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { runDraftAll } from '../../src/app/actions/draftAll';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import { resultValue } from '../../src/domain/result';
+import { installErrorNotes } from '../../src/ports/errorNotes';
+import { recoveryApp, recoveryDeal } from '../app/recoveryKit';
+import { auditScale } from '../fixtures/auditScale';
+import { deferred } from '../fixtures/deferred';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { hasHostOffice } from './hostWorkData';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { importQaCsv } from '../cli/proof/qaCsv';
-import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { holdsUnder } from './cliProofStopKit';
 import type { Question } from '../../src/domain/model';
 import { processTimeout } from './hostLifecycleHarness';
@@ -28,7 +36,7 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true });
 }, processTimeout);
 
-const responseText = 'The lock-up is 1.25x in the agreement. [1]';
+const citedResponse = ['The lock-up is 1.25x in the agreement.', { cite: 1, before: ' ' }];
 const headers = ['No.', 'Question', 'Response', 'Status'];
 const listQuestions = async (pc: Pc): Promise<Question[]> => (
   await allPages(pc, (data) => data.items, 'questions', '--deal', '1')
@@ -64,7 +72,7 @@ office('Draft All writes only the eligible questions in a mixed portfolio', asyn
     '--deal', '1'));
   expect(await draft(first)).toEqual({ questionId: first.id, outcome: 'drafted' });
   done(await pc.json('use', 'drafts', '--question-id', first.id, '--deal', '1'));
-  expect(await read(first)).toMatchObject({ id: first.id, response: responseText });
+  expect(await read(first)).toMatchObject({ id: first.id, response: citedResponse });
   expect(await draft(second)).toEqual({ questionId: second.id, outcome: 'drafted' });
   done(await pc.json('discard', 'drafts', '--question-id', second.id, '--deal', '1'));
   expect((await read(second)).draft).toBeUndefined();
@@ -75,7 +83,7 @@ office('Draft All writes only the eligible questions in a mixed portfolio', asyn
   expect(data).toEqual(eligible.map(({ id }) => ({ questionId: id, outcome: 'drafted' })));
   const after = await listQuestions(pc);
   expect(after.filter((row) => row.draft?.status === 'found').map(({ id, draft }) => ({ id, text: draft!.text })))
-    .toEqual(eligible.map(({ id }) => ({ id, text: responseText })));
+    .toEqual(eligible.map(({ id }) => ({ id, text: citedResponse })));
   const untouched = (row: Question) => row.id !== first.id && !drafted.has(row.id);
   expect(after.filter(untouched)).toEqual(before.filter(untouched));
 }, processTimeout);
@@ -116,3 +124,57 @@ office('Stop Draft All leaves the unreached questions untouched', async () => {
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;
+
+test('Draft All waits for started workers and keeps both unexpected failures in worker order', async () => {
+  const app = recoveryApp();
+  const dealId = await recoveryDeal(app);
+  const { store } = app;
+  const columns = ['No.', 'Question'];
+  const portfolio = portfolioQuestions();
+  const input = auditScale((index) => [
+    String(index + 1),
+    portfolio[index] ?? `Provide the signed contract for storage site ${index - portfolio.length + 1}`,
+  ]);
+  const { rows } = prepareImport(input, suggestMapping(columns));
+  resultValue(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
+  expect(Object.keys(store.get().questions)).toHaveLength(2400);
+
+  const realSettled = store.settled.bind(store);
+  const gates = Array.from({ length: 4 }, () => deferred<void>());
+  const operations = new Set<string>();
+  let workers = 0;
+  vi.spyOn(store, 'settled').mockImplementation(async (opId) => {
+    // The dispatch key watches each effect first. Only delay the batch worker's own wait.
+    if (!operations.has(opId)) {
+      operations.add(opId);
+      return realSettled(opId);
+    }
+    const gate = gates[workers++];
+    await Promise.all([realSettled(opId), gate.promise]);
+  });
+  const notes: string[] = [];
+  installErrorNotes(({ text }) => notes.push(text));
+  try {
+    const primary = new Error('First worker', { cause: 'Fixture model: erreur principale\nsecond line' });
+    const secondary = new Error('Second worker', { cause: 'Fixture model: autre erreur\nsecond line' });
+    const finished = vi.fn();
+    const run = runDraftAll(store, dealId, undefined, false).then(
+      (value) => ({ value }), (error: unknown) => ({ error }),
+    ).finally(finished);
+    await vi.waitFor(() => expect(workers).toBe(4));
+    gates[1].reject(secondary);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(finished).not.toHaveBeenCalled();
+    gates[0].reject(primary);
+    gates[2].resolve();
+    gates[3].resolve();
+    expect(await run).toEqual({ error: primary });
+    expect(store.get().activity.batch).toBeNull();
+    const questions = Object.values(store.get().questions);
+    expect(questions.filter((question) => question.draft?.status === 'none')).toHaveLength(4);
+    expect(questions.filter((question) => question.draft === undefined)).toHaveLength(2396);
+    expect(notes).toEqual(['Second worker: Fixture model: autre erreur\nsecond line']);
+  } finally {
+    installErrorNotes(undefined);
+  }
+}, 30_000);

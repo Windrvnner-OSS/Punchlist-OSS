@@ -1,5 +1,7 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
+import { chained } from '../domain/errors';
+import { maxOf } from '../domain/extrema';
 import type { MeaningModel } from '../domain/meaningSearch';
 import { MEANING_PRECISION, MEANING_TOKEN_LIMIT, meaningModelSpec } from './meaningModels';
 import type { MeaningEncoder } from './meaningSearch';
@@ -16,7 +18,8 @@ async function localModelFolder(root: string, size: MeaningModel) {
     await Promise.all(requiredFiles.map((file) => access(path.join(folder, file))));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    throw Object.assign(new Error(`The ${size} meaning search model files are missing.`), { code: 'missingModel' });
+    const missing = chained(`The ${size} meaning search model files are missing.`, error);
+    throw Object.assign(missing, { code: 'missingModel' });
   }
   return folder;
 }
@@ -54,7 +57,7 @@ function* tokenSlices(tokenizer: Tokenizer, prefix: string, texts: readonly stri
 }
 
 function modelInputs(Tensor: Runtime['Tensor'], rows: readonly number[][], pad: number) {
-  const width = Math.max(...rows.map((row) => row.length));
+  const width = maxOf(rows, (row) => row.length);
   const shape = [rows.length, width];
   const ids = new BigInt64Array(rows.length * width).fill(BigInt(pad));
   const mask = new BigInt64Array(ids.length);

@@ -79,7 +79,7 @@ it('rechecking an item whose finding is open checks that finding, and no other',
   const find = (it: { text: string }) => (/point (3|9) about/.test(it.text) ? 'finding' as const : undefined);
   const reply = (c: Call) => ({ items: itemsIn(c).map((it) => (find(it)
     ? { id: it.tag, result: 'finding', title: `Point differs: ${it.text}`, workstream: 'Legal',
-      body: ['It differs. [1]'],
+      body: ['It differs. [^1]'],
       sources: [{ doc: 'doc_000000000000000000000001', page: 1 }] }
     : { id: it.tag, ...OK(c) })) });
   const s = setup(reply, { d1: [FA] }, {
@@ -103,7 +103,7 @@ it('rechecking an item whose finding is open checks that finding, and no other',
 it('a recheck of one item changes no unselected finding, even one on a reworded item', async () => {
   const find = (it: { text: string }) => (/point 3 about/.test(it.text) ? 'finding' as const : undefined);
   const reply = (c: Call) => ({ items: itemsIn(c).map((it) => (find(it)
-    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [1]'],
+    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [^1]'],
       sources: [{ doc: 'doc_000000000000000000000001', page: 1 }] }
     : { id: it.tag, ...OK(c) })) });
   let list = items.slice(0, 20);
@@ -126,7 +126,7 @@ it('a recheck of one item changes no unselected finding, even one on a reworded 
 it('rechecks an item whose finding is closed', async () => {
   const find = (it: { text: string }) => (/point 3 about/.test(it.text) ? 'finding' as const : undefined);
   const reply = (c: Call) => ({ items: itemsIn(c).map((it) => (find(it)
-    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [1]'],
+    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [^1]'],
       sources: [{ doc: 'doc_000000000000000000000001', page: 1 }] }
     : { id: it.tag, ...OK(c) })) });
   const s = setup(reply, { d1: [FA] }, {
@@ -145,7 +145,7 @@ it('a recheck that raises a finding hears responses about that finding only', as
   let raising = false;
   const find = (it: { text: string }) => (raising && /point 3 about/.test(it.text) ? 'finding' as const : undefined);
   const reply = (c: Call) => ({ items: itemsIn(c).map((it) => (find(it)
-    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [1]'],
+    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [^1]'],
       sources: [{ doc: 'doc_000000000000000000000001', page: 1 }] }
     : { id: it.tag, ...OK(c) })) });
   const s = setup(reply, { d1: [FA] }, {
@@ -173,7 +173,7 @@ it('a recheck that raises a finding hears responses about that finding only', as
 it('a recheck with nothing left to check says so and writes nothing', async () => {
   const find = (it: { text: string }) => (/point 3 about/.test(it.text) ? 'finding' as const : undefined);
   const reply = (c: Call) => ({ items: itemsIn(c).map((it) => (find(it)
-    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [1]'],
+    ? { id: it.tag, result: 'finding', title: 'Point differs', workstream: 'Legal', body: ['It differs. [^1]'],
       sources: [{ doc: 'doc_000000000000000000000001', page: 1 }] }
     : { id: it.tag, ...OK(c) })) });
   const shared = new Mem();

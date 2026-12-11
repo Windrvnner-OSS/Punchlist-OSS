@@ -23,11 +23,14 @@ import { errorText, failedAs, ok, fail, versionsOpen, type Result, type Failure 
 import { Combined, isLine, recKey, type Line, type RecChange, type RecState } from './changeLog';
 import { lineSchema, type Ver } from './changeLines';
 import { wholeLines } from './ownFile';
+import { leftIn, placedOnThisMachine } from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
-import { noteAppendedOperation } from './logRepositoryReceipts';
+import { carryJournal, rememberJournalIds, type JournalFolder } from './journalFolder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { dealRecordIds, loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
+import { checkedCitationWrites } from './citationWrites';
+import { noteAppendedOperation } from './logRepositoryReceipts';
 import { recoveredWriteClashes } from './recoveredWrite';
 import {
   changedOnto, recoveredDeal, recoveredId, recoveredIds, remap, removedFields, type Had,
@@ -50,7 +53,8 @@ export const DEAL_DELETED = 'This deal has been deleted. Make the change in its 
 export const DEAL_GONE = 'This deal has been deleted.';
 
 export interface LogRepositoryOptions {
-  shared: Folder; local: Folder;
+  shared: Folder;
+  local: Folder & JournalFolder;
   /** this PC's name as the others will see it beside its changes */
   label: string;
   /** the person at this PC, for changes that carry no history entry of their own */
@@ -71,7 +75,7 @@ export interface LogRepositoryOptions {
    */
   place?: string;
   /** override the local directory for the undo journal */
-  journal?: Pick<Folder, 'read' | 'write' | 'readChanged' | 'writeBytes'>;
+  journal?: JournalFolder;
   /** whether this PC's files are in touch with the shared folder (OneDrive running, the folder reachable): the shell asks Windows */
   inTouch?: () => boolean | Promise<boolean>;
 }
@@ -126,16 +130,6 @@ function linesOf(text: string, id: string): { l: string; at: string }[] {
       return [];
     }
   });
-}
-
-/** Whether a folder record (`place-<id>.json`) marks its id as left after a copy was found (#29). */
-function leftIn(record: string | null): boolean {
-  try {
-    return JSON.parse(record ?? 'null')?.left === true;
-  } catch (error) {
-    expected(error, SyntaxError);
-    return false;
-  }
 }
 
 const CHANGE_FILE = /^changes-.+\.jsonl$/;
@@ -295,8 +289,7 @@ export class LogRepository implements Repository {
     // A folder's id that never got its journal (it was taken when a copy was found, and the PC was copied again before it went
     // back there) leaves the id before it in place, whose journal still holds that folder's Undo.
     if (here && machine && machine !== here) {
-      const j = o.journal ?? o.local;
-      for (const [p, i] of Object.entries(this.ids)) if (!this.lastIds[p] || j.read(`ops-${i}.json`) != null) this.lastIds[p] = i;
+      rememberJournalIds(o.journal ?? o.local, this.ids, this.lastIds);
       id = ''; this.ids = {}; copied = true; this.lost = false;           // a new install: what it finds is the first PC's
     }
     // another shared folder: this PC's id there (a new one the first time), so what it wrote in the last folder stays out of this one
@@ -311,8 +304,7 @@ export class LogRepository implements Repository {
     // changed nothing and the next one does it again. No app on this PC is writing the last id's journal by now.
     const carry = o.place ? this.lastIds[o.place] : undefined;
     if (carry && carry !== id) {
-      const j = o.journal ?? o.local;
-      if (j.read(`ops-${id}.json`) == null) { const text = j.read(`ops-${carry}.json`); if (text != null) j.write(`ops-${id}.json`, text); }
+      carryJournal(o.journal ?? o.local, carry, id);
       this.previous = carry;
       this.keepPlaceRecord(carry, true);
     }
@@ -593,21 +585,13 @@ export class LogRepository implements Repository {
     return found.sort((a, b) => (a[1] < b[1] ? 1 : a[1] > b[1] ? -1 : 0))[0]?.[0] ?? null;
   }
 
-  /**
-   * An id with no file left in the shared folder (#29): nothing there can tell a copy of this local folder from
-   * this PC, so it is taken only when its folder record names this machine and Windows user. A copy on another PC
-   * takes a new id.
-   */
   private placedOnThisMachine(id: string): boolean {
-    const here = this.o.machine?.();
-    if (!this.o.place || !here) return false;
-    try {
-      const record = this.o.local.read(`place-${id}.json`);
-      return JSON.parse(record ?? 'null')?.machine === here && !leftIn(record);
-    } catch (error) {
-      noted(error, 'reading a place note');
-      return false;
-    }
+    return placedOnThisMachine(this.o, id);
+  }
+
+  /** A copied or displaced install cannot authorize a previously saved external effect. */
+  ownsSavedEffects(): boolean {
+    return !this.cloned && this.placedOnThisMachine(this.id);
   }
 
   /**
@@ -1194,8 +1178,11 @@ export class LogRepository implements Repository {
     // Work that arrived after a peer deleted the deal belongs in this PC's recovered copy.
     const copied = this.toCopy(tx, writes, deletes);
     if (!copied.ok) return copied;
-    const refused = this.changedCommit(copied.value);
-    return refused ? fail(refused) : copied;
+    const checked = checkedCitationWrites(copied.value.writes);
+    if (!checked.ok) return checked;
+    const prepared = { ...copied.value, writes: checked.value };
+    const refused = this.changedCommit(prepared);
+    return refused ? fail(refused) : ok(prepared);
   }
 
   private changedCommit({ writes, deletes, tx, asHad }: PreparedChange): Failure | undefined {
@@ -1268,7 +1255,7 @@ export class LogRepository implements Repository {
       });
     }
     return ok({
-      v: 1, schema: lineSchema(recs), pc: this.id, seq, at: this.clock(),
+      v: 1, schema: lineSchema(recs, tx.audit), pc: this.id, seq, at: this.clock(),
       by: tx.by ?? tx.audit?.[0]?.actor ?? this.o.user(), from: this.o.label, recs,
       ...(tx.audit?.length ? { audit: tx.audit } : {}),
       ...(tx.index ? { index: tx.index } : {}),

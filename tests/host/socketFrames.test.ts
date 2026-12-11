@@ -1,9 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { Duplex, duplexPair, PassThrough } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
 import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
 import {
   FILE_CHUNK_BYTES, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, WIRE_VERSION, writeFrame,
 } from '../../src/host/socketFrames';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const key = Buffer.alloc(32, 0x72);
 const readKey = async () => key;

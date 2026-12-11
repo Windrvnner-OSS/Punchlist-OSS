@@ -1,11 +1,14 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
-import { hashBytes } from '../../src/backend/documents';
+import { expect, it, vi } from 'vitest';
+import { sha256 } from '../../src/domain/sha256';
 import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
 import { folder, idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const refusal = { ok: false, error: { kind: 'rejected', message: 'Give the full path of the data room folder' } };
 
@@ -87,7 +90,7 @@ it('reopens a retained citation in an absolute folder with a parent segment', as
   const docId = idOf(lease);
   keepLines(root, [{
     v: 1, pc: 'office', at: '2026-12-04T00:00:00.000Z', folder: selected, name, rel: name,
-    docId, hash: hashBytes(lease), pages: 1, size: lease.length,
+    docId, hash: sha256(lease), pages: 1, size: lease.length,
   }]);
   const { docs } = pc(root, 'office', undefined, { folders: [] });
   const reopened = resultValue(await docs.readDocumentFile('d1', { doc: name, docId }));

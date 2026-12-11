@@ -1,17 +1,23 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The questions the chat model took from a paste are added as one import with one Undo, to a log that already holds
 // 2,000+ questions.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { nestedCause, nestedFailure } from '../fixtures/nestedFailure';
+import { fail } from '../../src/domain/result';
+import { recoveryApp } from './recoveryKit';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { addPasted } from '../../src/app/pastedQuestions';
+import { addPasted, addTaken } from '../../src/app/pastedQuestions';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { dealList } from '../backend/dealList';
 import { disk, memRepo } from '../adapters/memRepo';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const at = new Date(2026, 10, 25, 0, 10).toISOString();
 const clock = { now: () => at };
@@ -72,4 +78,27 @@ it('adds nothing for nothing taken', async () => {
   const { store, dealId } = await start();
   expect((await addPasted(store, dealId, [], 'run-5')).ok).toBe(true);
   expect(dealQuestions(store.get(), dealId)).toHaveLength(existing.length);
+});
+
+it('shows the nested cause for an invalid pasted-question import', async () => {
+  const { store, repo } = recoveryApp();
+  const message = 'Could not import pasted questions';
+  try {
+    vi.spyOn(store, 'dispatch').mockResolvedValue(fail({ kind: 'invalid', message, cause: nestedCause }));
+    await addTaken(store, 'deal', ['When does the lease expire?'], 'answer');
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(`${message} (${nestedCause})`);
+  } finally {
+    await repo.close();
+  }
+});
+
+it('shows the nested cause when the pasted-question import throws', async () => {
+  const { store, repo } = recoveryApp();
+  try {
+    vi.spyOn(store, 'dispatch').mockRejectedValue(nestedFailure());
+    await addTaken(store, 'deal', ['When does the lease expire?'], 'answer');
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(nestedCause);
+  } finally {
+    await repo.close();
+  }
 });

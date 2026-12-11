@@ -1,10 +1,10 @@
-import { excelEscapedCharacters } from './cellText';
-import { codePointLabel, visibleControls } from './xmlCharacters';
 /**
  * Spreadsheets as the app sees them: each sheet a grid of text, cell A1 at [0][0]. LibreOffice turns any spreadsheet
  * (.xlsx, .xlsm, .xls, .xlsb, .ods) into one CSV per sheet, values as the file shows them; a .csv is read as it is.
  * Everything here is pure: which sheet and heading row an import uses, and the workbook an export is written as.
  */
+import { excelEscapedCharacters } from './cellText';
+import { codePointLabel, visibleControls } from './xmlCharacters';
 import { firstCitationPlace } from './cite';
 import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';
@@ -32,11 +32,10 @@ export function cellsAsShown(plain: Sheet[], shown: Sheet[]): Sheet[] {
   }));
 }
 
-/** CSV as written by Excel and LibreOffice: commas, fields in double quotes when they hold a comma, quote or line break, "" for a quote. */
-export function parseCsv(
-  text: string, bare?: (field: string) => string, options?: { preserveLineBreaks?: boolean },
-): string[][] {
-  // `bare` rewrites a field written without quotes; LibreOffice quotes every text cell, so a bare field is a number or a date
+type CsvParseOptions = { preserveLineBreaks?: boolean };
+
+function collectCsvRows(bare?: (field: string) => string, options?: CsvParseOptions) {
+  // LibreOffice quotes text cells, so `bare` rewrites only unquoted values such as numbers and dates.
   const rows: string[][] = [];
   let row: string[] = [];
   const cells = new CsvCells(
@@ -47,7 +46,27 @@ export function parseCsv(
     },
     options?.preserveLineBreaks,
   );
+  return { cells, rows };
+}
+
+/** CSV as written by Excel and LibreOffice, with quoted fields and doubled quotes. */
+export function parseCsv(text: string, bare?: (field: string) => string, options?: CsvParseOptions): string[][] {
+  const { cells, rows } = collectCsvRows(bare, options);
   cells.push(text);
+  cells.end();
+  return rows;
+}
+
+/** Yield between text slices without resetting the CSV splitter (#444). */
+export async function parseCsvPaced(
+  text: string, sliceSize: number, pause: () => Promise<void>, bare?: (field: string) => string,
+  options?: CsvParseOptions,
+): Promise<string[][]> {
+  const { cells, rows } = collectCsvRows(bare, options);
+  for (let offset = 0; offset < text.length; offset += sliceSize) {
+    if (offset > 0) await pause();
+    cells.push(text.slice(offset, offset + sliceSize));
+  }
   cells.end();
   return rows;
 }

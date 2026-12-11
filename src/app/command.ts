@@ -6,7 +6,7 @@
 import type { z } from 'zod';
 import type { State } from './state';
 import { fail, invalid, type Result } from '../domain/result';
-import type { RecordKind, AuditKind } from '../domain/model';
+import type { RecordKind, AuditEntry } from '../domain/model';
 import type { Seen, Services, Transaction } from '../ports';
 import type { Store } from './store';
 import { closestIssues } from './parseIssues';
@@ -31,10 +31,10 @@ export interface Upsert { kind: RecordKind; record: { id: string } & Record<stri
 /** `undoesImport`: takes back a question an import made (see Delete in the ports) */
 export interface Remove { kind: RecordKind; id: string; rev: number | null; resolves?: string[]; undoesImport?: true }
 
-export interface AuditDraft { kind: AuditKind; recordId: string; dealId: string; field?: string; from?: unknown; to?: unknown; text?: string; ref?: { questionId?: string; findingId?: string; doc?: string }; undoes?: string }
+export type AuditDraft = Omit<AuditEntry, 'at' | 'actor' | 'opId'>;
 
 type CreatedRecord = { id: string; number?: number };
-export type CommandReceipt = { opId: string; unchanged?: boolean; created?: CreatedRecord };
+export type CommandReceipt = { opId: string; unchanged?: boolean; message?: string; created?: CreatedRecord };
 
 /** Describe the successful command without another read of mutable records. */
 export function receiptOf(opId: string, created: CreatedRecord | undefined): CommandReceipt {
@@ -85,7 +85,7 @@ export interface Plan {
   indexFolders?: string[];
 }
 
-export interface Command<I = unknown, In = I> {
+export interface Command<I = unknown, In = I, P extends Plan = Plan> {
   kind: 'command';
   name: string;
   /** one line, for a person: what the command does */
@@ -103,10 +103,12 @@ export interface Command<I = unknown, In = I> {
   targets(state: State, input: I): string[];
   /** Load inputs that must be current immediately before planning, once the target queue drains. */
   prepare?(store: Pick<Store, 'get' | 'refreshChecklist'>, input: I, context: { retained: boolean }): Promise<void>;
-  plan(state: State, input: I, ctx: PlanCtx): Result<Plan>;
+  plan(state: State, input: I, ctx: PlanCtx): Result<P>;
 }
 
-export const define = <I, In>(c: Omit<Command<I, In>, 'kind'>): Command<I, In> => ({ ...c, kind: 'command' });
+export const define = <I, In, P extends Plan = Plan>(
+  c: Omit<Command<I, In, NoInfer<P>>, 'kind'>,
+): Command<I, In, P> => ({ ...c, kind: 'command' });
 
 export function commandParseFailure(error: z.ZodError): Result<never> {
   const fields: Record<string, string> = {};

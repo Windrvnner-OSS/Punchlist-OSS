@@ -1,13 +1,3 @@
-import { documentPresence } from './documentPresence';
-import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
-import type { IndexProgress } from '../ports/indexProgress';
-import { documentState } from './documentState';
-import { allSighted, hasLocalSighting, recordDepartures } from './presence';
-import { deferChangingFile, deferredFiles } from './settleFiles';
-import { stableHash } from './stableHash';
-import { statKey, type FileStat } from './statKey';
-import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
-import { hashBytes, readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 /**
  * The document service on real folders.
  *
@@ -26,6 +16,17 @@ import { hashBytes, readIndexedBytes, stageVerifiedBytes } from './verifiedDocum
  *                 folders.json                                where a deal's folders are on this PC, when not where the deal says
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
+import { documentPresence } from './documentPresence';
+import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
+import type { IndexProgress } from '../ports/indexProgress';
+import { documentState } from './documentState';
+import { allSighted, hasLocalSighting, recordDepartures } from './presence';
+import { deferChangingFile, deferredFiles } from './settleFiles';
+import { stableHash } from './stableHash';
+import { statKey, type FileStat } from './statKey';
+import { housekeeping, listingPrint, walk, type Listed } from './roomListing';
+import { sha256 } from '../domain/sha256';
+import { readIndexedBytes, stageVerifiedBytes } from './verifiedDocumentBytes';
 import { withoutSignInRequest } from './signInToken';
 import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
@@ -49,9 +50,9 @@ import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import {
-  CSV_SHEET, parseCsv, sheetPart, windowsPath, type Sheet,
+  CSV_SHEET, sheetPart, type Sheet,
 } from '../domain/sheets';
-import { decodeText } from '../domain/textEncoding';
+import { nextTurn as tick, pacedCsvGrid } from './csvPacing';
 import { topWords } from './words';
 import { countPages, type WordIndex } from './wordIndex';
 import { indexedSheetText } from './indexedSheetText';
@@ -70,6 +71,7 @@ import { contentCounts, documentJournal, isGone, placeKey } from './documentJour
 import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsWords, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import { checkFolderPaths, folderPlacement, isDir } from './folderPlacement';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
@@ -202,7 +204,6 @@ export interface DocumentsOptions {
 /** a day in milliseconds: a PC says it read a folder at most once a day when nothing is new */
 const DAY = 24 * 60 * 60 * 1000;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
-const tick = () => new Promise<void>((r) => setImmediate(r));
 async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
   if (!convert) throw new Error('No document converter is available');
   const work = makeStagingFolder(os.tmpdir());
@@ -227,7 +228,6 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
   return failed.filter((x) => x.dir !== dir && NO_ENTRY.includes(x.code));
 };
 export { walk, type Listed } from './roomListing';
-export { hashBytes } from './verifiedDocumentBytes';
 export { docIdFor } from '../domain/documentId';
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
@@ -784,7 +784,7 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** a spreadsheet's sheets: a .csv is text already; any other is read through LibreOffice */
   async function sheetsOf(at: string, asShown = false): Promise<Sheet[]> {
-    if (/\.csv$/i.test(at)) return [{ name: CSV_SHEET, grid: parseCsv(decodeText(fs.readFileSync(at))) }];
+    if (/\.csv$/i.test(at)) return [{ name: CSV_SHEET, grid: await pacedCsvGrid(at) }];
     if (!o.convert?.sheets) throw new Error('no converter');
     return o.convert.sheets(at, asShown);
   }
@@ -1557,7 +1557,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     dealId: string, file: { name: string; bytes: Uint8Array }, options?: { requireReadable?: true },
   ) => {
     const { name, bytes } = file;
-    const hash = hashBytes(bytes);
+    const hash = sha256(bytes);
     const docId = docIdFor(hash);
     // A copy this PC can still find is reused. A missing copy is saved again (#34).
     const { present } = await confirmPresent(dealId, [docId]);
@@ -1837,33 +1837,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       });
     },
     shut,
-    /**
-     * The folders inside the deal's folders that a PC could not open when it last read the deal folder, that no PC in
-     * use took in at its latest reading (`opened`), and in which no document of the deal has been found: what is in them has
-     * never been read, so no check of the deal is complete. A PC not heard from about the folder for
-     * timings.folderIdle neither speaks for it nor counts it as closed. A PC whose reading is older than the folder, or whose copy does not hold
-     * it, did not take it in.
-     * Each is a path from its deal folder, with the deal folder's name first when the deal has more than one.
-     * Read from what the PCs said alone: nothing is listed.
-     */
-    unread: (dealId: string): string[] => {
-      const now = o.foldersNow?.(dealId);
-      const on = now ? new Set(now.map(windowsPath)) : null;
-      const places = [...records(dealId).values()].flatMap((d) => [d, ...(d.copies ?? [])]); const out = new Set<string>();
-      const { shuts, reads } = both(dealId);
-      // a folder taken off the deal is left out
-      const deals = [...shuts.keys()].filter((f) => !on || on.has(windowsPath(f)));
+    unread: (dealId: string) => {
+      const folders = o.foldersNow?.(dealId);
+      const docs = records(dealId);
+      const journal = both(dealId);
       const cutoff = new Date(Date.parse(clock()) - control.timings.folderIdle).toISOString();
-      for (const folder of deals) {
-        // only PCs in use count: one no longer used never looks again, so it could never take back a folder that was since renamed or removed
-        const inUse = [...shuts.get(folder)!.entries()].filter(([pc]) => (reads.get(folder)?.get(pc) ?? '') >= cutoff).map(([, x]) => x);
-        for (const rel of new Set(inUse.flatMap((x) => x.shut))) {
-          if (inUse.some((x) => x.opened.includes(rel))) continue;               // a PC took it in, and recorded what is in it
-          if (places.some((p) => p.folder === folder && p.rel.startsWith(`${rel}/`))) continue;
-          out.add(deals.length > 1 ? `${path.basename(folder.replace(/[\\/]+$/, ''))}/${rel}` : rel);
-        }
-      }
-      return [...out].sort();
+      return collectUnreadFolders(journal, docs.values(), folders, cutoff);
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */

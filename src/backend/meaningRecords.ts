@@ -1,5 +1,8 @@
-import { createHash } from 'node:crypto';
-import { ingestMeaning, windowsFromUnits } from './meaningIngest';
+import { chained } from '../domain/errors';
+import { failureParts, resultError } from '../domain/result';
+import { sha256 } from '../domain/sha256';
+import { noted } from '../ports/errorNotes';
+import { ingestMeaningFrame, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
 import { serialQueue, type MeaningSearch } from './meaningSearch';
 
@@ -26,30 +29,52 @@ async function rankRecordsInScope(
   if (!records.length) return new Map();
   // Edited text gets a new frame. Coverage can retire old frames without touching the document inventory.
   const frames = records.map(({ id, text }) => ({
-    id, text, frame: createHash('sha256').update(JSON.stringify([id, text])).digest('hex'),
+    id, text, frame: sha256(JSON.stringify([id, text])),
   }));
   const ids = frames.map(({ frame }) => frame);
   const unchanged = scope.indexed?.size === ids.length && ids.every((id) => scope.indexed?.has(id));
   if (!unchanged) {
     delete scope.indexed;
-    const unreadableIds: string[] = [];
-    for (const { frame, text } of frames) {
-      if (!await ingestMeaning(search, name, frame, windowsFromUnits([text]))) unreadableIds.push(frame);
-    }
-    await search.cover(name, { docIds: ids, completeListing: true, unreadableIds });
-    if (!unreadableIds.length) scope.indexed = new Set(ids);
+    await coverRecords(search, scope, name, frames, ids);
   }
-  const { result, status, missingModel } = await search.rank(name, query, ids);
-  if (missingModel) return null;
-  if (!result.ok) throw new Error(result.error.message);
+  const { result, status, missingModel, missingReplacement } = await search.rank(name, query, ids);
+  if (!result.ok) {
+    if (!missingModel) throw chained(failureParts(result.error).message, result.error);
+    noted(resultError(result.error), 'Record search used keyword ranking');
+    return null;
+  }
   if (status?.unembedded) {
     delete scope.indexed;
-    if (mustBeComplete) throw new Error('Some eligible questions could not be indexed for meaning search');
+    if (mustBeComplete) return incompleteGapRanking(missingReplacement);
   }
   return new Map(frames.flatMap(({ id, frame }) => {
     const score = result.value.get(frame);
     return score === undefined ? [] : [[id, score]];
   }));
+}
+
+async function coverRecords(
+  search: MeaningSearch, scope: Scope, name: string,
+  frames: readonly { frame: string; text: string }[], ids: readonly string[],
+): Promise<void> {
+  const unreadableIds: string[] = [];
+  for (const { frame, text } of frames) {
+    const outcome = await ingestMeaningFrame(search, name, frame, windowsFromUnits([text]));
+    // A missing optional model says nothing about record readability (#2163).
+    if (outcome === 'missingModel') return;
+    if (outcome === 'failed') unreadableIds.push(frame);
+  }
+  await search.cover(name, { docIds: ids, completeListing: true, unreadableIds });
+  if (!unreadableIds.length) scope.indexed = new Set(ids);
+}
+
+/** A missing optional replacement must not block keyword search of the complete question pool (#2163). */
+function incompleteGapRanking(missingReplacement?: string): null {
+  if (missingReplacement === undefined) {
+    throw new Error('Some eligible questions could not be indexed for meaning search');
+  }
+  noted(new Error(missingReplacement), 'Gap search used keyword ranking');
+  return null;
 }
 
 export function orderRecordMeaning<T extends { id: string }>(records: T[], scores: RecordScores) {

@@ -1,9 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
+import { journalRecords, journalSeed } from '../adapters/journalFixtures';
 // A save that could not be written is not lost: it is offered after a restart, and one that failed only because the
 // Punchlist folder was out of reach is made by the app once the folder is back. Stand-in folders, at a deal's size.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { runIntent } from './runNoticeAction';
 import { Store } from '../../src/app/store';
-import { memRepo, disk, refuse, Mem, ELSEWHERE, type Disk } from '../adapters/memRepo';
+import { memRepo, disk, refuse, ELSEWHERE, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -14,6 +16,8 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -47,7 +51,12 @@ async function deal(store: Store, size = N) {
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;
 const away = (kv: Disk) => refuse(kv.shared, () => true, () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }));
 /** what the journal on disk says of each entry */
-const onDisk = (kv: Disk) => Object.values(JSON.parse((kv.local as Mem).files.get('ops.json') ?? '{}')).map((e: any) => e.data as { id: string; state: string; command: string });
+function onDisk(kv: Disk) {
+  const records = journalRecords(Buffer.from(kv.local.read('ops.json') ?? ''));
+  return Object.values(records).map(({ data }) => data as DiskReceipt);
+}
+
+type DiskReceipt = { id: string; state: string; command: string; input: any };
 const restart = async (kv: Disk, dealId: string) => { const again = start(kv); await again.store.boot(); await again.store.loadDeal(dealId); return again.store; };
 const edit = (store: Store, dealId: string, n: number, value: string, field: 'text' | 'askedBy' = 'text') => store.dispatch(EditQuestionField, { dealId, questionId: q(store, dealId, n).id, field, value }, { quiet: true });   // as a field sends it
 
@@ -136,7 +145,8 @@ describe('a save the Punchlist folder could not take', () => {
 
   it('is kept when the journal is pruned, however many actions follow', async () => {
     const { store, kv } = start(); const dealId = await deal(store, 300);
-    const stop = refuse(kv.local, (x) => x.includes('Typed, own copy busy'), () => Object.assign(new Error('EBUSY'), { code: 'EBUSY' }), 1);
+    const stop = refuse(kv.local, (text) => text.includes('"kind":"question"') && text.includes('Typed, own copy busy'),
+      () => Object.assign(new Error('EBUSY'), { code: 'EBUSY' }), 1);
     const r = await edit(store, dealId, 5, 'Typed, own copy busy'); expect(!r.ok && r.error.kind).toBe('failed'); stop();
     for (let n = 10; n < 290; n++) await store.dispatch(SetResponse, { dealId, questionId: q(store, dealId, n).id, response: `Answer ${n}` }, { quiet: true });
     await new Promise((r) => setTimeout(r, 50));
@@ -177,11 +187,25 @@ describe('a save cut off by the PC stopping', () => {
   it('with half its line written is offered as interrupted at the next start', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
     const append = kv.local.append.bind(kv.local);
-    kv.local.append = (n, x) => { append(n, x.slice(0, Math.floor(x.length / 2))); throw new Error('power lost'); };
+    kv.local.append = (name, text) => {
+      if (name === 'ops.json') {
+        return append(name, text);
+      }
+      append(name, text.slice(0, Math.floor(text.length / 2)));
+      throw new Error('power lost');
+    };
     void edit(store, dealId, 5, 'Typed as the power went'); await new Promise((r) => setTimeout(r, 30));
     kv.local.append = append;
     // the window is gone with the PC: what is on disk is all the next start has (the failed mark was never written)
-    const disk2 = { shared: kv.shared, local: Object.assign(new Mem(), { files: new Map([...(kv.local as Mem).files].map(([k, v]) => [k, k === 'ops.json' ? v.replace('"state":"failed"', '"state":"pending"') : v])) }) };
+    const disk2 = { shared: kv.shared, local: kv.local.copy() };
+    const records = journalRecords(Buffer.from(disk2.local.read('ops.json') ?? ''));
+    for (const receipt of Object.values(records)) {
+      const data = receipt.data as { state: string };
+      if (data.state === 'failed') {
+        data.state = 'pending';
+      }
+    }
+    disk2.local.write('ops.json', journalSeed(records));
     const next = await restart(disk2, dealId);
     expect(next.interruptedOps().map((o) => [o.command, o.state])).toEqual([['EditQuestionField', 'interrupted']]); expect(q(next, dealId, 5).text).toBe('Question 5: please confirm item 5.');
     expect((await next.retryOp(next.interruptedOps()[0].id))?.ok).toBe(true); expect(q(next, dealId, 5).text).toBe('Typed as the power went');
@@ -190,21 +214,36 @@ describe('a save cut off by the PC stopping', () => {
   it('an Undo cut off after its line is written is known to be done too: its line names the Undo’s own entry, not the one it undoes', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
     const r = await store.dispatch(SetQuestionStatus, { dealId, questionId: q(store, dealId, 5).id, status: 'closed' });
-    const append = kv.local.append.bind(kv.local), write = kv.local.write.bind(kv.local); let cut = false;
-    kv.local.append = (n, x) => { append(n, x); cut = true; };
-    kv.local.write = (n, x) => { if (n === 'ops.json' && cut) throw new Error('power lost'); write(n, x); };
+    const append = kv.local.append.bind(kv.local);
+    let cut = false;
+    kv.local.append = (name, text) => {
+      if (name === 'ops.json' && cut) {
+        throw new Error('power lost');
+      }
+      append(name, text);
+      if (name.startsWith('changes-')) {
+        cut = true;
+      }
+    };
     await store.undo((r as { value: { opId: string } }).value.opId);
-    kv.local.append = append; kv.local.write = write;
+    kv.local.append = append;
     const next = await restart(kv, dealId);
     expect(next.interruptedOps()).toEqual([]); expect(q(next, dealId, 5).status).not.toBe('closed');
   });
 
   it('with its line written and its journal entry not yet settled is known to be done: nothing is offered, so it is not made twice', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
-    const write = kv.local.write.bind(kv.local); let seen = 0;                             // the journal takes the pending entry, and nothing after it
-    kv.local.write = (n, x) => { if (n === 'ops.json' && x.includes('Typed as the power went') && ++seen > 1) throw new Error('power lost'); write(n, x); };
+    const write = kv.local.append.bind(kv.local);
+    let seen = 0;
+    kv.local.append = (n, x) => {
+      if (n === 'ops.json' && x.includes('Typed as the power went') && ++seen > 1) {
+        throw new Error('power lost');
+      }
+      write(n, x);
+    };
     await edit(store, dealId, 5, 'Typed as the power went');
-    kv.local.write = write; expect(onDisk(kv).filter((o) => o.state === 'pending')).toHaveLength(1);
+    kv.local.append = write;
+    expect(onDisk(kv).filter((o) => o.state === 'pending')).toHaveLength(1);
     const next = await restart(kv, dealId);
     expect(next.interruptedOps()).toEqual([]); expect(q(next, dealId, 5).text).toBe('Typed as the power went'); expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);
   });

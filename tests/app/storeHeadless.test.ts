@@ -104,8 +104,8 @@ describe('a Store with no browser globals', () => {
     const key = convKey({ kind: 'deal', dealId });
     const copyKey = convKey({ kind: 'deal', dealId: copyId });
     const shared = new Mem();
-    const pc = (installId: string, time: string) => conversationLog({
-      shared, local: new Mem(), installId, user: () => 'reader', clock: () => time,
+    const pc = (_installId: string, time: string) => conversationLog({
+      shared, local: new Mem(), binding: 'fixture', user: () => 'reader', clock: () => time,
     });
     const port = pc('office', '2026-11-19T12:00:00.000Z');
     const peer = pc('home', '2026-11-19T11:00:00.000Z');
@@ -117,9 +117,15 @@ describe('a Store with no browser globals', () => {
     val(await port.saveSuggested(key, { ...pair, verdict: { verdict: 'yes', why: 'It was signed.' } }));
     const save = port.saveSuggested.bind(port);
     const list = shared.list.bind(shared);
+    const unseenPeerFiles = new Set<string>();
     const sharedFiles = vi.spyOn(shared, 'list');
     if (visibility !== 'visible') {
-      sharedFiles.mockImplementation(() => list().filter((file) => !file.startsWith('talk-home-')));
+      sharedFiles.mockImplementation(() => list().filter((file) => !unseenPeerFiles.has(file)));
+    }
+    async function publishPeerVerdict() {
+      const before = new Set(list());
+      val(await peer.saveSuggested(copyKey, { ...copyPair, verdict }));
+      for (const file of list()) if (!before.has(file)) unseenPeerFiles.add(file);
     }
     const recovering = new Store({ ...store.services, conversations: {
       ...port,
@@ -128,7 +134,7 @@ describe('a Store with no browser globals', () => {
           return fail({ kind: 'failed', reason: 'diskFull', message: 'Local copy could not be saved' });
         }
         const result = await save(...args);
-        if (args[0] === copyKey && args[1].proposed) val(await peer.saveSuggested(copyKey, { ...copyPair, verdict }));
+        if (args[0] === copyKey && args[1].proposed) await publishPeerVerdict();
         return result;
       },
     } });

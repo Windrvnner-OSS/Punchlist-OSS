@@ -6,13 +6,15 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { PendingSaves } from '../../src/backend/pendingSaves';
 import { sealSave } from '../../src/backend/sealedSave';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
+import { waitedTestTimeout } from '../deadlines';
 
 const roots: string[] = [];
+// Deleting up to 20,000 sealed files from real disk took longer than Vitest's default 10 s hook deadline on Windows.
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
-});
+}, waitedTestTimeout);
 
 export function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-folder-'));

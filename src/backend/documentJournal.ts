@@ -1,3 +1,4 @@
+import { compareLines, journalOrder } from './journalOrder';
 /** Shared document sightings, folder reads, and descriptions, replayed in the same order on each PC. */
 import path from 'node:path';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
@@ -51,19 +52,6 @@ export function contentCounts(record: Pick<DocRecord, 'tracked' | 'comments' | '
     ...(record.comments ? { comments: record.comments } : {}),
     ...(record.notes ? { notes: record.notes } : {}),
   };
-}
-
-function journalOrder(line: DocLine): number {
-  const order = line.order ?? Date.parse(line.at);
-  // Keep undated observations in replay without letting them invalidate the journal watermark (#1933).
-  return Number.isFinite(order) ? order : -Infinity;
-}
-
-function compareLines(first: DocLine, second: DocLine): number {
-  const firstOrder = journalOrder(first);
-  const secondOrder = journalOrder(second);
-  if (firstOrder !== secondOrder) return firstOrder < secondOrder ? -1 : 1;
-  return first.pc < second.pc ? -1 : first.pc > second.pc ? 1 : 0;
 }
 
 function noteRead(reads: Reads, line: DocLine) {

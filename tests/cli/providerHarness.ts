@@ -4,11 +4,13 @@ import { request } from 'node:http';
 import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import type { KeptMessage } from '../../src/ports';
 import { noted } from '../../src/ports/errorNotes';
 import { runChild, type startChild } from '../processChild';
 import { startChildAwaitingMessage } from '../childMessage';
 import { runProviderChild } from './providerProcess';
+import { projectConversation } from '../../src/backend/conversationReplay';
+import { conversationRows, readConversation } from '../../src/backend/conversationSave';
+import { parsePublishedName, readSealedSave } from '../../src/backend/sealedSave';
 import { replaceFixtureSource } from '../host/fixtureSource';
 
 async function execute(name: string, file: string, args: string[], cwd?: string) {
@@ -153,11 +155,12 @@ export async function providerHarness(
       await ok(['open', '1']);
     };
     const saved = async (messageId: string) => {
-      const files = (await readdir(shared)).filter((name) => /^talk-.*\.jsonl$/.test(name));
-      const logs = await Promise.all(files.map((name) => readFile(path.join(shared, name), 'utf8')));
-      const lines = logs.flatMap((log) => log.trim().split('\n')
-        .map((line) => JSON.parse(line) as { m?: KeptMessage }));
-      return lines.reverse().find((line) => line.m?.id === messageId)?.m;
+      const names = (await readdir(shared)).filter((name) => parsePublishedName(name)?.kind === 'conversation');
+      const frames = await Promise.all(names.map(async (name) =>
+        readSealedSave(await readFile(path.join(shared, name)))));
+      const versions = frames.flatMap((save) => conversationRows(save, readConversation(save).by))
+        .filter((line) => 'message' in line).filter((line) => line.message.id === messageId);
+      return projectConversation(versions).visible.at(-1)?.message;
     };
     return { root, setup, close, ok, invoke, saved };
   } catch (error) {

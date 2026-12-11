@@ -1,5 +1,5 @@
 import { memoryText, PARTIES_TOPIC } from '../domain/dealMemory';
-import { DealMemory, type Deal, type Question } from '../domain/model';
+import { DealMemory, type Deal } from '../domain/model';
 import { ListRecord, Item, firmOf, orderItems } from '../domain/checklist';
 import { ok, resultValue, type Failure, type Result } from '../domain/result';
 import type { Repository } from '../ports';
@@ -60,17 +60,4 @@ export async function readDealContext(repo: Repository, dealId: string): Promise
   if (!about) return ok(null);
   const memory = DealMemory.default([]).parse(about.memory);
   return ok({ about, parties: memoryText({ memory }, PARTIES_TOPIC) });
-}
-
-/** a response already given on the deal, to a question that reads like the one being drafted for */
-type AlikeQuestion = Pick<Question, 'id'> & Partial<Pick<Question,
-  'n' | 'text' | 'response' | 'askedBy' | 'status' | 'provenance'>>;
-export type Reusable = AlikeQuestion & Required<Pick<Question, 'n' | 'text' | 'response'>>;
-/** the questions a draft may reuse: others a person marked Answered or Closed, each with its response */
-export async function answeredBeforeDraft(repo: Repository, dealId: string, questionId: string): Promise<Reusable[]> {
-  const rows = resultValue(await (repo.draftAnswerCandidates?.(dealId) ?? repo.list('question', dealId)));
-  const questions = rows.map((row) => row.envelope.data as AlikeQuestion);
-  return questions.filter((q): q is Reusable =>
-    q.id !== questionId && !!q.text?.trim() && !!q.response?.trim() && typeof q.n === 'number'
-    && (q.status === 'answered' || q.status === 'closed'));
 }

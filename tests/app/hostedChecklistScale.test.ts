@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Store } from '../../src/app/store';
+import { bringIn } from '../../src/app/checklistImport';
+import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
+import { fail, resultValue } from '../../src/domain/result';
+import { operationWrite } from './recoveryKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { steppedRun } from '../fixtures/steppedRun';
 import { actionData, checklistHost, generalId } from './hostedChecklistFixture';
@@ -96,4 +100,49 @@ describe('applies and undoes a 2,376-item checklist used by 101 deals', { concur
     expect(app.store.get().firmList[generalId]).toBeUndefined();
     expect(Object.values(app.store.get().items).filter((item) => !item.off)).toHaveLength(0);
   });
+});
+
+it.each(['RegroupDealItems', 'AddDealItems'])('keeps placement work and the full %s refusal', async (command) => {
+  const { store, repo } = await checklistHost(2);
+  const [first, second] = Object.values(store.get().deals);
+  const list = { layer: 'broad' as const, name: '', file: '', fileDate: '' };
+  resultValue(await bringIn(store, { ...list, items: [{ text: 'Existing request' }] }));
+  const transaction = repo.transaction.bind(repo);
+  repo.transaction = async (batch) => {
+    const forSecondDeal = batch.writes.some((write) => write.kind === 'item'
+      && (write.data as { dealId: string }).dealId === second.id);
+    const refused = forSecondDeal && operationWrite(batch, command, 'succeeded');
+    if (!refused) return transaction(batch);
+    return fail({
+      kind: 'failed', message: 'Cannot save placement', cause: 'Storage fixture: accès refusé\nsecond line',
+    });
+  };
+  const imported = resultValue(await bringIn(store, { ...list, items: [
+    { text: 'Existing request', section: 'Contracts' }, { text: 'New request' },
+  ] }));
+  const items = Object.values(store.get().items);
+  expect(items.filter((item) => item.dealId === first.id)).toMatchObject(expect.arrayContaining([
+    expect.objectContaining({ text: 'Existing request', section: 'Contracts' }),
+    expect.objectContaining({ text: 'New request' }),
+  ]));
+  expect(imported.missed).toEqual([
+    { deal: second.name, why: 'Cannot save placement (Storage fixture: accès refusé\nsecond line)' },
+  ]);
+});
+
+it('gives position guidance only for choices outside the held preview', async () => {
+  const app = await checklistHost();
+  const { preview } = actionData<Preview>(await app.preview());
+  expect(await app.apply(preview, { remove: [3] })).toMatchObject({
+    ok: false, error: { kind: 'rejected', message: expect.stringContaining('Item positions run from 0 to 2.') },
+  });
+  const transaction = app.repo.transaction.bind(app.repo);
+  app.repo.transaction = async (batch) => batch.writes.some((write) => write.kind === 'firmList')
+    ? fail({ kind: 'rejected', message: NOT_IN_PREVIEW, cause: 'Fixture write refusal' })
+    : transaction(batch);
+  expect(await app.apply(preview)).toMatchObject({
+    ok: false, error: { kind: 'rejected', message: NOT_IN_PREVIEW, cause: 'Fixture write refusal' },
+  });
+  app.repo.transaction = transaction;
+  expect((await app.apply(preview)).ok).toBe(true);
 });

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
@@ -12,6 +13,8 @@ import * as localSocket from '../../src/host/localSocket';
 import { installIdentity } from '../../src/host/ownership';
 import { publishPublicHostKey } from '../../src/host/publicHostKey';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 vi.mock('../../src/control', async (importOriginal) => {
   const module = await importOriginal<typeof import('../../src/control')>();

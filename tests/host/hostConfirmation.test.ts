@@ -23,7 +23,7 @@ beforeAll(async () => {
 }, processTimeout);
 afterAll(() => {
   cleanFixture(enabled);
-});
+}, processTimeout);
 
 test('public peers share catalog discovery, confirmation receipts and Undo', async () => {
   const options = fixture();

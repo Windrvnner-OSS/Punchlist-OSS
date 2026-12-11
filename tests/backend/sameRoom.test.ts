@@ -2,7 +2,8 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { nodeDocuments, docIdFor, hashBytes, type DocRecord } from '../../src/backend/documents';
+import { nodeDocuments, docIdFor, type DocRecord } from '../../src/backend/documents';
+import { sha256 } from '../../src/domain/sha256';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
@@ -89,7 +90,7 @@ describe('sameRoom on real folders', { timeout: processTimeout }, () => {
     put(again, 'New/Late arrival.csv', 'not in the first deal');
     const r = await docs.sameRoom!([again], ['d_one', 'd_none']);
     expect(r.ok && r.value).toEqual([{ dealId: 'd_one', files: 41, matched: 40 }]);
-    const bytesHash = (file: string) => hashBytes(fs.readFileSync(file));
+    const bytesHash = (file: string) => sha256(fs.readFileSync(file));
     const first = bytesHash(path.join(vdr, '00 Section/Document 0.csv'));
     expect(bytesHash(path.join(again, 'Folder 0/Document 0.csv'))).toBe(first);
   });

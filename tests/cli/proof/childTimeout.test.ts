@@ -64,10 +64,11 @@ posix.each(['ordinary', 'terminal', 'started CLI'])('%s timeout kills a descenda
   const parent = path.join(folder, 'parent.cjs');
   const grandchild = path.join(folder, 'grandchild.cjs');
   const pidFile = path.join(folder, 'pid');
-  writeFileSync(parent, `
+  const parentScript = `
     const { spawn } = require('node:child_process');
     spawn(process.execPath, [${JSON.stringify(grandchild)}], { stdio: 'inherit' }).unref();
-  `);
+  `;
+  writeFileSync(parent, parentScript);
   writeFileSync(grandchild, `
     require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
     setInterval(() => {}, 100);
@@ -82,7 +83,8 @@ posix.each(['ordinary', 'terminal', 'started CLI'])('%s timeout kills a descenda
     const pid = Number(readFileSync(pidFile, 'utf8'));
     probe = await identifyProbe(pid);
     await timedOut;
-    expect(processRunning(pid)).toBe(false);
+    // Pipe closure and the kernel publishing the descendant’s exit are separate events.
+    await vi.waitFor(() => expect(processRunning(pid)).toBe(false));
   } finally {
     await cleanProbe(probe);
     rmSync(folder, { recursive: true, force: true });
@@ -92,14 +94,15 @@ posix.each(['ordinary', 'terminal', 'started CLI'])('%s timeout kills a descenda
 posix('deadline releases pipes still held by a detached descendant after its launcher exits', async () => {
   expect(TestRunner.getCurrentTest()?.timeout).toBe(60_000);
   let workerPid = '';
+  const detachedPipeScript = `
+    const worker = require('node:child_process').spawn(
+      process.execPath, ['-e', 'setInterval(() => {}, 100)'], { detached: true, stdio: 'inherit' },
+    );
+    require('node:fs').writeSync(1, String(worker.pid));
+    worker.unref();
+  `;
   const launcher = withProcessWorkLimitForTest(450, () => startChild({
-    file: process.execPath, name: 'review pipe holder', args: ['-e', `
-      const worker = require('node:child_process').spawn(
-        process.execPath, ['-e', 'setInterval(() => {}, 100)'], { detached: true, stdio: 'inherit' },
-      );
-      require('node:fs').writeSync(1, String(worker.pid));
-      worker.unref();
-    `],
+    file: process.execPath, name: 'review pipe holder', args: ['-e', detachedPipeScript],
     onOutput: (stream, chunk) => { if (stream === 'stdout') workerPid += chunk; },
   }));
   const outcome = launcher.result.then(() => 'unexpected success', (error: Error) => error.message);
@@ -194,7 +197,7 @@ posix('managed interruption keeps the original abort after readiness', async () 
 posix('managed cutoff releases the local pipes of an escaped descendant', async () => {
   const folder = mkdtempSync(path.join(os.tmpdir(), 'owned-pipe-'));
   const pidFile = path.join(folder, 'pid');
-  const launcher = `
+  const escapedPipeScript = `
     const worker = require('node:child_process').spawn(
       process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'inherit' },
     );
@@ -202,7 +205,7 @@ posix('managed cutoff releases the local pipes of an escaped descendant', async 
     worker.unref();
   `;
   const child = withProcessWorkLimitForTest(2_500, () => startChild({
-    name: 'escaped pipe holder', file: process.execPath, args: ['-e', launcher],
+    name: 'escaped pipe holder', file: process.execPath, args: ['-e', escapedPipeScript],
   }));
   const outcome = child.result.then(() => 'unexpected success', (error: Error) => error.message);
   const bounded = settledWithin(outcome, 3_500);

@@ -313,3 +313,10 @@ describe('an advisor report read that does not finish (#1212)', () => {
     }
   });
 });
+
+it('keeps the repository failure as the cause when findings cannot be listed', async () => {
+  const { repo } = setup(() => ({}), {});
+  const refusal = { kind: 'failed', message: 'Could not list findings', cause: 'EIO: read failed' } as const;
+  vi.spyOn(repo, 'list').mockResolvedValueOnce({ ok: false, error: refusal });
+  await expect(knownFindings(repo, 'd1')).rejects.toMatchObject({ cause: refusal });
+});

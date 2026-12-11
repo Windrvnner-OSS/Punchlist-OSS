@@ -46,7 +46,7 @@ async function seedChatDeal() {
 
 office('an answer is checked, used for a question and its suggestion is checked and dismissed', async () => {
   const asked = done(await pc.json('ask', '--message', 'What is the lock-up?', '--deal', '1'));
-  const answer = 'The lock-up is 1.25x in the agreement. [1]';
+  const answer = 'The lock-up is 1.25x in the agreement. [^1]';
   expect(asked.text).toBe(answer);
   const key = asked.chat.key;
   const suggestion = {
@@ -73,7 +73,12 @@ office('an answer is checked, used for a question and its suggestion is checked 
   const questionNow = async () => done(await pc.json('questions', '--deal', '1')).items
     .find((row: { id: string }) => row.id === question.id);
   const used = await questionNow();
-  expect(used).toMatchObject({ id: question.id, text: question.text, response: answer });
+  expect(used).toMatchObject({
+    id: question.id,
+    text: question.text,
+    response: ['The lock-up is 1.25x in the agreement.', { cite: 1, before: ' ' }],
+    provenance: { sources: asked.sources },
+  });
   const hidden = {
     ...suggestion, visible: false, status: 'open', proposed: true,
     verdict: { verdict: 'partly', why: 'It gives the ratio only.' },

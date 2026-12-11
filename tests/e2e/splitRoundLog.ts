@@ -39,3 +39,20 @@ export function expectOpenRound(rounds: ReturnType<typeof roundsOf>) {
   expect(remaining[0].end).toBeNull();
   return remaining[0].def.id;
 }
+
+/** Only unreleased claims from the surviving round can be taken over after its office member lapses. */
+export function activeOfficeClaims(lines: ReturnType<typeof logOf>, office: string, round: string) {
+  const held = new Set<string>();
+  const prefix = `${round}:`;
+  for (const { claim, release } of lines) {
+    if (claim?.pc === office) {
+      for (const key of claim.keys) {
+        if (key.startsWith(prefix)) held.add(key);
+      }
+    }
+    if (release?.pc === office) {
+      for (const key of release.keys) held.delete(key);
+    }
+  }
+  return held;
+}

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: work that callers share (the issues list preview read and its attachment, the unresolved phrasing run) ends
 // with `stop host` (`store.shared`), as it ends the background work a request starts (`store.detached`). The reads
@@ -6,12 +7,14 @@
 import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewUnresolved } from '../../src/app/actions/unresolved';
-import { sha256Bytes } from '../../src/domain/checklist';
+import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import { ok, resultValue } from '../../src/domain/result';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { largeDeal, make } from './dealKit';
 import { hungModel, inRequest } from './stopStandIn';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const text = 'the pasted list';
 const points = [{ n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' }];
@@ -23,7 +26,7 @@ async function stoppingDeal() {
   const { store } = made;
   store.services.ai.issuesList = (async () => ok({ points })) as never;
   store.services.docs.attach = (async (_id: string, { name, bytes }: { name: string; bytes: Uint8Array }) =>
-    ok({ doc: name, docId: docIdFor(sha256Bytes(bytes)) })) as never;
+    ok({ doc: name, docId: docIdFor(sha256(bytes)) })) as never;
   store.services.ai.askedAlready = async () => ok(null);
   return { store, dealId, host };
 }

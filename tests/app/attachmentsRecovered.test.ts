@@ -1,15 +1,22 @@
-import { describe, it, expect, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { DeleteDeal } from '../../src/app/commands/deals';
-import { EditQuestionField } from '../../src/app/commands/questions';
+import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { filesSendable, followCopies } from '../../src/app/attachments';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { Store } from '../../src/app/store';
+import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
+import { DRAFT_GIVE_UP_MS, STALE_MS, Store } from '../../src/app/store';
 import { dealQuestions } from '../../src/app/state';
-import { fail, ok } from '../../src/domain/result';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import { MemoryLocal } from '../adapters/local';
 import { gate } from '../fixtures/gate';
 import { okd, syncAll, twoPcs, type PC } from './pcs';
+import { waitForStep } from '../deadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
+
+import { copyRecoveryDisk, recoveryApp, recoveryDeal } from './recoveryKit';
 
 const ROWS = Array.from({ length: 2000 }, (_, i) => ({
   n: i + 1, text: `Please provide the lender consent for facility ${i + 1}.`, askedBy: 'Lender A', received: '',
@@ -71,7 +78,7 @@ describe('attachment carry after a restart (#744)', () => {
       const catalog = createCatalogSession(B.store);
       const attached = catalog.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant: 'file' },
         () => ok({ name: docs.doc, arrayBuffer: async () => Uint8Array.of(1).buffer }));
-      if (delayUpload) await docs.started.promise;
+      if (delayUpload) await waitForStep(docs.started.promise, 'the attachment upload to start');
       else expect(await attached).toMatchObject({ ok: true });
       await deleteUnseen(A, B, dealId, qid);
       await expect.poll(() => docs.carries.length).toBeGreaterThan(0);
@@ -143,4 +150,98 @@ it('keeps every imported question and the offline edit when recovering a deal at
     await A.repo.close();
     await B.repo.close();
   }
+});
+
+async function blockedCarryRecovery() {
+  const app = recoveryApp();
+  const { store, repo } = app;
+  const original = await recoveryDeal(app);
+  const copy = store.services.ids.next('d');
+  const local = store.services.local;
+  local.write('attachment-carries', [{ original, copy, since: Date.now() }]);
+  const read = local.read.bind(local);
+  let blocked = true;
+  vi.spyOn(local, 'read').mockImplementation((key) => {
+    if (blocked && key === 'attachment-carries') throw new Error('Carry storage unavailable');
+    return read(key);
+  });
+  const published = new Set([original]);
+  store.services.docs.carryAttached = async (from, to) => {
+    if (published.has(from)) published.add(to);
+    return ok({ written: Number(published.has(from)), unresolved: 0 });
+  };
+  vi.useFakeTimers();
+  const recovery = new AttachmentRecovery(store);
+  onTestFinished(async () => {
+    recovery.stop();
+    store.closing();
+    vi.useRealTimers();
+    await repo.close();
+  });
+  const unblock = () => { blocked = false; };
+  return { store, copy, local, published, recovery, unblock };
+}
+
+it('retries the original saved carry after its startup read fails', async () => {
+  const { copy, local, published, unblock } = await blockedCarryRecovery();
+  expect(published.has(copy)).toBe(false);
+  unblock();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(published.has(copy)).toBe(true);
+  expect(local.read('attachment-carries')).toEqual([]);
+});
+
+async function peerDraft() {
+  const app = recoveryApp();
+  const { store, repo } = app;
+  const dealId = await recoveryDeal(app);
+  const opId = store.services.ids.next('op');
+  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What conditions remain?' }));
+  const row = dealQuestions(store.get(), dealId)[0];
+  const draft = {
+    status: 'pending' as const, text: '', sources: [], forWording: 'original', opId, at: store.services.clock.now(),
+  };
+  resultValue(await repo.transaction({
+    writes: [{ kind: 'question', id: row.id, data: { ...row, draft }, expectedRev: row.rev }],
+  }));
+  const saved = copyRecoveryDisk(app.saved);
+  store.closing();
+  await repo.close();
+  return { saved, dealId, questionId: row.id, opId };
+}
+
+it('keeps a pending peer draft until its stored first sighting can be read again', async ({ onTestFinished }) => {
+  const { saved, dealId, questionId, opId } = await peerDraft();
+  const { store, repo } = recoveryApp(saved);
+  const local = store.services.local;
+  const key = `draftsSeen:${dealId}`;
+  local.write(key, { [opId]: Date.now() - DRAFT_GIVE_UP_MS });
+  const read = local.read.bind(local);
+  let blocked = true;
+  vi.spyOn(local, 'read').mockImplementation((entry) => {
+    if (blocked && entry === key) throw new Error('Seen times unavailable');
+    return read(entry);
+  });
+  store.services.clock.now = () => new Date(Date.now()).toISOString();
+  await store.boot();
+  vi.useFakeTimers();
+  onTestFinished(async () => {
+    store.closing();
+    vi.useRealTimers();
+    await repo.close();
+  });
+  await store.loadDeal(dealId, { gaps: false });
+  expect(store.get().questions[questionId].draft?.status).toBe('pending');
+  blocked = false;
+  await vi.advanceTimersByTimeAsync(STALE_MS);
+  expect(store.get().questions[questionId].draft?.status).toBe('failed');
+});
+
+it('keeps a carry from a recovered copy while its saved predecessor is unreadable', async () => {
+  const { store, copy, published, recovery, unblock } = await blockedCarryRecovery();
+  const nextCopy = store.services.ids.next('d');
+  await recovery.queue(copy, nextCopy);
+  unblock();
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(published.has(nextCopy)).toBe(true);
 });

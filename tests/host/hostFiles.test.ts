@@ -23,7 +23,7 @@ let enabled: string;
 beforeAll(async () => {
   enabled = await buildFixture();
 }, processTimeout);
-afterAll(() => cleanFixture(enabled));
+afterAll(() => cleanFixture(enabled), processTimeout);
 
 test('staging requires a name and a bytes frame', async () => {
   const options = fixture();

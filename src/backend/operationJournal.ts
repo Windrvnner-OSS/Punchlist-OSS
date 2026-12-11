@@ -1,92 +1,96 @@
-import { CURRENT_SCHEMA, Envelope, schemaOf, type Operation } from '../domain/model';
-import { errorChainText, fail, ok, type Failure, type Result } from '../domain/result';
+import { CURRENT_SCHEMA, type Envelope, schemaOf, type Operation } from '../domain/model';
+import { errorText, fail, ok, type Failure, type Result } from '../domain/result';
 import type { Loaded, Transaction } from '../ports';
-import type { Folder } from './folder';
-import { CHANGED, diskFull, full, NEWER } from './repositoryFailures';
 import { noted } from '../ports/errorNotes';
-import { expected } from '../domain/errors';
+import { JournalFile } from './journalFile';
+import type { JournalFolder } from './journalFolder';
+import { encodeJournalFrame, type JournalMutation } from './journalFrames';
+import { CHANGED, diskFull, full, NEWER } from './repositoryFailures';
 
-type JournalEntry = { env: Envelope; property: string; bytes?: Buffer };
-type JournalText = string | Buffer | null;
-type JournalEntries = Map<string, JournalEntry>;
 type JournalChanges = Pick<Transaction, 'writes' | 'deletes'>;
+type FailedWrite = { key: string; frame: Buffer; revs: Record<string, number> };
+type Debt = { id: string; base: Envelope; proposed: Envelope };
+type Invalidated = { failure: Failure; records: { id: string; envelope: Envelope | undefined }[] };
 
-const OP = 'dil/1/op/';
 const UNOPENED = {
   kind: 'failed' as const,
   message: 'The undo journal can’t be opened just now. Try again in a moment.',
 };
+const writeKey = (tx: JournalChanges) => JSON.stringify([tx.writes, tx.deletes ?? []]);
+const same = (left: Envelope | undefined, right: Envelope | undefined) =>
+  left === right || JSON.stringify(left) === JSON.stringify(right);
+function storageFailure(error: unknown): Failure {
+  if (!full(error)) {
+    return { kind: 'failed', message: 'The undo journal could not be written', cause: errorText(error) };
+  }
+  noted(error, 'writing the journal');
+  return diskFull(error);
+}
 
-const entryOf = (id: string, env: Envelope): JournalEntry => ({
-  env, property: `${JSON.stringify(OP + id)}:${JSON.stringify(env)}`,
-});
-
-/**
- * The undo journal is one local file, rewritten as a whole. Revisions guard its writes. Each call reopens the
- * file so processes sharing it see each other's entries (#565), but skips reading bytes of an unchanged snapshot.
- */
 export class Journal {
-  constructor(
-    private folder: Pick<Folder, 'read' | 'write' | 'readChanged' | 'writeBytes'>,
-    private clock: () => string,
-    private file = 'ops.json',
-  ) {}
+  private file: JournalFile;
+  private readOnce = false;
+  private failedWrite?: FailedWrite;
+  private confirmed = new Set<string>();
+  private debts = new Set<Debt[]>();
+  private owed = new Map<string, Debt[]>();
+  private invalidated = new Map<string, Invalidated>();
 
-  private last: { text: JournalText; map: JournalEntries; damaged?: boolean } | null = null;
-  private version?: string;
-  private aside: JournalText = null;
-  private unread: { cause: string } | undefined;
-  // Confirmed receipts are visible immediately and saved with the next successful journal write.
-  private owed = new Map<string, { entry: JournalEntry; base: JournalEntry }>();
+  constructor(folder: JournalFolder, private clock: () => string, file = 'ops.json') {
+    this.file = new JournalFile(folder, file, clock);
+  }
 
-  private all(): ReadonlyMap<string, JournalEntry> {
-    this.unread = undefined;
-    let current: { text: JournalText; version?: string } | undefined;
+  private refresh(): boolean {
     try {
-      if (this.folder.readChanged) {
-        const read = this.folder.readChanged(this.file, this.version);
-        if (read) current = { text: read.bytes, version: read.version };
-      } else {
-        current = { text: this.folder.read(this.file) };
-      }
+      this.file.refresh();
     } catch (error) {
       noted(error, 'reading the journal');
-      // A refused read leaves the previous journal in place, or defers the first read.
-      this.unread = { cause: errorChainText(error) };
-      return this.last ? this.withOwed(this.last.map) : new Map();
+      return false;
     }
-    if (current) this.acceptRead(current);
-    return this.withOwed(this.last!.map);
+    this.readOnce = true;
+    this.clearChangedInvalidations();
+    for (const group of this.debts) {
+      this.checkDebt(group);
+    }
+    if (this.confirmed.size) {
+      this.oweConfirmed();
+    }
+    return true;
   }
 
-  private acceptRead({ text, version }: { text: JournalText; version?: string }) {
-    this.version = version;
-    const before = this.last?.text;
-    if (before === text || (Buffer.isBuffer(before) && Buffer.isBuffer(text) && before.equals(text))) return;
-    const { map, damaged } = readJournal(text?.toString() ?? null);
-    this.last = { text, map, damaged };
-    if (damaged) {
-      const error = this.keepAside();
-      if (error) noted(error, 'preserving a damaged journal');
+  private checkDebt(group: Debt[]): void {
+    const satisfied = group.every(({ id, proposed }) => same(this.file.get(id), proposed));
+    if (!satisfied && group.every(({ id, base }) => same(this.file.get(id), base))) {
+      return;
+    }
+    this.debts.delete(group);
+    for (const { id } of group) {
+      this.owed.delete(id);
+    }
+    if (satisfied || group.length === 1) {
+      return;
+    }
+    const stale = group.find(({ id, base }) => !same(this.file.get(id), base));
+    if (!stale) {
+      return;
+    }
+    const failure = {
+      kind: 'conflict' as const, message: CHANGED, recordId: stale.id,
+      expected: stale.base.rev, actual: this.file.get(stale.id)?.rev ?? 0,
+    };
+    const records = group.map(({ id }) => ({ id, envelope: this.file.get(id) }));
+    const invalidation = { failure, records };
+    for (const { id } of group) {
+      this.invalidated.set(id, invalidation);
     }
   }
 
-  /** Keep the original damaged text before rewriting from the entries that could be read. */
-  private keepAside(): unknown {
-    const text = this.last?.text;
-    if (text == null || !this.last?.damaged || this.aside === text) return null;
-    try {
-      const original = text.toString();
-      if (original.trim()) {
-        const stem = `${this.file.replace(/\.json$/, '')}.damaged-${this.clock().replace(/[:.]/g, '-')}`;
-        let name = `${stem}.json`;
-        for (let suffix = 2; this.folder.read(name) != null; suffix++) name = `${stem}-${suffix}.json`;
-        this.folder.write(name, original);
+  // An Undo conflict describes the durable pair observed at invalidation, not later journal records.
+  private clearChangedInvalidations(): void {
+    for (const [id, { records }] of this.invalidated) {
+      if (records.some((record) => !same(this.file.get(record.id), record.envelope))) {
+        this.invalidated.delete(id);
       }
-      this.aside = text;
-      return null;
-    } catch (error) {
-      return error;
     }
   }
 
@@ -95,81 +99,110 @@ export class Journal {
     return state === 'pending' || state === 'interrupted';
   }
 
-  private withOwed(snapshot: JournalEntries): ReadonlyMap<string, JournalEntry> {
-    if (!this.owed.size) return snapshot;
-    const map = new Map(snapshot);
-    for (const [id, { entry, base }] of this.owed) {
-      if (map.get(id)?.property === base.property) map.set(id, entry);
-      else this.owed.delete(id);
-    }
-    return map;
+  private effective(id: string): Envelope | undefined {
+    return this.owed.get(id)?.find((debt) => debt.id === id)?.proposed ?? this.file.get(id);
   }
 
+  // An unreadable journal is reported by readable() and never means the journal is empty.
   pending(): string[] {
-    return [...this.all()].filter(([, entry]) => Journal.needsReceipt(entry.env.data)).map(([id]) => id);
+    if (!this.refresh()) {
+      return [];
+    }
+    return [...this.file.pending()];
   }
 
   /** Settle a pending operation once this PC's change line is confirmed. */
-  landed(ids: string[], writeNow = true) {
-    const map = this.all();
-    const now = this.clock();
+  landed(ids: string[], writeNow = true): void {
     for (const id of ids) {
-      const base = map.get(id);
-      if (!base || !Journal.needsReceipt(base.env.data)) continue;
-      const data = { ...(base.env.data as object), state: 'succeeded', settledAt: now };
-      this.owe(id, base, data, now);
-      this.oweUndoLink(id, base.env.data, map, now);
+      this.confirmed.add(id);
     }
-    if (writeNow && this.owed.size) void this.transaction({ writes: [] }, true);
+    if (this.refresh() && writeNow && this.debts.size) {
+      void this.transaction({ writes: [] });
+    }
   }
 
-  private owe(id: string, base: JournalEntry, data: unknown, at: string) {
-    const env: Envelope = { schema: schemaOf('op', data), kind: 'op', rev: base.env.rev + 1, updatedAt: at, data };
-    this.owed.set(id, { entry: entryOf(id, env), base });
+  private oweConfirmed(): void {
+    const now = this.clock();
+    for (const id of this.confirmed) {
+      if (this.owed.has(id) || this.invalidated.has(id)) {
+        continue;
+      }
+      const base = this.file.get(id);
+      if (!base || !Journal.needsReceipt(base.data)) {
+        continue;
+      }
+      const data = { ...(base.data as object), state: 'succeeded', settledAt: now };
+      const group = [debtOf(id, base, data, now)];
+      const link = this.undoLink(id, base.data as Operation, now);
+      if (link) {
+        group.push(link);
+      }
+      this.debts.add(group);
+      for (const debt of group) {
+        this.owed.set(debt.id, group);
+      }
+    }
+    this.confirmed.clear();
   }
 
-  // #1739: A confirmed inverse settles both receipts together using the persisted original revision.
-  private oweUndoLink(inverseId: string, pending: unknown, map: ReadonlyMap<string, JournalEntry>, at: string): void {
-    const operation = pending as Operation;
+  // #1739: Both receipts of a confirmed inverse settle in the same frame.
+  private undoLink(inverseId: string, operation: Operation, at: string): Debt | undefined {
     if (operation.command !== 'Undo') return;
     const input = operation.input as { opId?: string; originalRevision?: number } | undefined;
-    if (!input?.opId || typeof input.originalRevision !== 'number') return;
-    const base = map.get(input.opId);
-    if (!base || base.env.rev !== input.originalRevision || base.env.schema > CURRENT_SCHEMA) return;
-    const data = base.env.data as Operation | null;
+    if (!input?.opId || typeof input.originalRevision !== 'number' || this.owed.has(input.opId)) {
+      return;
+    }
+    const base = this.file.get(input.opId);
+    if (!base || base.rev !== input.originalRevision || base.schema > CURRENT_SCHEMA) {
+      return;
+    }
+    const data = base.data as Operation | null;
     if (data?.state !== 'succeeded' || data.undoneBy) return;
-    this.owe(input.opId, base, { ...data, undoneBy: inverseId }, at);
+    return debtOf(input.opId, base, { ...data, undoneBy: inverseId }, at);
   }
 
   readable(): boolean {
-    this.all();
-    return !(this.unread && !this.last);
+    return this.refresh();
   }
 
   async get(id: string): Promise<Result<Loaded | null>> {
-    const entries = this.all();
-    if (this.unread && !this.last) return fail({ ...UNOPENED, ...this.unread });
-    const entry = entries.get(id);
-    return ok(entry ? loaded(id, entry.env) : null);
+    this.refresh();
+    if (!this.readOnce) {
+      return fail(UNOPENED);
+    }
+    const env = this.effective(id);
+    return ok(env ? loaded(id, env) : null);
   }
 
   async list(): Promise<Result<Loaded[]>> {
-    const entries = this.all();
-    if (this.unread && !this.last) return fail({ ...UNOPENED, ...this.unread });
-    return ok([...entries].map(([id, { env }]) => loaded(id, env)));
+    this.refresh();
+    if (!this.readOnce) {
+      return fail(UNOPENED);
+    }
+    return ok([...this.file.entries()].map(([id, env]) => loaded(id, this.effective(id) ?? env)));
   }
 
   /** Check both journal writes and deletions before committing any shared change. */
-  refusal(tx: JournalChanges, map = this.all()): Failure | null {
-    if (this.unread && tx.writes.some(({ expectedRev }) => typeof expectedRev === 'number')) {
-      return { ...UNOPENED, ...this.unread };
+  refusal(tx: JournalChanges): Failure | null {
+    return this.refresh() ? this.preflight(tx) : UNOPENED;
+  }
+
+  private preflight(tx: JournalChanges): Failure | null {
+    try {
+      this.file.prepareWrite();
+    } catch (error) {
+      return storageFailure(error);
     }
     for (const write of tx.writes) {
-      const refused = writeRefusal(write, map.get(write.id)?.env);
+      const refused = this.overlap(write.id) ?? writeRefusal(write, this.effective(write.id));
       if (refused) return refused;
     }
     for (const { id, expectedRev } of tx.deletes ?? []) {
-      const current = map.get(id)?.env;
+      const overlap = this.overlap(id);
+      if (overlap) {
+        return overlap;
+      }
+      const current = this.effective(id);
       if (current && current.schema > CURRENT_SCHEMA) return { kind: 'rejected', message: NEWER };
       const refused = changedRevision(id, expectedRev, current?.rev ?? 0);
       if (refused) return refused;
@@ -177,69 +210,67 @@ export class Journal {
     return null;
   }
 
-  async transaction(tx: JournalChanges, fresh = false): Promise<Result<Record<string, number>>> {
-    const snapshot = this.all();
-    // Recovering receipts must never replace another writer's newer journal entries with this cache (#565).
-    if (this.unread && (fresh || this.owed.size || !this.last)) return fail({ ...UNOPENED, ...this.unread });
-    const refused = this.refusal(tx, snapshot);
-    if (refused) return fail(refused);
-    const notKept = this.keepAside();
-    if (notKept) return fail(full(notKept) ? diskFull(notKept) : { ...UNOPENED, cause: errorChainText(notKept) });
+  private overlap(id: string): Failure | undefined {
+    const group = this.owed.get(id);
+    if (group && group.length > 1) {
+      return { kind: 'failed', message: 'Undo receipt settlement is pending. Try again in a moment.' };
+    }
+    return this.invalidated.get(id)?.failure;
+  }
 
-    // A refused replacement must leave the cached snapshot at its last durable revision.
-    const map = new Map(snapshot);
+  async transaction(tx: JournalChanges): Promise<Result<Record<string, number>>> {
+    if (!this.refresh()) {
+      return fail(UNOPENED);
+    }
+    const previous = this.failedWrite;
+    if (previous && previous.key === writeKey(tx) && this.file.takeReconciled(previous.frame)) {
+      this.failedWrite = undefined;
+      return ok(previous.revs);
+    }
+    const refused = this.preflight(tx);
+    if (refused) return fail(refused);
+    const { mutations, revs } = this.stage(tx);
+    try {
+      this.file.commit(mutations);
+    } catch (error) {
+      this.failedWrite = { key: writeKey(tx), frame: Buffer.from(encodeJournalFrame(mutations)), revs };
+      return fail(storageFailure(error));
+    }
+    this.failedWrite = undefined;
+    this.owed.clear();
+    this.debts.clear();
+    return ok(revs);
+  }
+
+  private stage(tx: JournalChanges) {
+    const mutations: JournalMutation[] = [];
     const revs: Record<string, number> = {};
+    const touched = new Map<string, Envelope>();
     const updatedAt = this.clock();
+    for (const group of this.debts) {
+      for (const { id, proposed } of group) {
+        mutations.push({ put: { id, env: proposed } });
+      }
+    }
     for (const { id, data, keepsSchema } of tx.writes) {
-      const current = map.get(id)?.env;
+      const current = touched.get(id) ?? this.effective(id);
       const rev = (current?.rev ?? 0) + 1;
       revs[id] = rev;
       const schema = Math.max(keepsSchema ? current?.schema ?? 0 : 0, schemaOf('op', data));
-      map.set(id, entryOf(id, { schema, kind: 'op', rev, updatedAt, data }));
+      const env = { schema, kind: 'op', rev, updatedAt, data };
+      touched.set(id, env);
+      mutations.push({ put: { id, env } });
     }
-    for (const { id } of tx.deletes ?? []) map.delete(id);
-    const saved = this.writeEntries(map);
-    return saved.ok ? ok(revs) : saved;
-  }
-
-  private writeEntries(map: JournalEntries): Result<void> {
-    const text = this.folder.writeBytes && this.folder.readChanged ? snapshotBytes(map) : snapshotText(map);
-    try {
-      if (typeof text === 'string') this.folder.write(this.file, text);
-      else this.folder.writeBytes!(this.file, text);
-    } catch (error) {
-      return fail(full(error) ? diskFull(error)
-        : { kind: 'failed', message: errorChainText(error) });
+    for (const { id } of tx.deletes ?? []) {
+      mutations.push({ delete: id });
     }
-    this.last = { text, map };
-    // Do not attach a later stat to our write: another process may already have replaced it.
-    this.version = undefined;
-    return ok(undefined);
+    return { mutations, revs };
   }
 }
 
-const OPEN = Buffer.from('{');
-const CLOSE = Buffer.from('}');
-const COMMA = Buffer.from(',');
-
-function snapshotBytes(map: JournalEntries): Buffer {
-  const parts: Buffer[] = [OPEN];
-  for (const entry of map.values()) {
-    if (parts.length > 1) parts.push(COMMA);
-    parts.push(entry.bytes ??= Buffer.from(entry.property, 'utf8'));
-  }
-  parts.push(CLOSE);
-  return Buffer.concat(parts);
-}
-
-function snapshotText(map: JournalEntries): string {
-  let text = '{';
-  let separator = '';
-  for (const { property } of map.values()) {
-    text += separator + property;
-    separator = ',';
-  }
-  return text + '}';
+function debtOf(id: string, base: Envelope, data: unknown, at: string): Debt {
+  const proposed = { schema: schemaOf('op', data), kind: 'op', rev: base.rev + 1, updatedAt: at, data };
+  return { id, base, proposed };
 }
 
 function loaded(id: string, envelope: Envelope): Loaded {
@@ -259,98 +290,4 @@ function writeRefusal(write: Transaction['writes'][number], current: Envelope | 
     return { kind: 'conflict', message: CHANGED, recordId: id, actual: current.rev };
   }
   return changedRevision(id, expectedRev, current?.rev ?? 0);
-}
-
-/** Repeated entries read as the last one. Unreadable entries mark the original text for preservation. */
-function readJournal(text: string | null): { map: JournalEntries; damaged: boolean } {
-  const map: JournalEntries = new Map();
-  if (text == null) return { map, damaged: false };
-  let raw: unknown;
-  try {
-    raw = JSON.parse(text);
-  } catch (error) {
-    expected(error, SyntaxError);
-    return { map: readDamagedJournal(text), damaged: true };
-  }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { map: readDamagedJournal(text), damaged: true };
-  let damaged = false;
-  for (const [key, value] of Object.entries(raw)) {
-    if (!key.startsWith(OP) || !takeEntry(map, key, value)) damaged = true;
-  }
-  return { map, damaged };
-}
-
-function takeEntry(map: JournalEntries, key: string, value: unknown): boolean {
-  const parsed = Envelope.safeParse(value);
-  if (!parsed.success) return false;
-  const id = key.slice(OP.length);
-  map.set(id, entryOf(id, parsed.data));
-  return true;
-}
-
-function readDamagedJournal(text: string): JournalEntries {
-  const map: JournalEntries = new Map();
-  const prefix = `"${OP}`;
-  for (let at = text.indexOf(prefix); at >= 0;) {
-    const end = takeWholeEntry(map, text, at);
-    at = text.indexOf(prefix, end ?? at + prefix.length);
-  }
-  return map;
-}
-
-function takeWholeEntry(map: JournalEntries, text: string, at: number): number | undefined {
-  const keyEnd = stringEnd(text, at);
-  if (keyEnd < 0) return;
-  const colon = afterSpace(text, keyEnd);
-  if (text[colon] !== ':') return;
-  const start = afterSpace(text, colon + 1);
-  const end = objectEnd(text, start);
-  // An entry with a missing brace must not swallow entries that follow it.
-  if (end < 0 || keyAt(text, text.indexOf(`"${OP}`, start), end)) return;
-  try {
-    if (takeEntry(map, JSON.parse(text.slice(at, keyEnd)), JSON.parse(text.slice(start, end)))) return end;
-  } catch (error) {
-    expected(error, SyntaxError);
-    // Leave the partial entry out and continue looking for whole entries.
-  }
-}
-
-function afterSpace(text: string, at: number): number {
-  while (/\s/.test(text[at] ?? '')) at++;
-  return at;
-}
-
-/** Whether another journal key starts before the end of this candidate entry. */
-function keyAt(text: string, at: number, end: number): boolean {
-  for (; at >= 0 && at < end; at = text.indexOf(`"${OP}`, at + 1)) {
-    const keyEnd = stringEnd(text, at);
-    if (keyEnd < 0) continue;
-    if (text[afterSpace(text, keyEnd)] === ':') return true;
-  }
-  return false;
-}
-
-/** Index past the closing quote, or -1 if the string is cut off. */
-function stringEnd(text: string, at: number): number {
-  for (let index = at + 1; index < text.length; index++) {
-    if (text[index] === '\\') index++;
-    else if (text[index] === '"') return index + 1;
-    else if (text[index] === '\n') return -1;
-  }
-  return -1;
-}
-
-/** Index past the closing brace, or -1 if there is no whole object. */
-function objectEnd(text: string, at: number): number {
-  if (text[at] !== '{') return -1;
-  let depth = 0;
-  for (let index = at; index < text.length; index++) {
-    const char = text[index];
-    if (char === '"') {
-      index = stringEnd(text, index) - 1;
-      if (index < 0) return -1;
-    } else if (char === '{' || char === '[') depth++;
-    else if ((char === '}' || char === ']') && --depth === 0) return index + 1;
-  }
-  return -1;
 }
