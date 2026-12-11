@@ -13,7 +13,8 @@ import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ow
 
 export type RoutedArrivals = ReadonlyMap<string, ReadonlySet<string>>;
 type ArrivalQueue = Map<string, ReadonlySet<string>>;
-export type ArrivalRecovery = { queue: ArrivalQueue; correctionOnly?: true } | { routed: RoutedArrivals };
+export type ArrivalRecovery = { queue: ArrivalQueue; correctionOnly?: true }
+  | { routed: RoutedArrivals; survivorReads?: ActualReads };
 export type ChecklistPlacementRecovery = { routed: RoutedArrivals; survivorReads: ActualReads };
 
 const noRoutedArrivals: ReadonlySet<string> = new Set();
@@ -43,6 +44,7 @@ type ChecklistSettlementDependencies = {
   accept: (reply: Seen, item: ChecklistItem, policy?: ChecklistReadPolicy) => Promise<Seen>;
   unreadNamedLossIds: (it: ChecklistItem) => ReadonlySet<string>;
   unreadCorrectionNamedLossIds?: (it: ChecklistItem) => ReadonlySet<string>;
+  waivedArrivals?: (it: ChecklistItem, routed: ReadonlySet<string>, saved: ReadonlySet<string>) => ReadonlySet<string>;
   missingArrival: (it: ChecklistItem, waived?: ReadonlySet<string>) => boolean | undefined;
   leaveForArrival: (it: ChecklistItem, standardSelection?: true) => Promise<void>;
   pass: (it: ChecklistItem, where: Source[], standardSelection?: true) => Promise<void>;
@@ -62,7 +64,10 @@ export function makeSettleReply(deps: ChecklistSettlementDependencies): SettleRe
         ? deps.unreadCorrectionNamedLossIds?.(it) ?? noRoutedArrivals : deps.unreadNamedLossIds(it);
       if (markRoutedArrivals(queue, it.id, ids)) return true;
     }
-    const waived = last && recovery && 'routed' in recovery ? routedArrivalIds(recovery.routed, it.id) : undefined;
+    const placement = last && recovery && 'routed' in recovery ? recovery : undefined;
+    const routed = placement && routedArrivalIds(placement.routed, it.id);
+    const saved = placement?.survivorReads?.get(it.id);
+    const waived = routed && saved ? deps.waivedArrivals?.(it, routed, saved) ?? routed : routed;
     return writeChecklistReply(deps, it, reply, last, policy, waived);
   };
 }
@@ -135,7 +140,7 @@ export function makePlaceChecklistBatch(deps: ChecklistPlacementDependencies): P
       if (docs) selected.set(it.id, docs);
     }
     const routed = recovery?.routed;
-    const reentry = routed && [...selected.keys()].some((id) => routed.has(id)) ? { routed } : undefined;
+    const reentry = routed && [...selected.keys()].some((id) => routed.has(id)) ? recovery : undefined;
     await deps.settle(itemsWithChecklistEvidence(part, selected), selected, reentry);
   };
 }

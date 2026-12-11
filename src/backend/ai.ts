@@ -3887,6 +3887,9 @@ export function nodeAi(o: AiOptions) {
       accept: async (reply, it, policy) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId,
         policy?.attempt.onReplyLoss === 'withhold'
           ? await footprint.accept(it.id, reply, readFor, policy.attempt.requireOwnSurvivor) : reply),
+      // #417: Repeating already verified reads does not replace a routed arrival.
+      waivedArrivals: ({ id }, routed, saved) =>
+        [...readFor.get(id) ?? []].some((docId) => !saved.has(docId) && !routed.has(docId)) ? routed : new Set(),
       missingArrival: (it, waived) => missingArrival(it, readFor.get(it.id), waived),
       leaveForArrival,
       pass: (it, where, standardSelection) => note(it, 'ok', undefined, { where, standardSelection }),
