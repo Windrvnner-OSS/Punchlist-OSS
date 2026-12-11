@@ -49,3 +49,41 @@ it('dispatches an ordinary correction when its requested prerequisites are prepa
   expect(result?.get(owner.id)?.kind).toBe('ok');
 });
 
+it.each(['unreadable', 'listed', 'prepared', 'outside-unit'] as const)(
+  'checks a required blackline against clean drafts requested in this unit (%s)',
+  async (clean) => {
+    const blackline = {
+      dealId: 'd1', rec: doc(3, 'Blackline.pdf'), file: 'blackline',
+      requires: {
+        docId: amendment.rec.docId, name: amendment.rec.name,
+        dependent: 'Blackline.pdf', attach: clean !== 'listed',
+      },
+    };
+    const base = { ...agreement, file: 'base' };
+    const draft = clean === 'prepared' ? { ...amendment, file: 'clean' } : amendment;
+    const requested = clean === 'outside-unit' ? [blackline, base] : [blackline, draft, base];
+    const using = clean === 'prepared' ? requested : [blackline, base];
+    const preparation = prepareSources(requested, '', [], undefined,
+      clean === 'unreadable' ? new Map([[keyOf(amendment), reason]]) : undefined);
+    const ask = vi.fn(async () => Object.assign(
+      new Map<string, Seen>([[owner.id, { kind: 'ok', where: [] }]]), { sent: using }));
+    const result = await dispatchChecklistRows({
+      items: [owner], using, preparation, ask, ledger: new Map(),
+      planned: new Map([[owner.id, new Set(requested.map(({ rec }) => rec.docId))]]),
+      correction: { requested, redo: new Map([[owner.id, {}]]) },
+      attempt: {
+        holdBeforeAsk: false, onReplyLoss: 'withhold', requireOwnSurvivor: true,
+        requiredPlaceIds: new Map([[owner.id, new Set([blackline.rec.docId])]]),
+      },
+    });
+    const comparison = 'Comparison Blackline.pdf was not read because its clean draft Amendment.pdf is unavailable.';
+    if (clean === 'prepared' || clean === 'outside-unit') {
+      expect(ask).toHaveBeenCalledOnce();
+      expect(result?.get(owner.id)?.kind).toBe('ok');
+      return;
+    }
+    const why = clean === 'unreadable' ? `${comparison} ${reason}` : comparison;
+    expect(ask).not.toHaveBeenCalled();
+    expect(result?.get(owner.id)).toEqual({ kind: 'weak', away: true, why, reason: why });
+    expect(result?.readFor).toBeUndefined();
+  });

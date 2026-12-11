@@ -218,17 +218,50 @@ async function confirmPreparation(
     eligible(doc) && !prepared.missing.has(keyOf(doc)) && !prepared.checklistMissing?.has(keyOf(doc))), reject);
   const liveLost = [...prepared.missing.keys()].filter((key) => !prepared.unavailableAtPreparation?.has(key));
   for (const [key, reason] of prepared.checklistMissing ?? []) prepared.missing.set(key, reason);
-  const confirmed = checked.filter(eligible);
+  const surviving = sourcesWithCleanDrafts(checked.filter(eligible), reject);
+  return { gone: new Set(prepared.missing.keys()), surviving, liveLost };
+}
+
+/** Apply the same comparison prerequisite at preparation and live confirmation. */
+export function sourcesWithCleanDrafts<T extends PreparedSource>(
+  confirmed: readonly T[], reject: (doc: T, reason: string, cleanKey: string) => void,
+  requested?: ReadonlySet<string>,
+): T[] {
   const present = new Set(confirmed.map(keyOf));
   const attached = new Set(confirmed.filter(({ file }) => file !== undefined).map(keyOf));
-  const surviving = confirmed.filter((doc) => {
+  return confirmed.filter((doc) => {
     const required = doc.requires;
-    if (!required || (required.attach ? attached : present).has(sourceKey(doc.dealId, required.docId))) return true;
+    if (!required) return true;
+    const clean = sourceKey(doc.dealId, required.docId);
+    if (requested && !requested.has(clean)) return true;
+    if ((required.attach || requested !== undefined ? attached : present).has(clean)) return true;
     reject(doc,
-      `Comparison ${required.dependent} was not read because its clean draft ${required.name} is unavailable.`);
+      `Comparison ${required.dependent} was not read because its clean draft ${required.name} is unavailable.`, clean);
     return false;
   });
-  return { gone: new Set(prepared.missing.keys()), surviving, liveLost };
+}
+
+/** #417: A listed clean draft cannot stand in for an attachment requested by a correction. */
+export function correctionPreparation(
+  preparation: Preparation, requested: readonly SourceRef[], using: readonly SourceRef[],
+): Preparation {
+  const missing = new Map(preparation.missing);
+  const requestedKeys = new Set(requested.map((source) => {
+    const key = keyOf(source);
+    const uploads = preparation.excluded?.get(key);
+    if (uploads) missing.set(key, uploads.map(uploadNotice).join(' '));
+    return key;
+  }));
+  const attached = new Set(using.map(keyOf));
+  const available = preparation.sources.filter((source) => {
+    const key = keyOf(source);
+    return !missing.has(key) && !preparation.excluded?.has(key) && (!requestedKeys.has(key) || attached.has(key));
+  });
+  sourcesWithCleanDrafts(available, (source, why, clean) => {
+    const cause = missing.get(clean);
+    missing.set(keyOf(source), cause === undefined ? why : `${why} ${cause}`);
+  }, requestedKeys);
+  return { ...preparation, missing, excluded: undefined };
 }
 
 export function modelRequestPresence(

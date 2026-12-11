@@ -8,7 +8,8 @@ import type { ActualReads, ChecklistAttemptPolicy, PlannedIds } from './checklis
 import type { Checked, Seen } from './ownReads';
 import { linkComparisonUploadLoss, recordLiveLoss, uploadNotice, type SourceLossLedger } from './checklistLosses';
 import {
-  extendPreparation, keyOf, preparedPresent, SOURCE_GONE, sourceKey, type Preparation, type SourceRef,
+  correctionPreparation, extendPreparation, keyOf, preparedPresent, SOURCE_GONE, sourceKey,
+  type Preparation, type SourceRef,
 } from './presentSources';
 
 /** #417: A dependent notice points to the failed clean upload without recording a second upload failure. */
@@ -285,18 +286,13 @@ function admitChecklistCorrection(input: DispatchChecklistInput): Map<string, Se
   const held = new Map<string, Seen>();
   const { attempt, correction, items, preparation } = input;
   if (attempt.onReplyLoss !== 'withhold' || !correction) return held;
-  const missing = new Map(preparation.missing);
-  for (const source of correction.requested) {
-    const key = keyOf(source);
-    const uploads = preparation.excluded?.get(key);
-    if (uploads) missing.set(key, uploads.map(uploadNotice).join(' '));
-  }
-  const view = { ...preparation, missing, excluded: undefined };
+  const view = correctionPreparation(preparation, correction.requested, input.using);
+  const using = input.using.filter((doc) => !view.missing.has(keyOf(doc)));
   for (const item of items) {
     if (!correction.redo.has(item.id)) continue;
     const required = attempt.requiredPlaceIds?.get(item.id);
     const expected = correction.requested.filter(({ rec }) => required?.has(rec.docId));
-    const hold = heldChecklistSources([item], expected, [...input.using], view, true);
+    const hold = heldChecklistSources([item], expected, using, view, true);
     if (!hold) continue;
     const reply = hold.get(item.id)!;
     correctionHolds.add(reply);
