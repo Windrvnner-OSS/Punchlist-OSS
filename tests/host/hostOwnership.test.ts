@@ -124,6 +124,7 @@ async function starter(profile: string, style: 'profile' | 'explicit', barrier =
   const cwd = style === 'profile' ? profile : buildDir;
   const { child, receive } = startChildChannel({
     name: 'the ownership fixture', kind: 'fork', file: path.join(buildDir, 'localSocketProcess.mjs'),
+    stopTarget: 'handle',
     args: ['owned', JSON.stringify(args), barrier], options: { cwd, execArgv: [], silent: true },
   }, 'Ownership fixture exited');
   children.push(child);

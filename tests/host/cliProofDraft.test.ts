@@ -34,7 +34,9 @@ const office = test.skipIf(!hasHostOffice);
 let program: { dir: string; file: string };
 let root: string;
 beforeAll(async () => {
-  program = await buildProofProgram('tests/cli/proof/standInHold.ts');
+  program = await buildProofProgram('tests/cli/proof/standInHold.ts', {
+    proofPageSize: portfolioQuestions().length,
+  });
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-draft-'));
 }, processTimeout);

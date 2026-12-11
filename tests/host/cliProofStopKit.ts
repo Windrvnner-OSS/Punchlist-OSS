@@ -53,9 +53,9 @@ export function startCli(pc: Pick<Pc, 'home'>, file: string, env: Record<string,
   return { child, exited };
 }
 
-/** Close the command the way a person's closed terminal does: the process is gone at once. */
+/** Close the caller without following Windows taskkill parentage into the detached host. */
 export async function killCli(started: ReturnType<typeof startCli>) {
-  await started.child.stop('hard', 'the CLI proof command to be interrupted');
+  await started.child.stop('hard-handle', 'the CLI proof command to be interrupted');
   await started.exited;
 }
 

@@ -279,6 +279,7 @@ async function launchFixtureCaller(
   const ipc = messages(undefined, (message: object) => caller.send(message));
   const caller = startChild({
     name: 'the host lifecycle fixture caller', kind: 'fork', file: fixtureModule,
+    stopTarget: 'handle',
     args: [path.join(directory, 'connect.mjs'), options.home],
     options: {
       execArgv: [], serialization: 'advanced',

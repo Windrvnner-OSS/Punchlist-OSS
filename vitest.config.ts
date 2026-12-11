@@ -23,6 +23,12 @@ const serialFiles = [
   'tests/backend/cut-off.test.ts',
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/host/localSocket.test.ts',
+  // The proof-stop Windows job hit simultaneous pipe-restriction timeouts during host startup.
+  ...(process.platform === 'win32' ? [
+    'tests/host/cliProofStopEvery.test.ts',
+    'tests/host/cliProofStopHost.test.ts',
+    'tests/host/cliProofStopKeeps.test.ts',
+  ] : []),
 ];
 const deadlineHooksUrl = new URL('./tests/setup/deadlineHooks.ts', import.meta.url);
 const deadlineHooks = fileURLToPath(deadlineHooksUrl).split(path.sep).join('/');

@@ -7,7 +7,9 @@ import { expect, test, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import type { ToolExecFile } from '../../src/backend/toolProcess';
+import { killCli, startCli } from '../host/cliProofStopKit';
 import { forwardOwnedExecFile, forwardOwnedExecFileSync, runChild } from '../processChild';
+import * as group from '../processChildGuardGroup';
 import { registerLadderProbes } from './childOwnershipLadderProbes';
 
 const fixtures = fileURLToPath(new URL('../fixtures/child-ownership/', import.meta.url));
@@ -345,3 +347,15 @@ function nodeTool(
     attached?.(child);
   });
 }
+
+test('stopping only the caller does not stop its separately owned host', async () => {
+  const hostStopped = new Error('the host must survive the caller');
+  const tree = vi.spyOn(group, 'captureOwnedGroup').mockReturnValue(() => hostStopped);
+  try {
+    const caller = startCli({ home: 'unused' }, '-e', {}, 'setInterval(() => {}, 1000)', '--');
+    await expect(killCli(caller)).resolves.toBeUndefined();
+    expect((await caller.exited).signal).toBe('SIGKILL');
+  } finally {
+    tree.mockRestore();
+  }
+}, processTimeout);

@@ -25,6 +25,7 @@ type Launch = {
   args?: readonly string[];
   onOutput?: OutputObserver;
   onMessage?: (message: unknown) => void;
+  stopTarget?: 'handle';
 };
 export type ChildSpec = Launch & (
   { kind?: 'spawn'; options?: Omit<SpawnOptions, 'detached' | 'timeout' | 'signal' | 'killSignal'> } |
@@ -108,8 +109,8 @@ function killActions(child: ChildProcess, name: string, phases: ChildPhases, tre
     exited: () => { exited = true; },
     disposeHelper: taskkill.dispose,
     fallback,
-    async hard() {
-      if (!tree) {
+    async hard(handleOnly: boolean) {
+      if (handleOnly || !tree) {
         fallback();
         return null;
       }
@@ -117,7 +118,7 @@ function killActions(child: ChildProcess, name: string, phases: ChildPhases, tre
       if (group) return group();
       return killTree(child.pid, taskkill.invoke);
     },
-    request(mode: Exclude<StopMode, 'hard'>) {
+    request(mode: Exclude<StopMode, 'hard' | 'hard-handle'>) {
       if (exited || child.pid === undefined) return;
       if (mode === 'provider-host' && child.connected) send(child, name, 'shutdown');
       else captureError(`signal for ${name}`, () => { signalHandle(child, mode === 'sigint' ? 'SIGINT' : 'SIGTERM'); });
@@ -276,7 +277,7 @@ export function signalOwnedPid(pid: number, signal: NodeJS.Signals): boolean {
 /** Admit before the syscall and bind observations before exposing fixture I/O. */
 export function startChild(spec: ChildSpec) {
   const phases = admitChild(spec.name);
-  return ownChild(spec, phases, true).handle;
+  return ownChild(spec, phases, spec.stopTarget !== 'handle').handle;
 }
 
 /** Emergency cleanup on the original production handle, only after the test has observed production behavior. */

@@ -20,7 +20,7 @@ let root: string;
 let pc: Pc;
 let holds: Holds;
 beforeAll(async () => {
-  program = await buildProofProgram('tests/cli/proof/standInHold.ts');
+  program = await buildProofProgram('tests/cli/proof/standInHold.ts', { proofPageSize: questions.length });
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-stop-host-'));
   holds = holdsUnder(root);

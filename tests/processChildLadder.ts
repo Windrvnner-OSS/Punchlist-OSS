@@ -108,7 +108,8 @@ function at(clock: Clock, by: number, run: () => void): () => void {
   return () => undefined;
 }
 
-export type StopMode = 'hard' | 'sigint' | 'proof-host' | 'provider-host';
+type HardStopMode = 'hard' | 'hard-handle';
+export type StopMode = HardStopMode | 'sigint' | 'proof-host' | 'provider-host';
 type Shutdown = { mode: StopMode; name: string; cause?: unknown; expired?: boolean };
 type State<T> = {
   value?: T;
@@ -119,9 +120,9 @@ type State<T> = {
   done: boolean;
 };
 type Actions = {
-  hard: () => Promise<Error | null>;
+  hard: (handleOnly: boolean) => Promise<Error | null>;
   fallback: () => void;
-  request: (mode: Exclude<StopMode, 'hard'>) => void;
+  request: (mode: Exclude<StopMode, HardStopMode>) => void;
   dispose: () => void;
   captured: () => string;
 };
@@ -210,7 +211,7 @@ class ChildLadder<T> {
     }
     this.cancelCutoff = at(clock, hardBy, () => this.cutoff());
     const request = shutdown.mode;
-    if (request === 'hard') {
+    if (request === 'hard' || request === 'hard-handle') {
       this.force();
       return;
     }
@@ -222,7 +223,7 @@ class ChildLadder<T> {
 
   private force() {
     this.state.forcing = true;
-    void this.actions.hard().then(
+    void this.actions.hard(this.state.shutdown?.mode === 'hard-handle').then(
       (error) => this.delivered(error),
       (error: unknown) => this.delivered(error),
     );
