@@ -199,10 +199,12 @@ it('rejects an out-of-range question atom through a kept choice or nested restor
   const outOfRange = ['Unaffected wording', { cite: 2 }];
   const badResponse = { ...data, response: outOfRange };
   const badDraft = { ...data, draft: { ...data.draft, text: outOfRange } };
+  const badEarlier = { ...data, draft: { ...data.draft, earlier: { text: pieces, sources: [], forWording: 'abc' } } };
   const note = { dealId: 'd1', kind: 'question', snapshot: data, copies: [{ snapshot: badDraft }] };
   const invalid = [
     { ...write, expectedRev: 1, beside: true, data: badDraft },
     { ...write, expectedRev: 1, alongside: [badResponse] },
+    { ...write, expectedRev: 1, data: badEarlier },
     { kind: 'tombstone' as const, id: 'q1', expectedRev: null, data: note },
   ];
   for (const attempt of invalid) {
