@@ -66,3 +66,13 @@ it('redacts credentials in binary views as well as Buffer text', () => {
   const text = errorText(redactedCause(new Error('connection failed', { cause }), [secret]));
   expect(text).toContain('peer reset ***');
 });
+
+it('redacts XML and Base64 credential spellings in non-UTF-8 diagnostics', () => {
+  const credential = 'fixture<&>request-key';
+  const spellings = ['fixture&lt;&amp;&gt;request-key', Buffer.from(credential).toString('base64')];
+  for (const spelling of spellings) {
+    const details = Buffer.concat([Buffer.of(255), Buffer.from(spelling), Buffer.of(254)]);
+    const diagnostic = redactedCause(new Error('connection failed', { cause: { details } }), [credential]);
+    expect(errorText(diagnostic)).toContain('ff2a2a2afe');
+  }
+});
