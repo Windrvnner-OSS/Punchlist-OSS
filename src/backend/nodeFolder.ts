@@ -276,6 +276,20 @@ function syncJournal(file: string, cursor: JournalCursor): void {
   });
 }
 
+/** Inspect the append boundary without loading the preceding log. */
+function hasTornTail(file: string): boolean {
+  const fd = fs.openSync(file, 'r');
+  return withOpenFile(fd, file, () => {
+    const { size } = regularFileStat(fd, file);
+    if (!size) return false;
+    const tail = Buffer.alloc(1);
+    if (fs.readSync(fd, tail, 0, 1, size - 1n) !== 1) {
+      throw new Error(`The file changed while checking its last byte: ${file}`);
+    }
+    return tail[0] !== 10;
+  });
+}
+
 export function nodeFolder(
   dir: string, waits: readonly number[] = control.timings.busyFileWaits, access: FolderAccess = 'private',
 ): NodeFolder {
@@ -317,6 +331,7 @@ export function nodeFolder(
     // a file held for a moment (a sync client, a virus scanner) is waited for, as an append or a write waits (#424)
     read: (name) => readWhenFree(name, (file) => fs.readFileSync(file, 'utf8')),
     readBytes: (name) => readWhenFree(name, (file) => fs.readFileSync(file)),
+    hasTornTail: (name) => readWhenFree(name, hasTornTail) ?? false,
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.
     append: (name, text) => {

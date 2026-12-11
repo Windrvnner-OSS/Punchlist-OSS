@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A PC's own notes and check files are kept whole: lines lost from the synced copy are put back from the copy kept on the
 // PC, before the file is read or written again.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
@@ -70,11 +71,11 @@ describe('own files', () => {
       recordsIn(c.prompt).find((m) => m.text.startsWith('The model is audited'))!;
     const gap = (c: { prompt: string }) => ({ items: [{ id: audited(c).tag, result: 'gap' }] });
     const svc = new StandInService((c) => JSON.stringify(isAgent(c) ? gap(c) : isCheck(c) ? more : {}));
-    const docs: AiDocs = {
+    const docs: AiDocs = withEvidenceDocs({
       attachedRoom: () => 'Attachments',
       records: () => [{ docId: 'doc_1', hash: 'h', name: 'A.pdf', folder: 'vdr', rel: 'A.pdf', size: 1, pages: 1 }],
       wanted: async () => [{ docId: 'doc_1', name: 'A.pdf', read: async () => new TextEncoder().encode('A') }],
-    };
+    });
     const make = (installId: string, loc?: Mem) => nodeAi({ service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0 }), repo, shared, local: loc, installId, checklist: () => ({ broad: [{ id: 'b1', text: 'The model is audited' }], product: [], sector: [] }) });
     const office = make('office', local);
     expectOk(await office.firstPass('d1'));

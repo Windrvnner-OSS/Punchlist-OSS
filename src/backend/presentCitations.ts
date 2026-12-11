@@ -1,5 +1,5 @@
 /** Fit citations to documents still present at the point of use. */
-import { cited, type Cited as CitedValue, type Piece } from '../domain/citedValue';
+import { cited, keepsCitationSeparator, type Cited as CitedValue, type Piece } from '../domain/citedValue';
 import type { RiskGroup } from '../domain/memo';
 import type { Seen } from './ownReads';
 import type { Cited, FitAnswer, FittedAnswer, Sent } from './agentKit';
@@ -96,7 +96,7 @@ function renumberPlacedMarkers(paragraph: string, count: number, keep: ReadonlyM
     }
     // Remove only the space left by a deleted marker, never existing spacing elsewhere in the prose.
     const next = pieces[position + 1]?.text;
-    if (!next || /^[\s.,;!?]/.test(next)) written = written.trimEnd();
+    if (!keepsCitationSeparator(next)) written = written.trimEnd();
   }
   return written;
 }
@@ -154,7 +154,7 @@ export async function acceptChecklistSources(
   });
   if (!gone.size) return item;
   const reason = removed.join(' ');
-  return checklistWithPresentSources(dealId, item, gone) ?? { kind: 'weak', why: reason, reason };
+  return checklistWithPresentSources(dealId, item, gone) ?? { kind: 'weak', away: true, why: reason, reason };
 }
 
 function checklistWithPresentSources(

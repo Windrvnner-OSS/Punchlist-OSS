@@ -5,7 +5,7 @@ import { control } from '../../control';
 import { define, type Plan } from '../command';
 import { Finding, FindingId, DealId, Source, Tombstone, docKey, type AuditKind } from '../../domain/model';
 import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
-import { ok, fail, notFound, rejected, invalid, type Result } from '../../domain/result';
+import { ok, fail, notFound, rejected, invalid, failureText, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { inSources } from '../citations';
 import { cutByStop } from '../../backend/stopped';
@@ -263,7 +263,8 @@ export const Reassess = define({
         const r = await settled(() => services.ai.reassess({ dealId, findingId }));
         // #2009: a reassessment the host's stop ended writes nothing: the finding stays as it was
         if (cutByStop(r)) return null;
-        return { command: 'ApplyReassessment', input: { dealId, findingId, requestOpId, from, result: r.ok ? r.value : { error: 'Couldn’t update the finding. Nothing was changed.' } } };
+        const result = r.ok ? r.value : { error: `Finding not updated. ${failureText(r.error)}` };
+        return { command: 'ApplyReassessment', input: { dealId, findingId, requestOpId, from, result } };
       },
     });
   },
@@ -285,6 +286,7 @@ export const ApplyReassessment = define({
       z.object({
         body: z.array(z.string()).describe('The new paragraphs of the finding\'s detail'),
         sources: z.array(Source).describe('The documents the new detail cites'),
+        notice: z.string().optional().describe('The explicit documents that left the deal'),
       }),
       z.object({ error: z.string().describe('Why the update failed') }),
     ]).describe('The model\'s reply: new detail and sources, or an error'),
@@ -294,9 +296,11 @@ export const ApplyReassessment = define({
     const f = live(state, input);
     if (!f) return ok({ upserts: [], audit: [] });
     if ('error' in input.result) return fail({ kind: 'failed', message: input.result.error });
-    // Only an open finding is updated from the documents. One a person closed while the update ran stays as they closed it
+    // Only an open finding is updated from the documents.
+    // One a person closed while the update ran stays as they closed it
     // Its mark stays so it offers Reopen, and Undo on "Finding closed" still works.
-    // Both refusals are said as 'failed': this runs as the update's follow-up, which says only a failure, and the person
+    // Both refusals are said as 'failed': this runs as the update's follow-up,
+    // which says only a failure, and the person
     // requested an update and waited, so the update ending with no word would read as one that did nothing.
     if (f.status !== 'open') return fail({ kind: 'failed', message: 'Not updated: the finding was closed meanwhile' });
     if (reassessmentWorkChanged(f, input.from)) {
@@ -312,7 +316,8 @@ export const ApplyReassessment = define({
       upserts: [{ kind: 'finding', record: next, expectedRev: f.rev }],
       audit: reassessmentAudit(f, next, cleared),
       inverse: { command: 'RestoreFindingSnapshot', input: { dealId: f.dealId, findingId: f.id, snapshot: f } },
-      message: cleared ? 'Finding updated · review cleared' : 'Finding updated',
+      message: [cleared ? 'Finding updated · review cleared' : 'Finding updated', input.result.notice]
+        .filter(Boolean).join(' · '),
     });
   },
 });

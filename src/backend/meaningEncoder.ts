@@ -15,7 +15,9 @@ const requiredFiles = ['config.json', 'tokenizer.json', 'tokenizer_config.json',
 async function localModelFolder(root: string, size: MeaningModel) {
   const folder = path.resolve(root, size);
   try {
-    await Promise.all(requiredFiles.map((file) => access(path.join(folder, file))));
+    for (const file of requiredFiles) {
+      await access(path.join(folder, file));
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     const missing = chained(`The ${size} meaning search model files are missing.`, error);

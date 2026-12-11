@@ -37,6 +37,15 @@ function sync(from: string, to: string) {
   }
 }
 
+// Four question pairs or eight choices at once bound the load to eight CLI processes.
+async function inBatches<T>(rows: T[], size: number, run: (row: T) => Promise<void>) {
+  for (let start = 0; start < rows.length; start += size) {
+    const batch = await Promise.allSettled(rows.slice(start, start + size).map(run));
+    const failures = batch.flatMap((result) => result.status === 'rejected' ? [result.reason] : []);
+    if (failures.length) throw new AggregateError(failures, 'A batch of CLI commands failed');
+  }
+}
+
 office('120 questions edited on two PCs meet as conflicts, are settled, restored and renumbered', async () => {
   const a = profile(program.file, path.join(root, 'pc-a'));
   await startTeam(a, root, writeDataRoom(root));
@@ -53,13 +62,13 @@ office('120 questions edited on two PCs meet as conflicts, are settled, restored
     (r) => r.body?.data?.items?.length > 0);
   const asked = (await allPages(b, (data) => data.items, 'questions', '--deal', '1')).rows as { id: string }[];
   expect(asked).toHaveLength(120);
-  for (const [at, question] of asked.entries()) {
+  await inBatches([...asked.entries()], 4, async ([at, question]) => {
     const edits = await Promise.all([
       a.json('answer', 'questions', question.id, `A says ${at}`, '--deal', '1'),
       b.json('answer', 'questions', question.id, `B says ${at}`, '--deal', '1'),
     ]);
     edits.forEach(done);
-  }
+  });
   sync(sharedA, sharedB);
   sync(sharedB, sharedA);
   const conflicts = await until('the two versions to be found', () => a.json('conflicts', '--deal', '1'),
@@ -69,10 +78,10 @@ office('120 questions edited on two PCs meet as conflicts, are settled, restored
   expect(all.rows).toHaveLength(asked.length);
   expect(all.rows[0].versions).toHaveLength(2);
   // a person keeps one version of each; the other is kept in Deleted
-  for (const row of all.rows) {
+  await inBatches(all.rows, 8, async (row) => {
     const keep = row.versions.find((version: { here?: boolean }) => version.here) ?? row.versions[0];
     await approved(a, 'resolve', 'conflicts', '--record-id', row.recordId, '--keep', keep.id, '--deal', '1');
-  }
+  });
   expect(done(await a.json('conflicts', '--deal', '1')).total).toBe(0);
   const deleted = done(await a.json('deleted', '--deal', '1'));
   const lost = deleted.items.find((row: { superseded?: boolean }) => row.superseded);

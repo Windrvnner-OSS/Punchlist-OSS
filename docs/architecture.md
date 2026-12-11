@@ -104,7 +104,7 @@ are read and applied in batches, with one state publication per batch.
   `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
   `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
-  `StopDraftAll` (ends the deal's running batch; refused when none runs),
+  `StopDraftAll` (returns which deal's batch was stopped, or refuses when none runs),
   `RetryUnresolved` (searches again for the points the preview left out, then phrases only the unmatched ones),
   `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
@@ -318,8 +318,9 @@ ended without confirming, naming the log folder.
 finds: the bundled copy, then the installed locations, then PATH. A failed startup discovery retains its diagnostic.
 Only a completed search that finds no LibreOffice suggests installing it. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
-authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
-and restores the previous folder on a refused switch.
+authoritative until its admitted work drains. The host reports success only after the replacement is ready, saved,
+and active. A refusal keeps the previous selection and reports the underlying diagnostic, including a failed
+restoration attempt. The host continues trying to reopen the previous folder if immediate restoration fails.
 
 The Store asks the service for models and the person's name before ready. If the service is unreachable, the
 Store uses the same local profile as a signed-out start, with no models, but the saved sign-in can still make
@@ -661,14 +662,23 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC can report a departure only for a place it saw. The departure supersedes all earlier sightings at that
     place. A later sighting restores the place, including when the other PC's listing is unchanged.
-  - Selection and ranking use standing local sightings without removing search entries. An attachment needs no
-    local sighting and counts as present when this PC can read its matching shared copy.
-  - An explicit preparation token carries deal and source identities, even when file IDs are copied or a
-    correction reuses a conversation. Each dispatch attempt and citation acceptance checks live sources
-    through `confirmPresent`, sharing a folder walk across selected files in the same scope.
-  - Cached file IDs are checked at model dispatch. A new upload first resolves and reads the verified local
-    file. Missing sources are named, and an attempt with no remaining document evidence is not sent.
-    Provider failures retain their original error and are not treated as missing files.
+  - Candidate ranking uses standing local sightings without removing search entries, and the search note counts
+    omitted candidates. An attachment needs no local sighting when this PC can read its matching shared copy.
+  - `selectEvidence` resolves named document IDs against the journal, independently of the candidate ranking and
+    call width. It preserves unknown and unreadable inputs, and distinguishes confirmed departures and removed
+    folders. A named folder read covers the folder, including files sighted only on another PC.
+  - A preparation token carries deal and source identities even when file IDs are copied or a conversation is reused.
+    Dispatch and citation acceptance check the live files through `confirmPresent`, sharing folder walks within the
+    same deal. An unavailable explicit source that has not departed is named and generally withholds the dependent
+    judgment. Narrow, unrouted Standard placement may settle on surviving own evidence if no named input is
+    unresolved. An existing required selection hold is not bypassed with no surviving own evidence, a wide
+    selection, or an unresolved named ID, including a departure alongside a separate loss. A routed replacement
+    waives only the exact IDs already routed and still holds for a new nondeparted loss. Live dispatch and
+    acceptance checks still apply. A departed source ends the dependency and is named in the verdict, the
+    reassessment notice, or the memo summary. Chat can answer from a subset, with its explicit omissions named.
+    The memo checks the required evidence for all ratings in one batch per deal before sending findings for rating.
+  - Verification carries the previous conclusion into the next batch and uses the final conclusion. A comparison
+    and its identified clean draft travel together. Provider failures retain their original error.
   - Quote reads locate the file before using cached text. Conversion reads a snapshot of the verified bytes.
     A risk group remains without a write-up if none of its placed citations survive.
   - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
@@ -825,8 +835,9 @@ the documents it was settled on when they can be sent. The fast model reads name
 documents, including for an item with no baseline. An item's evidence has no per-target cap. Each checklist read
 call carries at most `limits.docsPerCall` documents. Items with identical chunks share calls, and the item's
 replies are combined in code.
-If a document drops out of reach while sending a group, items with all their own documents are checked
-separately. Held items name only their unavailable documents, or the group's when no per-item list exists (#464).
+If a document drops out of reach while sending a group, checklist dispatch records the exact reason for the
+items that chose it. It rebuilds the shared request from the surviving evidence and confirms those documents
+again before sending. Items that lost all their evidence are left out of the resend (#417).
 The check agent can search for items with no baseline or whose settled documents cannot be sent.
 A look is a `looked` line in the round (`rounds.ts`) with the documents it cited or was sent directly, so any PC
 can settle a flagged item from the log alone. The round plan starts
