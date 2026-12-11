@@ -1,8 +1,7 @@
 /**
  * A deal's Q&A log as a file: the team's own file on their NAS or drive, which people edit with or
- * without the app; the app keeps no copy of its own. An update reads the log as it is now, writes the app's steps into it,
- * reads the result back to check that nothing else changed, and saves it over the log, the version it replaces first going
- * to the folder's archive (qaLogFolder).
+ * without the app. The app reads the current log, applies its edits and reads the result back to check that
+ * nothing else changed. It archives the old version before saving the updated log (qaLogFolder).
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -117,8 +116,7 @@ type LogFileOptions = { convert?: Converter; now?: () => Date; storageRoots?: re
 function logStorageProblem(o: LogFileOptions, folder: string, file: string) {
   const roots = o.storageRoots ?? [];
   const at = path.join(folder, file);
-  const overlap = folderOverlapProblem('Q&A log folder', folder, roots)
-    ?? folderOverlapProblem('Q&A log file', at, roots);
+  const overlap = folderOverlapProblem('Q&A log file', at, roots);
   return overlap ? fail(invalid(overlap)) : null;
 }
 

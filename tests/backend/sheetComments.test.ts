@@ -1,6 +1,14 @@
+// @vitest-environment node
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { libreOfficeConverter } from '../../src/backend/convert';
+import { run } from '../../src/backend/officeProcess';
+import { indexedSheetText } from '../../src/backend/indexedSheetText';
+import { exportDocument } from '../../src/domain/sheets';
+import { put, tmp } from './docsKit';
+import { hasOffice, soffice } from './officePrerequisites';
 import { THREADED_COMMENT } from '../../src/backend/ooxmlNames';
 import { relsPart } from './fixtures/officeParts';
-// @vitest-environment node
 import { expect, it } from 'vitest';
 import { sheetComments } from '../../src/backend/sheetComments';
 import { zipOf } from './fixtures/zipOf';
@@ -72,3 +80,24 @@ it('finds comments when the package links to a workbook outside its usual path',
   delete parts['xl/_rels/workbook.xml.rels'];
   expect(sheetComments(zipOf(parts))[0]?.text).toBe('Legacy1 & first\tnext\nline');
 });
+
+it.skipIf(!hasOffice)('indexes cell notes in Calc-produced ODS and legacy Excel workbooks', async () => {
+  const dir = tmp();
+  const note = '<office:annotation><text:p>Collateral caveat</text:p></office:annotation>';
+  const flat = exportDocument('Debt', [['Balance']]).replace('<text:p>Balance', note + '<text:p>Balance');
+  const source = put(dir, 'Model.fods', flat);
+  const profile = path.join(dir, 'lo');
+  const converter = libreOfficeConverter({ soffice, profile });
+  for (const filter of ['ods', 'xls:MS Excel 97']) {
+    await run(soffice, [
+      `-env:UserInstallation=${pathToFileURL(profile).href}`, '--headless',
+      '--convert-to', filter, '--outdir', dir, source,
+    ], 120_000);
+    const file = path.join(dir, `Model.${filter.split(':')[0]}`);
+    const read = await indexedSheetText(
+      file, 'deal', 'document', fileToRead => converter.sheets!(fileToRead), undefined, undefined, converter,
+    );
+    expect.soft(read.comments, filter).toBe(1);
+    expect.soft(read.words, filter).toContain('collateral');
+  }
+}, 120_000);

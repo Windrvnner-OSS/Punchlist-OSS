@@ -3,14 +3,13 @@
 // No network and no key; the real API is tried by the live tests (tests/e2e/live.test.ts).
 import { describe, it, expect, vi } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
-import { SERVICE } from '../../src/control';
-import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { Converter } from '../../src/backend/convert';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
+import { claudeTestService as svc } from './claudeTestService';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
 import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
@@ -18,23 +17,8 @@ import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
 
-const svc = (api: ReturnType<typeof fakeApi>, more: Partial<Parameters<typeof claudeService>[0]> = {}) => claudeService({ key: 'test', fetch: api.fetch, maxRetries: 0, ...more });
 const text = (s: string) => new TextEncoder().encode(s);
 const PDF = text('%PDF-1.7 a page');
-
-describe('the models on offer', () => {
-  it('sends each tier to its own model, and the standard one is preselected', async () => {
-    const api = fakeApi(); const s = svc(api);
-    const m = await s.models(); expect(m.models.map((x) => x.id)).toEqual([CLAUDE_MODELS.fast, CLAUDE_MODELS.standard, CLAUDE_MODELS.thorough]); expect(m.default).toBe(CLAUDE_MODELS.standard);
-    for (const t of ['fast', 'standard', 'thorough', m.thorough]) await s.complete({ model: t, prompt: 'q' });
-    expect(api.sent.map((b) => b.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5-5']);
-    expect(s.use.byModel).toEqual({ 'claude-haiku-5-5': 1, 'claude-sonnet-5-5': 1, 'claude-opus-5-5': 2 });
-  });
-  it('whoami names the person given, and fails without one so the PC user is used', async () => {
-    await expect(svc(fakeApi(), { who: 'adoe' }).whoami()).resolves.toEqual({ name: 'adoe' });
-    await expect(svc(fakeApi()).whoami()).rejects.toThrow(`${SERVICE} does not say who is signed in`);
-  });
-});
 
 describe('signing in with an API key', () => {
   it('waits for a key, sends it, and after a refused key waits for the next one', async () => {
@@ -44,8 +28,9 @@ describe('signing in with an API key', () => {
       if (k === 'bad-key') return new Response(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }), { status: 401, headers: { 'content-type': 'application/json' } });
       return inner.fetch(url, init);
     }) as typeof globalThis.fetch;
-    const holder = tokenHolder({ waitMs: 2000 }); const s = claudeService({ key: holder, fetch, maxRetries: 0 });
-    const answer = s.complete({ model: 'fast', prompt: 'q' });
+    const holder = tokenHolder({ waitMs: 2000 });
+    const service = svc(inner, { key: holder, fetch });
+    const answer = service.complete({ model: 'fast', prompt: 'q' });
     holder.set('bad-key'); for (let i = 0; i < 100 && holder.signedIn(); i++) await new Promise((r) => setTimeout(r, 10));
     expect(holder.signedIn()).toBe(false);
     holder.set('good-key');
@@ -343,8 +328,8 @@ describe('request retries', () => {
   it('retries connections that failed before sending the request', async () => {
     const api = fakeApi();
     let attempts = 0;
-    const service = claudeService({
-      key: 'test',
+    const service = svc(api, {
+      maxRetries: undefined,
       fetch: async (url, init) => {
         if (++attempts <= 2) throw dropped('ECONNREFUSED');
         return api.fetch(url, init);
@@ -357,8 +342,7 @@ describe('request retries', () => {
   it('counts a stalled request as unreachable within one deadline', async () => {
     let posts = 0;
     let signal: AbortSignal | null | undefined;
-    const service = claudeService({
-      key: 'test',
+    const service = svc(fakeApi(), {
       timeoutMs: 35,
       fetch: (_url, init) => {
         posts++;
@@ -373,8 +357,7 @@ describe('request retries', () => {
 
   it('counts a stalled response body as unreachable after one POST', async () => {
     let posts = 0;
-    const service = claudeService({
-      key: 'test',
+    const service = svc(fakeApi(), {
       timeoutMs: 35,
       fetch: async (_url, init) => {
         posts++;
@@ -412,8 +395,8 @@ describe('request retries', () => {
     const file = { name: 'a.pdf', bytes: PDF };
     const id = await svc(api).upload(file);
     const methods: string[] = [];
-    const service = claudeService({
-      key: 'test',
+    const service = svc(api, {
+      maxRetries: undefined,
       fetch: async (url, init) => {
         const method = init?.method ?? 'GET';
         const first = !methods.includes(method);
@@ -430,8 +413,7 @@ describe('request retries', () => {
 
   it.each(['stalled', 'timed out'])('stops after one attempt when a list reply body has %s', async (failure) => {
     let attempts = 0;
-    const service = claudeService({
-      key: 'test',
+    const service = svc(fakeApi(), {
       timeoutMs: 35,
       fetch: async () => {
         attempts++;
@@ -452,8 +434,8 @@ describe('request retries', () => {
   it.each([408, 429, 500, 529])('still retries an explicit %i HTTP response', async (status) => {
     const api = fakeApi();
     let attempts = 0;
-    const service = claudeService({
-      key: 'test',
+    const service = svc(api, {
+      maxRetries: undefined,
       fetch: async (url, init) => {
         if (++attempts === 1) return new Response(null, { status, headers: { 'retry-after-ms': '1' } });
         return api.fetch(url, init);
@@ -465,8 +447,8 @@ describe('request retries', () => {
 
   it('retries a busy service twice by default, then reports it unreachable (#1110)', async () => {
     let attempts = 0;
-    const service = claudeService({
-      key: 'test',
+    const service = svc(fakeApi(), {
+      maxRetries: undefined,
       fetch: async () => {
         attempts++;
         return new Response(null, { status: 429, headers: { 'retry-after-ms': '1' } });

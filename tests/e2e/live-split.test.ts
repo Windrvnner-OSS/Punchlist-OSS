@@ -1,14 +1,15 @@
 // @vitest-environment node
 // Two PCs sharing one deal's first pass on a real model (docs/architecture.md, Checks, and how PCs share them). It runs only through
 // npm run e2e:live, and is skipped otherwise.
-// Light: every call goes to Haiku (unless PUNCHLIST_LIVE_ROUTING=1), with a cap on calls per PC.
+// Light: every call goes to the configured fast model (unless PUNCHLIST_LIVE_ROUTING=1), with a cap on calls per PC.
 //   npm run e2e:live -- tests/e2e/live-split.test.ts
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import { pair, aiOf, roots, allEnded, logOf } from './splitKit';
 import { put, pdf } from './kit';
-import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
+import { claudeTestService } from '../backend/claudeTestService';
+import { claudeTiers } from '../fixtures/claudeTiers';
 import { liveModels } from '../../src/backend/model';
 import { itemsIn } from '../backend/reviewKit';
 
@@ -24,9 +25,13 @@ afterAll(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: t
 
 describe.skipIf(!KEY)('two PCs sharing a first pass on Claude (live)', () => {
   it('both PCs check the list together: every item comes to a result once, and both show the same', async () => {
-    const models = liveModels(process.env, CLAUDE_MODELS);
-    const svcA = claudeService({ key: KEY!, models, maxCalls: 30, who: 'Office' });
-    const svcB = claudeService({ key: KEY!, models, maxCalls: 30, who: 'Laptop' });
+    const models = liveModels(process.env, claudeTiers);
+    const svcA = claudeTestService(undefined, {
+      key: KEY!, models, maxCalls: 30, who: 'Office', maxRetries: undefined,
+    });
+    const svcB = claudeTestService(undefined, {
+      key: KEY!, models, maxCalls: 30, who: 'Laptop', maxRetries: undefined,
+    });
     const room = (dir: string) => {
       put(dir, '01 Finance/Credit Agreement.pdf', pdf('Clause 21.3 Distribution lock-up. The Borrower may make a Distribution only if the historic DSCR is at least 1.25x. Clause 7.1 Final Maturity Date: June 30, 2041.', 2));
       put(dir, '01 Finance/Term sheet signed.pdf', pdf('Term sheet. Distribution lock-up DSCR 1.30x. Signed by the Lenders and the Borrower on November 4, 2026', 2));

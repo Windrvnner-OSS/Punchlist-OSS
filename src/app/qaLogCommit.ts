@@ -4,7 +4,7 @@ import { ok, type Result } from '../domain/result';
 import type { LogWrite } from '../domain/logWrite';
 import { sameContent } from '../domain/versions';
 import { RecordQaLogExport } from './commands/qaLogs';
-import { keptClashes, takeLogEdits } from './qaLogCells';
+import { keptClashes, takeLogEdits, type KeptClash } from './qaLogCells';
 import { settleKeptLogEdits, type WrittenTable } from './qaLogFile';
 import type { Store } from './store';
 
@@ -18,10 +18,8 @@ export type ExportOutcome =
       updated: number;
       /** questions that took in cells changed in the log */
       changed: number;
-      /**
-       * questions where an edit kept aside and the log each changed a cell, with the log's value kept
-       */
-      clashed: number[];
+      /** Rows where an edit kept aside and the log each changed a cell, with the log's value kept. */
+      clashed: KeptClash[];
       /**
        * edits kept aside filed in the archive with some of their changes not in the log,
        * nor reported in `clashed`
@@ -101,7 +99,8 @@ export async function finishLogWrite(
   qs: Question[], held: LogWrite['sent'], written: SavedTable, saved: SavedLogWrite,
 ): Promise<ExportResult & { retryTake?: true }> {
   const { plan, kept } = written;
-  const { asked, clash } = keptClashes(written, qs);
+  const clashed = keptClashes(written, qs);
+  const asked = new Set(clashed.map(({ row }) => row));
   const settle = () => settleKeptLogEdits(files, log, kept, asked);
   const settleThen = async <E extends object>(result: E): Promise<E & { unmerged?: number }> => {
     const unmerged = await settle();
@@ -130,7 +129,6 @@ export async function finishLogWrite(
     if (!rec.ok) return settleThen({ ...rec, undo });
   }
   const unmerged = await settle();
-  const clashed = clash;
   return { ...ok({
     status: 'written' as const, path: qaLogPath(log), archive, added, answered, updated,
     changed: Object.keys(changed).length, clashed, unmerged, unread: plan.unread,

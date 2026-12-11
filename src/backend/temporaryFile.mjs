@@ -135,6 +135,7 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
   } catch (error) {
     if (error?.code === 'EEXIST') throw error;
     linkError = error;
+    options.reportLinkFailure?.(error);
   }
   try {
     options.beforeCopy?.();
@@ -274,9 +275,10 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
     // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
     placeWithoutReplacing(isolated, target, mode, { independent: true, restoreDisplaced: false });
   };
-  let restoreUnverified = restoreDisplaced;
+  // Exclusive-copy cleanup can be isolating partial bytes. Only restore unverified retained artifacts.
+  let restoreUnverified = discard || !!retained;
   guardMovedFile(() => {
-    const owned = matchesIsolatedClaim(isolated, claim, matches);
+    const owned = inspectIsolatedClaim(isolated, claim, matches);
     // Once inspected, only the settlement below decides whether this file should return to the live name.
     restoreUnverified = false;
     if (!owned) {
@@ -306,6 +308,16 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
       : new Error(message, { cause: error });
     throw Object.assign(failure, { targetOccupied: (failedRestore?.recovery ?? error)?.code === 'EEXIST' });
   });
+}
+
+function inspectIsolatedClaim(isolated, claim, matches) {
+  try {
+    return matchesIsolatedClaim(isolated, claim, matches);
+  } catch (error) {
+    // #2108: Retry a transient inspection failure before leaving a peer attachment displaced.
+    reportWorkingFile(error);
+    return matchesIsolatedClaim(isolated, claim, matches);
+  }
 }
 
 function matchesIsolatedClaim(isolated, claim, matches) {

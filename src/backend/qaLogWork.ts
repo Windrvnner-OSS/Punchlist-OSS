@@ -167,13 +167,13 @@ async function mergeKeptCopy(
   });
 }
 
-/** #2108: Note transient failures without filing their retained edits. */
+/** #2108: Log failed reads and leave transient failures for the next read. */
 function keptCopyRefused(error: unknown, edit: KeptEdit, files: KeptEdit[]) {
+  noted(error, `reading the kept edit ${edit.name}`);
   if (isRefusal(error)) {
     if (files.at(-1) !== edit) files.push(edit);
     return;
   }
-  noted(error, `filing the kept edit ${edit.name}`);
   if (files.at(-1) === edit) files.pop();
 }
 

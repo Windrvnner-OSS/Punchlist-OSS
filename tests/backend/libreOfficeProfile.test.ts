@@ -92,6 +92,17 @@ async function expectLockedStaleProfileRecovery(profile: string, stale: string, 
 }
 
 describe('a settings folder belongs to the process named in its folder name', () => {
+  it('keeps profile listing errors distinct from an empty settings directory', async () => {
+    const profile = scratch();
+    const denied = Object.assign(new Error('profile listing denied'), { code: 'EACCES' });
+    const list = vi.spyOn(fs, 'readdirSync').mockImplementationOnce(() => { throw denied; });
+    try {
+      await expect(holdFolder(profile)).rejects.toMatchObject({ cause: denied });
+    } finally {
+      list.mockRestore();
+    }
+  });
+
   it('two runs at once get two folders and a freed folder is reused', async () => {
     const profile = scratch();
     const first = await holdFolder(profile);

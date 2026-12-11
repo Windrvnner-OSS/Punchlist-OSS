@@ -13,7 +13,8 @@ export interface MeaningCoverage {
 
 export interface MeaningRanking {
   result: Result<Map<string, number>>;
-  status: MeaningIndexStatus;
+  /** Absent when the failure measured nothing. */
+  status?: MeaningIndexStatus;
   missingModel?: boolean;
   /** The requested replacement is missing, but the previous model can still rank its indexed records. */
   missingReplacement?: string;
@@ -74,6 +75,7 @@ export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
         return true;
       } catch (error) {
         rememberMissing(model, error);
+        if (!missing.has(model)) throw error;
         noted(error, 'checking the meaning model before publishing the index');
         return false;
       }

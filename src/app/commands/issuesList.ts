@@ -5,7 +5,7 @@
  * Undo removes the findings the import made and takes off the marks it added, and nothing else.
  */
 import { z } from 'zod';
-import { define, type Upsert, type AuditDraft } from '../command';
+import { define, type Upsert, type AuditDraft, type PlanCtx } from '../command';
 import type { State } from '../state';
 import { Finding, DealId, FindingId, ListPoint, Tombstone } from '../../domain/model';
 import { checkFinding } from '../../domain/transitions';
@@ -46,15 +46,46 @@ const ListMark = z.object({
  */
 const sameMark = (a: { doc: string; n: string; text?: string }, b: { doc: string; n: string; text?: string }) => a.doc === b.doc && a.n === b.n && (a.text === undefined || b.text === undefined || wording(a.text) === wording(b.text));
 
+function hasMark(marks: readonly ListPoint[], mark: ListPoint): boolean {
+  return marks.some((existing) => sameMark(existing, mark));
+}
+
+function pointIdAt(dealId: string, mark: ListPoint, repeat: number): string {
+  return derivedId('f', [dealId, mark.doc, mark.n, wording(mark.text), String(repeat)]);
+}
+
 /**
  * A new finding's id, made from the point it comes from: the deal, the list's file id, the point's number and its
  * words (as checklist wording is compared), and how many findings this point already made. Two PCs that import the same
  * list before either has the other's make the same records, so the deal holds each point once, not twice. The count
  * goes up past any id the deal already holds, live or deleted, or that this import has just made: a point a person
- * keeps as its own finding twice over, or brings in again after deleting its finding, is a new finding.
+ * keeps as its own finding twice over, or brings in again after deleting its finding, is a new finding. It returns
+ * the id and that count, which the finding keeps (madeBy).
  */
-function pointId(state: { findings: Record<string, unknown>; tombstones: Record<string, unknown> }, dealId: string, m: ListPoint, made: Map<string, unknown>): string {
-  for (let k = 0; ; k++) { const id = derivedId('f', [dealId, m.doc, m.n, wording(m.text), String(k)]); if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return id; }
+function pointId(
+  state: { findings: Record<string, unknown>; tombstones: Record<string, unknown> },
+  dealId: string,
+  mark: ListPoint,
+  made: Map<string, unknown>,
+) {
+  for (let repeat = 0; ; repeat++) {
+    const id = pointIdAt(dealId, mark, repeat);
+    if (!state.findings[id] && !state.tombstones[id] && !made.has(id)) return { id, repeat };
+  }
+}
+
+/** The finding a new point makes. It keeps the repeat count behind its id (#1608). */
+function madeFinding(
+  made: { id: string; repeat: number },
+  from: { dealId: string; mark: ListPoint; point: { title: string; workstream: string }; at: string;
+    ctx: { at: string; actor: string } },
+) {
+  const { dealId, mark, point, at, ctx } = from;
+  return Finding.parse({
+    id: made.id, dealId, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: point.title,
+    workstream: point.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor,
+    onLists: [{ ...mark, createdRepeat: made.repeat }], aiTitle: true, aiWorkstream: true,
+  });
 }
 
 export function noChangeMessage(waiting: number) {
@@ -70,58 +101,113 @@ export const ImportIssuesListInput = z.object({
   points: z.array(Point).min(1, NOTHING_TO_IMPORT).describe('The list\'s points, in order'),
 });
 
+type IssuesImportPoint = z.infer<typeof Point>;
+type IssuesDestination = ReturnType<typeof issuesListDestinations>[number];
+
+interface ImportWork {
+  findings: Map<string, Finding>;
+  /** The finding ID each point went to, for later points that join it with `after`. */
+  destinations: string[];
+  created: string[];
+  audit: AuditDraft[];
+  joined: number;
+  /** Number of points left waiting because their finding has two versions (#1739). */
+  waiting: number;
+}
+
+/** Work through points in list order so a later point can use an earlier point's destination. */
+function planPoint(
+  state: State, work: ImportWork, point: IssuesImportPoint, position: number,
+  destination: IssuesDestination, mark: ListPoint, dealId: string, ctx: PlanCtx,
+) {
+  if (point.after !== undefined && point.after >= position) {
+    return fail(rejected(`Point ${point.n} joins a point after it`));
+  }
+  const { goes } = destination;
+  const id = typeof goes === 'number' ? work.destinations[goes] : goes?.id;
+  if (id) {
+    work.destinations.push(id);
+    // #1739: Keep the destination for later points, but do not write to a finding in two versions.
+    if (conflictFor(state, id)) {
+      work.waiting++;
+      return;
+    }
+    const finding = work.findings.get(id) ?? state.findings[id];
+    const marks = finding.onLists ?? [];
+    if (!hasMark(marks, mark)) {
+      work.findings.set(id, { ...finding, onLists: [...marks, mark], updatedAt: ctx.at });
+    }
+    work.joined++;
+    return;
+  }
+
+  // Offset by list position so newest-first display preserves the list's order.
+  const at = new Date(Date.parse(ctx.at) - position).toISOString();
+  const made = pointId(state, dealId, mark, work.findings);
+  const finding = madeFinding(made, { dealId, mark, point, at, ctx });
+  const checked = checkFinding(finding);
+  if (!checked.ok) return checked;
+  work.findings.set(finding.id, finding);
+  work.created.push(finding.id);
+  work.destinations.push(finding.id);
+  work.audit.push({ kind: 'created', recordId: finding.id, dealId, text: finding.title });
+}
+
+/** Write findings in first-touch order, appending edit history after the creation history. */
+function importWrites(state: State, dealId: string, work: ImportWork) {
+  const upserts: Upsert[] = [];
+  const marked: { findingId: string; marks: z.infer<typeof ListMark>[] }[] = [];
+  for (const finding of work.findings.values()) {
+    if (work.created.includes(finding.id)) {
+      upserts.push({ kind: 'finding', record: finding, expectedRev: null });
+      continue;
+    }
+    const previous = state.findings[finding.id];
+    const previousMarks = previous.onLists ?? [];
+    const added = (finding.onLists ?? []).filter((mark) => !hasMark(previousMarks, mark));
+    upserts.push({ kind: 'finding', record: finding, expectedRev: previous.rev });
+    const marks = added.map(({ doc, list, n, text, at }) => ({ doc, list, n, text, at }));
+    marked.push({ findingId: finding.id, marks });
+    work.audit.push({ kind: 'edited', recordId: finding.id, dealId, text: LISTED });
+  }
+  return { upserts, marked };
+}
+
+/** Only an import that writes has an inverse and can add findings to the index. */
+function importResult(state: State, dealId: string, work: ImportWork) {
+  const { upserts, marked } = importWrites(state, dealId, work);
+  const { created, joined, waiting, audit } = work;
+  if (!upserts.length) return ok({ upserts: [], audit: [], message: noChangeMessage(waiting) });
+  return ok({
+    dealId, upserts, audit,
+    index: created.length ? { dealId, add: created.map((id) => ({ kind: 'finding' as const, id })) } : undefined,
+    inverse: { command: 'RevertIssuesList', input: { dealId, created, marked } },
+    message: `Imported ${plural(created.length, 'finding')} · ${num(joined)} already raised`
+      + (waiting ? ` · ${noChangeMessage(waiting)}` : ''),
+  });
+}
+
 export const ImportIssuesList = define({
   name: 'ImportIssuesList',
   description: 'Bring in an advisor\'s issues list: each point becomes a finding or goes on one that is already there',
   confirms: false,
   input: ImportIssuesListInput,
-  targets: (_s, i) => [...new Set(i.points.flatMap((p) => (p.join ? [p.join] : [])))],
+  targets: (_state, input) => [...new Set(input.points.flatMap((point) => (point.join ? [point.join] : [])))],
   plan(state, input, ctx) {
-    const d = state.deals[input.dealId];
-    if (!d) return fail(notFound('Deal not found', input.dealId));
-    const work = new Map<string, Finding>(); const created: string[] = []; const of: string[] = []; const audit: AuditDraft[] = [];
-    let joined = 0;
-    let waiting = 0;
-    const findings = Object.values(state.findings).filter((finding) => finding.dealId === d.id);
+    const deal = state.deals[input.dealId];
+    if (!deal) return fail(notFound('Deal not found', input.dealId));
+    const work: ImportWork = {
+      findings: new Map(), destinations: [], created: [], audit: [], joined: 0, waiting: 0,
+    };
+    const findings = Object.values(state.findings).filter((finding) => finding.dealId === deal.id);
     const destinations = issuesListDestinations(findings, { docId: input.doc, doc: input.list }, input.points);
-    for (const [k, p] of input.points.entries()) {
-      if (p.after !== undefined && p.after >= k) return fail(rejected(`Point ${p.n} joins a point after it`));
-      const { text, goes } = destinations[k];
-      const mark: ListPoint = { doc: input.doc, list: input.list, n: p.n, text, at: ctx.at };
-      const id = typeof goes === 'number' ? of[goes] : goes?.id;
-      // #1739: A point on a finding with two versions waits without blocking other points.
-      if (id && conflictFor(state, id)) {
-        of.push(id);
-        waiting++;
-        continue;
-      }
-      if (id) {
-        const f = work.get(id) ?? state.findings[id];
-        if (!(f.onLists ?? []).some((m) => sameMark(m, mark))) work.set(id, { ...f, onLists: [...(f.onLists ?? []), mark], updatedAt: ctx.at });
-        of.push(id); joined++; continue;
-      }
-      // a new finding. All are raised at the same moment, a millisecond apart, so that the list, newest first, keeps the list's order
-      const at = new Date(Date.parse(ctx.at) - k).toISOString(); const fid = pointId(state, d.id, mark, work);
-      const f = Finding.parse({ id: fid, dealId: d.id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, title: p.title, workstream: p.workstream, raisedAt: at, body: [mark.text], origin: 'human', raisedBy: ctx.actor, onLists: [mark], aiTitle: true, aiWorkstream: true });
-      const chk = checkFinding(f); if (!chk.ok) return chk;
-      work.set(fid, f); created.push(fid); of.push(fid);
-      audit.push({ kind: 'created', recordId: fid, dealId: d.id, text: f.title });
+    for (const [position, point] of input.points.entries()) {
+      const destination = destinations[position];
+      const mark = { doc: input.doc, list: input.list, n: point.n, text: destination.text, at: ctx.at };
+      const failure = planPoint(state, work, point, position, destination, mark, deal.id, ctx);
+      if (failure) return failure;
     }
-    const upserts: Upsert[] = []; const marked: { findingId: string; marks: { doc: string; list: string; n: string }[] }[] = [];
-    for (const f of work.values()) {
-      if (created.includes(f.id)) { upserts.push({ kind: 'finding', record: f, expectedRev: null }); continue; }
-      const was = state.findings[f.id]; const added = (f.onLists ?? []).filter((m) => !(was.onLists ?? []).some((x) => sameMark(x, m)));
-      upserts.push({ kind: 'finding', record: f, expectedRev: was.rev }); marked.push({ findingId: f.id, marks: added.map((m) => ({ doc: m.doc, list: m.list, n: m.n, text: m.text, at: m.at })) });
-      audit.push({ kind: 'edited', recordId: f.id, dealId: d.id, text: LISTED });
-    }
-    if (!upserts.length) return ok({ upserts: [], audit: [], message: noChangeMessage(waiting) });
-    return ok({
-      dealId: d.id, upserts, audit,
-      index: created.length ? { dealId: d.id, add: created.map((id) => ({ kind: 'finding' as const, id })) } : undefined,
-      inverse: { command: 'RevertIssuesList', input: { dealId: d.id, created, marked } },
-      message: `Imported ${plural(created.length, 'finding')} · ${num(joined)} already raised`
-        + (waiting ? ` · ${noChangeMessage(waiting)}` : ''),
-    });
+    return importResult(state, deal.id, work);
   },
 });
 
@@ -310,10 +396,14 @@ export const RestoreIssuesList = define({
  */
 /** whether the finding's id is the one its first point gives: the list made it. Kept per record, as the ids are hashes */
 const madeOf = new WeakMap<Finding, boolean>();
-const madeBy = (f: Finding) => {
-  let own = madeOf.get(f); if (own !== undefined) return own;
-  const m = f.onLists![0]; own = false; for (let k = 0; !own && k < 10; k++) own = derivedId('f', [f.dealId, m.doc, m.n, wording(m.text), String(k)]) === f.id;
-  madeOf.set(f, own); return own;
+const madeBy = (finding: Finding) => {
+  const cached = madeOf.get(finding);
+  if (cached !== undefined) return cached;
+  const mark = finding.onLists![0];
+  const own = mark.createdRepeat !== undefined
+    && pointIdAt(finding.dealId, mark, mark.createdRepeat) === finding.id;
+  madeOf.set(finding, own);
+  return own;
 };
 const asMade = (f: Finding) => f.updatedAt === f.createdAt && f.aiTitle === true && f.aiWorkstream === true
   && f.status === 'open' && !f.reviewed && !f.updated && !f.ownWords && !f.note && !f.sources.length

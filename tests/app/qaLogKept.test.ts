@@ -425,3 +425,23 @@ describe('an edit kept aside in the log\'s folder', () => {
     expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},sroe on 3,`); expectFiledCopy(folder);
   }, 120_000);
 });
+
+it('reports a clash on an unmatched log row without assigning it a question number', async () => {
+  const { folder, store, dealId } = await setup();
+  try {
+    const log = path.join(folder, FILE);
+    const question = 'Workbook-only question';
+    fs.writeFileSync(log, edited(fs.readFileSync(log, 'utf8'), { 9: ['', question, '', ''] }));
+    const first = (source: string) => edited(source, { 9: ['', question, 'First saved answer', ''] });
+    const second = (source: string) => edited(source, { 9: ['', question, 'Current saved answer', ''] });
+    await raced(folder, store, dealId, first, second);
+    later();
+    const result = await updateQaLog(store, dealId);
+    expect(result).toMatchObject({ kind: 'updated', clashed: 1, counts: { unmerged: 0 } });
+    expect(lines(log)[9]).toBe(`,${question},Current saved answer,`);
+    expect(archive(folder).some(({ s }) => s.includes(`,${question},First saved answer,`))).toBe(true);
+  } finally {
+    store.closing();
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
+}, 120_000);

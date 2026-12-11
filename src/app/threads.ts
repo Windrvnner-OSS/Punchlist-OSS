@@ -11,6 +11,7 @@ import { plainCited } from '../domain/citedValue';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { isDeepStrictEqual } from 'node:util';
 import type { ConversationEvent } from '../ports/conversations';
+import { noted } from '../ports/errorNotes';
 import { modelThreadSchema } from '../ports/modelThread';
 import { fail, ok, settled } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
@@ -168,7 +169,10 @@ export function versionedModelThread(
 /** what the chat agent did for an answer, as it is kept with the answer */
 const Research = z.object({ steps: z.array(z.object({ kind: z.enum(['search', 'read', 'stop']), text: z.string(), result: z.string(), done: z.boolean(), found: z.array(z.object({ where: z.string(), quote: z.string() })).optional() })), ms: z.number(), read: z.object({ docs: z.number(), of: z.number() }).optional() });
 // Drop a bad handle list while keeping the saved chat.
-const ListedHandles = modelThreadSchema.shape.listedHandles.catch(undefined);
+const ListedHandles = modelThreadSchema.shape.listedHandles.catch(({ error }) => {
+  noted(error, 'reading stored conversation handles');
+  return undefined;
+});
 
 /** The model service's conversation an answer left, as it is kept with the answer. */
 const Thread = modelThreadSchema.extend({

@@ -18,6 +18,7 @@ export function placeWithoutReplacing(
     created?: () => void;
     beforeCopy?: () => void;
     independent?: boolean;
+    reportLinkFailure?: (error: unknown) => void;
   },
 ): void;
 export function fileClaimAt(target: string, claimed: import('node:fs').BigIntStats): 'same' | 'other' | 'unknown';

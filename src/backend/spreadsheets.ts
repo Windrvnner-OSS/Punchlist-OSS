@@ -15,13 +15,14 @@ import type { SpreadsheetCodec } from '../ports';
 import { errorText, failedAs, failedWith, ok, fail, invalid } from '../domain/result';
 import {
   cellsAsShown, encodeLike, exportDocument, exportSheetName, isWorkbook, readCsv, readSheetTable,
-  type Sheet, type SheetEdit,
 } from '../domain/sheets';
+import type { Sheet, SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
 import { decodeText } from '../domain/textEncoding';
 import { editXlsx } from './xlsxEdit';
 import { refusal } from './refusal';
 import { makeStagingFolder } from './temporaryFile.mjs';
+
 async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: string): Promise<Sheet[]> {
   const dir = makeStagingFolder(os.tmpdir());
   try {
@@ -95,6 +96,7 @@ export function libreOfficeSheets(convert: Converter, readError?: (error: unknow
     } } : {}),
   };
 }
+
 /** Restore characters the intermediary ODF cannot carry without alteration (#1153). */
 function restoreExportText(bytes: Uint8Array, sheet: string, rows: (string | number)[][]): Uint8Array {
   const steps: SheetEdit[] = [];
@@ -107,6 +109,7 @@ function restoreExportText(bytes: Uint8Array, sheet: string, rows: (string | num
   }
   return steps.length ? editXlsx(bytes, sheet, steps) : bytes;
 }
+
 /** a workbook's or CSV's own content refusing a step (a formula, a totals row, invalid text) will do so again */
 function refusingContent<T>(edit: () => T): T {
   try {

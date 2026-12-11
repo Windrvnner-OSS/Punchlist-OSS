@@ -12,15 +12,21 @@ const PDF = /\.pdf$/i;
 export function propertiesOfOffice(parts: ZipPackage): FileProperties {
   const properties: FileProperties = {};
   for (const part of OFFICE_PARTS) {
-    const content = partText(parts, part);
-    if (content !== null) properties[part] = content;
+    try {
+      const content = partText(parts, part);
+      if (content !== null) properties[part] = content;
+    } catch (error) {
+      noted(error, `reading the property part ${part}`);
+      // An unreadable property part leaves the others available.
+    }
   }
   return properties;
 }
 
 type PdfMetadata = { info: object; metadata: { getRaw(): string } | null };
 
-export function propertiesOfPdf(meta: PdfMetadata): FileProperties {
+export function propertiesOfPdf(meta: PdfMetadata | null): FileProperties {
+  if (!meta) return {};
   const properties = Object.fromEntries(Object.entries(meta.info).map(([key, value]) =>
     [key, typeof value === 'string' ? value : JSON.stringify(value)]));
   const xmp = meta.metadata?.getRaw();
@@ -30,12 +36,15 @@ export function propertiesOfPdf(meta: PdfMetadata): FileProperties {
 
 export const supportsFileProperties = (name: string): boolean => OFFICE.test(name) || PDF.test(name);
 
-/** #1800: A file may have text but still need its original metadata read again. */
-export function needsFileProperties(name: string, properties?: FileProperties): boolean {
+/** #1800: An empty map settles properties for these bytes. Only an absent map still needs a read. */
+export function needsFileProperties(properties: FileProperties | undefined, name: string): boolean {
   return properties === undefined && supportsFileProperties(name);
 }
 
-/** Retry all read and decode failures without saving partial properties (#1800). */
+/**
+ * A failed read of the bytes can be retried. Bytes that cannot be decoded carry no properties
+ * and are not read again while unchanged (#1800).
+ */
 export async function fileProperties(
   name: string, bytes: () => Uint8Array | Promise<Uint8Array>,
 ): Promise<FileProperties | undefined> {
@@ -53,6 +62,6 @@ export async function fileProperties(
     return propertiesOfPdf(await pdfMetadata(content));
   } catch (error) {
     noted(error, `reading the properties of ${name}`);
-    return undefined;
+    return {};
   }
 }

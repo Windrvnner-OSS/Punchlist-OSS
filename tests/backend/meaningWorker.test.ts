@@ -1,11 +1,10 @@
 // @vitest-environment node
 import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
+import { copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MessagePort, Worker } from 'node:worker_threads';
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { buildWorker } from './meaningWorkerBuildKit';
 import {
   bundledMeaningModels, hostMeaning, startMeaningWorker, type MeaningWorkerOptions,
@@ -17,52 +16,11 @@ import { resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
 import { installErrorNotes, noted } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
+import { fixture, releaseEncode, root, searches, start, waitForEncode } from './meaningWorkerKit';
 
-// Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
-
-let root: string;
-let fixture: string;
-const searches: MeaningSearch[] = [];
 const WORKER_TIMEOUT = 'The meaning search worker did not respond in time.';
-beforeAll(async () => {
-  root = await mkdtemp(path.join(os.tmpdir(), 'meaning-worker-'));
-  fixture = path.join(root, 'worker.mjs');
-  await buildWorker('tests/backend/meaningWorkerFixture.ts', fixture);
-});
-afterEach(async () => {
-  vi.useRealTimers();
-  await Promise.all(searches.splice(0).map((search) => search.close()));
-});
-afterAll(async () => {
-  if (root) await rm(root, { recursive: true, force: true });
-});
-function start(name: string, retries = 0, inactivityMs?: number) {
-  const gate = new Int32Array(new SharedArrayBuffer(8));
-  const spawn = vi.fn((options: MeaningWorkerOptions) =>
-    new Worker(fixture, { workerData: { ...options, gate: gate.buffer } }));
-  const search = startMeaningWorker({
-    localPath: path.join(root, name), modelPath: root, model: 'small', retries, inactivityMs,
-  }, spawn);
-  searches.push(search);
-  return { search, gate, spawn };
-}
 async function* batches(...texts: string[]) {
   for (const text of texts) yield [text];
-}
-async function waitForEncode(gate: Int32Array): Promise<void> {
-  // The fixture runs on a real thread and notifies gate[0] when its encode starts; the test deadline bounds the wait.
-  // Node 22 has `Atomics.waitAsync`; the compiler's library target does not list it yet
-  const { waitAsync } = Atomics as unknown as {
-    waitAsync(array: Int32Array, index: number, value: number): { async: boolean; value: unknown };
-  };
-  const waiting = waitAsync.call(Atomics, gate, 0, 0);
-  if (waiting.async) await waiting.value;
-}
-function releaseEncode(gate: Int32Array): void {
-  Atomics.store(gate, 1, 1);
-  Atomics.notify(gate, 1);
 }
 
 test('acknowledges encoded batches and serves a waiting rank between batches', async () => {
@@ -114,8 +72,9 @@ test('a rank that exhausts its restart budget leaves later calls free to share a
   const { search, spawn } = start('rank-recovery', 1);
   const docs = ['first', 'second', 'second'];
   const status = { serving: null, indexed: 0, total: 2, unembedded: 2 };
+  // A transport failure measured nothing, so it carries no invented coverage (audit row 104).
   expect(await search.rank('deal', 'exit', docs)).toEqual({
-    result: { ok: false, error: { kind: 'failed', message: 'The meaning search worker stopped.' } }, status,
+    result: { ok: false, error: { kind: 'failed', message: 'The meaning search worker stopped.' } },
   });
   expect(spawn).toHaveBeenCalledTimes(2);
 
@@ -135,7 +94,6 @@ test('a silent worker times out overlapping requests and leaves the next call fr
   const [ranked, needed] = await Promise.allSettled([rank, needs]);
   expect(ranked).toEqual({ status: 'fulfilled', value: {
     result: { ok: false, error: { kind: 'failed', message: WORKER_TIMEOUT } },
-    status: { serving: null, indexed: 0, total: 2, unembedded: 2 },
   } });
   expect(needed).toMatchObject({ status: 'rejected', reason: { message: WORKER_TIMEOUT } });
   expect(spawn).toHaveBeenCalledTimes(1);

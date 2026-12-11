@@ -70,21 +70,19 @@ function trackLogTake(
   return cells;
 }
 
-/** A clash in the file is reported against the matching app question. */
-export function keptClashes(
-  { plan, kept }: SavedTable, questions: Question[],
-) {
-  const asked = new Set<number>();
-  const numbers = new Set<number>();
-  if (kept?.clashes.length) {
-    const matches = new Map([...plan.rowOf].map(([id, index]) => [index, id]));
-    const byId = new Map(questions.map(({ id, n }) => [id, n]));
-    for (const index of kept.clashes) {
-      const number = byId.get(matches.get(index) ?? '');
-      if (number === undefined) continue;
-      asked.add(index);
-      numbers.add(number);
-    }
-  }
-  return { asked, clash: [...numbers].sort((left, right) => left - right) };
+export interface KeptClash {
+  row: number;
+  questionNumber?: number;
+}
+
+/** Retain each clash by table row even when it has no matching app question (evidence projection audit). */
+export function keptClashes({ plan, kept }: SavedTable, questions: Question[]): KeptClash[] {
+  if (!kept?.clashes.length) return [];
+  const matches = new Map([...plan.rowOf].map(([id, index]) => [index, id]));
+  const byId = new Map(questions.map(({ id, n }) => [id, n]));
+  return kept.clashes.map((row) => {
+    const id = matches.get(row);
+    const questionNumber = id === undefined ? undefined : byId.get(id);
+    return questionNumber === undefined ? { row } : { row, questionNumber };
+  });
 }
