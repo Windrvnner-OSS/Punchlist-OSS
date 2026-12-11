@@ -433,7 +433,9 @@ export class AgentRun {
   private selectForRead(doc: DealDoc, workbook?: WorkbookPage): Sent {
     const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
     const sent = this.open(doc.dealId, doc.rec, false);
-    sent.workbook = workbook;
+    // Cells shown by an earlier ranged read of this workbook stay citable (#2248).
+    const earlier = sent.workbook?.shown;
+    sent.workbook = workbook?.shown && earlier ? { ...workbook, shown: [...earlier, ...workbook.shown] } : workbook;
     if (!alreadyOpened) this.pendingRead.add(sent);
     return sent;
   }

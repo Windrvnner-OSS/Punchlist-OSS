@@ -170,11 +170,13 @@ export function pageWorkbook(
     target = rectangle.value;
   }
   const { page, remaining } = target ? firstPage(target, limit, !!selection) : { page: null, remaining: [] };
+  const shown = page ? [page] : [];
   return ok({
     text: !page && selection ? renderWorkbook(sheets, [sheetTitle(selection.layout.sheet)])
-      : renderRanges(sheets, page ? [page] : []),
+      : renderRanges(sheets, shown),
     remaining: selection ? remaining : [...remaining, ...later],
     partial: true,
+    shown,
   });
 }
 
