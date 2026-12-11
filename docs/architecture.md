@@ -646,9 +646,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
   next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
   and prevents any replacement from starting.
-- **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
-  threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
-  grid, labeled by sheet and cell. Cited cells use grid values.
+- **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
+  directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
+  Shared model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
   settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is

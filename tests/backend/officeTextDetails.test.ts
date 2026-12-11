@@ -53,3 +53,11 @@ it('does not index a Word deleted-text element as current text', () => {
   const xml = wordPart('<w:p><w:r><w:t>Current</w:t></w:r><w:r><w:delText>Removed</w:delText></w:r></w:p>');
   expect(officeText(zipOf({ 'word/document.xml': xml }), 'Changes.docx').text).toBe('Current\n');
 });
+
+it('keeps nonbreaking hyphens and encoded symbols in Word run order', () => {
+  const xml = wordPart(
+    '<w:p><w:r><w:t>non</w:t><w:noBreakHyphen/><w:t>re</w:t><w:softHyphen/><w:t>course</w:t>' +
+    '<w:sym w:font="Wingdings" w:char="F0FC"/></w:r></w:p>',
+  );
+  expect(officeText(zipOf({ 'word/document.xml': xml }), 'Terms.docx').text).toBe('non‑re\u00ADcourse\uF0FC\n');
+});
