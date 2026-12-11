@@ -17,7 +17,6 @@ Start with these documents:
 - [docs/decisions.md](docs/decisions.md) lists the decisions in force.
 - [docs/design.md](docs/design.md) describes the terminal commands and output.
 - [docs/linking-design.md](docs/linking-design.md) describes the parts, not yet built, of the design that links checklist items to findings and Q&A questions.
-- [docs/facts-design.md](docs/facts-design.md) describes the deal facts record, not yet built (#67).
 - [docs/blackline-provenance-design.md](docs/blackline-provenance-design.md) describes when a blackline is a main
   source (built).
 - [docs/review-prompt.md](docs/review-prompt.md) is the adversarial review prompt for every pull request.

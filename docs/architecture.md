@@ -557,7 +557,7 @@ failure log, and folder search can learn the rule again from the saved placement
 ## Storage shared between PCs
 
 The shared store is a directory of files. OneDrive syncs those files between PCs in the automatic setup. A person
-can select a different folder manually. The Windows sync status still checks for the OneDrive process (#111).
+can select a different folder manually. The Windows sync status checks for the OneDrive process (#111).
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
 The local Undo journal and its receipt recovery are in `operationJournal.ts`, with file replay and maintenance in
