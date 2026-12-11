@@ -1,7 +1,7 @@
 // @vitest-environment node
 import type Anthropic from '@anthropic-ai/sdk';
 import { expect, it } from 'vitest';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { fakeApi } from './claudeStandIn';
 import { dealList } from './dealList';
@@ -32,7 +32,7 @@ function room(count: number) {
       return { text: JSON.stringify({ items }) };
     },
   });
-  const claude = claudeService({ key: 'test', fetch: api.fetch });
+  const claude = claudeTestService(api, { maxRetries: undefined });
   const service = { ...claude, converse: undefined, outputLimit: () => 16_000 };
   const world = setup(() => ({ items: [] }), { d1: [agreement] }, {
     service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
