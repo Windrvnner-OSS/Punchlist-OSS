@@ -8,6 +8,7 @@ import { control } from '../control';
 import { chained, expected, whenSettled, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { parseSignInAddress } from '../domain/signInAddress';
+import { noted } from '../ports/errorNotes';
 import { accessToken } from './accessToken';
 import type { Credential } from '../backend/signInToken';
 
@@ -219,13 +220,13 @@ async function callbackPort(server: Server, options: OAuthOptions, io: BrowserSi
     await listen(server, preferredPort, io.signal);
     return (server.address() as AddressInfo).port;
   }
-  server.listen(registeredPort, HOST);
   try {
+    server.listen(registeredPort, HOST);
     await once(server, 'listening', { signal: io.signal });
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    const cannotListen = code === 'EADDRINUSE' || code === 'EPERM' || code === 'EACCES';
-    if (!io.pasted || !cannotListen) throw error;
+    if (!io.pasted) throw error;
+    expected(error, 'EADDRINUSE', 'EPERM', 'EACCES');
+    noted(error, 'the account sign-in loopback could not bind, so the callback address can be pasted');
   }
   return registeredPort;
 }

@@ -175,6 +175,7 @@ async function startBackend(o: BackendStart) {
   const convert = libreOfficeConverter({ soffice: o.soffice, profile: libreOfficeProfile });
   return resultValue(await startHost({
     install,
+    ownsInstall: true, // startOwned acquired the exclusive endpoint before calling startBackend.
     backendOptions: (sharedPath, person) => ({
       sharedPath, localPath, workPath, person,
       label: real ? os.hostname() : 'Test host',

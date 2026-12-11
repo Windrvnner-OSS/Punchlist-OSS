@@ -162,7 +162,8 @@ are read and applied in batches, with one state publication per batch.
   Every page includes `meaningIndex` for the full eligible inventory, including empty and out-of-range pages.
   `indexed/total` tracks the requested model, and `unembedded` counts documents without vectors for the serving model.
   Keyword ranking returns null status.
-  A failed meaning read carries its error and available status through the catalog. The catalog and
+  A missing model falls back to keyword ranking and records the error in the failure log. Other meaning failures
+  carry their error and available status through the catalog. The catalog and
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
@@ -314,7 +315,8 @@ ended without confirming, naming the log folder.
 
 `src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. LibreOffice is found by
 `findSoffice` in `src/backend/soffice.ts`, the one search the host launch uses, and the converter is given the path it
-finds: the bundled copy, then the installed locations, then PATH. `team` uses the configured
+finds: the bundled copy, then the installed locations, then PATH. A failed startup discovery retains its diagnostic.
+Only a completed search that finds no LibreOffice suggests installing it. `team` uses the configured
 shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
 authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
 and restores the previous folder on a refused switch.
@@ -325,8 +327,11 @@ local changes. Status keeps the service error. The connection probe retries the 
 and applies it to the same Store. A newer sign-in revision still makes the app read-only while its session loads.
 An unreadable saved folder still prevents the host from starting.
 
-The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
-or retained draft replies. If the local first-sighting times for pending drafts from another PC cannot be read,
+The local Store saves a heartbeat while it has work to recover. After acquiring the exclusive install endpoint,
+`main.ts` tells `startHost` to ignore heartbeats left before
+startup. Direct callers of `startHost` honor the saved heartbeat by default. On startup the host loads deals with
+pending operations, retained replies or draft requests that may not have received a reply.
+If the local first-sighting times for pending drafts from another PC cannot be read,
 the Store keeps those drafts pending and uses the existing `STALE_MS` recovery timer to retry the read before
 deciding whether to give them up.
 Attachment recovery reads the saved carry queue when the Store is ready. A temporary read failure leaves the
@@ -382,6 +387,8 @@ stopped command's model calls end instead of running to their limit.
   waits for it.
 - **Order of `stop host`.** The host fires its stopping signal before it waits for replies in flight, quiesces the
   Store, drains work or drains the backend, so a command still connected ends and the drain completes.
+
+The domain helper [`mergeStopSignals`](../src/domain/stopSignals.ts) combines optional stop signals in input order.
 
 Commands that stop with their caller: `MakeDealMemo`, `DealBrief`, `CheckAnswer`, `CheckSuggestion`
 (a stop frees its pair and does not mark it failed), the issues list, checklist and unresolved previews and retries,
@@ -478,9 +485,10 @@ New work on that deal from the current install invalidates the approval, includi
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
 Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
-If the inverse lands before its journal write succeeds, receipt recovery marks the original operation undone at
-that same revision. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist
-additions keep Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
+If the inverse lands before its journal write succeeds, receipt recovery checks the original revision and settles
+both receipts together when their persisted bases still match. Discard checks the durable revision under the lock it
+shares with Retry. Hosted checklist additions keep Undo. Hosted draft batches run the approved questions while sign-in
+and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -520,7 +528,9 @@ The shared store is a directory of files. OneDrive syncs those files between PCs
 can select a different folder manually. The Windows sync status still checks for the OneDrive process (#111).
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
-The local Undo journal and its receipt recovery are in `operationJournal.ts`.
+The local Undo journal and its receipt recovery are in `operationJournal.ts`, with file replay and maintenance in
+`journalFile.ts`. One host owns the private journal for the active shared folder. Install carry copies the exact
+journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
   split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
@@ -539,13 +549,19 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   conflict is open, `deleted` hides only entries or copies whose snapshots match a competing version. When a deal
   is deleted on one PC, another PC keeps changes the deleting PC hadn't seen as a recovered copy
   (`src/domain/recovered.ts`).
-- **A local copy guards against sync loss.** Change files still compare both copies line by line and restore lost
-  lines. The comparison hint expires after a minute, and appending does not renew it. The pending-attempt sidecar
-  guards refused changes (`src/backend/localChanges.ts`).
-  Checks and document observations freeze exact recovery bytes privately before placement. Until shared placement
-  is verified, a saved draft does not advance replay. Conversations are saved locally first. All three replay
-  verified sealed saves and retain previously verified history when a shared listing is partial. Round completion
-  and attachment indexing jobs use a sealed effect claim before dispatch.
+- **A local copy guards against sync loss.** Each PC keeps its own files outside the synced folder and restores
+  any lines that the shared copy loses, even when the shared folder lost all of them and the PC lost its install
+  files too.
+  The two copies are compared line by line, never by size alone. A file is skipped only when this run compared it
+  within the last minute and neither copy's size or time has changed since. Appending does not renew the hint.
+  Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
+  (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
+  Checks and document observations freeze exact recovery bytes privately before placement and commit to shared
+  storage first. Until shared placement is verified, a saved draft does not advance replay. If the local write
+  then fails, heal restores it from the shared copy. Conversations commit one sealed save at a time locally and
+  heal shares the same bytes if they could not be sent. Conversations stay Pending until shared delivery is
+  verified. All three replay verified sealed saves and retain previously verified history when a shared listing
+  is partial. Round completion and attachment indexing jobs use a sealed effect claim before dispatch.
 
   Every sealed save uses the same private recovery format. The exclusive publisher writes its exact bytes to a
   `<stem>.<pid>-<uuid>.sealed` file before reserving a small, schema-gated JSON state with an `input` reference.
@@ -560,7 +576,20 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   for proof signals `SaveNotConfirmed` with the retained save ID and cause. A committed save stays committed
   even if projection or a follow-up fails. Attachment indexing retries only after a verified release, within
   the current indexing pass's retry limit. Once spent, the job stays held with its cause until the next pass.
-- **The undo journal never leaves the PC.** Its entry is checked before a line is written and settled afterward, so a save that is cut off stays pending. A damaged journal is set aside, and its complete entries are still read.
+- **The undo journal never leaves the PC.** Its entry is checked before a shared line is written and settled afterward,
+  so an interrupted save stays pending. One checksummed UTF-8 frame contains each transaction, including both
+  sides of an Undo link when they are written together. First placement is staged and flushed. Later transactions
+  append to the canonical file and sync it before acknowledging success. A failed append is not acknowledged on
+  visibility alone. If its exact frame is present, the owning host must sync that generation before acknowledging it.
+- **Journal reads verify the current generation.** An unchanged file needs no payload read. Verified growth reads
+  only the appended bytes. Replacement, shrinkage, and uncertain reads force replay from the start. An unreadable
+  journal can show its last readable state but cannot authorize a mutation or a mixed shared commit.
+- **Journal damage preserves the evidence.** The exact damaged file is set aside. Reads offer whole verified
+  transactions. A torn tail is removed after archival. Other damage is removed on the next normal write by staging
+  the surviving frames in order. If archival fails, the damaged file is not overwritten.
+- **Obsolete journal bytes pay for compaction.** Once obsolete bytes cover the size of a checkpoint, the host stages
+  one frame per live receipt. Each receipt keeps its revision, input and Undo links. The host reopens the canonical
+  generation after replacement. File flush and atomic rename do not imply directory sync or power-loss guarantees.
 - **Files are written safely.** A file that is replaced in full is written beside the old file, flushed, and then moved over it. When a sync client or virus scanner holds a file, the app waits briefly for it.
   `src/backend/temporaryFile.mjs` is the one place that does it, for every file the app keeps for itself (records, state,
   the saved sign-in, the host key, exports). Folders the app makes for itself are readable by their owner only (0700,
@@ -778,8 +807,9 @@ recorded for a later command.
   `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
-  page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
-  reports a read error. The backend takes the meaning index through an optional composition dependency.
+  page reader keeps whole documents, clean-draft context and existing citation assembly. A missing model uses keyword
+  ranking instead. Other meaning rank failures report a read error. The backend takes the meaning index through an
+  optional composition dependency.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays

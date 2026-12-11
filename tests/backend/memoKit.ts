@@ -5,7 +5,7 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { Mem, memRepo, type MemRepo } from '../adapters/memRepo';
 import { recordMatches } from './reviewKit';
 
-export  { Mem } from '../adapters/memRepo';
+export { Mem } from '../adapters/memRepo';
 
 export type Call = { model: string; prompt: string };
 let tick = 0;
