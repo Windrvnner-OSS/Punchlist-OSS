@@ -16,7 +16,7 @@ import type { Tombstone } from '../../domain/model';
 import { ImportPath, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
 import { pageField, paged } from './reads';
-import { importLists, qaImportApplyOutput, qaImportPreviewOutput } from './qaImportOutput';
+import { appliedRows, importLists, qaImportApplyOutput, qaImportPreviewOutput } from './qaImportOutput';
 import { selectedIntake } from '../intakeFile';
 import { previewReads } from './previewReads';
 import { QaPath, qaPathRefusal, readQaPath } from './qaImportPath';
@@ -190,18 +190,11 @@ export const ApplyQaImport = defineAction({
     const { input } = given.value;
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
-    let unreadStatus: string[] = [];
-    const done = await store.dispatch({
-      ...ImportQuestions,
-      plan(state, canonical, ctx) {
-        const planned = ImportQuestions.plan(state, canonical, ctx);
-        if (planned.ok) unreadStatus = (planned.value as ImportPlan).unreadStatus;
-        return planned;
-      },
-    }, commandInput(input));
-    if (done.ok) filePreviews.clear(store, input.dealId);
-    const unread = combinedUnread(given.value.read?.unread ?? [], unreadStatus);
-    return done.ok ? ok(importedCounts(store, done.value, input, unread)) : done;
+    const capture = captureImportPlan();
+    const done = await store.dispatch(capture.command, commandInput(input));
+    if (!done.ok) return done;
+    filePreviews.clear(store, input.dealId);
+    return ok(importedResult(store, done.value, input, capture.plan(), given.value.read?.unread ?? []));
   },
 });
 
@@ -211,8 +204,26 @@ function commandInput({ path: _path, previewId: _previewId, ...input }: Input) {
   };
 }
 
-function importedCounts(store: Store, done: { opId: string; unchanged?: boolean }, input: Input, unread: string[]) {
-  const notes = { skippedRows: input.skippedRows ?? [], ...(unread.length ? { unread } : {}) };
+// Capture the plan that runs inside the Store queue, including the replan after hosted approval.
+function captureImportPlan() {
+  let plan: ImportPlan;
+  const command: typeof ImportQuestions = {
+    ...ImportQuestions,
+    plan(state, input, ctx) {
+      const result = ImportQuestions.plan(state, input, ctx);
+      if (result.ok) plan = result.value as ImportPlan;
+      return result;
+    },
+  };
+  return { command, plan: () => plan };
+}
+
+function importedResult(
+  store: Store, done: { opId: string; unchanged?: boolean }, input: Input, plan: ImportPlan, unreadCells: string[],
+) {
+  const unread = combinedUnread(unreadCells, plan.unreadStatus);
+  const rows = appliedRows(input, plan, store.get().ops[done.opId]?.results);
+  const notes = { rows, skippedRows: input.skippedRows ?? [], ...(unread.length ? { unread } : {}) };
   if (done.unchanged) {
     return { opId: undefined, created: 0, updated: 0, restored: 0, ...notes, undo: undefined };
   }
@@ -266,9 +277,9 @@ export async function prepareHostedQaImport(
   if (!notes.ok) return notes;
   const state = store.get();
   const canonical = commandInput(input);
-  let unread: string[] = [];
+  const capture = captureImportPlan();
   const pending = prepareGuardedCommand(store, {
-    command: ImportQuestions, input: canonical, submissionId, hostedRequest: input,
+    command: capture.command, input: canonical, submissionId, hostedRequest: input,
     observe: (state) => observeImport(state, dealId, notes.value),
     shouldConfirm: () => true,
     affected: (_observation, plan) => plan.upserts.filter(({ kind }) => kind === 'question')
@@ -278,7 +289,7 @@ export async function prepareHostedQaImport(
       })),
     impact: (plan) => {
       const preview = importPreviewOf(state, canonical, plan as ImportPlan);
-      unread = combinedUnread(given.value.read?.unread ?? [], preview.unreadStatus ?? []);
+      const unread = combinedUnread(given.value.read?.unread ?? [], preview.unreadStatus ?? []);
       const page = qaPreviewPage({ ...preview, previewId: previewIdOf(input) }, 'rows');
       return unread.length ? { ...page, unread } : page;
     },
@@ -290,7 +301,8 @@ export async function prepareHostedQaImport(
       const applied = await pending.value.run();
       if (!applied.ok || applied.value.kind !== 'command') return applied;
       filePreviews.clear(store, dealId);
-      return ok({ kind: 'action' as const, data: importedCounts(store, applied.value, input, unread) });
+      const data = importedResult(store, applied.value, input, capture.plan(), given.value.read?.unread ?? []);
+      return ok({ kind: 'action' as const, data });
     },
   });
 }
