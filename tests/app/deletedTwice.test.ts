@@ -332,7 +332,10 @@ describe('at deal scale: 2,000 questions and 240 crossed deletes', { concurrent:
   deleteBatches('keeps opposite choices', [120, 120, 120], (pause) => crossDeletesAndChoices(deal, pause));
 
   deleteBatches('resolves or restores every question', [120, 120], async (pause) => {
+    const started = Date.now();
     const counts = await deleteWorkCounts(() => restoreAfterSecondChoice(deal, pause));
+    const elapsed = Date.now() - started;
+    expect(elapsed, `Resolve and restore took ${elapsed} ms`).toBeLessThan(20_000);
     const changes = deal.split.length + deal.twice.length;
     expect(counts.questions).toBeLessThanOrEqual(4 * deal.questions.length + 32 * changes);
     expect(counts.transactions).toBeLessThanOrEqual(4 * changes);

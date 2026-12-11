@@ -80,6 +80,21 @@ it.each(['start', 'exit'])('falls back to the launcher and logs the exact helper
   expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
 });
 
+it('quarantines the profile when taskkill reports that the process was not found', async () => {
+  const { launcher, helper, log, failure, completion } = await startOffice();
+  const stderr = 'ERROR: The process was not found.\r\n';
+  helper.stderr.write(stderr);
+  helper.emit('close', 128, null);
+  await vi.advanceTimersByTimeAsync(0);
+  launcher.emit('exit', 0, null);
+  await completion;
+  expect(failure).toHaveBeenCalledWith(expect.any(StillRunning));
+  expect(launcher.kill).toHaveBeenCalledExactlyOnceWith('SIGKILL');
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({
+    text: expect.stringContaining(`${taskkill} exit 128: ${stderr}`),
+  }));
+});
+
 it('requires launcher exit even after successful tree delivery', async () => {
   const { launcher, helper, failure, completion } = await startOffice();
   helper.emit('close', 0, null);

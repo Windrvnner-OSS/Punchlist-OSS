@@ -74,6 +74,7 @@ import {
   currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
 import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
+import { serviceHealthOf, type Mine, type ShareFault } from './checkRoundMembership';
 import { checkOwnership } from './checkOwnership';
 import { stopCut } from './stopCut';
 import { readAfterEachAnswer } from './openCheck';
@@ -526,7 +527,6 @@ function refusesToolMode(error: unknown, hasResults: boolean): boolean {
 /** a call that waited for a sign-in as long as it may (src/backend/signInToken.ts): the service may be fine, nobody is signed in to it */
 const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined)?.signedOut;
 
-type ShareFault = 'service' | 'storage' | 'other';
 const STORAGE_AWAY = "The Punchlist folder can't be reached.";
 const PART_FAILED = 'A check part failed.';
 
@@ -4922,27 +4922,6 @@ export function nodeAi(o: AiOptions) {
   const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
-  /** what this PC is doing in a deal's round */
-  interface Mine {
-    round: string;
-    epoch: number;
-    lastRenew: number;
-    rejoin: boolean;
-    timer: ReturnType<typeof setInterval> | null;
-    running: Promise<unknown> | null;
-    ticking: boolean;
-    tries: number;
-    failingSince?: number;
-    nextTry?: number;
-    /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
-    signedOut?: boolean;
-    noOwnerSince?: number;
-    /** what the last failed share said, kept for the check's refusal when this PC leaves */
-    lastCause?: string;
-    lastQuota?: ReturnType<typeof quotaFailure>;
-    lastFault?: ShareFault;
-    left: boolean;
-  }
   const mine = new Map<string, Mine>();
   /** who owns this PC's work on each round: the commands waiting on it, or the app (#2009) */
   const ownership = checkOwnership(o.stopping);
@@ -5140,15 +5119,6 @@ export function nodeAi(o: AiOptions) {
   /** The model service's state is the PC's, not the round's: a PC that yields to another round keeps it (#2009). */
   /** the round a PC left for an older one: its service state, as late as its last batch reports it, goes with the PC */
   const yieldedFrom = new Map<string, Mine>();
-  const serviceHealthOf = (from?: Mine) => from ? {
-    tries: from.tries,
-    failingSince: from.failingSince,
-    nextTry: from.nextTry,
-    signedOut: from.signedOut,
-    lastCause: from.lastCause,
-    lastQuota: from.lastQuota,
-    lastFault: from.lastFault,
-  } : {};
   /** Replace local membership while keeping the service health of the round this PC left (#2009). */
   function installRoundMembership(dealId: string, roundId: string, st?: Mine): Mine {
     if (st?.timer) clearInterval(st.timer);

@@ -240,7 +240,10 @@ describe('2,400 questions and 390 crossed deletes', { concurrent: false, shuffle
 
   deleteBatches('resolves clashes and restores deleted questions', [120, 120, 150, 120], async (pause) => {
     const { A, B, dealId, initial } = deal;
+    const started = Date.now();
     const counts = await deleteWorkCounts(() => resolveAndRestore(A, B, dealId, crossed, pause));
+    const elapsed = Date.now() - started;
+    expect(elapsed, `Resolve and restore took ${elapsed} ms`).toBeLessThan(30_000);
     const changes = 3 * crossed.split.length + crossed.twice.length + crossed.typed.length;
     expect(counts.questions).toBeLessThanOrEqual(8 * initial.length + 32 * changes);
     expect(counts.transactions).toBeLessThanOrEqual(4 * changes);

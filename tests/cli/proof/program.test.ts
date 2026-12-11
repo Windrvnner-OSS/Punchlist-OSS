@@ -42,8 +42,8 @@ vi.mock('node:child_process', async (importOriginal) => ({
       child.unref = () => { fakeChild.helperDisposed = true; };
       if (fakeChild.status !== 'stall') {
         setTimeout(() => {
-          if (fakeChild.status === 5) stderr.write('permission denied');
-          else fakeChild.kill();
+          if (fakeChild.status === 0) fakeChild.kill();
+          else stderr.write(fakeChild.status === 128 ? 'ERROR: The process was not found.' : 'permission denied');
           child.emit('close', fakeChild.status, null);
         }, 1);
       }
@@ -213,8 +213,8 @@ async function onWindowsTransport(status: number | 'stall', run: () => Promise<v
   }
 }
 
-test.each([0, 128])('managed taskkill accepts status %s and uses the real command description', async (status) => {
-  await onWindowsTransport(status, async () => {
+test('managed taskkill accepts status 0 and uses the real command description', async () => {
+  await onWindowsTransport(0, async () => {
     const child = startChild(approval('never'));
     const stop = child.stop('hard');
     await vi.advanceTimersByTimeAsync(2);
@@ -225,12 +225,15 @@ test.each([0, 128])('managed taskkill accepts status %s and uses the real comman
   });
 }, processTimeout);
 
-test('managed taskkill keeps stderr and tries direct delivery on a real status failure', async () => {
-  await onWindowsTransport(5, async () => {
+test.each([
+  { status: 5, stderr: 'permission denied' },
+  { status: 128, stderr: 'ERROR: The process was not found.' },
+])('managed taskkill keeps stderr and tries direct delivery on exit $status', async ({ status, stderr }) => {
+  await onWindowsTransport(status, async () => {
     const child = startChild(approval('never'));
     const outcome = child.stop('hard').catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(2);
-    expect(await outcome).toMatchObject({ cause: { message: 'taskkill exit 5: permission denied' } });
+    expect(await outcome).toMatchObject({ cause: { message: `taskkill exit ${status}: ${stderr}` } });
     expect(fakeChild.helperDisposed).toBe(true);
     expect(fakeChild.fallback).toBe(1);
   });

@@ -1,5 +1,5 @@
-// This is the installed in-process TypeScript parser. TypeScript 7's root entry has no parser API.
-import { parseSync } from 'rolldown/experimental';
+// Reuse the in-process parser entry point used by scripts/function-spans.mjs.
+import { parseSync } from 'vite';
 
 export type Ast = { type: string; start: number; end: number; [field: string]: unknown };
 export const isAst = (value: unknown): value is Ast =>

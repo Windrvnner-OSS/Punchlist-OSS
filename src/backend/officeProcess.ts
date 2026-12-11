@@ -47,7 +47,7 @@ const invokeTaskkill: InvokeTaskkill = (file, args) => new Promise((resolve, rej
   });
 });
 
-/** `taskkill` ends a program and everything it started; code 128 says it was already gone. */
+/** Only a successful helper confirms the tree stop (#2130). */
 async function taskkillTree(pid: number, invoke: InvokeTaskkill): Promise<Error | null> {
   const { SystemRoot: systemRoot } = process.env;
   if (!systemRoot) return new Error('the Windows system folder (SystemRoot) is not set');
@@ -63,7 +63,7 @@ async function taskkillTree(pid: number, invoke: InvokeTaskkill): Promise<Error 
 }
 
 function taskkillFailure({ code, stderr, signal, command = 'taskkill' }: TaskkillResult): Error | null {
-  if (code === 0 || code === 128) return null;
+  if (code === 0) return null;
   const status = signal ? `stopped by ${signal}` : `exit ${code}`;
   return new Error(`${command} ${status}${stderr ? `: ${stderr}` : ''}`);
 }

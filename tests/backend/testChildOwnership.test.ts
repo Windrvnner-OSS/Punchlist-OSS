@@ -38,6 +38,22 @@ it.each([
   expect(scanChildOwnership('tests/new.test.ts', fixture)).not.toEqual([]);
 });
 
+it.each([
+  `const proc = process;
+const load = proc.getBuiltinModule;
+const cp = load.call(proc, 'node:child_process');
+const unmanaged = cp?.spawn(process.execPath, ['-e', '']);
+void unmanaged;`,
+  "const proc = process; const load = proc.getBuiltinModule; load.apply(proc, ['node:fs']);",
+  "const proc = process; const load = proc.getBuiltinModule; Reflect.apply(load, proc, [specifier]);",
+  "const load = createRequire(import.meta.url); Reflect.apply(load, undefined, [specifier]);",
+  "const load = require; load[method](undefined, specifier);",
+])('rejects an unresolved loader invocation %s', (fixture) => {
+  expect(scanChildOwnership('tests/new.test.ts', fixture)).toEqual(expect.arrayContaining([
+    expect.stringContaining('unproven loader reference:'),
+  ]));
+});
+
 const readTest = (file: string) => fs.readFileSync(path.resolve(__dirname, '../..', file), 'utf8');
 
 it('keeps the guard verdict when fixture declarations and script lines move', () => {
@@ -116,6 +132,8 @@ it.each([
 it.each([
   "import { Worker } from 'node:worker_threads'; new Worker('worker');",
   "const harmless = 'node:child_process'; expect(harmless).toBeTruthy();",
+  "const load = require; const fs = load('node:fs');",
+  "const load = createRequire(import.meta.url); const helper = load('./helper.cjs');",
 ])('does not confuse permitted code with a launch bypass %s', (fixture) => {
   expect(scanChildOwnership('tests/allowed.test.ts', fixture)).toEqual([]);
 });

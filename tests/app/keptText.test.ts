@@ -67,11 +67,22 @@ describe('unsent text', () => {
       .toMatchObject({ ok: false, error: { kind: 'notFound' } });
   });
 
+  const expected = portfolioQuestions().map((text, index) => ({
+    text, target: `question:q${String(index).padStart(4, '0')}:response`,
+  }));
+
+  it('saves and lists 2,000 drafts through the local adapter within 20 seconds', async () => {
+    const made = make();
+    const started = Date.now();
+    for (const input of expected) resultValue(await keep(made, input));
+    const listed = resultValue(await read(made));
+    expect(listed.texts.map(({ target, text }) => ({ target, text }))).toEqual(expected);
+    const elapsed = Date.now() - started;
+    expect(elapsed, `Saving and listing drafts took ${elapsed} ms`).toBeLessThan(20_000);
+  });
+
   it('holds 2,000 targets, each saved and listed in order', async () => {
     const made = make();
-    const expected = portfolioQuestions().map((text, index) => ({
-      text, target: `question:q${String(index).padStart(4, '0')}:response`,
-    }));
     const local = made.store.services.local;
     let saved: unknown;
     let reads = 0;

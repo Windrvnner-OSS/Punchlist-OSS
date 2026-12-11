@@ -5,7 +5,7 @@ import { at, type Ast, isAst, items, name, type Syntax } from './testChildOwners
 export const base = (specifier: string) => specifier.replace(/^node:/, '');
 export const literals = (node?: Ast) => node?.type === 'Literal' ? name(node) : undefined;
 
-const loaderTargets = new Set(['require', 'module#require', 'createRequire loader', 'process#getBuiltinModule']);
+export const loaderTargets = new Set(['require', 'module#require', 'createRequire loader', 'process#getBuiltinModule']);
 
 function identifierTarget(syntax: Syntax, node: Ast, seen: Set<Ast>) {
   const binding = syntax.binding(node);

@@ -14,11 +14,12 @@ import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import {
-  base, beginEdit, buildFixture, cleanFixture, deferred, fixture, fixtureCall, gate, instrumentHostLifecycle,
+  base, beginEdit, buildFixture, cleanFixture, deferred, fixture, fixtureCall, gate,
   output, processHost,
   processTimeout, readDurable, seed, undo, registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 import { seedPortfolio } from './hostLifecyclePortfolio';
+import './hostLifecycleInstrumentation';
 import './hostLifecycleStore';
 import './dispatchCatalog';
 import './dispatchCatalogConflicts';
@@ -26,12 +27,6 @@ import './dispatchCatalogAdmission';
 import './dispatchCatalogConfirmation';
 beforeAll(() => buildFixture(), processTimeout);
 afterAll(() => cleanFixture(), processTimeout);
-test('instruments host source with CRLF line endings', () => {
-  const source = readFileSync('src/host/main.ts', 'utf8').replace(/\r?\n/g, '\r\n');
-  const { transform } = instrumentHostLifecycle();
-  const transformed = transform(source, '/src/host/main.ts');
-  expect(transformed).toContain("fixture.control.send('public retired');");
-});
 test('killing the caller after the journal barrier leaves one durable edit and one Undo', async () => {
   const options = fixture();
   const input = await seed(options);

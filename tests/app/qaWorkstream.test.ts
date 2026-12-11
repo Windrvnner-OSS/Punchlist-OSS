@@ -71,5 +71,12 @@ describe('the workstream choices at deal scale (#1739)', () => {
     qaWorkstreamChoices(many);
     const redrawn = draw(many);
     expect(redrawn).toEqual({ choices: distinct.choices, trims: distinct.trims, visits: many.length });
+    // Keep main's fastest-of-five elapsed bound alongside the operation-count proof.
+    const elapsed = Math.min(...Array.from({ length: 5 }, () => {
+      const started = performance.now();
+      qaWorkstreamChoices(many);
+      return performance.now() - started;
+    }));
+    expect(elapsed, `Redrawing the workstream choices took ${elapsed} ms`).toBeLessThan(3);
   });
 });
