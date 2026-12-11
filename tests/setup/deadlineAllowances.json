@@ -411,6 +411,14 @@
       "processReason": "Took 1.89 s alone and 2.05 s under suite load."
     }
   ],
+  "tests/backend/check-open-gaps.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 20000,
+      "count": 2,
+      "processReason": "First pass: 1.33 s alone, 6.119 s loaded. Deep check: 1.61 s alone, 6.077 s loaded."
+    }
+  ],
   "tests/backend/check-scale.test.ts": [
     {
       "kind": "test",

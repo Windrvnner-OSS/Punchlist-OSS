@@ -1,10 +1,11 @@
 // @vitest-environment node
 // A process's start time tells a pid's current owner from an earlier process that had the same pid.
-import { runSyncOutput, startChild } from '../processChild';
+import { runSyncOutput, startChild, stopLifecycleHost } from '../processChild';
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expect, it, vi } from 'vitest';
 import { holdsProcess, parseProcStat, processRunning, processStartTime } from '../../src/backend/processIdentity';
+import * as identity from '../../src/backend/processIdentity';
 import { makeZombie } from '../backend/zombieProcess';
 
 const readStart = (pid: number) => processStartTime(pid, {
@@ -12,6 +13,33 @@ const readStart = (pid: number) => processStartTime(pid, {
     timeout, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   }),
 });
+
+it('stops a detached Linux host that exits during the identity read', async () => {
+  if (process.platform !== 'linux') return;
+  const gone = Object.assign(new Error('ESRCH: no such process, read'), { code: 'ESRCH', syscall: 'read' });
+  const stat = vi.spyOn(identity, 'linuxStat').mockReturnValue(null).mockImplementationOnce(() => {
+    throw gone;
+  });
+  try {
+    await expect(stopLifecycleHost({ pid: 2 ** 22 + 54321, start: '1' }, 'detached host')).resolves.toBeUndefined();
+  } finally {
+    stat.mockRestore();
+  }
+}, processTimeout);
+
+it('keeps the original read failure when a detached Linux host cannot be identified', async () => {
+  if (process.platform !== 'linux') return;
+  const denied = Object.assign(new Error('EACCES: permission denied, read'), { code: 'EACCES', syscall: 'read' });
+  const stat = vi.spyOn(identity, 'linuxStat').mockReturnValue(null).mockImplementationOnce(() => {
+    throw denied;
+  });
+  try {
+    const stop = stopLifecycleHost({ pid: 2 ** 22 + 54321, start: '1' }, 'detached host');
+    await expect(stop).rejects.toHaveProperty('cause', denied);
+  } finally {
+    stat.mockRestore();
+  }
+}, processTimeout);
 
 it('gives this process the same start time every time', () => {
   const first = readStart(process.pid);

@@ -354,8 +354,15 @@ export function runSyncOutput(file: string, args: readonly string[], options: Sy
 export type ProofHostHandoff = Readonly<{ pid: number; start: string }>;
 
 function linuxHostStart(pid: number) {
-  const stat = linuxStat(pid);
-  return stat?.state === 'Z' ? null : stat?.start ?? null;
+  try {
+    const stat = linuxStat(pid);
+    return stat?.state === 'Z' ? null : stat?.start ?? null;
+  } catch (error) {
+    // Linux can open /proc/<pid>/stat just before the host exits, then report ESRCH when reading it.
+    if (!isKind(error, 'ESRCH')) throw error;
+    noted(error, 'reading the identity of an exited detached host');
+    return null;
+  }
 }
 
 function hostIdentityLookup(name: string, phases: ChildPhases, pid: number) {
@@ -413,10 +420,6 @@ function checkedHostSignals(
   const timeLeft = (by: number) => !stopped && waitBefore(phases.clock, by) !== undefined;
   const same = async (by: number) => await lookup.start(by) === handoff.start;
 
-  function direct(signal: NodeJS.Signals) {
-    return signalProofHost(pid, signal);
-  }
-
   return {
     same,
     async hard() {
@@ -426,10 +429,10 @@ function checkedHostSignals(
         return null;
       }
       if (!timeLeft(phases.hardBy)) return new Error(`No hard delivery time for ${name}`);
-      if (process.platform !== 'win32') return direct('SIGKILL');
+      if (process.platform !== 'win32') return signalProofHost(pid, 'SIGKILL');
       const error = await killTree(pid, taskkill.invoke);
       if (error && timeLeft(phases.hardBy) && await same(phases.hardBy) && timeLeft(phases.hardBy)) {
-        const failure = direct('SIGKILL');
+        const failure = signalProofHost(pid, 'SIGKILL');
         if (failure) noted(failure, `direct signal for ${name}`);
       }
       return error;
@@ -442,7 +445,7 @@ function checkedHostSignals(
         if (!current) {
           ended();
         } else if (!forced && timeLeft(phases.workBy)) {
-          const failure = direct('SIGTERM');
+          const failure = signalProofHost(pid, 'SIGTERM');
           if (failure) noted(failure, `requesting shutdown of ${name}`);
         }
       }, (error) => noted(error, `requesting shutdown of ${name}`));

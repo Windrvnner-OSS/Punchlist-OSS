@@ -39,7 +39,7 @@ describe('rechecks 100 open gaps of 2,000 items on unchanged documents', { concu
     });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
-  });
+  }, 20_000);
 
   it('checks every open gap again and spot-checks only the satisfied items', async () => {
     const searchedBefore = s.agentCalls.length;
@@ -53,7 +53,7 @@ describe('rechecks 100 open gaps of 2,000 items on unchanged documents', { concu
     const deepFrom = s.agentCalls.length;
     val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
     expect(gapsIn(s.agentCalls.slice(deepFrom))).toBe(100);
-  });
+  }, 20_000);
 });
 
 it('a gap keeps its search trail when the search for it again cannot be read', async () => {
