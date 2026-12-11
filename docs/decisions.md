@@ -924,12 +924,11 @@ decisions. Beyond it, these rules apply:
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
   check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
 
-## Deal facts
+## Deal memory notes
 
-The deal facts follow docs/facts-design.md, which covers only what is not yet built (#67).
-
-- A fact is reviewed with the same Reviewed mark as a finding (#67).
-- A deleted fact that a later document states again comes back as a new fact (#67).
+- Decision: A deal's memory replaces a separate fact record; the app keeps no second list of deal facts.
+- Decision: A note has no Reviewed mark.
+- Decision: A deleted note that a later document states again comes back as a new note.
 
 ## Built, awaiting confirmation
 
