@@ -2,27 +2,28 @@
 // A lost terminal frees its long command and keeps completed work (#2009).
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { profile, until } from '../cli/proof/program';
+import { until } from '../cli/proof/program';
 import { done, type Pc } from '../cli/proof/team';
 import { pdf, put } from '../e2e/kit';
-import { stopProof, startCheckedTeam } from './cliProofDraftResumeKit';
-import { holdsUnder, killCli, noFailures, startCli, type Holds } from './cliProofStopKit';
+import { QUESTIONS, startDraftTeam, stopProof } from './cliProofDraftResumeKit';
+import { killCli, noFailures, startCli, type Holds } from './cliProofStopKit';
 import { processTimeout } from './hostLifecycleHarness';
 import { hasHostOffice } from './hostWorkData';
 
 const office = test.skipIf(!hasHostOffice);
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const fixture = stopProof('stop-every');
+const fixture = stopProof('stop-every', QUESTIONS);
 let pc: Pc;
 let holds: Holds;
 
 /** A shared check's watcher looks every `timings.roundWatch` (10 s): long enough for it to have looked again. */
 const WATCH_TWICE_MS = 12_000;
 
-office('a deal with a checklist and a check', async () => {
-  holds = holdsUnder(fixture.root);
-  pc = profile(fixture.program.file, path.join(fixture.root, 'pc'), holds.env);
-  await startCheckedTeam(pc, fixture.root);
+office('a deal with a checklist, a check and a Q&A log', async () => {
+  const team = await startDraftTeam(fixture.program, fixture.root, { checklist: true });
+  pc = team.client;
+  holds = team.gates;
+  expect(done(await pc.json('questions', '--deal', '1')).total).toBe(QUESTIONS);
   await noFailures(pc);
 }, processTimeout * 6);
 
