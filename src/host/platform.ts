@@ -7,7 +7,7 @@ import type { Backend } from '../backend/compose';
 import { resolvedHostPathKey } from '../backend/hostPath';
 import { hasTeamRecords } from '../backend/teamFolderFiles';
 
-import { savedFolder } from './folderKeeper';
+import { savedFolder, savedFolderOverlap } from './folderKeeper';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 /** The folder inside a person's OneDrive that holds the team's shared records. */
@@ -46,6 +46,16 @@ export function placesFor(
     sharedPath: savedFolder(localPath),
     suggested: oneDrive ? path.join(oneDrive, SHARED_FOLDER) : null,
   };
+}
+
+/** The install's private folders, including the parents of temporary and staged work. */
+export const otherPrivateRoots = (places: Places, preferencesPath: string) =>
+  [places.workPath, places.libreOfficeProfile, preferencesPath];
+
+export function savedSharedFolderProblem(places: Places, preferencesPath: string): string | null {
+  return savedFolderOverlap(
+    places.sharedPath, [places.localPath, ...otherPrivateRoots(places, preferencesPath)],
+  );
 }
 
 /** the person's OneDrive folders as Windows names them, the work account's first */

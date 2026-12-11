@@ -47,6 +47,7 @@ export interface BackendOptions {
   localPath: string;
   /** a folder on this PC for conversions and files being indexed */
   workPath: string;
+  privateRoots?: readonly string[];
   /** this PC's name as the others will see it beside its changes */
   label: string;
   /** who the model service last said is signed in, from a backend this one replaces on the same PC: conversations go on under that person until the session has loaded again */
@@ -152,7 +153,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const index = wordIndex(local);                 // each PC's own, in its local folder
   const indexedPass = new IndexedFirstPass(
     local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId),
-    (dealId) => backend.runningKeyInformation?.(dealId),
+    (dealId) => backend.runningKeyInformation?.(dealId), stopping.signal,
   );
   const failures = failureLog(local);
   // an error ignored on purpose is kept in this PC's failure log
@@ -195,13 +196,16 @@ export function composeBackend(o: BackendOptions): Backend {
   indexedPass.start();
   // what a process that is gone left behind is removed in the background; the sweep never throws
   const sweepEnds = new AbortController();   // also ends when this backend is closed
-  void sweepAtStart({ ...o, installId, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
+  void sweepAtStart({ ...o, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: docs.trimModelStore,
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
-    qaLogs: nodeQaLogs({ convert: o.convert }), failures,
+    qaLogs: nodeQaLogs({
+      convert: o.convert, storageRoots: [o.localPath, o.workPath, o.sharedPath, ...(o.privateRoots ?? [])],
+    }),
+    failures,
     idle: () => indexedPass.idle(),
     stopping: stopping.signal,
     stop: () => stopping.abort(new Error(HOST_STOPPING)),

@@ -5,6 +5,7 @@ import { noun } from './agentPrompts';
 export type FolderFinding = { full: string; short: string; cited: Sent[] };
 type Listing = { before: ReadonlySet<Sent>; line(doc: Sent): string };
 type FindingsFit = { lines: string[]; over: Sent[][]; shown: Set<Sent>; used: number };
+type FamilyFit = { text: string; keep(): void };
 type EvidenceFit = Omit<FindingsFit, 'lines'> & { selected: FolderFinding[] };
 
 const RETRY_HEADING = '\nUnavailable files:';
@@ -16,17 +17,29 @@ export function fitFolderPresentation(
   unavailablePaths: string[],
   listing: Listing,
   room: number,
-  familyBlocks?: (docs: ReadonlySet<Sent>, room: number) => string,
+  fitFamilies?: (docs: ReadonlySet<Sent>, room: number) => FamilyFit,
 ): { names: string; families: string; found: FindingsFit } {
   const paths = [...new Set(unavailablePaths)].map((path) => `\n- ${path}`);
+  let familyRoom = 0;
+  for (;;) {
+    const { names, evidence } = fitCitationsAndPaths(findings, paths, listing, room - familyRoom);
+    const spare = room - names.length - evidence.used;
+    const fitted = fitFamilies?.(evidence.shown, spare);
+    const families = fitted?.text ?? '';
+    if (families.length && families.length > spare && families.length > familyRoom) {
+      familyRoom = families.length;
+      continue;
+    }
+    fitted?.keep();
+    return { names, families, found: expandEvidence(evidence, room - names.length - families.length) };
+  }
+}
+
+function fitCitationsAndPaths(findings: FolderFinding[], paths: string[], listing: Listing, room: number) {
   const reserved = paths.length ? retryReserve(paths, room - evidenceFloor(findings, listing, room)) : [];
-  const findingRoom = room - retryCost(reserved);
-  const evidence = boundedEvidence(findings, listing, findingRoom);
+  const evidence = boundedEvidence(findings, listing, room - retryCost(reserved));
   const names = retryNames(paths, reserved, room - evidence.used);
-  const spare = room - names.length;
-  const families = familyBlocks?.(evidence.shown, spare - evidence.used) ?? '';
-  const found = expandEvidence(evidence, spare - families.length);
-  return { names, families, found };
+  return { names, evidence };
 }
 
 /** Evidence fits as one line with the rest counted, or as all its compact lines. */

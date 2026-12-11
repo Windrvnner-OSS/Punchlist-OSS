@@ -48,7 +48,9 @@ async function submitSignInSecret({ deps, client, report, row }: Context, callba
 }
 
 function redactedSignInFailure(failure: Failure, secrets: string[]): Failure {
-  const { kind, message, cause, ...details } = { ...failure, ...failureParts(failure) };
+  const { kind, ...details } = failure;
+  const { message, cause } = failureParts(failure);
+  if ('cause' in details) delete details.cause;
   // A credential can match a schema key or classification. Only the details' data needs scrubbing.
   const cleaned = Object.fromEntries(Object.entries(details).map(([name, value]) =>
     [name, name === 'reason' ? value : redactedCause(value, secrets)]));

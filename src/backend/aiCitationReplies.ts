@@ -7,7 +7,7 @@ import type { Alike } from './aiRecordProjections';
 import { renderUnits, replyUnits, unitParagraphs } from './citationUnits';
 import { draftOverTarget, withoutDraftCredits } from './draftReply';
 import { replaceFindingLinks } from './findingLinks';
-import { list as listOf, PARAGRAPH_SEAM, prose, word } from './lenient';
+import { list as listOf, PARAGRAPH_SEAM, modelProse, prose, word } from './lenient';
 import type { Seen } from './ownReads';
 import type { presentCitations } from './presentCitations';
 import {
@@ -27,7 +27,7 @@ export const withoutMemoMarks = (text: string) =>
 export function briefProse(
   reply: { paragraphs?: unknown } | null, ids: Set<string>, unid: (text: string, ids: Set<string>) => string,
 ) {
-  return prose(reply?.paragraphs)
+  return modelProse(reply, 'paragraphs')
     .flatMap((p) => p.split(/\n\s*\n/)).filter((p) => p.trim())
     // a link to a finding that is not there becomes plain words
     .map((p) =>

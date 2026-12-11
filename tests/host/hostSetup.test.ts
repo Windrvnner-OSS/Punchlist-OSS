@@ -214,3 +214,16 @@ test('while a folder is being chosen the route reports busy, so other requests s
   await first;
   expect(setup.busy()).toBe(false);
 });
+
+test('the host keeps the damaged preference path and cause in the failure log', async () => {
+  const { host, home, install, setup } = await setupHost();
+  writeFileSync(path.join(install.preferencesPath, 'preferences.json'), '{"prefs":');
+  const selection = { name: 'TeamFolder', input: { folder: teamFolder(home) } } as const;
+  expect(await setup({ method: 'catalog.dispatch', payload: selection })).toMatchObject({ ok: true });
+  const failures = await host.accept(async ({ store }) => ok(store.services.failures?.read()));
+  expect(resultValue(failures)).toContainEqual(expect.objectContaining({
+    what: 'recovering saved preferences',
+    cause: expect.stringContaining(path.join(install.preferencesPath, 'preferences.json.damaged-')),
+  }));
+  expect(JSON.stringify(failures)).toContain('Unexpected end of JSON input');
+});

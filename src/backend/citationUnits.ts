@@ -127,5 +127,14 @@ export function answerUnits(
     const reason = failureText(parsed.error);
     return { correction: `Put the whole answer right. ${reason}\nYour reply:\n${asData(JSON.stringify(reply))}` };
   }
-  return { parsed: false, paragraphs: prose(reply.text) };
+  return { parsed: false, paragraphs: prose(list(reply.text).map(writtenParagraph)) };
 }
+
+/** A paragraph as the model wrote it, a string or the sentences of its units, whatever else they lack. */
+const writtenParagraph = (paragraph: unknown): string =>
+  typeof paragraph === 'string' ? paragraph
+    : list(paragraph).map((unit) => isObject(unit) && typeof unit.sentence === 'string' ? unit.sentence : '').join(' ');
+
+/** Paragraphs of units, whose shape `readCitationUnits` checks: not a list of text members to check as strings. */
+export const isUnitList = (value: unknown): boolean =>
+  Array.isArray(value) && value.length > 0 && value.every(Array.isArray);

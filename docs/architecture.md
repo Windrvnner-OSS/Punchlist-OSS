@@ -264,6 +264,7 @@ and redacts credentials before reporting the terminal error. It caps Retry-After
 and applies jitter only to its own backoff. The direct SDK route keeps the SDK's inner loop. A spend or
 usage cap skips inner retries and uses the outage schedule, showing the provider's own message while the service
 is unavailable.
+A non-text member makes a text list unusable before the caller uses it (#1105).
 Every call gets these retries, however many calls before it failed. A reply still unusable when its tries run out,
 or a JSON repair of one that names such an id, is a failed reply and is never used: a draft or a reassessment then
 goes on to its next try where it has one (once more, then once to the thorough model) and fails after the last; a
@@ -537,6 +538,21 @@ was unreachable.
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
 A corrupt preference or heartbeat file is set aside rather than overwritten with no record of the failure.
+The local-data recovery boundary also covers folder placements and rules, profile, account sign-in and deal selection.
+A damaged file moves to a named copy before defaults can be saved. The CLI reports the copy's path and decoder
+cause on the command's stderr. The host reports them through `punchlist failures`, or on stderr
+if the log is unavailable. If inspection or naming the backup fails after the move, recovery restores the
+original name without replacing a peer. If the disk also refuses restoration, later reads report the retained
+copy instead of treating the missing live name as permission to save defaults. A sole confirmed replacement can
+fill an absent live name, but the retained source and live name never share an inode. The exclusive placement links
+a flushed disposable snapshot where links are available and uses an exclusive copy otherwise. This also keeps
+retained working files for exports and attachments independent of later in-place edits.
+A retained damaged selection leaves no deal selected. For an unreadable slot being replaced, including a folder
+placement, Punchlist folder setting, kept-text target or carry queue, the host retains the exact original file first.
+Unrelated entries stay in place, including entries the editor cannot read. An unreadable install spare that cannot be
+set aside stays untouched when the primary install record is usable.
+A confirmed folder placement is saved before its derived search rule. A rule write refusal is reported in the
+failure log, and folder search can learn the rule again from the saved placement.
 
 ## Storage shared between PCs
 
@@ -545,7 +561,7 @@ can select a different folder manually. The Windows sync status checks for the O
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
 The local Undo journal and its receipt recovery are in `operationJournal.ts`, with file replay and maintenance in
-`journalFile.ts`. One host owns the private journal for the active shared folder. Install carry copies the exact
+`journalFile.ts`. One host owns the private journal for the active Punchlist folder. Install carry copies the exact
 journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
@@ -595,9 +611,13 @@ journal bytes before changing the install metadata.
   export's working file beside the destination. Working folders for document
   copies come from `makeStagingFolder`, and a data room copy is written under a working name and moved into place
   whole. A working file or staging folder carries the pid of the process that made it, and when the backend starts
-  `src/backend/startSweep.ts` removes those whose process is gone, in this PC's folders, the temp folder and this
-  install's part of the team folder. Nothing else is removed, and a leftover that cannot be removed is written to the
-  failure log.
+  `src/backend/startSweep.ts` removes those whose process is gone from this PC's folders and the temp folder.
+  The Punchlist folder cannot be inside, equal to, or contain a local, preference, or working folder, including through
+  links. Selection refuses an overlap. A saved overlap starts in setup without relocating or deleting files.
+  Use `punchlist team --folder <path>` to choose a new folder. Exports and Q&A logs stay outside app storage (#2108).
+  Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
+  Staging that can hold the only complete copy of a failed export is excluded from the sweep.
+  A leftover that cannot be removed is written to the failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 
@@ -637,6 +657,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   check with an unchanged listing. A missing local word-index entry also triggers a read.
 - **Document sightings outlast the file.** The document read returns the last recorded place marked gone when no PC
   sees the file. New journal observations replay after those already read even if the PC clock moves back.
+  Rejected complete lines stay in their journal. Replay counts identical occurrences only once across sync copies
+  and reuses its last rejection set to avoid repeating failure notes. Chat and check prompts report the count
+  without including the rejected text.
 - **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
@@ -1035,7 +1058,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 ## Conversations
 
 A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` commits one
-sealed save on the originating PC, then places the same bytes in the shared folder. Unconfirmed delivery stays
+sealed save on the originating PC, then places the same bytes in the Punchlist folder. Unconfirmed delivery stays
 Pending, and keeps the exact local save for retry. Replay orders events by counter and keeps all visible siblings.
 A correction supersedes only the verified event named by its ID and sealed digest. History shows that link and
 can restore a selected version by publishing a new one.
@@ -1095,6 +1118,7 @@ log, and with none installed the note goes to stderr. The default `settled` mapp
 It shows each distinct provider/model tag along a cause chain and renders aggregate branches in order, without
 following ancestor cycles or showing refused replies. Use `failureText` for a complete Failure diagnostic and
 `failureParts` to keep the headline and cause separate, as ordinary CLI output does.
+A damaged saved sign-in file is kept privately, and its full original parse error stays in the failure log.
 
 `scripts/grit/keep-the-error.grit` rejects unnamed or unused caught errors and replacement errors without a cause.
 A separate production plugin, `scripts/grit/render-the-error.grit`, rejects direct Result message and cause reads

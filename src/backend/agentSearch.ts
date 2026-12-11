@@ -10,7 +10,7 @@ import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
-import { resultError, type Failure } from '../domain/result';
+import { failureParts, resultError, type Failure } from '../domain/result';
 import { interleave } from './meaningRanking';
 import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
@@ -136,7 +136,8 @@ function queryWords(run: AgentRun, query: string): Set<string> {
 function documentReadError(report: Report, error: Failure): void {
   if (error.kind === 'unreachable') throw unreachableRead(error);
   report.out.push(`Documents: ${error.message}.`);
-  if ('cause' in error && error.cause) report.out.push(asData(error.cause));
+  const { cause } = failureParts(error);
+  if (cause) report.out.push(asData(cause));
   report.said.push(error.message);
 }
 

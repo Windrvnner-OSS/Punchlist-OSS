@@ -479,7 +479,7 @@ it('accepts a chat sentence unit without guessing at its punctuation', async () 
 });
 
 it('sends a chat answer not in unit shape back once, then keeps the text the model wrote', async () => {
-  const world = setup(() => ({ text: ['Hello there.', { sentence: 'not a paragraph' }], sources: [] }));
+  const world = setup(() => ({ text: [[{ sentence: 'Hello there.' }]], sources: [] }));
   const result = await world.ai.answer({ dealId: 'd1', message: 'Hello?', history: [], model: 'standard' });
   expect(val(result).text).toBe('Hello there.');
   expect(world.turns).toHaveLength(2);

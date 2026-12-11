@@ -436,17 +436,6 @@ function givenItem(it: ChecklistItem | undefined): { id: string; text: string; h
   return { id, text, heads: headsOf(it ?? {}) };
 }
 
-/** #1162: Validate whole rows before a cut as a reply. Kept here to fit the D3 stop within ai.ts's line budget. */
-export function cutRowsRefused(
-  unusable: (text: string) => boolean | string, rows: unknown[], cutText: string | undefined,
-  keep: (text: string, reason: boolean | string) => void,
-): boolean {
-  const prefix = JSON.stringify({ items: rows });
-  const said = unusable(prefix);
-  if (said) keep(cutText ?? prefix, said);
-  return !!said;
-}
-
 // Use only the item's recorded candidates within this read, never a new ranking or the pooled evidence (#464).
 type IsolateAwayItems = (
   part: ChecklistItem[], docs: DocRecord[], model: string, options: HandfulOptions,

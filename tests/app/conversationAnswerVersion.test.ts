@@ -22,7 +22,7 @@ const key = convKey(scope);
 async function replying(refuseShared = false) {
   const { folder, privateFolder, shared } = fixture();
   const refusal = refuseShared ? vi.spyOn(folder, 'publishExclusiveBytes').mockImplementation(() => {
-    throw Object.assign(new Error('Shared folder full'), { code: 'ENOSPC' });
+    throw Object.assign(new Error('Punchlist folder full'), { code: 'ENOSPC' });
   }) : undefined;
   let person = '';
   const open = () => conversationLog({ shared: folder, local: privateFolder, binding: shared, user: () => person });

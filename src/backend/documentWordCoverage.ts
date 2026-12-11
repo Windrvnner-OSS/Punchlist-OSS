@@ -1,8 +1,9 @@
 /** Check local word-index coverage independently of the shared document records. */
 import fs from 'node:fs';
 import { docIdFor } from '../domain/documentId';
-import type { DocRecord, Listed } from './documents';
+import type { DocPlace, DocRecord, Listed } from './documents';
 import { insideRoot } from './insideRoot';
+import { needsFileProperties } from './fileProperties';
 import { ATTACHED } from './roomPath';
 import type { WordIndex } from './wordIndex';
 
@@ -22,15 +23,20 @@ export function wordsIndexed(
   });
 }
 
-/** Attachments have no folder listing. Retry an available attachment whose local entry is missing. */
-export function attachmentNeedsWords(
+/** Attachments have no folder listing. Retry an available attachment whose words or properties need a read. */
+export function attachmentNeedsRead(
   index: WordCoverage | undefined, dealId: string, attachments: string, records: () => Iterable<DocRecord>,
+  propertySourceMatches: (place: DocPlace, hash: string) => boolean,
 ): boolean {
-  if (!index) return false;
   for (const record of records()) {
-    if (index.has(dealId, record.docId)) continue;
+    const needsWords = index && !index.has(dealId, record.docId);
     for (const place of [record, ...(record.copies ?? [])]) {
       if (place.folder !== ATTACHED) continue;
+      if (!needsWords) {
+        if (!needsFileProperties(record.properties, place.name)) continue;
+        if (propertySourceMatches(place, record.hash)) return true;
+        continue;
+      }
       const file = insideRoot(attachments, place.rel);
       if (file && fs.existsSync(file)) return true;
     }

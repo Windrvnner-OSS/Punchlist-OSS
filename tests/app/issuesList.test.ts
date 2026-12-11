@@ -5,7 +5,7 @@ import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
-import { memRepo, disk } from '../adapters/memRepo';
+import { memRepo, disk, ELSEWHERE } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
@@ -20,7 +20,7 @@ import { ImportIssuesList, RemoveIssuesList, removable, removalImpact } from '..
 import { Undo } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../adapters/local';
-import { dealFindings } from '../../src/app/state';
+import { dealFindings, FIRM } from '../../src/app/state';
 import { Deleted } from '../../src/app/actions/readRecordVersions';
 import { deletedIssuesLists } from '../../src/app/deletedView';
 import { fail } from '../../src/domain/result';
@@ -228,16 +228,16 @@ async function startDeal() {
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id;
-  return { store, dealId };
+  return { store, repo, dealId };
 }
 
 async function dealWith(findings: number) {
-  const { store, dealId } = await startDeal();
+  const { store, repo, dealId } = await startDeal();
   await store.loadDeal(dealId);
   for (let index = 0; index < findings; index++) {
     await store.dispatch(CreateFinding, findingInput(dealId, index), { quiet: true });
   }
-  return { store, dealId, had: findingIds(store, dealId) };
+  return { store, repo, dealId, had: findingIds(store, dealId) };
 }
 
 /** Put the 126 existing findings in one real transaction before testing import and Undo (#130). */
@@ -256,6 +256,48 @@ const points = (had: string[]) => Array.from({ length: 164 }, (_, k) => ({ n: St
   ...(k % 7 === 0 && k < 161 ? { join: had[(k / 7) * 5] } : ({ 60: { after: 25 }, 79: { after: 29 }, 103: { after: 61 }, 141: { after: 112 } } as Record<number, { after: number }>)[k] ?? {}) }));
 
 describe('importing an issues list', () => {
+  it('imports the rest of the list while a point waits on a finding in two versions', async () => {
+    const { store, repo, dealId, had } = await dealWith(1);
+    const target = store.get().findings[had[0]];
+    expect(repo.peer.edit('finding', target.id, { ...target, title: 'Peer version' }, ELSEWHERE)).toBe('conflict');
+    await store.refreshSync();
+
+    const imported = await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: [
+      addMark(target.id, 'A waiting point.', '1'),
+      { n: '2', text: 'A new point.', title: 'Second', workstream: 'Legal' },
+    ] });
+    expectOk(imported);
+    const marked = dealFindings(store.get(), dealId).flatMap(({ onLists }) => onLists ?? []);
+    expect(marked).toMatchObject([{ doc: DOC, n: '2' }]);
+    expect(store.get().ui.toasts.at(-1)?.text).toBe(
+      'Imported 1 finding · 0 already raised · 1 point waits on a finding in two versions',
+    );
+  });
+
+  it('plans writes in first-touch order and audits creations before edits', async () => {
+    const { store, dealId, had } = await dealWith(1);
+    const at = '2026-11-17T10:00:00.005Z';
+    const input = ImportIssuesList.input.parse({ dealId, doc: DOC, list: LIST, points: [
+      addMark(had[0], 'A joined point.', '1'),
+      { n: '2', text: 'A new point.', title: 'Second', workstream: 'Legal' },
+      { n: '3', text: 'Another new point.', title: 'Third', workstream: 'Legal' },
+    ] });
+    const planned = ImportIssuesList.plan(store.get(), input, {
+      at, actor: 'Analyst', firm: FIRM, opId: ids.next('op'), ids, commands: store.commands,
+    });
+    expectOk(planned);
+    const { upserts, audit } = planned.value;
+    expect(upserts.map(({ record }) => record.title)).toEqual([store.get().findings[had[0]].title, 'Second', 'Third']);
+    expect(upserts.slice(1).map(({ record }) => record.raisedAt)).toEqual([
+      '2026-11-17T10:00:00.004Z', '2026-11-17T10:00:00.003Z',
+    ]);
+    expect(audit.map(({ kind, recordId, text }) => [kind, recordId, text])).toEqual([
+      ['created', upserts[1].record.id, 'Second'],
+      ['created', upserts[2].record.id, 'Third'],
+      ['edited', had[0], 'Issues list imported'],
+    ]);
+  });
+
   it('makes 137 findings in the list’s order, joins 27 points, marks every finding a point is on, and Undo takes it all back', async () => {
     const { store, dealId } = await startDeal();
     await seedEarlierFindings(store, dealId, 126);

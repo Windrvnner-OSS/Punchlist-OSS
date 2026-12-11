@@ -11,8 +11,9 @@ import { keepsSourcePlaces } from '../domain/cite';
 import type { Source } from '../domain/model';
 import { noted } from '../ports/errorNotes';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
+import { unusableTextLists } from './retryReason';
 import { overlongText } from './overlongText';
-import { list as listOf, strings, tagDigits, PARAGRAPH_SEAM } from './lenient';
+import { list as listOf, modelStrings, tagDigits, PARAGRAPH_SEAM } from './lenient';
 import { checkedIssues, type CheckedIssue } from './reportCheckedIssues';
 import { isCutOff, withFewerChanges } from './limits';
 import {
@@ -195,6 +196,11 @@ export class ReportRead {
     }
   }
 
+  /** Retain the model's wording for an issue that cannot be placed under a title. */
+  private noteUntitled(row: Record<string, unknown>) {
+    noted(new Error(`Issue has no text title: ${JSON.stringify(row)}`), `reading issues in ${this.rec.name}`);
+  }
+
   /** Classify a reply row before fitting its sources or writing any changes. */
   issueOf(row: Record<string, unknown>, known: Known[]) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
@@ -206,9 +212,9 @@ export class ReportRead {
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
-    if (covering?.closed && !covering.deleted && !title) return { kind: 'unplaced' } as const;
+    if (covering?.closed && !covering.deleted && !title) return { kind: 'untitled' } as const;
     if (covering && !(covering.closed && title)) return { kind: 'covered', finding: covering } as const;
-    if (!title) return { kind: 'ignored' } as const;
+    if (!title) return { kind: 'untitled' } as const;
     const body = unitParagraphs(row, 'body').join(PARAGRAPH_SEAM);
     if (!body) return { kind: 'unplaced' } as const;
     return { kind: 'written', title, body, covering } as const;
@@ -271,8 +277,15 @@ export class ReportRead {
   /** each row of a reply, in order. False when a finding could not be written */
   async takeAll(rows: unknown[], known: Known[]) {
     for (const checked of checkedIssues(this, rows, known)) {
-      if (!checked.row) noted(new Error(checked.problem), 'reading a report issue');
-      else if (!(await this.take(checked.row, checked.issue, known))) return false;
+      if (checked.row) {
+        if (!(await this.take(checked.row, checked.issue, known))) return false;
+        continue;
+      }
+      noted(new Error(checked.problem), 'reading a report issue');
+      if (checked.untitled) {
+        this.noteUntitled(checked.untitled);
+        this.unplaced++;
+      }
     }
     return true;
   }
@@ -288,8 +301,8 @@ export class ReportRead {
       typeof id === 'string' && (id === this.rec.docId || accepted.includes(id)));
     this.current = current ?? null;
     if (family && this.current !== this.rec.docId) return;
-    for (const e of strings(reply.dropped)) {
-      const f = this.priorIssue(e)?.finding;
+    for (const tag of modelStrings(reply, 'dropped')) {
+      const f = this.priorIssue(tag)?.finding;
       if (f) this.dropped.add(f);
     }
   }
@@ -458,7 +471,7 @@ async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>
   const kept = got.rows.slice(0, -1);
   if (!kept.length) return;
   const prefix = JSON.stringify({ issues: kept });
-  const said = await got.unusable(prefix);
+  const said = unusableTextLists({ issues: kept }) || await got.unusable(prefix);
   if (said) return r.k.kept(got.text ?? prefix, said, got.model);
   await r.takeAll(kept, known);
 }

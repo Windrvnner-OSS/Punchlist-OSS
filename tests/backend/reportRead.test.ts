@@ -172,7 +172,7 @@ it.each([false, true])('report and direct check save pieces (rewrite report word
 
 it('names an unrepaired report issue without dropping its valid sibling', async () => {
   const report = doc(202, 'Independent Engineer Report.pdf');
-  const source = { doc: report.docId, page: 1 };
+  const source = { doc: report.docId, page: 1, quote: 'Planning consent is unresolved.' };
   const valid = {
     title: 'Unresolved planning consent', body: ['Planning consent is unresolved. [^1]'], sources: [source],
   };
@@ -184,7 +184,9 @@ it('names an unrepaired report issue without dropping its valid sibling', async 
   s.svc.reports = (call) => {
     if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
     reads.push(call);
-    return JSON.stringify({ advisor: 'Independent engineer', issues: [valid, untitled] });
+    const known = call.prompt.match(/^BEGIN DOCUMENT TEXT (f_\w+)$/m)?.[1];
+    const sibling = known ? { covered: known, sources: [source] } : valid;
+    return JSON.stringify({ advisor: 'Independent engineer', issues: [sibling, untitled] });
   };
   await deal(s.repo);
   const note = vi.fn();

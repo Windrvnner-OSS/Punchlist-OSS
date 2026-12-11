@@ -14,6 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { chained, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { atOrInside, cleanupPaths, overlapsCleanup } from './cleanupPaths';
 import { processRunning } from './processIdentity';
 
 /** the folders this process's runs hold right now */
@@ -115,7 +116,10 @@ function freeSlot(all: Owned[]): number {
  * claimed (`holding`) before anything is awaited, so no other call can take it while its leftovers are being ended: a
  * process started in it by another call would otherwise be ended too (Decision: Child processes are owned, #2047).
  */
-async function removeEnded(dead: Owned): Promise<void> {
+async function removeEnded(
+  dead: Owned, protectedPaths: readonly string[], sharedPath: string | undefined,
+): Promise<void> {
+  if (overlapsCleanup(dead.folder, protectedPaths)) return;
   holding.add(dead.folder);
   try {
     try {
@@ -125,6 +129,8 @@ async function removeEnded(dead: Owned): Promise<void> {
       return;
     }
     // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
+    const current = sharedPath === undefined ? [] : cleanupPaths(sharedPath);
+    if (overlapsCleanup(dead.folder, [...protectedPaths, ...current])) return;
     try {
       fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
     } catch (error) {
@@ -135,24 +141,45 @@ async function removeEnded(dead: Owned): Promise<void> {
   }
 }
 
+/** #2156: A reused profile can have a user directory that points outside the slot. */
+function profileOverlaps(folder: string, protectedPaths: readonly string[]): boolean {
+  return overlapsCleanup(folder, protectedPaths) || overlapsCleanup(path.join(folder, 'user'), protectedPaths);
+}
+
+export function privateProfilePath(at: string, sharedPath: string | undefined): string {
+  if (sharedPath !== undefined && overlapsCleanup(at, cleanupPaths(sharedPath))) {
+    throw new Error(`The settings path overlaps the Punchlist folder: ${at}`);
+  }
+  return at;
+}
+
 /**
  * A settings folder for one run of LibreOffice that no other run is using, so two runs at once (another converter, or
  * another copy of the app on the same folder) never read each other's job or overwrite each other's settings. It is an
  * idle folder of this process, else a new one. Folders of ended processes are removed on the way.
  */
-export async function holdFolder(profile: string): Promise<{ folder: string; free: () => void }> {
-  fs.mkdirSync(path.dirname(profile), { recursive: true });
+export async function holdFolder(profile: string, sharedPath?: string): Promise<{ folder: string; free: () => void }> {
+  const parent = path.dirname(profile);
+  const protectedPaths = sharedPath === undefined ? [] : cleanupPaths(sharedPath);
+  if (protectedPaths.length && cleanupPaths(parent).some((at) => protectedPaths.some((root) => atOrInside(at, root)))) {
+    throw new Error(`The settings folder cannot be made inside the Punchlist folder: ${parent}`);
+  }
+  fs.mkdirSync(parent, { recursive: true });
   const ended = (entry: Owned) => entry.pid === process.pid ? !made.has(entry.folder) : !processRunning(entry.pid);
   for (const dead of ownedFolders(profile)) {
     // looked at again for each folder: another call may have claimed it, or taken it, during an earlier wait
-    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead);
+    if (ended(dead) && !holding.has(dead.folder)) await removeEnded(dead, protectedPaths, sharedPath);
   }
   // looked at again after the waits, with nothing awaited from here to `holding.add`: two runs never get one folder
   const all = ownedFolders(profile);
   // only a folder this process made can be idle: one it did not make, whose removal failed, is an earlier process's
-  const idle = all.filter((entry) => made.has(entry.folder) && !holding.has(entry.folder))
+  const idle = all.filter(({ folder }) =>
+    made.has(folder) && !holding.has(folder) && !profileOverlaps(folder, protectedPaths))
     .sort((a, b) => a.slot - b.slot)[0];
   const folder = idle?.folder ?? slotFolder(profile, freeSlot(all));
+  if (profileOverlaps(folder, protectedPaths)) {
+    throw new Error(`The settings folder overlaps the Punchlist folder: ${folder}`);
+  }
   fs.mkdirSync(folder, { recursive: true });
   made.add(folder);
   holding.add(folder);
@@ -161,13 +188,14 @@ export async function holdFolder(profile: string): Promise<{ folder: string; fre
 
 /** removes the copies of documents left in a settings folder's `user`; one that cannot be removed stays */
 export function sweepCopies(dir: string): void {
-  let names: string[] = [];
+  let entries: fs.Dirent[];
   try {
-    names = fs.readdirSync(dir);
-  } catch (error) { noted(error, 'listing the settings folder'); /* not made yet */ }
-  for (const name of names.filter((entry) => entry.startsWith('punchlist-in'))) {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (error) { noted(error, 'listing the settings folder'); return; }
+  for (const entry of entries) {
+    if (!entry.isFile() || !/^punchlist-in(?:-\d+)?(?:\.[a-z0-9]{1,8})?$/.test(entry.name)) continue;
     try {
-      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      fs.rmSync(path.join(dir, entry.name), { force: true });
     } catch (error) { noted(error, 'removing a copied file'); /* still held */ }
   }
 }

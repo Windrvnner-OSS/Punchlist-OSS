@@ -2,7 +2,7 @@
 // be used: it is asked again like any reply its caller cannot use, and is never cut (docs/decisions.md, cell limit).
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
 import { replyUnits } from './citationUnits';
-import { isObject, objectsIn, prose, readJson } from './lenient';
+import { isObject, objectsIn, readJson } from './lenient';
 
 /** Structured bodies still occupy one cell, independent of their number of units. */
 function overlongUnits(value: Record<string, unknown>): boolean {
@@ -18,7 +18,8 @@ function anyOver(value: unknown): boolean {
   if (isObject(value)) return overlongUnits(value) || Object.values(value).some(anyOver);
   if (!Array.isArray(value)) return false;
   // the strings of a list (a detail's paragraphs, a gap's needs) are saved into one cell, as `prose` reads them
-  if (overTarget(prose(value))) return true;
+  const text = value.filter((member): member is string => typeof member === 'string' && !!member.trim());
+  if (overTarget(text)) return true;
   return value.some((x) => anyOver(x));
 }
 

@@ -1,7 +1,7 @@
 /** Memo reply shapes. JSON form and repairs belong to lenient.ts. */
 import { z } from 'zod';
 import { RATINGS, type Rating } from '../domain/memo';
-import { isObject, list, prose, word } from './lenient';
+import { RISK_TITLE_FIELD, invalidTextMember, isObject, list, prose, textMemberProblem, word } from './lenient';
 
 const ratingValue = z.string().transform((value, context): Rating => {
   const rating = RATINGS.find((candidate) => word(candidate) === word(value));
@@ -10,11 +10,17 @@ const ratingValue = z.string().transform((value, context): Rating => {
   return z.NEVER;
 });
 const ratingRow = z.object({ id: z.string(), rating: ratingValue });
+const textList = z.unknown().transform((value, context) => {
+  const invalid = invalidTextMember(value);
+  if (!invalid) return prose(list(value) as string[]);
+  context.addIssue({ code: 'custom', message: textMemberProblem(invalid) });
+  return z.NEVER;
+});
 const riskRow = z.object({
-  title: z.unknown().transform((value) => prose(value)[0] ?? ''),
+  [RISK_TITLE_FIELD]: textList.transform((texts) => texts[0] ?? ''),
   findings: z.unknown().transform(list).pipe(z.array(z.unknown()).min(1)),
 });
-const paragraphs = z.unknown().transform(prose).pipe(z.array(z.string()).min(1));
+const paragraphs = textList.pipe(z.array(z.string()).min(1));
 const summaryReply = z.object({ paragraphs });
 
 interface RejectedRow {
