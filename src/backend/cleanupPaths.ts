@@ -2,6 +2,9 @@ import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { chained, expected } from '../domain/errors';
 import { errorText } from '../domain/result';
+import { isWithinHostPath as atOrInside } from './hostPath';
+
+export { atOrInside };
 
 /** Resolve existing aliases even when the final component has not appeared yet. */
 export function cleanupPath(at: string): string {
@@ -12,11 +15,6 @@ export function cleanupPath(at: string): string {
     const parent = path.dirname(at);
     return parent === at || parent === '.' ? path.resolve(at) : path.join(cleanupPath(parent), path.basename(at));
   }
-}
-
-export function atOrInside(at: string, root: string): boolean {
-  const relative = path.relative(root, at);
-  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
 /** #2156: Expand one alias so the next hop still names every folder the shared path depends on. */

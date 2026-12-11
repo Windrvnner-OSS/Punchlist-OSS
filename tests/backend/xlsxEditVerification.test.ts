@@ -29,8 +29,8 @@ it('refuses a written cell that folds CR to LF even when untouched parts match',
   expect(() => verifyEdit('a\nb', '<styles/>')).toThrow('Cell A1 did not read back as written');
 });
 
-it('validates the serialized workbook before returning an edit', () => {
-  const bytes = zipOf({
+function workbook(): Uint8Array {
+  return zipOf({
     'xl/workbook.xml': '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"' +
       ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
       '<sheets><sheet name="Log" sheetId="1" r:id="sheet"/></sheets></workbook>',
@@ -40,6 +40,18 @@ it('validates the serialized workbook before returning an edit', () => {
     [sheet]: worksheet('old'),
     [untouched]: '<styles/>',
   });
+}
+
+it('writes exact cell text bytes and verifies they read back as intended', () => {
+  const value = `  Québec &amp; <draft> "A"'\r  `;
+  const edited = editXlsx(workbook(), 'Log', [{ kind: 'cell', row: 0, col: 0, value }]);
+  expect(zipParts.partText(readZip(edited), sheet)).toContain(
+    `xml:space="preserve">  Québec &amp;amp; &lt;draft&gt; "A"'_x000D_  </t>`,
+  );
+});
+
+it('validates the serialized workbook before returning an edit', () => {
+  const bytes = workbook();
   // Simulate damage during serialization, after the edit has collected its expected cell values.
   const writer = vi.spyOn(zipParts, 'writeZip').mockImplementation((zip) => {
     setPart(zip, untouched, '<styles changed="yes"/>');

@@ -1,3 +1,4 @@
+import { escapeXmlTextAndQuotes } from '../domain/xmlEscape';
 import type { SheetEdit } from '../domain/sheets';
 
 /**
@@ -341,7 +342,7 @@ Function Unescape(s As String) As String
   Unescape = r
 End Function
 `;
-const MACRO_BODY = BASIC.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const MACRO_BODY = escapeXmlTextAndQuotes(BASIC);
 const MACRO_OPEN = '<script:module xmlns:script="http://openoffice.org/2000/script"'
   + ' script:name="Punchlist" script:language="StarBasic">';
 export const MACRO = `<?xml version="1.0" encoding="UTF-8"?>

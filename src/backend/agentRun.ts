@@ -11,7 +11,7 @@ import { oneLine } from '../domain/whitespace';
 import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { questionIdsIn } from './qaRow';
-import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
+import { docHandle, documentHandlesIn, listedDocumentPath, uniqueDisplayedPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
@@ -371,7 +371,7 @@ export class AgentRun {
       const said = name.trim();
       const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
       const found = this.opened.find((x) => this.idOf(x) === name) ?? recs.find((x) => this.idOf(x) === name)
-        ?? this.byPath(said, unwrapped, recs);
+        ?? uniqueDisplayedPath(recs, ({ rec, dealId }) => this.kit.where(rec, dealId), said, unwrapped);
       if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
       else if (!found) missing.push(unwrapped);
     }
@@ -479,20 +479,5 @@ export class AgentRun {
     }
     this.pendingRead.clear();
     this.whole = got;
-  }
-
-  /** a document named by its whole path, in any case; a bare file name, or anything else, is not found */
-  private byPath(said: string, unwrapped: string, recs: DealDoc[]): DealDoc | undefined {
-    const low = said.toLowerCase();
-    const bare = unwrapped.toLowerCase();
-    const named: DealDoc[] = [];
-    const wrapped: DealDoc[] = [];
-    for (const doc of recs) {
-      const path = this.kit.where(doc.rec, doc.dealId).toLowerCase();
-      if (path === low) named.push(doc);
-      else if (path === bare) wrapped.push(doc);
-    }
-    const matches = named.length ? named : wrapped;
-    return matches.length === 1 ? matches[0] : undefined;
   }
 }

@@ -17,6 +17,7 @@ import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 import { draftRequestKey, endedEntry, retryKeptDraft, type DraftEnding } from './requestQuestionDraft';
+import { storeMap } from '../storeMap';
 
 type DraftAllEntry = DraftEnding;
 
@@ -30,15 +31,7 @@ const SIGN_IN_POLL_MS = 500;
 export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !plainCited(q.response).trim()
   && (!q.draft || q.draft.status === 'failed' || q.draft.status === 'none' || isDraftStale(q));
 
-const batchStops = new WeakMap<Store, Map<string, boolean>>();
-
-function stopsOf(store: Store): Map<string, boolean> {
-  const stops = batchStops.get(store);
-  if (stops) return stops;
-  const added = new Map<string, boolean>();
-  batchStops.set(store, added);
-  return added;
-}
+const stopsOf = storeMap<boolean>();
 
 export function stopDraftAll(store: Store, dealId: string) {
   const stops = stopsOf(store);

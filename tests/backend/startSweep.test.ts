@@ -182,6 +182,22 @@ describe('starting the backend', () => {
     }
   });
 
+  it('does not sweep a shared descendant starting with two dots', async () => {
+    const localPath = home('shared', '..notes');
+    const theirs = put(gone(path.join(localPath, 'journal.jsonl')));
+    const ours = put(gone(home('work', 'index.json')));
+    await sweepAtStart({
+      localPath,
+      workPath: home('work'),
+      sharedPath: home('shared'),
+      failures: { record: () => ok(undefined), read: () => [] },
+      clock: () => '2026-01-01T00:00:00Z',
+      stop: new AbortController().signal,
+    });
+    expect(fs.existsSync(ours)).toBe(false);
+    expect(fs.existsSync(theirs)).toBe(true);
+  });
+
   it('never sweeps the team folder when it is reached through a link inside the install home', async () => {
     const theirs = put(gone(home('real-team', 'journal.jsonl')));
     fs.symlinkSync(home('real-team'), home('team-link'));
