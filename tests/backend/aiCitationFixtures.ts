@@ -1,3 +1,4 @@
+import { plainCited } from '../../src/domain/citedValue';
 import {
   deal,
   finding,
@@ -207,7 +208,10 @@ export async function setupMemoReplies(
   );
   await deal(standIn.repo, 'd1', memoDeal.name);
   for (const { id, title, workstream, status, body, sources } of memoFindings) {
-    await finding(standIn.repo, id, title, { workstream, status, body, sources });
+    const cited = memoEvidence.has(id);
+    await finding(standIn.repo, id, title, {
+      workstream, status, body: cited ? body : body.map(plainCited), sources: cited ? sources : [],
+    });
   }
   return standIn;
 }

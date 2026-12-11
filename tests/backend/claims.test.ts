@@ -2,6 +2,7 @@
 // Sharing a round with another PC, on the check log alone (docs/architecture.md, Checks, and how PCs share them): a PC that finds a round another PC
 // started joins it and works only its own share; inside a round a claim counts while its writer is live, whatever the
 // writer's clock put in `until`.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { describe, it, expect } from 'vitest';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -20,12 +21,12 @@ async function setUp(o: { timing?: Parameters<typeof nodeAi>[0]['timing'] } = {}
   const repo = memRepo(clock); const shared = new Mem();
   await repo.transaction({ writes: [{ kind: 'deal', id: 'd1', data: { id: 'd1', name: 'Proseware' }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id: 'd1' }] } });
   const svc = new StandInService((c) => JSON.stringify({ items: itemsIn(c as any).map((it) => ({ id: it.tag, result: 'more', need: 'a report' })) }));
-  const docs: AiDocs = {
+  const docs: AiDocs = withEvidenceDocs({
     attachedRoom: () => 'Attachments',
     records: () => [DOC],
     wanted: async (_d, ids) =>
       ids.includes('doc_1') ? [{ docId: 'doc_1', name: 'A.pdf', read: () => new TextEncoder().encode('A') }] : [],
-  };
+  });
   const ai = nodeAi({ service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock }), repo, shared, installId: 'laptop', label: 'Laptop', clock, now: () => Date.now(), batch: 1, checklist: () => ({ broad: LIST, product: [], sector: [] }), ...o });
   return { ai, shared, svc };
 }

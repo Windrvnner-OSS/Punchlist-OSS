@@ -23,13 +23,13 @@ import { causeOf, isEmptyReply, notRead, quotaResult } from './aiFailure';
 import { isStopCut } from './stopCut';
 import type { ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
-import type { DocRecord } from './documents';
+import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
 import { strings, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
-import type { Cited, DealDoc, FittedAnswer, Run, Sent } from './agentKit';
+import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
@@ -168,7 +168,7 @@ class Answering {
 
   async work(): Promise<Result<Answered>> {
     try {
-      this.attachGivenDocuments();
+      this.given = await openChatAttachments(this.kit, this.question, this.run, this.limits.width);
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const answered = await this.turn(turnNumber);
         if (answered) return answered;
@@ -179,15 +179,7 @@ class Answering {
     }
   }
 
-  /** Attach the person's files and a finding's own documents for the first turn. */
-  private attachGivenDocuments(): void {
-    const { kit, question, run } = this;
-    const must: DealDoc[] = question.deals.flatMap((dealId) => (question.must[dealId] ?? [])
-      .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
-      .filter((r): r is DocRecord => !!r)
-      .map((rec) => ({ dealId, rec })));
-    if (must.length) run.addToolResult('Read attached files', run.readDocs(must, this.limits.width));
-  }
+  private given: Awaited<ReturnType<typeof openChatAttachments>> = [];
 
   /** one turn of the main session: the answer when it gives one, else null once its tool has been used */
   private async turn(turnNumber: number): Promise<Result<Answered> | null> {
@@ -455,7 +447,8 @@ class Answering {
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = offered === undefined ? {} : { offer: offerOf(offered, numbers) };
     return ok({
-      ending, text: fitted.text, sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
+      ending, text: chatTextWithOmissions(fitted.text, this.given, run.touched),
+      sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
       ...(thread ? { thread } : {}), ...offer,
       ...this.takenQuestions(),
     });

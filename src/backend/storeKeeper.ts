@@ -10,6 +10,8 @@
  * files): it is never removed, and it does not count toward the limit, which is on the app's own files only (decisions:
  * "The app counts only its own files there").
  */
+import { namedFailure } from './aiFailure';
+import { requireRunningChecklist } from './checklistRunState';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { control } from '../control';
@@ -17,6 +19,7 @@ import { noted } from '../ports/errorNotes';
 import { confirmSourceGroups } from './presentSources';
 import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
+import { errorText } from '../domain/result';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
 const OURS = /^(doc_[0-9a-f]{24})__/;
@@ -47,19 +50,28 @@ export interface WantedDoc {
  */
 const REJECTING_STATUS = [400, 413, 415, 422];
 const rejected = (e: unknown) => {
-  const { code, status } = e as { code?: string; status?: number };
+  const { code, status } = (e ?? {}) as { code?: string; status?: number };
   // a connector's own word that the service is out of reach wins over any status it carries
   if (code === 'unreachable') return false;
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
 };
 
+type WantedMissing = (doc: WantedDoc, reason: string) => void;
+
 /** One presence pass per deal, inside the store queue, before trusting any provider copy. */
-function presentWanted(docs: WantedDoc[], check: (doc: WantedDoc) => boolean): Promise<WantedDoc[]> {
+function presentWanted(
+  docs: WantedDoc[], check: (doc: WantedDoc) => boolean, missing?: WantedMissing,
+): Promise<WantedDoc[]> {
   return confirmSourceGroups(
     docs, (doc) => check(doc) ? doc.confirm : undefined, (doc) => doc.docId,
-    (confirm, ids) => confirm(ids), (_doc, reason) => noted(new Error(reason), 'preparing the model store'),
+    (confirm, ids) => confirm(ids), (doc, reason) => {
+      noted(new Error(reason), 'preparing the model store');
+      missing?.(doc, reason);
+    },
   );
 }
+
+type UploadResult = { ok: true; fileId: string } | { ok: false; error: unknown };
 
 type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
 
@@ -80,10 +92,11 @@ export class StoreKeeper {
       noted(error, 'reading the kept store files'); /* rebuilt from the store itself on the first check */
     }
   }
-  private save() {
+  private save(requireWrite = false) {
     try {
       this.local.write('store.json', JSON.stringify(Object.fromEntries(this.kept)));
     } catch (error) {
+      if (requireWrite) throw error;
       noted(error, 'saving the kept store files');
       // the store itself is the record; this is only when each was last used
     }
@@ -95,9 +108,19 @@ export class StoreKeeper {
     return next;
   }
 
+  // #417: Only service calls get a provider and model label.
+  private async providerCall<T>(call: () => Promise<T>, model?: string): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      throw model === undefined ? error : namedFailure(error, model);
+    }
+  }
+
   /** Look at what is really in the store: forget what has gone, take note of what another PC uploaded, count the rest. */
-  private async look() {
-    const listed = await this.svc.list(); const there = new Map(listed.map((f) => [f.id, f.name]));
+  private async look(model?: string) {
+    const listed = await this.providerCall(() => this.svc.list(), model);
+    const there = new Map(listed.map((f) => [f.id, f.name]));
     for (const [docId, k] of this.kept) if (!there.has(k.fileId)) this.kept.delete(docId);
     const known = new Set([...this.kept.values()].map((k) => k.fileId));
     for (const f of listed) {
@@ -110,51 +133,65 @@ export class StoreKeeper {
       const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
       have.fileId = stay;
       known.add(stay);
-      await this.svc.remove(go).catch((error) => noted(error, 'removing a surplus store file'));
+      await this.providerCall(() => this.svc.remove(go), model)
+        .catch((error) => noted(error, 'removing a surplus store file'));
     }
     this.lookedAt = Date.now(); this.save();
   }
   /** Take out the documents used longest ago until `room` more will fit. Returns how many were taken out. */
-  private async free(room: number, keep: Set<string>): Promise<number> {
+  private async free(room: number, keep: Set<string>, model?: string): Promise<number> {
     let out = 0;
     const oldest = () => [...this.kept.entries()].filter(([docId]) => !keep.has(docId)).sort((a, b) => (a[1].usedAt < b[1].usedAt ? -1 : a[1].usedAt > b[1].usedAt ? 1 : a[0] < b[0] ? -1 : 1));
     for (const [docId, k] of oldest()) {
       if (this.kept.size + room <= this.limit) break;
-      await this.svc.remove(k.fileId); this.kept.delete(docId); out++;
+      await this.providerCall(() => this.svc.remove(k.fileId), model);
+      this.kept.delete(docId);
+      out++;
     }
     if (out) this.save();
     return out;
   }
 
-  /** Upload one document, telling it what came of it: a service refusal is reported with its exact text. */
-  private async upload(d: WantedDoc): Promise<string> {
-    const bytes = await d.read();
+  /** Only the provider call can produce an upload failure (#417). */
+  private async upload(name: string, bytes: Uint8Array, model?: string): Promise<UploadResult> {
     try {
-      const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes });
-      d.sent?.({ ok: true });
-      return fileId;
-    } catch (e) {
-      if (rejected(e)) d.sent?.({ ok: false, error: (e as Error).message });
-      throw e;
+      return { ok: true, fileId: await this.providerCall(() => this.svc.upload({ name, bytes }), model) };
+    } catch (error) {
+      if (!rejected(error)) throw error;
+      return { ok: false, error };
     }
   }
-  /** Upload each of these documents and keep where it went; returns the ids of the ones uploaded. */
-  private async uploadAll(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Set<string>> {
+
+  private async uploadAll(
+    docs: WantedDoc[], onFailure?: HandleUploadFailure, model?: string, missing?: WantedMissing,
+  ): Promise<Set<string>> {
     const uploaded = new Set<string>();
-    for (const d of docs) {
+    for (const doc of docs) {
+      let bytes: Uint8Array;
       try {
-        const fileId = await this.upload(d);
-        uploaded.add(d.docId);
-        this.kept.set(d.docId, { fileId, usedAt: this.clock() });
-        this.save();
+        bytes = await doc.read();
       } catch (error) {
-        if (error instanceof MissingSourceRead) {
-          noted(error, 'reading a document for the model store');
-          continue;
+        if (!(error instanceof MissingSourceRead)) throw error;
+        noted(error, 'reading a document for the model store');
+        if (missing) {
+          const confirmed = await doc.confirm?.([doc.docId]);
+          const reason = confirmed?.missing.find(({ docId }) => docId === doc.docId)?.reason;
+          missing(doc, reason ?? error.message);
         }
-        if (!onFailure) throw error;
-        onFailure(d, error);
+        continue;
       }
+      requireRunningChecklist();
+      const result = await this.upload(storeName(doc.docId, doc.name), bytes, model);
+      if (!result.ok) {
+        doc.sent?.({ ok: false, error: errorText(result.error) });
+        if (!onFailure) throw result.error;
+        onFailure(doc, result.error);
+        continue;
+      }
+      doc.sent?.({ ok: true });
+      uploaded.add(doc.docId);
+      this.kept.set(doc.docId, { fileId: result.fileId, usedAt: this.clock() });
+      this.save(!!onFailure);
     }
     return uploaded;
   }
@@ -162,33 +199,42 @@ export class StoreKeeper {
    * Make sure these documents are in the store, uploading the ones that are not, and mark them all as used now.
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
    */
-  ensure(docs: WantedDoc[], onFailure?: HandleUploadFailure): Promise<Record<string, string>> {
+  ensure(
+    docs: WantedDoc[], onFailure?: HandleUploadFailure, excluded?: (docId: string) => boolean, model?: string,
+    missing?: WantedMissing,
+  ): Promise<Record<string, string>> {
     return this.serial(async () => {
-      for (const doc of docs) doc.check?.();
-      if (Date.now() - this.lookedAt >= this.recheckMs) await this.look();
-      const present = await presentWanted(docs, (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId));
+      // An earlier queued checklist upload can have rejected this source while this request waited (#417).
+      const eligible = excluded ? docs.filter(({ docId }) => !excluded(docId)) : docs;
+      if (excluded && !eligible.length) return {};
+      for (const doc of eligible) doc.check?.();
+      if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
+      const present = await presentWanted(eligible,
+        (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId), missing);
       const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(doc.docId)).map((doc) => doc.docId));
       const want = new Map(present.map((d) => [d.docId, d]));
       const keep = new Set(want.keys());
       const short = () => [...want.values()].filter((d) => !this.kept.has(d.docId));
       if (short().length && this.kept.size + short().length > this.limit) {
-        await this.look();                                                    // before anything is taken out, be sure of what is there
+        // Before anything is taken out, be sure of what is there.
+        await this.look(model);
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
-        await this.free(short().length, keep);
+        await this.free(short().length, keep, model);
       }
-      const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId));
-      const uploaded = await this.uploadAll(pending, onFailure);
-      return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0), uploaded);
+      const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId), missing);
+      const uploaded = await this.uploadAll(pending, onFailure, model, missing);
+      return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0, missing), uploaded);
     });
   }
   /** An await for another upload must not authorize stale reuse of an already-uploaded copy. */
   private async readyToUse(
-    wanted: Map<string, WantedDoc>, uploaded: Set<string>, waited: boolean,
+    wanted: Map<string, WantedDoc>, uploaded: Set<string>, waited: boolean, missing?: WantedMissing,
   ): Promise<WantedDoc[]> {
     const docs = [...wanted.values()];
     if (!waited) return docs;
     const cached = docs.filter(({ docId }) => !uploaded.has(docId) && this.kept.has(docId));
-    const present = new Set((await presentWanted(cached, (doc) => !doc.confirmAtDispatch)).map(({ docId }) => docId));
+    const confirmed = await presentWanted(cached, (doc) => !doc.confirmAtDispatch, missing);
+    const present = new Set(confirmed.map(({ docId }) => docId));
     return docs.filter(({ docId }) => uploaded.has(docId) || present.has(docId));
   }
 

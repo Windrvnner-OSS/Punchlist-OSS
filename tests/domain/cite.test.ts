@@ -209,3 +209,27 @@ describe('keeping places', () => {
     expect(keepsSourcePlaces([cell('Debt!B3')], [cell('Debt!B4')])).toBe(false);
   });
 });
+
+// #417: removing an absence marker never joins the words around it.
+describe('stripMarkers keeps words apart', () => {
+  it('keeps a space when text follows the marker directly', () => {
+    expect(stripMarkers('It is not [^absent]required here.')).toBe('It is not required here.');
+  });
+
+  it('drops the space before a marker followed by closing punctuation', () => {
+    expect(stripMarkers('Found [^absent]; x (none [^absent]) "none [^absent]"')).toBe('Found; x (none) "none"');
+  });
+
+  it('drops the space before a marker followed by a closing bracket, brace or curly quote', () => {
+    expect(stripMarkers('[a [^absent]] {b [^absent]} \u201cc [^absent]\u201d d [^absent]\u2019'))
+      .toBe('[a] {b} \u201cc\u201d d\u2019');
+  });
+
+  it('drops the space before a marker that ends a clause or the text', () => {
+    expect(stripMarkers('Nothing found [^absent]. Next [^absent]')).toBe('Nothing found. Next');
+  });
+});
+
+it('keeps words separate when stripping an adjacent model absence marker', () => {
+  expect(stripMarkers('First [^absent]Second')).toBe('First Second');
+});

@@ -150,6 +150,22 @@ function reportMeaning(report: Report, meaning: ChatDocumentRanking['meaning'], 
   return detail;
 }
 
+function reportUnsighted(report: Report, count?: number) {
+  if (!count) return;
+  const note = `${count.toLocaleString('en-US')} candidates not sighted on this PC`;
+  report.said.push(note);
+  report.out.push(note);
+}
+
+function recordEmptyDocumentPage(
+  report: Report, ranked: ChatDocumentRanking, asked: Asked, shown: Page<DealDoc>,
+) {
+  const none = ranked.meaning ? 'No eligible documents to search.' : 'Documents: none answers to these words.';
+  const page = ranked.rows.length ? noPage('Documents', 'documents', asked, shown) : none;
+  report.out.push(page);
+  report.said.push(ranked.meaning ? '0 opened · 0 passages' : `${shown.total} listed · none opened`);
+}
+
 /** A page of the shared document ranking, read by the search helper. */
 async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const { kit, question } = run;
@@ -159,13 +175,12 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
     documentReadError(report, ranked.error);
     return;
   }
-  const { rows, meaning } = ranked.value;
+  const { rows, meaning, filtered } = ranked.value;
+  reportUnsighted(report, filtered);
   const coverage = reportMeaning(report, meaning);
   const shown = documentPage(run, rows, asked.page);
   if (!shown.items.length) {
-    const none = meaning ? 'No eligible documents to search.' : 'Documents: none answers to these words.';
-    report.out.push(rows.length ? noPage('Documents', 'documents', asked, shown) : none);
-    report.said.push(meaning ? '0 opened · 0 passages' : `${shown.total} listed · none opened`);
+    recordEmptyDocumentPage(report, ranked.value, asked, shown);
     return;
   }
   asked.shown++;

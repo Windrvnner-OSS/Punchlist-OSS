@@ -3,6 +3,7 @@ import { busy, retryDelayMs, shouldRetry, unreachableError } from './requestRetr
 
 export interface ModelErrorFields {
   code?: string;
+  upload?: true;
   status?: number;
   retryAfterMs?: number;
   providerCode?: string;
@@ -13,6 +14,7 @@ export interface ModelErrorFields {
 
 export class ModelError extends Error {
   declare readonly code?: string;
+  declare readonly upload?: true;
   declare readonly status?: number;
   declare readonly retryAfterMs?: number;
   declare readonly providerCode?: string;
@@ -129,6 +131,11 @@ export function errorEnvelope(text: string): ErrorEnvelope['error'] {
   }
 }
 
+/** D3: Only a non-retryable ask refusal without a more specific code stops the checklist. */
+export function isGenericRefusal(error: unknown): error is ModelError {
+  return error instanceof ModelError && error.retryable === false && error.code === undefined && !error.upload;
+}
+
 /** Classify at the connector edge, before the outer quiet retry sees the error. */
 export function classify({ provider, status, headers = new Headers(), providerCode, text, upload, cause = text }:
   Refusal): ModelError | undefined {
@@ -143,5 +150,5 @@ export function classify({ provider, status, headers = new Headers(), providerCo
   if (status !== 400 && status !== 403 && status !== 413 && (!upload || busy(status)) && shouldRetry(status, headers)) {
     return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });
   }
-  return new ModelError(text, cause, { ...fields, retryable: false });
+  return new ModelError(text, cause, { ...fields, retryable: false, ...(upload ? { upload: true } : {}) });
 }

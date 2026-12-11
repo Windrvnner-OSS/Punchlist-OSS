@@ -3,12 +3,12 @@
  * Asking the chat to read a whole folder: which folder a name means, the ranked list of its documents, and
  * reading them a batch at a time, at realistic scale (a data room of 700 documents, 400 of them in the folder).
  */
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { absentReply } from './citedReplyKit';
 import { findAsk } from '../../src/backend/agentPrompts';
 import { describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
-
 const setting = vi.hoisted(() => ({ folderAtOnce: 3, folderChatsKept: 30 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
@@ -684,14 +684,14 @@ function setupWithout(recs: DocRecord[], missing: Set<string>) {
     (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits' } : { text: 'ok', sources: [] }),
     {
       reads: (_c, k) => (k === 2 ? 'not json at all' : { text: '', sources: [] }),
-      docs: {
+      docs: withEvidenceDocs({
         attachedRoom: () => 'Attachments',
         records: (d) => (d === 'd1' ? recs : []),
         wanted: async (_d, ids) =>
           recs
             .filter((r) => ids.includes(r.docId) && !missing.has(r.docId))
             .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
-      },
+      }),
     },
   );
   return s;
@@ -767,7 +767,7 @@ describe('a folder read when the service refuses a batch as too long (#451)', ()
     };
     const s = setup(recs, folderThenAnswer, {
       reads,
-      docs: { attachedRoom: () => 'Attachments', records: (d) => (d === 'd1' ? recs : []), wanted },
+      docs: withEvidenceDocs({ attachedRoom: () => 'Attachments', records: (d) => (d === 'd1' ? recs : []), wanted }),
     });
     expectOk(await s.ai.answer(ask('Anything odd?')));
     expect(s.turns[1].prompt).toContain('1 unavailable file.');

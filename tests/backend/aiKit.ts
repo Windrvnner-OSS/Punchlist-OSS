@@ -1,3 +1,4 @@
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import type { Result } from '../../src/domain/result';
 import path from 'node:path';
@@ -173,7 +174,7 @@ function docsFor(
   recs: Record<string, DocRecord[]>,
   { describes, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
 ): AiDocs {
-  const docs: AiDocs = {
+  const docs: AiDocs = withEvidenceDocs({
     ...(wordIndex ? { wordIndex } : {}),
     ...(changes ? { changes } : {}),
     ...(notes ? { notes } : {}),
@@ -184,7 +185,7 @@ function docsFor(
       (recs[d] ?? [])
         .filter((r) => ids.includes(r.docId))
         .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) }))),
-  };
+  });
   if (pageText) docs.pageText = pageText;
 
   if (describes) {

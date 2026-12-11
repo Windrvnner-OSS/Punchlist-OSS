@@ -1,4 +1,5 @@
 // The same chat agent and PDF fixture for the Claude and OpenAI-compatible connectors.
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { quotedPage } from './citedReplyKit';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import type { ModelService } from '../../src/backend/service';
@@ -31,12 +32,12 @@ export function agentReply(seen: SeenTurn) {
 export function answerOn(service: ModelService, mode: NonNullable<AiOptions['toolCalls']>) {
   const ai = nodeAi({
     service,
-    docs: {
+    docs: withEvidenceDocs({
       attachedRoom: () => 'Attachments', records: () => [DOCUMENT],
       wanted: async () => [{
         docId: DOCUMENT.docId, name: DOCUMENT.name, read: () => new TextEncoder().encode(PDF),
       }],
-    },
+    }),
     keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock: CLOCK }),
     repo: memRepo(CLOCK),
     clock: CLOCK,
