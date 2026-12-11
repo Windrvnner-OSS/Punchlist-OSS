@@ -12,16 +12,17 @@ import { type Converter } from './convert';
 import { convertedOnce } from './convertedOnce';
 import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
-import { errorText, failedAs, failedWith, ok, fail, invalid } from '../domain/result';
+import { failedAs, failedWith, ok, fail } from '../domain/result';
 import {
   cellsAsShown, encodeLike, exportDocument, exportSheetName, isWorkbook, readCsv, readSheetTable,
-  type Sheet, type SheetEdit,
 } from '../domain/sheets';
+import type { Sheet, SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
 import { decodeText } from '../domain/textEncoding';
 import { editXlsx } from './xlsxEdit';
 import { refusal } from './refusal';
 import { makeStagingFolder } from './temporaryFile.mjs';
+
 async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: string): Promise<Sheet[]> {
   const dir = makeStagingFolder(os.tmpdir());
   try {
@@ -34,8 +35,7 @@ async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: strin
   }
 }
 
-const unreadable = 'That file could not be read as a spreadsheet';
-export function libreOfficeSheets(convert: Converter, readError?: (error: unknown) => unknown): SpreadsheetCodec {
+export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
   const converted = convertedOnce<Sheet[]>(control.limits.convertedWorkbooksKept);
   const workbookSheets = (bytes: Uint8Array, name: string) => {
     const ext = path.extname(name).toLowerCase() || '.xlsx';
@@ -44,13 +44,11 @@ export function libreOfficeSheets(convert: Converter, readError?: (error: unknow
   return {
     async read(bytes, name, opts) {
       if (/\.csv$/i.test(name)) return readCsv(bytes, opts);
-      if (!isWorkbook(bytes) || !convert.sheets) {
-        return fail(invalid(errorText(readError?.(unreadable) ?? unreadable)));
-      }
+      if (!isWorkbook(bytes) || !convert.sheets) return fail({ kind: 'invalid', message: 'That file could not be read as a spreadsheet' });
       try {
         return readSheetTable(await workbookSheets(bytes, name), opts);
       } catch (error) {
-        return failedAs('invalid', unreadable, readError ? readError(error) : error);
+        return failedAs('invalid', 'That file could not be read as a spreadsheet', error);
       }
     },
     async write(sheetName, rows) {
@@ -95,6 +93,7 @@ export function libreOfficeSheets(convert: Converter, readError?: (error: unknow
     } } : {}),
   };
 }
+
 /** Restore characters the intermediary ODF cannot carry without alteration (#1153). */
 function restoreExportText(bytes: Uint8Array, sheet: string, rows: (string | number)[][]): Uint8Array {
   const steps: SheetEdit[] = [];
@@ -107,6 +106,7 @@ function restoreExportText(bytes: Uint8Array, sheet: string, rows: (string | num
   }
   return steps.length ? editXlsx(bytes, sheet, steps) : bytes;
 }
+
 /** a workbook's or CSV's own content refusing a step (a formula, a totals row, invalid text) will do so again */
 function refusingContent<T>(edit: () => T): T {
   try {

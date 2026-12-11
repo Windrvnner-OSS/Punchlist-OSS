@@ -1,9 +1,45 @@
 // @vitest-environment node
-import fs from 'node:fs';
-import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { keptEdits, restoreAside, saveLog, settleKept, sha256 } from '../../src/backend/qaLogFolder';
-import { folder, at, interruptAfterMove, ageAsideFiles } from './qaLogInterruptedSaveFixture';
+
+const folder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-recovery-'));
+const at = new Date(2026, 10, 15, 16, 12);
+
+function interruptAfterMove(dir: string, file: string, original: Uint8Array): string {
+  const source = path.join(dir, file);
+  fs.writeFileSync(source, original);
+  const rename = fs.renameSync;
+  let aside = '';
+  const move = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (String(from) === source) {
+      rename(from, to);
+      aside = String(to);
+    }
+    throw new Error('Save interrupted after moving the original');
+  });
+  try {
+    expect(() => saveLog({ folder: dir, file, bytes: Buffer.from('unused update'), was: sha256(original), at }))
+      .toThrow('Save interrupted after moving the original');
+  } finally {
+    move.mockRestore();
+  }
+  expect(fs.existsSync(source)).toBe(false);
+  expect(fs.readFileSync(aside)).toEqual(Buffer.from(original));
+  return aside;
+}
+
+function ageAsideFiles(older: string, newer: string): void {
+  const stat = fs.statSync;
+  vi.spyOn(fs, 'statSync').mockImplementation(((file: fs.PathLike, options?: never) => {
+    const record = stat(file, options) as fs.Stats;
+    if (file === older) record.ctimeMs -= 180_000;
+    if (file === newer) record.ctimeMs -= 120_000;
+    return record;
+  }) as typeof fs.statSync);
+}
 
 describe('recovering interrupted saves (#278)', () => {
   afterEach(() => vi.restoreAllMocks());

@@ -137,13 +137,12 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
     linkError = error;
   }
   try {
-    options.beforeCopy?.();
     copyWithoutReplacing(temporary, target, { cleanFailure: true, mode: copyMode, ...options });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const failure = new AggregateError([error, linkError], message, { cause: linkError });
     throw Object.assign(failure, {
-      code: error?.code, workingFileKept: error?.workingFileKept, copyUnsettled: error?.copyUnsettled,
+      code: error?.code, workingFileKept: error?.workingFileKept,
       copyClaim: error?.copyClaim,
     });
   }
@@ -153,7 +152,7 @@ export function placeWithoutReplacing(temporary, target, mode, options = {}) {
 export function copyWithoutReplacing(
   temporary, target,
   {
-    created, stoppedShort, retainUnflushed, mode, write = fs.writeFileSync, verifyClaim, cleanFailure, restoreDisplaced,
+    created, stoppedShort, retainUnflushed, mode, verifyClaim, cleanFailure, restoreDisplaced,
   } = {},
 ) {
   const fd = openExclusiveCopy(temporary, target, mode, cleanFailure);
@@ -161,8 +160,8 @@ export function copyWithoutReplacing(
   let intended = Buffer.alloc(0);
   const writeSnapshot = cleanFailure ? (handle, bytes) => {
     intended = bytes;
-    write(handle, bytes);
-  } : write;
+    fs.writeFileSync(handle, bytes);
+  } : fs.writeFileSync;
   try {
     claimed = measureCopy(fd, created, verifyClaim || cleanFailure);
     writeExclusiveCopy(fd, temporary, stoppedShort, writeSnapshot);
@@ -188,10 +187,9 @@ function keepFailedCopy(temporary, claim, error, cleanup) {
   const primary = error instanceof Error ? error.message : String(error);
   const message = `${primary}. The full working copy was kept at ${temporary}`;
   const failure = new AggregateError([error, cleanup], message, { cause: error });
-  const copyUnsettled = cleanup?.targetOccupied !== true;
   return Object.assign(failure, {
-    code: error?.code, workingFileKept: true, copyUnsettled,
-    copyClaim: copyUnsettled ? claim : undefined,
+    code: error?.code, workingFileKept: true,
+    copyClaim: cleanup?.targetOccupied === true ? undefined : claim,
   });
 }
 
@@ -212,57 +210,22 @@ function openExclusiveCopy(temporary, target, mode, recover) {
       `${error}. The claim at ${target} is unconfirmed. The full copy remains at ${temporary}`,
       { cause: error },
     );
-    throw Object.assign(failure, { code: error?.code, workingFileKept: true, copyUnsettled: true });
+    throw Object.assign(failure, { code: error?.code, workingFileKept: true });
   }
 }
 
 const RECOVERY_PREFIX = '~punchlist-recovery-';
-
-export function isClaimRecoveryFolder(name) {
-  return name.startsWith(RECOVERY_PREFIX) && /^[A-Za-z0-9]{6}$/.test(name.slice(RECOVERY_PREFIX.length));
-}
 
 /**
  * Move to an exclusive directory before testing ownership. A replacement that raced the move is put back
  * exclusively. If another writer has already taken its place, both versions survive and the retained path is reported.
  */
 export function isolateClaim(target, claim, matches, mode, restoreDisplaced = true) {
-  settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced });
-}
-
-/** Only call for owned artifacts whose captured bytes are still held elsewhere, or disposable metadata. */
-export function discardClaim(target, claim, matches) {
-  settleIsolatedClaim(target, claim, matches, { discard: true, restoreDisplaced: true });
-}
-
-/** Move a verified original to a private slot without unlinking its inode. */
-export function retainClaimIn(target, claim, matches, folder, name) {
-  settleIsolatedClaim(target, claim, matches, { restoreDisplaced: true, retained: { folder, name } });
-}
-
-/** A moved file stays recoverable even when settlement itself cannot inspect it. */
-export function guardMovedFile(settle, restore, onFailure) {
-  try {
-    return settle();
-  } catch (error) {
-    let restored;
-    try {
-      restored = restore();
-    } catch (recovery) {
-      return onFailure(error, false, { recovery });
-    }
-    return onFailure(error, restored);
-  }
-}
-
-function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, discard = false, retained }) {
   const identity = fileClaimAt(target, claim);
   if (identity === 'other') return;
   if (identity === 'unknown') throw new Error(`Could not verify the copy at ${target}; it was left untouched`);
-  const parent = retained?.folder ?? path.dirname(target);
-  const directory = fs.mkdtempSync(path.join(parent, RECOVERY_PREFIX));
-  const name = retained?.name ?? (discard ? path.basename(target) : `captured${path.extname(target)}`);
-  const isolated = path.join(directory, name);
+  const directory = fs.mkdtempSync(path.join(path.dirname(target), RECOVERY_PREFIX));
+  const isolated = path.join(directory, `captured${path.extname(target)}`);
   try {
     fs.renameSync(target, isolated);
   } catch (error) {
@@ -270,42 +233,28 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
     if (error?.code === 'ENOENT') return;
     throw error;
   }
-  const restore = () => {
-    // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
-    placeWithoutReplacing(isolated, target, mode, { independent: true, restoreDisplaced: false });
-  };
-  let restoreUnverified = restoreDisplaced;
-  guardMovedFile(() => {
-    const owned = matchesIsolatedClaim(isolated, claim, matches);
-    // Once inspected, only the settlement below decides whether this file should return to the live name.
-    restoreUnverified = false;
+  try {
+    let owned;
+    try {
+      owned = matchesIsolatedClaim(isolated, claim, matches);
+    } catch (error) {
+      // #2108: Retry a transient inspection failure before leaving a peer attachment displaced.
+      reportWorkingFile(error);
+      owned = matchesIsolatedClaim(isolated, claim, matches);
+    }
     if (!owned) {
       if (!restoreDisplaced) throw new Error('Another replacement was caught during recovery');
-      restore();
+      // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
+      placeWithoutReplacing(isolated, target, mode, { independent: true, restoreDisplaced: false });
       reportWorkingFile(new Error(`A concurrent replacement at ${target} was also kept at ${isolated}`));
-    } else if (discard) {
-      fs.rmSync(isolated);
-      removeEmptyRecovery(directory);
-    } else if (!retained) {
+    } else {
       // A writer that opened this inode at the shared name can still write after the move. Keep the captured file.
       reportWorkingFile(new Error(`The isolated copy from ${target} remains at ${isolated}`));
     }
-  }, () => {
-    if (!restoreUnverified) return false;
-    restore();
-    return true;
-  }, (error, restored, failedRestore) => {
-    const message = `Could not settle ${target}; the moved file was kept at ${isolated}`;
-    if (restored) {
-      reportWorkingFile(error);
-      reportWorkingFile(new Error(message, { cause: error }));
-      return;
-    }
-    const failure = failedRestore
-      ? new AggregateError([error, failedRestore.recovery], message, { cause: error })
-      : new Error(message, { cause: error });
-    throw Object.assign(failure, { targetOccupied: (failedRestore?.recovery ?? error)?.code === 'EEXIST' });
-  });
+  } catch (error) {
+    const failure = new Error(`Could not settle ${target}; the moved file was kept at ${isolated}`, { cause: error });
+    throw Object.assign(failure, { targetOccupied: error?.code === 'EEXIST' });
+  }
 }
 
 function matchesIsolatedClaim(isolated, claim, matches) {
@@ -326,7 +275,7 @@ function removeEmptyRecovery(directory) {
 }
 
 /** Some shares cannot identify the file at a claimed name. Treat that as unverified. */
-export function fileClaimAt(target, claimed) {
+function fileClaimAt(target, claimed) {
   const now = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
   return claimStatus(now, claimed);
 }

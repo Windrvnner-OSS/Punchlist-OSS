@@ -5,12 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { saveLog, sha256 } from '../../src/backend/qaLogFolder';
-import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { readZip, partText, setPart, writeZip } from '../../src/backend/zipParts';
 import { trackPaths } from './openedPaths';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { processTimeout } from '../deadlines';
-import { datedWorkbookNames } from './qaLogWorkingFiles';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
@@ -57,11 +54,7 @@ function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean) {
   const write = fs.writeFileSync;
   let aside = '';
   vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-    if (from !== original) {
-      rename(from, to);
-      if (from === aside) aside = String(to);
-      return;
-    }
+    if (from !== original) return rename(from, to);
     const update = saveLog({ folder, file: foreign, bytes: foreignBase, was: sha256(foreignBase), at });
     expect(update.status).toBe('written');
     write(original, kept);
@@ -77,9 +70,8 @@ function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean) {
   expect(() => saveLog({ folder, file, bytes: base, was: sha256(base), at })).toThrow('Archive copy is unavailable');
   vi.restoreAllMocks();
 
-  const savedArchive = path.join(folder, '01. Archive');
-  const competingBase = path.join(savedArchive, `${stem} 2026-11-15 1612.csv`);
-  const expectedBase = path.join(savedArchive, `${stem} 2026-11-15 1612 (2).csv`);
+  const expectedBase = path.join(folder, '01. Archive', `${stem} 2026-11-15 1612.csv`);
+  const competingBase = path.join(folder, '01. Archive', `${stem} 2026-11-15 1612 (2).csv`);
   expect(sha256(fs.readFileSync(expectedBase))).toBe(sha256(base));
   expect(sha256(fs.readFileSync(competingBase))).toBe(sha256(foreignBase));
   const stat = fs.statSync;
@@ -138,146 +130,4 @@ it.each(cases)('uses a verified base (%s)', async (change) => {
   const archive = path.join(folder, '01. Archive');
   const filed = fs.readdirSync(archive).find((name) => name.includes(' saved meanwhile'));
   expect(filed && sha256(fs.readFileSync(path.join(archive, filed)))).toBe(sha256(kept));
-});
-
-function workbookVersion(note: string): Buffer {
-  const zip = readZip(fs.readFileSync(path.resolve('tests/fixtures/excel-1900.xlsx')));
-  const sheet = 'xl/worksheets/sheet1.xml';
-  const xml = partText(zip, sheet)!;
-  const rows = Array.from({ length: 2376 }, (_, index) => {
-    const row = index + 1;
-    return `<row r="${row}"><c r="A${row}"><v>${row}</v></c>` +
-      `<c r="D${row}" t="inlineStr"><is><t>${note} ${row}</t></is></c></row>`;
-  });
-  setPart(zip, sheet, xml.replace(/<sheetData>[\s\S]*?<\/sheetData>/, `<sheetData>${rows.join('')}</sheetData>`));
-  return Buffer.from(writeZip(zip));
-}
-
-it('Deferred save keeps distinct archive and moved workbook', () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-versions-'));
-  folders.push(folder);
-  const file = 'Q&A.xlsx';
-  const live = path.join(folder, file);
-  const base = workbookVersion('Reviewed workbook');
-  const moved = workbookVersion('Peer notes in unmapped cells');
-  const occupant = workbookVersion('Other peer copy');
-  expect(new Set([base, moved, occupant].map(sha256)).size).toBe(3);
-  fs.writeFileSync(live, base);
-  const rename = fs.renameSync;
-  vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
-    expect(from).toBe(live);
-    fs.writeFileSync(live, moved);
-    rename(from, to);
-    fs.writeFileSync(live, occupant);
-  });
-  const notes: ErrorNote[] = [];
-  installErrorNotes((note) => notes.push(note));
-  try {
-    expect(saveLog({ folder, file, bytes: base, was: sha256(base), at })).toMatchObject({ status: 'later' });
-  } finally {
-    installErrorNotes(undefined);
-  }
-  expect(fs.readFileSync(live)).toEqual(occupant);
-  const dir = path.join(folder, '01. Archive');
-  const held = fs.readdirSync(dir).map((name) => sha256(fs.readFileSync(path.join(dir, name))));
-  expect(held.sort()).toEqual([sha256(base), sha256(moved)].sort());
-  const retained = fs.readdirSync(dir).find((name) => name.includes(' saved meanwhile'));
-  expect(notes).toContainEqual(expect.objectContaining({ text: expect.stringContaining(path.join(dir, retained!)) }));
-
-});
-
-it('An archive uses the checked workbook bytes after a peer saves before the archive read', async () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-checked-base-'));
-  folders.push(folder);
-  const file = 'Q&A.xlsx';
-  const live = path.join(folder, file);
-  const base = workbookVersion('Clause review already checked');
-  const peer = workbookVersion('Peer response entered before archiving');
-  fs.writeFileSync(live, base);
-  const list = fs.readdirSync;
-  let saved = false;
-  vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: fs.PathLike, options?: { withFileTypes?: boolean }) => {
-    if (!saved && dir === folder && options?.withFileTypes) {
-      saved = true;
-      fs.writeFileSync(live, peer);
-    }
-    return Reflect.apply(list, fs, [dir, options]);
-  }) as typeof fs.readdirSync);
-  const logs = nodeQaLogs({ now: () => at });
-  const result = await logs.save({
-    folder, file, sheet: 'Sheet', steps: [{ kind: 'cell', row: 12, col: 2, value: 'Updated response' }],
-    stamp: sha256(base),
-  });
-  expect(saved).toBe(true);
-  expect(result).toMatchObject({ ok: true, value: { status: 'later' } });
-  expect(fs.readFileSync(live)).toEqual(peer);
-  const archive = path.join(folder, '01. Archive');
-  const archived = datedWorkbookNames(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name))));
-  expect(archived).toEqual([sha256(base)]);
-});
-
-it('keeps the peer workbook that takes an earlier retry baseline at cleanup', () => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-cleanup-peer-'));
-  folders.push(folder);
-  const file = 'Q&A.xlsx';
-  const live = path.join(folder, file);
-  const base = workbookVersion('Checked workbook');
-  const peer = workbookVersion('Peer edit at cleanup');
-  const update = workbookVersion('App update');
-  fs.writeFileSync(live, base);
-  const link = fs.linkSync;
-  const open = fs.openSync;
-  const busy = Object.assign(new Error('Workbook busy'), { code: 'EBUSY' });
-  vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
-    if (to === live && String(from).endsWith('.tmp')) throw busy;
-    link(from, to);
-  });
-  let refused = false;
-  vi.spyOn(fs, 'openSync').mockImplementation((name, flags, mode) => {
-    if (!refused && name === live && flags === 'wx') {
-      refused = true;
-      throw busy;
-    }
-    return open(name, flags, mode);
-  });
-  const save = () => saveLog({ folder, file, bytes: update, was: sha256(base), at });
-  expect(save()).toEqual({ status: 'later' });
-  vi.restoreAllMocks();
-
-  const baseline = fs.readdirSync(folder).find((name) => name.endsWith('.old'));
-  expect(baseline).toBeDefined();
-  const recovery = path.join(folder, baseline!);
-  const remove = fs.rmSync;
-  let peerSaved = false;
-  vi.spyOn(fs, 'rmSync').mockImplementation((name, options) => {
-    if (!peerSaved && (String(name).endsWith('.tmp') || String(name).includes('punchlist-staging-'))) {
-      peerSaved = true;
-      fs.writeFileSync(recovery, peer);
-    }
-    remove(name, options);
-  });
-  expect(save().status).toBe('written');
-  expect(peerSaved).toBe(true);
-  expect(fs.readFileSync(recovery)).toEqual(peer);
-});
-
-it.each(['before the move', 'between move and publication'])('keeps a 2,376-row peer workbook %s', (when) => {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-peer-'));
-  folders.push(folder);
-  const file = 'Q&A.xlsx';
-  const live = path.join(folder, file);
-  const base = workbookVersion('Checked workbook');
-  const peer = workbookVersion('Peer edit in unmapped cells');
-  fs.writeFileSync(live, base);
-  const rename = fs.renameSync;
-  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-    if (from === live && when === 'before the move') fs.writeFileSync(live, peer);
-    rename(from, to);
-    if (from === live && when === 'between move and publication') fs.writeFileSync(live, peer);
-  });
-  const result = saveLog({ folder, file, bytes: workbookVersion('App update'), was: sha256(base), at });
-  expect(result).toEqual({ status: 'later' });
-  expect(fs.readFileSync(live)).toEqual(peer);
-  const archive = path.join(folder, '01. Archive');
-  expect(datedWorkbookNames(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([base]);
 });

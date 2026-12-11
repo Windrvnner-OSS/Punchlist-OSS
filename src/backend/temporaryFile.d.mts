@@ -13,22 +13,13 @@ export function replaceFile(target: string, data: string | Uint8Array, options?:
 export function placeWithoutReplacing(
   temporary: string, target: string, mode?: number, options?: {
     verifyClaim?: boolean;
-    cleanFailure?: boolean;
-    restoreDisplaced?: boolean;
-    created?: () => void;
-    beforeCopy?: () => void;
     independent?: boolean;
   },
 ): void;
-export function fileClaimAt(target: string, claimed: import('node:fs').BigIntStats): 'same' | 'other' | 'unknown';
 export function copyWithoutReplacing(
   temporary: string, target: string, options?: {
     created?: () => void;
-    verifyClaim?: boolean;
-    cleanFailure?: boolean;
-    restoreDisplaced?: boolean;
     stoppedShort?: (length: number) => void;
-    write?: (fd: number, bytes: Uint8Array) => void;
     retainUnflushed?: (fd: number) => void;
     mode?: number;
   },
@@ -43,20 +34,3 @@ export function reportWorkingFilesTo(report?: (error: unknown) => void): void;
 export function isolateClaim(
   target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean, mode?: number,
 ): void;
-
-export function discardClaim(
-  target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean,
-): void;
-
-export function isClaimRecoveryFolder(name: string): boolean;
-
-export function retainClaimIn(
-  target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean,
-  folder: string, name: string,
-): void;
-
-export function guardMovedFile<T>(
-  settle: () => T,
-  restore: () => boolean,
-  onFailure: (error: unknown, restored: boolean, failedRestore?: { recovery: unknown }) => T,
-): T;

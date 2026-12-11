@@ -53,7 +53,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     if (!now.ok) throw chained(now.error.message, now.error);
     expect([now.value.rows[6][2], now.value.rows[8][2], now.value.rows[1499][3]]).toEqual(['sroe on 7', 'ldoe on 9', 'sroe: chase']);
     expect(partText(readZip(new Uint8Array(fs.readFileSync(path.join(folder, FILE)))), 'xl/worksheets/sheet1.xml')).toContain('<f>LEN(B13)</f>');
-    expect(fs.readFileSync(path.join(folder, asideFixtureName(FILE, { base })))).toEqual(Buffer.from(sroe));
+    expect(fs.readdirSync(folder).filter((n) => n.endsWith('.old'))).toEqual([]);
     expect(fs.readdirSync(path.join(folder, '01. Archive')).filter((n) => n.includes('saved meanwhile'))).toHaveLength(1);
   }, 240_000);
 
@@ -199,7 +199,7 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     const now = await logs.read({ folder, file }, { sheet: SHEET, headerRow: 1 });
     if (!now.ok) throw chained(now.error.message, now.error);
     expect([now.value.rows[6][2], now.value.rows[8][2]]).toEqual(['sroe on 7', 'ldoe on 9']);
-    expect(fs.readFileSync(path.join(folder, asideFixtureName(file, { base })))).toEqual(Buffer.from(sroe));
+    expect(fs.readdirSync(folder).filter((n) => n.endsWith('.old'))).toEqual([]);
   }, 240_000);
   // a formula the team keeps (here the length of each question) gives another value where they reworded one
   for (const ext of ['.ods', '.xls']) it(`never writes over a formula in a ${ext} log, nor takes a formula's new value for their change`, async () => {

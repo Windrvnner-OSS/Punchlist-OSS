@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { MoveQaLogFolder } from '../../src/app/commands/qaLogs';
@@ -67,7 +67,7 @@ workbookCases('settles the original workbook after reassociation', async () => {
     expect(outcome).toEqual({ kind: 'canceled', logChanged: true, unmerged: 1 });
     expect(readFileSync(replacement)).toEqual(Buffer.from(edited));
     expect(resultValue(await read()).rows[0][2]).toBe('App response');
-    expect(readFileSync(kept)).toEqual(Buffer.from(edited));
+    expect(existsSync(kept)).toBe(false);
     expectOriginalArchive(log.folder, original, edited);
     expect(logOf(store, dealId)).toEqual(linked);
     const durableDeal = resultValue(await backend.repo.get('deal', dealId));

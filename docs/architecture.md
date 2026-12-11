@@ -533,7 +533,7 @@ original name without replacing a peer. If the disk also refuses restoration, la
 copy instead of treating the missing live name as permission to save defaults. A sole confirmed replacement can
 fill an absent live name, but the retained source and live name never share an inode. The exclusive placement links
 a flushed disposable snapshot where links are available and uses an exclusive copy otherwise. This also keeps
-retained working files for exports, attachments and Q&A publication independent of later in-place edits.
+retained working files for exports and attachments independent of later in-place edits.
 A retained damaged selection leaves no deal selected. For an unreadable slot being replaced, including a folder
 placement, Punchlist folder setting, kept-text target or carry queue, the host retains the exact original file first.
 Unrelated entries stay in place, including entries the editor cannot read. An unreadable install spare that cannot be
@@ -603,7 +603,7 @@ journal bytes before changing the install metadata.
   links. Selection refuses an overlap. A saved overlap starts in setup without relocating or deleting files.
   Use `punchlist team --folder <path>` to choose a new folder. Exports and Q&A logs stay outside app storage (#2108).
   Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
-  Staging that can hold the only complete copy of a failed export or Q&A publication is excluded from the sweep.
+  Staging that can hold the only complete copy of a failed export is excluded from the sweep.
   A leftover that cannot be removed is written to the failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
@@ -971,28 +971,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Q&A log, imports, and the memo
 
-- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet. The deal records its
-  location and selected columns. An update reads the log as it is, works out the cells to change
-  (`logWrite` in `src/domain/logWrite.ts`, using the import's exact row lookup), and writes them into a copy
-  (`editLog` in `src/backend/spreadsheets.ts`). It checks that only those cells changed, moves the live file to a
-  recoverable working name, verifies a dated copy of the replaced bytes, and claims the live name without replacing
-  another writer's file (`src/backend/qaLogFolder.ts`). Once published,
-  the save moves its own aside into the archive's Moved workbooks recovery area only if the dated snapshot
-  still holds its bytes. The original inode stays there because an already-open handle can still write to it.
-  Retained-edit reads check every recognized archive for these originals, as well as workbooks beside the live log.
-  After a refused publication, the verified dated copy stays in the team's archive (`01. Archive` by default).
-  Failed partial copies remain in recovery because a peer may still be writing through an open handle.
-  A peer replacement caught by isolation is restored without replacing another file or reported at its retained
-  path. Before a linkless write, a shared receipt records the complete workbook hashes.
-  The receipt is placed whole. Readers reject changing snapshots and settle only exact full-hash matches.
-  On a share without hard links, an interrupted publish can leave a partial workbook at the live name.
-  The complete staged copy is kept and named alongside the original error. Recovery never moves an occupied name.
-  A usable live workbook needs no staged copy. An authorized restore claims only a free name.
-  Only the publisher removes its own settled metadata and confirmed redundant stage. An unconfirmed stage stays
-  until someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
-  An edit saved just before the move is merged back cell by cell
-  (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
-  (`matchQuestions` in `src/domain/qaMatch.ts`).
+- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
