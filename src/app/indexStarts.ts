@@ -39,7 +39,7 @@ export function startCommittedIndexing(
     const state = store.get();
     if (!live() || !samePerson(state.user?.name, actor) || !state.deals[dealId]) return undefined;
     const committed = selectFolders(liveFolders(state, state.deals[dealId]), paths);
-    if (!committed) return fail(notFound('The folders changed before indexing could start'));
+    if (!committed) return fail(notFound('The folders changed before indexing could start', dealId));
     runtime.generation.set(dealId, indexGeneration(store, dealId) + 1);
     return start(committed);
   };

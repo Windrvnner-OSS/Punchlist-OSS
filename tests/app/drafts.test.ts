@@ -21,6 +21,9 @@ describe('drafts', () => {
   it('request → pending → found, then accept records response, provenance, responder, date and status in one operation; undo reverses all of it', async () => {
     const { store } = make();
     const { dealId, qid } = await dealWithQuestion(store);
+    expect(await store.dispatch(AcceptDraft, { dealId, questionId: qid })).toMatchObject({
+      ok: false, error: { recordId: qid, message: 'There is no draft to take' },
+    });
     const r = await store.dispatch(RequestDraft, { dealId, questionId: qid });
     expectOk(r);
     expect(store.get().questions[qid].draft?.status).toBe('pending');
@@ -73,7 +76,9 @@ describe('drafts', () => {
     await store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: 'Please confirm the tax indemnity cap.' });
     expect(isDraftStale(store.get().questions[qid])).toBe(true);
     const a = await store.dispatch(AcceptDraft, { dealId, questionId: qid });
-    expect(!a.ok && a.error.message).toMatch(/changed since/);
+    expect(a).toMatchObject({ ok: false, error: {
+      recordId: qid, message: 'The question changed since this was drafted; draft it again',
+    } });
   });
 
   it.each([false, true])('a discarded request cannot affect its replacement (pending: %s)', async (pending) => {
@@ -186,7 +191,10 @@ describe('drafts', () => {
     await settle(store, qid, 'found');
     expect(store.get().questions[qid].response).toBe('The sponsor confirms');
     const no = await store.dispatch(AcceptDraft, { dealId, questionId: qid });
-    expect(no.ok).toBe(false); expect(store.get().questions[qid].response).toBe('The sponsor confirms');
+    expect(no).toMatchObject({ ok: false, error: {
+      recordId: qid, message: 'This question already has a response',
+    } });
+    expect(store.get().questions[qid].response).toBe('The sponsor confirms');
     const draft = store.get().questions[qid].draft!.text;
     const yes = await store.dispatch(AcceptDraft, { dealId, questionId: qid, replace: true });
     expectOk(yes);

@@ -1,6 +1,7 @@
 import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
+import { planUndo } from '../../src/app/commands/undo';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateQuestion, SetQuestionStatus, SetQuestionsStatus } from '../../src/app/commands/questions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -27,6 +28,7 @@ describe('Undo of an older action', () => {
       ok: false,
       error: {
         message: 'Not undone: “New finding” still stands because “Lock-up ratio below covenant” changed since.',
+        recordId: finding.id,
       },
     });
     expect(store.get().findings[finding.id]?.title).toBe('Lock-up ratio below covenant');
@@ -136,4 +138,28 @@ it('names the record rejected by the repository during Undo', async () => {
     race.mockRestore();
     peer.dispose();
   }
+});
+
+it('does not report the missing Undo operation as a record', async () => {
+  const { store } = make();
+  const missing = 'op_01HZZZZZZZZZZZZZZZZ0000001';
+  expect(await store.undo(missing)).toMatchObject({
+    ok: false, error: { recordId: undefined, message: 'That action is no longer available to undo' },
+  });
+});
+
+it('identifies the affected record when Undo cannot find its inverse', async () => {
+  const fixture = make();
+  const dealId = await deal(fixture, 'Proseware');
+  const { store } = fixture;
+  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Is the lease signed?' }));
+  const [question] = dealQuestions(store.get(), dealId);
+  const { opId } = resultValue(await store.dispatch(SetQuestionStatus, {
+    dealId, questionId: question.id, status: 'closed',
+  }));
+  const state = store.get();
+  const operation = { ...state.ops[opId], inverse: { command: 'Unregistered', input: {} } };
+  expect(planUndo(state, operation, {
+    opId, at: question.updatedAt, actor: '', firm: '', ids: store.services.ids, commands: new Map(),
+  })).toMatchObject({ ok: false, error: { recordId: question.id, message: 'Unknown inverse Unregistered' } });
 });

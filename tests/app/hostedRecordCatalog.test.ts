@@ -104,7 +104,7 @@ test('a field save refuses a stale base and accepts an empty original value', as
     const questionId = Object.keys(store.get().questions)[0];
     const request = { name: 'EditQuestionField', input: { dealId, questionId, field: 'text', value: 'New text' } };
     const stale = await session.dispatch({ ...request, base: 0 });
-    expect(stale).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+    expect(stale).toMatchObject({ ok: false, error: { kind: 'conflict', recordId: questionId } });
     expect(store.get().questions[questionId]?.text).toBe('');
     expect(await session.dispatch({ ...request, base: 1 })).toMatchObject({ ok: true, value: { kind: 'command' } });
     expect(store.get().questions[questionId]?.text).toBe('New text');
