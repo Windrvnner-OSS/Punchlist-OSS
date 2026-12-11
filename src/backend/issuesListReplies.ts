@@ -1,3 +1,4 @@
+import { errorText } from '../domain/result';
 import type { Ask } from './agentKit';
 import { issuesListPairsPrompt } from './fencedPrompts';
 import { int, readJson } from './lenient';
@@ -66,8 +67,11 @@ export function issuesListReplies(
       // A shown-ID check applies to the whole retained prefix, just as it does to a complete reply (#1162).
       const prefix = JSON.stringify({ points });
       const said = unusable(prefix);
-      if (said) kept((error as IssueCutoff).text ?? prefix, said, input.model);
-      return said ? [] : points;
+      if (!said && points.length > 0) return points;
+      const detail = errorText(error);
+      const why = typeof said === 'string' ? `${detail}: ${said}` : detail;
+      kept((error as IssueCutoff).text ?? prefix, why, input.model);
+      return [];
     }
   }
 

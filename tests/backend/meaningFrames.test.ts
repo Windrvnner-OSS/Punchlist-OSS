@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { installErrorNotes } from '../../src/ports/errorNotes';
+import { expect, it, vi } from 'vitest';
 import { BLOCK_BYTES, scanFrames, writeFrame } from '../../src/backend/meaningFrames';
 
 it('writes 256 checksums over the exact frame bytes and skips a corrupt frame before a good one', () => {
@@ -31,7 +32,17 @@ it('writes 256 checksums over the exact frame bytes and skips a corrupt frame be
     expect([...scanFrames(fd, 1)]).toEqual(frames);
     const first = frames[0];
     fs.writeSync(fd, Buffer.of(bytes[first.payload] ^ 255), 0, 1, first.payload);
-    expect([...scanFrames(fd, 1)]).toEqual(frames.slice(1));
+    writeFrame(fd, start, { id: 'empty', kind: 'batch' }, Buffer.alloc(0));
+    const note = vi.fn();
+    installErrorNotes(note);
+    try {
+      expect([...scanFrames(fd, 1)]).toEqual(frames.slice(1));
+      expect(note.mock.calls.map(([entry]) => entry.text)).toEqual([
+        expect.stringContaining('checksum'), expect.stringContaining('payload length'),
+      ]);
+    } finally {
+      installErrorNotes(undefined);
+    }
   } finally {
     fs.closeSync(fd);
     fs.rmSync(dir, { recursive: true, force: true });

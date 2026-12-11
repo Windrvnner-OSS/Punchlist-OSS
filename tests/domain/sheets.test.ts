@@ -101,3 +101,15 @@ it('escapes a sheet name and cell paragraph without consuming literal entities',
   expect(xml).toContain(`table:name="${escaped}"`);
   expect(xml).toContain(`<text:p>${escaped}</text:p>`);
 });
+
+it('keeps the original decoder cause in an invalid CSV result', () => {
+  const error = new Error('Decoder refused', { cause: new Error('invalid UTF-16 unit') });
+  const decode = vi.spyOn(TextDecoder.prototype, 'decode').mockImplementationOnce(() => { throw error; });
+  try {
+    expect(readCsv(Uint8Array.of(0xff, 0xfe, 0x41))).toMatchObject({
+      ok: false, error: { kind: 'invalid', message: expect.stringContaining('invalid UTF-16 unit') },
+    });
+  } finally {
+    decode.mockRestore();
+  }
+});

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { errorText } from '../domain/result';
 import type { Folder } from './logRepository';
 
-function setAsideLocalDataFile(folder: Folder, name: string, warn: (message: string) => void) {
+function setAsideLocalDataFile(folder: Folder, name: string, warn: (message: string) => void, cause: unknown) {
   if (!folder.move) throw new Error(`The damaged file could not be set aside: ${name}`);
   const backup = `${name}.damaged-${randomUUID()}`;
   try {
@@ -10,7 +11,7 @@ function setAsideLocalDataFile(folder: Folder, name: string, warn: (message: str
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
     throw error;
   }
-  warn(`Saved app data was damaged. A copy was kept as ${backup}.`);
+  warn(`Saved app data was damaged. A copy was kept as ${backup}. ${errorText(cause)}`);
   return true;
 }
 
@@ -24,7 +25,7 @@ export function readLocalDataFile<T>(
     } catch (error) {
       if (text === null) throw error;
       if (folder.read(name) !== text) continue;
-      if (setAsideLocalDataFile(folder, name, warn)) return decode(null);
+      if (setAsideLocalDataFile(folder, name, warn, error)) return decode(null);
     }
   }
 }

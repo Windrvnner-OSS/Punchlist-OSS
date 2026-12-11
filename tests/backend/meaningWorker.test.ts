@@ -13,7 +13,7 @@ import {
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { rankingKit, RANKING_DEAL, RANKING_ROOM } from './rankingKit';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { resultValue } from '../../src/domain/result';
+import { errorText, resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
 import { installErrorNotes, noted } from '../../src/ports/errorNotes';
@@ -496,4 +496,16 @@ test('loads the worker next to the built program even when the installation path
   const search = hostMeaning(root, { meaningSearch: true, meaningModel: 'small' }, workerFolder)!;
   searches.push(search);
   await expect(search.needs('deal', 'document')).resolves.toBe(true);
+});
+
+test('keeps the worker error event cause on an in-flight request', async () => {
+  const { search, gate, spawn } = start('error-event');
+  const pending = search.rank('deal', 'hold', ['document']);
+  await waitForEncode(gate);
+  const worker: Worker = spawn.mock.results[0].value;
+  const crash = new Error('worker thread crashed', { cause: new Error('encoder access denied') });
+  worker.emit('error', crash);
+  releaseEncode(gate);
+  const result = await pending;
+  expect(result.result.ok ? '' : errorText(result.result.error)).toContain('encoder access denied');
 });

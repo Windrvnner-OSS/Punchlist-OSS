@@ -10,7 +10,7 @@ import { firstCitationPlace } from './cite';
 import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';
 import type { SheetPreview } from '../ports';
-import { fail, invalid, notFound, ok, type Result } from './result';
+import { errorText, fail, invalid, notFound, ok, type Result } from './result';
 import { decodeText, encodingOf } from './textEncoding';
 
 export interface Sheet { name: string; grid: string[][] }
@@ -381,7 +381,7 @@ export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {
   try {
     text = decodeText(bytes);
   } catch (e) {
-    return fail({ kind: 'invalid' as const, message: (e as Error).message });
+    return fail({ kind: 'invalid' as const, message: errorText(e) });
   }
   return readSheetTable([{ name: CSV_SHEET, grid: parseCsv(text) }], opts);
 }
