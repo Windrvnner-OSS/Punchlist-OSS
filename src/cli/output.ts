@@ -135,8 +135,8 @@ function commandText(command: string, outcome: ActionOutcome, undoable: boolean)
     return memoryTextOf(outcome.data as Pick<Deal, 'memory' | 'rev'>);
   }
   if (command === 'stop drafting' && outcome.kind === 'action') {
-    const stop = outcome.data as { outcome: 'stopped'; dealId: string } | null;
-    if (stop?.outcome === 'stopped') return [singleLineDisplayText(`Stopping Draft All for deal ${stop.dealId}`)];
+    const stop = outcome.data as { outcome: 'stopped'; dealId: string };
+    if (stop.outcome === 'stopped') return [singleLineDisplayText(`Stopping Draft All for deal ${stop.dealId}`)];
   }
   return textOf(dataOf(outcome, undoable));
 }
