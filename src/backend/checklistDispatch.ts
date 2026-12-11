@@ -277,6 +277,25 @@ function captureChecklistReads(
 }
 
 const correctionHolds = new WeakSet<Seen>();
+const correctionSources = new WeakMap<SourceLossLedger, Map<string, Set<string>>>();
+
+export function correctionHeldSourceIds(ledger: SourceLossLedger, dealId: string, itemId: string): ReadonlySet<string> {
+  return correctionSources.get(ledger)?.get(sourceKey(dealId, itemId)) ?? new Set();
+}
+
+/** #417: Attribute only observed losses to a held redo, not bare omissions. */
+function recordCorrectionLoss(ledger: SourceLossLedger, preparation: Preparation, itemId: string, source: Sent) {
+  const key = keyOf(source);
+  const reason = preparation.missing.get(key);
+  const excluded = preparation.excluded?.has(key);
+  if (reason === undefined && !excluded) return;
+  if (reason !== undefined && !excluded) recordLiveLoss(ledger, key, reason);
+  const rows = correctionSources.get(ledger) ?? new Map<string, Set<string>>();
+  const rowKey = sourceKey(source.dealId, itemId);
+  rows.set(rowKey, new Set([...(rows.get(rowKey) ?? []), source.rec.docId]));
+  correctionSources.set(ledger, rows);
+}
+
 export function isChecklistCorrectionHold(reply: Seen | undefined): boolean {
   return reply !== undefined && correctionHolds.has(reply);
 }
@@ -294,6 +313,9 @@ function admitChecklistCorrection(input: DispatchChecklistInput): Map<string, Se
     const expected = correction.requested.filter(({ rec }) => required?.has(rec.docId));
     const hold = heldChecklistSources([item], expected, using, view, true);
     if (!hold) continue;
+    for (const source of expected.filter(({ rec }) => hold.away.includes(rec.docId))) {
+      recordCorrectionLoss(input.ledger, preparation, item.id, source);
+    }
     const reply = hold.get(item.id)!;
     correctionHolds.add(reply);
     held.set(item.id, reply);

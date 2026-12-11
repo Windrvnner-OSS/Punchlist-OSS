@@ -13,7 +13,7 @@ import { isWideOwn, packOwn, weakOne, type LookDocuments, type Seen } from './ow
 
 export type RoutedArrivals = ReadonlyMap<string, ReadonlySet<string>>;
 type ArrivalQueue = Map<string, ReadonlySet<string>>;
-export type ArrivalRecovery = { queue: ArrivalQueue } | { routed: RoutedArrivals };
+export type ArrivalRecovery = { queue: ArrivalQueue; correctionOnly?: true } | { routed: RoutedArrivals };
 export type ChecklistPlacementRecovery = { routed: RoutedArrivals; survivorReads: ActualReads };
 
 const noRoutedArrivals: ReadonlySet<string> = new Set();
@@ -42,6 +42,7 @@ type SettleReply = (
 type ChecklistSettlementDependencies = {
   accept: (reply: Seen, item: ChecklistItem, policy?: ChecklistReadPolicy) => Promise<Seen>;
   unreadNamedLossIds: (it: ChecklistItem) => ReadonlySet<string>;
+  unreadCorrectionNamedLossIds?: (it: ChecklistItem) => ReadonlySet<string>;
   missingArrival: (it: ChecklistItem, waived?: ReadonlySet<string>) => boolean | undefined;
   leaveForArrival: (it: ChecklistItem, standardSelection?: true) => Promise<void>;
   pass: (it: ChecklistItem, where: Source[], standardSelection?: true) => Promise<void>;
@@ -56,8 +57,10 @@ export function makeSettleReply(deps: ChecklistSettlementDependencies): SettleRe
     const queue = arrivalQueue(recovery);
     if (queue?.has(it.id)) return false;
     reply = await deps.accept(reply, it, policy);
-    if (!last && queue && !checklistRefusal() && markRoutedArrivals(queue, it.id, deps.unreadNamedLossIds(it))) {
-      return true;
+    if (!last && queue && !checklistRefusal()) {
+      const ids = recovery && 'queue' in recovery && recovery.correctionOnly
+        ? deps.unreadCorrectionNamedLossIds?.(it) ?? noRoutedArrivals : deps.unreadNamedLossIds(it);
+      if (markRoutedArrivals(queue, it.id, ids)) return true;
     }
     const waived = last && recovery && 'routed' in recovery ? routedArrivalIds(recovery.routed, it.id) : undefined;
     return writeChecklistReply(deps, it, reply, last, policy, waived);
@@ -215,7 +218,7 @@ export function makeSettleOwn({
   heldOwn, hold, width, readWide, settleReply, settle,
 }: SettleOwnDependencies): SettleOwn {
   return async (items, own, last, policy, extra, wideOverride, recovery) => {
-    const queue = arrivalQueue(recovery);
+    const queue = recovery && 'queue' in recovery && recovery.correctionOnly ? undefined : arrivalQueue(recovery);
     const widePolicy = wideOverride ?? policy;
     const back: ChecklistItem[] = [];
     // Only unmigrated required work consumes the Standard selection holds.
@@ -272,7 +275,8 @@ export function makeChecklistWork({
     }
     const legacy = todo.filter(({ id }) => !cohorts.some((cohort) => cohort.has(id)));
     back.push(...await settleOwn(legacy.filter((it) => !optional.has(it.id)), own, false, requiredChecklistRead,
-      { items: legacy, records: optional }, { ...pooledPolicy, requireComplete: true }));
+      { items: legacy, records: optional }, { ...pooledPolicy, requireComplete: true }, { queue, correctionOnly: true },
+    ));
     back.push(...await settleOwn(itemsWithChecklistEvidence(todo, optional), optional, false, optionalChecklistRead));
     for (const it of back) rejected.add(it.id);
     if (queue.size && checklistRefusal()) return;

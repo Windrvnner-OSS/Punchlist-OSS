@@ -189,8 +189,8 @@ import {
   oversizedNotices, selectedChecklistIds, unreadSelectedChecklistLosses, uploadNotices, type SourceLossLedger,
 } from './checklistLosses';
 import {
-  checklistDispatchSnapshot, checklistPriorReads, checklistReplyLoss, dispatchChecklistRows,
-  isChecklistCorrectionHold,
+  checklistDispatchSnapshot, checklistPriorReads, checklistReplyLoss, correctionHeldSourceIds,
+  dispatchChecklistRows, isChecklistCorrectionHold,
   type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
@@ -3880,6 +3880,10 @@ export function nodeAi(o: AiOptions) {
       unreadSelectedChecklistLosses(sourceLosses(), dealId, id, named.get(id) ?? [], read, departedOwn.get(id)?.ids);
     const settleReply = makeSettleReply({
       unreadNamedLossIds: ({ id }) => namedLossIds(id, readFor.get(id)),
+      unreadCorrectionNamedLossIds: ({ id }) => {
+        const held = correctionHeldSourceIds(sourceLosses(), dealId, id);
+        return new Set([...namedLossIds(id, readFor.get(id))].filter((docId) => held.has(docId)));
+      },
       accept: async (reply, it, policy) => acceptChecklistSources(o.docs.confirmPresent, missingSource, dealId,
         policy?.attempt.onReplyLoss === 'withhold'
           ? await footprint.accept(it.id, reply, readFor, policy.attempt.requireOwnSurvivor) : reply),

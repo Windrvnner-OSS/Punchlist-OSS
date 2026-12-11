@@ -82,10 +82,11 @@ it('holds the redo with the exact classified upload failure', async () => {
 
 const invalid = { id: terms.id, result: 'not a checklist verdict' };
 const unusable = 'Its "result" has to be "ok", "finding" or "more".';
+const unreadable = 'Agreement.pdf: The pages could not be read.';
 const wantedOmission = "Agreement.pdf left this PC's copy or is not available here.";
 
-function correctionWork() {
-  const named = arrival;
+function correctionWork(loss: 'omitted' | 'unreadable' | 'zero' | 'wide') {
+  const named = loss === 'wide' ? doc(3, arrival.name) : arrival;
   const shared = new Mem();
   const records = [named, license];
   const ids = records.map(({ docId }) => docId);
@@ -99,20 +100,37 @@ function correctionWork() {
     const rows = itemsIn(call);
     if (call.model !== 'standard' || !rows.length) return '{}';
     events.push(`ask ${rows.map(({ tag }) => tag)} ${sentNames(call)}`);
+    if (loss === 'wide' && !sentNames(call).includes(named.name)) {
+      return { items: rows.map(({ tag }) => ({ ...healthy, id: tag })) };
+    }
     if (replied) return { items: rows.map(({ tag }) => ({ ...healthy, id: tag })) };
     replied = true;
-    return { items: [invalid] };
+    return { items: loss === 'zero' ? [healthy] : [invalid] };
   }, { d1: records }, {
-    shared, width: 3, failures,
+    shared, width: loss === 'wide' ? 1 : 3, failures,
     checklist: () => ({ broad: [terms, permit], product: [], sector: [] }),
-    wanted: async (id, ids) => (await wanted(id, ids))
-      .filter(({ docId }) => !replied || docId !== named.docId),
+    wanted: async (id, ids) => {
+      const files = await wanted(id, ids);
+      if (!replied) return files;
+      if (loss === 'omitted') return files.filter(({ docId }) => docId !== named.docId);
+      return files.filter(({ docId }) => loss !== 'zero' || docId === named.docId).map((file) =>
+        file.docId !== named.docId ? file : { ...file, confirm: async () => ({
+          present: [], missing: [{ docId: file.docId, reason: unreadable }],
+        }) });
+    },
+    agent: (call) => {
+      if (!call.prompt.includes('This is turn 1 of')) {
+        return { items: [{ id: terms.id, result: 'gap', need: 'Signed agreement' }] };
+      }
+      events.push('search terms');
+      return { tool: 'find', query: 'signed agreement' };
+    },
   });
   return { ...check, shared, events, failures };
 }
 
 it('keeps a healthy correction peer without crediting the held owner on an unclassified wanted omission', async () => {
-  const check = correctionWork();
+  const check = correctionWork('omitted');
   try {
     await deal(check.repo);
     val(await check.ai.checkAll({ dealId: 'd1' }));
@@ -128,6 +146,29 @@ it('keeps a healthy correction peer without crediting the held owner on an uncla
     expect(check.failures.lines).toContainEqual(expect.objectContaining({
       id: 'd1', cause: expect.stringContaining(unusable), reply: JSON.stringify(invalid),
     }));
+  } finally {
+    await check.ai.close();
+  }
+});
+
+it.each([
+  ['unreadable', 'searches once for a named arrival unreadable at correction admission'],
+  ['zero', 'searches after a zero-upload correction without an empty request'],
+] as const)('%s: %s', async (loss, _title) => {
+  const check = correctionWork(loss);
+  try {
+    await deal(check.repo);
+    val(await check.ai.checkAll({ dealId: 'd1' }));
+    expect(check.events).toEqual([
+      'ask terms,permit Agreement.pdf,Permit.pdf',
+      ...(loss === 'unreadable' ? ['ask permit Permit.pdf'] : []),
+      'write permit ok', 'search terms', 'write terms unsettled',
+    ]);
+    const lines = checkLines(check.shared);
+    const held = lines.find(({ item }) => item === terms.id);
+    expect(held).toMatchObject({ result: 'unsettled', why: unreadable });
+    expect(held?.docs ?? []).toEqual([]);
+    expect(lines.find(({ item }) => item === permit.id)).toMatchObject({ result: 'ok', docs: [license.docId] });
   } finally {
     await check.ai.close();
   }
