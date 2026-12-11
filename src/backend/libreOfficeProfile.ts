@@ -118,11 +118,19 @@ async function removeEnded(
   if (overlapsCleanup(dead.folder, protectedPaths)) return;
   holding.add(dead.folder);
   try {
-    await endLeftovers(dead.folder);
+    try {
+      await endLeftovers(dead.folder);
+    } catch (error) {
+      noted(error, 'stopping LibreOffice left by an ended process');
+      return;
+    }
     // a few tries: on Windows a virus scanner or indexer may hold a file for a moment
     const current = sharedPath === undefined ? [] : cleanupPaths(sharedPath);
-    if (!overlapsCleanup(dead.folder, [...protectedPaths, ...current])) {
+    if (overlapsCleanup(dead.folder, [...protectedPaths, ...current])) return;
+    try {
       fs.rmSync(dead.folder, { recursive: true, force: true, maxRetries: 5, retryDelay: LOOK_EVERY_MS });
+    } catch (error) {
+      noted(error, 'removing a settings folder of an ended process');
     }
   } finally {
     holding.delete(dead.folder);

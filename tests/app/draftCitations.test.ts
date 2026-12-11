@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { it, expect } from 'vitest';
 import { plainCited } from '../../src/domain/citedValue';
 import { ok, resultValue } from '../../src/domain/result';
@@ -20,7 +21,7 @@ it.each([
   const { dealId, qid } = await dealWithQuestion(store);
   await store.dispatch(RequestDraft, { dealId, questionId: qid });
   await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
+  expectOk(await store.dispatch(AcceptDraft, { dealId, questionId: qid }));
   const historyInput = History.input.parse({ deal: dealId, kind: 'question', record: qid });
   const history = resultValue(await History.run(store, historyInput));
   expect(history.items.find((entry) => entry.kind === 'response')?.to).toBe(expected);
@@ -35,11 +36,11 @@ it('stores a respaced typed edit of a marked response as typed with its markers 
   const { dealId, qid } = await dealWithQuestion(store);
   await store.dispatch(RequestDraft, { dealId, questionId: qid });
   await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
+  expectOk(await store.dispatch(AcceptDraft, { dealId, questionId: qid }));
   const same = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms agreed.' });
   expect(same).toMatchObject({ ok: true, value: { unchanged: true } });
   const edit = await store.dispatch(SetResponse, { dealId, questionId: qid, response: 'Terms  agreed.' });
-  expect(edit.ok).toBe(true);
+  expectOk(edit);
   const after = store.get().questions[qid];
   expect(after.response).toEqual(['Terms  agreed.', { cite: 1, before: ' ' }]);
   expect(plainCited(after.response)).toBe('Terms  agreed.');
@@ -52,7 +53,7 @@ it('imports its own plain cell unchanged and a spacing-only cell as the file has
   const { dealId, qid } = await dealWithQuestion(store);
   await store.dispatch(RequestDraft, { dealId, questionId: qid });
   await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { dealId, questionId: qid })).ok).toBe(true);
+  expectOk(await store.dispatch(AcceptDraft, { dealId, questionId: qid }));
   const stored = store.get().questions[qid];
   const row = (response: string) => [{
     n: stored.n, text: stored.text, askedBy: stored.askedBy, received: '', workstream: '', priority: '',
@@ -62,7 +63,7 @@ it('imports its own plain cell unchanged and a spacing-only cell as the file has
   expect(plain.ok && plain.value.unchanged).toBe(true);
   expect(store.get().questions[qid]).toEqual(stored);
   const spaced = await store.dispatch(ImportQuestions, { dealId, rows: row('Terms  agreed.') });
-  expect(spaced.ok).toBe(true);
+  expectOk(spaced);
   const after = store.get().questions[qid];
   expect(after.response).toEqual(['Terms  agreed.', { cite: 1, before: ' ' }]);
   expect(plainCited(after.response)).toBe('Terms  agreed.');
@@ -76,10 +77,10 @@ it('keeps the literal markers of a historical human response after taking a sour
   const { dealId, qid } = await dealWithQuestion(store);
   const target = { dealId, questionId: qid };
   const response = 'The seller wrote [^1] and [^absent].';
-  expect((await store.dispatch(SetResponse, { ...target, response })).ok).toBe(true);
-  expect((await store.dispatch(RequestDraft, target)).ok).toBe(true);
+  expectOk(await store.dispatch(SetResponse, { ...target, response }));
+  expectOk(await store.dispatch(RequestDraft, target));
   await settle(store, qid, 'found');
-  expect((await store.dispatch(AcceptDraft, { ...target, replace: true })).ok).toBe(true);
+  expectOk(await store.dispatch(AcceptDraft, { ...target, replace: true }));
   const input = History.input.parse({ deal: dealId, kind: 'question', record: qid });
   const history = resultValue(await History.run(store, input));
   expect(history.items.filter((entry) => entry.kind === 'response').map((entry) => entry.to))

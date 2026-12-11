@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { chained } from '../../src/domain/errors';
 import { expect, test } from 'vitest';
+import { expectOk } from '../expectOk';
 import { asksVersion, flagWord, parseArgv } from '../../src/cli/argv';
 
 const options = { booleans: new Set(['preview', 'all-deals']), short: { m: 'model', f: 'file', c: 'continue' } };
@@ -143,8 +144,7 @@ test('keeps 1,100,000 literal words after the flag terminator', () => {
   const count = 1_100_000;
   const args = ['ask', '--', ...Array<string>(count - 1).fill('-literal'), '--tail'];
   const result = parseArgv(args, options);
-  expect(result.ok).toBe(true);
-  if (!result.ok) return;
+  expectOk(result);
   expect(result.value.words).toHaveLength(count + 1);
   expect(result.value.words.every((word, index) => word === args[index === 0 ? 0 : index + 1])).toBe(true);
 });

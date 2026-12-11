@@ -2,6 +2,7 @@
 // log's name and the archive refused a copy of it, comes back at the next update: cell by cell, against the
 // archive copy it was made from. The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary
 // folder; the other people's saves and the archive's refusal are stand-ins.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { trackPaths } from '../backend/openedPaths';
@@ -56,11 +57,11 @@ async function setup() {
   // Only the complete log is setup; every save and race below still uses the real files.
   const imported = prepareImport(rows, suggestMapping(columns)).rows.map((row) => ({ ...row, askedBy: FIRM }));
   const seeded = await store.dispatch(ImportQuestions, { dealId, rows: imported }, { quiet: true });
-  expect(seeded.ok).toBe(true);
-  expect((await keepImportedLog(store, dealId, {
+  expectOk(seeded);
+  expectOk(await keepImportedLog(store, dealId, {
     path: path.join(folder, FILE), sheet: 'Sheet1', headerRow: 1, columns, mapping: suggestMapping(columns),
     make: true, rows,
-  })).ok).toBe(true);
+  }));
   const q = (i: number) => dealQuestions(store.get(), dealId).find((x) => x.text === text(i))!;
   return { folder, store, dealId, q };
 }

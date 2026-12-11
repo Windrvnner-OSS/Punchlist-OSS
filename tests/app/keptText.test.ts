@@ -1,6 +1,7 @@
 import { hostPreferences } from '../../src/backend/hostPreferences';
 import { memFolder } from '../adapters/memFolder';
 import { Store } from '../../src/app/store';
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
 import { largeDeal, make } from './dealKit';
@@ -75,7 +76,7 @@ describe('unsent text', () => {
     const writes = vi.spyOn(local, 'write');
     for (let n = 0; n < 2000; n++) {
       const kept = await keep(made, { target: `question:q${String(n).padStart(4, '0')}:response`, text: `Draft ${n}` });
-      expect(kept.ok).toBe(true);
+      expectOk(kept);
     }
     const listed = await read(made);
     if (!listed.ok) throw new Error('read failed');

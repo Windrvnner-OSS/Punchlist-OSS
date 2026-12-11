@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, test } from 'vitest';
 import { describeCatalog, hostedEntry, hostedInput } from '../../src/app/catalog';
 import { commandParseFailure } from '../../src/app/command';
@@ -30,7 +31,7 @@ test('a catalog refusal names the malformed structured flag', async () => {
 test('the CLI names the nested flag in a hosted action validation error', async () => {
   const { store } = pc('PC A', 'ada');
   await store.boot();
-  expect((await store.dispatch(CreateDeal, { name: 'Atlas', folders: [] })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Atlas', folders: [] }));
   const session = createCatalogSession(store);
   try {
     const cli = setup({

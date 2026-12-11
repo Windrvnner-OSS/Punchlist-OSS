@@ -2,6 +2,7 @@
 // version, say) is still a save: it says so, records what it wrote, and a later update leaves those files alone.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
 import { isRetainedStagingFolder } from '../../src/backend/temporaryFile.mjs';
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../../src/app/store';
@@ -47,11 +48,11 @@ async function setup() {
   // Only the complete log is setup; every save and race below still uses the real files.
   const imported = prepareImport(rows, suggestMapping(columns)).rows.map((row) => ({ ...row, askedBy: FIRM }));
   const seeded = await store.dispatch(ImportQuestions, { dealId, rows: imported }, { quiet: true });
-  expect(seeded.ok).toBe(true);
-  expect((await keepImportedLog(store, dealId, {
+  expectOk(seeded);
+  expectOk(await keepImportedLog(store, dealId, {
     path: path.join(folder, FILE), sheet: 'Sheet1', headerRow: 1, columns, mapping: suggestMapping(columns),
     make: true, rows,
-  })).ok).toBe(true);
+  }));
   const q5 = dealQuestions(store.get(), dealId).find((q) => q.text === text(5))!;
   return { folder, store, dealId, q5 };
 }
@@ -163,7 +164,7 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
       const saved = await save(req);
       for (let i = 1; i <= 10; i++) {
         const typed = await answer(i, `App answer ${i}`);
-        expect(typed.ok).toBe(true);
+        expectOk(typed);
       }
       return saved;
     };

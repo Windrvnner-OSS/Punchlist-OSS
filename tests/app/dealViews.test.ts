@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import type { ShownNote } from '../../src/app/commands/keptVersions';
@@ -138,17 +139,17 @@ describe('kept records and list revisions', () => {
   it('keeps conflict copies separate and shows distinct imports of one list after a re-import', async () => {
     const { store } = pc('Deleted view fixture', 'reviewer');
     await store.boot();
-    expect((await store.dispatch(CreateDeal, { name: 'Alpine', folders: [] })).ok).toBe(true);
+    expectOk(await store.dispatch(CreateDeal, { name: 'Alpine', folders: [] }));
     const [dealId] = Object.keys(store.get().deals);
     const points = portfolioQuestions().slice(0, 110).map((text, index) => ({
       n: String(index + 1), text, title: text.slice(0, 75), workstream: 'Financial',
     }));
     const first = { dealId, doc: 'doc_credit_v1', list: 'Credit diligence.pdf', points };
     const second = { ...first, doc: 'doc_credit_v2', list: 'Credit diligence.docx' };
-    expect((await store.dispatch(ImportIssuesList, first)).ok).toBe(true);
+    expectOk(await store.dispatch(ImportIssuesList, first));
     const removed = Object.values(store.get().findings)[0];
-    expect((await store.dispatch(DeleteFinding, { dealId, findingId: removed.id })).ok).toBe(true);
-    expect((await store.dispatch(ImportIssuesList, second)).ok).toBe(true);
+    expectOk(await store.dispatch(DeleteFinding, { dealId, findingId: removed.id }));
+    expectOk(await store.dispatch(ImportIssuesList, second));
     const stored = store.get();
     const lists = deletedIssuesLists(stored, dealId);
     expect(lists.map(({ doc, twin, title }) => [doc, twin, title])).toEqual([
@@ -175,7 +176,7 @@ describe('kept records and list revisions', () => {
     const finding = lists[1].made[0];
     const point = points.find(({ text }) => text === finding.body[0])!;
     const join = { dealId, doc: 'doc_joined', list: 'Loan covenants.pdf', points: [{ ...point, join: finding.id }] };
-    expect((await store.dispatch(ImportIssuesList, join)).ok).toBe(true);
+    expectOk(await store.dispatch(ImportIssuesList, join));
     const joined = deletedIssuesLists(store.get(), dealId).find(({ doc }) => doc === join.doc)!;
     expect([joined.made.length, joined.joined.length]).toEqual([0, 1]);
   });
