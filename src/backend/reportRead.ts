@@ -12,7 +12,8 @@ import type { Source } from '../domain/model';
 import { noted } from '../ports/errorNotes';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { overlongText } from './overlongText';
-import { list as listOf, isObject, strings, tagDigits, prose, PARAGRAPH_SEAM } from './lenient';
+import { list as listOf, strings, tagDigits, prose, PARAGRAPH_SEAM } from './lenient';
+import { checkedIssues, type CheckedIssue } from './reportCheckedIssues';
 import { isCutOff, withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
@@ -137,7 +138,7 @@ function priorIssues(reads: ReadLine[]): ReadIssue[] {
 const titleOf = (row: Record<string, unknown>) => (typeof row.title === 'string' && row.title.trim() ? row.title : '');
 
 /** One read of one report, in one call: what it has found. */
-class ReportRead {
+export class ReportRead {
   issues: ReadIssue[] = [];
   advisor = '';
   /** findings of the earlier draft's issues this draft no longer raises */
@@ -306,18 +307,6 @@ class ReportRead {
       ...(this.unplaced ? { unplaced: this.unplaced } : {}),
       ...(owe.length ? { owe } : {}),
     };
-  }
-}
-
-type CheckedIssue = Exclude<ReturnType<ReportRead['issueOf']>, { kind: 'ignored' }>;
-function* checkedIssues(r: ReportRead, rows: unknown[], known: Known[]) {
-  for (const [index, row] of rows.entries()) {
-    if (!isObject(row)) yield { problem: `Issue ${index + 1}: Expected an issue object.` } as const;
-    else {
-      const issue = r.issueOf(row, known);
-      if (issue.kind === 'ignored') yield { problem: `Issue ${index + 1}: Missing title.` } as const;
-      else yield { row, issue, index } as const;
-    }
   }
 }
 
