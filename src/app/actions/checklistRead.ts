@@ -5,10 +5,9 @@ import { LIST_HAS_NO_ITEMS } from '../commands/checklist';
 import {
   checklistCellRows, checklistPaste, checklistSourceLines, loadChecklistSource, readChecklistSource,
 } from '../listRead';
-import { isImportTableFile, readImportFile, type ImportTable } from '../transfer';
+import { isImportTableFile, readImportFile, validateImportLocation, type ImportTable } from '../transfer';
 import type { Store } from '../store';
 import { fail, ok, rejected } from '../../domain/result';
-import { sameSheetName } from '../../domain/sheets';
 import { intakeSource } from '../intakeFile';
 import { ImportPath } from './importParts';
 
@@ -30,13 +29,7 @@ export async function checklistWorksheet(store: Store, input: z.infer<typeof Che
   const { sheet, headerRow } = input;
   const options = { sheet, headerRow: headerRow ?? (byColumns ? undefined : 1) };
   const result = await readImportFile(store, intakeSource(input), options);
-  if (!result.ok) return result;
-  const table = result.value;
-  const otherSheet = sheet !== undefined && !sameSheetName(sheet, table.sheet);
-  if (otherSheet || (headerRow !== undefined && headerRow !== table.headerRow)) {
-    return fail(rejected('The selected worksheet or heading row is not in the file'));
-  }
-  return result;
+  return validateImportLocation(result, { sheet, headerRow });
 }
 
 export const worksheetSource = ({ name, columns, rows, lines, headerRow }: ImportTable) => ({
