@@ -328,8 +328,11 @@ class FolderKeeper<B extends ClosableBackend> {
       await candidate?.close().catch((error) => noted(error, 'closing a candidate'));
       if (made) unmake(next, made);
       this.failed = wasFailed;
-      if (before) await this.restore(before);
-      return refusedFolder(errorText(error));
+      const diagnostic = errorText(error);
+      const restoreFailure = before ? await this.restore(before) : null;
+      return refusedFolder(restoreFailure
+        ? `${diagnostic}. Restoring the previous folder failed: ${restoreFailure.message}`
+        : diagnostic);
     }
     this.folder = next;
     this.options.committed?.();
@@ -337,9 +340,13 @@ class FolderKeeper<B extends ClosableBackend> {
     return ok(undefined);
   }
 
-  /** Roll back inside the current transition. Only a failed restart needs the retry timer. */
+  /** Roll back during the transition and capture any fresh failure before starting background recovery (#1739). */
   private async restore(before: B) {
-    if (!await this.open(before)) void this.recover(before);
+    const savedFailure = this.failed;
+    if (await this.open(before)) return null;
+    const restoreFailure = this.failed;
+    void this.recover(before);
+    return restoreFailure !== savedFailure ? restoreFailure : null;
   }
 
   /** A supplied selection policy must explicitly allow directory creation (#1929). */

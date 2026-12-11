@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { TeamFolder } from '../../src/app/actions/teamFolder';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { resultValue, unavailable } from '../../src/domain/result';
+import { ok, resultValue, unavailable } from '../../src/domain/result';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { hostPlace } from '../../src/host/hostPlace';
 import { hostSetup } from '../../src/host/hostSetup';
@@ -13,14 +13,14 @@ import { hostServices } from '../../src/host/runtime';
 import { fixture, processTimeout } from './hostLifecycleHarness';
 import { expectOk } from '../expectOk';
 
-function expectOverlap(result: Awaited<ReturnType<typeof startHost>> | { ok: boolean }, chosen: string, root: string) {
+function expectOverlap(result: { ok: boolean } | undefined, chosen: string, root: string) {
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('overlap') } });
   expect(result).toMatchObject({ error: { message: expect.stringContaining(chosen) } });
   expect(result).toMatchObject({ error: { message: expect.stringContaining(root) } });
 }
 
 test.each(['inside', 'equal', 'ancestor', 'work alias', 'preferences', 'profile'])(
-  'the host refuses a shared folder that overlaps its %s path before acknowledging the switch',
+  'the host refuses a shared folder that overlaps its %s path before reserving the switch',
   async (location) => {
     const options = fixture();
     const { home, install, folder } = options;
@@ -43,11 +43,10 @@ test.each(['inside', 'equal', 'ancestor', 'work alias', 'preferences', 'profile'
     try {
       const old = host.active();
       const reply = await host.withReply(async () => {
-        const result = await host.accept(({ store }) => TeamFolder.run(store, { folder: chosen }));
-        expectOverlap(result, chosen, root);
-        return true;
-      });
-      expectOk(reply);
+        return ok(await host.accept(({ store }) => TeamFolder.run(store, { folder: chosen })));
+      }, new AbortController().signal);
+      expectOverlap(resultValue(reply.result), chosen, root);
+      expect(reply.switchResult).toBeUndefined();
       expect(host.active()).toBe(old);
       expect(install.places().sharedPath).toBe(folder);
     } finally {
@@ -123,7 +122,7 @@ test('the settings writer refuses a shared folder alias into local storage', () 
   expect(fs.readFileSync(settings)).toEqual(kept);
 });
 
-test('a switch rechecks an alias after acknowledgment before retiring the running folder', async () => {
+test('a switch rechecks an alias after reservation before retiring the running folder', async () => {
   const options = fixture();
   const { localPath } = options.install.places();
   const alias = path.join(options.home, 'candidate');
@@ -141,9 +140,10 @@ test('a switch rechecks an alias after acknowledgment before retiring the runnin
       expectOk(admitted);
       fs.unlinkSync(alias);
       fs.symlinkSync(privateTeam, alias, 'junction');
-      return true;
-    });
-    expectOverlap(outcome, alias, localPath);
+      return ok(admitted);
+    }, new AbortController().signal);
+    expectOk(resultValue(outcome.result));
+    expectOverlap(outcome.switchResult, alias, localPath);
     expect(host.active()).toBe(old);
     expect(options.install.places().sharedPath).toBe(options.folder);
   } finally {

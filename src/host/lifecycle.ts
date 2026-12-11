@@ -6,7 +6,7 @@ import { hostPreferences } from '../backend/hostPreferences';
 import { folderKeeper, settingsProblem } from './folderKeeper';
 import { failedWith, ok, resultValue, type Result } from '../domain/result';
 import type { AiSignIn, SharedPlace } from '../ports';
-import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
+import { hostFolderRequests, hostPlace, teamFolderProblem, type FolderReply } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 import { onStop } from '../backend/stopped';
@@ -35,8 +35,8 @@ export interface RunningHost {
   accept<T>(
     work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal, onPause?: () => void,
   ): Promise<Result<T>>;
-  /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
-  withReply(send: () => Promise<boolean>): Promise<Result<void>>;
+  /** Dispatch and finalize any reserved folder switch before replying (#1739). */
+  withReply<T>(dispatch: () => Promise<Result<Result<T>>>, signal: AbortSignal): Promise<FolderReply<T>>;
   changeFolder(path: string): Promise<Result<void>>;
   /**
    * The host's stop fires (#2009): requests end, and so does the active runtime's long work, without waiting for

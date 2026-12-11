@@ -12,10 +12,12 @@ import { processTimeout } from '../../deadlines';
 export type Run = { code: number; stdout: string; stderr: string };
 
 /** Build the program with the scripted model (or another script file) into a new folder under out/. */
-export async function buildProofProgram(script = 'tests/cli/proof/standIn.ts'): Promise<{ dir: string; file: string }> {
+export async function buildProofProgram(
+  script = 'tests/cli/proof/standIn.ts', proofPageSize?: number,
+): Promise<{ dir: string; file: string }> {
   mkdirSync('out', { recursive: true });
   const dir = mkdtempSync(path.resolve('out/cli-proof-'));
-  await buildCli(dir, { realModel: false, standIn: path.resolve(script) });
+  await buildCli(dir, { realModel: false, standIn: path.resolve(script), proofPageSize });
   return { dir, file: path.join(dir, 'punchlist.mjs') };
 }
 

@@ -14,6 +14,10 @@ export function memFolder(): Omit<Required<LockableFolder>, 'pathOf' | 'journalC
     read: (name) => mem.read(name),
     modifiedAt: (name) => mem.modifiedAt(name),
     readBytes: (name) => { const text = mem.read(name); return text === null ? null : new TextEncoder().encode(text); },
+    hasTornTail(name) {
+      const text = mem.read(name);
+      return Boolean(text && !text.endsWith('\n'));
+    },
     truncate(name, size) {
       mem.write(name, new TextDecoder().decode(new TextEncoder().encode(mem.read(name) ?? '').subarray(0, size)));
     },
