@@ -547,8 +547,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- Decision: Always log and retry failed metadata reads, including truncation and unsupported Office property
-  compression, without saving partial properties. Only a successful read can settle as empty (#1800).
+- Decision: Always log and retry failed metadata reads, including truncated or still-syncing files, without saving
+  partial properties. Only a successful read can settle as empty (#1800).
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
 - A file attached in the app shows in the folder Attachments wherever the app names a document's place and in a chat

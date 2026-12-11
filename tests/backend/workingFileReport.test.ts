@@ -87,3 +87,37 @@ it('keeps an isolated copy reachable when an editor already holds its inode open
     fs.closeSync(editor);
   }
 });
+
+it('restores a concurrent replacement after a transient inspection failure', () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'working-file-report-'));
+  const live = path.join(root, 'live.csv');
+  const peer = path.join(root, 'peer.csv');
+  fs.writeFileSync(live, 'interrupted copy');
+  fs.writeFileSync(peer, 'peer work');
+  const claim = fs.lstatSync(live, { bigint: true });
+  const rename = fs.renameSync;
+  const stat = fs.lstatSync;
+  let inspectOnce: string | undefined;
+  vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+    if (from === live) {
+      rename(live, path.join(root, 'interrupted.csv'));
+      rename(peer, live);
+    }
+    rename(from, to);
+    if (from === live) inspectOnce = String(to);
+  });
+  vi.spyOn(fs, 'lstatSync').mockImplementation((file, options) => {
+    if (inspectOnce !== undefined && file === inspectOnce) {
+      inspectOnce = undefined;
+      throw Object.assign(new Error('Inspection interrupted'), { code: 'EIO' });
+    }
+    return stat(file, options);
+  });
+  const reports: unknown[] = [];
+  reportWorkingFilesTo((error) => reports.push(error));
+
+  isolateClaim(live, claim, (bytes) => bytes.toString() === 'interrupted copy');
+
+  expect(fs.readFileSync(live, 'utf8')).toBe('peer work');
+  expect(reports).toContainEqual(expect.objectContaining({ code: 'EIO', message: 'Inspection interrupted' }));
+});

@@ -256,7 +256,7 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
     throw error;
   }
   try {
-    if (!matchesIsolatedClaim(isolated, claim, matches)) {
+    if (!inspectIsolatedClaim(isolated, claim, matches)) {
       if (!restoreDisplaced) throw new Error('Another replacement was caught during recovery');
       // Isolate a failed rollback as well, but never start a chain of restorations if peers keep taking the name.
       placeWithoutReplacing(isolated, target, mode, { independent: true, restoreDisplaced: false });
@@ -271,6 +271,16 @@ function settleIsolatedClaim(target, claim, matches, { mode, restoreDisplaced, d
   } catch (error) {
     const failure = new Error(`Could not settle ${target}; the moved file was kept at ${isolated}`, { cause: error });
     throw Object.assign(failure, { targetOccupied: error?.code === 'EEXIST' });
+  }
+}
+
+// A transient read failure must not strand a concurrent replacement in the recovery folder (#2108).
+function inspectIsolatedClaim(isolated, claim, matches) {
+  try {
+    return matchesIsolatedClaim(isolated, claim, matches);
+  } catch (error) {
+    reportWorkingFile(error);
+    return matchesIsolatedClaim(isolated, claim, matches);
   }
 }
 

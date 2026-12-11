@@ -1,11 +1,10 @@
 // @vitest-environment node
 import zlib from 'node:zlib';
-import { readZip, writeZip } from '../../src/backend/zipParts';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { FA, indexAll, pc, put, tmp, val } from './docsKit';
-import { notesWithProperties, parts as officeProperties } from './propertyKit';
+import { notesWithProperties, parts as officeProperties, notesWithTruncatedProperties } from './propertyKit';
 import { processTimeout } from '../deadlines';
 
 vi.setConfig({ testTimeout: processTimeout });
@@ -66,13 +65,11 @@ it('retries a direct attachment’s missing metadata without asking for a new up
   expect(record()?.properties).toEqual(officeProperties);
 });
 
-it('retries an unchanged unsupported property member without duplicating observations', async () => {
+it('retries an unchanged truncated property stream without duplicating observations', async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
   const name = 'Terms.docx';
-  const zip = readZip(notesWithProperties());
-  zip.entries.find((entry) => entry.name === 'docProps/custom.xml')!.method = 99;
-  put(vdr, name, writeZip(zip));
+  put(vdr, name, notesWithTruncatedProperties());
   const office = pc(root, 'office');
   const journal = () => office.shared.read('docs-office-d1.jsonl');
   const failures: ErrorNote[] = [];
@@ -86,7 +83,7 @@ it('retries an unchanged unsupported property member without duplicating observa
       expect(val(await office.docs.freshen!('d1'))).toBe('running');
       await office.docs.settled('d1');
     }
-    const diagnostic = { what, text: 'Unsupported ZIP method 99 for member docProps/custom.xml' };
+    const diagnostic = { what, text: 'unexpected end of file' };
     expect(failures.filter((note) => note.what === what)).toEqual(Array(4).fill(diagnostic));
     expect(journal()).toBe(before);
   } finally {

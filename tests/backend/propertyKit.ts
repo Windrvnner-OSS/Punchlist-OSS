@@ -18,3 +18,12 @@ export function notesWithProperties(text = 'Facility terms') {
   setPart(zip, docPart, wordPart(`<w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body>`));
   return writeZip(zip);
 }
+
+/** Keep the ZIP directory readable but truncate the custom property's Deflate stream. */
+export function notesWithTruncatedProperties() {
+  const zip = readZip(notesWithProperties());
+  const metadata = zip.entries.find((entry) => entry.name === 'docProps/custom.xml')!;
+  metadata.data = metadata.data.subarray(0, 1);
+  metadata.size = metadata.data.length;
+  return writeZip(zip);
+}

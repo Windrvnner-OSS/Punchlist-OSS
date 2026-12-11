@@ -69,7 +69,7 @@ export function readZip(bytes: Uint8Array): ZipPackage {
 export function partText(z: ZipPackage, name: string, maxBytes = unzipLimitBytes()): string | null {
   const entry = z.entries.find((entry) => entry.name === name);
   if (!entry) return null;
-  return unpackOfficeZipMember(name, entry.method, entry.data, maxBytes).toString('utf8');
+  return unpackOfficeZipMember(entry.method, entry.data, maxBytes).toString('utf8');
 }
 
 /** gives a part new contents, compressed afresh; the other parts are left as they are */

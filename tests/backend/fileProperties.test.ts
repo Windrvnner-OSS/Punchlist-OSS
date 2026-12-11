@@ -2,9 +2,9 @@
 import zlib from 'node:zlib';
 import { expect, it, vi } from 'vitest';
 import { fileProperties, propertiesOfOffice, propertiesOfPdf } from '../../src/backend/fileProperties';
-import { readZip, writeZip } from '../../src/backend/zipParts';
+import { readZip } from '../../src/backend/zipParts';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { notesWithProperties, parts } from './propertyKit';
+import { notesWithProperties, parts, notesWithTruncatedProperties } from './propertyKit';
 
 it('keeps every Office property part as raw strings', () => {
   expect(propertiesOfOffice(readZip(notesWithProperties()))).toEqual(parts);
@@ -69,22 +69,14 @@ it('does not cache a partial map when a property part exceeds the unpacking limi
   }
 });
 
-it('does not return a partial map for an unsupported property member', () => {
-  const zip = readZip(notesWithProperties());
-  zip.entries.find((entry) => entry.name === 'docProps/core.xml')!.method = 99;
-  expect(() => propertiesOfOffice(zip)).toThrow();
-});
-
-it('leaves unsupported property compression retryable and logs each failed attempt', async () => {
-  const zip = readZip(notesWithProperties());
-  zip.entries.find((entry) => entry.name === 'docProps/custom.xml')!.method = 99;
+it('leaves a truncated property stream retryable and logs each failed attempt', async () => {
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
-    const failedBytes = writeZip(zip);
+    const failedBytes = notesWithTruncatedProperties();
     const diagnostic = {
       what: 'reading the properties of Agreement.docx',
-      text: 'Unsupported ZIP method 99 for member docProps/custom.xml',
+      text: 'unexpected end of file',
     };
     for (let attempt = 0; attempt < 2; attempt++) {
       expect(await fileProperties('Agreement.docx', () => failedBytes)).toBeUndefined();
