@@ -276,7 +276,9 @@ function captureChecklistReads(
   seen.readFor = reads;
 }
 
+// Dispatch and receipt capture share this identity-keyed marker. Cloning a Seen reply would silently lose its hold.
 const correctionHolds = new WeakSet<Seen>();
+// Dispatch and settlement share observed losses through the run ledger without extending its lifetime.
 const correctionSources = new WeakMap<SourceLossLedger, Map<string, Set<string>>>();
 
 export function correctionHeldSourceIds(ledger: SourceLossLedger, dealId: string, itemId: string): ReadonlySet<string> {
