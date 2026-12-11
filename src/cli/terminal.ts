@@ -7,14 +7,14 @@ export interface TextSink {
   write(text: string): unknown;
 }
 
-export type WriteFailure =
+type WriteFailure =
   /** The reader closed the pipe (EPIPE): not an error, the reader left on purpose. */
   | { stream: 'stdout' | 'stderr'; closed: true }
   /** Any other failed write, with the error's own text and causes. */
   | { stream: 'stdout' | 'stderr'; closed: false; message: string };
 
 /** A sink that can say whether what was written reached its reader (a question nobody saw must not be answered). */
-export interface DeliverySink extends TextSink {
+interface DeliverySink extends TextSink {
   /** Whether the stream is a terminal. */
   isTTY: boolean;
   delivered(): Promise<boolean>;

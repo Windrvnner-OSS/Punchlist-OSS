@@ -178,7 +178,7 @@ export function previewImport(
 
 export function importPreviewOf(state: State, input: ImportInput, plan: ImportPlan): ImportPreview {
   const live = new Map(dealQuestions(state, input.dealId).map((question) => [question.id, question]));
-  const suggestions = rowSuggestions(input.rows, [...live.values()], plan.matches);
+  const suggestions = suggestMatches(input.rows, [...live.values()], plan.matches, plan.rowDigest);
   const writes = new Map(plan.upserts.filter((write) => write.kind === 'question')
     .map(({ record }) => [record.id, record as Question]));
   const rows = input.rows.map((row, index): ImportPreviewRow => {
@@ -210,15 +210,6 @@ function retainedCellChanges(state: State, live: Map<string, Question>, writes: 
     if (cells) changes.push({ n: next.n, field: 'Other log cells', ...cells });
   }
   return changes.sort((first, second) => first.n - second.n);
-}
-
-/** #1771: The file's display lines can repeat in supplied rows, so keep the matcher results by row index. */
-function rowSuggestions(rows: ImportRow[], live: Question[], matched: ReadonlyMap<number, string>) {
-  const indexed = rows.map((row, index) => ({ ...row, line: index + 2 }));
-  return new Map(suggestMatches(indexed, live, matched).map((suggestion) => {
-    const index = suggestion.line - 2;
-    return [index, { ...suggestion, line: lineOf(rows[index], index) }];
-  }));
 }
 
 /** The import preview includes fields to be edited or restored with a question. */

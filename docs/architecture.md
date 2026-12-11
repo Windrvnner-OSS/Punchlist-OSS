@@ -478,8 +478,9 @@ put the prepared input on each outcome row. Each hosted file page stages the fil
 the workbook read and import plan when the source and choices match. Page one starts a fresh preview. Hosted
 `ApplyQaImport` takes the reviewed rows or a staged file (`fileGrant`, read as the preview reads it) and returns
 counts and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
-replaces the earlier one of the same peer (of every outside connection, which share receipts). A caller sends accepted suggestions with the apply request and approves once
-(#1772, #1773).
+replaces the earlier one of the same peer (of every outside connection, which share receipts). To accept suggestions,
+send their `rowHandle` and `questionId` pairs to `PreviewQaImport`, then send the same choices and the returned
+`previewId` to `ApplyQaImport` and approve once (#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the name typed exactly, character for character,

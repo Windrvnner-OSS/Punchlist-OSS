@@ -31,7 +31,7 @@ export const quotaKind = (from: unknown) =>
 export const keepKind = <T extends object>(from: unknown, to: T) => Object.assign(to, quotaKind(from));
 
 /** an error with the fields callers key on, which are copied from the error it wraps */
-export type ChainedError = Error & {
+type ChainedError = Error & {
   code?: string;
   status?: number;
   model?: string;

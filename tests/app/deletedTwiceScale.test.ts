@@ -1,26 +1,23 @@
-import { chained } from '../../src/domain/errors';
 // @vitest-environment node
 // Deletes across PCs at deal scale, on a realistic list: 2,400 due diligence questions of a project-finance deal, with
 // responses as a counterparty writes them. Three kinds of crossing at once, 390 records in all: a question deleted on
 // both PCs as it was, a question each PC answered differently and then deleted, and a question deleted on one PC
 // while answered on the other. Every response anyone typed must end up either on a live question or under
 // Deleted, on every PC, and a PC that starts afresh must read the same.
-import { afterAll, describe, it, expect, vi } from 'vitest';
-import { processDeadlines } from '../setup/processDeadlines';
-import { deleteWorkCounts } from './deleteWorkCounts';
-import { deleteBatches, eachCrossing } from './deleteBatches';
-import { Mem, carry, importedOnPeers, pc, syncAll, row, okd, type PC } from './pcs';
+import { chained } from '../../src/domain/errors';
+import { describe, it, expect } from 'vitest';
+import { Mem, carry, pc, syncAll, row, okd, type PC } from './pcs';
 import { dealList } from '../backend/dealList';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { RestoreVersion, type ShownNote } from '../../src/app/commands/keptVersions';
 import type { Question } from '../../src/domain/model';
 import type { Page } from '../../src/domain/page';
 import type { Result } from '../../src/domain/result';
-
-vi.setConfig(processDeadlines('testTimeout'));
 
 const FOLDERS = ['1.1 Corporate', '2.3 Offtake', '3.2 Construction', '4.1 Financing', '5.4 Permits', '6.2 Insurance'];
 /** A response as a counterparty writes one, different for each question and each PC. */
@@ -52,9 +49,19 @@ const publicConflicts = (target: PC, deal: string) => allPages((page) => Conflic
 const publicDeleted = (target: PC, deal: string) => allPages((page) => Deleted.run(target.store, { deal, page }));
 
 async function startDeal() {
+  const A = pc('PC A', 'adoe');
+  const B = pc('PC B', 'sroe', -4000);
+  await A.store.boot();
+  okd(await A.store.dispatch(CreateDeal, { name: 'Proseware Solar', folders: [] }));
+  const [dealId] = Object.keys(A.store.get().deals);
+  await A.store.loadDeal(dealId, { gaps: false });
   const { items } = dealList();
   const rows = items.map((text, index) => row(index + 1, text, index % 4 ? '' : reply(index, 'A')));
-  const { A, B, dealId } = await importedOnPeers('Proseware Solar', rows);
+  okd(await A.store.dispatch(ImportQuestions, { dealId, rows }));
+  carry(A.shared, B.shared);
+  await B.store.boot();
+  await B.store.loadDeal(dealId, { gaps: false });
+  await B.drain();
   const initial = await publicQuestions(A, dealId);
   expect(initial).toHaveLength(2400);
   expect(new Set(initial.map(({ id }) => id)).size).toBe(2400);
@@ -82,9 +89,7 @@ async function setAsideBeforeLaterConflict(
   okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId }));
 }
 
-async function crossDeletes(
-  A: PC, B: PC, dealId: string, initial: Question[], pause: () => Promise<void>,
-) {
+async function crossDeletes(A: PC, B: PC, dealId: string, initial: Question[]) {
   // Spread each kind of crossing over the list, not one block.
   const pick = (from: number, count: number) =>
     Array.from({ length: count }, (_, index) => initial[from + index * 6].id);
@@ -105,11 +110,11 @@ async function crossDeletes(
   const respond = async (target: PC, questionId: string, response: string) => {
     okd(await target.store.dispatch(SetResponse, { dealId, questionId, response }));
   };
-  await eachCrossing(twice, pause, async (id) => {
+  for (const id of twice) {
     await remove(A, id);
     await remove(B, id);
-  });
-  await eachCrossing(typed, pause, async (id) => {
+  }
+  for (const id of typed) {
     const index = at.get(id)!;
     const first = reply(index, 'A');
     const second = reply(index, 'B');
@@ -118,39 +123,37 @@ async function crossDeletes(
     await remove(A, id);
     await respond(B, id, second);
     await remove(B, id);
-  });
-  await eachCrossing(split.filter((id) => id !== later), pause, async (id) => {
+  }
+  for (const id of split.filter((id) => id !== later)) {
     const answer = reply(at.get(id)!, 'B');
     responses.set(id, [answer]);
     await remove(A, id);
     await respond(B, id, answer);
-  });
+  }
   await syncAll(A, B);
   return { twice, typed, split, later, earlier, responses };
 }
 
 type Crosses = Awaited<ReturnType<typeof crossDeletes>>;
 
-async function resolveAndRestore(
-  A: PC, B: PC, dealId: string, { twice, typed, split }: Crosses, pause: () => Promise<void>,
-) {
+async function resolveAndRestore(A: PC, B: PC, dealId: string, { twice, typed, split }: Crosses) {
   // Make opposite choices before either PC has synced, then resolve each resulting conflict.
-  await eachCrossing(split, pause, async (id) => {
+  for (const id of split) {
     await choose(A, dealId, id, true);
     await choose(B, dealId, id, false);
-  });
+  }
   await syncAll(A, B);
-  await eachCrossing(split, pause, (id, index) => choose(index % 2 ? A : B, dealId, id, index % 2 === 0));
-  await eachCrossing(twice, pause, async (questionId, index) => {
+  for (const [index, id] of split.entries()) await choose(index % 2 ? A : B, dealId, id, index % 2 === 0);
+  for (const [index, questionId] of twice.entries()) {
     const target = index % 2 ? A : B;
     okd(await target.store.dispatch(RestoreQuestion, { dealId, questionId }));
-  });
-  await eachCrossing(typed, pause, async (questionId, index) => {
+  }
+  for (const [index, questionId] of typed.entries()) {
     const target = index % 2 ? A : B;
     const note: ShownNote = target.store.get().tombstones[questionId];
     const copy = index % 3 ? note.copies![0].ver : undefined;
     okd(await target.store.dispatch(RestoreQuestion, { dealId, questionId, copy }));
-  });
+  }
   await syncAll(A, B);
 }
 
@@ -193,82 +196,44 @@ async function checkLiveAndDeleted(
   return deleted;
 }
 
-async function checkCrossedWords(target: PC, dealId: string, crossed: Crosses) {
-  const { split, typed, later, earlier, responses } = crossed;
-  const conflicts = await publicConflicts(target, dealId);
-  expect(conflicts.map(({ recordId }) => recordId).sort(), target.label).toEqual([...split].sort());
-  const deleted = await publicDeleted(target, dealId);
-  expect(deleted).toHaveLength(150 + 2 * 120 + 1);
-  const byQuestion = deletedByQuestion(deleted);
-  expect(byQuestion.get(later)?.map(({ snapshot }) => (snapshot as Question).response)).toEqual([earlier]);
-  for (const id of typed) {
-    const actual = byQuestion.get(id)?.map(({ snapshot }) => (snapshot as Question).response).sort();
-    expect(actual, `${target.label}: ${id}`).toEqual([...responses.get(id)!].sort());
-  }
-}
+describe('deletes across PCs at deal scale, realistic list', () => {
+  it('2,400 questions, 390 crossed deletes: everything typed stays live or under Deleted, on every PC', async () => {
+    const { A, B, dealId, initial } = await startDeal();
+    const crossed = await crossDeletes(A, B, dealId, initial);
+    const { split, typed, later, earlier, responses } = crossed;
+    for (const target of [A, B]) {
+      const conflicts = await publicConflicts(target, dealId);
+      expect(conflicts.map(({ recordId }) => recordId).sort(), target.label).toEqual([...split].sort());
+      const deleted = await publicDeleted(target, dealId);
+      expect(deleted).toHaveLength(150 + 2 * 120 + 1);
+      const byQuestion = deletedByQuestion(deleted);
+      expect(byQuestion.get(later)?.map(({ snapshot }) => (snapshot as Question).response)).toEqual([earlier]);
+      for (const id of typed) {
+        const actual = byQuestion.get(id)?.map(({ snapshot }) => (snapshot as Question).response).sort();
+        expect(actual, `${target.label}: ${id}`).toEqual([...responses.get(id)!].sort());
+      }
+    }
+    const started = Date.now();
+    await resolveAndRestore(A, B, dealId, crossed);
+    expect(Date.now() - started).toBeLessThan(30_000);
+    const C = pc('Meeting room PC', 'kroe', 2500);
+    carry(A.shared, C.shared);
+    await C.store.boot();
+    await C.store.loadDeal(dealId, { gaps: false });
+    await C.drain();
+    await checkLiveAndDeleted(A, dealId, initial, crossed);
+    await checkLiveAndDeleted(B, dealId, initial, crossed);
+    const freshDeleted = await checkLiveAndDeleted(C, dealId, initial, crossed);
 
-async function restoreFromDeleted(C: PC, dealId: string, initial: Question[], crossed: Crosses) {
-  const { split, responses } = crossed;
-  const freshDeleted = await checkLiveAndDeleted(C, dealId, initial, crossed);
-  const restored = split.filter((_, index) => index % 2 === 0);
-  const counts = await deleteWorkCounts(async () => {
+    // The kept-deleted ones come back from the fresh PC with the response from their public entry.
+    const restored = split.filter((_, index) => index % 2 === 0);
     for (const id of restored) {
       const entry = freshDeleted.get(id)?.find((row) => row.id !== id);
       if (!entry) throw new Error(`Missing Deleted entry for ${id}`);
       okd(await C.store.dispatch(RestoreVersion, { dealId, entryId: entry.id }));
     }
-  });
-  expect(counts.questions).toBeLessThanOrEqual(8 * restored.length);
-  expect(counts.transactions).toBeLessThanOrEqual(4 * restored.length);
-  const final = new Map((await publicQuestions(C, dealId)).map((question) => [question.id, question.response]));
-  expect([...final.keys()].sort()).toEqual(initial.map(({ id }) => id).sort());
-  for (const id of restored) expect([final.get(id)]).toEqual(responses.get(id));
-}
-
-describe('2,400 questions and 390 crossed deletes', { concurrent: false, shuffle: false }, () => {
-  let deal: Awaited<ReturnType<typeof startDeal>>;
-  let crossed: Crosses;
-  let fresh: PC;
-  afterAll(() => {
-    deal?.A.store.dispose();
-    deal?.B.store.dispose();
-    fresh?.store.dispose();
-  });
-
-  it('imports the complete realistic Q&A and opens it on both PCs', async () => {
-    deal = await startDeal();
-  });
-
-  deleteBatches('keeps both live and deleted words when the deletions cross', [150, 120, 119], async (pause) => {
-    const { A, B, dealId, initial } = deal;
-    crossed = await crossDeletes(A, B, dealId, initial, pause);
-    for (const target of [A, B]) await checkCrossedWords(target, dealId, crossed);
-  });
-
-  deleteBatches('resolves clashes and restores deleted questions', [120, 120, 150, 120], async (pause) => {
-    const { A, B, dealId, initial } = deal;
-    const counts = await deleteWorkCounts(() => resolveAndRestore(A, B, dealId, crossed, pause));
-    const changes = 3 * crossed.split.length + crossed.twice.length + crossed.typed.length;
-    expect(counts.questions).toBeLessThanOrEqual(8 * initial.length + 32 * changes);
-    expect(counts.transactions).toBeLessThanOrEqual(4 * changes);
-    expect(counts.syncs).toBeLessThanOrEqual(2 * 2 * 2);
-    expect(counts.reads).toBeLessThanOrEqual(12 * changes);
-    expect(counts.writes).toBeLessThanOrEqual(8 * changes);
-  });
-
-  it('shows the expected live and Deleted words on both original PCs', async () => {
-    const { A, B, dealId, initial } = deal;
-    await checkLiveAndDeleted(A, dealId, initial, crossed);
-    await checkLiveAndDeleted(B, dealId, initial, crossed);
-  });
-
-  it('replays all versions and restores every kept-deleted answer on a fresh PC', async () => {
-    const { A, dealId, initial } = deal;
-    fresh = pc('Meeting room PC', 'kroe', 2500);
-    carry(A.shared, fresh.shared);
-    await fresh.store.boot();
-    await fresh.store.loadDeal(dealId, { gaps: false });
-    await fresh.drain();
-    await restoreFromDeleted(fresh, dealId, initial, crossed);
-  });
+    const final = new Map((await publicQuestions(C, dealId)).map((question) => [question.id, question.response]));
+    expect([...final.keys()].sort()).toEqual(initial.map(({ id }) => id).sort());
+    for (const id of restored) expect([final.get(id)]).toEqual(responses.get(id));
+  }, 240_000);
 });

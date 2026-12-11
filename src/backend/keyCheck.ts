@@ -8,13 +8,9 @@ type KeyProbe = (token: SignInToken) => { checkSignIn?(): Promise<void> };
 
 type KeyCheck = { result: 'ok' | 'refused' | 'unreachable' | 'unchecked'; error?: unknown };
 
-/** Check on a token of its own, so a refusal never touches the key in use. */
-export async function checkKey(key: string, probe?: KeyProbe, waitMs = 20_000) {
-  return (await checkedKey(key, probe, waitMs)).result;
-}
-
 /** The check's result, with the error it met when it could not confirm the key (Decision: No error is thrown away). */
-async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promise<KeyCheck> {
+async function checkedKey(key: string, probe?: KeyProbe): Promise<KeyCheck> {
+  // Check on a token of its own, so a refusal never touches the key in use.
   let refused = false;
   const token: SignInToken = {
     async get() {
@@ -30,7 +26,7 @@ async function checkedKey(key: string, probe?: KeyProbe, waitMs = 20_000): Promi
     const service = probe?.(token);
     if (!service?.checkSignIn) return { result: 'ok' };
     const late = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(Object.assign(new Error('No answer'), { code: 'unreachable' })), waitMs);
+      timer = setTimeout(() => reject(Object.assign(new Error('No answer'), { code: 'unreachable' })), 20_000);
     });
     await Promise.race([service.checkSignIn(), late]);
     return { result: refused ? 'refused' : 'ok' };
