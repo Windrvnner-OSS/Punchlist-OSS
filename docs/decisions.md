@@ -105,9 +105,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   It clears a retained sender cell when the incoming value names someone or matches the stored sender (#1779).
 - Q&A import keeps non-blank unmapped cells with their headings verbatim, in file order. A row with such cells
   replaces the retained columns, even if only their order changes. A row with none leaves them alone (#1779).
-- An import operation keeps rows skipped for having no question text, with their line numbers and non-blank cells.
-  An import that records no operation keeps skipped rows only in its unread entries. A heading-less cell keeps an empty
-  heading on the operation and uses its one-based column position in the unread entries (#1779).
+- Apply reports skipped rows with their line numbers, non-blank cells and reason even when no operation is recorded.
+  A recorded operation keeps those rows. A heading-less cell keeps an empty heading in the retained row and uses
+  its one-based column position in the unread entries (#1779).
 - Number, Priority, Status, Received, Responded, and Response origin cells that repeat the question's export values
   never count as changes on their own. Replacing a different retained value with an export value counts as a change.
   The import keeps them when it creates, restores, or otherwise changes the question (#1779).

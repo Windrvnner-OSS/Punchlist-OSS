@@ -83,6 +83,13 @@ An action that needs approval first describes what would change and returns a re
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
 does not allow overwriting changes made after the preview.
 
+For `import questions`, the receipt previews the counts and first page. The approved result lists every source
+row in text and JSON. Each row has a line, a `rowHandle` and an outcome (new, updated, restored, unchanged,
+unmatched with a suggestion, waiting, or skipped). Rows with a question include its permanent ID (`questionId`),
+number (`n`), final revision (`rev`), and per-row `changes` with labeled before and after values. They also keep
+any retained cells and columns, spacing flags, match notes and suggestions. Waiting and skipped rows give a
+`reason`, and skipped rows keep the original cells.
+
 A write that can be reversed returns an operation identifier for `undo`. If records have changed, Undo leaves the
 action in place. The standard refusal starts with “Not undone,” names the action and up to three affected records,
 and counts the rest. It does not say who changed them.

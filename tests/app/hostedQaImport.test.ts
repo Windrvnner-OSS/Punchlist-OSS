@@ -114,7 +114,9 @@ test.each(['matched question', 'numbering'] as const)('a hosted import refuses a
 test('previews every undo outcome, cancels without writing and restores only untouched questions', async () => {
   const { store, dealId, peer, existing, open } = await hostedImport();
   const importReceipt = (await open()).receipt;
-  resultValue(await peer.confirm(importReceipt, { kind: 'approve' }));
+  const applied = resultValue(await peer.confirm(importReceipt, { kind: 'approve' }));
+  if (applied.kind !== 'action') throw new Error('Expected import result');
+  const { undo: importUndo } = applied.data as { undo: { handle: string } };
   resultValue(await store.dispatch(EditQuestionField, {
     dealId, questionId: existing[0].id, field: 'workstream', value: 'Technical',
   }));
@@ -131,7 +133,8 @@ test('previews every undo outcome, cancels without writing and restores only unt
     ok: true, value: { kind: 'action', data: { items: [{ n: 2001, outcome: 'to-deleted' }] } },
   });
   const undo = async () => {
-    const value = resultValue(await peer.dispatch({ name: 'UndoLastImport', input: { dealId } }));
+    const request = { name: 'UndoLastImport', input: { dealId, importId: importUndo.handle } };
+    const value = resultValue(await peer.dispatch(request));
     if (value.kind !== 'confirmation') throw new Error('Expected undo confirmation');
     return value;
   };
