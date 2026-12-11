@@ -2016,6 +2016,10 @@ export class Store {
     return this.track(this.conversationThreads.keepSuggested(key, entry));
   }
 
+  conversationDamage() {
+    return this.conversationThreads.damage();
+  }
+
   conversationsRestored(): Promise<Result<void>> {
     return this.conversationThreads.restored();
   }

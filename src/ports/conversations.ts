@@ -81,6 +81,17 @@ export type FollowUpStatus =
   | { kind: 'ready'; cause?: string }
   | { kind: 'held'; cause: string };
 
+/**
+ * A saved entry the app could not read and keeps untouched. `key` names the chat and `slot` the entry in its list;
+ * both are absent when the whole saved root is damaged. The entry's content is never part of this.
+ */
+export type ConversationDamage = {
+  saved: 'messages' | 'suggestions';
+  key?: string;
+  slot?: number;
+  reason: string;
+};
+
 type ConversationThreads = Record<string, KeptMessage[]>;
 type ConversationSuggestions = Record<string, SuggestedEntry[]>;
 
@@ -92,6 +103,8 @@ export interface ConversationStore {
   ): Promise<boolean>;
   history?(key: string, refresh?: boolean): Promise<Result<ConversationHistory[]>>;
   delivery?(): ConversationDelivery;
+  /** What the saved conversations hold that could not be read, kept as saved. */
+  damage?(): ConversationDamage[];
   checkDelivery?(): Promise<Result<ConversationDelivery>>;
   /** every conversation of the person signed in, by conversation key, oldest message first */
   load(): Promise<Result<ConversationThreads>>;

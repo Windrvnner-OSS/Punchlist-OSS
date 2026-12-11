@@ -5,7 +5,7 @@ import { fail, ok, signedOut, type Result } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
 import { missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
 import type { ConversationStore } from '../ports';
-import type { ConversationDelivery, ConversationFollowUpInput } from '../ports/conversations';
+import type { ConversationDamage, ConversationDelivery, ConversationFollowUpInput } from '../ports/conversations';
 import { type FollowUpResume, runConversationFollowUps, showHeldFollowUps } from './conversationFollowUps';
 import { scopeOfKey } from './conversationScope';
 import { settled } from './settled';
@@ -109,6 +109,11 @@ export class ConversationThreads {
 
   watch(onChange: () => void) {
     return this.port.watch?.(onChange);
+  }
+
+  /** Saved messages and suggestions that could not be read and are kept as saved (the chats command names them). */
+  damage(): ConversationDamage[] {
+    return this.port.damage?.() ?? [];
   }
 
   startRestore() {

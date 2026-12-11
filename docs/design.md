@@ -50,6 +50,8 @@ A plain `punchlist chats` read polls the Punchlist folder and retries Pending de
 For a proved refusal, use `status` to find the **Check now** action and `run notices <intent id>` to retry it.
 If a shared read fails, verified history stays available and `chats` reports that history is still arriving,
 with the cause.
+A saved message or suggestion the app cannot read stays as saved. `chats` lists each one under `damaged` with its
+chat key and slot, marks the chat's row `damaged`, and shows the same entries in that chat's detail.
 Run `punchlist chats <chat> --history` to see every verified version and which versions superseded it.
 To bring back a version, run `punchlist chats <chat> --restore <version> --replace <version>` with the
 two different version handles from history. Only the version named by `--replace` is superseded.

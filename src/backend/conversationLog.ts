@@ -260,7 +260,9 @@ function conversationSession(options: ConversationLogOptions) {
 }
 
 type FollowUpPort = Pick<ConversationStore, 'followUps' | 'followUpStatus' | 'dispatchFollowUp'>;
-type ConversationLog = Required<Omit<ConversationStore, keyof FollowUpPort>> & FollowUpPort & { close(): void };
+// The shared log has no damage report: it skips an invalid line and appends, never rewriting the lines it read.
+type ConversationLog = Required<Omit<ConversationStore, keyof FollowUpPort | 'damage'>> & FollowUpPort
+  & { close(): void };
 
 function followUpPort(
   options: ConversationLogOptions,

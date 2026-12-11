@@ -10,9 +10,9 @@ import { citedFromModel, FINDING_LINKS } from '../domain/cite';
 import { plainCited } from '../domain/citedValue';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { isDeepStrictEqual } from 'node:util';
-import type { ConversationEvent } from '../ports/conversations';
+import type { ConversationDamage, ConversationEvent } from '../ports/conversations';
 import { modelThreadSchema } from '../ports/modelThread';
-import { fail, ok, settled } from '../domain/result';
+import { errorText, fail, ok, settled } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
 import { noted } from '../ports/errorNotes';
 import type { LocalEdit } from '../ports/local';
@@ -291,6 +291,38 @@ function suggestionSlots(all: Record<string, unknown>, key: string, retain: Para
   return [];
 }
 
+type SlotCheck = (slot: unknown) => string | undefined;
+
+function damagedList(saved: ConversationDamage['saved'], key: string, list: unknown, readable: SlotCheck) {
+  if (!Array.isArray(list)) return [{ saved, key, reason: `The saved ${saved} for ${key} are not a list` }];
+  return list.flatMap((slot, index) => {
+    const reason = readable(slot);
+    return reason ? [{ saved, key, slot: index, reason }] : [];
+  });
+}
+
+/** Messages and suggestion facts the local store holds that could not be read, named by chat key and slot. */
+function localDamage(local: LocalStore): ConversationDamage[] {
+  const damage: ConversationDamage[] = [];
+  const kinds = [
+    { saved: 'messages', raw: local.read('threads'), readable: (slot: unknown) => {
+      const parsed = Kept.safeParse(slot);
+      return parsed.success ? undefined : errorText(parsed.error);
+    } },
+    { saved: 'suggestions', raw: local.read(SUGGESTIONS_KEY), readable: (slot: unknown) =>
+      decodeSuggested(slot) ? undefined : 'The saved suggestion could not be read' },
+  ] as const;
+  for (const { saved, raw, readable } of kinds) {
+    if (raw == null) continue;
+    if (!conversationMap(raw)) {
+      damage.push({ saved, reason: `The saved ${saved} are not a map` });
+      continue;
+    }
+    for (const [key, list] of Object.entries(raw)) damage.push(...damagedList(saved, key, list, readable));
+  }
+  return damage;
+}
+
 /**
  * Conversations kept locally when no shared conversation store is supplied. A save adds
  * messages to a conversation by id and never writes the whole set back, so two Stores asking in one conversation each
@@ -318,6 +350,7 @@ export function localConversations(local: LocalStore): ConversationStore {
       });
       return saved.ok ? ok(undefined) : saved;
     },
+    damage: () => localDamage(local),
     async loadSuggested() {
       return ok(readLocalSuggestions(local));
     },

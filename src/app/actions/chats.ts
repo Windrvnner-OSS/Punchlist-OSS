@@ -84,6 +84,13 @@ async function chatHistory(store: Store, key: string, person: string | undefined
   return loaded.ok ? port.history(key, !port.loadSnapshot) : loaded;
 }
 
+/** Saved entries that could not be read stay as saved and are named here, for one chat or for all. */
+function damageNotice(store: Store, key?: string) {
+  const all = store.conversationDamage();
+  const damaged = key === undefined ? all : all.filter((entry) => entry.key === undefined || entry.key === key);
+  return damaged.length ? { damaged } : {};
+}
+
 function conversationNotice(store: Store) {
   const delivery = store.services.conversations?.delivery?.();
   if (!delivery) return {};
@@ -117,6 +124,7 @@ async function readChat(
     messages: messages.map((message) => chatMessage(state, message, scope, targetIn(store, message).version)),
     suggestions: chatSuggestions(state, key),
     ...conversationNotice(store),
+    ...damageNotice(store, key),
     ...(versions ? { history: versions.value.map(({ message, event, supersededBy }) => ({
       ...chatMessage(state, message, scope),
       version: conversationVersion(event), supersededBy: supersededBy.map(conversationVersion),
@@ -141,7 +149,10 @@ async function listChatRows(
     if (!ready.ok) return ready;
   }
   if (!samePerson(store.get().user?.name, person)) return fail(signedOut('Sign-in changed. Run login.'));
-  return ok({ ...paged(chatRows(store.get(), { dealId, allDeals, text }), page), ...conversationNotice(store) });
+  const damaged = new Set(store.conversationDamage().map((entry) => entry.key));
+  const rows = chatRows(store.get(), { dealId, allDeals, text })
+    .map((row) => damaged.has(row.key) ? { ...row, damaged: true } : row);
+  return ok({ ...paged(rows, page), ...conversationNotice(store), ...damageNotice(store) });
 }
 
 async function resolveAndReadChat(store: Store, dealId: string | undefined, chat: string,
