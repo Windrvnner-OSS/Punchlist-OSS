@@ -7,17 +7,20 @@ import type { ModelThread } from '../../src/ports/modelThread';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit, Sent } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
-import type { WorkbookPage } from '../../src/backend/modelWorkbook';
+import type { WorkbookPage, WorkbookQuery } from '../../src/backend/modelWorkbook';
 import type { Sheet } from '../../src/domain/sheets';
 import { expectOk } from '../expectOk';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
-async function firstWorkbookPage() {
+async function firstWorkbookPage(query?: WorkbookQuery) {
   const grid = Array.from({ length: 2001 }, (_, index) => [`Row ${index + 1}`]);
-  const sheets: Sheet[] = [{ name: 'Inputs', grid, comments: [] } as unknown as Sheet];
+  const sheets: Sheet[] = [
+    { name: 'Inputs', grid },
+    { name: 'Summary', grid: [['Enterprise value $12m']] },
+  ];
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const read = directWorkbookReader(convert);
-  const page = await read({ name: 'Model.xlsx', bytes: modelWorkbookFixture(sheets) } as never);
+  const page = await read({ name: 'Model.xlsx', bytes: modelWorkbookFixture(sheets) } as never, undefined, query);
   expectOk(page);
   return page.value;
 }
@@ -27,6 +30,14 @@ it('rejects a citation to a row past the first page of a paged workbook', async 
   const sent = { workbook: await firstWorkbookPage() } as Sent;
   expect(projectedCellWasShown(sent, 'Inputs!A2000')).toBe(true);
   expect(projectedCellWasShown(sent, 'Inputs!A2001')).toBe(false);
+  expect(projectedCellWasShown(sent, 'Summary!A1')).toBe(true);
+});
+
+it('accepts a citation to a sheet shown only in the outline of a ranked workbook read', async () => {
+  const workbook = await firstWorkbookPage({ words: new Set(['row']) });
+  expect(workbook.text).toContain('Enterprise value $12m');
+  expect(workbook.text).not.toContain('Sheet "Summary"');
+  expect(projectedCellWasShown({ workbook } as Sent, 'Summary!A1')).toBe(true);
 });
 
 it('keeps cells from an earlier read citable after a later ranged read', () => {

@@ -79,6 +79,13 @@ function renderWorkbook(sheets: DescribedSheet[], grids: string[]): string {
   return [['Workbook outline', ...sheets.map(({ outline }) => outline)].join('\n'), ...grids].join('\n\n');
 }
 
+// #2248: the outline shows the first row of every sheet, even outside the selected ranges.
+function outlineRectangles(sheets: DescribedSheet[]): NamedRectangle[] {
+  return sheets.flatMap(({ name, grid: [firstRow] }) => firstRow?.length ? [{
+    sheet: name, rows: { first: 1, last: 1 }, columns: { first: 1, last: firstRow.length },
+  }] : []);
+}
+
 function rectangleFor(
   sheet: DescribedSheet, options: SheetPreviewOptions, layout: SheetLayout,
 ): Result<NamedRectangle | null> {
@@ -171,13 +178,13 @@ export function pageWorkbook(
     target = rectangle.value;
   }
   const { page, remaining } = target ? firstPage(target, limit, !!selection) : { page: null, remaining: [] };
-  const shown = page ? [page] : [];
+  const pages = page ? [page] : [];
   return ok({
     text: !page && selection ? renderWorkbook(sheets, [sheetTitle(selection.layout.sheet)])
-      : renderRanges(sheets, shown),
+      : renderRanges(sheets, pages),
     remaining: selection ? remaining : [...remaining, ...later],
     partial: true,
-    shown,
+    shown: [...outlineRectangles(sheets), ...pages],
   });
 }
 
@@ -248,17 +255,20 @@ export function selectWorkbookRows(workbook: Workbook, limit: number, query: Wor
   const selected = selectRows(ranked, limit);
   if (!selected.size) return firstFittingPage(sheets, ranges, limit);
   const { shown, remaining } = partitionRows(ranges, selected);
-  return { text: renderRanges(sheets, shown), remaining, partial: true, shown };
+  return {
+    text: renderRanges(sheets, shown), remaining, partial: true, shown: [...outlineRectangles(sheets), ...shown],
+  };
 }
 
 /** The ranked read starts with the first range that can show at least one full row. */
 function firstFittingPage(sheets: DescribedSheet[], ranges: NamedRectangle[], limit: number): WorkbookPage {
   const first = ranges.findIndex(({ columns }) => span(columns) <= limit);
-  if (first < 0) return { text: renderRanges(sheets, []), remaining: ranges, partial: true, shown: [] };
+  const outline = outlineRectangles(sheets);
+  if (first < 0) return { text: renderRanges(sheets, []), remaining: ranges, partial: true, shown: outline };
   const { page, remaining } = firstPage(ranges[first], limit, false);
   const shown = page ? [page] : [];
   const unshown = [...ranges.slice(0, first), ...remaining, ...ranges.slice(first + 1)];
-  return { text: renderRanges(sheets, shown), remaining: unshown, partial: true, shown };
+  return { text: renderRanges(sheets, shown), remaining: unshown, partial: true, shown: [...outline, ...shown] };
 }
 
 export function workbookRemainders(id: string, { remaining }: WorkbookPage): string[] {
