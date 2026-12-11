@@ -199,20 +199,19 @@ it('schema-6 writer cannot change an earlier draft or its snapshots', async () =
   expect(resultValue(await older.get('question', data.id))?.envelope.data).toEqual(data);
 });
 
-it('schema-6 writer cannot strip newly kept draft citation metadata before a redraft', async () => {
+it('schema-6 writer can edit a cited draft that has no earlier draft', async () => {
   const shared = new Memory();
   build.schema = EARLIER_DRAFT_SCHEMA;
   const writer = repository(shared, 'writer');
-  const sources = [{ ...source, draftCitationPrefixLength: 12 }];
   const data = {
-    ...regular[0], draft: { status: 'found', text: 'The ratio is 1.35x.', sources, forWording: 'abc' },
+    ...regular[0],
+    draft: { status: 'found', text: ['The ratio is 1.35x.', { cite: 1 }], sources: [source], forWording: 'abc' },
   };
   resultValue(await writer.transaction({ writes: [write(data, null)] }));
 
   build.schema = CITED_PIECES_SCHEMA;
   const older = repository(shared, 'older');
-  const unrecognized = { ...data, draft: { ...data.draft, sources: [source] } };
-  const edit = await older.transaction({ writes: [write(unrecognized, 1)] });
-  expect(!edit.ok && edit.error).toEqual({ kind: 'rejected', message: newer });
-  expect(resultValue(await older.get('question', data.id))?.envelope.data).toEqual(data);
+  const edited = { ...data, text: 'Which lock-up ratio applies?' };
+  resultValue(await older.transaction({ writes: [write(edited, 1)] }));
+  expect(resultValue(await older.get('question', data.id))?.envelope).toMatchObject({ schema: 6, data: edited });
 });

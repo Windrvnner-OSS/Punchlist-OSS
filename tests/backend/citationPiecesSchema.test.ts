@@ -27,6 +27,19 @@ it('finds a strict atom in every durable citation path', () => {
   }
 });
 
+it('needs schema 7 for earlier drafts, with or without citation pieces', () => {
+  const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
+  const current = { draft: { text: pieces, sources, forWording: 'current' } };
+  expect(schemaOf('question', current)).toBe(6);
+  for (const text of ['Prior term.', pieces]) {
+    const earlier = { text, sources, forWording: 'prior' };
+    const question = { draft: { ...current.draft, earlier } };
+    expect(schemaOf('question', question)).toBe(7);
+    expect(schemaOf('tombstone', { snapshot: question })).toBe(7);
+    expect(schemaOf('op', { inverse: { input: { snapshot: question } } })).toBe(7);
+  }
+});
+
 it('does not gate literal text, lone atoms, malformed arrays or unrelated records', () => {
   const literals = ['[^1]', ['[^1]'], { cite: 1 }, [{ cite: 1 }, null], [{ cite: 1 }, { absent: false }]];
   const invalid = [

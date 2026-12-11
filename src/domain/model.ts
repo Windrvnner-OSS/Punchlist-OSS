@@ -58,8 +58,6 @@ export const Source = z.object({
   quoteUnconfirmed: z.literal(true).optional().describe('True when the quote is missing or fails a match'),
   quoteUnchecked: z.literal(true).optional().describe('True when the cited page could not be read to check the quote'),
   dealId: z.string().optional().describe('The deal the document is in, when the answer ranges across deals'),
-  draftCitationPrefixLength: z.number().int().nonnegative().optional()
-    .describe('The length of the original citation prefix in the draft source'),
   reading: z.literal(true).optional().describe('True when the page is a blackline and the text is a reading of it'),
 }); // A source's other keys are dropped, including on a record from a newer build.
 export type Source = z.infer<typeof Source>;
@@ -434,10 +432,9 @@ function hasUpdateVersion(log: unknown): boolean {
   return !!last && typeof last === 'object' && 'version' in last && typeof last.version === 'string';
 }
 
-/** A build without draft history also drops the citation prefix when it parses a source. */
+/** A question or a saved snapshot of one carrying an earlier ready draft. */
 function containsDraftHistory(data: unknown): boolean {
   if (!data || typeof data !== 'object') return false;
-  if ('draftCitationPrefixLength' in data && typeof data.draftCitationPrefixLength === 'number') return true;
   const draft = 'draft' in data ? data.draft : undefined;
   if (draft && typeof draft === 'object' && 'earlier' in draft && draft.earlier !== undefined) return true;
   return Object.values(data).some(containsDraftHistory);

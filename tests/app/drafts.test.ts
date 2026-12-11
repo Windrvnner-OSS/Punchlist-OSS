@@ -37,24 +37,32 @@ async function draftPortfolio(store: Store) {
 }
 
 async function expectDraftRestored(store: Store, target: { dealId: string; questionId: string }) {
-  const draft = () => store.get().questions[target.questionId].draft;
-  const ready = draft();
-  const changes = [
-    () => store.dispatch(DiscardDraft, target),
-    () => store.dispatch(AcceptDraft, target),
-    () => store.dispatch(UseAsResponse, { ...target, text: 'The agreement has been amended.', sources: [] }),
-  ];
-  for (const change of changes) {
+  const question = () => store.get().questions[target.questionId];
+  const before = structuredClone(question());
+  expect(before.draft?.earlier).toBeDefined();
+  const changes = {
+    DiscardDraft: () => store.dispatch(DiscardDraft, target),
+    AcceptDraft: () => store.dispatch(AcceptDraft, target),
+    UseAsResponse: () => store.dispatch(UseAsResponse, {
+      ...target, text: 'The agreement has been amended.', sources: [],
+    }),
+  };
+  for (const [command, change] of Object.entries(changes)) {
     const { opId } = resultValue(await change());
-    expect(draft()).toBeUndefined();
+    expect(question().draft, command).toBeUndefined();
     resultValue(await store.undo(opId));
-    expect(draft()).toEqual(ready);
+    expect(question(), command).toStrictEqual({
+      ...before, rev: question().rev, updatedAt: question().updatedAt,
+    });
   }
 }
 
+const firstText = 'The signed agreement requires 1.35x. [^1]';
+const sources = [{
+  doc: 'Agreement.pdf', docId: 'doc1', loc: 'p. 14', quote: 'requires 1.35x', quoteUnchecked: true as const,
+}];
+
 it('Earlier draft survives redraft and restart', async () => {
-  const firstText = 'The signed agreement requires 1.35x. [^1]';
-  const sources = [{ doc: 'Agreement.pdf', docId: 'doc1', loc: 'p. 14', draftCitationPrefixLength: 12 }];
   const found = (text: string) => ok({ status: 'found' as const, text, sources });
   const { store, kv } = make({ draft: async () => found(firstText) });
   const target = await draftPortfolio(store);
@@ -89,12 +97,55 @@ it('Earlier draft survives redraft and restart', async () => {
     await restarted.settled(opId);
     expect(draft()).toMatchObject({ status, earlier });
   }
-  const ready = draft()!;
-  const late = { ...target, requestOpId: ready.opId!, result: { status: 'failed' as const, error: 'Late failure' } };
-  resultValue(await restarted.dispatch(ApplyDraft, late));
-  expect(draft()).toEqual(ready);
-  await expectDraftRestored(restarted, target);
   restarted.dispose();
+});
+
+async function redraftedQuestion(status: 'found' | 'none') {
+  const replies = [
+    { status: 'found' as const, text: firstText, sources },
+    status === 'none' ? { status, text: '', sources: [] } : {
+      status,
+      text: 'The amendment requires 1.40x. [^1]',
+      sources: [{ doc: 'Amendment.pdf', docId: 'doc2', loc: 'p. 2' }],
+    },
+  ];
+  const { store } = make({ draft: async () => ok(replies.shift()!) });
+  const target = await draftPortfolio(store);
+  const draft = () => store.get().questions[target.questionId].draft!;
+  const first = resultValue(await store.dispatch(RequestDraft, target));
+  await store.settled(first.opId);
+  const earlier = {
+    text: ['The signed agreement requires 1.35x.', { cite: 1, before: ' ' }],
+    sources,
+    forWording: draft().forWording,
+  };
+  const { opId } = resultValue(await store.dispatch(RequestDraft, target));
+  await store.settled(opId);
+  expect(draft()).toMatchObject({ status, opId });
+  expect(draft().earlier).toStrictEqual(earlier);
+  return { store, target, draft, opId };
+}
+
+it.each(['found', 'none'] as const)('a late failure after %s does not lose the earlier draft', async (status) => {
+  const { store, target, draft, opId } = await redraftedQuestion(status);
+  try {
+    const before = structuredClone(draft());
+    const result = { status: 'failed' as const, error: 'Late failure' };
+    resultValue(await store.dispatch(ApplyDraft, { ...target, requestOpId: opId, result }));
+    const expected = status === 'found' ? before : { ...before, status: 'failed', error: 'Late failure' };
+    expect(draft()).toStrictEqual(expected);
+  } finally {
+    store.dispose();
+  }
+});
+
+it('accept, use as response, and discard consume the draft and Undo restores it to the same question', async () => {
+  const { store, target } = await redraftedQuestion('found');
+  try {
+    await expectDraftRestored(store, target);
+  } finally {
+    store.dispose();
+  }
 });
 
 describe('drafts', () => {

@@ -47,8 +47,8 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   chat writers bind markers to their fitted source list. Quoted responses contribute only literal plain text.
   JSON reads preserve pieces and sources. Search, prompts, workbook cells and exports project plain words.
   Memos use finding sources for footnotes. Stored pieces require schema 6, including in audit and Undo snapshots.
-  The current schema is 7. Records with an earlier ready draft or a draft citation prefix length need schema 7,
-  including deletion and Undo snapshots. The earlier draft keeps its own text, sources, and wording hash.
+  The current schema is 7. Only records with an earlier ready draft need schema 7, including deletion and Undo
+  snapshots. The earlier draft keeps its own text, sources, and wording hash.
   History never interprets earlier citations against the current record's sources.
 - The Store leaves unreadable records unchanged and omits them from its view. It records all schema issues for
   each quarantined record and shows an aggregate warning.
