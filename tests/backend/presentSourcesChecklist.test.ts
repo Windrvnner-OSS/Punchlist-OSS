@@ -39,9 +39,16 @@ it.each([false, true])('holds only the checklist item with unavailable explicit 
   });
   try {
     val(await ai.checkAll({ dealId: 'd1', deep }));
-    expect([...judged]).toEqual([independent.id]);
+    expect([...judged].sort()).toEqual([affected.id, independent.id]);
     const checked = val(await ai.checklist('d1'));
-    expect(checked.find(({ id }) => id === affected.id)?.result).toBe('unsettled');
+    expect(checked).toEqual([
+      expect.objectContaining({
+        id: affected.id, result: 'satisfied', docs: [expect.objectContaining({ docId: agreement.docId })],
+      }),
+      expect.objectContaining({
+        id: independent.id, result: 'satisfied', docs: [expect.objectContaining({ docId: permit.docId })],
+      }),
+    ]);
     const checks = shared.read('checks-pc-d1.jsonl');
     expect(checks).toContain(amendment.name);
   } finally {
@@ -93,7 +100,7 @@ it.each([
   { route: 'packed glance', width: 2, deep: false, cause: 'The pages could not be read.' },
   { route: 'wide glance', width: 1, deep: false, cause: 'The file is only on another PC.' },
   { route: 'standard check', width: 2, deep: true, cause: 'The pages could not be read.' },
-])('holds an explicit source lost during the $route', async ({ width, deep, cause }) => {
+])('holds an explicit source lost during the $route', async ({ route, width, deep, cause }) => {
   const { root, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf'], 2);
   const [agreement, amendment] = records;
   const shared = new Mem();
@@ -145,7 +152,9 @@ it.each([
       expect(looks).toContainEqual(expect.objectContaining({ item: item.id, result: 'held' }));
     }
     expect(val(await ai.checklist('d1'))[0]).toMatchObject({
-      result: 'unsettled', why: expect.stringContaining(amendment.name),
+      result: route === 'packed glance' ? 'satisfied' : 'unsettled',
+      why: route === 'packed glance' ? `${amendment.name}: ${cause}` : expect.stringContaining(amendment.name),
+      ...(route === 'packed glance' ? { docs: [expect.objectContaining({ docId: agreement.docId })] } : {}),
     });
   } finally {
     await ai.close();

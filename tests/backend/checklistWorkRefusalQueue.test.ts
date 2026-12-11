@@ -16,7 +16,6 @@ it.each([false, true])('stops the search on refusal only when recovery is queued
   const work = makeChecklistWork({
     narrow: requiredChecklistRead,
     width: 3,
-    eligible: () => true,
     rejected: new Set(),
     chooseChecklistEvidence: (row, _look, _recorded, own, optional) => {
       if (row.id === item.id) own.set(item.id, [source]);

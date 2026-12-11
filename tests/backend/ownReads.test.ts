@@ -206,7 +206,7 @@ it.each(['missing', 'too long'])('flags a baseline-only fast reply when a named 
   const look = checkLines(s.shared).flatMap((line) => line.looked?.items ?? []).at(-1);
   expect(look).toMatchObject({ result: 'held', docs: failure === 'missing' ? [] : [base.docId] });
   const standard = s.calls.filter((call) => call.model === 'standard');
-  expect(allNames(standard)).toEqual(namesOf(failure === 'missing' ? [] : [base, retryArrival]));
+  expect(allNames(standard)).toEqual(namesOf(failure === 'missing' ? [base] : [base, retryArrival]));
   if (failure === 'too long') {
     const [item] = val(await s.ai.checklist('d1'));
     expect(item.result).toBe('satisfied');
@@ -227,7 +227,7 @@ it.each(['missing', 'too long'])('leaves a baseline-only standard reply unsettle
   val(await s.ai.firstPass('d1'));
   const standard = s.calls.filter((call) => call.model === 'standard');
   expect(standard.length ? sentNames(standard.at(-1)!) : [])
-    .toEqual(failure === 'missing' ? [] : [retryArrival.name]);
+    .toEqual([base.name]);
   const check = checkLines(s.shared).filter((line) => line.item === sourceItem.id).at(-1);
   expect(check?.result).toBe('unsettled');
 });

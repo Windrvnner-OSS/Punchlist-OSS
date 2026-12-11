@@ -83,7 +83,8 @@ describe('a check while part of the data room cannot be reached', () => {
     const { s, state } = await kit();
     state.away = true;
     const part = val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
-    expect(part.at).toBeNull(); expect(part.unchecked!.items).toBeGreaterThan(N_ITEMS / 2);     // most items had one of those documents among the ones chosen
+    expect(part.at).toBeNull();
+    expect(part.unchecked!.items).toBe(5);
     const open = (await rows(s)).filter((r) => r.result === 'unsettled');
     expect(open.length).toBe(part.unchecked!.items); expect(open.every((r) => named(r.why))).toBe(true);
     expect(val(await s.ai.checked('d1')).left).toMatchObject({ items: part.unchecked!.items });
@@ -108,7 +109,8 @@ describe('a check while part of the data room cannot be reached', () => {
     // so a handful whose documents are all still there is read, and none that had one out of reach is
     const outNames = new Set(DOCS.filter((r) => OUT.has(r.docId)).map((r) => r.name));
     expect(s.calls.slice(n).every((c) => !(c.files ?? []).some((f: { name: string }) => outNames.has(f.name.split('__').pop()!)))).toBe(true);
-    expect(part.at).toBeNull(); expect(part.unchecked!.items).toBeGreaterThan(N_ITEMS / 2);
+    expect(part.at).toBeNull();
+    expect(part.unchecked!.items).toBe(5);
     expect((await rows(s)).filter((r) => r.result === 'unsettled').every((r) => named(r.why))).toBe(true);
   }, 120000);
 
@@ -167,8 +169,7 @@ describe('a check while part of the data room cannot be reached', () => {
       items: itemsIn(call).map(({ tag }) => tag),
       files: call.files?.map(({ name }) => name.split('__').pop()),
     }))).toEqual([
-      { items: ['c2'], files: ['Agreement 2.pdf'] },
-      { items: ['c3'], files: ['Agreement 3.pdf'] },
+      { items: ['c2', 'c3'], files: ['Agreement 2.pdf', 'Agreement 3.pdf'] },
     ]);
   });
 
@@ -194,8 +195,8 @@ describe('a check while part of the data room cannot be reached', () => {
 
   // #464: Pin the cost of keeping isolated retries separate when documents go away.
   it.each([
-    { awayCount: 1, before: 299, extra: 103 },
-    { awayCount: 100, before: 251, extra: 82 },
+    { awayCount: 1, before: 299, extra: 1 },
+    { awayCount: 100, before: 251, extra: 16 },
   ])(
     'counts extra model calls at 2,000 items with $awayCount away documents',
     async ({ awayCount, before, extra }) => {

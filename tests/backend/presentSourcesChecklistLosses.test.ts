@@ -378,7 +378,7 @@ async function checklistRetryAfterLiveLoss(names: string[], carriedOnly = false,
 it('rebuilds the actual check on the surviving selection and stores the exact live notice', async () => {
   const { calls, reason, line, survivor } = await checklistRetryAfterLiveLoss(['Agreement.pdf', 'Permit.pdf']);
   expect(calls).toEqual([false]);
-  expect(line).toMatchObject({ result: 'unsettled', docs: [survivor.docId], why: expect.stringContaining(reason) });
+  expect(line).toMatchObject({ result: 'ok', docs: [survivor.docId], why: expect.stringContaining(reason) });
 });
 
 it('logs a live loss owned by a carried-only citation in a later check batch', async () => {

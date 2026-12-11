@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import type { BatchResult } from '../../src/backend/agentCheck';
 import { doc } from './reviewKit';
-import { requiredChecklistRead } from '../../src/backend/checklistReadPolicy';
+import { narrowChecklistPlace, withOwnSurvivor } from '../../src/backend/checklistReadPolicy';
 import type { CheckLine } from '../../src/backend/ai';
 import {
   makeChecklistKeep, makeRecordAgentGap, makeSettleReply, makePlaceChecklistBatch, makeChecklistWork,
@@ -136,27 +136,25 @@ it('places weak and gap rows and settles selected rows in their original order',
   expect([...trail.keys()]).toEqual([agreement.id, gap.id, permit.id]);
 });
 
-it('passes optional companion selections into the required lane before its own lane', async () => {
+it('settles required and optional selections in one common packed call', async () => {
   const optional = { id: 'permit', text: 'Confirm the issued permit' };
   const source = doc(1, 'Agreement.pdf');
   const back = new Set<string>();
   type SettleOwn = Parameters<typeof makeChecklistWork>[0]['settleOwn'];
-  const settleOwn = vi.fn<SettleOwn>(async (_rows, _own, _last, _, extra) => {
-    if (!extra) return [];
-    expect(extra.records.get(optional.id)).toEqual([source]);
-    extra.records.delete(optional.id);
-    return [item];
-  });
+  const settleOwn = vi.fn<SettleOwn>(async (rows) => rows.includes(item) ? [item] : []);
+  const narrow = narrowChecklistPlace(new Map());
   const search = vi.fn(async () => {});
   const work = makeChecklistWork({
     chooseChecklistEvidence: (row, _look, _recorded, own, candidates) => {
       (row.id === item.id ? own : candidates).set(row.id, [source]);
     },
-    settleOwn, rejected: back, search, narrow: requiredChecklistRead, width: 3, eligible: () => false,
+    settleOwn, rejected: back, search, narrow, width: 3,
   });
   await work([item, optional]);
-  expect(settleOwn.mock.calls[0]?.[0]).toEqual([item]);
-  expect(settleOwn.mock.calls[1]?.[0]).toEqual([]);
+  expect(settleOwn).toHaveBeenCalledExactlyOnceWith(
+    [item, optional], new Map([[item.id, [source]], [optional.id, [source]]]), false,
+    withOwnSurvivor(narrow), undefined, undefined, { queue: new Map(), packedOnly: true },
+  );
   expect(back).toEqual(new Set([item.id]));
   expect(search).toHaveBeenCalledExactlyOnceWith([item]);
 });

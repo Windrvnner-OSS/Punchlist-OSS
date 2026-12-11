@@ -6,7 +6,7 @@ import { modelThreadSchema } from '../../src/ports/modelThread';
 import { describe, it, expect } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
 import { absentReply, quotedPage } from './citedReplyKit';
-import { itemsIn } from './reviewKit';
+import { itemsIn, sentNames } from './reviewKit';
 
 describe('answers', () => {
   it.each([
@@ -203,7 +203,8 @@ describe('direct checklist reads', () => {
     });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
-    expect(s.calls).toEqual([]);
+    expect(s.calls.map(sentNames)).toEqual(Array.from(s.calls, () => [notice.name]));
+    expect(s.calls.length).toBeGreaterThan(0);
     const [checked] = val(await s.ai.checklist('d1'));
     expect(checked).toMatchObject({ result: 'unsettled', why: expect.stringContaining(clean.name) });
   });

@@ -4070,7 +4070,6 @@ export function nodeAi(o: AiOptions) {
     const work = makeChecklistWork({
       narrow: widePlacePolicy,
       width,
-      eligible: ({ id }) => !departedOwn.has(id) || namedLossIds(id).size > 0,
       chooseChecklistEvidence: (it, look, recorded, own, optional) =>
         chooseChecklistEvidence(selection, it, look, recorded, own, optional),
       settleOwn,

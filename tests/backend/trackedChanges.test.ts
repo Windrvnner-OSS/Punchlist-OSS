@@ -212,9 +212,9 @@ describe('a draft whose request is refused as too long later in a run', () => {
     const r = val(await s.ai.firstPass('d1'));
     const checks = s.calls.filter((c) => isCheck(c.prompt));
     expect(r.unsettled).toEqual([]);
-    expect(checks.length).toBeGreaterThan(0);
-    expect(checks.every((c) => sentNames(c).includes(DRAFT.name) && c.files.length === 2)).toBe(true);
-    expect(checks.every((c) => wasLines(c.prompt).length === LISTED)).toBe(true);
+    expect(checks.map((c) => [sentNames(c), wasLines(c.prompt).length])).toEqual([
+      [[FA.name, DRAFT.name], LISTED], [[TS.name], 0],
+    ]);
   });
 });
 

@@ -29,7 +29,7 @@ it('stores the upload notice when check returns null without any document in the
     docs, keeper, shared, service, repo, installId: 'pc',
     checklist: () => ({ broad: [item], sector: [], product: [] }),
   });
-  const checks: unknown[] = [];
+  const checks: ownReads.Checked[] = [];
   const read = ownReads.readRequiredChecklistHandful;
   const spy = vi.spyOn(ownReads, 'readRequiredChecklistHandful').mockImplementation((items, docs, options, required) =>
     read(items, docs, {
@@ -43,9 +43,13 @@ it('stores the upload notice when check returns null without any document in the
   try {
     val(await ai.checkAll({ dealId: 'd1', deep: true }));
     expect(checks).not.toHaveLength(0);
-    expect([...new Set(checks)]).toEqual([null]);
+    expect(checks[0]).toBeNull();
     expect(asks).toEqual([]);
     const notice = `${record.name}: stand-in (standard): ${message}`;
+    expect(checks.slice(1).some((reply) => {
+      const seen = reply?.get(item.id);
+      return seen?.kind === 'weak' && seen.why === notice;
+    })).toBe(true);
     const line = checkLines(shared).filter(({ item: id }) => id === item.id).at(-1);
     expect(line).toMatchObject({ result: 'unsettled', docs: [], why: expect.stringContaining(notice) });
     expect(line.why.split(notice)).toHaveLength(2);
