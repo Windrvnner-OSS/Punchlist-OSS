@@ -29,8 +29,8 @@ async function drainReplies(replies: Set<Promise<void>>) {
 }
 
 /**
- * The host's drain, the same for every way it ends (#2009): model work stops, replies in flight finish (a TeamFolder
- * reply can commit its folder after sending success), the runtime closes, peers go, and the endpoint is released.
+ * The host's drain, the same for every way it ends (#2009): model work stops, requests in flight finalize any
+ * folder switch and finish replying, the runtime closes, peers go, and the endpoint is released.
  */
 export function hostTeardown(parts: TeardownParts): Teardown {
   return async (step) => {

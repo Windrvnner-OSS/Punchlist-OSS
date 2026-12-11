@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { read } from '../../src/backend/reportRead';
+import { kit, room } from './reportsFixtures';
 import type { Finding } from '../../src/domain/model';
 import { citedFromModel } from '../../src/domain/cite';
 import { expect, it, vi } from 'vitest';
@@ -183,4 +185,27 @@ it('names an unrepaired report issue without dropping its valid sibling', async 
   const rows = val(await s.repo.list('finding', 'd1')).map(({ envelope }) => (envelope.data as Finding).title);
   expect(rows).toEqual([valid.title]);
   expect(note).toHaveBeenCalledWith(expect.objectContaining({ text: 'Issue 2: Missing title.' }));
+});
+
+it('only uses shown earlier-finding handles for still and dropped', async () => {
+  const [earlier, current] = room();
+  const prior = [
+    { title: 'Retained issue', finding: 'f_retained' },
+    { title: 'Dropped issue', finding: 'f_dropped' },
+    { title: 'Unmentioned issue', finding: 'f_unmentioned' },
+  ];
+  const invalid = [
+    '3 issues', 'See E3', 'E4', 'E1234567', 'E9007199254740993', 'E' + '9'.repeat(400),
+  ];
+  const { k, cites } = kit([current], {
+    answer: () => ({
+      issues: ['[e01extra]', ...invalid].map((still) => ({
+        still, sources: [{ doc: current.docId, page: 1, quote: prior[0].title }],
+      })),
+      dropped: ['E2–E4', ...invalid],
+    }),
+  });
+  const line = await read(k, current, [{ doc: earlier.docId, advisor: 'Engineer', issues: prior }], true);
+  expect(line).toMatchObject({ issues: [prior[0]], dropped: [prior[1].finding] });
+  expect(cites).toEqual([{ id: prior[0].finding, locs: ['p. 1'] }]);
 });

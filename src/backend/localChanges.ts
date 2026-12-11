@@ -213,7 +213,8 @@ export class LocalChanges {
     const next = new Map(this.attempts);
     next.set(`${attempt.pc}:${attempt.seq}`, attempt);
     this.save(next, this.sidecar);
-    this.repair(file);
+    // Only recovery needs the whole file. Normal writes just check the append boundary.
+    if (this.local.hasTornTail?.(file) !== false) this.repair(file);
     this.local.append(file, text);
     return attempt;
   }

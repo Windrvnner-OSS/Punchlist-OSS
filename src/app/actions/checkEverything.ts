@@ -69,10 +69,10 @@ const checkEverythingInput = z.object({
 });
 const ITEMS_ALONE = 'Checking chosen items again takes no deep or only-left option';
 
-/** The rows of the rechecked items as the checklist now shows them: what the person sees after the check. */
-async function rowsOf(store: Store, dealId: string, items: string[]) {
+/** The rows as the checklist now shows them, limited to the chosen items when supplied. */
+async function rowsOf(store: Store, dealId: string, items?: string[]) {
   const rows = await readChecklistRows(store, dealId);
-  return rows.ok ? ok(rows.value.filter((row) => items.includes(row.id))) : rows;
+  return rows.ok && items ? ok(rows.value.filter((row) => items.includes(row.id))) : rows;
 }
 
 export const CheckEverything = defineAction({
@@ -98,7 +98,6 @@ export const CheckEverything = defineAction({
     else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
     const outcome = checkOutcome(result.value);
-    if (!input.items) return ok(outcome);
     const standing = await rowsOf(store, input.dealId, input.items);
     return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
   },

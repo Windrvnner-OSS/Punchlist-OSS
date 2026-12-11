@@ -12,7 +12,7 @@ import type { Source } from '../domain/model';
 import { noted } from '../ports/errorNotes';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { overlongText } from './overlongText';
-import { list as listOf, isObject, strings, tagNumber, prose, PARAGRAPH_SEAM } from './lenient';
+import { list as listOf, isObject, strings, tagDigits, prose, PARAGRAPH_SEAM } from './lenient';
 import { withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
@@ -59,12 +59,14 @@ function knownAsk(id: string, known: Known[]) {
   return `\n\nThese findings are already on the deal. ${ID_ON_MARKERS}\n${listed}\n${rule}`;
 }
 
+const earlierHandle = (digits: string | number) => `E${digits}`;
+
 /** Which of the other drafts raised which listed issues, an empty read included (#1802). */
 function draftResults(drafts: ReadLine[], before: ReadIssue[]) {
   const labels = (draft: ReadLine) => draft.issues.map((issue) => {
     const key = issue.finding ?? issue.covered;
     return before.findIndex((x) => x === issue || (key !== undefined && (x.finding ?? x.covered) === key)) + 1;
-  }).filter((n) => n > 0).map((n) => `E${n}`);
+  }).filter((n) => n > 0).map(earlierHandle);
   return drafts.map((draft) => `${draft.doc}: ${labels(draft).join(', ') || 'no issues'}`).join('\n');
 }
 
@@ -74,7 +76,7 @@ function earlierAsk(id: string, before: ReadIssue[] | undefined, drafts: ReadLin
   const results = `\n\nWhat each other draft raised:\n${asData(draftResults(drafts, before ?? []))}`;
   if (!before?.length) return results;
   // an earlier draft's issue is no saved record with an id of its own: it keeps its per-prompt label (#1162)
-  const listed = before.map((x, i) => `E${i + 1}: ${x.title}`).join('\n');
+  const listed = before.map((x, i) => `${earlierHandle(i + 1)}: ${x.title}`).join('\n');
   const rule = sentences(
     'An issue another draft raised that this report also raises is given as {"still": "E2"}',
     `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
@@ -153,9 +155,16 @@ class ReportRead {
     readonly before: ReadLine[],
   ) {
     this.prior = priorIssues(before);
+    this.priorByHandle = new Map(this.prior.map((issue, index) => [earlierHandle(index + 1), issue]));
   }
 
   readonly prior: ReadIssue[];
+  private readonly priorByHandle: ReadonlyMap<string, ReadIssue>;
+
+  private priorIssue(tag: unknown): ReadIssue | undefined {
+    const digits = tagDigits(tag, 'E');
+    return digits === null ? undefined : this.priorByHandle.get(earlierHandle(digits));
+  }
 
   /** the places in the report a row cites, kept only where they open */
   async placed(row: Record<string, unknown>) {
@@ -189,9 +198,9 @@ class ReportRead {
   /** Classify a reply row before fitting its sources or writing any changes. */
   issueOf(row: Record<string, unknown>, known: Known[]) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
-    const was = this.prior[(tagNumber(row.still, 'E') ?? 0) - 1];
+    const was = this.priorIssue(row.still);
     const stillAt = was?.finding ?? was?.covered;
-    if (stillAt) {
+    if (was && stillAt) {
       return { kind: 'still', id: stillAt, raised: was } as const;
     }
     const covering = known.find((f) => f.id === row.covered);
@@ -280,7 +289,7 @@ class ReportRead {
     this.current = current ?? null;
     if (family && this.current !== this.rec.docId) return;
     for (const e of strings(reply.dropped)) {
-      const f = this.prior[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
+      const f = this.priorIssue(e)?.finding;
       if (f) this.dropped.add(f);
     }
   }
