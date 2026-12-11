@@ -1,3 +1,4 @@
+import { waitForStep } from '../deadlines';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -90,13 +91,14 @@ test('unattached host finishes indexing and discovers moved and new documents', 
       backendOptions: (folder) => ({ ...options.backendOptions(folder), settleMs: 0 }),
     }));
     const runtime = host.active()!;
-    // no single event covers the store, the stall list and the folders file together: poll them, bounded by the test
+    // No event covers the Store, stall list and folders file together.
+    // The waits allow 40 + 10 + 10 + 40 = 100 s, leaving 20 s of the 120 s test for other work.
     await vi.waitFor(() => {
       expect(runtime.store.get().deals[known.id].stage).toBe('ready');
       expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
-    }, { timeout: processTimeout });
-    await lookupStarted.promise;
+    }, { timeout: 40_000, message: 'Waiting for initial indexing and folder discovery' });
+    await waitForStep(lookupStarted.promise, 'key information lookup to start', 10_000);
     expect(keyInformation).toHaveBeenCalledExactlyOnceWith(known.id);
     expect(runtime.store.get().deals[known.id].keyInfoAt).toBe('');
     const recorded = resultValue(await runtime.backend.repo.get('deal', known.id));
@@ -106,14 +108,14 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     lookup.resolve();
     writeFileSync(sideLetter, pdf('A newly filed side letter.'));
     time.advance(FOLDER_CHECK.every);
-    await looked.promise;
+    await waitForStep(looked.promise, 'the folder check to discover the side letter', 10_000);
     // the first pass and the lookup wait for the folder look to record the new counts, so advance time first;
     // the fake clock has to be advanced by this loop, so no event can replace it
     await vi.waitFor(async () => {
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));
       expect(row?.envelope.data).toMatchObject({ folders: [{ indexed: 2, path: room }] });
-    }, { timeout: processTimeout - 10_000 }); // a slow Windows disk can outlast the 1 s default
+    }, { timeout: 40_000, message: 'Waiting for the side letter index count to be saved' });
     expect(resultValue(await runtime.backend.docs.list!(known.id)).map((doc) => doc.name).sort())
       .toEqual(['Credit agreement.pdf', 'Side letter.pdf']);
     await runtime.backend.drain();
@@ -176,9 +178,9 @@ test('retirement wakes a folder watcher without starting another poll', async ()
   });
   try {
     const watching = freshenOutcome(store, dealId);
-    await Promise.race([waiting.promise, watching.then((outcome) => {
+    await waitForStep(Promise.race([waiting.promise, watching.then((outcome) => {
       throw new Error(`Watcher ended before waiting: ${JSON.stringify(outcome)}`);
-    })]);
+    })]), 'the folder watcher to begin waiting');
     await host.close();
     expect(poll).toHaveBeenCalledExactlyOnceWith(dealId);
     expect(await watching).toBe('notLooked');

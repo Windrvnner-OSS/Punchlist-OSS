@@ -36,6 +36,7 @@ afterEach(() => {
 
 interface Scenario {
   refuseCode?: boolean;
+  initialBodyError?: Error;
   refuseRefresh?: boolean;
   expired?: boolean;
   requireBasic?: boolean;
@@ -92,6 +93,9 @@ function setup(scenario: Scenario = {}) {
       expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
       const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
       expect(challenge).toBe(link.searchParams.get('code_challenge'));
+      if (scenario.initialBodyError) {
+        return new Response(new ReadableStream({ start: (stream) => stream.error(scenario.initialBodyError) }));
+      }
     } else {
       expect(body.get('refresh_token')).toBe(latestRefresh);
       if (scenario.hangRefresh) await once(init!.signal!, 'abort');
@@ -239,13 +243,38 @@ it('does not retry a code exchange with Basic authentication when challenged', a
   expect(grants).toEqual(['authorization_code']);
 });
 
-it('keeps the registered redirect usable by paste when the loopback port is occupied', async () => {
+function refuseLoopback(error: Error) {
   vi.spyOn(Server.prototype, 'listen').mockImplementationOnce(function (this: Server) {
-    queueMicrotask(() => this.emit('error', Object.assign(new Error('Port in use'), { code: 'EADDRINUSE' })));
+    queueMicrotask(() => this.emit('error', error));
     return this;
   });
-  const { signin, start } = setup();
-  expect((await signin.complete!((await start()).href)).ok).toBe(true);
+}
+
+it('keeps the registered redirect usable by paste and notes the failed bind', async () => {
+  refuseLoopback(Object.assign(new Error('Port in use', { cause: new Error('bind refused') }), { code: 'EADDRINUSE' }));
+  const notes: string[] = [];
+  installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
+  try {
+    const { signin, start } = setup();
+    const callback = await start();
+    expect((await signin.complete!(callback.href)).ok).toBe(true);
+    expect(notes).toEqual([expect.stringContaining('Port in use: bind refused')]);
+    for (const secret of [callback.href, callback.searchParams.get('state')!, 'test-code']) {
+      expect(notes.join('')).not.toContain(secret);
+    }
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('keeps the initial token reply body failure instead of interpreting it as an empty reply', async () => {
+  refuseLoopback(Object.assign(new Error('Port in use'), { code: 'EADDRINUSE' }));
+  const cause = Object.assign(new Error('transport reset\n原文'), { provider: 'north', model: 'fixture-model' });
+  const { signin, start, status } = setup({ initialBodyError: new Error('token stream closed', { cause }) });
+  expect((await signin.complete!((await start()).href)).ok).toBe(false);
+  expect(await status()).toMatchObject({
+    problem: expect.stringContaining('north (fixture-model): token stream closed: transport reset\n原文'),
+  });
 });
 
 it('joins a refresh already in flight instead of exchanging the same rotating token twice', async () => {

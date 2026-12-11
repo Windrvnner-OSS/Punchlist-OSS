@@ -40,10 +40,10 @@ it.each(['after a read', 'directly'])('preserves a forwarded receipt when Discar
     const file = [...B.shared.files].find(([, content]) => content.includes(`"op":"${id}"`));
     expect(file?.[0]).toContain(copyId);
     if (when === 'after a read') {
-      const before = B.local.read('ops.json');
+      const before = B.local.readJournalBytes('ops.json');
       const observed = await B.repo.get('op', id);
       expect(observed.ok && observed.value?.envelope.data).toMatchObject({ state: 'succeeded' });
-      expect(B.local.read('ops.json')).toBe(before);
+      expect(B.local.readJournalBytes('ops.json')).toEqual(before);
     }
     const discarded = await B.repo.transaction({ writes: [
       { kind: 'op', id, data: { ...operation, state: 'discarded' }, expectedRev: revision },

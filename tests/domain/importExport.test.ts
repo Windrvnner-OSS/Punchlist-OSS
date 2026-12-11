@@ -275,6 +275,57 @@ describe('a column headed only "Date"', () => {
   });
 });
 
+it('keeps named and numeric spreadsheet dates on the existing year and month rules', () => {
+  const table = Array.from({ length: 100 }, (_, index) => {
+    const year = 1930 + index;
+    const digits = String(year).slice(2);
+    const day = 13 + index % 16;
+    return [
+      { raw: `  SePt. ${day}, ${digits}  `, expected: `${year}-09-${day}` },
+      { raw: `${day}-September-${digits}`, expected: `${year}-09-${day}` },
+      { raw: `sEP ${day} ${digits}`, expected: `${year}-09-${day}` },
+      { raw: `9/${day}/${digits}`, expected: `${year}-09-${day}` },
+      { raw: `9/${day}/${digits.padStart(4, '1')}`, expected: `11${digits}-09-${day}` },
+    ];
+  }).flat();
+  const result = prepareImport(table.map(({ raw }, index) => [`Question ${index + 1}`, raw]),
+    dateMapping, undefined, { today: '2026-12-31' });
+  expect(result.badDates).toBe(0);
+  expect(result.rows.map((row) => row.received)).toEqual(table.map(({ expected }) => expected));
+  expect(result.rows.map((row) => row.cells?.received)).toEqual(table.map(({ raw }) => raw));
+});
+
+it('keeps invalid dates blank and reports the original cell text', () => {
+  const table = Array.from({ length: 40 }, (_, index) => {
+    const year = 1981 + index;
+    return [`  0/4/${year}  `, `4/0/${year}`, `0/0/${year}`, `Feb 30 ${year}`, `Sep t 4 ${year}`,
+      `Janu 4 ${year}`, `SÉPT 4 ${year}`, `4 Se\u0301pt ${year}`];
+  }).flat().concat('0100-01-01', '0996/02/29', '4 Sep 0095');
+  const result = prepareImport(table.map((raw, index) => [`Question ${index + 1}`, raw]),
+    dateMapping, undefined, { today: '2026-12-31' });
+  expect(result.badDates).toBe(table.length);
+  expect(result.rows.map((row) => row.received)).toEqual(table.map(() => ''));
+  expect(result.rows.map((row) => row.cells?.received)).toEqual(table);
+  expect(result.unread).toEqual(table.map((raw, index) => `Row ${index + 2} Received: ${raw}`));
+});
+
+it('settles ambiguous spreadsheet dates only when the existing context distinguishes the readings', () => {
+  const table = Array.from({ length: 24 }, (_, index) => {
+    const year = 1995 + index;
+    return Array.from({ length: 10 }, (_, day) => `11.${String(day + 1).padStart(2, '0')}.${String(year).slice(2)}`);
+  }).flat();
+  const result = prepareImport(table.map((raw, index) => [`Question ${index + 1}`, raw]),
+    dateMapping, undefined, { today: '2026-12-31' });
+  expect(result.badDates).toBe(table.length);
+  expect(result.rows.map((row) => row.received)).toEqual(table.map(() => ''));
+  expect(result.unread).toEqual(table.map((raw, index) => `Row ${index + 2} Received: ${raw}`));
+
+  const mapping = suggestMapping(['Question', 'Received', 'Date responded']);
+  const contextual = prepareImport([['Question', '11.02.95', '1995-02-12']],
+    mapping, undefined, { today: '2026-12-31' });
+  expect(contextual.rows[0]).toMatchObject({ received: '1995-02-11', responded: '1995-02-12' });
+});
+
 it('keeps the validation error when finding detail cannot be checked against the cell limit', () => {
   const body = [['Earlier text', { cite: 'invalid' }]];
   expect(() => overLimit('finding', { body })).toThrow(expect.objectContaining({

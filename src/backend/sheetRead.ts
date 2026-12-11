@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { control } from '../control';
 import { fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
 import { citedCellPlace, CSV_SHEET, findSheet, parseCsvPaced, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
@@ -167,7 +168,9 @@ export async function openSheet(
 /** The display text of a workbook is converted once for the rectangles read from it, per converter (#1739). */
 const displayConversions = new WeakMap<Converter, ReturnType<typeof convertedOnce<Sheet[]>>>();
 function displayOnce(converter: Converter) {
-  if (!displayConversions.has(converter)) displayConversions.set(converter, convertedOnce<Sheet[]>(2));
+  if (!displayConversions.has(converter)) {
+    displayConversions.set(converter, convertedOnce<Sheet[]>(control.limits.convertedWorkbooksKept));
+  }
   return displayConversions.get(converter)!;
 }
 

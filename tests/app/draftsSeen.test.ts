@@ -1,6 +1,6 @@
 /** When this PC first saw another PC's pending drafts, kept per deal on this PC (#24). */
-import { describe, it, expect } from 'vitest';
-import { seenSince } from '../../src/app/draftsSeen';
+import { describe, it, expect, vi } from 'vitest';
+import { draftWaits, seenSince } from '../../src/app/draftsSeen';
 import { MemoryLocal } from '../adapters/local';
 import type { LocalStore } from '../../src/ports';
 
@@ -45,4 +45,21 @@ describe('seenSince', () => {
     for (let n = 0; n < 10; n++) seenSince(counting, DEAL, ids, 1_000 + n * 20_000);
     expect(writes).toBe(1);
   });
+});
+
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  return {
+    ...actual,
+    control: { ...actual.control, timings: { ...actual.control.timings, draftGiveUp: 40 } },
+  };
+});
+
+it('gives up on another PC’s draft at the configured observation age', () => {
+  const local = new MemoryLocal();
+  expect(draftWaits(local, DEAL, ['draft'], 1000).get('draft')).toBe(40);
+  const reopened = new MemoryLocal();
+  reopened.write(KEY, local.read(KEY));
+  expect(draftWaits(reopened, DEAL, ['draft'], 1039).get('draft')).toBe(1);
+  expect(draftWaits(reopened, DEAL, ['draft'], 1040).has('draft')).toBe(false);
 });

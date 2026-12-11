@@ -1,37 +1,49 @@
+import { combineErrors } from '../backend/sharedSavePlacement';
 import { withStopSignal } from '../backend/signInToken';
-import { stoppedFailure } from '../backend/stopped';
+import { endedByStop, stoppedFailure } from '../backend/stopped';
 import { samePerson } from '../domain/names';
-import { ok, type Result } from '../domain/result';
+import {
+  errorText, fail, failedWith, ok, resultError, type Failure, type Result,
+} from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
 import { checkedOffer } from './answerOffer';
 import { followResearch, setResearchSteps } from './chatResearch';
+import {
+  messageTarget, selectIn, targetIn, targetKey, type MessageTarget, type ReplySelection,
+} from './conversationMessage';
 import { queueConversationTurn, startConversationRun } from './conversationRuns';
 import { convKey, dealIdOf, type Scope } from './conversationScope';
 import { addTaken } from './pastedQuestions';
 import { settled } from './settled';
+import type { ConversationEvent, ConversationFollowUpInput } from '../ports/conversations';
 import type { Message } from './state';
 import type { Store } from './store';
-import { proposeQuestion } from './suggestedQuestion';
-import { answeredTexts, carriedThread } from './threads';
+import { proposeQuestion, questionsForSuggestion } from './suggestedQuestion';
+import { answeredTexts, carriedThread, transcriptEvents, versionedModelThread } from './threads';
 import { noted } from '../ports/errorNotes';
 
-const activeAnswers = new WeakMap<Store, Map<string, Promise<Result<void>>>>();
+type Origin = { person: string | undefined; event: ConversationEvent | undefined };
+type AnswerOptions = { person: string | undefined; model?: string; live: () => boolean };
 
-export function answerWork(store: Store, key: string, messageId: string) {
-  return activeAnswers.get(store)?.get(JSON.stringify([key, messageId]));
+const activeAnswers = new WeakMap<Store, Map<string, Promise<Result<ReplySelection | undefined>>>>();
+
+export function answerWork(store: Store, key: string, target: MessageTarget) {
+  return activeAnswers.get(store)?.get(JSON.stringify([key, targetKey(target)]));
 }
 
 export function answer(
-  store: Store, scope: Scope, messageId: string, text: string,
-  attachments: { doc: string; docId: string }[], model?: string,
-  live = () => true,
+  store: Store, scope: Scope, pending: Message, prompt: Message,
+  attachments: { doc: string; docId: string }[], options: AnswerOptions,
 ) {
   const key = convKey(scope);
-  const work = activeAnswers.get(store) ?? new Map<string, Promise<Result<void>>>();
+  const { person } = options;
+  const event = store.services.conversations?.savedEvent?.(pending);
+  const work = activeAnswers.get(store) ?? new Map<string, Promise<Result<ReplySelection | undefined>>>();
   activeAnswers.set(store, work);
-  const token = JSON.stringify([key, messageId]);
+  const target = messageTarget(pending, event);
+  const token = JSON.stringify([key, targetKey(target)]);
   const before = work.get(key);
-  const queued = before ? queueConversationTurn(store, key, messageId) : undefined;
+  const queued = before ? queueConversationTurn(store, key, target) : undefined;
   // #2009: an answer outlives its request (a waiting chat ends it through Stop); it ends when the host stops. It is
   // its caller's own work, neither background work nor a shared read, so it keeps its caller's sign-in wait
   // (`store.detached` would drop it, `store.shared` would give it the host's): the caller hears of a pause, and
@@ -39,9 +51,8 @@ export function answer(
   const done = store.track(withStopSignal(store.stopping, async () => {
     if (before) await before.catch((error) => noted(error, 'waiting for the earlier answer'));
     queued?.leave();
-    if (!live()) return ok(undefined);
-    if (queued?.turn.stop) return stoppedInQueue(store, scope, messageId, queued.turn.stop.reason, model);
-    return answerTurn(store, scope, messageId, text, attachments, model);
+    return settleTurn(store, scope, pending, { person, event }, options, queued?.turn.stop,
+      (tier) => requestReply(store, scope, pending, prompt, attachments, tier, { person, event }));
   }));
   work.set(key, done);
   work.set(token, done);
@@ -53,80 +64,148 @@ export function answer(
   return done;
 }
 
-/**
- * #2009: an answer whose caller stopped while it waited for its turn asks no model. Its reply fails, as an answer that
- * cannot be asked does, so the person's question stays and Retry asks it again with the model chosen.
- */
-async function stoppedInQueue(store: Store, scope: Scope, messageId: string, reason: unknown, model?: string) {
+// #2100: model admission can end, but the exact pending event still needs one terminal save.
+async function settleTurn(
+  store: Store, scope: Scope, pending: Message, origin: Origin, options: AnswerOptions,
+  stop: { reason: unknown } | undefined, request: (tier: string) => ReturnType<typeof requestReply>,
+) {
+  const tier = modelTier(store.get(), options.model);
   const key = convKey(scope);
-  const list = store.get().threads[key] ?? [];
-  const tier = modelTier(store.get(), model);
-  const isPending = (message: Message) => message.id === messageId && message.state === 'pending';
-  if (list.some(isPending)) {
-    const saved = await store.setThread(key, list.map((message) =>
-      isPending(message) ? { ...message, model: tier, state: 'failed' as const } : message));
-    if (!saved.ok) return saved;
+  const outcome = await settled(async () => ok(options.live() && !stop ? await request(tier) : null),
+    (error) => failedWith('Running the conversation answer', error));
+  const completed = outcome.ok ? outcome.value : undefined;
+  if (!origin.event && outcome.ok && outcome.value === undefined) return ok(undefined);
+  const reply = completed?.reply ?? { ...pending, model: tier, state: 'failed' as const };
+  const saved = await saveReply(store, key, pending, reply, { ...origin, followUp: completed?.followUp });
+  const failure = outcome.ok ? completed?.failure : outcome.error;
+  if (!saved.ok) return failure ? combineReplyFailures(failure, saved.error) : saved;
+  // #2009: the result carries the stop marker, but the exception rebuilt for the note does not.
+  if (failure && !endedByStop(fail(failure))) noted(resultError(failure), 'answering the conversation');
+  if (!outcome.ok) return outcome;
+  if (stop) return stoppedFailure(stop.reason);
+  if (completed?.unversioned && saved.value && samePerson(store.get().user?.name, origin.person)) {
+    await followUnversionedReply(store, scope, saved.value.target, completed.unversioned);
   }
-  return stoppedFailure(reason);
+  return saved;
 }
 
-async function answerTurn(
-  store: Store, scope: Scope, messageId: string, text: string,
-  attachments: { doc: string; docId: string }[], model?: string,
+// Decision: No error is thrown away. Keep the save refusal's kind and render both causes once.
+function combineReplyFailures(answer: Failure, save: Failure) {
+  const combined = combineErrors('Answering and saving the conversation reply', resultError(answer), resultError(save));
+  const failure = { ...save, message: errorText(combined) };
+  if ('cause' in failure) delete failure.cause;
+  return fail(failure);
+}
+
+async function requestReply(
+  store: Store, scope: Scope, pending: Message, prompt: Message,
+  attachments: { doc: string; docId: string }[], tier: string, origin: Origin,
 ) {
   const key = convKey(scope);
-  const isPendingReply = (message: Message) =>
-    message.id === messageId && message.role === 'ai' && message.state === 'pending';
-  const messages = store.get().threads[key] ?? [];
-  const position = messages.findIndex(isPendingReply);
-  const pending = messages[position];
-  if (!pending) return ok(undefined);
-  const prior = messages.slice(0, position - 1);
-  const person = store.get().user?.name;
+  const messageId = pending.id;
+  const context = answerContext(store, key, pending, prompt, origin.event);
+  if (!context) return;
+  const { messages, prior, modelThread, contextEvents } = context;
+  const originalState = store.get();
   const run = startConversationRun(store, key, pending);
+  const runId = targetKey(messageTarget(pending, origin.event));
   const ai = store.services.ai;
   // The Researching view shows these steps beside the message while the agent works.
   let following = !!ai.research;
   if (following) {
-    store.track(followResearch(store, (id) => ai.research!(id), messageId, () => following && run.current(),
-      (research) => setResearchSteps(store, messageId, research)));
+    store.track(followResearch(store, (id) => ai.research!(id), runId, () => following && run.current(),
+      (research) => setResearchSteps(store, runId, research)));
   }
-  const tier = modelTier(store.get(), model);
   const r = await settled(() => Ask.run(store, {
     dealId: dealIdOf(scope),
     findingId: scope.kind === 'finding' ? scope.findingId : undefined,
     questionId: scope.kind === 'question' ? scope.questionId : undefined,
-    message: text,
+    message: prompt.text,
     history: prior.filter((m) => m.state === 'done').map((m) => ({ role: m.role, text: historyText(m) })),
-    attachments, model: tier, runId: messageId, conversation: key,
+    attachments, model: tier, runId, conversation: key,
     // the model service's conversation, as the last answer left it, is carried on
-    ...((t) => (t ? { thread: t } : {}))(carriedThread(prior)),
+    ...(modelThread ? { thread: modelThread } : {}),
   })).finally(() => {
     following = false;
-    if (run.current()) setResearchSteps(store, messageId, null);
+    if (run.current()) setResearchSteps(store, runId, null);
   });
-  // apply only to the message this request was made for, if it is still pending
-  const list = store.get().threads[key] ?? [];
-  const stillPending = run.current() && samePerson(store.get().user?.name, person) && list.some(isPendingReply);
+  const current = run.current();
   run.finish();
-  if (!stillPending) return ok(undefined);
-  const messagesToSave = list.map((message) =>
-    isPendingReply(message) ? answered(store, scope, message, r, tier) : message);
-  const saved = await store.setThread(key, messagesToSave);
-  // The save can outlast the signed-in person, whose conversation the follow-up work must not touch.
-  if (!samePerson(store.get().user?.name, person)) return saved;
-  if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
-  if (r.ok && r.value.text.trim()) await proposeFor(store, scope, messageId);
-  return saved;
+  if (!origin.event && (!current || !hasActivePending(store, key, messageId, origin.person))) return;
+  const reply = answered(originalState, scope, pending, r, tier, contextEvents);
+  const durableEffects = !!origin.event && !!store.services.conversations?.followUps;
+  const followUp = r.ok && durableEffects ? replyFollowUp(originalState, scope, messages, reply, r.value.questions)
+    : undefined;
+  return {
+    reply, followUp, unversioned: r.ok && !durableEffects ? r.value : undefined,
+    failure: r.ok ? undefined : r.error,
+  };
+}
+
+function answerContext(store: Store, key: string, pending: Message, prompt: Message, event?: ConversationEvent) {
+  const messages = store.get().threads[key] ?? [];
+  const eventOf = store.services.conversations?.savedEvent;
+  const selected = selectIn(store, key, messageTarget(pending, event));
+  const position = selected?.state === 'pending' ? messages.indexOf(selected) : -1;
+  if (position < 0) return;
+  const question = selectIn(store, key, targetIn(store, prompt));
+  const linked = question ? messages.indexOf(question) : -1;
+  const prior = messages.slice(0, linked < 0 ? position : linked);
+  const modelThread = eventOf ? versionedModelThread(prior, eventOf) : carriedThread(prior);
+  const contextEvents = eventOf ? transcriptEvents([...prior, prompt], eventOf) : undefined;
+  return { messages, prior, modelThread, contextEvents };
+}
+
+async function followUnversionedReply(
+  store: Store, scope: Scope, target: MessageTarget, reply: Extract<Replied, { ok: true }>['value'],
+) {
+  if (scope.kind === 'deal') await addTaken(store, scope.dealId, reply.questions ?? [], target.id);
+  if (reply.text.trim()) await proposeFor(store, scope, target);
+}
+
+function replyFollowUp(
+  state: ReturnType<Store['get']>, scope: Scope, messages: Message[], reply: Message, questions: string[] = [],
+): ConversationFollowUpInput | undefined {
+  if (scope.kind !== 'deal' && scope.kind !== 'finding') return;
+  const taken = scope.kind === 'deal' ? questions : [];
+  const suggestions = reply.text.trim()
+    ? questionsForSuggestion(state, scope.dealId, reply.id, answeredTexts([...messages, reply])) : [];
+  if (taken.length || suggestions.length) return { dealId: scope.dealId, taken, suggestions };
+}
+
+function hasActivePending(store: Store, key: string, id: string, person: string | undefined) {
+  const selected = selectIn(store, key, { id });
+  return samePerson(person, store.get().user?.name) && selected?.role === 'ai' && selected.state === 'pending';
+}
+
+async function saveReply(
+  store: Store, key: string, pending: Message, reply: Message,
+  { person, event, followUp }: {
+    person: string | undefined;
+    event: ConversationEvent | undefined;
+    followUp?: ConversationFollowUpInput;
+  },
+) {
+  if (event) {
+    const saved = await store.saveConversationReply(key, { ...reply, replaces: event }, person, followUp);
+    return saved.ok ? ok({ target: messageTarget(reply, saved.value), snapshot: reply }) : saved;
+  }
+  // The local-only port has no independently versioned peer events.
+  const list = store.get().threads[key] ?? [];
+  if (!samePerson(person, store.get().user?.name)) return ok(undefined);
+  const selected = selectIn(store, key, targetIn(store, pending));
+  if (selected?.state !== 'pending' || selected.role !== 'ai') return ok(undefined);
+  const saved = await store.setThread(key, list.map((message) => message === selected ? reply : message));
+  return saved.ok ? ok({ target: messageTarget(reply), snapshot: reply }) : saved;
 }
 
 /** Once an answer on a deal's or a finding's conversation finishes, the model proposes an open question (#1120). */
-async function proposeFor(store: Store, scope: Scope, messageId: string) {
+async function proposeFor(store: Store, scope: Scope, target: MessageTarget) {
   if (scope.kind !== 'deal' && scope.kind !== 'finding') return;
   const key = convKey(scope);
   const list = store.get().threads[key] ?? [];
-  const answer = list.find((message) => message.id === messageId && message.state === 'done');
-  if (!answer) return;
+  const answer = selectIn(store, key, target);
+  if (answer?.state !== 'done') return;
   await proposeQuestion(store, key, scope.dealId, answer, answeredTexts(list));
 }
 
@@ -146,14 +225,17 @@ function historyText(message: Message): string {
  * The pending message once its reply is in: the answer, with what the agent did, its conversation, and the action it
  * offered once checked (none when it offered none or the offer does not check out); or failed.
  */
-function answered(store: Store, scope: Scope, pending: Message, replied: Replied, model: string): Message {
+function answered(
+  state: ReturnType<Store['get']>, scope: Scope, pending: Message, replied: Replied, model: string,
+  contextEvents?: ConversationEvent[],
+): Message {
   // the failed message keeps the model chosen, so a retry asks the same one
   if (!replied.ok) return { ...pending, model, state: 'failed' };
   const { text, sources, research, thread, ending, notes } = replied.value;
-  const offer = checkedOffer(store.get(), scope, replied.value.offer);
+  const offer = checkedOffer(state, scope, replied.value.offer);
   return {
     ...pending, text, sources, model, ...(research ? { research } : {}), ...(thread ? { thread } : {}),
     ...(ending && ending !== 'answered' ? { ending } : {}), ...(notes ? { notes } : {}),
-    ...(offer ? { offer } : {}), state: 'done',
+    ...(offer ? { offer } : {}), ...(thread && contextEvents ? { contextEvents } : {}), state: 'done',
   };
 }
