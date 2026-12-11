@@ -2,6 +2,7 @@
  * A question closed while its draft is being written. A coworker's close never throws drafting
  * work away. The draft still arrives, and taking it fills the response and leaves the status the person set.
  */
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -39,7 +40,7 @@ async function world() {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   const rows = rowsFrom(['No.,Question', ...Array.from({ length: 1999 }, (_, i) => `${i + 1},"Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?"`)].join('\n'));
-  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
   await store.dispatch(CreateQuestion, { dealId, text: 'What is the liability cap under the EPC contract?' });
   const q = Object.values(store.get().questions).find((x) => x.text.startsWith('What is the liability cap'))!;
   expect(Object.keys(store.get().questions).length).toBe(2000);
@@ -49,23 +50,25 @@ async function world() {
 describe('a question closed while its draft is being written', () => {
   it('still gets the draft, and Use as response fills the response and leaves it Closed; Undo puts it back', async () => {
     const w = await world();
-    const r = await w.store.dispatch(RequestDraft, { dealId: w.dealId, questionId: w.q.id }); expect(r.ok).toBe(true);
+    const r = await w.store.dispatch(RequestDraft, { dealId: w.dealId, questionId: w.q.id });
+    expectOk(r);
     await w.store.dispatch(SetQuestionStatus, { dealId: w.dealId, questionId: w.q.id, status: 'closed' });     // a coworker closes it meanwhile
     w.answer(); await w.store.settled(r.ok ? r.value.opId : '');
     expect(w.now()).toMatchObject({ status: 'closed', draft: { status: 'found', text: 'The cap is 20% of the contract price.' } });
     const before = w.now();
-    const a = await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: w.q.id }); expect(a.ok).toBe(true);
+    const a = await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: w.q.id });
+    expectOk(a);
     expect(w.now()).toMatchObject({ status: 'closed', response: 'The cap is 20% of the contract price.', provenance: { origin: 'ai' } });
     expect(w.now().draft).toBeUndefined();
     expect(w.store.get().ui.toasts.at(-1)!.text).toBe(`Response recorded on Q${w.q.n}`);
-    expect((await w.store.undo(a.ok ? a.value.opId : '')).ok).toBe(true);
+    expectOk(await w.store.undo(a.ok ? a.value.opId : ''));
     expect(w.now()).toMatchObject({ status: 'closed', response: '', draft: before.draft });
   }, 120000);
 
   it('an open question is still marked Answered when its draft is used', async () => {
     const w = await world();
     const r = await w.store.dispatch(RequestDraft, { dealId: w.dealId, questionId: w.q.id }); w.answer(); await w.store.settled(r.ok ? r.value.opId : '');
-    expect((await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: w.q.id })).ok).toBe(true);
+    expectOk(await w.store.dispatch(AcceptDraft, { dealId: w.dealId, questionId: w.q.id }));
     expect(w.now()).toMatchObject({ status: 'answered', response: 'The cap is 20% of the contract price.' });
   }, 120000);
 });

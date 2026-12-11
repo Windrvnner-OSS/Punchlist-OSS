@@ -160,6 +160,8 @@ description. It reports the location and kind without quoting the text. It fails
 
 ### Other test notes
 
+Use `expectOk` to assert Result success. The `require-expect-ok` lint rule bans raw success assertions on `.ok`.
+
 The vendor-name test checks TypeScript strings and template text under `src/app`, `src/cli` and `src/host`.
 
 - It skips fixed host protocol and registry inputs.

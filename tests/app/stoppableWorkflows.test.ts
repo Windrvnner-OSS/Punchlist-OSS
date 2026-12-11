@@ -2,6 +2,7 @@
 // #2009: a guarded workflow that reaches the model (draft all) runs under the stop scope of the request that
 // confirms it, not of the request that previewed it. A request scope is the caller's connection joined with the host
 // closing, as `scopedAccept` (src/host/lifecycle.ts) builds it.
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { confirmationRegistry, stoppableReceipts } from '../../src/app/actionConfirmation';
@@ -47,7 +48,7 @@ it('stops a draft all confirmed on a second connection when it closes, not when 
   expect(stop.aborted).toBe(false);
   connections.second.abort();
   expect(stop.aborted).toBe(true);
-  expect((await confirmed).ok).toBe(true);
+  expectOk(await confirmed);
 });
 
 it('stops a confirmed draft all when the host starts to close', async () => {

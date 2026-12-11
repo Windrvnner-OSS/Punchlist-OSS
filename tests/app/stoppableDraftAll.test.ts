@@ -2,6 +2,7 @@
 // #2009: a draft all confirmed by a request ends with that request. Its in-flight drafts end, no new one starts, every
 // draft finished before the stop is kept, and the next draft all drafts only the rest. The stop is the existing
 // batch stop (`stopDraftAll`), reached from the request's stop scope.
+import { expectOk } from '../expectOk';
 import { describe, expect, it } from 'vitest';
 import { MemoryFailures } from '../adapters/failures';
 import { eligibleForDraft } from '../../src/app/actions/draftAll';
@@ -60,7 +61,7 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
       await model.heldFour.promise;
       expect(made.store.get().activity.batch?.done).toBe(FINISHED_BEFORE_STOP);
       (closing === 'connection' ? batch.connection : batch.host).abort(new Error(`The ${closing} closed`));
-      expect((await confirmed).ok).toBe(true);
+      expectOk(await confirmed);
       expect(model.started).toBe(FINISHED_BEFORE_STOP + 4);
       expect(draftsOf(made, dealId, 'found')).toHaveLength(FINISHED_BEFORE_STOP);
       const ended = draftsOf(made, dealId, 'failed');
@@ -89,7 +90,7 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
       return found();
     }) as never;
     const second = await approvedBatch(made, dealId);
-    expect((await second.confirm()).ok).toBe(true);
+    expectOk(await second.confirm());
     expect(again).toBe(eligible);
     expect(draftsOf(made, dealId, 'found')).toHaveLength(2000);
   });
@@ -112,7 +113,7 @@ describe('draft all stopped by its request', { timeout: 120_000 }, () => {
     const made = make({ ai: { draft: async () => found() } });
     const dealId = await largeDeal(made);
     const batch = await approvedBatch(made, dealId);
-    expect((await batch.confirm()).ok).toBe(true);
+    expectOk(await batch.confirm());
     batch.connection.abort();
     expect(draftsOf(made, dealId, 'found')).toHaveLength(2000);
     expect(made.store.get().activity.batch).toBeNull();

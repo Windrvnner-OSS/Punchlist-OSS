@@ -1,4 +1,5 @@
-import { expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
+import { vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -39,7 +40,7 @@ export async function start(
     sheets: csvCodec, session: mockSession(opts), local, clock, ids, conversations,
   });
   await store.boot();
-  expect((await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] })).ok).toBe(true);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] }));
   const dealId = Object.keys(store.get().deals)[0];
   await store.loadDeal(dealId, { gaps: false });
   const scope: Scope = { kind: 'deal', dealId };

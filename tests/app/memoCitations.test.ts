@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -10,7 +11,7 @@ it.each(['High', 'Low'] as const)('does not export departed finding sources for 
     dealId, title: 'Risk title', workstream: 'Legal', origin: 'chat', body: ['Finding evidence. [^1]'],
     sources: [{ docId: 'missing', doc: 'Missing', loc: 'p. 1' }],
   });
-  expect(created.ok).toBe(true);
+  expectOk(created);
   const id = Object.keys(store.get().findings)[0];
   const { sources } = store.get().findings[id];
   let present = true;

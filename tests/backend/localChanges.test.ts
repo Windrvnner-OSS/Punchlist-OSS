@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { LocalChanges } from '../../src/backend/localChanges';
 import { COPIED, LogRepository } from '../../src/backend/logRepository';
@@ -70,8 +71,7 @@ describe('compact pending ownership (#503)', () => {
     const { id, data } = recordLine(7).recs[0];
     const hash = vi.spyOn(hashing, 'sha256');
     try {
-      expect((await repo.transaction({ writes: [{ kind: 'question', id, data, expectedRev: null }] })).ok)
-        .toBe(true);
+      expectOk(await repo.transaction({ writes: [{ kind: 'question', id, data, expectedRev: null }] }));
       expect(hash).toHaveBeenCalledTimes(1);
       expect(local.read(sidecar)).toBe('[]');
     } finally {
@@ -208,7 +208,7 @@ describe('a copied install reusing a pending sequence (#112)', () => {
       local, shared, label: 'Office', user: () => 'adoe', clock: () => at, newId: () => ids.shift()!, ...where,
     };
     const first = new LogRepository(options);
-    expect((await first.transaction(question('q1', 'Saved here'))).ok).toBe(true);
+    expectOk(await first.transaction(question('q1', 'Saved here')));
     const restore = refuse(shared, (text) => text.includes('"q2"'), () => new Error('EIO: refused'));
     expect((await first.transaction(question('q2', 'Refused by the shared folder'))).ok).toBe(false);
     restore();
@@ -283,7 +283,7 @@ describe('change file heal with a warm comparison hint', () => {
       const { changes, shared, local, original, read } = warmChangeFile();
       const appended = Array.from({ length: 100 }, (_, index) => JSON.stringify(recordLine(2001 + index)) + '\n');
       for (const line of appended) {
-        expect(changes.appendShared(shared, file, line, () => false).ok).toBe(true);
+        expectOk(changes.appendShared(shared, file, line, () => false));
         changes.heal(shared, file);
       }
       expect(read).not.toHaveBeenCalled();

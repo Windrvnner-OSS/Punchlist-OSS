@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { publishedName, sealSave } from '../../src/backend/sealedSave';
@@ -48,12 +49,12 @@ it('keeps replaying a local correction after restart and clock rollback', async 
   });
   const writer = open();
   const key = 'all:rollback';
-  expect((await writer.save(key, [message('Original')])).ok).toBe(true);
+  expectOk(await writer.save(key, [message('Original')]));
   const [original] = resultValue(await writer.load())[key];
   writer.close();
   at = '2000-01-01';
   const restarted = open();
-  expect((await restarted.save(key, [{ ...original, text: 'Correction' }])).ok).toBe(true);
+  expectOk(await restarted.save(key, [{ ...original, text: 'Correction' }]));
   expect(resultValue(await open().load())[key].map(({ text }) => text)).toEqual(['Correction']);
 });
 

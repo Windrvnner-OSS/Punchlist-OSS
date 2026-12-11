@@ -2,6 +2,7 @@
 // #2009: a chat that waits for its answer ends the answer, as Stop does (`ai.stop(runId)`), when its caller's
 // connection closes or the host starts to close, and keeps what the agent had found. A --no-wait chat outlives its
 // request.
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { fail, ok, resultValue } from '../../src/domain/result';
@@ -72,7 +73,7 @@ describe('a chat stopped by its request', () => {
     connection.abort();
     const reply = await inRequest(connection, () => dispatch(ask));
     expect(model.stop).toHaveBeenCalledTimes(1);
-    expect(reply.ok).toBe(true);
+    expectOk(reply);
   });
 
   it('leaves a finished answer alone when the connection closes after it', async () => {
@@ -80,7 +81,7 @@ describe('a chat stopped by its request', () => {
     model.release();
     const dispatch = await chatting(model);
     const connection = new AbortController();
-    expect((await inRequest(connection, () => dispatch(ask))).ok).toBe(true);
+    expectOk(await inRequest(connection, () => dispatch(ask)));
     connection.abort();
     expect(model.stop).not.toHaveBeenCalled();
   });
@@ -138,7 +139,7 @@ describe('a chat retry stopped by its request', () => {
     const dispatch = await chatting(model);
     expect(resultValue(await dispatch(ask))).toMatchObject({ data: { state: 'failed' } });
     const connection = new AbortController();
-    expect((await inRequest(connection, () => dispatch(retry(false)))).ok).toBe(true);
+    expectOk(await inRequest(connection, () => dispatch(retry(false))));
     connection.abort();
     await vi.waitFor(() => expect(model.answer).toHaveBeenCalledTimes(2));
     model.release();

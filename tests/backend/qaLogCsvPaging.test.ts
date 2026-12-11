@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -36,7 +37,7 @@ it('paces CSV log verification and preserves the plain parser grid (#444)', asyn
     const sheet = sheets.CSV_SHEET;
     const saved = await nodeQaLogs({}).save({ folder, file, sheet, steps: [], stamp: sha256(bytes) });
     const turns = observations.at(-1)?.count();
-    expect(saved.ok).toBe(true);
+    expectOk(saved);
     expect(turns).toBeGreaterThanOrEqual(10);
     const [before, after] = checked.mock.calls[0];
     const expected = sheets.parseCsv(csv, undefined, { preserveLineBreaks: true });
