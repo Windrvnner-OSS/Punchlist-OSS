@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Previewing and applying a Q&A import are actions: the preview writes nothing, the apply reports what it did (#1627).
+import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it } from 'vitest';
 import type { Question } from '../../src/domain/model';
@@ -163,7 +164,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const { store, dealId } = await dealWithDeleted();
     const preview = await PreviewQaImport.run(store, input(dealId));
     const applied = await ApplyQaImport.run(store, input(dealId));
-    expect(applied.ok).toBe(true);
+    expectOk(applied);
     if (!applied.ok || !preview.ok) return;
     const { opId, undo, ...counts } = applied.value;
     expect(counts).toEqual({
@@ -174,7 +175,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS + NEW_ROWS);
     expect(dealQuestions(store.get(), dealId).filter(imported)).toHaveLength(CHANGED);
     const undone = await store.dispatch(Undo, { opId: opId! });
-    expect(undone.ok).toBe(true);
+    expectOk(undone);
     expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED);
     expect(dealQuestions(store.get(), dealId).filter(imported)).toHaveLength(0);
   });
@@ -193,7 +194,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
 
   it('creates and updates nothing when the same merge is applied again', async () => {
     const { store, dealId } = await dealWithDeleted();
-    expect((await ApplyQaImport.run(store, input(dealId))).ok).toBe(true);
+    expectOk(await ApplyQaImport.run(store, input(dealId)));
     const written = operations(store);
     const again = await ApplyQaImport.run(store, input(dealId));
     expect(operations(store)).toBe(written);
@@ -204,7 +205,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
   it('reports every previously imported row as unchanged without recording another operation', async () => {
     const { store, dealId } = await dealWithDeleted();
     const rows = Array.from({ length: 1000 }, (_, index) => rowFor(QUESTIONS + index + 1));
-    expect((await ApplyQaImport.run(store, { dealId, rows })).ok).toBe(true);
+    expectOk(await ApplyQaImport.run(store, { dealId, rows }));
     const before = operations(store);
     const preview = await PreviewQaImport.run(store, { dealId, rows, page: 40 });
     expect(preview).toMatchObject({

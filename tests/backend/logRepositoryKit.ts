@@ -1,5 +1,6 @@
-import { expect } from 'vitest';
+import { expectOk } from '../expectOk';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
+import type { Result } from '../../src/domain/result';
 import type { Repository } from '../../src/ports';
 import { MemoryJournal } from '../adapters/memoryJournal';
 
@@ -53,9 +54,9 @@ export function pc(label: string, user: string, shared = new Mem(), local = new 
   return { repo, shared, local };
 }
 
-export function val<Value>(result: { ok: boolean; value?: Value }): Value {
-  expect(result.ok).toBe(true);
-  return result.value as Value;
+export function val<Value>(result: Result<Value>): Value {
+  expectOk(result);
+  return result.value;
 }
 
 export const q = (id: string, text: string, number = 1) => ({

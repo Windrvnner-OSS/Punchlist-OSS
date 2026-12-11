@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { deal, doc, earlierFinds, finding, qid, setup, val } from './reviewKit';
 import { fakeEncoder, start } from './meaningIndexKit';
@@ -51,8 +52,7 @@ it('ranks a finding by its body without a keyword match', async () => {
   await deal(env.repo);
   await finding(env.repo, 'f_1', 'Permits missing', { body: ['Building consent not yet received.'] });
   await finding(env.repo, 'f_2', 'Disclosure deficiency', { body: ['Audited accounts not yet received.'] });
-  expect((await env.ai.answer({ dealId: 'd1', message: 'Review the filings.', history: [], model: 'standard' })).ok)
-    .toBe(true);
+  expectOk(await env.ai.answer({ dealId: 'd1', message: 'Review the filings.', history: [], model: 'standard' }));
   expect(env.calls.at(-1)?.prompt).toContain('Audited accounts not yet received.');
   expect(env.calls.at(-1)?.prompt).not.toContain('Building consent not yet received.');
 });

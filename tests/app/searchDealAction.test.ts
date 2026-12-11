@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Searching one deal is an action: it returns the deal's hits, a page at a time, as data (#1629).
+import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
@@ -185,7 +186,7 @@ describe('the search deal action', { timeout: TWO_DEALS_DEADLINE_MS }, () => {
     // the checklist view's failed read stays cached for the deal
     expect(refusal(await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow' }))?.message).toBe('down');
     const items = [{ text: 'Escrow agreement', from: [{ layer: 'deal' as const, value: '' }] }];
-    expect((await fresh.dispatch(AddDealItems, { dealId: made.first, items })).ok).toBe(true);
+    expectOk(await fresh.dispatch(AddDealItems, { dealId: made.first, items }));
     const result = await SearchDeal.run(fresh, { dealId: made.first, query: 'escrow agreement' });
     expect(result.ok && result.value.hits.some((hit) => hit.kind === 'item')).toBe(true);
   });
@@ -226,7 +227,7 @@ it('does not index an absence marker as a finding word', async () => {
     dealId, workstream: 'Legal', title: 'Undated permit', body: ['Date unknown. [^absent]'],
     origin: 'chat', sources: [{ doc: 'Report.pdf', docId: 'report', loc: 'p. 1' }],
   });
-  expect(added.ok).toBe(true);
+  expectOk(added);
   const words = await SearchDeal.run(made.store, { dealId, query: 'date unknown' });
   expect(words.ok && words.value.hits.map((hit) => hit.title)).toContain('Undated permit');
   const marker = await SearchDeal.run(made.store, { dealId, query: 'absent' });
@@ -285,16 +286,16 @@ async function literalDeal() {
   for (const { title, body, doc } of literalFindings) {
     const sources = [{ doc, docId: mockDocId(dealId, doc), loc }];
     const result = await made.store.dispatch(CreateFinding, { dealId, title, body, workstream: 'Legal', sources });
-    expect(result.ok).toBe(true);
+    expectOk(result);
   }
   const itemTexts = [
     'Check résumé covenant dates', 'Résumé covenant waiver terms', 'Check résumé-covenant approval',
     'Check résumé  covenant consents', 'Check proRésumé covenant wording',
   ];
   const items = itemTexts.map((text) => ({ text, from: [{ layer: 'deal' as const, value: '' }] }));
-  expect((await made.store.dispatch(AddDealItems, { dealId, items, fresh: true })).ok).toBe(true);
+  expectOk(await made.store.dispatch(AddDealItems, { dealId, items, fresh: true }));
   const rows = literalQuestions();
-  expect((await made.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  expectOk(await made.store.dispatch(ImportQuestions, { dealId, rows }));
   return { ...made, dealId, loc, rows };
 }
 

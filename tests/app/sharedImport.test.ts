@@ -2,6 +2,7 @@ import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // The same question list imported on two PCs before they have each other's import: one set of questions, not two.
 // Two Stores on two LogRepository installs, the change files carried across by hand, at deal scale (2,000 rows).
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
@@ -58,12 +59,19 @@ const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, tex
   received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '' as const, response: i % 5 === 0 ? `See data room folder 3.${i}` : '', respondedBy: i % 5 === 0 ? 'Target' : '', responded: '', status: '' as const }));
 async function twoPCs() {
   const A = pc('PC A', 'adoe'), B = pc('Laptop', 'bdoe', 7); await A.store.boot(); await B.store.boot();
-  const r = await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); expect(r.ok).toBe(true); await A.store.settled((r as any).value.opId);
+  const r = await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  expectOk(r);
+  await A.store.settled((r as any).value.opId);
   const dealId = Object.values(A.store.get().deals)[0].id;
   await syncAll(A, B); await A.store.loadDeal(dealId, { gaps: false }); await B.store.loadDeal(dealId, { gaps: false });
   return { A, B, dealId };
 }
-const run = async (p: PC, cmd: any, input: any) => { const r = await p.store.dispatch(cmd, input); expect(r.ok, JSON.stringify(!r.ok && r.error)).toBe(true); await p.store.settled((r as any).value.opId); return r as any; };
+const run = async (p: PC, cmd: any, input: any) => {
+  const r = await p.store.dispatch(cmd, input);
+  expectOk(r);
+  await p.store.settled((r as any).value.opId);
+  return r as any;
+};
 const qs = (p: PC, dealId: string) => dealQuestions(p.store.get(), dealId);
 const clashes = (p: PC) => Object.keys(p.store.get().conflicts).length;
 
