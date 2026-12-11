@@ -179,7 +179,7 @@ it('refuses the stand-in without a document converter', async () => {
   const { store, dealId, memo } = await setupMemo();
   store.services.sheets.document = undefined;
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.docx' }))
-    .toMatchObject({ ok: false, error: { message: 'The deal memo cannot be made here' } });
+    .toMatchObject({ ok: false, error: { recordId: dealId, message: 'The deal memo cannot be made here' } });
   expect(memo).not.toHaveBeenCalled();
 });
 
@@ -352,4 +352,16 @@ it('keeps the complete error when memo setup throws before saving', async () => 
   const result = await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
   expect(!result.ok && failureText(result.error)).toContain('Stand-in (test-model): Open output: Unavailable');
   expect(writePath).not.toHaveBeenCalled();
+});
+
+it('identifies the deal if it disappears while the memo is generated', async () => {
+  const { store, dealId, memo, summary } = await setupMemo();
+  memo.mockImplementationOnce(async () => {
+    const { name } = store.get().deals[dealId];
+    await store.dispatch(DeleteDeal, { dealId, typedName: name });
+    return ok(summary);
+  });
+  expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({
+    ok: false, error: { recordId: dealId },
+  });
 });

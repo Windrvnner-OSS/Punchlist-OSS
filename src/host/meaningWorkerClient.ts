@@ -72,7 +72,7 @@ class WorkerConnection {
       else call.resolve(reply.value);
       this.finish(reply.id, true);
     });
-    worker.on('error', () => this.stop(new WorkerStopped()));
+    worker.on('error', (error) => this.stop(Object.assign(new WorkerStopped(), { cause: error })));
     this.exited = new Promise<void>((resolve) => {
       worker.once('exit', () => {
         this.stop(new WorkerStopped());

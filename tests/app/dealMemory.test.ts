@@ -42,6 +42,9 @@ it('edits and removes only the numbered party line and keeps all other text', as
     target: 'A-B: C—D',
     memory: [{ topic: 'parties', text: '# Parties\r\n\r\n- Target: A-B: C—D — note\r\nUnstructured  ' }],
   });
+  expect(await write('RemoveParties', { line: 2 })).toMatchObject({
+    ok: false, error: { recordId: dealId, message: 'Line 2 is not a party; read memory parties for the line numbers' },
+  });
   const preview = await write('RemoveParties', { line: 3 });
   expect(preview).toMatchObject({ ok: true, value: { kind: 'confirmation', impact: { line: 3 } } });
   expect(held().memory[0].text).toContain('- Target: A-B: C—D — note');

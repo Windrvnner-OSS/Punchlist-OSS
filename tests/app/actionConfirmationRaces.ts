@@ -1,4 +1,6 @@
 import { expect, test, vi } from 'vitest';
+import { confirmationRegistry } from '../../src/app/actionConfirmation';
+import { previewDealDeletion } from '../../src/app/confirmationPolicy';
 import type { Store } from '../../src/app/store';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ulidIds } from '../adapters/mocks';
@@ -18,6 +20,10 @@ test('deal deletion keeps unseen peer work', async () => {
     try {
       const { store, backend } = host.active()!;
       const { dealId, questionId } = input;
+      const retired = confirmationRegistry(undefined, () => false);
+      expect(await previewDealDeletion(store, dealId, retired)).toMatchObject({
+        ok: false, error: { recordId: dealId, message: 'Confirmation is no longer available' },
+      });
       const client = createCatalogSession(store);
       const before = resultValue(await backend.repo.list('op'));
       const typed = resultValue(await client.dispatch({ name: 'DeleteDeal', input: { dealId } }));
