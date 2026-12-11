@@ -68,8 +68,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `expected` (the one named code or class) or `noted` (records the full tagged diagnostic, including aggregate
   members, #2039). A lint rule fails the build on a catch that names no error, never uses it, or throws a new error
   without it, in `src`, `tests` and `scripts`.
-- Decision: Credentials are masked in plain, URL-encoded, JSON-escaped, XML-escaped and Base64 forms (all 3 alignments).
-  XML-escaped and Base64 forms under 4 characters are not looked for because they would mask ordinary words (#2140).
 - Decision: `debug.failureLog` is on by default and keeps reported service error text verbatim on this PC for
   `punchlist failures`. The log drops the oldest entries first at `debug.failureLogBytes` (20 MB of UTF-8 by default,
   the same byte limit as the usage log) and shortens error text at code-point boundaries if one entry cannot fit.
