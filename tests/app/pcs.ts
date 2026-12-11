@@ -19,7 +19,7 @@ import type { Folder } from '../../src/backend/logRepository';
 
 /** Match the text-only folder used by the deal-scale I/O budgets. */
 export class Mem extends MemoryJournal implements Folder {
-  readonly files = new StampedFiles();
+  readonly files: Map<string, string> = new Map<string, string>();
 
   list() {
     return [...this.files.keys()];
@@ -28,10 +28,6 @@ export class Mem extends MemoryJournal implements Folder {
   size(name: string) {
     const text = this.files.get(name);
     return text === undefined ? -1 : Buffer.byteLength(text);
-  }
-
-  modifiedAt(name: string) {
-    return this.files.modifiedAt(name);
   }
 
   read(name: string) {
@@ -47,12 +43,21 @@ export class Mem extends MemoryJournal implements Folder {
   }
 }
 
+/** A folder that reports file times, so a repository can trust its "compared" hint (#2130); the I/O budgets use Mem. */
+export class TimedMem extends Mem {
+  readonly files = new StampedFiles();
+
+  modifiedAt(name: string) {
+    return this.files.modifiedAt(name);
+  }
+}
+
 /** the sync client: every PC's copy of the shared folder ends up with every file at its longest */
 export function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
 let idn = 0;
 /** One PC: its own copy of the shared folder, its own local folder, its own clock (`skewMs` ahead of or behind the others). */
-export function pc(label: string, user: string, skewMs = 0) {
-  const shared = new Mem(), local = new Mem(); let tick = 0;
+export function pc(label: string, user: string, skewMs = 0, folder: new () => Mem = Mem) {
+  const shared = new folder(), local = new folder(); let tick = 0;
   const now = () => new Date(Date.UTC(2026, 10, 12, 9, 0, 0, 0) + skewMs + (tick++) * 10).toISOString();
   const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
   const opts = { latency: [0, 0] as [number, number] };
