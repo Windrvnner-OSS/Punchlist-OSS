@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { chained, isKind } from '../domain/errors';
+import { chained, expected, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
@@ -28,15 +28,11 @@ function parseState(text: string): State {
   return State.parse(JSON.parse(text));
 }
 
-function sealedOf(state: State, duplicate?: SealedSave): SealedSave | null {
-  if (state.retiredDigest) {
-    if (state.status !== 'committed') throw new Error('Retired recovery is not committed');
-    if (!duplicate) return null;
-    if (duplicate.sealedDigest !== state.retiredDigest) throw new Error('Recovery already exists with different input');
-    return duplicate;
-  }
-  if (state.bytes === undefined) throw new Error('Recovery bytes are missing');
-  return readSealedSave(Buffer.from(state.bytes, 'base64'));
+function retiredSave(state: State, duplicate?: SealedSave): SealedSave | null {
+  if (state.status !== 'committed') throw new Error('Retired recovery is not committed');
+  if (!duplicate) return null;
+  if (duplicate.sealedDigest !== state.retiredDigest) throw new Error('Recovery already exists with different input');
+  return duplicate;
 }
 
 function assertIdentity(id: string, state: State, sealed: SealedSave): void {
@@ -88,7 +84,7 @@ export class PendingSaves {
     try {
       const state = parseState(text);
       this.assertBinding(id, state);
-      const sealed = sealedOf(state, duplicate);
+      const sealed = state.retiredDigest ? retiredSave(state, duplicate) : this.readInput(id, state, duplicate);
       if (!sealed) return null;
       assertIdentity(id, state, sealed);
       const { bytes: _bytes, ...recovery } = state;
@@ -96,6 +92,34 @@ export class PendingSaves {
     } catch (error) {
       throw chained(`Reading recovery save ${id}`, error);
     }
+  }
+
+  private inputName(id: string): string {
+    return this.draftName(id).replace(/\.json$/, '.sealed');
+  }
+
+  // Journal observations can carry whole attachments. Keep the existing sealed frame in binary,
+  // separate from the small recovery state that changes on each attempt.
+  private keepJournalInput(sealed: SealedSave): void {
+    const name = this.inputName(sealed.saveId);
+    try {
+      this.folder.publishExclusiveBytes(name, sealed.bytes);
+    } catch (error) {
+      expected(error, 'EEXIST');
+      const existing = this.folder.readPublishedBytes(name);
+      if (!existing?.equals(sealed.bytes)) throw chained('Journal recovery input differs', error);
+    }
+  }
+
+  private readInput(id: string, state: State, duplicate?: SealedSave): SealedSave {
+    if (parsePublishedName(state.target)?.kind === 'journal') {
+      const bytes = this.folder.readPublishedBytes(this.inputName(id));
+      if (!bytes) throw new Error('Journal recovery bytes are missing');
+      if (duplicate?.bytes.equals(bytes)) return duplicate;
+      return readSealedSave(bytes);
+    }
+    if (state.bytes === undefined) throw new Error('Recovery bytes are missing');
+    return readSealedSave(Buffer.from(state.bytes, 'base64'));
   }
 
   private assertBinding(id: string, state: State): void {
@@ -156,6 +180,13 @@ export class PendingSaves {
     const name = this.draftName(sealed.saveId);
     const receipt = this.folder.read(this.receiptName(sealed.saveId));
     if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
+    if (sealed.kind === 'journal') {
+      try {
+        this.keepJournalInput(sealed);
+      } catch (error) {
+        throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
+      }
+    }
     try {
       this.folder.publishExclusiveBytes(name, Buffer.from(this.encode(next)));
       return { save: next, applied: true };
@@ -227,14 +258,15 @@ export class PendingSaves {
     const { sealed, ...state } = saved;
     const receipt = { ...state, retiredDigest: sealed.sealedDigest };
     this.folder.writeDurable(this.receiptName(sealed.saveId), JSON.stringify(receipt));
-    this.folder.removeDurable(this.draftName(sealed.saveId));
+    this.remove(sealed);
   }
 
-  remove(id: string): void {
-    this.folder.removeDurable(this.draftName(id));
+  remove(sealed: SealedSave): void {
+    this.folder.removeDurable(this.draftName(sealed.saveId));
+    if (sealed.kind === 'journal') this.folder.removeDurable(this.inputName(sealed.saveId));
   }
 
   private encode({ sealed, ...state }: PendingSave): string {
-    return JSON.stringify({ ...state, bytes: sealed.bytes.toString('base64') });
+    return JSON.stringify({ ...state, bytes: sealed.kind === 'journal' ? undefined : sealed.bytes.toString('base64') });
   }
 }

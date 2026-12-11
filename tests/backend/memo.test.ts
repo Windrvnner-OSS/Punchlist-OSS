@@ -8,7 +8,8 @@ import { memoDocument } from '../../src/domain/memoDoc';
 import { memRepo } from '../adapters/memRepo';
 import { by, clock, deal, finding, Mem, setup, val, type Call } from './memoKit';
 import { scaleMemoInput } from '../fixtures/memoScale';
-import { expectAskedAgainNaming, recordMatches } from './reviewKit';
+import { checkLines, expectAskedAgainNaming, recordMatches } from './reviewKit';
+import { pendingReadback } from './pendingReadback';
 
 const setting = vi.hoisted(() => ({ memoRateBatch: 40 }));
 vi.mock('../../src/control', async (original) => {
@@ -335,15 +336,21 @@ it.each(['memoGroups', 'memoSummary'])('does not return a memo with an uncommitt
   await deal(s.repo);
   await finding(s.repo, 'f_1', 'Yield');
   await finding(s.repo, 'f_2', 'Notice');
-  const publish = shared.publishExclusiveBytes.bind(shared);
-  vi.spyOn(shared, 'publishExclusiveBytes').mockImplementation((name, bytes) => {
-    if (Buffer.from(bytes).includes(Buffer.from(`"${stage}":`))) {
-      throw Object.assign(new Error('Team folder is full'), { code: 'ENOSPC' });
-    }
-    publish(name, bytes);
-  });
-  const result = await s.ai.memo!('d1');
-  expect(result.ok).toBe(false);
-  expect(JSON.stringify(result)).toContain('Team folder is full');
-  if (stage === 'memoGroups') expect(s.sums).toHaveLength(0);
+  const gate = pendingReadback(shared, `"${stage}":`);
+  let finished = false;
+  const memo = s.ai.memo!('d1').finally(() => { finished = true; });
+  const settled = Promise.allSettled([memo]);
+  try {
+    await vi.waitFor(() => expect(gate.names).toHaveLength(1));
+    expect(finished).toBe(false);
+    if (stage === 'memoGroups') expect(s.sums).toHaveLength(0);
+  } finally {
+    gate.reveal();
+    await settled;
+  }
+  const result = val(await memo);
+  const value = stage === 'memoGroups' ? result.risks : result.summary;
+  expect(value).not.toHaveLength(0);
+  expect(checkLines(shared).flatMap((line) => line[stage] ? [line[stage].value] : [])).toEqual([value]);
+  expect(gate.names).toHaveLength(1);
 });

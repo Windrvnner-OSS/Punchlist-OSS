@@ -40,6 +40,35 @@ it('materializes a recovered Home attachment beside conflicting bytes, then send
   expect(val(await peer.docs.readDocumentFile(scope, { docId, doc: 'Agreement.pdf' })).path).not.toBe(name);
 });
 
+it('recovers exact attachment bytes without encoding them as a recovery string', async () => {
+  const root = tmp();
+  const office = pc(root, 'office');
+  const bytes = Buffer.concat([Buffer.from(pdf('Signed agreement')), Buffer.alloc(8 * 1024 * 1024, 0xa5)]);
+  const bufferToString = Buffer.prototype.toString;
+  const encode = vi.spyOn(Buffer.prototype, 'toString').mockImplementation(function (
+    this: Buffer, ...args: unknown[]
+  ) {
+    const [encoding, start, end] = args as Parameters<Buffer['toString']>;
+    // Model the runtime's string limit without imposing any limit in production.
+    if (encoding === 'base64' && this.length >= bytes.length) {
+      throw new RangeError('Cannot create a string longer than the test limit');
+    }
+    return bufferToString.call(this, encoding, start, end);
+  });
+  try {
+    const gate = pendingReadback(office.shared, '"name":"Agreement.pdf"', 'journal.');
+    const attached = await office.docs.attach('d1', { name: 'Agreement.pdf', bytes });
+    expect(attached).toMatchObject({ ok: false, error: { reason: 'saveNotConfirmed' } });
+    expect(gate.names).toHaveLength(1);
+    const reopened = pc(root, 'office');
+    const [wanted] = await reopened.docs.wanted('d1', [idOf(bytes)]);
+    expect(Buffer.from(await wanted.read()).equals(bytes)).toBe(true);
+    expect(journalFiles(reopened.shared, 'd1')).toHaveLength(1);
+  } finally {
+    encode.mockRestore();
+  }
+});
+
 it('recovers attachment indexing once on the saving install after commitment', async () => {
   const root = tmp();
   const bytes = pdf('Credit agreement');
