@@ -97,15 +97,15 @@ it('keeps the durable operation budget per new save independent of history', { t
   console.info('per-save filesystem operations', { first, later });
   expect(later).toEqual(first);
   expect(later).toMatchObject({
-    opens: process.platform === 'win32' ? 10 : 16,
+    opens: process.platform === 'win32' ? 10 : 15,
     reads: 6,
     publishedReads: 1,
     listings: 0,
     inputWrites: 1,
     pendingWrites: 1,
     receiptWrites: 1,
-    fileFlushes: process.platform === 'win32' ? 4 : 6,
-    directoryFlushes: process.platform === 'win32' ? 0 : 6,
+    fileFlushes: process.platform === 'win32' ? 4 : 5,
+    directoryFlushes: process.platform === 'win32' ? 0 : 5,
   });
 });
 

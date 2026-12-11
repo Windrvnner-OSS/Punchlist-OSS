@@ -47,13 +47,13 @@ export class ConversationDeliveryLog {
     const local = this.pending.freeze(save);
     this.localSaves.set(save.saveId, local);
     this.rememberFollowUp(local);
-    this.place(local, by);
+    this.place(local, by, true);
   }
 
-  private place(local: PendingSave, by: string) {
+  private place(local: PendingSave, by: string, fresh = false) {
     const id = local.sealed.saveId;
     try {
-      const result = this.adapter.checkNow(id);
+      const result = this.adapter.checkNow(id, fresh ? local : undefined);
       this.localSaves.set(id, result.save);
       if (deliveryConfirmed(result)) this.unsettled.delete(id);
       else this.unsettled.set(id, { id, by, cause: errorText(result.error) });

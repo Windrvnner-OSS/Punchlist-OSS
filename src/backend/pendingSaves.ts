@@ -38,6 +38,8 @@ function assertIdentity(id: string, state: Omit<State, 'schema'>, sealed: Sealed
 
 /** Like the operation journal, private recovery stores exact input and replaces its state atomically. */
 export class PendingSaves {
+  private readonly freshInputs = new WeakMap<PendingSave, { name: string; stamp: string }>();
+  private activeInput?: { name: string; stamp: string };
   private readonly committed = new Map<string, { hint: string; entry: PendingSave | null }>();
 
   readonly ready: Promise<void>;
@@ -83,7 +85,8 @@ export class PendingSaves {
 
   private readInput(input: string | undefined, duplicate?: SealedSave): SealedSave {
     if (!input) throw new Error('Recovery input reference is missing');
-    const bytes = this.folder.readPublishedBytes(input);
+    const stamp = this.activeInput?.name === input ? this.activeInput.stamp : undefined;
+    const bytes = stamp ? this.folder.readPublishedBytes(input, stamp) : this.folder.readPublishedBytes(input);
     if (!bytes) throw new Error('Recovery bytes are missing');
     return duplicate?.bytes.equals(bytes) ? duplicate : readSealedSave(bytes);
   }
@@ -152,6 +155,7 @@ export class PendingSaves {
     } catch (error) {
       throw chained(`Keeping recovery bytes for ${id}`, error);
     }
+    this.rememberFreshInput(next, input);
     try {
       this.folder.publishExclusiveBytes(this.draftName(id), Buffer.from(this.encode(next)));
       return { save: next, applied: true };
@@ -159,6 +163,28 @@ export class PendingSaves {
       // An ambiguous write may have published the reference. Leave it for recovery or the dead-writer sweep.
       if (!isKind(error, 'EEXIST')) throw chained(`Keeping recovery bytes for ${id}`, error);
       return { save: this.readFreezeWinner(sealed, input, error), applied: false };
+    }
+  }
+
+  private rememberFreshInput(save: PendingSave, input: string): void {
+    // This unique private path was just placed and flushed by this attempt.
+    try {
+      const stamp = this.folder.publishedHint(input);
+      if (stamp) this.freshInputs.set(save, { name: input, stamp });
+    } catch (error) {
+      noted(error, `Checking the identity of durable recovery input ${input}`);
+    }
+  }
+
+  /** Only the synchronous attempt that froze the input can reuse its completed durability boundary. */
+  withFreshInput<T>(save: PendingSave, action: () => T): T {
+    const previous = this.activeInput;
+    this.activeInput = this.freshInputs.get(save);
+    this.freshInputs.delete(save);
+    try {
+      return action();
+    } finally {
+      this.activeInput = previous;
     }
   }
 

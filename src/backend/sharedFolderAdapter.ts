@@ -56,10 +56,12 @@ export class SharedFolderAdapter {
   save(sealed: SealedSave): Outcome {
     const { save: saved, applied } = this.pending.freezeForAttempt(readSealedSave(sealed.bytes));
     if (saved.retiredDigest) return { status: 'committed', save: saved };
-    return this.trackPlacement(this.resolve(saved, applied ? 'fresh' : 'explicit'));
+    const trigger = applied ? 'fresh' : 'explicit';
+    return this.pending.withFreshInput(saved, () => this.trackPlacement(this.resolve(saved, trigger)));
   }
 
-  checkNow(id: string): Outcome {
+  checkNow(id: string, frozen?: PendingSave): Outcome {
+    if (frozen) return this.pending.withFreshInput(frozen, () => this.checkNow(id));
     const saved = this.pending.get(id);
     if (!saved) throw new Error(`Missing recovery save ${id}`);
     return this.trackPlacement(this.resolve(saved));

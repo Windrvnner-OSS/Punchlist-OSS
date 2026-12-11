@@ -23,7 +23,11 @@ function samePublishedFile(earlier: fs.BigIntStats, later: fs.BigIntStats): bool
     earlier.size === later.size && earlier.mtimeNs === later.mtimeNs && earlier.ctimeNs === later.ctimeNs;
 }
 
-export function readAndFlushPublished(file: string): Buffer {
+export function publishedStamp(stat: fs.BigIntStats): string {
+  return `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+}
+
+export function readAndFlushPublished(file: string, durableStamp?: string): Buffer {
   const entry = fs.lstatSync(file, { bigint: true });
   if (!entry.isFile()) throw new Error(`Not a regular published file: ${file}`);
   const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
@@ -32,7 +36,7 @@ export function readAndFlushPublished(file: string): Buffer {
     if (!samePublishedFile(entry, opened)) throw new Error(`Published file changed: ${file}`);
     const bytes = fs.readFileSync(fd);
     // Windows placement flushes the staged file or exclusive copy on its original write handle.
-    if (process.platform !== 'win32') {
+    if (process.platform !== 'win32' && publishedStamp(opened) !== durableStamp) {
       fs.fsyncSync(fd);
       flushPublishedDirectory(path.dirname(file));
     }

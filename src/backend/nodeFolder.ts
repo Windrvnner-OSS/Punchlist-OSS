@@ -7,7 +7,7 @@ import type { LockableFolder } from './folder';
 import { control } from '../control';
 import { chained, expected } from '../domain/errors';
 import {
-  flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
+  flushDirectory, flushPublishedDirectory, publishExclusiveBytes, publishedStamp, readAndFlushPublished, WriterFlushes,
   type StageAndPlace,
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
@@ -49,7 +49,7 @@ function writeAll(fd: number, text: string) {
 type NodeFolder = JournalFolder & LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
   publishExclusiveBytes(name: string, bytes: Uint8Array): void;
-  readPublishedBytes(name: string): Buffer | null;
+  readPublishedBytes(name: string, durableStamp?: string): Buffer | null;
   writeDurable(name: string, text: string): void;
   removeDurable(name: string): void;
   publishedHint(name: string): string | null;
@@ -169,13 +169,13 @@ function publishedOperations(
     publishedHint: (name) => {
       const entry = fs.lstatSync(at(name), { bigint: true, throwIfNoEntry: false });
       if (!entry?.isFile()) return null;
-      return `${entry.dev}:${entry.ino}:${entry.size}:${entry.mtimeNs}:${entry.ctimeNs}`;
+      return publishedStamp(entry);
     },
     retryWriterFlush: (name) => flushes.retry(at(name)),
     releaseWriterFlush: (name) => flushes.release(at(name)),
-    readPublishedBytes: (name) => readWhenFree(name, (file) => {
+    readPublishedBytes: (name, durableStamp) => readWhenFree(name, (file) => {
       flushes.retry(file);
-      return readAndFlushPublished(file);
+      return readAndFlushPublished(file, durableStamp);
     }),
     writeDurable: (name, text) => {
       stageAndPlace(name, text);
