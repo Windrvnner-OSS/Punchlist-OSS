@@ -84,7 +84,6 @@ export class PublishedSaveView {
   }
 
   private observe(name: string, due: Set<string>, scan: Scan): string | null | undefined {
-    const known = this.verifiedPaths.has(name);
     const parsed = parsePublishedName(name);
     if (!parsed) return undefined;
     if (scan.blocked.has(physicalName(parsed))) {
@@ -94,7 +93,8 @@ export class PublishedSaveView {
     }
     const entry = scan.index.get(name);
     if (entry && !due.has(name) && !scan.evidence.has(name) &&
-        (known || (scan.selection && entry.scope !== scan.selection.scope))) {
+        (this.verifiedPaths.has(name) || this.records.has(entry.digest) ||
+          (scan.selection && entry.scope !== scan.selection.scope))) {
       this.rememberPath(name, entry.scope, scan);
       return entry.digest;
     }
@@ -123,25 +123,34 @@ export class PublishedSaveView {
   }
 
   private discover(name: string, parsed: ParsedName, scan: Scan, rotate = false): boolean {
+    this.verifiedPaths.delete(name);
+    const sealed = this.readVerified(name, parsed, scan);
+    if (!sealed) {
+      scan.index.forget(name, parsed.kind);
+      return false;
+    }
+    scan.index.admit(name, sealed, rotate);
+    this.rememberPath(name, sealed.scope, scan);
+    scan.evidence.delete(name);
+    // The owner consumes this verification now. The handle never retains its payload.
+    scan.onVerified(sealed);
+    return true;
+  }
+
+  private readVerified(name: string, parsed: ParsedName, scan: Scan): SealedSave | undefined {
     let bytes: Buffer | null = null;
     try {
-      this.verifiedPaths.delete(name);
       bytes = scan.read(name);
       if (!bytes) throw new Error('Listed save is not readable yet');
       const sealed = readSealedSave(bytes);
       if (sealed.kind !== parsed.kind || sealed.sealedDigest !== parsed.digest) {
         throw new Error('Published name does not match the sealed bytes');
       }
-      scan.onVerified(sealed);
-      scan.index.admit(name, sealed, rotate);
-      this.rememberPath(name, sealed.scope, scan);
-      scan.evidence.delete(name);
-      return true;
+      return sealed;
     } catch (error) {
-      scan.index.forget(name, parsed.kind);
       const cause = chained(`Reading published save ${name}`, error);
       scan.evidence.set(name, { name, bytes: bytes ?? undefined, error: cause });
-      return false;
+      return undefined;
     }
   }
 

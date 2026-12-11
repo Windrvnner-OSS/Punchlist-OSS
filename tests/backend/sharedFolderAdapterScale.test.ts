@@ -296,3 +296,21 @@ it('distinguishes missing foreign and selected placements', () => {
   expect(adapter.poll()).toMatchObject({ records: [selected], incomplete: false });
   expect(reads).toHaveBeenCalledExactlyOnceWith(publishedName(selected));
 });
+
+it('hands same-pass verification to the owner and reads a later first-owner placement once', () => {
+  const { folder, pending, shared } = fixture();
+  const first = save();
+  const second = sealSave('check', 'other', 'save-1', [1], Buffer.from('foreign'));
+  const firstName = publishedName(first);
+  const secondName = publishedName(second);
+  fs.writeFileSync(path.join(shared, firstName), first.bytes);
+  fs.writeFileSync(path.join(shared, secondName), second.bytes);
+  const reads = vi.spyOn(folder, 'readPublishedBytes');
+  const open = (scope: string) =>
+    new SharedFolderAdapter(folder, pending, undefined, undefined, { kind: 'check', scope });
+  expect(open(first.scope).poll().records).toEqual([first]);
+  expect(reads.mock.calls.filter(([name]) => name === firstName)).toHaveLength(1);
+  reads.mockClear();
+  expect(open(second.scope).poll().records).toEqual([second]);
+  expect(reads.mock.calls.filter(([name]) => name === secondName)).toHaveLength(1);
+});
