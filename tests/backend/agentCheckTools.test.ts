@@ -8,6 +8,8 @@ import { chatAgent } from '../../src/backend/agent';
 import { checkAgent } from '../../src/backend/agentCheckLoop';
 import { inlineCheckTools, checkToolSpecs } from '../../src/backend/agentCheckTools';
 import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
+import { inlineDocuments } from '../../src/backend/inlineDocuments';
+import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 import { treeKit } from '../../src/backend/agentTreeKit';
 import type { AgentKit } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
@@ -42,6 +44,34 @@ describe('the check agent offers its own tools', () => {
     expect(toolSpecs(8).map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'answer']);
     expect(inlineTools(8)).toContain('"tool": "folder"');
   });
+});
+
+it('dispatches a worksheet rectangle from the check read tool', async () => {
+  const workbook = rec(31, 'Model.xlsx');
+  const sheets = [{ name: 'Rates', grid: [['First'], ['Second']] }];
+  const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
+  const prepare = inlineDocuments(convert).prepareWorkbook;
+  const bytes = modelWorkbookFixture(sheets);
+  const read = { tool: 'read', docs: [workbook.rel], sheet: 'Rates', rows: { first: 2, last: 2 } };
+  const { kit, seen } = kitWith((turn) => [read, answerOf({ id: ITEM, result: 'gap', need: 'Terms' })][turn - 1], {
+    records: () => [workbook],
+    tree: () => treeKit({
+      dealId: 'd1', records: [workbook], shut: new Map(), clean: new Map(), where: ({ rel }) => rel, rank: () => [],
+    }),
+    prepareWorkbook: (doc, options) => prepare({ name: doc.rec.name, bytes }, options),
+    async send(sent) {
+      const files = sent.flatMap(({ workbook }) => workbook ? [workbook.text] : []);
+      return { files, got: sent, listing: '' };
+    },
+  });
+  await agent(kit).check(question({ items: [ITEM] }));
+  expect(seen.asks[1].files).toEqual([expect.stringContaining('2: Second')]);
+  expect(seen.asks[1].files?.[0]).not.toContain('1: First');
+  for (const specs of [checkToolSpecs(8), toolSpecs(8)]) {
+    expect(specs.find(({ name }) => name === 'read')?.parameters.properties).toHaveProperty('sheet');
+    expect(specs.find(({ name }) => name === 'read')?.parameters.properties).toHaveProperty('rows');
+    expect(specs.find(({ name }) => name === 'read')?.parameters.properties).toHaveProperty('columns');
+  }
 });
 
 describe('a check run', () => {
