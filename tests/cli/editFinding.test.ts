@@ -93,7 +93,8 @@ test('CLI body flag needs a nested array for an annotated paragraph', async () =
   const invalid = FindingBodyInput.safeParse(body);
   if (invalid.success) throw new Error('Expected a flat citation object to be invalid');
   expect(await go('edit', 'findings', ...target, '--body', JSON.stringify(body))).toBe(2);
-  expect(err.join('')).toContain(invalid.error.message.replaceAll('\n', ' '));
+  const diagnostic = invalid.error.message.replaceAll('\n', '\\n');
+  expect(err.join('')).toContain(diagnostic);
   expect(wrote('EditFinding')).toHaveLength(0);
   expect(await go('edit', 'findings', ...target, '--body', '[["A",{"cite":1}]]')).toBe(0);
   expect(wrote('EditFinding')).toHaveLength(1);
