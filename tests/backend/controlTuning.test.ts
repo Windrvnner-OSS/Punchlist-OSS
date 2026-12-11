@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import path from 'node:path';
 import fs from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -255,14 +256,14 @@ it('does not rest a busy hash after an empty retry schedule', async () => {
     vi.setSystemTime(Date.now() + 39);
     expect((await credit.page()).ok).toBe(false);
     expect(attempts).toBe(5);
-    expect((await lease.page()).ok).toBe(true);
+    expectOk(await lease.page());
     expect(delays.mock.calls).toEqual([[7], [3], [7], [3]]);
     vi.setSystemTime(Date.now() + 1);
     expect((await credit.page()).ok).toBe(false);
     expect(attempts).toBe(8);
     expect(delays.mock.calls).toEqual([[7], [3], [7], [3], [7], [3]]);
     creditHeld = false;
-    expect((await credit.page()).ok).toBe(true);
+    expectOk(await credit.page());
     expect(delays).toHaveBeenCalledTimes(6);
   } finally {
     waits.splice(0, waits.length, ...schedule);

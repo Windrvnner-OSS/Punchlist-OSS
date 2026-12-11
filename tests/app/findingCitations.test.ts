@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { History } from '../../src/app/actions/readAudit';
 import { ok, resultValue } from '../../src/domain/result';
@@ -22,7 +23,7 @@ describe('findings', () => {
         sources,
         origin,
       });
-      expect(result.ok).toBe(true);
+      expectOk(result);
       const finding = dealFindings(store.get(), dealId).find((record) => record.title === origin);
       expect(finding?.body).toEqual(origin === 'chat' ? [['A', { cite: 1, before: ' ' }, ' [^2]']] : body);
       expect(finding?.sources).toEqual(sources);
@@ -91,7 +92,7 @@ describe('findings', () => {
       },
       ctx as any,
     );
-    expect(r.ok).toBe(true);
+    expectOk(r);
     const reassessed = (r as any).value.upserts.find((u: any) => u.kind === 'finding').record;
     expect(reassessed.origin).toBe('human');
     expect(plainCited(reassessed.body[0])).toBe('The revised rate is 5%.');
@@ -107,7 +108,7 @@ describe('findings', () => {
       base,
     });
     const e = EditFinding.plan(state, edit.data!, { ...ctx, opId: 'op_e' } as any);
-    expect(e.ok).toBe(true);
+    expectOk(e);
     const edited = (e as any).value.upserts.find((u: any) => u.kind === 'finding').record;
     expect(plainCited(edited.body[0])).toBe('The revised rate is 5.5%.');
     const typed = EditFinding.input.safeParse({
@@ -154,9 +155,7 @@ it('refuses an explicit out-of-range object but not the same text', async () => 
   const title = 'Terms';
   const workstream = 'Legal';
   const sources = [{ doc: 'Report.pdf', docId: 'report', loc: 'p. 1' }];
-  expect(
-    (await store.dispatch(CreateFinding, { dealId, title, workstream, body, sources, origin: 'chat' })).ok,
-  ).toBe(true);
+  expectOk(await store.dispatch(CreateFinding, { dealId, title, workstream, body, sources, origin: 'chat' }));
   const findingId = dealFindings(store.get(), dealId)[0].id;
   const edit = await store.dispatch(EditFinding, {
     dealId,
@@ -171,9 +170,7 @@ it('refuses an explicit out-of-range object but not the same text', async () => 
   });
   expect(store.get().findings[findingId].body).toEqual([['See [2], [2019] and $[250].', { cite: 1, before: ' ' }]]);
   const literal = ['New text. [^3]'];
-  expect((await store.dispatch(EditFinding, { dealId, findingId, title, workstream, body: literal })).ok).toBe(
-    true,
-  );
+  expectOk(await store.dispatch(EditFinding, { dealId, findingId, title, workstream, body: literal }));
   expect(store.get().findings[findingId].body).toEqual(literal);
 });
 
@@ -184,17 +181,13 @@ it('reassessment replaces the current citation map and keeps old literal history
   const next = 'New clause. [^1]';
   const sources = [{ doc: 'Terms.pdf', docId: 'terms', loc: 'p. 1' }];
   store.services.ai.reassess = async () => ok({ body: [next], sources });
-  expect(
-    (
-      await store.dispatch(CreateFinding, {
-        dealId,
-        title: 'Terms',
-        workstream: 'Legal',
-        origin: 'chat',
-        body: [old],
-      })
-    ).ok,
-  ).toBe(true);
+  expectOk(await store.dispatch(CreateFinding, {
+      dealId,
+      title: 'Terms',
+      workstream: 'Legal',
+      origin: 'chat',
+      body: [old],
+    }));
   const { id } = dealFindings(store.get(), dealId)[0];
   const update = await reassess(store, dealId, id);
   expect(store.get().findings[id]).toMatchObject({
@@ -213,7 +206,8 @@ it('reassessment replaces the current citation map and keeps old literal history
     from: [old],
     to: [['New clause.', { cite: 1, before: ' ' }]],
   });
-  expect(update?.ok).toBe(true);
+  expect(update, 'reassessment should return a result').toBeDefined();
+  expectOk(update!);
   const written = Object.values(store.get().ops).find((op) => op.command === 'ApplyReassessment');
   expect(written?.inverse).toMatchObject({ input: { snapshot: { body: [old], sources: [] } } });
 });
@@ -224,18 +218,14 @@ async function citedFinding() {
   const sources = [{ doc: 'A.pdf', docId: 'a', loc: 'p. 1' }];
   const title = 'Terms';
   const workstream = 'Legal';
-  expect(
-    (
-      await store.dispatch(CreateFinding, {
-        dealId,
-        title,
-        workstream,
-        body: ['A[^1]', 'B'],
-        sources,
-        origin: 'chat',
-      })
-    ).ok,
-  ).toBe(true);
+  expectOk(await store.dispatch(CreateFinding, {
+      dealId,
+      title,
+      workstream,
+      body: ['A[^1]', 'B'],
+      sources,
+      origin: 'chat',
+    }));
   const finding = dealFindings(store.get(), dealId)[0];
   return { store, finding, input: { dealId, findingId: finding.id, title, workstream } };
 }
@@ -249,7 +239,7 @@ it('plain replacement keeps removed pieces in audit and Undo restores them exact
   const audit = resultValue(await store.loadAudit(finding.id));
   expect(audit.at(-1)).toMatchObject({ kind: 'edited', field: 'body', to: body });
   expect(audit.at(-1)?.from).toEqual(finding.body);
-  expect((await store.undo(edit.opId)).ok).toBe(true);
+  expectOk(await store.undo(edit.opId));
   expect(store.get().findings[finding.id].body).toEqual(finding.body);
 });
 
@@ -259,21 +249,21 @@ it('deleting all detail keeps evidence and undo', async () => {
   expect(store.get().findings[finding.id]).toMatchObject({ body: [], sources: finding.sources });
   const audit = resultValue(await store.loadAudit(finding.id));
   expect(audit.at(-1)).toMatchObject({ field: 'body', from: finding.body, to: [] });
-  expect((await store.undo(edit.opId)).ok).toBe(true);
+  expectOk(await store.undo(edit.opId));
   expect(store.get().findings[finding.id]).toMatchObject({ body: finding.body, sources: finding.sources });
 });
 
 it('keeps a typed citation lookalike as a plain string', async () => {
   const { store, finding, input } = await citedFinding();
   const body = ['A [^1]'];
-  expect((await store.dispatch(EditFinding, { ...input, body })).ok).toBe(true);
+  expectOk(await store.dispatch(EditFinding, { ...input, body }));
   expect(store.get().findings[finding.id].body).toEqual(body);
 });
 
 it('moves an explicit point to another paragraph without duplicating it', async () => {
   const { store, finding, input } = await citedFinding();
   const body = ['A', ['B', { cite: 1 }]];
-  expect((await store.dispatch(EditFinding, { ...input, body, base: finding })).ok).toBe(true);
+  expectOk(await store.dispatch(EditFinding, { ...input, body, base: finding }));
   expect(store.get().findings[finding.id].body).toEqual(body);
 });
 
@@ -281,22 +271,18 @@ it('rejects a stale explicit edit when reassessment changes only the sources', a
   const { store, finding, input } = await citedFinding();
   const sources = [{ doc: 'B.pdf', docId: 'b', loc: 'p. 1' }];
   const result = { body: ['A[^1]', 'B'], sources };
-  expect((await store.dispatch(ApplyReassessment, { ...input, requestOpId: 'reassess', result })).ok).toBe(true);
+  expectOk(await store.dispatch(ApplyReassessment, { ...input, requestOpId: 'reassess', result }));
   const current = store.get().findings[finding.id];
   expect(current.body).toEqual(finding.body);
   const body = ['A', ['B', { cite: 1 }]];
   expect((await store.dispatch(EditFinding, { ...input, body, base: finding })).ok).toBe(false);
   expect(store.get().findings[finding.id]).toEqual(current);
-  expect(
-    (
-      await store.dispatch(EditFinding, {
-        ...input,
-        title: 'Revised',
-        body: finding.body,
-        base: finding,
-      })
-    ).ok,
-  ).toBe(true);
+  expectOk(await store.dispatch(EditFinding, {
+      ...input,
+      title: 'Revised',
+      body: finding.body,
+      base: finding,
+    }));
   expect(store.get().findings[finding.id]).toMatchObject({ body: finding.body, sources });
 });
 
@@ -314,14 +300,14 @@ it('an appended source preserves observed ordinals but does not authorize new on
     value: { upserts: [{ record: { sources, body: body(1) } }] },
   });
   expect(plan(2, finding).ok).toBe(false);
-  expect(plan(2).ok).toBe(true);
+  expectOk(plan(2));
   const reordered = { ...finding, sources: [...sources].reverse() };
   const longer = { ...finding, sources: [...sources, { doc: 'C.pdf', docId: 'c', loc: 'p. 1' }] };
   expect(plan(1, reordered).ok).toBe(false);
   expect(plan(1, longer).ok).toBe(false);
   const unobserved = { title: finding.title, workstream: finding.workstream, body: finding.body };
   expect(EditFinding.plan(live, { ...input, body: body(1), base: unobserved }, ctx).ok).toBe(false);
-  expect(EditFinding.plan(live, { ...input, body: ['Replacement'], base: unobserved }, ctx).ok).toBe(true);
+  expectOk(EditFinding.plan(live, { ...input, body: ['Replacement'], base: unobserved }, ctx));
 });
 
 it('reassessment does not bind an invalid marker to an unread attachment', async () => {

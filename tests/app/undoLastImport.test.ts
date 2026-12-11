@@ -1,5 +1,6 @@
 // "Undo last import" in the Q&A ⋯ menu: the last import on this PC is taken back at any time after, as far as it
 // still can. Everything here at deal scale: a 2,000-question log, imported again by Append or by Merge from the wrong file.
+import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, type Disk } from '../adapters/memRepo';
@@ -41,7 +42,11 @@ const TOPICS = ['revenue by customer', 'EBITDA adjustments', 'change of control 
 /** a deal's question list as a file: n rows, each its own wording, number and party; every fifth row answered */
 const rows = (n: number, answer = (i: number) => (i % 5 === 0 ? `See data room folder 3.${i}` : '')) => Array.from({ length: n }, (_, i) => ({ n: i + 1, text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`, askedBy: PARTIES[i % PARTIES.length],
   received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '' as const, response: answer(i), respondedBy: answer(i) ? 'Target' : '', responded: '', status: '' as const }));
-const run = async (store: Store, cmd: any, input: any) => { const r = await store.dispatch(cmd, input); expect(r.ok, JSON.stringify(!r.ok && r.error)).toBe(true); return r as any; };
+const run = async (store: Store, cmd: any, input: any) => {
+  const r = await store.dispatch(cmd, input);
+  expectOk(r);
+  return r as any;
+};
 async function deal2000(d?: Disk) {
   const { store } = make(d); await store.boot(); await run(store, CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId, { gaps: false });
@@ -196,7 +201,7 @@ describe('Undo last import', () => {
     const ff = store.get().findings[f.id];
     const edited = { title: 'Change of control: supplier consent', body: ['Consent is needed from the supplier.'] };
     await run(store, EditFinding, { dealId, findingId: f.id, workstream: ff.workstream, ...edited });
-    if (how === 'notice Undo') expect((await store.undo(imp.value.opId)).ok).toBe(true);
+    if (how === 'notice Undo') expectOk(await store.undo(imp.value.opId));
     else await run(store, UndoLastImport, { dealId });
     const after = store.get().findings[f.id];
     expect([after.title, after.body, after.updated]).toEqual([edited.title, edited.body, true]);

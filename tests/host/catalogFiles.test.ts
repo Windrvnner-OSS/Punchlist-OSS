@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { expect, test, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { stageFileAtPath } from '../../src/host/stageFile';
@@ -42,7 +43,7 @@ test('hosted spreadsheet intake uses the grant, not a caller path', async () => 
   expect(await peer(runtime, unnamed)).toMatchObject(stageFirst);
   expect(reads).not.toHaveBeenCalled();
   const staged = await peer(runtime, stage);
-  expect(staged.ok).toBe(true);
+  expectOk(staged);
   const { fileGrant } = resultValue(staged as Result<{ fileGrant: string }>);
   const request = { ...preview, payload: { ...preview.payload, fileGrant } };
   expect(await other(runtime, request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });

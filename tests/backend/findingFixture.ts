@@ -1,5 +1,5 @@
-import { expect } from 'vitest';
 import type { Repository } from '../../src/ports';
+import { expectOk } from '../expectOk';
 
 export async function finding(
   repo: Repository, id: string, title: string, extra: object = {}, expectedRev: number | null = null,
@@ -11,5 +11,5 @@ export async function finding(
     writes: [{ kind: 'finding', id, data, expectedRev }],
     index: { dealId: 'd1', add: [{ kind: 'finding', id }] },
   });
-  expect(saved.ok).toBe(true);
+  expectOk(saved);
 }

@@ -40,7 +40,7 @@ beforeAll(async () => {
   await mkdir('out', { recursive: true });
   bundle = await mkdtemp(path.resolve('out/provider-proof-'));
   await buildCli(bundle);
-}, 30_000);
+}, processTimeout);
 
 afterAll(async () => {
   if (bundle) await rm(bundle, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -113,9 +114,10 @@ test('public disconnect leaves other requests and the Store running', async () =
   const host = await processHost(options);
   try {
     const identity = await fixtureCall(host, 'identity');
-    const { connectOrStart } = await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
+    const { connectOrStart }: typeof import('../../src/host/connect') =
+      await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
     const outside = await connectOrStart(options.install);
-    expect(outside.ok).toBe(true);
+    expectOk(outside);
     await host.command('hold public');
     const response = outside.value.catalog.describe();
     await host.control.next('public request');
@@ -276,9 +278,10 @@ test('failed folder switch restores the previous backend and saved setting', asy
     await fixtureCall(host, 'edit', otherInput);
     expect((await readDurable(other, otherInput.questionId)).text).toBe(otherInput.value);
     expect((await readDurable(options, input.questionId)).text).toBe('After rollback');
-    const { connectOrStart } = await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
+    const { connectOrStart }: typeof import('../../src/host/connect') =
+      await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
     const outside = await connectOrStart(options.install);
-    expect(outside.ok).toBe(true);
+    expectOk(outside);
     expect(outside.value.epoch).toBe(host.hello.epoch);
     await outside.value.close();
   } finally {

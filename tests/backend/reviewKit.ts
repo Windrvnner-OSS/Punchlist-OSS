@@ -1,4 +1,6 @@
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
+import { expectOk } from '../expectOk';
+import type { Result } from '../../src/domain/result';
 import { quotedCell, quotedPage } from './citedReplyKit';
 import { expect } from 'vitest';
 import { escaped } from './fence';
@@ -363,7 +365,10 @@ export const clauseChanges = (count: number): AiDocs['changes'] => async () => {
 export const wasLines = (prompt: string) => prompt.split('\n').filter((l) => l.startsWith('  - was: '));
 /** a question id in the shape the app draws one (`q_` and a ULID), made from `n` so a test can name it (#1105) */
 export const qid = (n: number | string) => `q_${String(n).padStart(26, '0')}`;
-export const val = <T,>(r: { ok: boolean; value?: T }) => { expect(r.ok).toBe(true); return r.value as T; };
+export const val = <T,>(r: Result<T>) => {
+  expectOk(r);
+  return r.value;
+};
 export const ask = (message: string, extra: object = {}) => ({ dealId: 'd1', message, history: [], model: 'standard', ...extra });
 export async function deal(repo: Repository, id = 'd1', name = 'Project Proseware') { val(await repo.transaction({ writes: [{ kind: 'deal', id, data: { id, name }, expectedRev: null }], index: { dealId: '_', add: [{ kind: 'deal', id }] } })); }
 export { finding } from './findingFixture';

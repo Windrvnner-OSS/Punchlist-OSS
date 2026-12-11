@@ -2,6 +2,7 @@ import { MemoryJournal } from '../adapters/memoryJournal';
 // @vitest-environment node
 // A build before the Q&A log update's operation ID (#1739) must not rewrite a deal that carries it: its write would
 // drop the ID, and this build would then refuse to read the deal. The schema gate keeps it off those deals only.
+import { expectOk } from '../expectOk';
 import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { QUESTION_ANSWER_ORIGIN_SCHEMA, schemaOf } from '../../src/domain/model';
@@ -47,7 +48,7 @@ describe('the Q&A log update ID schema gate (#1739)', () => {
     const shared = new Memory();
     build.schema = 4;
     const writer = repository(shared, 'new');
-    expect((await writer.transaction({ writes: [write(deal([log]), null)] })).ok).toBe(true);
+    expectOk(await writer.transaction({ writes: [write(deal([log]), null)] }));
     build.schema = 3;
     const older = repository(shared, 'old');
     await older.sync();
@@ -64,7 +65,7 @@ it('keeps an older build from rewriting a question with chat answer provenance',
   build.schema = QUESTION_ANSWER_ORIGIN_SCHEMA;
   try {
     const writer = repository(shared, 'new');
-    expect((await writer.transaction({ writes: [write(question, null)] })).ok).toBe(true);
+    expectOk(await writer.transaction({ writes: [write(question, null)] }));
     build.schema = QUESTION_ANSWER_ORIGIN_SCHEMA - 1;
     const older = repository(shared, 'old');
     await older.sync();

@@ -1,3 +1,4 @@
+import { expectOk } from '../expectOk';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { prepareImport, questionsSheet, suggestMapping } from '../../src/domain/importExport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -133,7 +134,7 @@ describe('conversations', () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm.' }); const q = Object.values(store.get().questions)[0];
     const r = await store.dispatch(UseAsResponse, { dealId, questionId: q.id, text: 'Confirmed in the IM.', sources: [{ doc: 'IM.pdf', loc: 'p. 2', docId: 'doc_im' }] });
-    expect(r.ok).toBe(true);
+    expectOk(r);
     expect(store.get().questions[q.id]).toMatchObject({ response: 'Confirmed in the IM.', status: 'open' });
     expect(store.get().questions[q.id].provenance?.origin).toBe('chat');
     await store.undo((r as any).value.opId);
@@ -143,7 +144,7 @@ describe('conversations', () => {
     '', async () => {
     const { store } = make(); const dealId = await deal(store);
     await store.dispatch(CreateQuestion, { dealId, text: 'Please confirm.' }); const q = Object.values(store.get().questions)[0];
-    expect((await store.dispatch(SetResponse, { dealId, questionId: q.id, response: 'Confirmed.' })).ok).toBe(true);
+    expectOk(await store.dispatch(SetResponse, { dealId, questionId: q.id, response: 'Confirmed.' }));
     expect(store.get().questions[q.id]).toMatchObject({ response: 'Confirmed.', status: 'open', respondedBy: '', responded: '' });
   });
   it('suggests an open question under the newest answer that may address it, and only a person uses it', async () => {
@@ -340,7 +341,7 @@ it('does not suggest an answer for the question logged from it, including after 
   const [headers, ...rows] = questionsSheet(Object.values(store.get().questions)).map((row) => row.map(String));
   expect(rows.flat()).not.toContain(answer.id);
   const imported = prepareImport(rows, suggestMapping(headers));
-  expect((await store.dispatch(ImportQuestions, { dealId, rows: imported.rows })).ok).toBe(true);
+  expectOk(await store.dispatch(ImportQuestions, { dealId, rows: imported.rows }));
   await proposeQuestion(store, key, dealId, answer, new Set());
   expect(suggestedCards(store.get(), key).cards.has(answer.id)).toBe(false);
 

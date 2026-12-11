@@ -509,7 +509,8 @@ describe('the chat agent', () => {
   });
 
   it('the window can follow the steps while it works', async () => {
-    let asked: Promise<unknown> | null = null; let ai: ReturnType<typeof setup>['ai'];
+    let asked: ReturnType<NonNullable<ReturnType<typeof setup>['ai']['research']>> | null = null;
+    let ai: ReturnType<typeof setup>['ai'];
     const s = setup(citedSearchReply, undefined, { turn: (_c, n) => {
       if (n === 1) return searchFor('lock-up');
       asked = ai.research!('r2');
@@ -517,7 +518,7 @@ describe('the chat agent', () => {
     } });
     ai = s.ai;
     val(await s.ai.answer({ ...ask('lock-up'), runId: 'r2' }));
-    const seen = val(await asked! as { ok: boolean; value?: { steps: { text: string; done: boolean }[] } });
+    const seen = val(await asked!)!;
     expect(seen.steps.map((x) => [x.text, x.done])).toEqual([['Searched documents for “lock-up”', true]]);
   });
 

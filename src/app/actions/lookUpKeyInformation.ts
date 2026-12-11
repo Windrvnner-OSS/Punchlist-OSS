@@ -7,11 +7,12 @@ import { recordFailure } from '../failureLog';
 import { clearKeyInformationWriteFailure, keepKeyInformationWriteFailure } from '../keyInformationStatus';
 import { settled } from '../settled';
 import type { DispatchOptions, Store } from '../store';
+import { storeMap } from '../storeMap';
 
 type LookupOutcome = KeyInformationResult & { message?: string; undoOpId?: string };
 type LookupResult = Result<LookupOutcome>;
 type PendingLookup = { latest: Promise<LookupResult>; automatic?: Promise<LookupResult> };
-const pending = new WeakMap<Store, Map<string, PendingLookup>>();
+const pending = storeMap<PendingLookup>();
 const emptyRoom = () => ok({ sent: 0, parties: [], details: '', message: 'No documents to look up' });
 
 async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
@@ -72,8 +73,7 @@ async function recordWriteFailure(
 }
 
 function startLookup(store: Store, dealId: string, automatic: boolean): Promise<LookupResult> {
-  const running = pending.get(store) ?? new Map<string, PendingLookup>();
-  pending.set(store, running);
+  const running = pending(store);
   const active = running.get(dealId);
   if (automatic && active?.automatic) return active.automatic;
   const run = automatic
@@ -108,7 +108,7 @@ export function startAutomaticKeyInformation(store: Store, dealId: string) {
 }
 
 export function pendingKeyInformation(store: Store, dealId: string) {
-  return pending.get(store)?.get(dealId)?.automatic;
+  return pending(store).get(dealId)?.automatic;
 }
 
 export const LookUpKeyInformation = defineAction({
