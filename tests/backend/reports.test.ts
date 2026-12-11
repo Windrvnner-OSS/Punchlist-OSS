@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Every issue an outside advisor raises in a report is a finding (docs/decisions.md, Findings;
 // reports.ts).
@@ -34,9 +35,8 @@ import { asRecord } from '../../src/backend/documentData';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import type { Finding } from '../../src/domain/model';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('reported periods in the findings sweep (#432)', () => {
   const dates = ['2025-01-31', '2025-02-28'];

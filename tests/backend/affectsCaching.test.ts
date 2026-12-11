@@ -68,7 +68,7 @@ async function run(caches: boolean, count: number, affects = (call: Call, _attem
 }
 
 let cached: Awaited<ReturnType<typeof run>>;
-beforeAll(async () => { cached = await run(true, 1_000); }, 60_000);
+beforeAll(async () => { cached = await run(true, 1_000); });
 
 it('puts 1,000 documents in 20 affects calls', () => {
   expect(cached.calls).toHaveLength(20);
@@ -124,7 +124,7 @@ it('keeps the target lists separate from the 100 arrivals and counts both in usa
   });
   expect(cached.pass).toEqual(joined.pass);
   expect(cached.pass.marked).toEqual([findings[0]]);
-}, 60_000);
+});
 
 it('keeps the shared prefix intact when retrying an unknown id', async () => {
   const { calls, pass } = await run(true, 1, (call, attempt) =>
@@ -133,7 +133,7 @@ it('keeps the shared prefix intact when retrying an unknown id', async () => {
   expect(calls[1].shared).toBe(calls[0].shared);
   expect(calls[1].prompt).toContain('unknown');
   expect(pass.marked).toEqual([findings[0]]);
-}, 60_000);
+});
 
 it('keeps whole pairs from a cut-off reply and asks for the rest', async () => {
   const entry = (id: string) => JSON.stringify(`${id} ${arrivals[0].docId}`);
@@ -143,11 +143,11 @@ it('keeps whole pairs from a cut-off reply and asks for the rest', async () => {
   expect(calls[0].shared).toContain(findings[0]);
   expect(calls.slice(1).some((call) => call.shared?.includes(findings[2]))).toBe(true);
   expect(pass.marked.sort()).toEqual(findings.slice(0, 3));
-}, 60_000);
+});
 
 describe('arrival screening at deal scale', () => {
   let result: Awaited<ReturnType<typeof evidence>>;
-  beforeAll(async () => { result = await evidence(); }, 60_000);
+  beforeAll(async () => { result = await evidence(); });
 
   it('saves each target’s ordered arrival IDs on its own round piece', () => {
     const pieces = checkLines(result.shared).flatMap((line) => line.plan?.pieces ?? []);

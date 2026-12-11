@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -106,6 +107,9 @@ it('finds LibreOffice for an install: bundled in its home first, then installed,
   present.clear();
   expect(install().soffice()).toBeNull();
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 
 it('rejects failed registry discovery rather than returning an empty list', async () => {
   const denied = Object.assign(new Error('Registry denied', { cause: new Error('EACCES registry-44') }), { code: 1 });

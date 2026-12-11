@@ -12,6 +12,9 @@ import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { fixture, processTimeout } from './hostLifecycleHarness';
 import { expectOk } from '../expectOk';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 function expectOverlap(result: { ok: boolean } | undefined, chosen: string, root: string) {
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('overlap') } });

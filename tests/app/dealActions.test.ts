@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The deal memo, deal brief, open gaps, checklist standing, ask and answer check are catalog actions (#1625).
 import { expectOk } from '../expectOk';
@@ -13,12 +14,10 @@ import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import { dealFindings } from '../../src/app/state';
 import { ownFilesId } from '../../src/domain/model';
-import type { Failure } from '../../src/domain/result';
-import { ok } from '../../src/domain/result';
+import { type Failure, ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const LOST: Failure = { kind: 'unreachable', message: 'The model service cannot be reached' };
 const down = async () => ({ ok: false as const, error: LOST });

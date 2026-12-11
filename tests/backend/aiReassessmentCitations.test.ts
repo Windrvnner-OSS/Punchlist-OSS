@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import {
   deal,
@@ -19,7 +20,6 @@ import {
 } from './aiKit';
 import { Mem } from '../adapters/memRepo';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { asRecord } from '../../src/backend/documentData';
 import { qid, LISTED_ID, itemsIn, affectedAs, expectAskedAgainNaming } from './reviewKit';
 import {
@@ -27,7 +27,7 @@ import {
   question,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('when something changes', () => {
   it(

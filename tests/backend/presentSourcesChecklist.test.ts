@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -266,3 +267,6 @@ it.each(['departed', 'unshown'] as const)('rejects later checklist citations to 
     await ai.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

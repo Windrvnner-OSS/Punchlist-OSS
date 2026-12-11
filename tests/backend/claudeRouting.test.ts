@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import { SERVICE } from '../../src/control';
-import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { claudeTestService } from './claudeTestService';
 import { fakeApi } from './claudeStandIn';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('the models on offer', () => {
   it('sends each tier to its own model, and the standard one is preselected', async () => {

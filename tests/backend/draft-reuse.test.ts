@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import type { Cited } from '../../src/domain/citedValue';
 // @vitest-environment node
 // Reusing answers across parties: "Draft response" first searches the deal's Q&A log for questions that read like
@@ -12,9 +13,8 @@ import { expectFencedEvidence } from './fence';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import type { Repository } from '../../src/ports';
 import type { Provenance } from '../../src/domain/model';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the stand-in model looks for the lock-up ratio among earlier questions, as a person would search for it */
 const setup: typeof kitSetup = (script, recs, more = {}) =>

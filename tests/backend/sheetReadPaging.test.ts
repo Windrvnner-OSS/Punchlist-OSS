@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { openSheet, readCsvSheet, selectSheetRectangle } from '../../src/backend/sheetRead';
 import type { WorkbookSheet } from '../../src/backend/xlsxPreview';
 import { resultValue } from '../../src/domain/result';
@@ -116,3 +117,6 @@ it('lets unrelated operations run while opening a large CSV citation (#444)', as
   expect(result.cells[0]).toMatchObject({ row: 69992, column: 1, text: 'entry-69992-1' });
   expect(result.cells.at(-1)).toMatchObject({ row: 70008, column: 20, text: 'entry-70008-20' });
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

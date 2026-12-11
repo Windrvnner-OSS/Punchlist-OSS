@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { ask } from './conversationFixtures';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 // @vitest-environment node
@@ -10,9 +11,8 @@ import { readPage } from '../../src/app/actions/readCitedPage';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { ok } from '../../src/domain/result';
 import { largeDeal, make } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** Makes `target[name]` reject, and returns the way back to the real service. */
 function rejecting<T extends object>(target: T, name: keyof T & string) {

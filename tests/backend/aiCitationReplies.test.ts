@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import {
   ask,
@@ -18,7 +19,6 @@ import {
 } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
 import { UNIT_SHAPE } from '../../src/backend/citationUnits';
-import { processTimeout } from '../deadlines';
 import { itemsIn, OK } from './reviewKit';
 import {
   LIST,
@@ -26,7 +26,7 @@ import {
   itemReply,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the asks to fix a reply of a given kind (the stand-in's unreadable picks are sent back to be fixed too) */
 const fixesOf = (s: { fixCalls: Call[] }, field: string) =>

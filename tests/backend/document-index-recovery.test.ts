@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import { PassThrough } from 'node:stream';
 import path from 'node:path';
@@ -7,10 +8,9 @@ import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments'
 import { wordIndex } from '../../src/backend/wordIndex';
 import { emptyDeal, make } from '../app/dealKit';
 import { EYR, FA, folder, idOf, later, pc, put, room, standInConverter, tmp, val } from './docsKit';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 async function index(computer: ReturnType<typeof pc>, vdr: string) {
   val(await computer.docs.index('d1', [folder(vdr)]));

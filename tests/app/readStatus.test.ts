@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
@@ -9,9 +10,8 @@ import { dealFindings, dealQuestions } from '../../src/app/state';
 import { listId, ListRecord } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
 import { failDealLoads, largeDeal, make, refusal } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 async function busyDeal() {
   const made = make();

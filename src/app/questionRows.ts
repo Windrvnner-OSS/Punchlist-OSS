@@ -47,9 +47,9 @@ function qaStatusCounts(state: State, rows: Question[]): QaStatusCounts {
 }
 
 /** The deal's questions under every part of the filter but its status (`from` follows the app's name rule, #262). */
-function listedApartFromStatus(state: State, dealId: string, filter: QuestionFilter): Question[] {
+function listedApartFromStatus(state: State, questions: Question[], filter: QuestionFilter): Question[] {
   const { workstream = '', text = '', from } = filter;
-  return dealQuestions(state, dealId).filter((question) => (
+  return questions.filter((question) => (
     qaListed(state, question, { status: 'all', workstream, text })
     && (!from || namesMatch(question.askedBy, from))
   ));
@@ -62,10 +62,11 @@ function logChangeWas(state: State, question: Question): Record<string, string> 
 }
 
 /** Filtered question rows in Q&A order and the deal's status counts. */
-export function questionRows(state: State, dealId: string, filter: QuestionFilter) {
-  const apart = listedApartFromStatus(state, dealId, filter);
+function buildQuestionRows(state: State, dealId: string, filter: QuestionFilter) {
+  const all = dealQuestions(state, dealId);
+  const apart = listedApartFromStatus(state, all, filter);
   const status = filter.status ?? 'all';
-  const shared = sharedNumbers(state, dealId);
+  const shared = sharedNumbers(state, dealId, all);
   const rows = apart
     .filter((question) => qaListed(state, question, { status, workstream: '', text: '' }))
     .map((question): QuestionRow => ({
@@ -77,7 +78,6 @@ export function questionRows(state: State, dealId: string, filter: QuestionFilte
         sameNumber: shared.has(question.n),
       },
     }));
-  const all = dealQuestions(state, dealId);
   return { rows, counts: qaStatusCounts(state, all), workstreams: qaWorkstreamChoices(all), askers: askerCounts(rows) };
 }
 
@@ -87,4 +87,28 @@ function askerCounts(rows: Question[]): { name: string; count: number }[] {
   const counts = new Map<string, number>();
   for (const { askedBy } of rows) counts.set(canon(askedBy), (counts.get(canon(askedBy)) ?? 0) + 1);
   return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => byName(a.name, b.name));
+}
+
+interface RecentQuestionRows {
+  key: string;
+  conflicts: State['conflicts'];
+  deal: State['deals'][string];
+  seen: State['prefs']['qaSeen'];
+  value: ReturnType<typeof buildQuestionRows>;
+}
+
+const recentQuestionRows = new WeakMap<State['questions'], RecentQuestionRows>();
+
+/** Reuse a row projection across pages and unrelated Store updates, never across changes to its inputs. */
+export function questionRows(state: State, dealId: string, filter: QuestionFilter) {
+  const key = JSON.stringify([dealId, filter.status, filter.workstream, filter.text, filter.from]);
+  const recent = recentQuestionRows.get(state.questions);
+  const deal = state.deals[dealId];
+  const seen = state.prefs.qaSeen;
+  if (recent?.key === key && recent.conflicts === state.conflicts && recent.deal === deal && recent.seen === seen) {
+    return recent.value;
+  }
+  const value = buildQuestionRows(state, dealId, filter);
+  recentQuestionRows.set(state.questions, { key, conflicts: state.conflicts, deal, seen, value });
+  return value;
 }

@@ -11,12 +11,12 @@ import { describe, it, expect, vi } from 'vitest';
 import { setup, doc, deal, itemsIn, OK, Mem, val, type Call, nth } from './reviewKit';
 import { quotedPage } from './citedReplyKit';
 import { cutOff, tooLong, TOO_LONG_REPLY, CUT_BEFORE_IT, UNREACHED, UNUSABLE_ON_IT } from '../../src/backend/limits';
-import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import {
   capped, FA, TS, flagAll, isCheck, items, listOf, type Mode, okReply, room, searchForMargin,
 } from './cutOffKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 it.each([
   [UNREACHED, `${SERVICE} could not be reached`],

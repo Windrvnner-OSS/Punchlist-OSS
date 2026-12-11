@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -451,3 +452,5 @@ it('records a disappeared file when confirming a planned read', async () => {
   await wanted.confirm!([removed.docId]);
   expect(office.docs.goneRecords('d1').map(({ docId }) => docId)).toEqual([removed.docId]);
 });
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

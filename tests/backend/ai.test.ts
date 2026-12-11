@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
@@ -42,11 +43,13 @@ import {
   spendCap,
   spendCapMessage,
 } from './aiKit';
-import { holdUntil, recordMatches } from './reviewKit';
+import {
+  holdUntil, recordMatches, qid, listedIds, itemsIn, affectedAs, affectedMatching,
+  clauseChanges, wasLines, agentReads, agentFinds, OK, expectAskedAgainNaming, namedUngiven,
+} from './reviewKit';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect, vi } from 'vitest';
 import type { AiDocs, Checklist } from '../../src/backend/ai';
-import { processTimeout } from '../deadlines';
 import type { ConverseInput } from '../../src/backend/service';
 import { fromStoreName } from '../../src/backend/storeKeeper';
 import { Mem, memRepo, refuse, quota } from '../adapters/memRepo';
@@ -55,20 +58,6 @@ import { deckWithComments, deckWithNotes } from './fixtures/zipOf';
 import { asRecord } from '../../src/backend/documentData';
 import { signedOut } from '../../src/backend/signInToken';
 import { SERVICE } from '../../src/control';
-import {
-  qid,
-  listedIds,
-  itemsIn,
-  affectedAs,
-  affectedMatching,
-  clauseChanges,
-  wasLines,
-  agentReads,
-  agentFinds,
-  OK,
-  expectAskedAgainNaming,
-  namedUngiven,
-} from './reviewKit';
 import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
 import {
   LIST,
@@ -99,7 +88,7 @@ import {
   usualFor,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('answers', () => {
   it('takes pasted questions in a deal with no documents indexed, and says so when a question needs documents', async () => {

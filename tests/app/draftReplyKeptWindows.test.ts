@@ -1,0 +1,32 @@
+import { expect, it, onTestFinished, vi } from 'vitest';
+import { Store } from '../../src/app/store';
+import { refuse, toAQuestion } from '../adapters/memRepo';
+import { draftLines, pendingApply, world } from './draftReplyFixture';
+import { gone, pause } from './draftReplyKeptKit';
+
+it('two windows of this PC: the one that waits on the reply closes, and the one still open writes it', async () => {
+  const w = await world();
+  const q = w.qs()[18];
+  const opId = await w.draft(q);
+  const back = refuse(w.repo.shared, toAQuestion, gone);
+  w.answer();
+  await w.store.settled(opId);
+  await pause(50);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => { vi.useRealTimers(); });
+  const b = new Store({ ...w.store.services });
+  Object.assign(b.replyWait, { first: 20, max: 80 });
+  const boot = b.boot();
+  await vi.advanceTimersByTimeAsync(0);
+  await boot;
+  await b.loadDeal(w.dealId);
+  await w.store['replyRound'].run(true);
+  expect(pendingApply(w)).toBe(1);
+  w.store.closing();
+  w.store.dispose();
+  back();
+  await vi.advanceTimersByTimeAsync(16 * 60_000);
+  await vi.waitFor(() => expect(b.get().questions[q.id]?.draft?.status).toBe('found'));
+  expect(draftLines(w, q.id).length).toBe(1);
+  await vi.waitFor(() => expect(pendingApply(w)).toBe(0));
+});

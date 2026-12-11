@@ -1,12 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { wordPart } from './fixtures/officeParts';
 import { deflatedZip } from './zipFixture';
 import { tmp, put, pc, folder, val } from './docsKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const limit = vi.hoisted(() => ({ unzippedMB: 100 }));
 vi.mock('../../src/control', async (original) => {

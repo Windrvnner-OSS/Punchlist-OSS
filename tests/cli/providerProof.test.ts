@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -7,9 +9,9 @@ import { providerProof } from './providerProofHarness';
 import { claudeProofServer, PDF, QUESTION } from './providerProofReplies';
 import { accountProofServer } from './providerProofAccount';
 import { noted } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
+import { signInWait } from './providerDeadlines';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 test('built Claude CLI signs in through Models with the API key and version', async () => {
   const api = fakeApi();
@@ -209,7 +211,7 @@ test.each(claudeProviders)('built %s CLI classifies inference failures', async (
     await vi.waitFor(async () => {
       const status = JSON.parse(await run(['login', '--status', '--format', 'json'])).data;
       expect(status).toMatchObject({ signedIn: false, waiting: true });
-    }, { timeout: 30_000, interval: 250 });
+    }, signInWait);
     expect(api.attempts).toHaveLength(1);
     await run(['login'], 'replacement-key');
     const resumed = await pending;

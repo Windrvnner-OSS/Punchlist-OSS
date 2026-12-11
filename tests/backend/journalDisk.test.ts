@@ -6,6 +6,10 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { JournalFile } from '../../src/backend/journalFile';
 import { encodeJournalFrame } from '../../src/backend/journalFrames';
 
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+
 const directories: string[] = [];
 const clock = () => '2026-01-01T00:00:00Z';
 const put = (id: string, rev = 1) => ({

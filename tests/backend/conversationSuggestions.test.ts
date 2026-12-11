@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
@@ -5,9 +6,8 @@ import type { SuggestedEntry } from '../../src/domain/suggested';
 import { publishedName, sealSave } from '../../src/backend/sealedSave';
 import { Mem } from './reviewKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const key = 'deal:d1:c1';
 const pair = { answer: 'a1', question: 'q1' };

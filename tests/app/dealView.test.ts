@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -7,9 +8,8 @@ import { Operation } from '../../src/domain/model';
 import { ELSEWHERE } from '../adapters/memRepo';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('retains all interrupted actions through recovery with 104 unresolved questions', async () => {
   const before = recoveryApp();

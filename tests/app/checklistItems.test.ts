@@ -1,14 +1,7 @@
 // @vitest-environment node
-// The firm's checklist and each deal's items (linking design, sections 4, 5 and 13), on the real record store, two PCs.
 import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
-import { LogRepository } from '../../src/backend/logRepository';
-import { Mem as BaseMem } from '../adapters/memRepo';
-import { Store } from '../../src/app/store';
-import { fixedSession, mockAi, mockDocuments } from '../adapters/mocks';
-import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
+import { EditDeal } from '../../src/app/commands/deals';
 import { AddDealItems, SetItemsOff, BringInList, offeredItems } from '../../src/app/commands/checklist';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { CreateQuestion, SetQuestionsStatus } from '../../src/app/commands/questions';
@@ -21,43 +14,10 @@ import { bringIn } from '../../src/app/checklistImport';
 import { undoChecklistImport } from '../../src/app/checklistImportUndo';
 import { conflictLabel } from '../../src/app/recordLabel';
 import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
+import { pc, list, deal, syncAll, itemsOf, settle, type PC } from './checklistItemsKit';
+
 import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
 import { ITEMS } from '../fixtures/pastedList';
-
-/** The shared test folder, measuring size in bytes as the disk does. */
-class Mem extends BaseMem {
-  override size(name: string) {
-    const text = this.files.get(name);
-    return text == null ? -1 : Buffer.byteLength(text);
-  }
-}
-function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-let idn = 0;
-function pc(label: string, user: string, shared = new Mem()) {
-  const local = new Mem();
-  let tick = 0;
-  const now = () => new Date(Date.UTC(2026, 10, 14, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
-  const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: {}, sheets: csvCodec,
-    session: fixedSession({
-      user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
-    }), local: new MemoryLocal(),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, store, label };
-}
-type PC = ReturnType<typeof pc>;
-const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
-const list = (layer: Layer, name: string, items: string[]) => ({ layer, name, items: items.map((text) => ({ text })), file: 'list.xlsx', fileDate: '' });
-const itemsOf = (p: PC, dealId: string) => Object.values(p.store.get().items).filter((i) => i.dealId === dealId).sort((a, b) => a.text.localeCompare(b.text));
-async function deal(p: PC, name: string, kinds: { product?: string; sector?: string; technology?: string } = {}) {
-  const r = await p.store.dispatch(CreateDeal, { name, folders: [], ...kinds });
-  expectOk(r);
-  await p.store.settled((r as any).value.opId);
-  const id = Object.values(p.store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await p.store.loadDeal(id, { gaps: false }); return id;
-}
 
 describe('the firm’s checklist and each deal’s items', () => {
   it('questions whose item is settled are offered to be closed, closed together, and opened again with one Undo', async () => {

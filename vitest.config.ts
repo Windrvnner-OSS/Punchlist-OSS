@@ -1,5 +1,6 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { insideGate } from './scripts/gate-dir.mjs';
 import { excludedByEnv, isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
 import { RunningTestFiles } from './scripts/vitest-running-files.ts';
@@ -11,16 +12,44 @@ const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
 const serialFiles = [
   'tests/app/attachmentsRecovered.test.ts',
   'tests/app/checklistItems.test.ts',
+  'tests/app/checklistListRecords.test.ts',
+  'tests/app/checklistItemsSearch.test.ts',
   'tests/app/deletedTwiceScale.test.ts', // a 30 s budget on 390 crossed deletes, about 34 s of work in all
   'tests/backend/check-agent-scale.test.ts',
   'tests/backend/checklistImportAi.test.ts',
+  'tests/backend/checklistComparisonScale.test.ts',
+  'tests/backend/checklistGapQuestions.test.ts',
+  'tests/backend/checklistGapReplies.test.ts',
   'tests/backend/cut-off.test.ts',
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/host/localSocket.test.ts',
+  // The proof-stop Windows job hit simultaneous pipe-restriction timeouts during host startup.
+  ...(process.platform === 'win32' ? [
+    'tests/host/cliProofStopEvery.test.ts',
+    'tests/host/cliProofStopHost.test.ts',
+    'tests/host/cliProofStopKeeps.test.ts',
+  ] : []),
 ];
-export default defineConfig({ envDir: false, test: { environment: 'node',
+const deadlineHooksUrl = new URL('./tests/setup/deadlineHooks.ts', import.meta.url);
+const deadlineHooks = fileURLToPath(deadlineHooksUrl).split(path.sep).join('/');
+export default defineConfig({ plugins: [{
+  name: 'punchlist-deadline-hooks',
+  enforce: 'pre',
+  resolveId(source, importer) {
+    if (source === 'vitest' && importer !== deadlineHooks) return deadlineHooks;
+  },
+}], envDir: false, test: { environment: 'node', runner: './tests/setup/deadlineRunner.ts',
   // absolute, because the shard test runs this config from another folder
-  setupFiles: [path.join(import.meta.dirname, 'tests/setup/showFailedResult.ts')],
+  execArgv: [
+    '--require', path.join(import.meta.dirname, 'tests/processChildGuard.cjs'),
+    ...(process.platform === 'win32'
+      ? ['--require', path.join(import.meta.dirname, 'tests/setup/preloadVite.cjs')] : []),
+  ],
+  setupFiles: [
+    path.join(import.meta.dirname, 'tests/setup/showFailedResult.ts'),
+    path.join(import.meta.dirname, 'tests/setup/officeTransport.ts'),
+    path.join(import.meta.dirname, 'tests/setup/windowsToolTransport.ts'),
+  ],
   ...(gateDir ? { cache: false, projects: [
     {
       extends: true,

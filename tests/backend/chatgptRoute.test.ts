@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The ChatGPT account service on the connector: the plan route's request rules, a conversation kept here and resent,
 // documents inline, and each way a call can end (#1739). No network and no account.
@@ -9,9 +10,8 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { planServer, type Plan } from './chatgptStandIn';
 import { errorText } from '../../src/domain/result';
 import { timedOutBody } from './fixtures/transportFailure';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const MODELS = { fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' };
 const holder = () => tokenHolder({ token: 'plan-token', details: { kind: 'sso' } });

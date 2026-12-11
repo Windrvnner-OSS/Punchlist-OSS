@@ -2,10 +2,10 @@ import { expect, it, vi } from 'vitest';
 import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { publishedName } from '../../src/backend/sealedSave';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
-import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { fixture, save } from './sharedFolderAdapterKit';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it('reports a placement failure when exact readback proves the save committed', () => {
   const { folder, pending } = fixture();

@@ -1,3 +1,5 @@
+import { WORKSTREAMS } from '../../src/domain/model';
+import type { AiService } from '../../src/ports';
 // @vitest-environment node
 // Previewing and applying a checklist list import are actions: the preview writes nothing, the apply brings the list
 // in and reports what it wrote (#1627).
@@ -12,68 +14,16 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { bringIn } from '../../src/app/checklistImport';
-import { CreateDeal } from '../../src/app/commands/deals';
 import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS, SetItemsOff } from '../../src/app/commands/checklist';
 import { firmOf, listId } from '../../src/domain/checklist';
-import { WORKSTREAMS } from '../../src/domain/model';
 import type { LineRead } from '../../src/domain/listRead';
 import { fail, ok } from '../../src/domain/result';
-import type { AiService } from '../../src/ports';
 import { operations, refusal } from './dealKit';
-import { recoveryApp } from './recoveryKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { LEFT_OUT, pastedLines } from '../fixtures/pastedList';
-import { processTimeout } from '../deadlines';
+import { firmApp, dealItems, generalItems, DEALS, pastedList, modelReading, REWORDS, ITEMS, REPEATS, HEADING,
+  NOTE, UNPLACED } from './checklistImportActionsKit';
 
-vi.setConfig({ testTimeout: processTimeout });
-
-const ITEMS = 300;
-const REPEATS = 20;
-const DEALS = ['Proseware', 'Wingtip', 'Fabrikam'];
-const HEADING = 'Project diligence';
-const NOTE = 'Cover note for counsel';
-const UNPLACED = 'A line the model never names';
-const REWORDS = [{ at: 1, text: 'Confirm the executed agreement for item 1' }];
-
-/** 300 items, the last 20 worded as the first 20, under a heading, then a note and a line the model never names. */
-function pastedList() {
-  const fresh = Array.from(
-    { length: ITEMS - REPEATS }, (_, index) => `Provide the executed agreement for item ${index}`);
-  const lines = [HEADING, ...fresh, ...fresh.slice(0, REPEATS), NOTE, UNPLACED];
-  return { text: lines.join('\n'), lines };
-}
-
-/** The model's reading: the heading, every item, the note left out, and the last line never named. */
-function modelReading(lines: string[]): LineRead[] {
-  return lines.flatMap((line, index): LineRead[] => {
-    const n = index + 1;
-    if (line === HEADING) return [{ n, k: 'section' }];
-    if (line === NOTE) return [{ n, k: 'left' }];
-    if (line === UNPLACED) return [];
-    return [{ n, k: 'item' }];
-  });
-}
-
-/** A firm of three open deals whose model service reads, rewords and compares as the stand-ins say. */
-type StandIns = Pick<AiService, 'readList' | 'sameMeaning'>;
-async function firmApp(overrides: Partial<StandIns> = {}) {
-  const app = recoveryApp();
-  const { store } = app;
-  await store.boot();
-  for (const name of DEALS) await store.dispatch(CreateDeal, { name, folders: [] });
-  const { text, lines } = pastedList();
-  const readList = vi.fn<NonNullable<AiService['readList']>>(
-    overrides.readList ?? (async () => ok({ lines: modelReading(lines) })));
-  store.services.ai.readList = readList;
-  store.services.ai.reword = async () => ok(REWORDS);
-  store.services.ai.sameMeaning = overrides.sameMeaning ?? (async () => ok({ pairs: [] }));
-  return { ...app, text, readList };
-}
-
-const generalItems = (store: ReturnType<typeof recoveryApp>['store']) =>
-  store.get().firmList[listId('broad', '')]?.items ?? [];
-const dealItems = (store: ReturnType<typeof recoveryApp>['store']) =>
-  Object.values(store.get().items).filter((item) => !item.off);
 const repeated = Array.from({ length: REPEATS }, (_, index) => ITEMS - REPEATS + index);
 
 async function previewed(app: Awaited<ReturnType<typeof firmApp>>) {
@@ -91,7 +41,7 @@ describe('the checklist import actions in the catalog', () => {
   });
 });
 
-describe('the checklist import actions on a general list of 300 items and 3 deals', { timeout: 120_000 }, () => {
+describe('the checklist import actions on a general list of 300 items and 3 deals', () => {
   it('previews the items, the repeated ones and the lines left out, and writes nothing', async () => {
     const app = await firmApp();
     const before = operations(app.store);
@@ -284,7 +234,7 @@ describe('the checklist import apply refuses positions the preview did not retur
   });
 });
 
-describe('the checklist import undo on a general list of 300 items and 3 deals', { timeout: 120_000 }, () => {
+describe('the checklist import undo on a general list of 300 items and 3 deals', () => {
   /** The preview less the repeated rows, applied to the general list and every deal. */
   async function applied(app: Awaited<ReturnType<typeof firmApp>>) {
     const input = ApplyChecklistImport.input.parse({ ...(await previewed(app)), remove: repeated });

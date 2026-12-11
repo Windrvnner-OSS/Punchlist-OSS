@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Conversations kept in the synced folder: started at the office, carried on at home; each person sees
 // their own; an answer retried replaces the failed one; a line cut short, a damaged line or a lost line costs nothing.
@@ -20,9 +21,8 @@ import { composeBackend } from '../../src/backend/compose';
 import { fail, resultValue } from '../../src/domain/result';
 import { CitationModel as StandInService } from './citationModel';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = () => new Date(Date.UTC(2026, 10, 13, 9, 0, 0, t++)).toISOString();
 const msg = (id: string, role: 'me' | 'ai', text: string, at: string, state: 'done' | 'failed' = 'done'): KeptMessage => ({ id, role, text, state, at });

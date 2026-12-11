@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import { expect, test, vi } from 'vitest';
 import { ListFailures } from '../../src/app/actions/readFailures';
@@ -20,6 +21,8 @@ test('a failure recorded on a running host is listed, and the preferences never 
   });
 }, processTimeout);
 
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 test('startup sweep reports both failures to stderr without appending again', async () => {
   const where = fs.realpathSync.native(process.cwd());
   const sweepError = new Error('Cannot inspect leftovers', { cause: new Error('EACCES: accès refusé') });

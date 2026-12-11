@@ -73,11 +73,12 @@ import type {
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Source } from '../domain/model';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
-import type { ToolMode } from './agent';
+import { type ToolMode, chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import {
   currentStopSignal, trackBackground, withHostStop, withoutSignInRequest, withoutStopSignal, withSignInCap,
 } from './signInToken';
 import { isStopCut, stopNotOutage, stoppedNow } from './stopped';
+import { serviceHealthOf, type Mine, type ShareFault } from './checkRoundMembership';
 import { checkOwnership } from './checkOwnership';
 import { stopCut } from './stopCut';
 import { readAfterEachAnswer } from './openCheck';
@@ -149,8 +150,9 @@ import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issue
 import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
-import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
-import type { Compare } from './sameSplit';
+import {
+  askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare, type Compare,
+} from './sameSplit';
 import { comparisonQuota } from './comparisonQuota';
 import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
@@ -174,13 +176,15 @@ import { DIRECT_DECK } from './officeText';
 import { isSheetName } from '../domain/sheets';
 import { validatedLayout, type LayoutReply } from './layoutReply';
 import type { SpeakerNote } from './officeMarginalia';
-import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds } from './qaRow';
 import {
   docHandle, docsUnusable, idsNotGiven, namesOnlyShown, promptIdsIn, sentAs,
   unknownInPairs, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
-import { codeOf, type Talked } from './agentKit';
+import {
+  codeOf, type Talked, type DealDoc,
+  type FolderFound, type Looked, type Unusable,
+} from './agentKit';
 import type { SendBack } from './reportTypes';
 import { readReassessment, type ReadAgain } from './reassessReads';
 import { checklistWeakWhy, keepChecklistRefusal } from './checklistRunStop';
@@ -199,7 +203,6 @@ import {
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
-import type { DealDoc, FolderFound, Looked, Unusable } from './agentKit';
 import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
 import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
@@ -564,7 +567,6 @@ function refusesToolMode(error: unknown, hasResults: boolean): boolean {
 /** a call that waited for a sign-in as long as it may (src/backend/signInToken.ts): the service may be fine, nobody is signed in to it */
 const signedOutErr = (e: unknown) => !!(e as { signedOut?: boolean } | undefined)?.signedOut;
 
-type ShareFault = 'service' | 'storage' | 'other';
 const STORAGE_AWAY = "The Punchlist folder can't be reached.";
 const PART_FAILED = 'A check part failed.';
 
@@ -691,7 +693,6 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
-  const L = control.limits;
   const { width, batch } = initialPartWidths(o);
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
@@ -2902,7 +2903,8 @@ export function nodeAi(o: AiOptions) {
         paragraphs = await briefParagraphs(open);
       } catch (e) { return failure(e, 'The summary could not be written'); }
       if (!paragraphs.length) return notRead('The summary reply had no paragraphs, even after being asked again.');
-      rememberDeal(briefs, dealId, { key, paragraphs }, L.briefCacheMax, L.briefCacheKept);
+      const { briefCacheMax, briefCacheKept } = control.limits;
+      rememberDeal(briefs, dealId, { key, paragraphs }, briefCacheMax, briefCacheKept);
       return ok({ paragraphs });
     },
     /**
@@ -4859,27 +4861,6 @@ export function nodeAi(o: AiOptions) {
   const STOPPED_SHARE_FAILED = 'a check share that failed as its command was stopped';
   const refusedClosing = () => fail({ kind: 'failed', message: COULD_NOT });
   const SERVICE_AWAY = `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back.`;
-  /** what this PC is doing in a deal's round */
-  interface Mine {
-    round: string;
-    epoch: number;
-    lastRenew: number;
-    rejoin: boolean;
-    timer: ReturnType<typeof setInterval> | null;
-    running: Promise<unknown> | null;
-    ticking: boolean;
-    tries: number;
-    failingSince?: number;
-    nextTry?: number;
-    /** the last batch failed because nobody is signed in to the model service, not because it is out of reach */
-    signedOut?: boolean;
-    noOwnerSince?: number;
-    /** what the last failed share said, kept for the check's refusal when this PC leaves */
-    lastCause?: string;
-    lastQuota?: ReturnType<typeof quotaFailure>;
-    lastFault?: ShareFault;
-    left: boolean;
-  }
   const mine = new Map<string, Mine>();
   /** who owns this PC's work on each round: the commands waiting on it, or the app (#2009) */
   const ownership = checkOwnership(o.stopping);
@@ -5078,15 +5059,21 @@ export function nodeAi(o: AiOptions) {
   /** The model service's state is the PC's, not the round's: a PC that yields to another round keeps it (#2009). */
   /** the round a PC left for an older one: its service state, as late as its last batch reports it, goes with the PC */
   const yieldedFrom = new Map<string, Mine>();
-  const serviceHealthOf = (from?: Mine) => from ? {
-    tries: from.tries,
-    failingSince: from.failingSince,
-    nextTry: from.nextTry,
-    signedOut: from.signedOut,
-    lastCause: from.lastCause,
-    lastQuota: from.lastQuota,
-    lastFault: from.lastFault,
-  } : {};
+  /** Replace local membership while keeping the service health of the round this PC left (#2009). */
+  function installRoundMembership(dealId: string, roundId: string, st?: Mine): Mine {
+    if (st?.timer) clearInterval(st.timer);
+    // until its member line is written, the next look writes it
+    const next: Mine = {
+      round: roundId, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
+      timer: null, running: null, ticking: false, tries: 0, left: false,
+      ...serviceHealthOf(st && st.round !== roundId ? st : yieldedFrom.get(dealId)),
+    };
+    yieldedFrom.delete(dealId);
+    mine.set(dealId, next);
+    // #2009: the previous round's work here is over.
+    if (st && st.round !== roundId) ownership.drop(st.round);
+    return next;
+  }
   /** this PC in round R */
   async function join(dealId: string, R: RoundState, owner?: AbortSignal) {
     if (halted()) return;
@@ -5094,21 +5081,12 @@ export function nodeAi(o: AiOptions) {
     ownRound(dealId, R, owner);
     if (owner) leftHere.delete(R.def.id);
     if (st && st.round === R.def.id && !st.left) { if (st.rejoin) await renew(dealId, R); return; }
-    if (st?.timer) clearInterval(st.timer);
-    // until its member line is written, the next look writes it
-    const next: Mine = {
-      round: R.def.id, epoch: (st?.epoch ?? 0) + 1, lastRenew: nowMs(), rejoin: true,
-      timer: null, running: null, ticking: false, tries: 0, left: false,
-      ...serviceHealthOf(st && st.round !== R.def.id ? st : yieldedFrom.get(dealId)),
-    };
-    yieldedFrom.delete(dealId);
-    mine.set(dealId, next);
-    if (st && st.round !== R.def.id) ownership.drop(st.round);          // #2009: that round's work here is over
+    const next = installRoundMembership(dealId, R.def.id, st);
     await renew(dealId, R);
     if (mine.get(dealId) !== next) return;
     // a stop that came while this PC was joining left nothing to leave then (`leaveRound`): leave now
     if (ownership.stopped(R.def.id)) { await leaveRound(dealId, R.def.id); return; }
-    const timer = withoutSignInRequest(() => setInterval(() => void tick(dealId), T.watch));
+    const timer = withoutSignInRequest(() => setInterval(() => tick(dealId), T.watch));
     (timer as { unref?: () => void }).unref?.();
     next.timer = timer;
   }

@@ -9,10 +9,15 @@ import { put, tmp } from './docsKit';
 import { hasOffice, soffice } from './officePrerequisites';
 import { THREADED_COMMENT } from '../../src/backend/ooxmlNames';
 import { relsPart } from './fixtures/officeParts';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { sheetComments } from '../../src/backend/sheetComments';
 import { zipOf } from './fixtures/zipOf';
 import { commentWorkbook, commentWorkbookParts } from './fixtures/commentWorkbook';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;
 
 it('maps worksheet relationships, author names and replies and skips the matching legacy stub', () => {
   expect(sheetComments(commentWorkbook(1, 2))).toEqual([
@@ -92,7 +97,7 @@ it.skipIf(!hasOffice)('indexes cell notes in Calc-produced ODS and legacy Excel 
     await run(soffice, [
       `-env:UserInstallation=${pathToFileURL(profile).href}`, '--headless',
       '--convert-to', filter, '--outdir', dir, source,
-    ], 120_000);
+    ], processTimeout);
     const file = path.join(dir, `Model.${filter.split(':')[0]}`);
     const read = await indexedSheetText(
       file, 'deal', 'document', fileToRead => converter.sheets!(fileToRead), undefined, undefined, converter,
@@ -100,4 +105,4 @@ it.skipIf(!hasOffice)('indexes cell notes in Calc-produced ODS and legacy Excel 
     expect.soft(read.comments, filter).toBe(1);
     expect.soft(read.words, filter).toContain('collateral');
   }
-}, 120_000);
+}, processTimeout);

@@ -1,6 +1,8 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
+import { expect, test, vi } from 'vitest';
 import { expectOk } from '../expectOk';
-import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { POSITIONALS } from '../../src/cli/positionals';
@@ -59,7 +61,7 @@ test('answer, close and mark seen accept numbers in a deal with 2,400 questions 
   } finally {
     session.dispose();
   }
-}, 60_000);
+}, processTimeout);
 
 test('an ambiguous number prevents the entire batch from reaching the host', async () => {
   const cli = setup({
@@ -114,3 +116,6 @@ test('a suggestion operation resolves the number against its conversation deal',
   expect(cli.wrote('GetQuestion')[0]?.input).toEqual({ deal, question: '4' });
   expect(cli.wrote('DismissSuggestion')[0]?.input).toMatchObject({ questionId: 'q_4' });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

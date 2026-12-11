@@ -9,6 +9,8 @@ import { noted } from '../../src/ports/errorNotes';
 
 /** who made a change, on which PC (by its name), and when */
 export interface Who { by: string; from: string; at: string }
+type PeerEdit = { id: string; data: unknown; at?: string };
+type EditOutcome = 'same' | 'conflict' | 'missing';
 const CHANGES = /^changes-.+\.jsonl$/;
 /** the install id of the PC of this name */
 const idOf = (from: string) => `pc-${from.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'other'}`;
@@ -32,8 +34,17 @@ export class OtherPC {
         }
     return out;
   }
-  private view() { const v = new Combined(); for (const l of this.lines()) v.add(l); return v; }
-  private nextSeq(pc: string) { return Math.max(0, ...this.lines().filter((l) => l.pc === pc).map((l) => l.seq)) + 1; }
+  private view(lines = this.lines()) {
+    const view = new Combined();
+    for (const line of lines) view.add(line);
+    return view;
+  }
+
+  private nextSeq(pc: string, lines = this.lines()) {
+    let last = 0;
+    for (const line of lines) if (line.pc === pc) last = Math.max(last, line.seq);
+    return last + 1;
+  }
   /** Append one line from this PC, to the deal's file (or the general one): `make` is given the line's number. */
   private write(who: Who, deal: string | undefined, make: (seq: number, pc: string) => Partial<Line>, seq?: number): Line {
     const pc = idOf(who.from); const n = seq ?? this.nextSeq(pc);
@@ -53,16 +64,38 @@ export class OtherPC {
    * A change to an existing record, made without knowledge of this PC's latest version of it. Content that is the same as
    * the version here is not a clash; anything else stands beside it, on that record only, until a person chooses.
    */
-  edit(kind: RecordKind, id: string, data: unknown, who: Who): 'same' | 'conflict' | 'missing' {
-    const v = this.view(); if (this.missing(v, kind, id)) return 'missing';
-    const base = this.knew(v, kind, id);
-    v.add(this.write(who, this.dealOf(v, kind, id, data), (seq, pc) => ({ recs: [{ kind, id, ver: `${pc}.${seq}.0`, base, data, schema: CURRENT_SCHEMA }] })));
-    return v.state(kind, id).heads.length > 1 ? 'conflict' : 'same';
+  edit(kind: RecordKind, id: string, data: unknown, who: Who): EditOutcome {
+    return this.editMany(kind, [{ id, data }], who)[0];
+  }
+
+  /** One snapshot for a synchronous series of peer edits, with one journal line per edit as usual. */
+  editMany(kind: RecordKind, edits: readonly PeerEdit[], who: Who): EditOutcome[] {
+    return this.writeMany(kind, edits, who, CURRENT_SCHEMA, true);
+  }
+
+  /** One snapshot for a synchronous series of changes that saw the last version. */
+  changeMany(kind: RecordKind, edits: readonly PeerEdit[], who: Who, schema = CURRENT_SCHEMA) {
+    this.writeMany(kind, edits, who, schema, false);
+  }
+
+  private writeMany(kind: RecordKind, edits: readonly PeerEdit[], who: Who, schema: number, crossed: boolean) {
+    const lines = this.lines();
+    const view = this.view(lines);
+    let next = this.nextSeq(idOf(who.from), lines);
+    return edits.map(({ id, data, at }): EditOutcome => {
+      if (crossed && this.missing(view, kind, id)) return 'missing';
+      const base = crossed ? this.knew(view, kind, id) : view.state(kind, id).tips;
+      const actor = at ? { ...who, at } : who;
+      const line = this.write(actor, this.dealOf(view, kind, id, data), (seq, pc) => ({
+        schema, recs: [{ kind, id, ver: `${pc}.${seq}.0`, base, data, schema }],
+      }), next++);
+      view.add(line);
+      return view.state(kind, id).heads.length > 1 ? 'conflict' : 'same';
+    });
   }
   /** An ordinary change to an existing record, made after this PC's latest version of it had arrived, by a build whose records have `schema`. */
   change(kind: RecordKind, id: string, data: unknown, who: Who, schema = CURRENT_SCHEMA) {
-    const v = this.view(); const base = v.state(kind, id).tips;
-    this.write(who, this.dealOf(v, kind, id, data), (seq, pc) => ({ schema, recs: [{ kind, id, ver: `${pc}.${seq}.0`, base, data, schema }] }));
+    this.changeMany(kind, [{ id, data }], who, schema);
   }
   /** A delete made without knowledge of this PC's latest version: both stand until a person chooses. */
   remove(kind: RecordKind, id: string, who: Who): 'conflict' | 'missing' {

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { readFileSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
@@ -9,10 +10,9 @@ import { isFullDataRoomPath } from '../../src/domain/dataRoomPath';
 import { resultValue } from '../../src/domain/result';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { memFolder } from '../adapters/memFolder';
-import { processTimeout } from '../deadlines';
 import { folder, idOf, keepLines, pc, pdf, put, tmp } from './docsKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const refusal = { ok: false, error: { kind: 'rejected', message: 'Give the full path of the data room folder' } };
 

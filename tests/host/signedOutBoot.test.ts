@@ -1,6 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { afterEach, expect, test, vi } from 'vitest';
 import { expectOk } from '../expectOk';
-import { afterEach, expect, test } from 'vitest';
 import { StandInService } from '../../src/backend/service';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { ok, resultValue } from '../../src/domain/result';
@@ -9,7 +10,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { fixture, processTimeout, seed, waitedTestTimeout } from './hostLifecycleHarness';
+import { fixture, processTimeout, seed, processWait } from './hostLifecycleHarness';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -32,11 +33,7 @@ function northStandIn(holder: { get(): Promise<string> }) {
   return service;
 }
 
-// A slow disk (Windows flushes of up to 1.9 s, #131) can hold the host's sign-in past a short wait, so it gets the
-// shared deadline; the tests' own deadline is above it.
-const READY_WAIT_MS = processTimeout;
-
-async function waitFor(check: () => boolean, ms = READY_WAIT_MS) {
+async function waitFor(check: () => boolean, ms = processWait.timeout) {
   for (const start = Date.now(); !check() && Date.now() - start < ms;) await new Promise((r) => setTimeout(r, 25));
   return check();
 }
@@ -59,7 +56,7 @@ test('a host with a saved folder and nobody signed in starts, and a sign-in brin
   expect(store.get().models).toEqual([]);
   resultValue(await signin.paste('a-key'));
   expect(await waitFor(() => store.get().models.length > 0)).toBe(true);
-}, waitedTestTimeout);
+}, processTimeout);
 
 test('a write is refused before sign-in and while the session reloads, then goes through', async () => {
   const options = fixture();
@@ -95,7 +92,7 @@ test('a write is refused before sign-in and while the session reloads, then goes
   release();
   expect(await waitFor(() => store.get().models.length > 0 && store.readOnly() === null)).toBe(true);
   expectOk(await create());
-}, waitedTestTimeout);
+}, processTimeout);
 
 test('a saved sign-in being renewed counts as signed in for the session load, so it waits for the renewal', () => {
   const holder = tokenHolder({ waitMs: 0 });
@@ -117,3 +114,6 @@ test('listing models for the session waits for a saved sign-in\'s renewal instea
   holder.set('renewed', { kind: 'apiKey', renewed: true });
   expect((await listing).models.length).toBeGreaterThan(0);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

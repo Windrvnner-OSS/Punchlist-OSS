@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
 import { createHmac } from 'node:crypto';
@@ -7,7 +8,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { duplexPair, type Duplex } from 'node:stream';
 import { expect, test, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { connectOrStart } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 import * as localSocket from '../../src/host/localSocket';
@@ -15,7 +15,7 @@ import { installIdentity } from '../../src/host/ownership';
 import { publishPublicHostKey } from '../../src/host/publicHostKey';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 vi.mock('../../src/control', async (importOriginal) => {
   const module = await importOriginal<typeof import('../../src/control')>();
@@ -131,7 +131,7 @@ test('a matching proof admits catalog dispatch and every connection uses a fresh
     expectOk(accepted);
     if (accepted.ok) await accepted.value.close();
   });
-}, 15_000);
+});
 
 test.each(['missing proof', 'wrong proof', 'changed host epoch', 'missing local record'] as const)(
   'rejects %s before providing a catalog channel',
@@ -150,5 +150,4 @@ test.each(['missing proof', 'wrong proof', 'changed host epoch', 'missing local 
       expect(await attempt.result).toMatchObject({ ok: false, error: { reason: 'unavailable' } });
     }, condition !== 'missing local record');
   },
-  15_000,
 );

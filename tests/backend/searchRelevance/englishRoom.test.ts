@@ -1,3 +1,4 @@
+import { processDeadlines } from '../../setup/processDeadlines';
 // @vitest-environment node
 import { createHash } from 'node:crypto';
 import { beforeAll, expect, it, vi } from 'vitest';
@@ -5,9 +6,8 @@ import { indexWords } from '../../../src/backend/words';
 import boilerplate from './data/boilerplate.json';
 import pairs from './data/englishPairs.json';
 import { buildEnglishRoom } from './englishRoom';
-import { processTimeout } from '../../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 type EnglishRoom = ReturnType<typeof buildEnglishRoom>;
 let room: EnglishRoom;

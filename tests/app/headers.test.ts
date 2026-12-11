@@ -1,8 +1,7 @@
 // A due diligence log rarely starts in cell A1: there is a title, some padding, sometimes a cover sheet.
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
-import { readCsv } from '../../src/domain/sheets';
-import { tableFrom, type Sheet } from '../../src/domain/sheets';
+import { readCsv, tableFrom, type Sheet } from '../../src/domain/sheets';
 import { findHeaderRow, suggestMapping, prepareImport } from '../../src/domain/importExport';
 
 const LOG = [['#', 'Question', 'Response', 'Status'], [1, 'First question', '', ''], [2, 'Second question', 'Yes', 'Answered']];

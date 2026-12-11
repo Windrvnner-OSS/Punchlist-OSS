@@ -1,4 +1,3 @@
-import { chained } from '../domain/errors';
 import { CURRENT_SCHEMA, type Envelope, schemaOf, type Operation } from '../domain/model';
 import { errorText, fail, ok, type Failure, type Result } from '../domain/result';
 import type { Loaded, Transaction } from '../ports';
@@ -6,7 +5,7 @@ import { noted } from '../ports/errorNotes';
 import { JournalFile } from './journalFile';
 import type { JournalFolder } from './journalFolder';
 import { encodeJournalFrame, type JournalMutation } from './journalFrames';
-import { CHANGED, full, NEWER } from './repositoryFailures';
+import { CHANGED, diskFull, full, NEWER } from './repositoryFailures';
 
 type JournalChanges = Pick<Transaction, 'writes' | 'deletes'>;
 type FailedWrite = { key: string; frame: Buffer; revs: Record<string, number> };
@@ -22,10 +21,10 @@ const same = (left: Envelope | undefined, right: Envelope | undefined) =>
   left === right || JSON.stringify(left) === JSON.stringify(right);
 function storageFailure(error: unknown): Failure {
   if (!full(error)) {
-    return { kind: 'failed', message: errorText(error) };
+    return { kind: 'failed', message: 'The undo journal could not be written', cause: errorText(error) };
   }
   noted(error, 'writing the journal');
-  return { kind: 'storageFull', message: errorText(chained('The disk is full', error)) };
+  return diskFull(error);
 }
 
 export class Journal {

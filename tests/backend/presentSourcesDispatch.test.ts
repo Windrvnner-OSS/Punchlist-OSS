@@ -1,7 +1,8 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { nodeAi } from '../../src/backend/ai';
 import { modelDocumentListing } from '../../src/backend/modelDocumentListing';
 import {
@@ -491,3 +492,6 @@ it.each(['remote', 'unreadable'])('names a %s document when asked to read its fo
     await ai.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 /**
  * The chat's search of the records the app holds (findings and the Q&A log), at deal scale: ranked by the document
@@ -20,9 +21,8 @@ import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { qaRow } from '../../src/backend/qaRow';
 import { expectFencedEvidence } from './fence';
 import { qid } from './reviewKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the settings the chat reads when its options give none; a test sets the ones it needs */
 const setting = vi.hoisted(() => ({ compactAt: 125_000, searchPage: 25 }));

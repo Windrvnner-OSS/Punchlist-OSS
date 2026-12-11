@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from './toolProcess';
 import { readFileSync } from 'node:fs';
 import { isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
@@ -12,7 +12,7 @@ export function parseProcStat(text: string): { state: string; start: string | nu
 }
 
 /** The parsed `/proc/<pid>/stat`, or null when there is no such process. */
-function linuxStat(pid: number): ReturnType<typeof parseProcStat> | null {
+export function linuxStat(pid: number): ReturnType<typeof parseProcStat> | null {
   try {
     return parseProcStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch (error) {
@@ -28,20 +28,26 @@ const runTool: RunTool = (file, args, { timeout }) => execFileSync(file, args, {
   encoding: 'utf8', timeout, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
 });
 
+type ToolFailure = { status?: number | null; stderr?: unknown };
+type StartTimeCommand = {
+  file: string;
+  args: string[];
+  timeout: number;
+  foundNoProcess: (error: ToolFailure) => boolean;
+};
+
+export const startTimeOutput = (output: string): string | null => output.trim() || null;
+
 /** `ps` prints nothing and exits 1 for a pid that does not exist; every other failure is a failure. */
-const psFoundNoProcess = (error: { status?: number | null; stderr?: unknown }) =>
+const psFoundNoProcess = (error: ToolFailure) =>
   error.status === 1 && String(error.stderr ?? '').trim() === '';
 
 /** A tool's output, or null when it prints none (or `foundNoProcess` says its failure means no such process). */
-function toolOutput(
-  run: RunTool, command: { file: string; args: string[]; timeout: number },
-  foundNoProcess: (error: { status?: number | null; stderr?: unknown }) => boolean = () => false,
-): string | null {
+function toolOutput(run: RunTool, command: StartTimeCommand): string | null {
   try {
-    const text = run(command.file, command.args, { timeout: command.timeout }).trim();
-    return text === '' ? null : text;
+    return startTimeOutput(run(command.file, command.args, { timeout: command.timeout }));
   } catch (error) {
-    if (foundNoProcess(error as { status?: number | null; stderr?: unknown })) return null;
+    if (command.foundNoProcess(error as ToolFailure)) return null;
     throw error; // the tool failed or was cut off: the caller is told
   }
 }
@@ -60,17 +66,22 @@ interface StartTimeTools {
  */
 export function processStartTime(pid: number, { platform = process.platform, run = runTool }: StartTimeTools = {}) {
   if (platform === 'linux') return linuxStat(pid)?.start ?? null;
+  return toolOutput(run, startTimeCommand(pid, platform));
+}
+
+/** The same external lookup is used by synchronous and deadline-owned process identity checks. */
+export function startTimeCommand(pid: number, platform: Exclude<NodeJS.Platform, 'linux'>): StartTimeCommand {
   if (platform === 'win32') {
-    // No output and exit 0 mean no such process (error id NoProcessFoundForGivenId). Any other failure, such as
-    // Access is denied, is rethrown by the script, so PowerShell exits 1 and `toolOutput` throws it.
+    // No output and exit 0 mean no such process. Other failures keep their status and original stderr.
     const get = `$p = Get-Process -Id ${pid} -ErrorAction Stop`;
     const missing = "$_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenId*'";
     const find = `try { ${get} } catch { if (${missing}) { exit 0 } throw }`;
     const script = `$ErrorActionPreference = 'Stop'; ${find}; $p.StartTime.ToFileTimeUtc()`;
     const args = ['-NoProfile', '-NonInteractive', '-Command', script];
-    return toolOutput(run, { file: 'powershell.exe', args, timeout: 10_000 });
+    return { file: 'powershell.exe', args, timeout: 10_000, foundNoProcess: () => false };
   }
-  return toolOutput(run, { file: 'ps', args: ['-o', 'lstart=', '-p', String(pid)], timeout: 5000 }, psFoundNoProcess);
+  const args = ['-o', 'lstart=', '-p', String(pid)];
+  return { file: 'ps', args, timeout: 5_000, foundNoProcess: psFoundNoProcess };
 }
 
 /** Whether the process has ended but is not yet collected by its parent (Linux), so it holds nothing any more. */

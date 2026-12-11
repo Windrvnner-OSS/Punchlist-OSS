@@ -1,8 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { MemoryFailures } from '../adapters/failures';
 import { ask, deal, FA, OTHER, searchFor, searching, setup, SIDE, val, type Call, quoted } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { qid, agentFinds, expectAskedAgainNaming } from './reviewKit';
 import {
   citeAll,
@@ -10,7 +10,7 @@ import {
   question,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('documents by their permanent id (#1162)', () => {
   it('a reply citing a docId and a page resolves to that document', async () => {

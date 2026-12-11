@@ -1,5 +1,7 @@
 // "Undo last import" in the Q&A ⋯ menu: the last import on this PC is taken back at any time after, as far as it
 // still can. Everything here at deal scale: a 2,000-question log, imported again by Append or by Merge from the wrong file.
+import { diligenceQuestions } from '../backend/dealList';
+import { scaleQuestionText } from '../fixtures/qaScale';
 import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
@@ -38,13 +40,24 @@ function make(d: Disk = disk()) {
   return { store, d };
 }
 const PARTIES = ['Lender counsel', 'Bidder 1', 'Bidder 2', 'Sponsor'];
-const TOPICS = ['revenue by customer', 'EBITDA adjustments', 'change of control clauses', 'pending litigation', 'pension deficit', 'capex plan', 'working capital peg', 'key employee retention'];
 /** a deal's question list as a file: n rows, each its own wording, number and party; every fifth row answered */
-const rows = (n: number, answer = (i: number) => (i % 5 === 0 ? `See data room folder 3.${i}` : '')) => Array.from({ length: n }, (_, i) => ({ n: i + 1, text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`, askedBy: PARTIES[i % PARTIES.length],
-  received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '' as const, response: answer(i), respondedBy: answer(i) ? 'Target' : '', responded: '', status: '' as const }));
+const wording = diligenceQuestions();
+const rows = (count: number, answer = (index: number) => index % 5 === 0 ? `See data room folder 3.${index}` : '') =>
+  Array.from({ length: count }, (_, index) => ({
+    n: index + 1,
+    text: scaleQuestionText(index),
+    askedBy: PARTIES[index % PARTIES.length],
+    received: '2026-11-02',
+    workstream: index % 2 ? 'Legal' : 'Financial',
+    priority: '' as const,
+    response: answer(index),
+    respondedBy: answer(index) ? 'Target' : '',
+    responded: '',
+    status: '' as const,
+  }));
 const run = async (store: Store, cmd: any, input: any) => {
   const r = await store.dispatch(cmd, input);
-  expectOk(r);
+  expectOk(r, JSON.stringify(!r.ok && r.error));
   return r as any;
 };
 async function deal2000(d?: Disk) {
@@ -74,14 +87,14 @@ describe('Undo last import', () => {
     expect(lastImport(store.get(), dealId)).toBeUndefined();
     const again = await store.dispatch(UndoLastImport, { dealId }); expect(!again.ok && again.error.message).toBe('No import to undo');
     expect(qs(store, dealId)).toHaveLength(2000);
-  }, 120_000);
+  });
 
   it('a Merge from the wrong file that overwrote 500 responses puts them back; questions changed since are left and named', async () => {
     const { store, dealId } = await deal2000();
     const was = Object.fromEntries(qs(store, dealId).map((q) => [q.n, q.response]));
     const wrong = rows(2000, (i) => (i < 500 ? `Superseded answer from the other deal, ${i}` : i % 5 === 0 ? `See data room folder 3.${i}` : ''));
     const newRows = rows(30).map((row, index) => ({
-      ...row, n: 3000 + index, text: `Confirm the escrow release mechanics, point ${index + 1}.`,
+      ...row, n: 3000 + index, text: wording[index],
     }));
     const imp = await run(store, ImportQuestions, { dealId, rows: [...wrong, ...newRows] });
     expect(lastToast(store)).toBe('Imported · 30 new · 500 updated');
@@ -111,20 +124,20 @@ describe('Undo last import', () => {
     expect(qs(store, dealId)).toHaveLength(2001);
     expect(deletedOf(store.get(), dealId, 'question')).toHaveLength(29);
     expect(lastImport(store.get(), dealId)).toBeUndefined();
-  }, 120_000);
+  });
 
   it('a Merge with nothing changed since is taken back whole: its new questions deleted, the 500 it updated put back', async () => {
     const { store, dealId } = await deal2000();
     const before = qs(store, dealId).map((q) => JSON.stringify({ ...q, rev: 0, updatedAt: '' }));
     const wrong = rows(2000, (i) => (i < 500 ? `Superseded answer from the other deal, ${i}` : i % 5 === 0 ? `See data room folder 3.${i}` : ''));
     const newRows = rows(30).map((row, index) => ({
-      ...row, n: 3000 + index, text: `Confirm the escrow release mechanics, point ${index + 1}.`,
+      ...row, n: 3000 + index, text: wording[index],
     }));
     await run(store, ImportQuestions, { dealId, rows: [...wrong, ...newRows] });
     await run(store, UndoLastImport, { dealId });
     expect(lastToast(store)).toBe('Import undone · 30 to Deleted · 500 back as they were');
     expect(qs(store, dealId).map((q) => JSON.stringify({ ...q, rev: 0, updatedAt: '' }))).toEqual(before);
-  }, 120_000);
+  });
 
   it('names at most 50 changed questions, then how many more; a new question deleted since is already gone and not named', async () => {
     const { store, dealId } = await deal2000();
@@ -136,7 +149,7 @@ describe('Undo last import', () => {
     expect(lastToast(store)).toBe(`Import undone, except 60 changed since: ${edited.slice(0, 50).map((n) => `Q${n}`).join(', ')} and 10 more`);
     expect(qs(store, dealId)).toHaveLength(2060);
     expect(deletedOf(store.get(), dealId, 'question')).toHaveLength(1940);
-  }, 120_000);
+  });
 
   it('when everything the import wrote has changed since, nothing is written and the import stays offered', async () => {
     const { store, dealId } = await deal2000();
@@ -151,7 +164,7 @@ describe('Undo last import', () => {
     );
     expect(byN(store, dealId, 1).response).toBe('Typed 1');
     expect(lastImport(store.get(), dealId)).toBeDefined();
-  }, 120_000);
+  });
 
   it('a deleted question the import brought back is deleted again, and one it brought back that was edited since stays', async () => {
     const { store, dealId } = await deal2000();
@@ -163,7 +176,7 @@ describe('Undo last import', () => {
     expect(lastToast(store)).toBe('Import undone, except 1 changed since: Q8');
     expect(byN(store, dealId, 7)).toBeUndefined(); expect(byN(store, dealId, 8).workstream).toBe('Tax');
     expect(deletedOf(store.get(), dealId, 'question').map((t) => (t.snapshot as { n: number }).n)).toEqual([7]);
-  }, 120_000);
+  });
 
   it('a response whose finding changed since is left with it, so the question and the finding still agree', async () => {
     const { store, dealId } = await deal2000();
@@ -183,7 +196,7 @@ describe('Undo last import', () => {
     expect(lastToast(store)).toBe('Import undone, except 1 changed since: Q2001');
     expect(byN(store, dealId, 2001).response).toBe('Consent needed from the supplier'); expect(store.get().findings[f.id].updated).toBe(true);
     expect(byN(store, dealId, 2).response).toBe('');
-  }, 120_000);
+  });
 
   it.each(['notice Undo', 'Undo last import'])('a finding it left keeps later edits: %s (#50)', async (how) => {
     const { store, dealId } = await deal2000();
@@ -206,7 +219,7 @@ describe('Undo last import', () => {
     const after = store.get().findings[f.id];
     expect([after.title, after.body, after.updated]).toEqual([edited.title, edited.body, true]);
     expect(qs(store, dealId).map((q) => q.response)).toEqual(before);
-  }, 120_000);
+  });
 
   it('stays on offer after a restart and after 300 later actions, which prune the journal', async () => {
     const d = disk(); const { store, dealId } = await deal2000(d);
@@ -220,7 +233,7 @@ describe('Undo last import', () => {
     expect(lastImport(again.get(), dealId)?.id).toBe(imp);
     await run(again, UndoLastImport, { dealId });
     expect(qs(again, dealId)).toHaveLength(2000);
-  }, 240_000);
+  });
 
   it('a deleted deal\'s last import is let go when the journal is pruned', async () => {
     const { store, dealId } = await deal2000();
@@ -232,7 +245,7 @@ describe('Undo last import', () => {
     const q = qs(store, other)[0];
     for (let i = 0; i < 300; i++) await run(store, EditQuestionField, { dealId: other, questionId: q.id, field: 'workstream', value: i % 2 ? 'Tax' : 'Legal' });
     expect(store.get().ops[imp]).toBeUndefined();
-  }, 240_000);
+  });
 
   it('an import refused as storage full keeps its rows, also after a restart, and Retry brings it in whole', async () => {
     const d = disk(); const { store } = make(d); await store.boot(); await run(store, CreateDeal, { name: 'Proseware', folders: [] });
@@ -247,7 +260,7 @@ describe('Undo last import', () => {
     await again.retryOp(failed.id);
     expect(qs(again, dealId)).toHaveLength(2000);
     expect(lastImport(again.get(), dealId)?.input).toEqual({ dealId });
-  }, 120_000);
+  });
 
   it('the last import stays in the journal while a newer one is still being written', async () => {
     const { store, dealId } = await deal2000();
@@ -260,5 +273,5 @@ describe('Undo last import', () => {
     (store as unknown as { set(s: unknown): void }).set({ ...s, ops: { ...s.ops, [pend.id]: pend } });
     for (let i = 0; i < 300; i++) await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, 1 + (i % 50)).id, field: 'workstream', value: i % 2 ? 'Tax' : 'Legal' });
     expect(store.get().ops[imp]).toBeDefined();
-  }, 240_000);
+  });
 });

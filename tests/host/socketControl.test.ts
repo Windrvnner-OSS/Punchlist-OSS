@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,7 +21,7 @@ import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrame
 import { hostStopPeer } from '../../src/host/stopPeer';
 import { answerAsHost } from './publicHelloHost';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 vi.mock('../../src/host/localSocket', () => ({ connectLocal: vi.fn() }));
 vi.mock('../../src/control', async (original) => {

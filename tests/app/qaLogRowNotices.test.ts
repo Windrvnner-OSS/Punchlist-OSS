@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -9,33 +10,25 @@ import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import type { SheetEdit } from '../../src/domain/sheets';
+import { scaleQuestionText } from '../fixtures/qaScale';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
 import { files, PATH } from './qaLogFixture';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const SIZE = 2000;
 const CONFLICTS = 120;
 const columns = ['No.', 'Question', 'Response', 'Submitted by', 'Status', 'Priority', 'Workstream'];
 const mapping = suggestMapping(columns);
 
-function wording(index: number): string {
-  const clause = Math.floor(index / 4) + 1;
-  switch (index % 4) {
-    case 0: return `Does clause ${clause} of the credit agreement require lender consent to an asset sale?`;
-    case 1: return `Provide the list of insured assets referenced by exception ${clause} of the coverage schedule.`;
-    case 2: return `Which entity guarantees the payment obligations in item ${clause} of the guarantee schedule?`;
-    default: return `Confirm when the escalation in section ${clause} of the supply contract takes effect.`;
-  }
-}
 
 async function linkedWorkbook(size = SIZE, numberOffset = 0) {
   const app = recoveryApp();
   const dealId = await recoveryDeal(app);
   const { store } = app;
   const rows = Array.from({ length: size }, (_, index) => [
-    String(index + numberOffset + 1), wording(index), 'Original answer', 'Lender A', 'Open', 'High', 'Financing',
+    String(index + numberOffset + 1), scaleQuestionText(index), 'Original answer',
+    'Lender A', 'Open', 'High', 'Financing',
   ]);
   const workbook = files({}, [columns, ...rows]);
   store.services.qaLogs = workbook.f;
@@ -98,7 +91,7 @@ it('reports workbook-only rows and unheld cells without blocking competing respo
     { kind: 'cell', row: SIZE + 2, col: 1, value: 'Only in the workbook?' },
   ]);
   const first = {
-    row: 2, text: wording(0), cells: [
+    row: 2, text: scaleQuestionText(0), cells: [
       { field: 'priority', value: 'Escalate first' }, { field: 'status', value: 'Pending lender' },
     ],
   };
@@ -163,7 +156,7 @@ it('reports a cleared response on an Answered question without overwriting it or
   ]);
   expect(await updateQaLog(store, dealId)).toMatchObject({
     kind: 'updated', counts: { changed: 1, unread: 1 },
-    unread: [{ row: 1501, text: wording(1499), cells: [{ field: 'response', value: '' }] }],
+    unread: [{ row: 1501, text: scaleQuestionText(1499), cells: [{ field: 'response', value: '' }] }],
   });
   expect(store.get().questions[questionId]).toMatchObject({
     response: 'Original answer', status: 'answered', workstream: 'Debt covenants',

@@ -24,7 +24,7 @@ async function exportedCommands() {
   const files = sourceFiles(commandsDir).filter((f) => f !== listFile);
   const found: { file: string; name: string }[] = [];
   for (const file of files) {
-    const module = await import(file);
+    const module = await import(path.resolve(file));
     for (const value of Object.values(module)) {
       if (!looksLikeCommand(value)) continue;
       found.push({ file: path.relative(commandsDir, file), name: (value as { name: string }).name });

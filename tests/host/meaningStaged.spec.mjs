@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { runSync } from '../plainNodeSync.mjs';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
@@ -23,7 +23,11 @@ async function launch(models) {
       await bundle.close();
     }
     const bundled = join(program, 'meaning-models');
-    execFileSync(process.execPath, [runner, bundled, program, scratch], { stdio: 'inherit', timeout: 180_000 });
+    const result = runSync(process.execPath, [runner, bundled, program, scratch], {
+      stdio: 'inherit', timeout: 180_000,
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`Staged model smoke failed: ${result.signal ?? result.status}`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

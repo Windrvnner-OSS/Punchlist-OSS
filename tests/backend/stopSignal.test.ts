@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a model call ends when the request it serves is stopped, on every connector, instead of running to its
 // own time limit and saving its reply afterwards. The stand-ins never answer; only the stop can end the call.
@@ -11,9 +12,8 @@ import { openAiService } from '../../src/backend/openai';
 import { callSignal, tokenHolder, withoutSignInRequest, withStopSignal } from '../../src/backend/signInToken';
 import { isStopCut } from '../../src/backend/stopped';
 import { deferred } from '../fixtures/deferred';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 /** A fetch that never answers and records its signal, so the test can stop the request mid-call. */

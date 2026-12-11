@@ -1,12 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { it, expect, vi } from 'vitest';
 import * as textEncoding from '../../src/domain/textEncoding';
-import { processTimeout } from '../deadlines';
 import { room, put, pc, indexAll, idOf, val } from './docsKit';
 import { observeImmediateTurns } from './immediateTurns';
 
 // Real-disk tests can exceed Vitest's default on a loaded CI shard.
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it('lets the event loop run while opening a cited cell in a large CSV (#444)', async () => {
   const { root, vdr } = room();

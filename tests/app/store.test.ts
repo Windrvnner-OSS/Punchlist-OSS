@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { runIntent } from './runNoticeAction';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
@@ -14,10 +15,9 @@ import {
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { MemoryLocal } from '../adapters/local';
 import type { Repository } from '../../src/ports';
-import { processTimeout } from '../deadlines';
 import { createStoreFixture } from './storeFixture';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const { makeStore, clock, resetIds, advanceClock } = createStoreFixture();
 

@@ -27,13 +27,49 @@ const outsideAccessOn = {
   },
 };
 
+/** @param {string} script @param {string} source @param {string} id */
+export function stopProofObservation(script, source, id) {
+  const watcher = new RegExp("noted\\(error, 'looking at the rounds'\\); /\\* looked at again next time \\*/ }\\r?\\n"
+    + "    finally \\{ looking = false;", 'g');
+  const sites = [
+    {
+      file: '/src/host/main.ts', anchor: 'return async ({ id, method, payload, bytes }: CatalogFrame) => {',
+      observer: 'observeProofDisconnect',
+      append: 'if (method === "catalog.dispatch") observeProofDisconnect(payload, peer.signal);',
+    },
+    {
+      file: '/src/app/actions/lookForNewDocuments.ts', anchor: 'const look = freshenOutcome(store, input.dealId);',
+      observer: 'observeProofScanJoined', append: 'observeProofScanJoined();',
+    },
+    {
+      file: '/src/backend/localChanges.ts', anchor: 'this.local.write(sidecar, JSON.stringify(values));',
+      observer: 'observeProofPending', append: 'observeProofPending(sidecar, values);',
+    },
+    {
+      file: '/src/backend/ai.ts', anchor: watcher,
+      observer: 'observeProofWatch', append: 'observeProofWatch();',
+    },
+  ];
+  const site = sites.find(({ file }) => id.endsWith(file));
+  if (!site) return;
+  const { file, anchor, observer, append } = site;
+  let matches = 0;
+  const code = source.replaceAll(anchor, (matched) => {
+    matches++;
+    return `${matched} ${append}`;
+  });
+  if (matches !== 1) throw new Error(`Expected one proof observation point in ${file}`);
+  const use = `import { ${observer} } from ${JSON.stringify(script)};\n`;
+  return { code: use + code, map: null };
+}
 /**
  * A test build's host answers model asks from a scripted module instead of the empty stand-in (#1739). The module
- * exports `standInScript`; the shipped build never has one.
+ * exports `standInScript` and may observe lifecycle boundaries. The shipped build never imports it.
  * @param {string} script
+ * @param {boolean} observeStopProof
  * @param {number | undefined} proofPageSize
  */
-const scriptedStandIn = (script, proofPageSize) => ({
+const scriptedStandIn = (script, observeStopProof, proofPageSize) => ({
   name: 'scripted-stand-in',
   enforce: 'pre',
   /** @param {string} source @param {string} id */
@@ -48,6 +84,10 @@ const scriptedStandIn = (script, proofPageSize) => ({
       const page = /(searchPage: count\(\s*)25\b/;
       if (!page.test(code)) throw new Error('control.ts no longer declares searchPage as expected');
       return { code: code.replace(page, (_match, prefix) => prefix + String(proofPageSize)), map: null };
+    }
+    if (observeStopProof) {
+      const observation = stopProofObservation(script, source, id);
+      if (observation) return observation;
     }
     if (!id.endsWith('/src/host/hostModel.ts')) return;
     const anchor = "new StandInService(() => '', '')";
@@ -64,12 +104,14 @@ const scriptedStandIn = (script, proofPageSize) => ({
  * @param {string} outDir
  * The meaning search models are bundled only when `models` is given: `npm run cli:build` passes it, so no test build
  * downloads them.
- * @param {{ realModel?: boolean, standIn?: string, proofPageSize?: number,
- * models?: Parameters<typeof bundleMeaningModels>[1] }} options
+ * @param {{ realModel?: boolean, standIn?: string, observeStopProof?: boolean, proofPageSize?: number,
+ *   models?: Parameters<typeof bundleMeaningModels>[1] }} options
  */
-export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn, models, proofPageSize } = {}) {
+export async function buildCli(
+  outDir = 'dist-cli', { realModel = true, standIn, observeStopProof = false, models, proofPageSize } = {},
+) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, proofPageSize)] : [])];
+  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn, observeStopProof, proofPageSize)] : [])];
   const define = { __REAL_MODEL__: String(realModel) };
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir, banner) => build({

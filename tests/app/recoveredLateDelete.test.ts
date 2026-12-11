@@ -7,7 +7,7 @@ import { DeleteQuestion, EditQuestionField, SetResponse } from '../../src/app/co
 import { LogRepository } from '../../src/backend/logRepository';
 import type { Question } from '../../src/domain/model';
 import type { Transaction } from '../../src/ports';
-import { okd, syncAll, twoPcs, type PC } from './pcs';
+import { okd, syncHeld, twoPcs, type PC } from './pcs';
 
 function holdDeletes(pc: PC, questionId: string) {
   const transaction = pc.repo.transaction.bind(pc.repo);
@@ -52,7 +52,7 @@ async function withHeldDelete(check: (world: Recovery) => Promise<void>, windows
     }
     await expect.poll(() => held.length).toBe(windows);
     okd(await A.store.dispatch(DeleteDeal, { dealId, typedName: A.store.get().deals[dealId].name }));
-    await syncAll(A, B);
+    await syncHeld(A, B);
     const copy = () => Object.values(B.store.get().deals).find((deal) => deal.name.endsWith('(recovered)'));
     await expect.poll(copy).toBeDefined();
     const copyId = copy()!.id;

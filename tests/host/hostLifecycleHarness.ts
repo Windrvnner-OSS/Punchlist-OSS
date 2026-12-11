@@ -1,5 +1,5 @@
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
-import { fork } from 'node:child_process';
+import { proofHostStart, type ProofHostHandoff, startChild, stopLifecycleHost } from '../processChild';
 import { once } from 'node:events';
 import { createServer, type Socket } from 'node:net';
 import path from 'node:path';
@@ -31,9 +31,21 @@ import { normalizeFixtureSource, replaceFixtureSource as replace } from './fixtu
 
 const resources: (() => void | Promise<unknown>)[] = [];
 
-afterEach(async () => {
+async function cleanResources() {
   for (const clean of resources.splice(0).reverse()) await clean();
-}, processTimeout);
+}
+
+let lifecycleCleanupRegistered = false;
+
+/** Suites that launch a host also need an admitted budget to stop it, including after an assertion fails. */
+export function registerLifecycleHostCleanup() {
+  lifecycleCleanupRegistered = true;
+  afterEach(cleanResources, processTimeout);
+}
+
+afterEach(async () => {
+  if (!lifecycleCleanupRegistered) await cleanResources();
+});
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -66,11 +78,7 @@ export function fixture() {
 
 const fixtureModule = path.resolve('tests/host/hostLifecycleProcess.mjs');
 export const base = Date.UTC(2026, 11, 3);
-export { processTimeout, waitedTestTimeout } from '../deadlines';
-// A host test that converts a workbook launches LibreOffice 6 to 8 times; the Windows job measured 0.6 to 1 s for a
-// read and 1.2 to 4.5 s for a workbook write per launch, and 8 to 15 s per test (14 to 22 s on a busier run), against
-// under 4 s on Linux. The deadline is about 2.7 times the slowest of these (22 s).
-export const workbookTimeout = 60_000;
+export { processTimeout, processWait } from '../deadlines';
 export let output: string;
 
 // @ts-expect-error The injected clock runs as standalone JavaScript.
@@ -109,6 +117,11 @@ const fixtureImports = `
 
 function instrumentRequests(source: string) {
   source = replace(source, 'assertControl();', 'assertControl(); fixture = await setup();');
+  const request = "void stop.request(socket, frame).catch((error) => "
+    + "endPeer(socket, error, 'answering a stop request'));";
+  source = replace(source, request, `${request}
+    if (stop.holds(socket)) fixture.control.send('stop registered', frame.id);
+  `);
   source = replace(source, "await writeFrame(socket, { kind: 'response', id,", `
     if (id === 'detached switch') fixture.control.send('detached response write', id);
     if (fixture.holdPublic) {
@@ -199,10 +212,15 @@ function instrumentShutdown(source: string) {
 }
 
 function instrumentConnector(source: string) {
-  return `export { resolveInstall } from './install';\n` + replace(source, 'child.unref();', `
+  const identityImport = "import { holdsProcess } from '../backend/processIdentity';";
+  const withIdentity = replace(source, identityImport,
+    "import { holdsProcess, processStartTime } from '../backend/processIdentity';");
+  return `export { resolveInstall } from './install';\n` + replace(withIdentity, 'child.unref();', `
     child.unref();
     if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
-      process.send({ kind: 'host pid', value: child.pid });
+      const pid = child.pid;
+      const start = pid === undefined ? null : processStartTime(pid);
+      process.send({ kind: 'host identity', value: { pid, start } });
       child.once('exit', (code, signal) => process.send({ kind: 'host exit', value: { code, signal } }));
     }
   `);
@@ -256,21 +274,22 @@ async function launchFixtureCaller(
   await once(server, 'listening');
   const connected = once(server, 'connection');
   const port = (server.address() as { port: number }).port;
-  const caller = fork(fixtureModule, [path.join(directory, 'connect.mjs'), options.home], {
-    execArgv: [],
-    serialization: 'advanced',
-    env: {
-      ...process.env, PUNCHLIST_FIXTURE_PORT: String(port), PUNCHLIST_FIXTURE_TIME: String(time),
-      PUNCHLIST_FIXTURE_SHARED: options.folder, ...extra,
+  const ipc = messages(undefined, (message: object) => caller.send(message));
+  const caller = startChild({
+    name: 'the host lifecycle fixture caller', kind: 'fork', file: fixtureModule,
+    stopTarget: 'handle',
+    args: [path.join(directory, 'connect.mjs'), options.home],
+    options: {
+      execArgv: [], serialization: 'advanced',
+      env: {
+        ...process.env, PUNCHLIST_FIXTURE_PORT: String(port), PUNCHLIST_FIXTURE_TIME: String(time),
+        PUNCHLIST_FIXTURE_SHARED: options.folder, ...extra,
+      },
     },
+    onMessage: ipc.receive,
   });
-  const ipc = messages(caller, (message: object) => caller.send(message));
-  caller.on('message', ipc.receive);
-  const callerExit = once(caller, 'exit');
-  resources.push(async () => {
-    if (caller.exitCode === null && caller.signalCode === null) caller.kill('SIGKILL');
-    await callerExit;
-  });
+  const callerExit = caller.result;
+  resources.push(() => caller.stop('hard'));
   return { server, connected, caller, ipc, callerExit };
 }
 
@@ -282,22 +301,17 @@ export async function processHost(
   const { server, connected, caller, ipc, callerExit } = await launchFixtureCaller(options, time, extra, directory);
   const hostExit = ipc.next('host exit');
   const died = () => { throw new Error('Fixture host exited before opening its control channel'); };
-  const pid = await Promise.race([ipc.next('host pid'), callerExit.then(died)]) as number;
+  const identity = await Promise.race([ipc.next('host identity'), callerExit.then(died)]) as ProofHostHandoff;
+  const { pid } = identity;
+  resources.push(() => stopLifecycleHost(identity, 'the detached lifecycle host'));
   const [socket] = await Promise.race([connected, hostExit.then(died), callerExit.then(died)]) as [Socket];
   const control = socketMessages(socket);
   // #1739: events.once rejects on a reset; a force-killed host resets the connection on Windows
   const eof = new Promise<void>((resolve) => { socket.once('close', () => resolve()); });
   const endpoint = await ownershipEndpoint(options.install);
   resources.push(async () => {
-    if (!socket.destroyed) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      }
-      socket.destroy();
-      await eof;
-    }
+    socket.destroy();
+    await eof;
     if (process.platform !== 'win32') rmSync(path.dirname(endpoint), { recursive: true, force: true });
   });
   server.close();
@@ -310,6 +324,9 @@ export async function processHost(
   };
   return {
     control, ipc, caller, callerExit, hostExit, eof, pid, command, hello,
+    crash: () => stopLifecycleHost(identity, 'the lifecycle fixture host to crash'),
+    isCurrent: async () =>
+      typeof identity.start === 'string' && identity.start === await proofHostStart(pid, 'the lifecycle fixture'),
     async close() {
       if (!socket.destroyed) {
         control.send('release');
@@ -325,8 +342,7 @@ export async function processHost(
         await command('close');
         await eof;
       }
-      if (caller.exitCode === null && caller.signalCode === null) caller.kill();
-      await callerExit;
+      await caller.stop('hard');
     },
   };
 }

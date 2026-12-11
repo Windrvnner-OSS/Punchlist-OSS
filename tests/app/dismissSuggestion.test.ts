@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -18,9 +19,8 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { deal, make } from './importKit';
 import { runNoticeAction } from './runNoticeAction';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const at = '2026-11-01T00:00:00Z';
 const otherDeal = 'd_01HZZZZZZZZZZZZZZZZ0000099';

@@ -1,4 +1,5 @@
 // What a crashed or killed run leaves behind is removed at the next start, and nothing else is ever touched.
+import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,10 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sweepLeftovers } from '../../src/backend/leftovers';
 import { makeStagingFolder, temporaryFileName } from '../../src/backend/temporaryFile.mjs';
 import { makeZombie } from './zombieProcess';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let root = '';
 const DEAD = 2_147_483_000; // a pid no process has

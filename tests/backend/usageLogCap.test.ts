@@ -187,14 +187,24 @@ it('keeps the saved runs when the run that rotates cannot be added', async () =>
   while (folder.list().length < 2 || total(folder) < cap.bytes * 0.75) log.append(run(`early-${++n}`, 1));
   while (folder.size(folder.list().sort().at(-1) ?? '') < cap.bytes / 2 - 150) log.append(run(`early-${++n}`, 1));
   const before = await names(log);
+  const bytes = new Map(folder.files);
+  const attempts: string[] = [];
   const failing = {
     ...folder,
     append: (key: string, text: string) => {
-      if (folder.size(key) === 0) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      if (folder.size(key) === 0) {
+        attempts.push(key);
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      }
       folder.append(key, text);
     },
   };
-  expect(() => usageLog(failing as never).append(run('lost', 1))).toThrow();
+  expect(() => usageLog(failing as never).append(run('lost', 1))).toThrow(
+    expect.objectContaining({ code: 'EBUSY', message: 'busy' }),
+  );
+  expect(attempts).toHaveLength(1);
+  expect(bytes.has(attempts[0])).toBe(false);
+  expect(folder.files).toEqual(new Map([...bytes, [attempts[0], '']]));
   expect(await names(log)).toEqual(before);
 });
 

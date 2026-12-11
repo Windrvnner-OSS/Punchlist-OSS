@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { quotedPage } from './citedReplyKit';
 import { expect, it, vi } from 'vitest';
@@ -7,9 +8,8 @@ import type { AiDocs, AiOptions } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { familyLinkId } from '../../src/domain/familyLink';
 import { ask, clauseChanges, doc, expectAskedAgainNaming, nth, sentNames, setup, val, type Call } from './reviewKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   compactAt?: number; width?: number; reply?: (call: Call) => object | string;

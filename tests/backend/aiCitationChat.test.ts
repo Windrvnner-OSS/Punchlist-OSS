@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
@@ -24,14 +25,13 @@ import {
   finding,
 } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { listedIds, agentFinds } from './reviewKit';
 import {
   citedSearchReply,
   question,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the citations of documents the call listed: one it did not list would fail the reply (#1162) */
 const listedOnly = <T extends { doc: string }>(sources: T[]) => sources.filter((x) => x.doc !== 'doc_?');

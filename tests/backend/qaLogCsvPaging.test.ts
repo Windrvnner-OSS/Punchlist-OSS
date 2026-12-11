@@ -5,12 +5,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { sha256 } from '../../src/backend/qaLogFolder';
 import * as sheets from '../../src/domain/sheets';
 import * as textEncoding from '../../src/domain/textEncoding';
-import { processTimeout } from '../deadlines';
 import { observeImmediateTurns } from './immediateTurns';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('paces CSV log verification and preserves the plain parser grid (#444)', async () => {
   const row = [
@@ -51,4 +53,4 @@ it('paces CSV log verification and preserves the plain parser grid (#444)', asyn
     await Promise.all(observations.map(({ done }) => done));
     fs.rmSync(folder, { recursive: true, force: true });
   }
-}, processTimeout);
+});

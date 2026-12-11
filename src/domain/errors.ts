@@ -5,16 +5,18 @@
  */
 /** the fields of a thrown value that callers key on, kept on an error that wraps it */
 export const copiedFields = (error: unknown) => {
-  const { code, status, model, provider, stopCut } = (error ?? {}) as {
+  const { code, status, model, provider, signedOut, stopCut } = (error ?? {}) as {
     code?: string;
     status?: number;
     model?: string;
     provider?: string;
+    signedOut?: true;
     stopCut?: true;
   };
   return {
     ...quotaKind(error),
     ...(code !== undefined ? { code } : {}),
+    ...(signedOut === true ? { signedOut } : {}),
     ...(stopCut !== undefined ? { stopCut } : {}),
     ...(status !== undefined ? { status } : {}),
     ...(model !== undefined ? { model } : {}),
@@ -33,6 +35,7 @@ type ChainedError = Error & {
   code?: string;
   status?: number;
   model?: string;
+  signedOut?: true;
   provider?: string;
   stopCut?: true;
   reason?: 'quota';

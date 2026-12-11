@@ -6,8 +6,7 @@ import { memRepo } from '../adapters/memRepo';
 import { clock, deal, finding } from './reviewKit';
 import { memoWithPresentSources, presentFindingCopies } from '../../src/backend/presentCitations';
 import { read } from '../../src/backend/reportRead';
-import { confirmPrepared, sourceKey } from '../../src/backend/presentSources';
-import { prepareSources } from '../../src/backend/presentSources';
+import { confirmPrepared, sourceKey, prepareSources } from '../../src/backend/presentSources';
 import { kit, room } from './reportsFixtures';
 
 it('passes the path sources with the report sort request', async () => {

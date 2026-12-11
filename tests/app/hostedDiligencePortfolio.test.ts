@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
@@ -90,3 +91,6 @@ test('Hosted Draft All, Stop and Apply Unresolved preserve unrelated portfolio r
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);
 
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

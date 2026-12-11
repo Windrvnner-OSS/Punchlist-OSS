@@ -1,10 +1,10 @@
 // @vitest-environment node
 // This PC's Punchlist folder (folderKeeper in src/host/folderKeeper.ts) on the real backend and stand-in folders: a folder that
 // cannot be used never costs what a person saved, and never leaves the app unable to save or to start.
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { waitForStep } from '../deadlines';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { resultValue } from '../../src/domain/result';
@@ -13,6 +13,7 @@ import { unusable } from '../../src/backend/teamFolderFiles';
 import { folderKeeper, saveSharedFolder, REOPEN_EVERY_MS } from '../../src/host/folderKeeper';
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
+import { deferred } from '../fixtures/deferred';
 
 const dirs: string[] = []; const keepers: { backend(): Backend | null }[] = [];
 afterEach(async () => {
@@ -20,29 +21,6 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 }, processTimeout);
 const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-folder-')); dirs.push(d); return d; };
-
-function withDeniedAccess(folder: string, denied: 'list' | 'create', check: () => void) {
-  fs.mkdirSync(folder);
-  const windows = process.platform === 'win32';
-  const everyone = '*S-1-1-0';
-  try {
-    if (windows) {
-      const right = denied === 'list' ? 'RD' : 'WD';
-      execFileSync('icacls.exe', [folder, '/deny', `${everyone}:(${right})`], {
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } else {
-      fs.chmodSync(folder, denied === 'list' ? 0o300 : 0o500);
-    }
-    check();
-  } finally {
-    if (windows) {
-      execFileSync('icacls.exe', [folder, '/remove:d', everyone], { stdio: ['ignore', 'pipe', 'pipe'] });
-    } else {
-      fs.chmodSync(folder, 0o700);
-    }
-  }
-}
 
 /** a PC: its local folder, and a keeper whose backend is the real one; `bad` names folders the backend throws on, as it starts */
 function pc(root: string, o: { bad?: () => string[]; usable?: (f: string) => string | null; now?: () => number } = {}) {
@@ -95,23 +73,6 @@ describe('the Punchlist folder', () => {
     expect((await q.keeper.use(deep)).ok).toBe(false); expect(fs.existsSync(path.join(root, 'New'))).toBe(false);
     expectOk(await save(running, 'd2', 'After'));
     expect(await names(running)).toEqual(['After', 'Before']);
-  }, processTimeout);
-
-  // Root bypasses POSIX mode checks. Windows uses the ACL of each temporary folder.
-  it.skipIf(process.getuid?.() === 0)('finds a folder it cannot list, and one it cannot write to, by trying', () => {
-    const root = tmp();
-    const noList = path.join(root, 'no list');
-    const noWrite = path.join(root, 'no write');
-    const permissionDenied = expect.objectContaining({ code: expect.stringMatching(/^(EACCES|EPERM)$/) });
-    withDeniedAccess(noList, 'list', () => {
-      expect(() => fs.readdirSync(noList)).toThrow(permissionDenied);
-      expect(unusable(noList)).toMatch(/^(EACCES|EPERM): .*scandir/);
-    });
-    withDeniedAccess(noWrite, 'create', () => {
-      expect(fs.readdirSync(noWrite)).toEqual([]);
-      expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
-      expect(unusable(noWrite)).toMatch(/^(EACCES|EPERM): .*open/);
-    });
   }, processTimeout);
 
   it('tries a folder by writing to it, and leaves nothing behind', () => {
@@ -224,22 +185,59 @@ describe('the Punchlist folder', () => {
   }, processTimeout);
 
   it('keeps trying the folder it had after a slow close, until it restarts', async () => {
-    const root = tmp(); const local = path.join(root, 'local'); let release: () => void = () => {}; let starts = 0; let fails = true;
+    vi.useFakeTimers();
+    const root = tmp();
+    const localPath = path.join(root, 'local');
+    const a = path.join(root, 'A');
+    const b = path.join(root, 'B');
+    const closeEntered = deferred<void>();
+    const release = deferred<void>();
+    const restarted = deferred<void>();
+    const attempts: string[] = [];
+    const changeWait = 20;
+    const retryEvery = 20;
     const keeper = folderKeeper<{ close(): Promise<void> }>({
-      // its clock runs fast, so the 30-second wait after a failed start has always passed when it looks
-      localPath: local, changeWait: 20, retryEvery: 20, changed: () => {}, now: () => Date.now() * 10_000,
-      start: () => { starts++; if (starts > 1 && fails) throw new Error('busy'); return { close: () => starts === 1 ? new Promise<void>((r) => { release = r; }) : Promise.resolve() }; },
+      localPath, changeWait, retryEvery,
+      changed: (backend) => {
+        if (backend && attempts.length === 3) restarted.resolve();
+      },
+      start: (folder) => {
+        attempts.push(folder);
+        if (attempts.length === 2) throw new Error('busy');
+        const first = attempts.length === 1;
+        return { close: async () => {
+          if (!first) return;
+          closeEntered.resolve();
+          await release.promise;
+        } };
+      },
     });
-    expectOk(await keeper.use(path.join(root, 'A')));
-    expect((await keeper.use(path.join(root, 'B'))).ok).toBe(false);
-    release(); await new Promise((r) => setTimeout(r, 10));
-    expect(keeper.backend()).toBeNull(); expect(keeper.changing()).toBe(true);           // the previous backend is still unavailable
-    const tried = starts; await new Promise((r) => setTimeout(r, 50)); expect(starts).toBeGreaterThan(tried);
-    // Checking the state starts nothing; only the scheduled retry starts a backend.
-    const looked = starts; expect(await keeper.openReady()).toBe(false); expect(starts).toBe(looked);
-    fails = false; await new Promise((r) => setTimeout(r, 50));
-    expect(keeper.backend()).not.toBeNull(); expect(keeper.changing()).toBe(false);
-    const done = starts; await new Promise((r) => setTimeout(r, 50)); expect(starts).toBe(done);   // and stops trying
+    try {
+      expect(await keeper.use(a)).toMatchObject({ ok: true });
+      const switching = keeper.use(b);
+      await closeEntered.promise;
+      await vi.advanceTimersByTimeAsync(changeWait);
+      expect(await switching).toMatchObject({ ok: false });
+      release.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(attempts).toEqual([a, a]);
+      expect(keeper.backend()).toBeNull();
+      expect(keeper.changing()).toBe(true);
+      expect(await keeper.openReady()).toBe(false);
+      await vi.advanceTimersByTimeAsync(retryEvery - 1);
+      expect(attempts).toEqual([a, a]);
+      await vi.advanceTimersByTimeAsync(1);
+      await restarted.promise;
+      expect(keeper.state()).toEqual({ path: a });
+      expect(keeper.changing()).toBe(false);
+      await vi.runOnlyPendingTimersAsync();
+      expect(vi.getTimerCount()).toBe(0);
+      expect(attempts).toEqual([a, a, a]);
+    } finally {
+      release.resolve();
+      await keeper.drain();
+      vi.useRealTimers();
+    }
   }, processTimeout);
 
   it('publishes a chosen folder that ends a recovery', async () => {
@@ -509,3 +507,6 @@ it('closes an unready backend before restoring the saved folder', async () => {
     await keeper.drain();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // Regressions for data-integrity defects.
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
@@ -23,9 +24,8 @@ import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } f
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, DeleteQuestion } from '../../src/app/commands/questions';
 import { dealFindings, dealQuestions } from '../../src/app/state';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZV${String(seq++).padStart(7, '0')}` };

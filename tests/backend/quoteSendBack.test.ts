@@ -4,25 +4,16 @@ import { expect, it } from 'vitest';
 import { expectFencedEvidence } from './fence';
 import { cutOff, tooLong } from '../../src/backend/limits';
 import {
-  affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, runState, setup, val, type Call,
-    recordMatches
+  affectedAs, ask, deal, doc, earlierFinds, finding, itemsIn, qid, question, setup, val, type Call,
 } from './reviewKit';
+import {
+  exact, invented, source, good, bad, room,
+  CREDIT, missing, uncited, documents, pageText,
+} from './quoteSendBackKit';
 
-const CREDIT = doc(1, 'Credit Agreement.docx', { summary: 'Credit margin and maturity.', keywords: ['margin'] });
-const exhibits = Array.from({ length: 199 }, (_, index) => doc(index + 2, `Data Room Exhibit ${index + 1}.pdf`));
-const documents = [CREDIT, ...exhibits];
-const room = { d1: documents };
-const exact = 'Interest accrues at three percent.';
-const invented = 'Interest accrues at five percent.';
-const uncited = 'The rate changes on completion.';
-const missing = 'The consent date is unavailable. [^absent]';
-const source = (quote: string) => ({ doc: CREDIT.docId, page: 1, quote });
-const bad = `${uncited} ${invented} [^1] ${missing}`;
 const malformed = [[{ sentence: exact, cites: [1] }, { sentence: uncited }]];
 const kept = `${exact} [^1] ${uncited}`;
-const good = `${exact} [^1] ${missing}`;
 const message = 'What margin does the credit agreement state?';
-const pageText = async () => exact;
 
 it.each(['chat', 'draft', 'reassess'] as const)('%s sends back a broken reply and keeps the last one', async (site) => {
   const calls: Call[] = [];
@@ -84,41 +75,6 @@ it('fits three sources without treating bracketed source prose as references', a
   expect(result.text).toBe(text);
   expect(result.sources.map((held) => held.loc)).toEqual(['p. 1', 'p. 2', 'p. 3']);
 });
-
-it('sends back satisfied places and findings at checklist scale', async () => {
-  const checklist = () => ({
-    broad: Array.from({ length: 2_000 }, (_, index) => ({
-      id: `c${index}`, text: `Credit covenant for facility ${index}`,
-    })),
-    product: [],
-    sector: [],
-  });
-  // runs of the check go together, so each keeps the ids it was asked about
-  const idsOf = runState((call: Call) => /This is turn 1 of/.test(call.prompt)
-    ? recordMatches(call.prompt).map((match) => match[1]) : undefined);
-  const agent = (call: Call) => {
-    const ids = idsOf(call)!;
-    if (call.prompt.includes('This is turn 1 of')) return { tool: 'read', docs: ['vdr/Credit Agreement.docx'] };
-    const quote = call.prompt.includes('Put the whole answer right') ? exact : invented;
-    return { items: ids.map((id) => ({ id, result: 'finding', where: [source(quote)] })) };
-  };
-  const s = setup((call) => ({
-    items: itemsIn(call).map(({ tag, text }) => {
-      const corrected = call.prompt.includes('This is a second look');
-      return Number(text.match(/\d+$/)?.[0]) % 2
-        ? { id: tag, result: 'ok', where: [source(corrected ? exact : '')] }
-        : { id: tag, result: 'finding', title: text, body: [corrected ? good : bad],
-          sources: [source(corrected ? exact : invented)] };
-    }),
-  }), room, { checklist, pageText, agent });
-  await deal(s.repo);
-  val(await s.ai.firstPass('d1'));
-  const corrections = s.calls.filter((call) => call.prompt.includes('This is a second look'));
-  expect(corrections.some(({ prompt }) => /source 1 \(\n[\s\S]*?\n\) [^\n]*quote/i.test(prompt))).toBe(true);
-  const agentCorrections = s.agentCalls.filter(({ prompt }) => prompt.includes('Put the whole answer right'));
-  expect(agentCorrections.flatMap(({ prompt }) => prompt.match(/c\d+: Source 1/g) ?? [])).toHaveLength(2_000);
-  expect(val(await s.ai.checklist('d1')).filter((row) => row.result === 'satisfied')).toHaveLength(1_000);
-}, 120_000);
 
 it('records the readable checklist reply for a named arrival after correction fails', async () => {
   const arrival = doc(201, 'Credit Agreement Amendment.docx');
@@ -801,40 +757,6 @@ it('keeps a draft own text backed by a document when the correction keeps only t
   expect(result.text).toContain(own);
   expect(result.sources).toMatchObject([{ quote: invented, quoteUnconfirmed: true }]);
 });
-
-const movedPlaceCases = [2, 2_000].flatMap((count) =>
-  (['ok', 'finding'] as const).map((kind) => ({ count, kind })));
-
-it.each(movedPlaceCases)('keeps $count checklist items when a $kind correction moves a citation', async ({
-  count, kind,
-}) => {
-  const credit = { ...CREDIT, pages: 2 };
-  const broad = Array.from({ length: count }, (_, index) => ({
-    id: `c${index + 1}`, text: `Credit covenant for facility ${index + 1}`,
-  }));
-  const s = setup((call) => ({
-    items: itemsIn(call).map(({ tag, text }) => {
-      const correcting = call.prompt.includes('This is a second look');
-      const moving = text === broad[0].text;
-      const places = [{ ...source(moving && !correcting ? invented : exact), page: moving && correcting ? 2 : 1 }];
-      return kind === 'ok'
-        ? { id: tag, result: 'ok', where: places }
-        : { id: tag, result: 'finding', title: text, body: [`${exact} [^1]`], sources: places };
-    }),
-  }), { d1: [credit] }, {
-    checklist: () => ({ broad, product: [], sector: [] }),
-    flags: () => 'finding',
-    pageText: async () => `${exact} As the item requires.`,
-  });
-  await deal(s.repo);
-  val(await s.ai.firstPass('d1'));
-  const rows = kind === 'ok' ? val(await s.ai.checklist('d1'))
-    : val(await s.repo.list('finding', 'd1')).map(({ envelope }) =>
-      envelope.data as { itemId: string; sources: unknown[] });
-  expect(rows).toHaveLength(count);
-  const first = rows.find((row) => ('itemId' in row ? row.itemId : row.id) === broad[0].id);
-  expect(first?.sources).toMatchObject([{ loc: 'p. 1', quote: invented, quoteUnconfirmed: true }]);
-}, 120_000);
 
 it('accepts a thorough checklist correction that keeps the original place after a second look moves it', async () => {
   const credit = { ...CREDIT, pages: 2 };

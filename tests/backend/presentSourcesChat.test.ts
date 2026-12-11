@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { nodeAi } from '../../src/backend/ai';
 import { CitationModel as StandInService } from './citationModel';
@@ -76,3 +77,6 @@ it('reports a single count for 2,000 candidates not sighted by this PC', async (
     await ai.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

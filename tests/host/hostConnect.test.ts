@@ -1,13 +1,15 @@
+import { pathToFileURL } from 'node:url';
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { waitForStep } from '../deadlines';
 import childProcess, { type ChildProcess } from 'node:child_process';
-import { EventEmitter, on, once } from 'node:events';
+import { EventEmitter, on } from 'node:events';
 import fs from 'node:fs/promises';
 import { Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import type { Duplex } from 'node:stream';
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { checkControl, control, type Control } from '../../src/control';
@@ -16,14 +18,15 @@ import { resolveInstall } from '../../src/host/install';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import { MAX_FRAME_BYTES, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { whenSettled } from '../../src/domain/errors';
 import { resultValue } from '../../src/domain/result';
 import type { connectOrStart } from '../../src/host/connect';
 import { buildHostFixture } from './buildHostFixture';
-import { hostConnectFixturePlugin } from './hostConnectBuildFixture';
+import { hostConnectFixturePlugin, ownConnectorStops } from './hostConnectBuildFixture';
 import { rawPublicHello, waitForQuietPublicPeerToClose } from './publicHelloFixture';
 import { processTimeout } from './hostLifecycleHarness';
 import { noted } from '../../src/ports/errorNotes';
-
+import { forwardOwnedFork, reapAtTestEnd, startChild } from '../processChild';
 test('checks outside access as a rebuild-time Boolean', () => {
   expect(control.host.outsideAccess).toBe(false);
   for (const outsideAccess of [false, true]) {
@@ -34,10 +37,10 @@ test('checks outside access as a rebuild-time Boolean', () => {
     expect(checkControl(values)).toEqual([expect.stringMatching(/^host\.outsideAccess /)]);
   }
 });
-
 const roots: string[] = [];
 const endpoints: string[] = [];
 const children: ChildProcess[] = [];
+const observed = new Map<ChildProcess, ReturnType<typeof reapAtTestEnd>>();
 const opened = new Map<ChildProcess, number>();
 const unavailable = { ok: false, error: { kind: 'rejected', reason: 'unavailable' } };
 const busy = { ok: false, error: { kind: 'rejected', reason: 'busy' } };
@@ -47,76 +50,65 @@ let disabled: typeof connectOrStart;
 let barrier = false;
 let onHeld: ((child: ChildProcess) => void) | undefined;
 let beforeOwnership: ((child: ChildProcess) => void) | undefined;
-let requestHeld: (() => void) | undefined;
 let badBootstrap = false;
-
 async function buildPair(name: string, outside: boolean) {
   const outDir = path.join(output, name);
   await buildHostFixture(outDir, [hostConnectFixturePlugin(outside)]);
-  const { pathToFileURL } = await import('node:url');
   return (await import(/* @vite-ignore */ pathToFileURL(path.join(outDir, 'connect.mjs')).href)).connectOrStart;
 }
-
 beforeAll(async () => {
   await fs.mkdir('out', { recursive: true });
   output = await fs.mkdtemp(path.resolve('out/host-connect-'));
   enabled = await buildPair('enabled', true);
   disabled = await buildPair('disabled', false);
-}, 60_000);
+}, processTimeout);
 
 afterAll(async () => {
   if (output) await fs.rm(output, { recursive: true, force: true });
-}, processTimeout);
+});
 
-async function reap(child: ChildProcess, signal?: NodeJS.Signals) {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, 'exit');
-  if (signal) child.kill(signal);
-  await exited;
-}
-
-afterEach(async () => {
+beforeEach(() => onTestFinished(async () => {
   vi.restoreAllMocks();
   barrier = false;
   onHeld = undefined;
   beforeOwnership = undefined;
-  requestHeld = undefined;
   badBootstrap = false;
-  await Promise.all(children.splice(0).map((child) => reap(child, 'SIGKILL')));
+  children.length = 0;
+  observed.clear();
   opened.clear();
   if (process.platform !== 'win32') {
     for (const endpoint of endpoints) await fs.rm(path.dirname(endpoint), { recursive: true, force: true });
   }
   endpoints.length = 0;
   for (const root of roots.splice(0)) await fs.rm(root, { recursive: true, force: true });
-}, processTimeout);
+}));
 
 function observeLaunch() {
-  const fork = childProcess.fork;
+  ownConnectorStops((pid) => children.find((child) => child.pid === pid));
   return vi.spyOn(childProcess, 'fork').mockImplementation((file, args, options) => {
-    const child = fork(file, args, {
+    const child = forwardOwnedFork(file, args ?? [], {
       ...options,
       env: {
         ...process.env,
         ...(barrier ? { PUNCHLIST_TEST_BARRIER: '1' } : {}),
         ...(beforeOwnership ? { PUNCHLIST_TEST_RACE: '1' } : {}),
-        ...(requestHeld ? { PUNCHLIST_TEST_DROP: '1' } : {}),
         ...(badBootstrap ? { PUNCHLIST_TEST_BAD_BOOTSTRAP: '1' } : {}),
       },
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-    });
+    }, (handle) => {
+      // This spy owns the fork handle, not handles inherited by detached host work.
+      observed.set(handle, reapAtTestEnd(handle, 'the observed host launch', 'exit'));
+    }, false);
     children.push(child);
     child.stderr?.on('data', (chunk) => process.stderr.write(chunk));
     child.on('message', (message) => {
       if (message === 'before ownership') beforeOwnership?.(child);
       if (message === 'held') onHeld?.(child);
-      if (message === 'request held') requestHeld?.();
       if (message === 'opened') opened.set(child, (opened.get(child) ?? 0) + 1);
     });
     return child;
   });
 }
-
 async function fixture() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'punchlist-connect-'));
   roots.push(root);
@@ -152,7 +144,7 @@ test('closes a quiet hello then attaches without reading prerequisites or changi
   const third = resultValue(await attach());
   expect(third.epoch).toBe(first.epoch);
   await third.close();
-  await reap(children[0], 'SIGKILL');
+  await observed.get(children[0])!.stop('hard');
   const replacement = resultValue(await enabled(install));
   expect(replacement.installId).toBe(first.installId);
   expect(replacement.epoch).not.toBe(first.epoch);
@@ -357,14 +349,17 @@ test('a host disconnect during startup renders the bootstrap error once', async 
   expect(result.error.message).toContain("The host's log files are in");
 }, processTimeout);
 
-function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string) {
-  const child = childProcess.fork(path.join(output, name, 'host.mjs'), [home, soffice], {
-    execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string, env = process.env) {
+  const events = new EventEmitter();
+  const child = startChild({
+    name: 'the directly bootstrapped host', kind: 'fork', file: path.join(output, name, 'host.mjs'),
+    args: [home, soffice], options: { execArgv: [], env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'] },
+    onMessage: (message) => events.emit('message', message),
   });
-  if (!children.includes(child)) children.push(child);
-  return child;
+  void whenSettled(child.result).then(() => events.emit('exit'));
+  onTestFinished(() => child.stop('hard'));
+  return { child, events };
 }
-
 async function helloFrom(child: EventEmitter) {
   // IPC may deliver progress and hello together. Keep listening while the earlier message is handled.
   for await (const [message] of on(child, 'message', { close: ['exit'] })) {
@@ -402,8 +397,8 @@ test('outside access off refuses launch and denies live socket peers without rel
   saveSharedFolder(localPath, shared);
   expect(await disabled(install)).toMatchObject(unavailable);
   expect(spawn).not.toHaveBeenCalled();
-  const child = bootstrap('disabled', install.home, install.soffice()!);
-  await helloFrom(child);
+  const { events } = bootstrap('disabled', install.home, install.soffice()!);
+  await helloFrom(events);
   await expect(fs.stat(path.join(install.home, 'public-host-key'))).rejects.toMatchObject({ code: 'ENOENT' });
   const peer = await connectLocal(endpoint);
   expect((await readFrames(peer).next()).done).toBe(true);
@@ -423,7 +418,7 @@ test('post-ownership setup failure releases ownership before reporting failure',
   barrier = false;
   await resultValue(await enabled(install)).close();
   expect(spawn).toHaveBeenCalledTimes(2);
-  await reap(children[0]);
+  await observed.get(children[0])!.result;
   expect(children[0].exitCode).toBe(1);
 }, processTimeout);
 
@@ -492,19 +487,21 @@ test('an oversized request closes only its public peer', async () => {
 }, processTimeout);
 
 test('dropped catalog requests settle as unreachable when the host dies', async () => {
-  observeLaunch();
   const { install, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
-  const accepted = new Promise<void>((resolve) => { requestHeld = resolve; });
   // A launcher detaches its bootstrap IPC after startup, so keep a direct fixture parent for this barrier.
-  const child = bootstrap('enabled', install.home, install.soffice()!);
-  child.on('message', (message) => { if (message === 'request held') requestHeld?.(); });
-  await helloFrom(child);
+  const { child, events } = bootstrap('enabled', install.home, install.soffice()!, {
+    ...process.env, PUNCHLIST_TEST_DROP: '1',
+  });
+  const accepted = new Promise<void>((resolve) => {
+    events.on('message', (message) => { if (message === 'request held') resolve(); });
+  });
+  await helloFrom(events);
   const outside = resultValue(await enabled(install));
   try {
     const waiting = outside.catalog.dispatch({ name: 'ListDeals', input: {} });
     await waitForStep(accepted, 'the child to hold the catalog request');
-    await reap(child, 'SIGKILL');
+    await child.stop('hard');
     expect(await waiting).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   } finally {
     await outside.close();
@@ -518,7 +515,7 @@ test('an incompatible bootstrap stops the child it launched', async () => {
   badBootstrap = true;
   expect(await enabled(install)).toMatchObject(unavailable);
   expect(children[0].connected).toBe(false);
-  await reap(children[0]);
+  await observed.get(children[0])!.result;
   expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull();
   badBootstrap = false;
   await resultValue(await enabled(install)).close();
@@ -540,22 +537,23 @@ test('outside starter handles a child error after bootstrap', async () => {
 test('inherited IPC is bootstrap-only and explicit shutdown releases the reservation', async () => {
   const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
-  const child = bootstrap('enabled', install.home, install.soffice()!);
-  const hello = await helloFrom(child);
+  const { child, events } = bootstrap('enabled', install.home, install.soffice()!);
+  const hello = await helloFrom(events);
   const outside = resultValue(await enabled(install));
   expect(outside.epoch).toBe(hello.epoch);
   const replies: unknown[] = [];
-  child.on('message', (response) => replies.push(response));
+  events.on('message', (response) => replies.push(response));
   const { installId, version } = hello;
   child.send({ kind: 'hello', installId, version, epoch: null });
   child.send({ kind: 'request', id: 'old-catalog', method: 'catalog.describe', payload: null });
   child.send({ kind: 'request', id: 'old-call', method: 'call', payload: { service: 'repo', method: 'close', args: [] } });
-  const exited = reap(child);
   child.send('shutdown');
-  await exited;
+  await child.result;
   expect(child.exitCode).toBe(0);
   expect(replies).toEqual([]);
   expect(await outside.catalog.describe()).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
   const replacement = await listenLocal(endpoint, (peer) => peer.destroy());
   await replacement.close();
 }, processTimeout);
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

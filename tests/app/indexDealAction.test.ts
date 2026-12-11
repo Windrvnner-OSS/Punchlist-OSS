@@ -1,14 +1,12 @@
 // @vitest-environment node
 // Starting a deal's indexing is an action: it returns whether the start was taken, as data.
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { whenIndexed } from './indexingTestCompletion';
+import { TestRunner, afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { RETRY } from '../../src/app/indexing';
 import { make } from './dealKit';
-import { processTimeout } from '../deadlines';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 const FOLDERS = [
   { path: 'C:\\Deals\\Proseware\\VDR export', label: 'Data room', files: 900, size: '2.0 GB' },
@@ -29,12 +27,7 @@ async function dealWithFolders() {
 
 /** Drive the run the action started to its end, and wait until the app has let go of it. */
 async function finishRun(made: Awaited<ReturnType<typeof dealWithFolders>>) {
-  const { store, dealId } = made;
-  await vi.waitFor(async () => {
-    await store.services.docs.poll(dealId);
-    expect(store.get().deals[dealId].stage).not.toBe('indexing');
-    expect(store.get().indexing[dealId]).toBeUndefined();
-  }, { timeout: 5000, interval: 20 });
+  await whenIndexed(made.store, made.dealId);
 }
 
 describe('the index deal action', () => {
@@ -112,6 +105,7 @@ function deferOne(made: Awaited<ReturnType<typeof dealWithFolders>>) {
 }
 
 it('records settled siblings after explicit indexing without stalling or restarting', async () => {
+  expect(TestRunner.getCurrentTest()?.timeout).toBe(10_000);
   const made = await dealWithFolders();
   const { store, dealId } = made;
   deferOne(made);

@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
@@ -6,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { meaningSession, type MeaningEncoder } from '../../src/backend/meaningSearch';
 import { dealId, fakeEncoder, fill, ids, localPath, passages, start } from './meaningIndexKit';
+import { processTimeout } from '../deadlines';
 
 it('recovers a complete generation when its manifest is corrupt', async () => {
   const original = start();
@@ -95,7 +97,7 @@ it('writes and ranks 100,000 windows of one document with bounded extra vector m
   } finally {
     disk.mockRestore();
   }
-}, 60_000);
+}, processTimeout);
 
 it('reports no serving index when a corrupt manifest only has a partial candidate', async () => {
   const partial = start('small');
@@ -244,6 +246,9 @@ it.each(['medium', 'small'] as const)('keeps the serving file on an empty listin
     ok: true, value: new Map([[ids[0], 1]]),
   });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 
 it('keeps encoder availability failures distinct from a missing model', async () => {
   const cause = Object.assign(new Error('encoder access denied'), { code: 'EACCES' });

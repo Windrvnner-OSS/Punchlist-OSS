@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The text of a cited page or cell, for confirming a quote.
 import fs from 'node:fs';
@@ -10,9 +11,8 @@ import { pageTextReader } from '../../src/backend/pageText';
 import type { Sheet } from '../../src/domain/sheets';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { deferred } from '../fixtures/deferred';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 vi.mock('../../src/control', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../src/control')>();

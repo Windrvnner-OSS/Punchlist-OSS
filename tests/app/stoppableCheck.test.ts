@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a check of everything stops with its caller. The deal's check is free at once, it is not recorded as a failed
 // check (it did not fail), and the next check runs. A stop during the folder look before the check ends the wait only.
@@ -7,9 +8,8 @@ import { ok, resultValue, type Result } from '../../src/domain/result';
 import type { CheckSummary } from '../../src/ports';
 import { largeDeal, make } from './dealKit';
 import { failingAtStop, hungModel, inRequest } from './stopStandIn';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const summary: CheckSummary = {
   at: '2026-11-09T16:00:00.000Z', checklistItems: 120, itemsInRound: 120, findingsInRound: 150, toReassess: 0,

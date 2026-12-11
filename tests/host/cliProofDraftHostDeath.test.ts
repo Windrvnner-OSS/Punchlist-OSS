@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { assert, expect, test } from 'vitest';
+import { assert, expect, test, vi } from 'vitest';
 import type { Operation } from '../../src/domain/model';
 import { journalRecords } from '../adapters/journalFixtures';
 import { allPages, approved, done, type Pc } from '../cli/proof/team';
@@ -9,7 +9,7 @@ import {
   draftRows, finishedIds, idsWithStatus, QUESTIONS, startDraftTeam, stopProof, WORKERS, type DraftRow,
 } from './cliProofDraftResumeKit';
 import { killHost, liveHostPids, privateJournal, killCli, startCli } from './cliProofStopKit';
-import { processTimeout } from './hostLifecycleHarness';
+import { processDeadlines } from '../setup/processDeadlines';
 import { hasHostOffice } from './hostWorkData';
 
 const fixture = stopProof('draft-host-death', QUESTIONS);
@@ -97,4 +97,7 @@ test.skipIf(!hasHostOffice)('built CLI resumes Draft All after journal-writing h
   const duplicate = await allPages(client, (page) => page.items, 'import', 'questions', '--preview', '-f', file,
     '--deal', '1');
   expect(duplicate.rows.map(({ outcome }) => outcome)).toEqual(Array.from({ length: QUESTIONS }, () => 'unchanged'));
-}, processTimeout * 12);
+}, 120_000);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

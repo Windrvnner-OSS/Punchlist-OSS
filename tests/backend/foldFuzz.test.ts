@@ -48,40 +48,97 @@ function toLines(vs: V[], clock: () => number): Line[] {
 }
 const summary = (c: Combined) => { const s = c.state('question', 'q1'); return { live: s.live, rev: s.rev, heads: s.heads.map((h) => (h.del ? 'DEL' : JSON.stringify({ ...(h.data as any) }))).sort() }; };
 
-describe('a question\'s draft folded into crossing versions, on random graphs', () => {
-  it('reads the same on any clocks and in any order, and every version with a person\'s change keeps its content', () => {
-    let clockFails = 0, orderFails = 0, lossFails = 0; let firstClock = '', firstLoss = '';
-    for (let seed = 1; seed <= 3000; seed++) {
-      const vs = gen(seed, 4 + (seed % 8));
-      const r = rng(seed * 7);
-      const l1 = toLines(vs, r); const base = summary((() => { const c = new Combined(); l1.forEach((l) => { c.add(l); }); return c; })());
-      // other clocks
-      for (let t = 0; t < 4; t++) {
-        const r2 = rng(seed * 31 + t);
-        const l2 = toLines(vs, r2); const c = new Combined(); l2.forEach((l) => { c.add(l); });
-        const s2 = summary(c);
-        if (JSON.stringify(s2) !== JSON.stringify(base)) { clockFails++; if (!firstClock) firstClock = `seed ${seed}\n${JSON.stringify(vs)}\n${JSON.stringify(base)}\n${JSON.stringify(s2)}`; break; }
+function folded(lines: Line[]) {
+  const combined = new Combined();
+  for (const line of lines) combined.add(line);
+  return combined;
+}
+
+function clockDifference(seed: number, versions: V[], expected: string) {
+  for (let trial = 0; trial < 4; trial++) {
+    const lines = toLines(versions, rng(seed * 31 + trial));
+    const actual = JSON.stringify(summary(folded(lines)));
+    if (actual !== expected) return `seed ${seed}\n${JSON.stringify(versions)}\n${expected}\n${actual}`;
+  }
+}
+
+function changesWithReadOrder(seed: number, lines: Line[], expected: string) {
+  for (let trial = 0; trial < 4; trial++) {
+    const shuffle = rng(seed * 13 + trial);
+    const differentOrder = [...lines].sort(() => shuffle() - 0.5);
+    if (JSON.stringify(summary(folded(differentOrder))) !== expected) return true;
+  }
+  return false;
+}
+
+function ancestors(version: V, byVersion: Map<string, V>) {
+  const seen = new Set<string>();
+  const pending = [version.ver];
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    pending.push(...(byVersion.get(id)?.base ?? []));
+  }
+  return seen;
+}
+
+function onlyDraftChangesSince(head: V, other: V, byVersion: Map<string, V>) {
+  const seen = ancestors(other, byVersion);
+  let current: V | undefined = head;
+  while (current && !seen.has(current.ver)) {
+    if (current.base.length !== 1) return false;
+    const parent = byVersion.get(current.base[0]);
+    if (!parent || parent.del || !sameContent(bare(parent.data), bare(current.data))) return false;
+    current = parent;
+  }
+  return !!current;
+}
+
+function hiddenContent(versions: V[], combined: Combined) {
+  const byVersion = new Map(versions.map((version) => [version.ver, version]));
+  const used = new Set(versions.flatMap((version) => version.base));
+  const heads = versions.filter((version) => !used.has(version.ver));
+  if (heads.some((version) => version.del)) return;
+  const shown = combined.state('question', 'q1').heads;
+  for (const head of heads) {
+    if (heads.some((other) => other !== head && onlyDraftChangesSince(head, other, byVersion))) continue;
+    const history = ancestors(head, byVersion);
+    // Identical content on another branch can be shown through that branch instead.
+    const repeated = versions.some((other) =>
+      !history.has(other.ver) && !other.del && sameContent(bare(other.data), bare(head.data)));
+    if (repeated) continue;
+    const expected = bare({ id: 'q1', dealId: 'd1', text: 'Q', ...head.data });
+    if (!shown.some((version) => !version.del && sameContent(bare(version.data), expected))) return head;
+  }
+}
+
+describe('a question’s draft folded into crossing versions, on random graphs', () => {
+  const seedRanges = Array.from({ length: 6 }, (_, index) => ({ first: index * 500 + 1, last: (index + 1) * 500 }));
+  it.each(seedRanges)('preserves clock, order and content invariants for seeds $first to $last', ({ first, last }) => {
+    let clockFails = 0;
+    let orderFails = 0;
+    let lossFails = 0;
+    let firstClock = '';
+    let firstLoss = '';
+    for (let seed = first; seed <= last; seed++) {
+      const versions = gen(seed, 4 + (seed % 8));
+      const lines = toLines(versions, rng(seed * 7));
+      const combined = folded(lines);
+      const expected = JSON.stringify(summary(combined));
+      const clockFailure = clockDifference(seed, versions, expected);
+      if (clockFailure) {
+        clockFails++;
+        firstClock ||= clockFailure;
       }
-      // other read orders
-      for (let t = 0; t < 4; t++) {
-        const r3 = rng(seed * 13 + t); const o = [...l1].sort(() => r3() - 0.5); const c = new Combined(); o.forEach((l) => { c.add(l); });
-        if (JSON.stringify(summary(c)) !== JSON.stringify(base)) { orderFails++; break; }
-      }
-      // loss: a raw head that made a non-draft change since parting from every other raw head must have its bare content shown
-      const c = new Combined(); l1.forEach((l) => { c.add(l); }); const st = c.state('question', 'q1');
-      const byVer = new Map(vs.map((v) => [v.ver, v]));
-      const used = new Set(vs.flatMap((v) => v.base)); const raw = vs.filter((v) => !used.has(v.ver));
-      if (raw.some((v) => v.del)) continue;
-      const anc = (v: V) => { const out = new Set<string>(); const todo = [v.ver]; while (todo.length) { const x = todo.pop()!; if (out.has(x)) continue; out.add(x); todo.push(...(byVer.get(x)?.base ?? [])); } return out; };
-      const draftOnlyTo = (h: V, g: V) => { const seen = anc(g); let cur: V | undefined = h; while (cur && !seen.has(cur.ver)) { if (cur.base.length !== 1) return false; const p = byVer.get(cur.base[0]); if (!p || p.del || !sameContent(bare(p.data), bare(cur.data))) return false; cur = p; } return !!cur; };
-      for (const h of raw) {
-        if (raw.some((g) => g !== h && draftOnlyTo(h, g))) continue;
-        { const mine = anc(h); if (vs.some((o) => !mine.has(o.ver) && !o.del && sameContent(bare(o.data), bare(h.data)))) continue; }   // same content made elsewhere: oracle too strict there
-        if (!st.heads.some((x) => !x.del && sameContent(bare(x.data), bare({ id: 'q1', dealId: 'd1', text: 'Q', ...h.data })))) {
-          lossFails++; if (!firstLoss) firstLoss = `seed ${seed} head ${h.ver}\n${JSON.stringify(vs)}\n${JSON.stringify(summary(c))}`; break;
-        }
+      if (changesWithReadOrder(seed, lines, expected)) orderFails++;
+      const hidden = hiddenContent(versions, combined);
+      if (hidden) {
+        lossFails++;
+        firstLoss ||= `seed ${seed} head ${hidden.ver}\n${JSON.stringify(versions)}\n${expected}`;
       }
     }
-    expect({ clockFails, orderFails, lossFails }, `${firstClock}\n${firstLoss}`).toEqual({ clockFails: 0, orderFails: 0, lossFails: 0 });
-  }, 60000);
+    expect({ clockFails, orderFails, lossFails }, `${firstClock}\n${firstLoss}`)
+      .toEqual({ clockFails: 0, orderFails: 0, lossFails: 0 });
+  });
 });

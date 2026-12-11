@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -16,9 +17,8 @@ import { ITEMS } from '../fixtures/pastedList';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { actionData } from './hostedChecklistFixture';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const applications: RecoveryApp[] = [];
 

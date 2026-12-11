@@ -1,12 +1,12 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
 import { sha256 } from '../../src/domain/sha256';
 import { idOf, keepLines, pc, pdf, put, tmp, val } from './docsKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('returns usable local PDF paths after reading more than 500 cited documents', async () => {
   const root = tmp();

@@ -1,4 +1,6 @@
+import { processTimeout, flushedWritesTimeout } from '../deadlines';
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { publishedName, readSealedSave, sealSave } from '../../src/backend/sealedSave';
@@ -6,7 +8,6 @@ import { SharedFolderAdapter } from '../../src/backend/sharedFolderAdapter';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { fixture, save } from './sharedFolderAdapterKit';
 import { measureScaleSaves, measuredFolder, populate } from './sharedFolderAdapterScaleKit';
-import { flushedWritesTimeout, waitedTestTimeout } from '../deadlines';
 
 function measureSaveOperations(setup: ReturnType<typeof fixture>, count: number) {
   const { adapter, folder, privateFolder } = setup;
@@ -39,7 +40,7 @@ function measureSaveOperations(setup: ReturnType<typeof fixture>, count: number)
   }
 }
 
-it('keeps the durable operation budget per new save independent of history', { timeout: waitedTestTimeout }, () => {
+it('keeps the durable operation budget per new save independent of history', { timeout: processTimeout }, () => {
   const setup = fixture();
   const first = measureSaveOperations(setup, 0);
   for (let index = 1; index <= 16; index++) {
@@ -63,7 +64,7 @@ it('keeps the durable operation budget per new save independent of history', { t
   });
 });
 
-it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entries', { timeout: waitedTestTimeout },
+it.each([2_000, 20_000])('measures real-disk cold and repeat replay of %i entries', { timeout: processTimeout },
   (count) => {
     const { folder, pending, shared } = fixture();
     populate(shared, count);
@@ -86,7 +87,7 @@ it('measures 2,500 real-disk batch saves', { timeout: flushedWritesTimeout(2_500
 });
 
 it('compares a 2,000-document pass with the existing journal on equivalent observations',
-  { timeout: waitedTestTimeout }, () => {
+  { timeout: processTimeout }, () => {
     const { folder, pending, privateFolder, shared } = fixture();
     const measured = measuredFolder(folder);
     const scope = 'me_0123456789abcdef';
@@ -123,3 +124,6 @@ it('compares a 2,000-document pass with the existing journal on equivalent obser
     expect(measured.report('sealed document boundary').reads).toBe(2_000);
   },
 );
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -18,8 +19,6 @@ import {
   agentWalks, checkLines, deal, doc, seedCheckBaseline, isAgentAsk, isDescribeAsk, itemsIn, Mem, OK, setup, val,
 } from './reviewKit';
 import { processTimeout } from '../deadlines';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 function storageCheckModel(sharedPath: string, away: string) {
   const agent = agentWalks();
@@ -105,7 +104,7 @@ it.each([
     await backend.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, processTimeout);
 
 it.each([
   new Error('Could not decode the check log'),
@@ -274,3 +273,6 @@ it('uses the current documents for cached check status and defers the end notice
     await ai.close();
   }
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

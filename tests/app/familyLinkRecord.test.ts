@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -6,9 +7,8 @@ import { DeleteDeal } from '../../src/app/commands/deals';
 import { resultValue } from '../../src/domain/result';
 import { disk, ELSEWHERE } from '../adapters/memRepo';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const kind = 'familyLink' as const;
 const at = ELSEWHERE.at;

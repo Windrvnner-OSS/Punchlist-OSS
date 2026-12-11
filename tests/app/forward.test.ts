@@ -39,21 +39,21 @@ function make(kv = disk()) {
   return { store, repo, kv };
 }
 /** what a newer build on another PC put on a record: fields this build does not know, in an ordinary change to it */
+type UpdatedKind = 'question' | 'finding' | 'deal' | 'item';
 async function newer(
-  peer: ReturnType<typeof make>,
-  kind: 'question' | 'finding' | 'item',
-  id: string,
-  extra: object,
-  schema = CURRENT_SCHEMA,
+  made: ReturnType<typeof make>, kind: UpdatedKind, id: string, extra: object, schema = CURRENT_SCHEMA,
 ) {
-  const cur = await peer.repo.get(kind, id);
-  if (!cur.ok) throw new Error(cur.error.message, { cause: cur.error });
-  if (!cur.value) throw new Error('no such record');
-  const data = { ...(cur.value.envelope.data as object), ...extra };
-  peer.repo.peer.change(kind, id, data, { by: 'sroe', from: 'PC B', at: clock.now() }, schema);
+  const current = await made.repo.get(kind, id);
+  if (!current.ok || !current.value) throw new Error('no such record');
+  const data = { ...(current.value.envelope.data as object), ...extra };
+  made.repo.peer.change(kind, id, data, { by: 'sroe', from: 'PC B', at: clock.now() }, schema);
 }
-/** a record as stored now */
-const stored = async (m: ReturnType<typeof make>, kind: 'question' | 'finding', id: string) => { const r = await m.repo.get(kind, id); return r.ok ? r.value?.envelope.data : undefined; };
+
+/** A record as stored now. */
+async function stored(made: ReturnType<typeof make>, kind: UpdatedKind, id: string) {
+  const result = await made.repo.get(kind, id);
+  return result.ok ? result.value?.envelope.data : undefined;
+}
 const EXTRA = { linkedItem: { id: 'k-17', text: 'Decommissioning security is in place' }, futureNote: 'kept' };
 
 describe('fields this build does not know', () => {
@@ -62,7 +62,9 @@ describe('fields this build does not know', () => {
     const m = make(); await m.store.boot(); await m.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const d = Object.keys(m.store.get().deals)[0];
     await m.store.dispatch(CreateQuestion, { dealId: d, text: 'Is there a decommissioning bond?' }); const q = dealQuestions(m.store.get(), d)[0].id;
     await m.store.dispatch(CreateFinding, { dealId: d, title: 'No bond', workstream: 'Legal' }); const f = dealFindings(m.store.get(), d)[0].id;
-    await newer(m, 'question', q, EXTRA); await newer(m, 'finding', f, EXTRA);
+    await newer(m, 'question', q, EXTRA);
+    await newer(m, 'finding', f, EXTRA);
+    await newer(m, 'deal', d, EXTRA);
     const again = make(m.kv); await again.store.boot(); await again.store.loadDeal(d);
     for (const [cmd, input] of [[EditQuestionField, { field: 'priority', value: 'High' }], [SetQuestionStatus, { status: 'closed' }], [SetResponse, { response: 'Yes.' }]] as const) {
       expectOk(await again.store.dispatch(cmd as any, { dealId: d, questionId: q, ...input }));
@@ -73,7 +75,10 @@ describe('fields this build does not know', () => {
     expect(await stored(again, 'finding', f)).toMatchObject(EXTRA);
     await again.store.dispatch(DeleteQuestion, { dealId: d, questionId: q }); await again.store.dispatch(RestoreQuestion, { dealId: d, questionId: q });
     expect(await stored(again, 'question', q)).toMatchObject(EXTRA);
-    expect(Deal.safeParse).toBeTruthy(); expect((Finding.parse as any)({ ...again.store.get().findings[f] })).toMatchObject(EXTRA);
+    const roundTrip = Deal.parse(JSON.parse(JSON.stringify(again.store.get().deals[d])));
+    expect(roundTrip).toMatchObject({ id: d, ...EXTRA });
+    expect(await stored(again, 'deal', d)).toMatchObject({ id: d, ...EXTRA });
+    expect(Finding.parse({ ...again.store.get().findings[f] })).toMatchObject(EXTRA);
   });
 
   it('a record written by a newer build than this one can be read here but not changed, and says why; other records are not affected', async () => {

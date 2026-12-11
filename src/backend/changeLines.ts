@@ -126,3 +126,5 @@ export function runsOf(numbers: Iterable<number>): [number, number][] {
 export function sawWork(ranges: [number, number][], line: number): boolean {
   return ranges.some(([first, last]) => line >= first && line <= last);
 }
+
+export const recKey = (kind: string, id: string) => `${kind}/${id}`;

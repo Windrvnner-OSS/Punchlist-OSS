@@ -31,7 +31,6 @@ let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${Strin
 
 const rowsFrom = (csv: string) => { const t = readCsv(new TextEncoder().encode(csv)); if (!t.ok) throw new Error('csv'); return prepareImport(t.value.rows, suggestMapping(t.value.columns)).rows; };
 const EPC: Source = { doc: 'EPC contract.pdf', loc: 'p. 80', docId: 'doc_epc' };
-const settle = () => new Promise((r) => setTimeout(r, 0));
 const QUESTIONS = 2000, FINDINGS = 120;
 
 /** A deal of 2,000 questions and 120 findings. The finding under test cites the EPC contract and has two questions asked about it. */
@@ -75,9 +74,7 @@ async function world(reply: { body: string[]; sources: Source[] }) {
     const { updatedOn: _was, ...data } = f();
     const marked = { ...data, updated: true, updatedWhy: why, updatedAt: ELSEWHERE.at, markedRound };
     repo.peer.change('finding', findingId, marked, ELSEWHERE);
-    await repo.sync();
-    await settle();
-    await settle();
+    await store.refreshSync();
     expect(f().updatedWhy).toBe(why);
   };
   /** a person attaches a document to the finding */
@@ -109,7 +106,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(update.f()).toMatchObject({
       body: newBody, updated: true, updatedWhy: ARRIVED, markedRound: 'second-check',
     });
-  }, 120000);
+  });
 
   it('clears an unchanged warning after reading its check, even if a person renamed the finding (#326)', async () => {
     const update = await world(NEW);
@@ -122,7 +119,7 @@ describe('Update from documents while a person works on the finding', () => {
     update.answer();
     await done;
     expect(update.f()).toMatchObject({ body: newBody, title: 'Liability cap', updated: false, updatedWhy: '' });
-  }, 120000);
+  });
 
   it('keeps a source added while it ran, after the sources the new words cite, and leaves the mark so the next update reads it', async () => {
     const w = await world(NEW); const { done } = await w.press();
@@ -137,7 +134,7 @@ describe('Update from documents while a person works on the finding', () => {
     expectOk(await w.store.undo(w.last('ApplyReassessment').id));
     expect(w.f().body).toEqual(originalBody);
     expect(w.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', 'EPC amendment 3.pdf']); expect(w.f().updated).toBe(true);
-  }, 120000);
+  });
 
   it('keeps the added source and the mark when the reply cites no sources; a source the reply cites too is listed once', async () => {
     const w = await world({ body: ['Nothing in the documents changes this.'], sources: [] }); const { done } = await w.press();
@@ -153,7 +150,7 @@ describe('Update from documents while a person works on the finding', () => {
     both.answer(); await d2;
     expect(both.f().sources).toEqual([{ doc: 'EPC amendment 3.pdf', loc: 'p. 2', docId: 'doc_am3' }]);
     expect(both.f()).toMatchObject({ updated: false, updatedWhy: '' });           // it has read it, so nothing is left to read
-  }, 240000);
+  });
 
   it('leaves the mark when a response arrives, or is reworded, on one of the finding’s questions while it ran', async () => {
     const w = await world(NEW); const { done } = await w.press();
@@ -168,7 +165,7 @@ describe('Update from documents while a person works on the finding', () => {
     r.answer(); await d2;
     expect(r.f().body).toEqual(newBody);
     expect(r.f().updated).toBe(true);
-  }, 240000);
+  });
 
   it('marks a reply based on a withdrawn response and preserves the withdrawal on Undo', async () => {
     const w = await world(NEW);
@@ -190,7 +187,7 @@ describe('Update from documents while a person works on the finding', () => {
     expectOk(await w.store.undo(w.last('ApplyReassessment').id));
     expect(w.f()).toMatchObject({ body: previous.body, sources: previous.sources, updated: false, updatedWhy: '' });
     expect(w.store.get().questions[questionId].response).toBe('');
-  }, 120000);
+  });
 
   it('marks new wording when the last linked response is withdrawn on another PC while the update runs', async () => {
     const w = await world(NEW);
@@ -207,8 +204,7 @@ describe('Update from documents while a person works on the finding', () => {
     await peer.loadDeal(w.dealId);
     const removed = await peer.dispatch(SetResponse, { dealId: w.dealId, questionId: second.id, response: '' });
     expectOk(removed);
-    await w.repo.sync();
-    await settle();
+    await w.store.refreshSync();
     expect(w.store.get().questions[second.id].response).toBe('');
     expect(w.f().updated).toBe(false);
     w.answer();
@@ -219,7 +215,7 @@ describe('Update from documents while a person works on the finding', () => {
       updatedWhy: LINKED_RESPONSE_CHANGED_DURING_UPDATE,
     });
     expect(w.f().updatedOn).toBeUndefined();
-  }, 120000);
+  });
 
   it('replaces nothing on a finding closed while it ran, and the Undo on "Finding closed" still works', async () => {
     const w = await world(NEW); const { done } = await w.press();
@@ -230,7 +226,7 @@ describe('Update from documents while a person works on the finding', () => {
     expect(w.store.get().ui.toasts.at(-1)!.text).toMatch(/^Not updated: the finding was closed meanwhile$/);
     expectOk(await w.store.undo(close.id));
     expect(w.f()).toMatchObject({ status: 'open', note: '', body: originalBody });
-  }, 120000);
+  });
 
   it('says so when it replaced nothing because the words were changed while it ran, rather than ending without a word', async () => {
     const w = await world(NEW); const { done } = await w.press();
@@ -239,7 +235,7 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer(); await done;
     expect(w.f().body).toEqual(['A person’s own words.']); expect(w.f().updated).toBe(true);
     expect(w.store.get().ui.toasts.at(-1)!.text).toBe('Not updated: the finding was changed meanwhile');
-  }, 120000);
+  });
 
   it('clears the mark when nothing arrived while it ran, whatever else a person changed (title, a new question)',
     async () => {
@@ -250,7 +246,7 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer(); await done;
     expect(w.f()).toMatchObject({ title: 'Liability cap', body: newBody, updated: false, updatedWhy: '' });
     expect(w.f().updatedOn).toBeUndefined(); expect(w.f().sources).toEqual(NEW.sources);
-  }, 120000);
+  });
 
   it('keeps a mark set elsewhere while it ran when a document it cites is attached afterwards (#327)', async () => {
     const w = await world(CITES_AM3);
@@ -270,7 +266,7 @@ describe('Update from documents while a person works on the finding', () => {
     r.answer();
     await d2;
     expect(r.f()).toMatchObject({ updated: true, updatedWhy: GONE });
-  }, 240000);
+  });
 
   it('clears a mark it read when the only news is a document it cites; one it does not cite keeps the mark (#327)',
     async () => {
@@ -291,7 +287,7 @@ describe('Update from documents while a person works on the finding', () => {
     await d2;
     expect(r.f()).toMatchObject({ updated: true, updatedWhy: GONE });
     expect(r.f().sources.map((x) => x.doc)).toEqual(['EPC contract.pdf', AM3.doc]);
-  }, 240000);
+  });
 
   it('names the newer document when a second one is attached while it ran (#327)',
     async () => {
@@ -303,5 +299,5 @@ describe('Update from documents while a person works on the finding', () => {
     w.answer();
     await done;
     expect(w.f()).toMatchObject({ updated: true, updatedWhy: `${AM4.doc} attached` });
-  }, 120000);
+  });
 });

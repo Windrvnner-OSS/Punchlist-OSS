@@ -1,5 +1,6 @@
 import { expectOk } from '../expectOk';
 import fs from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { meaningWindows } from '../../src/backend/meaningChunks';
@@ -8,10 +9,9 @@ import { deferred } from '../fixtures/deferred';
 import { buildEnglishRoom } from './searchRelevance/englishRoom';
 
 import { dealId, fakeEncoder, fill, ids, localPath, passages, start, unit } from './meaningIndexKit';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it('serves partial requested-model coverage on the first build', async () => {
   const index = start();

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The Claude model service, on a stand-in for the Anthropic API: what it sends, what it reads back, and how it fails.
 // No network and no key; the real API is tried by the live tests (tests/e2e/live.test.ts).
@@ -13,9 +14,8 @@ import { claudeTestService as svc } from './claudeTestService';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
 import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const text = (s: string) => new TextEncoder().encode(s);
 const PDF = text('%PDF-1.7 a page');

@@ -1,13 +1,21 @@
+import { processDeadlines } from '../setup/processDeadlines';
+import { runChild } from '../processChild';
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 // The guard behind "No error is thrown away": lint refuses a catch that drops, ignores or replaces the error it caught
 // (scripts/grit/keep-the-error.grit), and accepts the three ways code is allowed to handle one.
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../processChild';
 import { copyFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error The ratchet also runs as a standalone Node script.
-import { renderAllowanceProblems } from '../../scripts/check-render-error-allowance.mjs';
+import { renderAllowanceProblems as checkRenderAllowance } from '../../scripts/check-render-error-allowance.mjs';
+
+const sync = ((file: string, args: string[], options: object) =>
+  runSync(file, args, { ...options, timeout: processTimeout })) as typeof import('node:child_process').spawnSync;
+const renderAllowanceProblems = (...args: Parameters<typeof checkRenderAllowance>) =>
+  checkRenderAllowance(args[0], args[1], args[2], sync);
 
 const biome = path.resolve('node_modules/@biomejs/biome/bin/biome');
 const directories: string[] = [];
@@ -17,6 +25,8 @@ afterEach(() => {
 });
 
 /** Lints one file with only the guard's plugin, and returns the messages of the plugin errors. */
+vi.setConfig(processDeadlines('testTimeout'));
+
 function guardMessages(source: string): string[] {
   const dir = mkdtempSync(path.join(tmpdir(), 'keep-the-error-'));
   directories.push(dir);
@@ -24,7 +34,7 @@ function guardMessages(source: string): string[] {
   writeFileSync(path.join(dir, 'biome.json'), JSON.stringify({ plugins: ['./keep-the-error.grit'] }));
   writeFileSync(path.join(dir, 'sample.ts'), source);
   const args = [biome, 'lint', '--reporter=json', 'sample.ts'];
-  const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+  const run = runSync(process.execPath, args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
   if (!run.stdout) throw new Error(run.stderr, { cause: run.error });
   const report = JSON.parse(run.stdout) as { diagnostics: { category: string; message: string }[] };
   return report.diagnostics.filter((entry) => entry.category === 'plugin').map((entry) => entry.message);
@@ -72,7 +82,7 @@ describe('the guard accepts', () => {
 });
 
 /** Exercise the repository overrides, including the catch guard in exempt files. */
-function renderGuardMessages(source: string, file = 'src/sample.ts'): string[] {
+async function renderGuardMessages(source: string, file = 'src/sample.ts'): Promise<string[]> {
   const dir = mkdtempSync(path.join(tmpdir(), 'render-the-error-'));
   directories.push(dir);
   cpSync('scripts/grit', path.join(dir, 'scripts/grit'), { recursive: true });
@@ -81,8 +91,11 @@ function renderGuardMessages(source: string, file = 'src/sample.ts'): string[] {
   mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
   writeFileSync(path.join(dir, file), source);
   const args = [biome, 'lint', '--reporter=json', file];
-  const run = spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
-  if (!run.stdout) throw new Error(run.stderr, { cause: run.error });
+  const run = await runChild({
+    name: 'the error renderer lint fixture', file: process.execPath, args,
+    options: { cwd: dir },
+  });
+  if (!run.stdout) throw new Error(`The lint fixture exited with ${run.code ?? run.signal}: ${run.stderr}`);
   const report = JSON.parse(run.stdout) as { diagnostics: { category: string; message: string }[] };
   return report.diagnostics.filter((entry) => entry.category === 'plugin').map((entry) => entry.message);
 }
@@ -102,12 +115,12 @@ describe('the renderer guard', () => {
     'import { errorChainTextWithModel as render } from "./result";',
     'export { errorChainText as render } from "./result";',
     'result.errorChainTextWithModel(r);',
-  ])('flags %s', (source) => {
-    expect(renderGuardMessages(source)).toEqual(expect.arrayContaining([expect.stringContaining('diagnostic')]));
+  ])('flags %s', async (source) => {
+    expect(await renderGuardMessages(source)).toEqual(expect.arrayContaining([expect.stringContaining('diagnostic')]));
   });
 
-  it('allows checked rendering and a decoded SDK field', () => {
-    expect(renderGuardMessages(`
+  it('allows checked rendering and a decoded SDK field', async () => {
+    expect(await renderGuardMessages(`
       errorText(e);
       failureText(r.error);
       failureParts(r.error);
@@ -120,14 +133,14 @@ describe('the renderer guard', () => {
 
   it.each(['src/sample.ts', 'src/domain/result.ts', 'tests/sample.test.ts'])(
     'keeps the catch guard active in %s',
-    (file) => {
-      expect(renderGuardMessages('try { f(); } catch { g(); }', file))
+    async (file) => {
+      expect(await renderGuardMessages('try { f(); } catch { g(); }', file))
         .toEqual([expect.stringContaining('must name the error')]);
     },
   );
 
-  it.each(['src/domain/result.ts', 'tests/sample.test.ts'])('does not guard raw reads in %s', (file) => {
-    expect(renderGuardMessages('r.error.message;', file)).toEqual([]);
+  it.each(['src/domain/result.ts', 'tests/sample.test.ts'])('does not guard raw reads in %s', async (file) => {
+    expect(await renderGuardMessages('r.error.message;', file)).toEqual([]);
   });
 });
 

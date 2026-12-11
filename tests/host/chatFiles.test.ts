@@ -1,9 +1,9 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { resultValue, type Result } from '../../src/domain/result';
 import { docIdFor } from '../../src/backend/documents';
@@ -15,7 +15,7 @@ import { stageFileAtPath } from '../../src/host/stageFile';
 import { deal, make } from '../app/conversationsKit';
 import { pc } from '../backend/docsKit';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 function hostedFiles(root: string, service?: StandInService) {
   const { docs } = pc(root, 'office', service, { folders: [] });

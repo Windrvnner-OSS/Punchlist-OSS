@@ -3,7 +3,7 @@
 // file named by PUNCHLIST_PROOF_UNHANDLED (test runs only), so a gap in this script shows in the run.
 import { appendFileSync } from 'node:fs';
 
-type Call = { system?: string; prompt: string };
+type Call = { system?: string; prompt: string; conversation?: string };
 const DOC = String.raw`(?:\w+/)?doc_[0-9a-f]{24}`;
 const quotedPage = (doc: string, page: number, quote: string) => ({ doc, page, quote });
 
@@ -27,12 +27,23 @@ const itemsOfAgent = (c: Call) =>
 const agentState = () => ({ items: [] as ReturnType<typeof itemsOfAgent>, reading: false, visited: new Set<string>() });
 const checkRun = agentState();
 const keyInformationRun = agentState();
+const agentRuns = new Map<string, ReturnType<typeof agentState>>();
+
+function agentRun(c: Call) {
+  // The direct scripted calls have no kept conversation. The built host gives each search its own conversation.
+  if (!c.conversation) {
+    return c.prompt.includes('Find the sponsor, the buyer, the seller, the target,') ? keyInformationRun : checkRun;
+  }
+  const kept = agentRuns.get(c.conversation);
+  if (kept) return kept;
+  const state = agentState();
+  agentRuns.set(c.conversation, state);
+  return state;
+}
 
 /** a check agent that opens the first subfolder at each level until one lists files, reads them and cites them all */
 function agent(c: Call) {
-  // First-pass checks run alongside the first key-information search.
-  const state = c.prompt.includes('Find the sponsor, the buyer, the seller, the target,')
-    ? keyInformationRun : checkRun;
+  const state = agentRun(c);
   const cite = () => {
     const where = listedDocs(c).map((d) => quotedPage(d.id, 1, 'As the item requires.'));
     return { items: state.items.map((it) => ({ id: it.id, result: where.length ? 'ok' : 'gap', where })) };

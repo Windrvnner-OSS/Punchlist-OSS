@@ -1,9 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: previewing and applying an issues list stop with their caller. The preview read is shared by later pages, so
 // a stop ends only the caller's own wait, never a read another caller joined.
 import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
+import { control } from '../../src/control';
 import { currentStopSignal } from '../../src/backend/signInToken';
 import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
@@ -11,9 +13,8 @@ import { ok, resultValue } from '../../src/domain/result';
 import { deferred } from '../fixtures/deferred';
 import { hungModel, inRequest } from './stopStandIn';
 import { largeDeal, make } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const text = 'the pasted list';
 const points = [{ n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' }];
@@ -53,8 +54,17 @@ it('keeps a read a second caller joined when the first caller stops (the second 
   const secondRun = inRequest(second, () => PreviewIssuesList.run(store, { dealId, text, page: 2 }));
   first.abort(new Error('The connection closed'));
   expect((await firstRun).ok).toBe(false);
-  answer.resolve(ok({ points }));
-  expect(resultValue(await secondRun).doc.doc).toBeTruthy();
+  const size = control.limits.searchPage;
+  const returned = Array.from({ length: size + 3 }, (_, index) => ({
+    n: String(index + 1), workstream: index % 2 ? 'Legal' : 'Financial',
+    title: `Sponsor point ${index + 1}`, text: `The sponsor asks for bond schedule ${index + 1}.`,
+  }));
+  answer.resolve(ok({ points: returned }));
+  const preview = resultValue(await secondRun);
+  expect(preview).toMatchObject({ total: returned.length, page: 2, pages: 2, waiting: 0 });
+  expect(preview.doc.docId).toBe(docIdFor(sha256(new TextEncoder().encode(text))));
+  expect(preview.items.map(({ n, title, text, workstream }) => ({ n, title, text, workstream })))
+    .toEqual(returned.slice(size));
   // the read runs under its callers' shared stop, not the first caller's own, so it was not ended with it
   expect(seenStop).toHaveLength(1);
   expect(seenStop[0]).not.toBe(first.signal);

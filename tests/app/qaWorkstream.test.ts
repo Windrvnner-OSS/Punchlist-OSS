@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   initialState, qaListed, qaWorkstreamChoices, NO_WORKSTREAM,
 } from '../../src/app/state';
 import { questionsToExport } from '../../src/app/exportRows';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import type { Question } from '../../src/domain/model';
 
 // The Q&A workstream filter's "No workstream" choice agrees with the export.
@@ -34,17 +35,48 @@ describe('the Q&A "No workstream" filter', () => {
 
 describe('the workstream choices at deal scale (#1739)', () => {
   const spellings = ['Legal', 'legal', ' Tax', 'Finance', 'HR', 'Commercial', 'IT', 'Insurance', 'Real estate', ''];
-  const many = Array.from({ length: 5_000 }, (_, k) => q(k + 1, spellings[k % spellings.length]));
-  // the fastest of five tries, so a busy machine does not fail it; the old per-question pass took about 13 ms here
-  const fastest = (work: () => unknown) => Math.min(...Array.from({ length: 5 }, () => {
-    const start = performance.now();
-    work();
-    return performance.now() - start;
+  const portfolio = portfolioQuestions();
+  const spellingsSet = new Set(spellings);
+  let visits = 0;
+  const many = Array.from({ length: 5000 }, (_, index) => ({
+    ...q(index + 1, ''), text: portfolio[index % portfolio.length],
+    get workstream() {
+      visits++;
+      return spellings[index % spellings.length];
+    },
   }));
 
-  it('are the same as the choices over the distinct workstreams, and made from those alone', () => {
-    expect(qaWorkstreamChoices(many)).toEqual(qaWorkstreamChoices(spellings.map((workstream, k) => q(k, workstream))));
-    // opening a question redraws the list with these choices: they must not scale with the questions
-    expect(fastest(() => qaWorkstreamChoices(many))).toBeLessThan(3);
+  function draw(input: Pick<Question, 'workstream'>[]) {
+    const original = String.prototype.trim;
+    let trims = 0;
+    const spy = vi.spyOn(String.prototype, 'trim').mockImplementation(function (this: string) {
+      if (spellingsSet.has(String(this))) trims++;
+      return original.call(this);
+    });
+    visits = 0;
+    try {
+      const choices = qaWorkstreamChoices(input);
+      return { choices, trims, visits };
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('scans question workstreams once and only normalizes the distinct stored spellings on redraw', () => {
+    const distinct = draw(spellings.map((workstream) => ({ workstream })));
+    expect(distinct.choices).toContain('Finance');
+    expect(distinct.choices).toContain('Tax');
+    expect(distinct.choices).not.toContain('legal');
+    expect(distinct.choices.at(-1)).toBe(NO_WORKSTREAM);
+    qaWorkstreamChoices(many);
+    const redrawn = draw(many);
+    expect(redrawn).toEqual({ choices: distinct.choices, trims: distinct.trims, visits: many.length });
+    // Keep main's fastest-of-five elapsed bound alongside the operation-count proof.
+    const elapsed = Math.min(...Array.from({ length: 5 }, () => {
+      const started = performance.now();
+      qaWorkstreamChoices(many);
+      return performance.now() - started;
+    }));
+    expect(elapsed, `Redrawing the workstream choices took ${elapsed} ms`).toBeLessThan(3);
   });
 });

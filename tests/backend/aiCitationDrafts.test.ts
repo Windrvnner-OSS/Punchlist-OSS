@@ -1,14 +1,14 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { fenced } from './fence';
 import { deal, doc, FA, sentNames, setup, TS, val, type Call, quoted, tag, finding } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { SERVICE } from '../../src/control';
 import {
   question,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('drafts, reassessments, the brief, the import layout and whether an answer addresses a question', () => {
   it('a draft is found only with a document behind it', async () => {

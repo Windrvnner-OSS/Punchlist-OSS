@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { nodeAi } from '../../src/backend/ai';
 import { memoEvidenceAvailable, readWithEvidence } from '../../src/backend/readEvidence';
@@ -226,3 +227,6 @@ it('shows a finding with a saved rating as unrated while its cited evidence is w
     await reopened.close();
   }
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

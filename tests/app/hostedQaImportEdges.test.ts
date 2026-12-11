@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import type { AcceptedMatch } from '../../src/domain/qaMatch';
@@ -11,9 +12,8 @@ import { resultValue } from '../../src/domain/result';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
 import { emptyDeal, largeDeal, make, operations } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const newRows = (count: number) => Array.from({ length: count }, (_, index) => ({
   n: index + 1, text: `Has the lender signed waiver ${index + 1}?`, askedBy: 'Lender A', received: '', workstream: '',

@@ -250,9 +250,11 @@ function conversationSession(options: ConversationLogOptions) {
       }
       return ok(undefined);
     } catch (error) {
+      if (isKind(error, 'ENOSPC')) {
+        return fail({ kind: 'failed', message: 'The disk is full', reason: 'diskFull', cause: errorText(error) });
+      }
       const cause = chained('This PC’s copy of the conversation could not be written', error);
-      return fail({ kind: 'failed' as const, message: errorText(cause),
-        ...(isKind(cause, 'ENOSPC') ? { reason: 'diskFull' as const } : {}) });
+      return fail({ kind: 'failed', message: errorText(cause) });
     }
   };
 

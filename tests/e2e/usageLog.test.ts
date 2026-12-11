@@ -1,8 +1,10 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newDeal, pcApp, pdf, put, StandInService, tmp } from './kit';
 import type { UsageEntry, UsageLine } from '../../src/ports/usage';
 import { isAgentAsk, itemsIn } from '../backend/reviewKit';
@@ -64,4 +66,7 @@ it('keeps the first pass tally on this PC and reports damaged lines after restar
     await restarted.backend.close();
     fs.rmSync(root, { recursive: true, force: true });
   }
-}, 30_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

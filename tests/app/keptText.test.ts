@@ -1,13 +1,12 @@
 import { hostPreferences } from '../../src/backend/hostPreferences';
 import { memFolder } from '../adapters/memFolder';
 import { Store } from '../../src/app/store';
-import { expectOk } from '../expectOk';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, TestRunner, vi } from 'vitest';
 import { DiscardKeptText, KeepText, ReadKeptText } from '../../src/app/actions/keptText';
+import { resultValue } from '../../src/domain/result';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { largeDeal, make } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
 
 const keep = (made: ReturnType<typeof make>, input: object) => KeepText.run(made.store, input as never);
 const read = (made: ReturnType<typeof make>, input: object = {}) =>
@@ -69,22 +68,64 @@ describe('unsent text', () => {
       .toMatchObject({ ok: false, error: { kind: 'notFound' } });
   });
 
-  it('holds 2,000 targets, each saved and listed in order', async () => {
+  const expected = portfolioQuestions().map((text, index) => ({
+    text, target: `question:q${String(index).padStart(4, '0')}:response`,
+  }));
+
+  it('saves and lists 2,376 drafts through the local adapter within 20 seconds', async () => {
+    expect(TestRunner.getCurrentTest()?.timeout).toBe(30_000);
     const made = make();
     const local = made.store.services.local;
     const reads = vi.spyOn(local, 'read');
     const writes = vi.spyOn(local, 'write');
-    for (let n = 0; n < 2000; n++) {
-      const kept = await keep(made, { target: `question:q${String(n).padStart(4, '0')}:response`, text: `Draft ${n}` });
-      expectOk(kept);
-    }
-    const listed = await read(made);
-    if (!listed.ok) throw new Error('read failed');
-    expect(listed.value.texts).toHaveLength(2000);
-    expect(listed.value.texts[1999].text).toBe('Draft 1999');
-    // One read and one write per save, plus one read to list the drafts (the same work as main).
-    expect(reads.mock.calls.filter(([key]) => key === 'kept-text')).toHaveLength(2001);
-    expect(writes.mock.calls.filter(([key]) => key === 'kept-text')).toHaveLength(2000);
+    const started = Date.now();
+    for (const input of expected) resultValue(await keep(made, input));
+    const listed = resultValue(await read(made));
+    expect(listed.texts.map(({ target, text }) => ({ target, text }))).toEqual(expected);
+    const elapsed = Date.now() - started;
+    expect(reads.mock.calls.filter(([key]) => key === 'kept-text')).toHaveLength(expected.length + 1);
+    expect(writes.mock.calls.filter(([key]) => key === 'kept-text')).toHaveLength(expected.length);
+    expect(elapsed, `Saving and listing drafts took ${elapsed} ms`).toBeLessThan(20_000);
+  }, 30_000);
+
+  it('holds 2,376 targets, each saved and listed in order', async () => {
+    const made = make();
+    const local = made.store.services.local;
+    let saved: unknown;
+    let reads = 0;
+    let writes = 0;
+    local.read = (key) => {
+      expect(key).toBe('kept-text');
+      reads++;
+      return saved;
+    };
+    local.write = (key, value) => {
+      expect(key).toBe('kept-text');
+      writes++;
+      saved = value;
+      return { ok: true, value: undefined };
+    };
+    // Measure logical shelf access separately from repeated JSON serialization in MemoryLocal.
+    for (const input of expected) resultValue(await keep(made, input));
+    expect(reads).toBe(expected.length);
+    expect(writes).toBe(expected.length);
+
+    let visits = 0;
+    const snapshot: Record<string, unknown> = JSON.parse(JSON.stringify(saved));
+    local.read = () => {
+      reads++;
+      return new Proxy(snapshot, {
+        get(target, name, receiver) {
+          if (Object.hasOwn(target, name)) visits++;
+          return Reflect.get(target, name, receiver);
+        },
+      });
+    };
+    const listed = resultValue(await read(made));
+    expect(listed.texts.map(({ target, text }) => ({ target, text }))).toEqual(expected);
+    expect(reads).toBe(expected.length + 1);
+    expect(writes).toBe(expected.length);
+    expect(visits).toBe(expected.length);
   });
 
   it('never drops an entry it does not recognise, and returns the text of one it replaces', async () => {

@@ -110,7 +110,7 @@ describe('the affects prompt at deal scale (#1162)', () => {
     expect(shown.flatMap((x) => x.findings).sort()).toEqual([...findings].sort());
     expect(shown.flatMap((x) => x.items).sort()).toEqual([...items].sort());
     expect(shown.every((x) => x.docs.join() === NOTICE.docId)).toBe(true);
-  }, 60_000);
+  });
 
   it('puts every target against every one of 250 arrivals, with the arrivals counted in each part', async () => {
     const LIMIT = 6500;
@@ -123,7 +123,7 @@ describe('the affects prompt at deal scale (#1162)', () => {
     }
     expect([...seen.keys()].sort()).toEqual(arrived.map((r) => r.docId).sort());
     for (const targets of seen.values()) expect(targets.sort()).toEqual([...findings, ...items].sort());
-  }, 120_000);
+  });
 
   it('sizes a part by the reply it may bring: each target named with an arrival, by the ids as written', async () => {
     const OUT = 600;
@@ -133,7 +133,7 @@ describe('the affects prompt at deal scale (#1162)', () => {
     expect(room).toBeLessThan(30);
     expect(s.affectCalls.length).toBeGreaterThan(1);
     for (const c of s.affectCalls) expect(affectsShown(c).findings.length).toBeLessThanOrEqual(room);
-  }, 60_000);
+  });
 
   it('keeps what earlier parts named when a later part cannot be read', async () => {
     const affects = (c: Call, n: number) => {
@@ -146,7 +146,7 @@ describe('the affects prompt at deal scale (#1162)', () => {
     const first = affectsShown(s.affectCalls[0]).findings;
     expect(pass.marked.filter((id) => first.includes(id))).toEqual([findings[0]]);
     expect(pass.marked.length).toBeGreaterThan(1);
-  }, 60_000);
+  });
 
   it('keeps the whole entries of a reply cut off, and asks again for the rest', async () => {
     const affects = (c: Call, n: number) => {
@@ -156,7 +156,7 @@ describe('the affects prompt at deal scale (#1162)', () => {
     };
     const { pass, findings } = await dealScale({ findings: 5, items: 1, affects });
     expect(pass.marked.sort()).toEqual([findings[0], findings[1]]);
-  }, 60_000);
+  });
 });
 
 /** a deal with two open findings and one answered question tied to neither; `hears` answers the fast model */
@@ -204,5 +204,5 @@ describe('the affects prompt size at deal scale (#1162)', () => {
     expect(new Set(tags)).toEqual(new Set([NOTICE.docId, ...findings, ...items]));
     // 300 findings and 500 items under their own ids come to about 25,000 tokens, well within one call's share
     expect(tokensOf(prompt)).toBeLessThan(40_000);
-  }, 60_000);
+  });
 });

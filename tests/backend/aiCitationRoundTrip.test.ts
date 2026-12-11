@@ -1,7 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { ask, BARE, deal, isFirstTurn, isTurn, searchFor, searching, val, type Call, quoted } from './aiKit';
-import { recordMatches } from './reviewKit';
+import { recordMatches, LISTED_ID, itemsIn, isAgentAsk } from './reviewKit';
 import { describe, it, expect, vi } from 'vitest';
 import { nodeAi } from '../../src/backend/ai';
 import { processTimeout } from '../deadlines';
@@ -9,9 +10,8 @@ import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
-import { LISTED_ID, itemsIn, isAgentAsk } from './reviewKit';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('what a document is', () => {
   it('every call is counted by what it was for and which model took it, and each run reports its own', async () => {

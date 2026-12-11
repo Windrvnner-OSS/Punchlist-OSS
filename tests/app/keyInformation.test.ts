@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
@@ -6,9 +7,9 @@ import * as memory from '../../src/domain/dealMemory';
 import { fail, ok } from '../../src/domain/result';
 import { memRepo } from '../adapters/memRepo';
 import { emptyDeal, make } from './dealKit';
-import { processTimeout, waitForStep } from '../deadlines';
+import { waitForStep } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const sources = [{ doc: 'Agreement.pdf', docId: 'doc_agreement', loc: 'p. 12', quoteConfirmed: true as const }];
 const parties = [

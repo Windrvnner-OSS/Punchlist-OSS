@@ -1,8 +1,10 @@
 // @vitest-environment node
 // The whole pipeline, as one person and then two would use it: the app's store on the real backend (composeBackend),
 // real files in a data room, a sync folder per PC, and the stand-in model. Nothing in between is a mock.
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import { expectOk } from '../expectOk';
-import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, carry, pcApp, newDeal, until, untilIndexed, StandInService } from './kit';
@@ -119,7 +121,7 @@ describe('the whole pipeline on the real backend', () => {
     expect(again.store.get().questions[qid]).toMatchObject({ text: 'Which lock-up ratio applies?', response: 'The term sheet is right: 1.30x.' });
     expect(again.backend.installId).toBe(A.backend.installId);
     again.backend.close();
-  }, 60000);
+  }, processTimeout);
 
   it('the app closed after indexing ended but before the deal was saved as indexed: on opening again the deal is indexed, not "not started"', async () => {
     const { root, vdr } = dataRoom(); const service = model();
@@ -139,7 +141,7 @@ describe('the whole pipeline on the real backend', () => {
       expect(again.store.get().ui.indexStalled).not.toContain(dealId);
       expect(again.store.get().deals[dealId].folders[0]).toMatchObject({ files: 3, indexed: 3 });
     } finally { stop(); await again.backend.idle(); await again.backend.close(); }
-  }, 60000);
+  }, processTimeout);
 
   it('two PCs: what one does reaches the other through the sync folder; the same question changed on both is two versions, and one person\'s choice settles it on both', async () => {
     const { root, vdr } = dataRoom(); const service = model();
@@ -173,5 +175,8 @@ describe('the whole pipeline on the real backend', () => {
     await until('the choice to reach the office', () => !A.store.get().conflicts[qid]);
     for (const P of [A, B]) expect(P.store.get().questions[qid].text).toBe('Is the model audited? (office)');
     A.backend.close(); B.backend.close();
-  }, 60000);
+  }, processTimeout);
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

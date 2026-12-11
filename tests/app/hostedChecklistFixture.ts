@@ -1,4 +1,3 @@
-import { vi } from 'vitest';
 import { BringInList } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -25,10 +24,11 @@ export async function checklistHost(deals = 0, lines = sampleItems) {
   for (let number = 1; number <= deals; number++) {
     resultValue(await store.dispatch(CreateDeal, { name: `Deal ${number}`, folders: [] }));
   }
-  const read = vi.fn<NonNullable<typeof store.services.ai.readList>>(async () => ok({
-    lines: lines.map((_, index) => ({ n: index + 1, k: 'item' })),
-  }));
-  store.services.ai.readList = read;
+  let reads = 0;
+  store.services.ai.readList = async () => {
+    reads++;
+    return ok({ lines: lines.map((_, index) => ({ n: index + 1, k: 'item' })) });
+  };
   store.services.ai.reword = async () => ok([{ at: 1, text: 'Reworded second request' }]);
   const peer = createCatalogSession(store);
   const preview = () => peer.dispatch({ name: 'PreviewChecklistImport', input: {
@@ -45,5 +45,5 @@ export async function checklistHost(deals = 0, lines = sampleItems) {
   const snapshot = () => ({
     state: store.get(), shared: saved.shared.copy().files, local: saved.local.copy().files,
   });
-  return { ...app, peer, preview, apply, read, changeList, changeListElsewhere, snapshot };
+  return { ...app, peer, preview, apply, readCount: () => reads, changeList, changeListElsewhere, snapshot };
 }

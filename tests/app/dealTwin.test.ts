@@ -101,7 +101,9 @@ function spellingVariant(word: string, bits: number) {
   return [...word].map((letter, index) => bits & (1 << index) ? letter.toUpperCase() : letter).join('');
 }
 
-it('groups 2,048 deals by namesMatch regardless of input order', () => {
+const dealBatches = Array.from({ length: 8 }, (_, index) => (index + 1) * 256);
+
+it.each(dealBatches)('groups all 2,048 deals in both orders, checking labels through deal %i', (end) => {
   const deals = Array.from({ length: 2048 }, (_, index) => {
     const variant = index % 128;
     const group = Math.floor(index / 256);
@@ -116,7 +118,7 @@ it('groups 2,048 deals by namesMatch regardless of input order', () => {
   const shuffled = deals.map((_, index) => deals[(index * 791 + 127) % deals.length]);
   const labels = dealTwinLabels(deals);
   const shuffledLabels = dealTwinLabels(shuffled.values());
-  for (const item of deals) {
+  for (const item of deals.slice(end - 256, end)) {
     const group = deals.filter((other) => namesMatch(item.name, other.name));
     const day = item.createdAt.includes('-17T') ? 'Nov 17, 2026' : 'Nov 15, 2026';
     const full = `${item.counterparty} · ${day}`;
@@ -126,5 +128,4 @@ it('groups 2,048 deals by namesMatch regardless of input order', () => {
     expect([labels(item), labels(item, true), shuffledLabels(item), shuffledLabels(item, true)], item.id)
       .toEqual([full, short, full, short]);
   }
-  // The loop compares every deal with every other (about four million comparisons), slow on a shared CI runner.
-}, 60_000);
+});

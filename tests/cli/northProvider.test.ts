@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { pdf } from '../backend/docsKit';
 import { northStandIn } from '../backend/northStandIn';
 import { goodReply, retrySettings, runProviderFailures } from './providerFailures';
@@ -70,7 +72,7 @@ test('North answers with a citation from the processed native file, not inline d
   } finally {
     await north.close();
   }
-}, 90_000);
+}, processTimeout);
 
 test('North handles connector and reply failures through the CLI', async () => {
   const replies: ('empty' | 'cutoff')[] = [];
@@ -107,7 +109,7 @@ test('North handles connector and reply failures through the CLI', async () => {
   } finally {
     await north.close();
   }
-}, 90_000);
+}, processTimeout);
 
 test.each([
   { outcome: 'processing error', failFile: /evidence/, processAfter: 2, message: 'could not read' },
@@ -137,7 +139,7 @@ test.each([
   } finally {
     await north.close();
   }
-}, 60_000);
+}, processTimeout);
 
 test('North native tools continue the conversation and receive their correlated result', async () => {
   const north = await northStandIn({
@@ -173,4 +175,7 @@ test('North native tools continue the conversation and receive their correlated 
   } finally {
     await north.close();
   }
-}, 60_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

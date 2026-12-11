@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { memoryStore } from './chatgptStandIn';
 import { once } from 'node:events';
@@ -48,7 +49,7 @@ interface Scenario {
   brokenBodies?: number;
   emptyReplies?: number;
   omitRotation?: boolean;
-  hangRefresh?: boolean;
+  onRefresh?: (number: number, signal: AbortSignal) => void | Promise<void>;
 }
 
 function approvalCallback(link: URL) {
@@ -64,67 +65,96 @@ function approvalCallback(link: URL) {
   return callback;
 }
 
-function setup(scenario: Scenario = {}) {
-  const { refuseCode, refuseRefresh, expired, requireBasic, deadline, refreshGate } = scenario;
-  const holder = tokenHolder({ waitMs: 0 });
-  const grants: string[] = [];
-  let link: URL;
-  let latestRefresh = '';
+function expectTokenRequest(url: Parameters<typeof fetch>[0], init?: RequestInit) {
+  const body = init?.body as URLSearchParams;
+  expect(url).toBe(`${origin}/api/oauth/token`);
+  expect(init?.method).toBe('POST');
+  expect(body.get('client_id')).toBe('public-client');
+  expect(new Headers(init?.headers).has('authorization')).toBe(false);
+  expect(body.has('client_secret')).toBe(false);
+  return body;
+}
+
+function expectCodeExchange(body: URLSearchParams, link: URL) {
+  expect(body.get('code')).toBe('test-code');
+  expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
+  const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
+  expect(challenge).toBe(link.searchParams.get('code_challenge'));
+}
+
+function firstRefreshFault(scenario: Scenario) {
   let serverErrorsLeft = scenario.serverErrors ?? 0;
   let brokenBodiesLeft = scenario.brokenBodies ?? 0;
   let emptyRepliesLeft = scenario.emptyReplies ?? 0;
-  const exp = Math.floor(Date.now() / 1000) + (expired ? -1 : 3600);
-  const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
+  return () => {
+    if (serverErrorsLeft > 0) {
+      serverErrorsLeft--;
+      return new Response('maintenance window', { status: 503 });
+    }
+    if (emptyRepliesLeft > 0) {
+      emptyRepliesLeft--;
+      return new Response('');
+    }
+    if (brokenBodiesLeft > 0) {
+      brokenBodiesLeft--;
+      return new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('terminated')) }));
+    }
+  };
+}
+
+function tokenFaultOrUnrotatedReply(scenario: Scenario, jwt: string, grant: string) {
+  if (grant === 'authorization_code' && scenario.initialBodyError) {
+    return new Response(new ReadableStream({ start: (stream) => stream.error(scenario.initialBodyError) }));
+  }
+  if (grant === 'authorization_code' ? scenario.refuseCode : scenario.refuseRefresh) {
+    return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
+  }
+  if (grant === 'refresh_token' && scenario.omitRotation) {
+    return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
+  }
+}
+
+function tokenEndpoint(scenario: Scenario, jwt: string, authorizationLink: () => URL) {
+  const grants: string[] = [];
+  let latestRefresh = '';
+  const fault = firstRefreshFault(scenario);
   const fetcher: typeof fetch = async (url, init) => {
-    const body = init?.body as URLSearchParams;
-    expect(url).toBe(`${origin}/api/oauth/token`);
-    expect(init?.method).toBe('POST');
-    expect(body.get('client_id')).toBe('public-client');
-    expect(new Headers(init?.headers).has('authorization')).toBe(false);
-    expect(body.has('client_secret')).toBe(false);
+    const body = expectTokenRequest(url, init);
     const grant = body.get('grant_type')!;
     grants.push(grant);
-    if (requireBasic) {
+    if (scenario.requireBasic) {
       return Response.json({ error: 'invalid_client' }, {
         status: 401, headers: { 'www-authenticate': 'Basic' },
       });
     }
     if (grant === 'authorization_code') {
-      expect(body.get('code')).toBe('test-code');
-      expect(body.get('redirect_uri')).toBe(link.searchParams.get('redirect_uri'));
-      const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
-      expect(challenge).toBe(link.searchParams.get('code_challenge'));
-      if (scenario.initialBodyError) {
-        return new Response(new ReadableStream({ start: (stream) => stream.error(scenario.initialBodyError) }));
-      }
+      expectCodeExchange(body, authorizationLink());
     } else {
       expect(body.get('refresh_token')).toBe(latestRefresh);
-      if (scenario.hangRefresh) await once(init!.signal!, 'abort');
-      if (grants.length === 2) await refreshGate;
-      if (serverErrorsLeft > 0 && grants.length === 2) {
-        serverErrorsLeft--;
-        return new Response('maintenance window', { status: 503 });
-      }
-      if (emptyRepliesLeft > 0 && grants.length === 2) {
-        emptyRepliesLeft--;
-        return new Response('');
-      }
-      if (brokenBodiesLeft > 0 && grants.length === 2) {
-        brokenBodiesLeft--;
-        return new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError('terminated')) }));
+      await scenario.onRefresh?.(grants.length - 1, init!.signal!);
+      if (grants.length === 2) {
+        await scenario.refreshGate;
+        const failure = fault();
+        if (failure) return failure;
       }
     }
-    if (grant === 'authorization_code' ? refuseCode : refuseRefresh) {
-      return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
-    }
-    if (grant === 'refresh_token' && scenario.omitRotation) {
-      return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
-    }
+    const reply = tokenFaultOrUnrotatedReply(scenario, jwt, grant);
+    if (reply) return reply;
     latestRefresh = `refresh-${grants.length}`;
     return Response.json({
       access_token: jwt, refresh_token: latestRefresh, expires_in: scenario.lifetime,
     });
   };
+  return { fetcher, grants };
+}
+
+function setup(scenario: Scenario = {}) {
+  const holder = tokenHolder({ waitMs: 0 });
+  let link: URL;
+  const exp = Math.floor(Date.now() / 1000) + (scenario.expired ? -1 : 3600);
+  const jwt = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.signature`;
+  const { fetcher, grants } = tokenEndpoint(scenario, jwt, () => link);
+  const deadline = scenario.deadline;
   const account = configuredAccount(true, config, holder, memoryStore().store, { fetch: fetcher, deadline });
   const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
   open.push(signin.close);
@@ -396,23 +426,51 @@ it('keeps the refresh token when a renewal returns none', async () => {
 
 it('bounds a hung refresh without waiting for the browser deadline', async () => {
   const browser = new AbortController();
-  const timeout = AbortSignal.timeout.bind(AbortSignal);
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(ms === control.timings.modelWait ? 1 : ms));
-  const { signin, start, grants } = setup({ hangRefresh: true, deadline: () => browser.signal });
+  const modelDeadline = new AbortController();
+  const first = deferred<AbortSignal>();
+  const retry = deferred<void>();
+  const { signin, start, grants } = setup({
+    deadline: () => browser.signal,
+    async onRefresh(number, signal) {
+      if (number === 1) {
+        const aborted = once(signal, 'abort');
+        first.resolve(signal);
+        await aborted;
+        signal.throwIfAborted();
+      } else {
+        retry.resolve();
+      }
+    },
+  });
   expectOk(await signin.complete!((await start()).href));
-  const finished = deferred<void>();
-  const login = signin.signIn().finally(() => finished.resolve());
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  let deadlines = 0;
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    if (ms === control.timings.modelWait && ++deadlines === 1) return modelDeadline.signal;
+    return timeout(ms);
+  });
+  const login = signin.signIn();
   try {
-    await expect.poll(() => grants).toEqual(['authorization_code', 'refresh_token']);
-    let settled = false;
-    void finished.promise.then(() => { settled = true; });
-    await expect.poll(() => settled, { timeout: 300 }).toBe(true);
-    expect((await login).ok).toBe(false);
+    const entered = await Promise.race([first.promise, login]);
+    expect(entered).toBeInstanceOf(AbortSignal);
+    expect(grants).toEqual(['authorization_code', 'refresh_token']);
+    expect(deadlines).toBe(1);
+    const reason = new DOMException('Controlled model deadline', 'TimeoutError');
+    modelDeadline.abort(reason);
+    expect((entered as AbortSignal).reason).toBe(reason);
+    expect(await login).toMatchObject({ ok: false, error: { kind: 'failed' } });
     expect(browser.signal.aborted).toBe(false);
-    // A renewal that outlasts its deadline is tried again after the retry wait, without a new approval.
-    await expect.poll(() => grants.filter((grant) => grant === 'refresh_token').length).toBeGreaterThan(1);
+    await retry.promise;
+    expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
+    expect(deadlines).toBe(2);
+    expect(browser.signal.aborted).toBe(false);
   } finally {
+    modelDeadline.abort();
     browser.abort();
     await login;
+    signin.close();
   }
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;
