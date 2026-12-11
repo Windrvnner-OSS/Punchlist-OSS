@@ -1,4 +1,8 @@
 // @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
 import { LocalChanges } from '../../src/backend/localChanges';
@@ -301,3 +305,27 @@ it('keeps all 1.1 million confirmed lines in journal order', () => {
   expect(lines).toHaveLength(count);
   expect(lines.every((entry, index) => entry === journal[index])).toBe(true);
 }, 30_000);
+
+
+it('checks the local append boundary without rereading confirmed history', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'changes-end-'));
+  try {
+    const local = nodeFolder(dir, []);
+    const changes = new LocalChanges(local, 'office');
+    const history = Array.from({ length: 2000 }, (_, index) => JSON.stringify(recordLine(index + 1)) + '\n').join('');
+    local.write(file, history);
+    const read = vi.spyOn(local, 'read');
+    const line = JSON.stringify(recordLine(2001)) + '\n';
+    changes.append(file, line);
+    expect(read).not.toHaveBeenCalledWith(file);
+    expect(local.read(file)).toBe(history + line);
+
+    local.append(file, 'cut off');
+    const next = JSON.stringify(recordLine(2002)) + '\n';
+    changes.append(file, next);
+    expect(local.read(file)).toBe(history + line + next);
+    expect(local.read(`torn-${file}`)).toBe('"cut off"\n');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -259,13 +259,24 @@ class FolderKeeper<B extends ClosableBackend> {
       await candidate?.close().catch((error) => noted(error, 'closing a candidate'));
       if (made) unmake(next, made);
       this.failed = wasFailed;
-      if (before && !await this.open(before)) void this.recover(before);
-      return refusedFolder(errorText(error));
+      return refusedFolder(await this.restoreAfterRefusal(before, error));
     }
     this.folder = next;
     this.options.committed?.();
     this.publish(candidate);
     return ok(undefined);
+  }
+
+  // #1739: Include a fresh rollback failure in the reply before background recovery can change it.
+  private async restoreAfterRefusal(before: B | null, error: unknown): Promise<string> {
+    const diagnostic = errorText(error);
+    const savedFailure = this.failed;
+    if (!before || await this.open(before)) return diagnostic;
+    const restoreFailure = this.failed;
+    void this.recover(before);
+    return restoreFailure && restoreFailure !== savedFailure
+      ? `${diagnostic}. Restoring the previous folder failed: ${restoreFailure.message}`
+      : diagnostic;
   }
 
   /** A supplied selection policy must explicitly allow directory creation (#1929). */

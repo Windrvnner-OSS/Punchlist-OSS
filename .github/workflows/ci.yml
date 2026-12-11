@@ -46,14 +46,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
-  # the unit, backend and end-to-end tests, in ten shards at once
+  # the unit, backend and end-to-end tests, in twelve shards at once
   unit:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     env:
       PUNCHLIST_GATE_DIR: out/gate/ci-unit-${{ matrix.shard }}
     steps:
@@ -162,17 +162,97 @@ jobs:
     name: cli-windows part (${{ matrix.part }})
     runs-on: windows-latest
     timeout-minutes: 30
-    # The end-to-end proofs are the longest files, so they run in two timed shards of their own. The host tests run
-    # without them, and the files the confirmation check needs run together in one report
-    # (scripts/host-confirmation-tests.mjs).
+    # Keep the two scale Draft All proofs separate and the confirmation tests in one report.
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { part: proofs-1, kind: proofs, shard: 1/2 }
-          - { part: proofs-2, kind: proofs, shard: 2/2 }
-          - { part: host, kind: host }
-          - { part: guard, kind: guard }
+          - part: proof-draft-stop
+            files: >-
+              tests/host/cliProofDraftInterrupted.test.ts
+          - part: proof-draft-restart
+            files: >-
+              tests/host/cliProofDraftHostDeath.test.ts
+          - part: proof-pcs
+            files: >-
+              tests/host/cliProofPcs.test.ts
+          - part: proof-stop
+            files: >-
+              tests/host/cliProofStopEvery.test.ts
+              tests/host/cliProofStopHost.test.ts
+              tests/host/cliProofStopKeeps.test.ts
+          - part: proof-imports
+            files: >-
+              tests/host/cliProofDeal.test.ts
+              tests/host/cliProofStopImports.test.ts
+          - part: proof-qa
+            files: >-
+              tests/host/cliProofKept.test.ts
+              tests/host/cliProofQa.test.ts
+          - part: proofs
+            files: >-
+              tests/host/cliProof.test.ts
+              tests/host/cliProofChat.test.ts
+              tests/host/cliProofCrash.test.ts
+              tests/host/cliProofDraft.test.ts
+              tests/host/cliProofFailures.test.ts
+              tests/host/cliProofGuard.test.ts
+              tests/host/cliProofKeptText.test.ts
+              tests/host/cliProofLog.test.ts
+              tests/host/cliProofLongPath.test.ts
+              tests/host/cliProofMemoStop.test.ts
+              tests/host/cliProofMemory.test.ts
+              tests/host/cliProofNotices.test.ts
+              tests/host/cliProofRoom.test.ts
+              tests/host/cliProofStop.test.ts
+              tests/host/cliStandIn.test.ts
+          - part: host-runtime
+            files: >-
+              tests/host/backendPersistence.test.ts
+              tests/host/hostConnect.test.ts
+              tests/host/hostLaunch.test.ts
+              tests/host/hostWork.test.ts
+              tests/host/localSocket.test.ts
+              tests/host/meaningBuilt.test.ts
+              tests/host/storageWriters.test.ts
+          - part: guard
+            files: >-
+              tests/host/hostConfirmation.test.ts
+              tests/host/hostLifecycle.test.ts
+              tests/host/hostFiles.test.ts
+          - part: host
+            files: >-
+              tests/host
+              tests/app/actionConfirmation.test.ts
+              tests/cli/dealLedger.test.ts
+            exclude: >-
+              tests/host/cliProof*
+              tests/host/cliStandIn*
+              tests/host/backendPersistence.test.ts
+              tests/host/hostConnect.test.ts
+              tests/host/hostLaunch.test.ts
+              tests/host/hostWork.test.ts
+              tests/host/localSocket.test.ts
+              tests/host/meaningBuilt.test.ts
+              tests/host/storageWriters.test.ts
+              tests/host/hostConfirmation.test.ts
+              tests/host/hostLifecycle.test.ts
+              tests/host/hostFiles.test.ts
+          - part: host-journal
+            files: >-
+              tests/backend/journalDisk.test.ts
+              tests/backend/journalProcess.test.ts
+              tests/backend/journalScale.test.ts
+              tests/backend/localChanges.test.ts
+              tests/backend/sharedFolderAdapter.test.ts
+              tests/backend/sharedFolderRecovery.test.ts
+          # Keep the two disk measurements away from each other and the other flush-heavy tests.
+          - part: host-shared-scale
+            files: >-
+              tests/backend/sharedFolderAdapterScale.test.ts
+          - part: host-successive-scale
+            files: >-
+              tests/backend/sharedFolderAdapterSuccessiveScale.test.ts
     env:
       PUNCHLIST_GATE_DIR: out/gate/ci-cli-windows-${{ matrix.part }}
       PUNCHLIST_SOCKET_ALT_USER: '1'
@@ -194,41 +274,29 @@ jobs:
           $after = (Get-ItemProperty $key).LongPathsEnabled
           "after: $after"
           if ($after -ne 0) { exit 1 }
-      - if: matrix.kind == 'guard'
+      - if: matrix.part == 'guard'
         run: node --test tests/host/ciInstallOffice.spec.mjs
-      - run: ./scripts/ci-install-office-windows.ps1
+      - if: >-
+          matrix.part != 'host-journal' && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
+        run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
-      - uses: actions/cache@v4
+      # The proofs build their own stand-ins. Stage the shipped program once.
+      - if: matrix.part == 'guard'
+        uses: actions/cache@v4
         with:
           path: |
             vendor/meaning-models/medium
             vendor/meaning-models/small
           key: meaning-models-${{ hashFiles('vendor/meaning-models/SHA256SUMS') }}
-      - run: npm run cli:build
-      - if: matrix.kind == 'proofs'
-        run: npx vitest run tests/host/cliProof tests/host/cliStandIn --shard ${{ matrix.shard }}
-      # the command-line --exclude does not reach the projects of a gate run, so the config leaves the files out
-      - if: matrix.kind == 'host'
-        env:
-          PUNCHLIST_EXCLUDE_TESTS: |-
-            tests/host/cliProof*
-            tests/host/cliStandIn*
-            tests/host/hostConfirmation.test.ts
-            tests/host/hostLifecycle.test.ts
-            tests/host/hostFiles.test.ts
-        run: >-
-          npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
-          tests/backend/sharedFolderAdapter.test.ts tests/backend/sharedFolderRecovery.test.ts
-          tests/backend/journalDisk.test.ts tests/backend/journalProcess.test.ts tests/backend/journalScale.test.ts
-      - if: matrix.kind == 'host'
-        run: npx vitest run --reporter=default tests/backend/sharedFolderAdapterScale.test.ts
-      - if: matrix.kind == 'guard'
-        run: >-
-          npx vitest run tests/host/hostConfirmation.test.ts
-          tests/host/hostLifecycle.test.ts tests/host/hostFiles.test.ts
+      - if: matrix.part == 'guard'
+        run: npm run cli:build
+      # The command-line --exclude does not reach the projects of a gate run.
+      - env:
+          PUNCHLIST_EXCLUDE_TESTS: ${{ matrix.exclude }}
+        run: npx vitest run ${{ matrix.files }}
       - run: node scripts/check-skipped-tests.mjs --scope platform
-      - if: matrix.kind == 'guard'
+      - if: matrix.part == 'guard'
         run: node scripts/check-host-confirmation-tests.mjs
 
   # The required `cli-windows` check covers every Windows part.

@@ -8,9 +8,10 @@ $soffice = Join-Path $program 'soffice.exe'
 $attempts = 5
 $retrySeconds = if ($env:PUNCHLIST_INSTALL_RETRY_SECONDS) { [int]$env:PUNCHLIST_INSTALL_RETRY_SECONDS } else { 20 }
 
-# A normal install takes under three minutes. Chocolatey's own limit is 45 minutes, longer than the job's 30, so one
-# hung download would end the job before any retry ran: each attempt is cut off after four minutes instead.
-$attemptSeconds = 240
+# A normal install takes about 90 s. Chocolatey's own limit is 45 minutes, longer than the job's 30, so one hung
+# download would end the job before any retry ran: each attempt is cut off after 150 s instead. A download has hung
+# for four minutes, and its retry then finished in seconds.
+$attemptSeconds = 150
 
 # Chocolatey can report success after a package feed error without installing anything (#1027).
 for ($attempt = 1; $attempt -le $attempts; $attempt++) {

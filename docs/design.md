@@ -207,8 +207,9 @@ to identify a stalled host.
 - A host with a different catalog wire version can still be stopped, if it supports the lifecycle request.
 
 `team` reports failed folder discovery as an error, not an empty list. The CLI shows the underlying diagnostic when
-folder review or the write probe fails. If the replacement fails to start or save after the CLI receives its reply,
-the folder keeper retains the original diagnostic and restores the previous folder. The host logs that diagnostic.
+folder review or the write probe fails. A replacement reports success after old work drains and
+the new folder is ready, saved, and active. A refusal keeps the previous selection and reports the underlying
+diagnostic, including any failure to restore the previous folder. The host retries a failed restoration.
 
 ### Unresolved points
 
