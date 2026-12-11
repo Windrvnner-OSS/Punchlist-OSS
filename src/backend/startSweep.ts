@@ -1,11 +1,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { expected } from '../domain/errors';
 import { errorText } from '../domain/result';
 import type { FailureLog } from '../ports/failures';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { writeFailureLine } from './failureLine';
 import { sweepLeftovers } from './leftovers';
+import { parseRecoveryState, recoveryInput, type RecoveryState } from './pendingSaveState';
+import { flushPublishedDirectory, readAndFlushPublished } from './publishedBytes';
+import { parsePublishedName } from './sealedSave';
 
 export interface StartSweepOptions {
   localPath: string;
@@ -64,11 +68,46 @@ export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   }
 }
 
+function readRecoveryState(file: string, stem: string): RecoveryState | null {
+  try {
+    return parseRecoveryState(stem, fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    expected(error, 'ENOENT');
+    return null;
+  }
+}
+
+function unreservedInput(at: string, stem: string): boolean {
+  const dir = path.dirname(at);
+  const input = path.basename(at);
+  // Read draft first: a commit can move the only live reference from draft to receipt, never the reverse.
+  const draftPath = path.join(dir, `${stem}.json`);
+  const draft = readRecoveryState(draftPath, stem);
+  const receiptPath = path.join(dir, `committed-${stem}.json`);
+  const receipt = readRecoveryState(receiptPath, stem);
+  if (receipt?.input === input) return false;
+  if (!draft || draft.input !== input) return true;
+  if (!retiresDraft(receipt, draft)) return false;
+  // A visible receipt could have landed before its directory flush. Prove it before deleting the draft.
+  const durable = parseRecoveryState(stem, readAndFlushPublished(receiptPath).toString('utf8'));
+  if (!retiresDraft(durable, draft)) return false;
+  fs.rmSync(draftPath, { force: true });
+  flushPublishedDirectory(dir);
+  return true;
+}
+
+function retiresDraft(receipt: RecoveryState | null, draft: RecoveryState): boolean {
+  const digest = receipt?.retiredDigest;
+  return receipt !== null && digest !== undefined && receipt.binding === draft.binding &&
+    parsePublishedName(receipt.target)?.digest === digest && parsePublishedName(draft.target)?.digest === digest;
+}
+
 /** This entry point is only for the private recovery folder, not shared replay. */
 export async function sweepPrivateSaveTemps(folder: string): Promise<void> {
   await sweepLeftovers(folder, {
     depth: 1,
+    recovery: { pattern: recoveryInput, unreserved: unreservedInput },
     workingPrefix: /^(?:sealed-working|(?:committed-)?pending-save(?:-[a-f0-9]{64})?\.[A-Za-z0-9_-]+\.json)\./,
-    report: (where, error) => noted(error, `Sweeping private recovery temp ${where}`),
+    report: (where, error) => noted(error, `Sweeping private recovery file ${where}`),
   });
 }

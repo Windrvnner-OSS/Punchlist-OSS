@@ -30,6 +30,9 @@ class StampedFiles extends Map<string, string> {
   }
 }
 
+// The stand-in's string map keeps binary publishes lossless while allowing JSON state to be read as text.
+const publishedEncoding = (name: string) => /^pending-save[.-].*\.json$/.test(name) ? 'utf8' : 'latin1';
+
 export class Mem implements Folder {
   readonly files = new StampedFiles();
 
@@ -59,12 +62,12 @@ export class Mem implements Folder {
 
   publishExclusiveBytes(name: string, bytes: Uint8Array) {
     if (this.files.has(name)) throw Object.assign(new Error(name), { code: 'EEXIST' });
-    this.append(name, Buffer.from(bytes).toString(/^pending-save[.-]/.test(name) ? 'utf8' : 'latin1'));
+    this.append(name, Buffer.from(bytes).toString(publishedEncoding(name)));
   }
 
   readPublishedBytes(name: string) {
     const raw = this.read(name);
-    return raw === null ? null : Buffer.from(raw, /^pending-save[.-]/.test(name) ? 'utf8' : 'latin1');
+    return raw === null ? null : Buffer.from(raw, publishedEncoding(name));
   }
 
   writeDurable(name: string, text: string) {

@@ -71,7 +71,8 @@ function measureSaveOperations(setup: ReturnType<typeof fixture>, count: number)
       listings: listings.mock.calls.length,
       fileFlushes: flushes.mock.calls.length - directoryFlushes,
       directoryFlushes,
-      pendingWrites: drafts.mock.calls.length +
+      inputWrites: drafts.mock.calls.filter(([name]) => name.endsWith('.sealed')).length,
+      pendingWrites: drafts.mock.calls.filter(([name]) => name.endsWith('.json')).length +
         updates.mock.calls.filter(([name]) => !name.startsWith('committed-')).length,
       receiptWrites: updates.mock.calls.filter(([name]) => name.startsWith('committed-')).length,
     };
@@ -93,14 +94,15 @@ it('keeps the durable operation budget per new save independent of history', { t
   console.info('per-save filesystem operations', { first, later });
   expect(later).toEqual(first);
   expect(later).toMatchObject({
-    opens: process.platform === 'win32' ? 8 : 12,
-    reads: 5,
+    opens: process.platform === 'win32' ? 10 : 16,
+    reads: 6,
     publishedReads: 1,
     listings: 0,
+    inputWrites: 1,
     pendingWrites: 1,
     receiptWrites: 1,
-    fileFlushes: process.platform === 'win32' ? 3 : 4,
-    directoryFlushes: process.platform === 'win32' ? 0 : 4,
+    fileFlushes: process.platform === 'win32' ? 4 : 6,
+    directoryFlushes: process.platform === 'win32' ? 0 : 6,
   });
 });
 

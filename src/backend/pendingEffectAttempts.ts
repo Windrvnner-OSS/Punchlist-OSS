@@ -8,6 +8,7 @@ import { sealSave, type SealedSave } from './sealedSave';
 
 type Folder = Pick<ReturnType<typeof nodeFolder>, 'publishExclusiveBytes' | 'readPublishedBytes' | 'removeDurable'>;
 
+// Follow-up claims already publish their sealed bytes directly. They are not pending-save state.
 const attemptName = (claim: SealedSave) => `effect-attempt.${claim.saveId}`;
 
 export function effectClaim(save: SealedSave, effect: string, generation = 0) {

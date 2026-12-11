@@ -16,6 +16,11 @@ export interface SweepOptions {
   owner?: string;
   /** Limit a dedicated private sweep to its own working filenames. */
   workingPrefix?: RegExp;
+  /** Private recovery inputs need a reference check as well as a dead writer. */
+  recovery?: {
+    pattern: RegExp;
+    unreserved: (at: string, stem: string) => boolean;
+  };
   /** how many folder levels to look into, the first being `root` itself (default: all) */
   depth?: number;
   /** whether a process with this pid is running (default: `processRunning`, which counts a zombie as gone) */
@@ -66,6 +71,12 @@ class Sweep {
 
   private async look(at: string, entry: fs.Dirent, levels: number): Promise<void> {
     if (this.options.skip?.includes(at)) return;
+    const recovery = this.options.recovery;
+    const input = entry.isFile() && recovery?.pattern.exec(entry.name);
+    if (input && recovery) {
+      if (!this.alive(Number(input[2]))) await this.removeIfMine(at, () => recovery.unreserved(at, input[1]));
+      return;
+    }
     const prefix = this.options.workingPrefix;
     if (prefix && (!entry.isFile() || !prefix.test(entry.name))) return;
     const pid = leftoverPid(entry, this.options.owner);
@@ -76,9 +87,9 @@ class Sweep {
     }
   }
 
-  private async removeIfMine(at: string): Promise<void> {
+  private async removeIfMine(at: string, unreserved?: () => boolean): Promise<void> {
     try {
-      if (!await isMine(at)) return;
+      if (!await isMine(at) || unreserved?.() === false) return;
       await fs.promises.rm(at, { recursive: true, force: true });
       this.removed++;
     } catch (error) {

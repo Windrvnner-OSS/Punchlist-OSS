@@ -547,6 +547,14 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
   verified sealed saves and retain previously verified history when a shared listing is partial. Round completion
   and attachment indexing jobs use a sealed effect claim before dispatch.
 
+  Every sealed save uses the same private recovery format. The exclusive publisher writes its exact bytes to a
+  `<stem>.<pid>-<uuid>.sealed` file before reserving a small, schema-gated JSON state with an `input` reference.
+  Committed state retains that reference until the folder proves the exact save, the local replica matches it,
+  and a durable receipt exists. Retirement then records the digest without the reference, removes the draft,
+  and removes the bytes. The private startup sweep checks both draft and receipt before removing unreserved
+  input left by a dead writer. It also finishes an interrupted retirement when a matching digest receipt
+  already supersedes the draft.
+
   A check writer waits for proof of the original save before continuing. When the host stops, the save can
   recover without resuming the work. A command abort, a stale guard, or a synchronous journal append still waiting
   for proof signals `SaveNotConfirmed` with the retained save ID and cause. A committed save stays committed

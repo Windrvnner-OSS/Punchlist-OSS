@@ -1,41 +1,25 @@
-import { z } from 'zod';
-import { chained, expected, isKind } from '../domain/errors';
+import { randomUUID } from 'node:crypto';
+import { chained, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { RECOVERY_SCHEMA, parseRecoveryState, type RecoveryState as State } from './pendingSaveState';
 import { PendingEffectAttempts } from './pendingEffectAttempts';
 import type { nodeFolder } from './nodeFolder';
 import { parsePublishedName, publishedName, readSealedSave, type SealedSave } from './sealedSave';
 
-const State = z.object({
-  binding: z.string(),
-  bytes: z.string().optional(),
-  retiredDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  target: z.string(),
-  status: z.enum(['draft', 'pending', 'unpublished', 'stopped-short', 'needs-flush', 'committed', 'refused']),
-  cause: z.string().optional(),
-  proof: z.string().optional(),
-  unflushedTargets: z.array(z.string()).optional(),
-  shortLength: z.number().int().nonnegative().optional(),
-});
-type State = z.infer<typeof State>;
-export type PendingSave = Omit<State, 'bytes'> & { sealed: SealedSave };
+export type PendingSave = Omit<State, 'schema'> & { sealed: SealedSave };
 type PrivateFolder = Pick<ReturnType<typeof nodeFolder>,
   'read' | 'list' | 'publishExclusiveBytes' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable' |
   'publishedHint' | 'sweepWorkingFiles'>;
 
-function parseState(text: string): State {
-  return State.parse(JSON.parse(text));
-}
-
-function retiredSave(state: State, duplicate?: SealedSave): SealedSave | null {
-  if (state.status !== 'committed') throw new Error('Retired recovery is not committed');
+function retiredSave(state: Omit<State, 'schema'>, duplicate?: SealedSave): SealedSave | null {
   if (!duplicate) return null;
   if (duplicate.sealedDigest !== state.retiredDigest) throw new Error('Recovery already exists with different input');
   return duplicate;
 }
 
-function assertIdentity(id: string, state: State, sealed: SealedSave): void {
+function assertIdentity(id: string, state: Omit<State, 'schema'>, sealed: SealedSave): void {
   const target = parsePublishedName(state.target);
   const proof = state.proof && parsePublishedName(state.proof);
   if (sealed.saveId !== id || !target || publishedName(sealed, target.physicalId) !== state.target) {
@@ -82,47 +66,29 @@ export class PendingSaves {
 
   private decode(id: string, text: string, duplicate?: SealedSave): PendingSave | null {
     try {
-      const state = parseState(text);
+      const { schema: _schema, ...state } = parseRecoveryState(this.stem(id), text);
       this.assertBinding(id, state);
-      const sealed = state.retiredDigest ? retiredSave(state, duplicate) : this.readInput(id, state, duplicate);
+      const sealed = state.retiredDigest ? retiredSave(state, duplicate) : this.readInput(state.input, duplicate);
       if (!sealed) return null;
       assertIdentity(id, state, sealed);
-      const { bytes: _bytes, ...recovery } = state;
-      return { ...recovery, sealed };
+      return { ...state, sealed };
     } catch (error) {
       throw chained(`Reading recovery save ${id}`, error);
     }
   }
 
-  private inputName(id: string): string {
-    return this.draftName(id).replace(/\.json$/, '.sealed');
+  private stem(id: string): string {
+    return this.draftName(id).slice(0, -'.json'.length);
   }
 
-  // Journal observations can carry whole attachments. Keep the existing sealed frame in binary,
-  // separate from the small recovery state that changes on each attempt.
-  private keepJournalInput(sealed: SealedSave): void {
-    const name = this.inputName(sealed.saveId);
-    try {
-      this.folder.publishExclusiveBytes(name, sealed.bytes);
-    } catch (error) {
-      expected(error, 'EEXIST');
-      const existing = this.folder.readPublishedBytes(name);
-      if (!existing?.equals(sealed.bytes)) throw chained('Journal recovery input differs', error);
-    }
+  private readInput(input: string | undefined, duplicate?: SealedSave): SealedSave {
+    if (!input) throw new Error('Recovery input reference is missing');
+    const bytes = this.folder.readPublishedBytes(input);
+    if (!bytes) throw new Error('Recovery bytes are missing');
+    return duplicate?.bytes.equals(bytes) ? duplicate : readSealedSave(bytes);
   }
 
-  private readInput(id: string, state: State, duplicate?: SealedSave): SealedSave {
-    if (parsePublishedName(state.target)?.kind === 'journal') {
-      const bytes = this.folder.readPublishedBytes(this.inputName(id));
-      if (!bytes) throw new Error('Journal recovery bytes are missing');
-      if (duplicate?.bytes.equals(bytes)) return duplicate;
-      return readSealedSave(bytes);
-    }
-    if (state.bytes === undefined) throw new Error('Recovery bytes are missing');
-    return readSealedSave(Buffer.from(state.bytes, 'base64'));
-  }
-
-  private assertBinding(id: string, state: State): void {
+  private assertBinding(id: string, state: Omit<State, 'schema'>): void {
     if (state.binding !== this.binding) throw new Error(`Save ${id} belongs to a different folder or account`);
   }
 
@@ -176,33 +142,41 @@ export class PendingSaves {
   }
 
   private freezeState(sealed: SealedSave, status: 'draft' | 'pending'): { save: PendingSave; applied: boolean } {
-    const next: PendingSave = { sealed, binding: this.binding, target: publishedName(sealed), status };
-    const name = this.draftName(sealed.saveId);
-    const receipt = this.folder.read(this.receiptName(sealed.saveId));
-    if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
-    if (sealed.kind === 'journal') {
-      try {
-        this.keepJournalInput(sealed);
-      } catch (error) {
-        throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
-      }
+    const id = sealed.saveId;
+    const existing = this.readReservation(id);
+    if (existing !== undefined) return { save: this.requireSameSave(sealed, existing), applied: false };
+    const input = `${this.stem(id)}.${process.pid}-${randomUUID()}.sealed`;
+    const next: PendingSave = { sealed, binding: this.binding, target: publishedName(sealed), status, input };
+    try {
+      this.folder.publishExclusiveBytes(input, sealed.bytes);
+    } catch (error) {
+      throw chained(`Keeping recovery bytes for ${id}`, error);
     }
     try {
-      this.folder.publishExclusiveBytes(name, Buffer.from(this.encode(next)));
+      this.folder.publishExclusiveBytes(this.draftName(id), Buffer.from(this.encode(next)));
       return { save: next, applied: true };
     } catch (error) {
-      if (!isKind(error, 'EEXIST')) {
-        throw chained(`Keeping recovery bytes for ${sealed.saveId}`, error);
-      }
-      try {
-        const receipt = this.folder.read(this.receiptName(sealed.saveId));
-        if (receipt !== null) return { save: this.requireSameSave(sealed, receipt), applied: false };
-        const exact = this.folder.readPublishedBytes(name);
-        if (exact) return { save: this.requireSameSave(sealed, exact.toString('utf8')), applied: false };
-        throw chained('Recovery file is not readable', error);
-      } catch (failure) {
-        throw chained(`Recovery already exists for ${sealed.saveId}: ${errorText(failure)}`, error);
-      }
+      // An ambiguous write may have published the reference. Leave it for recovery or the dead-writer sweep.
+      if (!isKind(error, 'EEXIST')) throw chained(`Keeping recovery bytes for ${id}`, error);
+      return { save: this.readFreezeWinner(sealed, input, error), applied: false };
+    }
+  }
+
+  private readReservation(id: string): string | undefined {
+    return this.folder.read(this.receiptName(id)) ??
+      this.folder.readPublishedBytes(this.draftName(id))?.toString('utf8');
+  }
+
+  private readFreezeWinner(sealed: SealedSave, input: string, collision: unknown): PendingSave {
+    const id = sealed.saveId;
+    try {
+      const text = this.readReservation(id);
+      if (text === undefined) throw new Error('Recovery file is not readable');
+      const winner = parseRecoveryState(this.stem(id), text);
+      if (winner.input !== input) this.folder.removeDurable(input);
+      return this.requireSameSave(sealed, text);
+    } catch (error) {
+      throw chained(`Recovery already exists for ${id}`, new AggregateError([collision, error]));
     }
   }
 
@@ -255,18 +229,18 @@ export class PendingSaves {
   }
 
   retire(saved: PendingSave): void {
-    const { sealed, ...state } = saved;
-    const receipt = { ...state, retiredDigest: sealed.sealedDigest };
-    this.folder.writeDurable(this.receiptName(sealed.saveId), JSON.stringify(receipt));
-    this.remove(sealed);
+    const receipt = { ...saved, input: undefined, retiredDigest: saved.sealed.sealedDigest };
+    this.folder.writeDurable(this.receiptName(saved.sealed.saveId), this.encode(receipt));
+    this.remove(saved);
   }
 
-  remove(sealed: SealedSave): void {
-    this.folder.removeDurable(this.draftName(sealed.saveId));
-    if (sealed.kind === 'journal') this.folder.removeDurable(this.inputName(sealed.saveId));
+  remove(saved: PendingSave): void {
+    // Drop the draft reference before unlinking its bytes, so interruption leaves sweepable input.
+    this.folder.removeDurable(this.draftName(saved.sealed.saveId));
+    if (saved.input) this.folder.removeDurable(saved.input);
   }
 
-  private encode({ sealed, ...state }: PendingSave): string {
-    return JSON.stringify({ ...state, bytes: sealed.kind === 'journal' ? undefined : sealed.bytes.toString('base64') });
+  private encode({ sealed: _sealed, ...state }: PendingSave): string {
+    return JSON.stringify({ ...state, schema: RECOVERY_SCHEMA });
   }
 }
