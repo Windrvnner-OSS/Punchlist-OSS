@@ -53,10 +53,8 @@ export async function readWithEvidence<T>(input: EvidenceRead<T>): Promise<Resul
         return result;
       } catch (error) {
         if (!isTooLong(error)) throw error;
-        const split = splitBatch(batches[0]);
-        if (!split.length) throw chained(selected.records.map(({ name }) => name).join(', '), error);
+        // #417: The unpaged read can include search results. Try the explicit page before splitting it.
         expected(error, 'toolong');
-        batches.splice(0, 1, ...split);
       }
     }
     const result = await readEvidenceBatches(input, batches, required);
