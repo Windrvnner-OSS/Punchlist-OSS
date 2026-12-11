@@ -141,9 +141,9 @@ it('keeps the first Pending reservation if interrupted before shared placement',
   const { folder, privateFolder, adapter, shared } = fixture();
   const sealed = save();
   const publish = privateFolder.publishExclusiveBytes;
-  vi.spyOn(privateFolder, 'publishExclusiveBytes').mockImplementationOnce((name, bytes) => {
+  vi.spyOn(privateFolder, 'publishExclusiveBytes').mockImplementation((name, bytes) => {
     publish(name, bytes);
-    throw failure('EIO');
+    if (name.endsWith('.json')) throw failure('EIO');
   });
   expect(() => adapter.save(sealed)).toThrow(/Keeping recovery bytes/);
   expect(folder.list()).toEqual([]);

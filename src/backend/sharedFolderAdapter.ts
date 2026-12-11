@@ -308,7 +308,7 @@ export class SharedFolderAdapter {
     if (!saved || !['draft', 'refused', 'unpublished'].includes(saved.status) || unflushedTargets(saved).length) {
       return false;
     }
-    this.pending.remove(saved.sealed);
+    this.pending.remove(saved);
     return true;
   }
 

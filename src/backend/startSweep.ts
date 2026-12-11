@@ -1,11 +1,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { expected } from '../domain/errors';
 import { errorText } from '../domain/result';
 import type { FailureLog } from '../ports/failures';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { writeFailureLine } from './failureLine';
 import { sweepLeftovers } from './leftovers';
+import { readAndFlushPublished } from './publishedBytes';
+import { parseRecoveryState } from './pendingSaves';
 
 export interface StartSweepOptions {
   localPath: string;
@@ -64,11 +67,47 @@ export async function sweepAtStart(o: StartSweepOptions): Promise<void> {
   }
 }
 
+const privateInputStem = /^(pending-save(?:-[a-f0-9]{64})?\.[A-Za-z0-9_-]+)\./;
+const privateInputOwner = /\.(\d+)-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.sealed$/;
+
+function privateInputPid(name: string): number | null {
+  const stem = privateInputStem.exec(name);
+  const owner = privateInputOwner.exec(name);
+  return stem && owner?.index === stem[1].length ? Number(owner[1]) || null : null;
+}
+
+function readPrivateState(at: string): ReturnType<typeof parseRecoveryState> | null {
+  try {
+    return parseRecoveryState(readAndFlushPublished(at).toString('utf8'));
+  } catch (error) {
+    expected(error, 'ENOENT');
+    return null;
+  }
+}
+
+function keepPrivateInput(at: string): boolean {
+  const input = path.basename(at);
+  if (privateInputPid(input) === null) return false;
+  const stem = privateInputStem.exec(input)?.[1];
+  const folder = path.dirname(at);
+  const draftPath = path.join(folder, `${stem}.json`);
+  const draft = readPrivateState(draftPath);
+  const receipt = readPrivateState(path.join(folder, `committed-${stem}.json`));
+  if (receipt?.input === input && receipt.status === 'committed' && receipt.retiredDigest) {
+    // Retirement is already durable. Finish removing the draft before the sweep removes its input.
+    if (draft?.input === input) fs.rmSync(draftPath, { force: true });
+    return false;
+  }
+  return draft?.input === input || receipt?.input === input;
+}
+
 /** This entry point is only for the private recovery folder, not shared replay. */
 export async function sweepPrivateSaveTemps(folder: string): Promise<void> {
   await sweepLeftovers(folder, {
     depth: 1,
     workingPrefix: /^(?:sealed-working|(?:committed-)?pending-save(?:-[a-f0-9]{64})?\.[A-Za-z0-9_-]+\.json)\./,
+    workingPid: privateInputPid,
+    keepWorkingFile: keepPrivateInput,
     report: (where, error) => noted(error, `Sweeping private recovery temp ${where}`),
   });
 }

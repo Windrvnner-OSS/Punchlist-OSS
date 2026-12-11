@@ -16,6 +16,10 @@ export interface SweepOptions {
   owner?: string;
   /** Limit a dedicated private sweep to its own working filenames. */
   workingPrefix?: RegExp;
+  /** Recognize additional process-owned files in a dedicated sweep. */
+  workingPid?: (name: string) => number | null;
+  /** Keep a stopped writer's file if durable state still references it. */
+  keepWorkingFile?: (at: string) => boolean;
   /** how many folder levels to look into, the first being `root` itself (default: all) */
   depth?: number;
   /** whether a process with this pid is running (default: `processRunning`, which counts a zombie as gone) */
@@ -67,8 +71,9 @@ class Sweep {
   private async look(at: string, entry: fs.Dirent, levels: number): Promise<void> {
     if (this.options.skip?.includes(at)) return;
     const prefix = this.options.workingPrefix;
-    if (prefix && (!entry.isFile() || !prefix.test(entry.name))) return;
-    const pid = leftoverPid(entry, this.options.owner);
+    const extra = entry.isFile() ? this.options.workingPid?.(entry.name) : null;
+    if (extra == null && prefix && (!entry.isFile() || !prefix.test(entry.name))) return;
+    const pid = extra ?? leftoverPid(entry, this.options.owner);
     if (pid === null) {
       if (entry.isDirectory() && levels > 1) await this.visit(at, levels - 1);
     } else if (!this.alive(pid)) {
@@ -78,7 +83,7 @@ class Sweep {
 
   private async removeIfMine(at: string): Promise<void> {
     try {
-      if (!await isMine(at)) return;
+      if (!await isMine(at) || this.options.keepWorkingFile?.(at)) return;
       await fs.promises.rm(at, { recursive: true, force: true });
       this.removed++;
     } catch (error) {

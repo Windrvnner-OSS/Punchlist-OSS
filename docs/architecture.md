@@ -542,7 +542,9 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 - **A local copy guards against sync loss.** Change files still compare both copies line by line and restore lost
   lines. The comparison hint expires after a minute, and appending does not renew it. The pending-attempt sidecar
   guards refused changes (`src/backend/localChanges.ts`).
-  Checks and document observations freeze exact recovery bytes privately before placement. Until shared placement
+  Private recovery keeps exact sealed bytes in a binary file beside the versioned JSON reservation. The startup
+  sweep removes a stopped writer’s unreserved binary without touching input referenced by a draft or commit receipt.
+  Checks and document observations freeze recovery input before placement. Until shared placement
   is verified, a saved draft does not advance replay. Conversations are saved locally first. All three replay
   verified sealed saves and retain previously verified history when a shared listing is partial. Round completion
   and attachment indexing jobs use a sealed effect claim before dispatch.
