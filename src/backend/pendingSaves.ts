@@ -151,11 +151,12 @@ export class PendingSaves {
     const input = `${this.stem(id)}.${process.pid}-${randomUUID()}.sealed`;
     const next: PendingSave = { sealed, binding: this.binding, target: publishedName(sealed), status, input };
     try {
-      this.folder.publishExclusiveBytes(input, sealed.bytes);
+      this.folder.publishExclusiveBytes(input, sealed.bytes, (stamp) => {
+        this.freshInputs.set(next, { name: input, stamp });
+      });
     } catch (error) {
       throw chained(`Keeping recovery bytes for ${id}`, error);
     }
-    this.rememberFreshInput(next, input);
     try {
       this.folder.publishExclusiveBytes(this.draftName(id), Buffer.from(this.encode(next)));
       return { save: next, applied: true };
@@ -163,16 +164,6 @@ export class PendingSaves {
       // An ambiguous write may have published the reference. Leave it for recovery or the dead-writer sweep.
       if (!isKind(error, 'EEXIST')) throw chained(`Keeping recovery bytes for ${id}`, error);
       return { save: this.readFreezeWinner(sealed, input, error), applied: false };
-    }
-  }
-
-  private rememberFreshInput(save: PendingSave, input: string): void {
-    // This unique private path was just placed and flushed by this attempt.
-    try {
-      const stamp = this.folder.publishedHint(input);
-      if (stamp) this.freshInputs.set(save, { name: input, stamp });
-    } catch (error) {
-      noted(error, `Checking the identity of durable recovery input ${input}`);
     }
   }
 

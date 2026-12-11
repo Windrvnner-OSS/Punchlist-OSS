@@ -140,9 +140,59 @@ export type StageAndPlace = (
   stage?: string, canRetry?: () => boolean,
 ) => void;
 
+/** Keep the flushed staging inode alive until its final link and parent are durable. */
+class LinkedWriterIdentity {
+  private pinned?: { fd: number; stat: fs.BigIntStats };
+
+  pin(temporary: string) {
+    this.close();
+    try {
+      const fd = fs.openSync(temporary, 'r');
+      try {
+        this.pinned = { fd, stat: fs.fstatSync(fd, { bigint: true }) };
+      } catch (error) {
+        this.closeDescriptor(fd);
+        throw error;
+      }
+    } catch (error) {
+      noted(error, 'Pinning the flushed staging file');
+    }
+  }
+
+  stamp(target: string): string | undefined {
+    if (!this.pinned) return undefined;
+    try {
+      const { fd, stat } = this.pinned;
+      const linked = fs.fstatSync(fd, { bigint: true });
+      const current = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
+      // Linking and discarding the staging name update ctime. A copy is a different inode.
+      if (stat.size !== linked.size || stat.mtimeNs !== linked.mtimeNs ||
+          !current || !samePublishedFile(linked, current)) return undefined;
+      return publishedStamp(linked);
+    } catch (error) {
+      noted(error, 'Checking the linked recovery input identity');
+      return undefined;
+    }
+  }
+
+  close() {
+    if (!this.pinned) return;
+    this.closeDescriptor(this.pinned.fd);
+    this.pinned = undefined;
+  }
+
+  private closeDescriptor(fd: number) {
+    try {
+      fs.closeSync(fd);
+    } catch (error) {
+      noted(error, 'Closing the pinned staging file');
+    }
+  }
+}
+
 export function publishExclusiveBytes(
   dir: string, name: string, bytes: Uint8Array, stageAndPlace: StageAndPlace,
-  mode: number | undefined, flushes: WriterFlushes,
+  mode: number | undefined, flushes: WriterFlushes, verified?: (stamp: string) => void,
 ): void {
   let published = false;
   let shortLength: number | undefined;
@@ -158,11 +208,16 @@ export function publishExclusiveBytes(
     }
   };
   const retainUnflushed = process.platform === 'win32' ? retain : undefined;
+  const identity = verified && process.platform !== 'win32' ? new LinkedWriterIdentity() : undefined;
   try {
-    const place = (temp: string, target: string) =>
+    const place = (temp: string, target: string) => {
+      identity?.pin(temp);
       placePublishedBytes(temp, target, created, stoppedShort, mode, retainUnflushed);
+    };
     stageAndPlace(name, bytes, place, path.join(dir, 'sealed-working'), () => !published);
     flushPublishedDirectory(dir);
+    const stamp = identity?.stamp(path.join(dir, name));
+    if (stamp) verified?.(stamp);
   } catch (error) {
     // A name over 255 ASCII characters exceeds the component limit on every platform. Windows reports
     // ENOENT from the copy fallback, so the length decides, not the error code.
@@ -170,6 +225,8 @@ export function publishExclusiveBytes(
     const phase = published ? 'after' : 'before';
     const failure = new BytePlacementError(phase, error, shortLength, held);
     throw chained(`Publishing ${path.join(dir, name)}${limit}`, failure);
+  } finally {
+    identity?.close();
   }
 }
 

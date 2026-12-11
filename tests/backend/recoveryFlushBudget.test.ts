@@ -8,7 +8,10 @@ import { conversationLog } from '../../src/backend/conversationLog';
 import { sealSave } from '../../src/backend/sealedSave';
 import { fixture } from './sharedFolderAdapterKit';
 
-function traceFlushes(shared: string, privateFolder: ReturnType<typeof fixture>['privateFolder']) {
+function traceFlushes(
+  shared: string, privateFolder: ReturnType<typeof fixture>['privateFolder'],
+  afterPublish?: (name: string, bytes: Uint8Array) => void,
+) {
   const local = path.join(path.dirname(shared), 'private');
   const descriptors = new Map<number, string>();
   const flushes: string[] = [];
@@ -22,8 +25,11 @@ function traceFlushes(shared: string, privateFolder: ReturnType<typeof fixture>[
     }
   }
   const { publishExclusiveBytes, writeDurable } = privateFolder;
-  vi.spyOn(privateFolder, 'publishExclusiveBytes').mockImplementation((name, bytes) =>
-    recordWrite(name, 'reservation', () => publishExclusiveBytes(name, bytes)));
+  vi.spyOn(privateFolder, 'publishExclusiveBytes').mockImplementation((...args) => {
+    const [name, bytes] = args;
+    recordWrite(name, 'reservation', () => publishExclusiveBytes(...args));
+    afterPublish?.(name, bytes);
+  });
   vi.spyOn(privateFolder, 'writeDurable').mockImplementation((name, text) =>
     recordWrite(name, 'attempt', () => writeDurable(name, text)));
   const { openSync, closeSync, fsyncSync } = fs;
@@ -132,4 +138,20 @@ it.skipIf(process.platform === 'win32')('keeps exact boundaries through check an
   // The next warm append keeps the previous verified projection before making its own save.
   expect(journal.append('deal', { docId: 'next', folder: '/deal', rel: 'Schedule.pdf' })).toEqual(expect.any(String));
   expect(flushes).toEqual([...pair('private cache'), ...saved]);
+});
+
+it.skipIf(process.platform === 'win32')('flushes a replacement inode even when its recovery bytes are exact', () => {
+  const { adapter, privateFolder, shared } = fixture();
+  const flushes = traceFlushes(shared, privateFolder, (name, bytes) => {
+    if (!name.endsWith('.sealed')) return;
+    const input = path.join(path.dirname(shared), 'private', name);
+    const replacement = input + '.replacement';
+    fs.writeFileSync(replacement, bytes);
+    fs.renameSync(replacement, input);
+  });
+  const save = sealSave('check', 'deal', 'replacement', [0], Buffer.from('exact'));
+  expect(adapter.save(save).status).toBe('committed');
+  expect(flushes.filter((flush) => flush.startsWith('private input readback'))).toEqual(
+    pair('private input readback'),
+  );
 });

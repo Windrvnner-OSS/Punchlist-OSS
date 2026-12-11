@@ -48,7 +48,7 @@ function writeAll(fd: number, text: string) {
 /** What `nodeFolder` adds to a lockable folder: a move, and a whole file published once under a name. */
 type NodeFolder = JournalFolder & LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
-  publishExclusiveBytes(name: string, bytes: Uint8Array): void;
+  publishExclusiveBytes(name: string, bytes: Uint8Array, verified?: (stamp: string) => void): void;
   readPublishedBytes(name: string, verified?: (stamp: string) => void): Buffer | null;
   readPublishedReplay(name: string, expectedStamp: string): PublishedRead | null;
   readPublishedInput(name: string, durableStamp: string): Buffer | null;
@@ -169,7 +169,8 @@ function publishedOperations(
     return readAndFlushPublished(file, durableStamp);
   });
   return {
-    publishExclusiveBytes: (name, bytes) => publishExclusiveBytes(dir, name, bytes, stageAndPlace, mode, flushes),
+    publishExclusiveBytes: (name, bytes, verified) =>
+      publishExclusiveBytes(dir, name, bytes, stageAndPlace, mode, flushes, verified),
     sweepWorkingFiles: async () => {
       if (access === 'private') await sweepPrivateSaveTemps(dir);
     },

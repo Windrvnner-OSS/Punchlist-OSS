@@ -103,7 +103,7 @@ it('keeps the durable operation budget per new save independent of history', { t
   console.info('per-save filesystem operations', { first, later });
   expect(later).toEqual(first);
   expect(later).toMatchObject({
-    opens: process.platform === 'win32' ? 10 : 15,
+    opens: process.platform === 'win32' ? 10 : 16,
     reads: 6,
     publishedReads: 1,
     listings: 0,
