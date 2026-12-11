@@ -39,6 +39,7 @@ import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
 import { Usage } from '../../src/app/actions/usage';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from '../../src/app/actions/locateFolders';
+import { MarkItems } from '../../src/app/actions/markItems';
 import { ScanDealFolder } from '../../src/app/actions/scanDealFolder';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { LookUpKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
@@ -146,6 +147,7 @@ const documentRows = (): Row[] => [
   noDeal(LookForNewDocuments, gone),
   noDeal(ScanDealFolder, { ...gone, paths: ['D:/Room'] }),
   noDeal(MissingFolders, gone),
+  noDeal(MarkItems, { ...gone, itemId: 'i_000000000000000000000000', status: 'clear' }),
   noDeal(LocateDealFolder, { ...gone, folder: 'D:/Room', path: 'E:/Room' }),
   noDeal(UseLocatedFolders, { ...gone, placements: [{ folder: 'D:/Room', local: 'E:/Room' }] }),
   noDeal(SearchDeal, { ...gone, query: 'x' }),

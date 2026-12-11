@@ -136,16 +136,28 @@ export type ItemFrom = z.infer<typeof ItemFrom>;
 const nonblank = z.string().refine((text) => !!text.trim(), 'Enter nonblank text');
 const ResolutionSource = z.discriminatedUnion('kind', [
   z.strictObject({
-    kind: z.literal('document'),
-    docId: z.string().min(1),
-    page: z.number().int().positive().optional(),
+    kind: z.literal('document').describe('The source is a document'),
+    docId: z.string().min(1).describe('The id of the document'),
+    page: z.number().int().positive().optional().describe('The page of the document, from 1'),
   }),
-  z.strictObject({ kind: z.literal('response'), questionId: QuestionId }),
-  z.strictObject({ kind: z.literal('note'), text: nonblank }),
+  z.strictObject({
+    kind: z.literal('response').describe('The source is a question\'s response'),
+    questionId: QuestionId.describe('The id of the question whose response settles the item'),
+  }),
+  z.strictObject({
+    kind: z.literal('note').describe('The source is a typed note'),
+    text: nonblank.describe('The note, as typed'),
+  }),
 ]);
 export const ItemResolution = z.discriminatedUnion('status', [
-  z.strictObject({ status: z.literal('resolved'), source: ResolutionSource }),
-  z.strictObject({ status: z.literal('not-resolved'), reason: nonblank }),
+  z.strictObject({
+    status: z.literal('resolved').describe('A person marked the item resolved'),
+    source: ResolutionSource.describe('What the person gave as the source'),
+  }),
+  z.strictObject({
+    status: z.literal('not-resolved').describe('A person marked the item not resolved'),
+    reason: nonblank.describe('Why the item is not resolved, as typed'),
+  }),
 ]);
 export type ItemResolution = z.infer<typeof ItemResolution>;
 

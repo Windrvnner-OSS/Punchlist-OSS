@@ -245,6 +245,7 @@ A person records the resolution with `mark items ITEM --status resolved` and one
 
 `mark items ITEM --status not-resolved --reason TEXT` leaves a gap with the reason. `--status clear` removes the
 mark and returns the item to its check and finding standing. Each change returns an operation ID for `undo`.
+`mark items` refuses an item that is turned off or has an open finding, and a cited response that is closed.
 Standing shows the original citation and reports `source no longer present` when a document or response disappears.
 
 `close settled --preview` shows eligible open questions and what settled their items. Select question IDs with

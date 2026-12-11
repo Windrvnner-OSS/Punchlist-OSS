@@ -35,8 +35,11 @@ function isFlagged(state: State, dealId: string, itemId: string) {
 }
 
 const selectionInput = z.object({
-  itemRev: z.number().int(),
-  question: z.object({ id: QuestionId, rev: z.number().int() }).optional(),
+  itemRev: z.number().int().describe('The revision of the item when it was selected'),
+  question: z.object({
+    id: QuestionId.describe('The id of the cited question'),
+    rev: z.number().int().describe('The revision of the cited question when it was selected'),
+  }).optional().describe('The question cited as the source, with its revision'),
 });
 
 function checkSelection(
