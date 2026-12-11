@@ -211,6 +211,7 @@
   "tests/backend/sharedFolderAdapterScale.test.ts",
   "tests/backend/sharedFolderAdapterSuccessiveScale.test.ts",
   "tests/backend/sharedFolderRecovery.test.ts",
+  "tests/backend/sharedFolderRecoveryScale.test.ts",
   "tests/backend/sheetComments.test.ts",
   "tests/backend/sheetDisplayCoordinates.test.ts",
   "tests/backend/sheetReadPaging.test.ts",

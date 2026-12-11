@@ -794,6 +794,13 @@
       "kind": "afterEach",
       "timeout": 120000,
       "count": 1
+    }
+  ],
+  "tests/backend/sharedFolderRecoveryScale.test.ts": [
+    {
+      "kind": "afterEach",
+      "timeout": 120000,
+      "count": 1
     },
     {
       "kind": "test",

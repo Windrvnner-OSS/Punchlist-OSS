@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { performance } from 'node:perf_hooks';
+import { clearTimeout, setTimeout } from 'node:timers';
 import { chained, whenSettled } from '../src/domain/errors';
 import { noted } from '../src/ports/errorNotes';
 import { processWait, wholeWaitMs } from './deadlines';

@@ -1,6 +1,11 @@
 import { installErrorNotes } from '../src/ports/errorNotes';
 import { expect, test, vi } from 'vitest';
-import { type ChildPhases, waitBefore, watchChild } from './processChildLadder';
+import { waitForStep } from './deadlines';
+import { deferred } from './fixtures/deferred';
+import {
+  admitChild, type ChildPhases, waitBefore, watchChild, withProcessWorkLimitForTest,
+} from './processChildLadder';
+import { atProcessEntry } from './setup/processLaunchContext';
 
 function fakePhases(): ChildPhases {
   return {
@@ -73,6 +78,33 @@ test('watchdog remains armed even if nobody awaits the child', async () => {
     ladder.close({ code: 0 });
     await expect(ladder.result).rejects.toThrow('Timed out waiting for ignored child');
     expect(dispose).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('the real child watchdog fires while global timers are fake', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    await atProcessEntry({ kind: 'test', label: 'watchdog probe', timeout: 5_000, approved: true }, () =>
+      withProcessWorkLimitForTest(20, async () => {
+        const fired = deferred<void>();
+        const ladder = watchChild('watchdog probe', admitChild('watchdog probe'), {
+          hard: async () => {
+            fired.resolve();
+            return null;
+          },
+          fallback: vi.fn(), request: vi.fn(), dispose: vi.fn(), captured: () => '',
+        });
+        ladder.arm();
+        try {
+          await waitForStep(fired.promise, 'real child watchdog', 1_000);
+        } finally {
+          ladder.close({ code: 0 });
+        }
+        await expect(ladder.result).rejects.toThrow('Timed out waiting for watchdog probe');
+      }),
+    );
   } finally {
     vi.useRealTimers();
   }

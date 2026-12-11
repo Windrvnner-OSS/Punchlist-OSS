@@ -74,8 +74,9 @@ it('stops and reaps a converter that exceeds timings.convertWait', async () => {
     expect(child.exitCode).toBeNull();
     expect(child.signalCode).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
+    const reason = process.platform === 'win32' ? 'it took too long and could not be stopped' : 'it took too long';
     expect(await run).toMatchObject({
-      error: { message: 'LibreOffice did not start', cause: { message: 'it took too long' } },
+      error: { message: 'LibreOffice did not start', cause: { message: reason } },
     });
     await exit;
   });

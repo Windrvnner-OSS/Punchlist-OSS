@@ -250,6 +250,7 @@ jobs:
               tests/backend/sharedFolderAdapter.test.ts
               tests/backend/sharedFolderAdapterPlacementFailure.test.ts
               tests/backend/sharedFolderRecovery.test.ts
+              tests/backend/sharedFolderRecoveryScale.test.ts
           # Keep the two disk measurements away from each other and the other flush-heavy tests.
           - part: host-shared-scale
             files: >-
