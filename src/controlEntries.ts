@@ -43,3 +43,13 @@ export const time = (value: number, note: string, min: number, max = TIMER_MAX):
 /** what is wrong with a span of time outside its range, naming the range */
 const timeProblem = (min: number, max: number) =>
   `must be a time in milliseconds from ${span(min)} to ${max.toLocaleString('en-US')} ms`;
+/** One timer delay for each retry, in milliseconds. An empty schedule makes no retries. */
+export function retryWaits(value: readonly number[], note: string): Entry<readonly number[]> {
+  const delay = time(1, '', 1);
+  return {
+    value,
+    note,
+    problem: (waits) => Array.isArray(waits) && [...waits].every((wait) => delay.problem(wait) === null)
+      ? null : `must list whole millisecond delays from 1 to ${TIMER_MAX.toLocaleString('en-US')}`,
+  };
+}

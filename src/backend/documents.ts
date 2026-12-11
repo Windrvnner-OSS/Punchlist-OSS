@@ -43,6 +43,7 @@ import type {
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
 import { makeHashWaiting } from './busyHash';
+import { sleep } from './sleep';
 import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
@@ -248,7 +249,7 @@ async function listChanges(
   try {
     const changes = await read.serially(() => read.list(read.file));
     kept.set(docId, changes);
-    if (kept.size > 50) kept.delete(kept.keys().next().value as string);
+    if (kept.size > control.limits.trackedChangesKept) kept.delete(kept.keys().next().value as string);
     return ok(changes);
   } catch (error) {
     return failedWith(`The changes in ${name} could not be read`, error);
@@ -277,6 +278,19 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
     if (differs) return fail({ kind: 'notFound', message: here });
     return failedAs('notFound', `${name} could not be converted to PDF on this PC, so it can’t be shown here`, error);
   }
+}
+
+function indexingConcurrency(options: DocumentsOptions): number {
+  let asked = options.atOnce;
+  if (asked === undefined) {
+    try {
+      const saved = JSON.parse(options.local.read('settings.json') ?? '{}').indexAtOnce;
+      if (typeof saved === 'number') asked = saved;
+    } catch (error) {
+      noted(error, 'reading the indexing setting');
+    }
+  }
+  return Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
 }
 
 export function nodeDocuments(o: DocumentsOptions) {
@@ -327,17 +341,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   const attachmentStage = attachmentFiles(o.installId);
   workFiles.clearDirectory(inbox);
   workFiles.clearDirectory(sourcePdfs);
-  let asked = o.atOnce;
-  if (asked === undefined) {
-    try {
-      const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce;
-      if (typeof n === 'number') asked = n;
-    } catch (error) {
-      noted(error, 'reading the indexing setting');
-      // not set
-    }
-  }
-  const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
+  const atOnce = indexingConcurrency(o);
   const { checkConverter, verifiedBytes, withVerifiedFile, wantedAt } = documentVerifiedReads({
     converter: o.convert, pdfOf, discard: (docId) => discard(docId), noteSend,
     forget: (at) => {
@@ -677,7 +681,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const failed: { code?: string } = {}; const h = hashOf(at, st, failed);
     return h === null ? why(failed) : h === hash ? 'there' : 'left';
   }
-  const hashWaiting = makeHashWaiting(hashOf, ONE_FILE);
+  const hashWaiting = makeHashWaiting(hashOf, ONE_FILE, (ms) => sleep(ms), control.timings);
   async function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {
     if (!updateRecord) return;
     try {

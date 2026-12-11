@@ -1,3 +1,4 @@
+import { control } from '../control';
 import { settled } from './settled';
 import { editLocal } from './localSettings';
 import { DealId } from '../domain/model';
@@ -7,13 +8,6 @@ import type { Store } from './store';
 import { noted } from '../ports/errorNotes';
 
 const CARRY_KEY = 'attachment-carries';
-const RETRY_MS = 30_000;
-/**
- * How long a carry that finds nothing yet holds sends back as "still attaching" (#744). A source whose lines have not
- * synced here is told apart from one that never had any only by waiting; after this the files are reported missing
- * as usual, and the carry keeps retrying so that lines arriving later are still carried.
- */
-const GRACE_MS = 10 * 60_000;
 
 type Carry = { original: string; copy: string; since?: number };
 const carryKey = ({ original, copy }: Carry) => `${original}:${copy}`;
@@ -117,11 +111,12 @@ export class AttachmentRecovery {
     }
   }
 
+  /** A carry can still find files after the grace for holding sends has expired (#744). */
   waiting(copy: string) {
     const now = Date.now();
     // The carry still runs without a saved start time, but cannot claim an unproven grace period (#744).
     return [...this.pending.values()].some(({ copy: target, since }) =>
-      target === copy && since !== undefined && now - since < GRACE_MS);
+      target === copy && since !== undefined && now - since < control.timings.attachmentGrace);
   }
 
   queue(original: string, copy: string) {
@@ -206,7 +201,7 @@ export class AttachmentRecovery {
     this.timer = setTimeout(() => {
       this.timer = undefined;
       this.resume();
-    }, RETRY_MS);
+    }, control.timings.attachmentRetry);
     (this.timer as { unref?: () => void }).unref?.();
   }
 

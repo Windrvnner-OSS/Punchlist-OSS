@@ -2,7 +2,8 @@
 // stand-in: the fs call on the held file throws what Windows answers for a file another program has open.
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { nodeFolder, BUSY_WAITS } from '../../src/backend/nodeFolder';
+import { control } from '../../src/control';
+import { nodeFolder } from '../../src/backend/nodeFolder';
 import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
@@ -78,8 +79,8 @@ describe('a folder on disk, when a file is held by another program', () => {
     const n = lock('openSync', 'changes.jsonl', 'EBUSY', () => Date.now() < until);
     f.append('changes.jsonl', 'one\n');
     expect(n.refused).toBeGreaterThan(0); expect(fs.readFileSync(path.join(dir, 'changes.jsonl'), 'utf8')).toBe('one\n');
-    expect(BUSY_WAITS.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(1000);            // "over a second or so"
-    expect(BUSY_WAITS.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1500);
+    expect(control.timings.busyFileWaits.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(1000);
+    expect(control.timings.busyFileWaits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(1500);
   });
 
   it('gives up on a file that stays held, having tried once per wait and once more, and nothing is written', () => {
@@ -224,6 +225,14 @@ describe('a folder on disk, when the disk takes only part of a write (#126)', ()
     shortWrite();
     nodeFolder(dir, []).append('f', 'naïve – résumé\n');
     expect(fs.readFileSync(path.join(dir, 'f'), 'utf8')).toBe('naïve – résumé\n');
+  });
+
+  it('does not replay a partial append when a write becomes busy after open', () => {
+    const dir = tmp();
+    const busy = Object.assign(new Error('Write held open'), { code: 'EBUSY' });
+    shortWrite().mockImplementationOnce(() => { throw busy; });
+    expect(() => nodeFolder(dir, [7, 3]).append('f', 'two\n')).toThrow(busy);
+    expect(fs.readFileSync(path.join(dir, 'f'), 'utf8')).toBe('tw');
   });
 
   it('throws when the disk takes nothing more, rather than report a short line as saved', () => {

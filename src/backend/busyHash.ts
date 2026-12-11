@@ -1,11 +1,11 @@
-import { BUSY_WAITS, REST_MS } from './nodeFolder';
-import { sleep } from './sleep';
 import type { FileStat } from './statKey';
 
 /** Wait briefly for a fingerprint when a save, sync, or virus scan holds the file. */
 export function makeHashWaiting(
   hashOf: (abs: string, stat: FileStat | undefined, failed: { code?: string }) => string | null,
   busyCodes: readonly string[],
+  sleep: (ms: number) => Promise<void>,
+  timings: { readonly busyFileWaits: readonly number[]; readonly busyFileRest: number },
 ) {
   // A file still locked after all retries gets only one attempt per access until its rest expires.
   const resting = new Map<string, number>();
@@ -19,7 +19,8 @@ export function makeHashWaiting(
     const failed: { code?: string } = {};
     let hash = hashOf(abs, undefined, failed);
     if (hash !== null || !canRetry(abs, failed.code)) return hash;
-    for (const ms of BUSY_WAITS) {
+    const waits = timings.busyFileWaits;
+    for (const ms of waits) {
       await sleep(ms);
       failed.code = undefined;
       hash = hashOf(abs, undefined, failed);
@@ -29,7 +30,8 @@ export function makeHashWaiting(
       }
       if (!busyCodes.includes(failed.code ?? '')) return null;
     }
-    resting.set(abs, Date.now() + REST_MS);
+    // Busy-file rest decision: no retry budget was exhausted when the schedule is empty.
+    if (waits.length) resting.set(abs, Date.now() + timings.busyFileRest);
     return null;
   };
 }
