@@ -3,7 +3,8 @@
 // (a service still busy after its retries) that lands as the stop fires stays an outage, so it is kept and logged.
 import { describe, expect, it } from 'vitest';
 import { deferred } from '../fixtures/deferred';
-import { claudeService } from '../../src/backend/claude';
+import { claudeTestService } from './claudeTestService';
+import { fakeApi } from './claudeStandIn';
 import { failure } from '../../src/backend/aiFailure';
 import { runStoppable, tokenHolder, withSignInCap, withStopSignal } from '../../src/backend/signInToken';
 import { cutByStop, endedByStop, isStopCut, stopCut, stopNotOutage } from '../../src/backend/stopped';
@@ -53,10 +54,12 @@ describe('a model call that sees the stop', () => {
     const stop = new AbortController();
     const entered = deferred<void>();
     const reply = deferred<Response>();
-    const service = claudeService({ key: 'k', maxRetries: 0, fetch: () => {
-      entered.resolve();
-      return reply.promise;
-    } });
+    const service = claudeTestService(fakeApi(), {
+      fetch: () => {
+        entered.resolve();
+        return reply.promise;
+      },
+    });
     const waiting = withStopSignal(stop.signal, () => service.complete(question));
     try {
       await entered.promise;
@@ -71,7 +74,7 @@ describe('a model call that sees the stop', () => {
 
   it('keeps an outage that settled before the stop', async () => {
     const stop = new AbortController();
-    const service = claudeService({ key: 'k', maxRetries: 0, fetch: async () => busyReply() });
+    const service = claudeTestService(fakeApi(), { fetch: async () => busyReply() });
     const waiting = withStopSignal(stop.signal, () => service.complete(question));
     const error = await waiting.catch((error: unknown) => error);
     stop.abort(new Error('The caller went away'));

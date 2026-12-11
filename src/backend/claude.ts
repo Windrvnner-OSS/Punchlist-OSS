@@ -220,6 +220,14 @@ function checkStop(reason: Anthropic.Message['stop_reason'], text: string, maxTo
   }
 }
 
+async function listedModelNames(client: Anthropic): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for await (const model of client.models.list()) {
+    names.set(model.id, model.display_name || model.id);
+  }
+  return names;
+}
+
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
   // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
@@ -321,7 +329,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async models() {
       const ids = [tiers.fast, tiers.standard, tiers.thorough];
-      const models = [...new Set(ids)].map((id) => ({ id, name: id }));
+      // Cloud transports have no direct Claude model-list endpoint.
+      const displayNames = o.transport ? undefined : await call(listedModelNames).catch((error) => failed(error));
+      const models = [...new Set(ids)].map((id) => ({ id, name: displayNames?.get(id) ?? id }));
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {

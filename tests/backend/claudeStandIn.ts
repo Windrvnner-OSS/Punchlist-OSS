@@ -17,6 +17,7 @@ interface Options {
   replies?: Reply[];
   answer?: (seen: SeenTurn) => Reply;
   noTools?: boolean;
+  models?: { id: string; display_name?: string }[];
 }
 
 type Message = Anthropic.MessageParam;
@@ -132,9 +133,9 @@ export function fakeApi(script: Reply[] | Options = []) {
       return messageResponse(reply);
     }
     if (path === '/v1/models') {
-      const id = 'claude-haiku-5-5';
-      const model = { type: 'model', id, display_name: 'Claude Haiku 5.5', created_at: CREATED_AT };
-      return json({ data: [model], has_more: false, first_id: id, last_id: id });
+      const models = options.models ?? [{ id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5' }];
+      const data = models.map((model) => ({ type: 'model', created_at: CREATED_AT, ...model }));
+      return json({ data, has_more: false, first_id: data[0]?.id, last_id: data.at(-1)?.id });
     }
     return fileResponse(request, path, files, () => `file_${++nextFile}`);
   };

@@ -11,16 +11,33 @@ vi.setConfig({ testTimeout: processTimeout });
 describe('the models on offer', () => {
   it('sends each tier to its own model, and the standard one is preselected', async () => {
     const api = fakeApi();
-    const service = claudeTestService(api, { models: claudeTiers });
+    const service = claudeTestService(api);
     const { fast, standard, thorough } = claudeTiers;
     const listing = await service.models();
-    expect(listing.models).toEqual([fast, standard, thorough].map((id) => ({ id, name: id })));
     expect(listing.default).toBe(standard);
     for (const model of ['fast', 'standard', 'thorough', thorough]) {
       await service.complete({ model, prompt: 'q' });
     }
     expect(api.sent.map((request) => request.model)).toEqual([fast, standard, thorough, thorough]);
     expect(service.use.byModel).toEqual({ [fast]: 1, [standard]: 1, [thorough]: 2 });
+  });
+
+  it('uses service display names for configured models and falls back to an unnamed ID', async () => {
+    const { fast, standard, thorough } = claudeTiers;
+    const api = fakeApi({
+      models: [
+        { id: fast, display_name: 'Claude Haiku 5.5' },
+        { id: standard, display_name: 'Service Standard' },
+        { id: thorough },
+        { id: 'unconfigured-id', display_name: 'Unconfigured model' },
+      ],
+    });
+    const service = claudeTestService(api);
+    expect((await service.models()).models).toEqual([
+      { id: fast, name: 'Claude Haiku 5.5' },
+      { id: standard, name: 'Service Standard' },
+      { id: thorough, name: thorough },
+    ]);
   });
 
   it('routes custom IDs unchanged and lists a shared tier ID only once', async () => {
