@@ -29,6 +29,10 @@ export type Seen =
     kind: 'weak'; why: string; said?: unknown; reason?: string; away?: true;
     unshownCitation?: true;
     beforeCorrection?: Extract<Seen, { kind: 'ok' | 'finding' }>;
+    /** Verdict from the evidence read before a refusal, not a completed check or correction attempt (#417). */
+    interruptedPrefix?: Extract<Seen, { kind: 'ok' | 'finding' }>;
+    /** Required sources not read before the checklist refusal stopped the chain. */
+    interrupted?: true;
     /** terminal for this look, including a generic refusal or a limit hit even alone */
     last?: boolean;
     /** not asked at all: asked again as a first look */
@@ -244,15 +248,52 @@ export async function readOwnChain(
   const needsComplete = typeof requireComplete === 'function' ? requireComplete : () => requireComplete;
   const sent = new Map(items.map(({ id }) => [id, new Set<string>()]));
   const seen = new Map<string, Seen>();
-  for (const batch of groupOwnChunks(items, own, width, clean, dealId)) {
-    if (checklistRefusal()) break;
-    if (recheck) await recheck(seen, batch.items, sent);
+  const batches = groupOwnChunks(items, own, width, clean, dealId);
+  for (const [index, batch] of batches.entries()) {
+    if (!checklistRefusal() && recheck) await recheck(seen, batch.items, sent);
+    const refusal = checklistRefusal();
+    if (refusal) {
+      keepInterruptedOwnLooks(batches.slice(index), needsComplete, sent, seen, refusal);
+      break;
+    }
     for (const { id } of batch.items) readFor.delete(id);
     await readOwnParts(batch, read, readFor, seen, sent);
     keepIncompleteOwnLooks(batch, needsComplete, sent, seen);
   }
   for (const [id, docs] of sent) readFor.set(id, docs);
   return seen;
+}
+
+/** #417: A refusal leaves the chain incomplete for owners with unread required sources. */
+function keepInterruptedOwnLooks(
+  suffix: OwnGroup[], needsComplete: (id: string) => boolean, sent: ActualReads,
+  seen: Map<string, Seen>, refusal: Error,
+) {
+  const unread = new Map<string, Map<string, string>>();
+  for (const { items, docs } of suffix) {
+    for (const { id } of items) {
+      if (!needsComplete(id)) continue;
+      for (const doc of docs) {
+        if (sent.get(id)?.has(doc.docId)) continue;
+        const names = unread.get(id) ?? new Map<string, string>();
+        names.set(doc.docId, doc.name);
+        unread.set(id, names);
+      }
+    }
+  }
+  const cause = causeOf(refusal);
+  for (const [id, names] of unread) {
+    const previous = seen.get(id);
+    const weak = previous?.kind === 'weak' ? previous : undefined;
+    const notice = `${[...names.values()].join(', ')}: ${cause}`;
+    const reason = [notice, weak?.reason].filter(Boolean).join(' ');
+    const interruptedPrefix = previous?.kind === 'ok' || previous?.kind === 'finding' ? previous : undefined;
+    seen.set(id, {
+      ...weakOne, last: true, interrupted: true, reason,
+      ...(weak?.away ? { away: true } : {}),
+      ...(interruptedPrefix ? { interruptedPrefix } : {}),
+    });
+  }
 }
 
 /** #417: Check completeness only for owners still using that policy. */

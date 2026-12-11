@@ -113,7 +113,15 @@ it.each(['wide', 'narrow', 'candidate', 'candidate-first', 'parallel', 'part'] a
     const rows = val(await s.ai.checklist!('d1'));
     const completed = mode === 'candidate' ? 4 : mode === 'parallel' ? 8 : mode === 'part' ? 2 : 0;
     expect.soft(rows.filter((row) => row.result !== 'unsettled')).toHaveLength(completed);
-    expect.soft(rows.filter((row) => row.result === 'unsettled' && row.why === cause)).toHaveLength(2000 - completed);
+    const interrupted = mode === 'wide' ? 1 : 0;
+    const refused = rows.filter((row) => row.result === 'unsettled' && row.why === cause);
+    expect.soft(refused).toHaveLength(2000 - completed - interrupted);
+    if (mode === 'wide') {
+      expect.soft(rows.find(({ id }) => id === items[0].id)).toMatchObject({
+        result: 'unsettled',
+        why: expect.stringContaining(`${baseline[8].name}, ${arrivals[0].name}: ${cause}`),
+      });
+    }
     expect.soft(checkLines(s.shared).filter((line) => line.round === round && line.item)).toHaveLength(2000);
   }, 30_000,
 );
@@ -340,8 +348,10 @@ it('does not prepare a later wide evidence group after refusal', async () => {
       return new Map<string, Seen>([[item.id, { kind: 'none', need: 'More evidence' }]]);
     }));
   expect(prepared).toEqual([[docs[0].docId]]);
+  const cause = `${control.models.service} (standard): ${text}`;
   expect(seen.get(item.id)).toMatchObject({
-    kind: 'weak', reason: `${docs[0].name}: The documents could not be read.`,
+    kind: 'weak',
+    reason: `${docs[1].name}: ${cause} ${docs[0].name}: The documents could not be read.`,
   });
 });
 

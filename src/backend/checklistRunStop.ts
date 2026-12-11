@@ -14,5 +14,7 @@ export function keepChecklistRefusal(error: unknown, model: string): Error | und
 }
 
 /** Independent evidence notices still belong to the item when the run stops. */
-export const checklistWeakWhy = (error: Error, reply: { away?: boolean; reason?: string }) =>
-  [causeOf(error), reply.away ? reply.reason : undefined].filter(Boolean).join(' ');
+export const checklistWeakWhy = (error: Error, reply: { interrupted?: boolean; away?: boolean; reason?: string }) =>
+  reply.interrupted && reply.reason
+    ? reply.reason
+    : [causeOf(error), reply.away ? reply.reason : undefined].filter(Boolean).join(' ');
