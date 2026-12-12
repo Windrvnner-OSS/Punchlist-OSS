@@ -18,12 +18,13 @@ import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import { fittedFamilyBlocks, type TreeKit } from './agentTreeKit';
 import {
-  documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, sourceKey, type Preparation,
+  documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, preparedPresent,
+  sourceKey, type Preparation,
 } from './presentSources';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
 import { resolveReadNames } from './agentWorkbookRead';
-import type { WorkbookPage } from './modelWorkbook';
+import { wholeWorkbookPage, type WorkbookPage } from './modelWorkbook';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
 
@@ -283,7 +284,8 @@ export class AgentRun {
         continue;
       }
       const doc: Sent = { dealId: kept.dealId, rec };
-      if (kept.shown) doc.workbook = { text: '', remaining: [], partial: true, shown: kept.shown };
+      if (kept.wholeWorkbook) doc.workbook = wholeWorkbookPage();
+      else if (kept.shown) doc.workbook = { text: '', remaining: [], partial: true, shown: kept.shown };
       if (this.opened.some((x) => sameDoc(x, doc))) continue;
       this.opened.push(doc);
       if (!kept.listed) this.quiet.add(doc);
@@ -434,9 +436,9 @@ export class AgentRun {
   private selectForRead(doc: DealDoc, workbook?: WorkbookPage): Sent {
     const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
     const sent = this.open(doc.dealId, doc.rec, false);
-    sent.workbook = withEarlierCoverage(sent.workbook, workbook);
     if (!alreadyOpened) this.pendingRead.add(sent);
-    return sent;
+    // Confirmed coverage can describe several earlier attachments, not the file being requested.
+    return workbook || sent.workbook ? { ...sent, workbook } : sent;
   }
 
   /** A file absent during preparation or a retry remains visible as a named omission in the result. */
@@ -445,7 +447,9 @@ export class AgentRun {
     const missing = new Map(preparation.missing);
     for (const doc of selected) {
       const key = sourceKey(doc.dealId, doc.rec.docId);
-      if (!sent.includes(doc) && !missing.has(key)) missing.set(key, unavailableSource(doc.rec.name));
+      if (!sent.some((file) => sameDoc(file, doc)) && !missing.has(key)) {
+        missing.set(key, unavailableSource(doc.rec.name));
+      }
     }
     for (const [key, reason] of missing) {
       const doc = known.find(({ dealId, rec }) => sourceKey(dealId, rec.docId) === key);
@@ -477,24 +481,39 @@ export class AgentRun {
   discardPendingReads(): void {
     for (const doc of this.pendingRead) this.forgetUnavailable(doc);
     this.pendingRead.clear();
+    this.whole = [];
+  }
+
+  /** List the files in this request while keeping workbook citation coverage pending. */
+  listRead(got: Sent[]): void {
+    this.whole = got;
+    for (const doc of this.pendingRead) {
+      if (got.some((file) => sameDoc(file, doc))) this.quiet.delete(doc);
+    }
   }
 
   /** keep a previously opened document citable if a later attachment fails */
-  confirmRead(got: Sent[]): void {
-    for (const doc of got) this.quiet.delete(doc);
+  confirmRead(got: Sent[], preparation?: Preparation): void {
+    const present = got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
+    for (const doc of present) {
+      const opened = this.open(doc.dealId, doc.rec);
+      opened.workbook = withEarlierCoverage(opened.workbook, doc.workbook);
+    }
     for (const doc of this.pendingRead) {
-      if (got.includes(doc)) continue;
+      if (present.some((sent) => sameDoc(sent, doc))) continue;
       this.quiet.delete(doc);
       this.opened.splice(this.opened.indexOf(doc), 1);
       this.touched.delete(doc);
     }
     this.pendingRead.clear();
-    this.whole = got;
+    this.whole = present;
   }
 }
 
 /** Cells an earlier read of this workbook showed stay citable; an earlier whole read shows every cell (#2248). */
 export function withEarlierCoverage(earlier?: WorkbookPage, page?: WorkbookPage): WorkbookPage | undefined {
-  if (!page?.shown || !earlier) return page;
-  return { ...page, shown: earlier.shown && [...earlier.shown, ...page.shown] };
+  if (!page) return earlier;
+  if (earlier?.whole || page.whole) return { ...page, whole: true, shown: undefined, remaining: [] };
+  if (!earlier?.shown || !page.shown) return page;
+  return { ...page, shown: [...earlier.shown, ...page.shown] };
 }

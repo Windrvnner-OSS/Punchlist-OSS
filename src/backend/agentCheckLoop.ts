@@ -22,6 +22,7 @@ import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import { codeOf, type AgentKit, type AgentQuestion, type Cited, type Run, type Sent } from './agentKit';
 import { AgentRun } from './agentRun';
+import { sameDoc } from './agentBatches';
 import { causeOf } from './aiFailure';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
@@ -137,7 +138,10 @@ class CheckLoop {
 
   /** one turn: how the run ends, or null when it goes on to the next turn */
   private async takeTurn(turnNumber: number): Promise<Checked | null> {
-    const reply = await withFewerChanges((share) => this.reply(turnNumber, share));
+    const reply = await withFewerChanges((share) => this.reply(turnNumber, share)).catch((error) => {
+      this.run.discardPendingReads();
+      throw error;
+    });
     // why the last turn could not be read, when the service or the repair said (a failure keeps its reason)
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
@@ -170,17 +174,21 @@ class CheckLoop {
     requireRunningChecklist();
     const { kit, question, run } = this;
     const { files, preparation = prepareSources([]), listing, got, listedHandles } =
-      await kit.send(run.whole, false, share, (doc) => run.retryPath(doc), question.model).catch((error) => {
-        run.discardPendingReads();
-        throw error;
-      });
+      await kit.send(run.whole, false, share, (doc) => run.retryPath(doc), question.model);
     run.noteListing(listing, listedHandles);
     if (got.length < run.whole.length) this.dropUnread(got);
-    run.confirmRead(got);
-    for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);
+    run.listRead(got);
+    for (const doc of got) {
+      if (!doc.workbook && !this.attached.includes(doc)) this.attached.push(doc);
+    }
     const turn = this.turnOf(turnNumber, files, listing, preparation);
     this.turnNow = turn;
-    const reply = await askTurn(kit, question, this.conversation, turn);
+    const reply = await askTurn(kit, question, this.conversation, turn, got);
+    for (const doc of run.opened) {
+      if (doc.workbook && run.whole.some((sent) => sameDoc(sent, doc)) && !this.attached.includes(doc)) {
+        this.attached.push(doc);
+      }
+    }
     run.noteUnavailable(preparation, got, got);
     for (const doc of got) {
       if (preparation.missing.has(sourceKey(doc.dealId, doc.rec.docId))) this.unread.add(doc.rec.docId);
@@ -190,7 +198,7 @@ class CheckLoop {
 
   /** documents that could not be put in the store are told to the model, and kept: no item is called a gap for them */
   private dropUnread(got: Sent[]): void {
-    const lost = this.run.whole.filter((doc) => !got.includes(doc));
+    const lost = this.run.whole.filter((doc) => !got.some((sent) => sameDoc(sent, doc)));
     for (const doc of lost) this.unread.add(doc.rec.docId);
     const names = lost.map((d) => this.run.retryPath(d)).join('; ');
     this.run.addToolResult(
@@ -224,7 +232,9 @@ class CheckLoop {
   private unusable(text: string): string | false {
     const prepared = this.turnNow?.preparation;
     const listed = this.run.keptListedHandles(prepared);
-    const named = docsUnusable(this.attached, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
+    const pending = this.run.whole.filter((doc) => !this.attached.some((sent) => sameDoc(sent, doc)));
+    const given = [...this.attached, ...pending];
+    const named = docsUnusable(given, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
     return named(this.run.textForIdCheck(text, CHECK_KEYS, prepared)) || this.namesStrangeItem(text);
   }
 

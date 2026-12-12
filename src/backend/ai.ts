@@ -1891,7 +1891,10 @@ export function nodeAi(o: AiOptions) {
       + `its page.${sees}${vs}${alone}`;
   }
   const { load: loadModelSources, sendable } = modelSourceLoading(o, keptFailure);
+  const prepareWorkbook = workbookSource(o.docs, o.service.prepareWorkbook);
+  const searchWorkbookProjection = createWorkbookProjection({ prepareWorkbook }, true);
   const send = modelDocumentListing({
+    projectWorkbook: searchWorkbookProjection,
     load: loadModelSources, describe: describeSoon, records: (dealId) => o.docs.records(dealId),
     path: whereIn, room: (dealId) => o.docs.attachedRoom(dealId), kinds: kindsOf, shut: shutOf,
     annotations: annotationLines, blackline: blacklineLine, confirm: o.docs.confirmPresent,
@@ -1979,7 +1982,7 @@ export function nodeAi(o: AiOptions) {
     },
     records: (d) => o.docs.records(d),
     rejectedJournalLines: o.docs.rejectedJournalLines,
-    send, prepareWorkbook: workbookSource(o.docs, o.service.prepareWorkbook),
+    send, prepareWorkbook,
     fit: fitConfirmed, where,
     words: (text, dealId) => {
       if (dealId) shortNamesFor(dealId);
@@ -2117,7 +2120,6 @@ export function nodeAi(o: AiOptions) {
     return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
   const workbookProjection = createWorkbookProjection(agentKit);
-  const searchWorkbookProjection = createWorkbookProjection(agentKit, true);
   const rangeProjection = rangedWorkbookProjection(agentKit.prepareWorkbook);
 
   /** What an answer's read asks with, and the model it is on. */

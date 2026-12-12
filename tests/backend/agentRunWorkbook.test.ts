@@ -1,4 +1,6 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { AgentRun } from '../../src/backend/agentRun';
+import { projectedCellWasShown } from '../../src/backend/workbookReads';
 import { inlineDocuments } from '../../src/backend/inlineDocuments';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -18,7 +20,9 @@ function chat(grids: Sheet[], replies: object[], bytes = modelWorkbookFixture(gr
   const turns: { prompt: string; files: { id: string; text: string }[] }[] = [];
   const svc = new StandInService((call) => {
     turns.push(call);
-    return JSON.stringify(replies[turns.length - 1] ?? answer);
+    const reply = replies[turns.length - 1] ?? answer;
+    if (reply instanceof Error) throw reply;
+    return JSON.stringify(reply);
   });
   if (!kept) svc.converse = undefined as never;
   const service = Object.assign(svc, { prepareWorkbook: inlineDocuments(convert).prepareWorkbook });
@@ -129,4 +133,21 @@ it('starts a large workbook on the first sheet with data', async () => {
   await run();
   expect(turns[1].files[0].text).toContain('Sheet "Inputs" (rows 1–2000, columns 1–1)');
   expect(turns[1].files[0].text).not.toContain('Sheet "Empty"');
+});
+
+it('keeps a workbook range uncitable when the provider rejects its attachment', async () => {
+  const grid = Array.from({ length: 2001 }, (_, index) => [`Entry ${index + 1}`]);
+  const refusal = Object.assign(new Error('The provider refused the attachment.'), { retryable: false });
+  const late = read({ sheet: 'Inputs', rows: { first: 2001, last: 2001 } });
+  const { turns, run } = chat([{ name: 'Inputs', grid }], [read(), late, refusal]);
+  const opened = vi.spyOn(AgentRun.prototype, 'open');
+  try {
+    await expect(run()).rejects.toThrow('The provider refused the attachment.');
+    expect(turns[2].files[0].text).toContain('2001: Entry 2001');
+    const sent = opened.mock.results.find(({ value }) => value?.rec.docId === handle)?.value;
+    expect(projectedCellWasShown(sent, 'Inputs!A2000')).toBe(true);
+    expect(projectedCellWasShown(sent, 'Inputs!A2001')).toBe(false);
+  } finally {
+    opened.mockRestore();
+  }
 });

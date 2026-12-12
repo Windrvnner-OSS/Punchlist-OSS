@@ -189,7 +189,11 @@ class Answering {
   private async turn(turnNumber: number): Promise<Result<Answered> | null> {
     const ending = this.turnEnding(turnNumber);
     // A turn refused as too long lists fewer tracked changes while it lists any (#1381).
-    const reply = await withFewerChanges((share) => this.reply(turnNumber, ending !== undefined, share));
+    const reply = await withFewerChanges((share) => this.reply(turnNumber, ending !== undefined, share))
+      .catch((error) => {
+        this.run.discardPendingReads();
+        throw error;
+      });
     return reply ? this.handleTurnReply(reply, ending) : this.handleUnreadTurn(ending);
   }
 
@@ -239,17 +243,12 @@ class Answering {
     const { kit, question, run } = this;
     const selected = run.whole;
     const { files, preparation = prepareSources([]), listing, got, listedHandles } =
-      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true)
-        .catch((error) => {
-          run.discardPendingReads();
-          throw error;
-        });
+      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true);
     run.noteListing(listing, listedHandles);
-    // a document that cannot be opened on this PC was not read
-    run.confirmRead(got);
+    run.listRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing, preparation);
     this.turnNow = turn;
-    const reply = await askTurn(kit, question, this.conversation, turn);
+    const reply = await askTurn(kit, question, this.conversation, turn, got);
     run.noteUnavailable(preparation, selected, got);
     return reply;
   }

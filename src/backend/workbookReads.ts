@@ -20,7 +20,8 @@ export function projectsWorkbook(reader: Pick<WorkbookReader, 'prepareWorkbook'>
 export const hasUnshownWorkbookRows = ({ workbook }: Sent): boolean => !!workbook?.remaining.length;
 
 export function projectedCellWasShown({ workbook }: Sent, cellLocation: string): boolean {
-  if (!workbook?.shown) return true;
+  if (workbook?.whole) return true;
+  if (!workbook?.shown) return false;
   const cell = cellPlace(cellLocation);
   if (!cell) return false;
   const row = cell.row + 1;

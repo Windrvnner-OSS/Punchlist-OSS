@@ -94,8 +94,11 @@ it('keeps cells from an earlier read citable after a later ranged read', () => {
     shown: [{ sheet: 'Inputs', rows: { first, last }, columns: { first: 1, last: 1 } }],
   });
   run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, page(1, 2000)]]));
+  run.confirmRead(run.whole);
   run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, page(2001, 2001)]]));
-  const sent = run.opened[0] ?? run.whole[0];
+  expect(projectedCellWasShown(run.opened[0], 'Inputs!A2001')).toBe(false);
+  run.confirmRead(run.whole);
+  const sent = run.opened[0];
   expect(projectedCellWasShown(sent, 'Inputs!A5')).toBe(true);
   expect(projectedCellWasShown(sent, 'Inputs!A2001')).toBe(true);
   expect(projectedCellWasShown(sent, 'Inputs!A2002')).toBe(false);
@@ -106,14 +109,16 @@ it('keeps every cell citable after a whole read is followed by a narrower range'
   const kit = { records: () => [selected.rec], where: (rec: { name: string }) => rec.name } as unknown as AgentKit;
   const run = new AgentRun(kit, { deals: ['deal'] } as never, { steps: [] } as never,
     { width: 8, searchPage: 25, chars: 375_000, limit: 750_000 });
-  const whole: WorkbookPage = { text: '', remaining: [], partial: false };
+  const whole: WorkbookPage = { text: '', remaining: [], partial: false, whole: true };
   const narrow: WorkbookPage = {
     text: '', remaining: [], partial: true,
     shown: [{ sheet: 'Inputs', rows: { first: 2, last: 2 }, columns: { first: 1, last: 1 } }],
   };
   run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, whole]]));
+  run.confirmRead(run.whole);
   run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, narrow]]));
-  expect(projectedCellWasShown(run.whole[0], 'Inputs!A1')).toBe(true);
+  run.confirmRead(run.whole);
+  expect(projectedCellWasShown(run.opened[0], 'Inputs!A1')).toBe(true);
 });
 
 it('keeps the citation boundary of a paged workbook when a kept thread is restored', async () => {
@@ -135,6 +140,8 @@ it('keeps the citation boundary of a paged workbook when a kept thread is restor
   const restored = start(carried!);
   expect(projectedCellWasShown(restored.opened[0], 'Inputs!A2001')).toBe(false);
   expect(projectedCellWasShown(restored.opened[0], 'Inputs!A5')).toBe(true);
+  restored.readDocs([selected], 8);
+  expect(restored.whole[0].workbook).toBeUndefined();
 });
 
 it('declines to carry a shared thread with invalid workbook ranges', () => {
@@ -143,4 +150,29 @@ it('declines to carry a shared thread with invalid workbook ranges', () => {
     opened: [{ dealId: 'deal', docId: 'd0', listed: true, shown: 'invalid' }],
   }));
   expect(carriedThread([{ role: 'ai', state: 'done', thread }])).toBeUndefined();
+});
+
+it.each(['failed', 'filtered'])('keeps cells from a %s workbook reread uncitable', async (outcome) => {
+  const selected = { dealId: 'deal', rec: doc(1, 'Model.xlsx') };
+  const kit = { records: () => [selected.rec], where: (rec: DocRecord) => rec.name } as unknown as AgentKit;
+  const run = new AgentRun(kit, { deals: ['deal'] } as never, { steps: [] } as never,
+    { width: 8, searchPage: 25, chars: 1000, limit: 2000 });
+  const first = await firstWorkbookPage();
+  run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, first]]));
+  run.confirmRead(run.whole);
+  const late = { ...first, shown: first.remaining };
+  run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, late]]));
+  if (outcome === 'failed') run.discardPendingReads();
+  else run.confirmRead(run.whole, {
+    sources: [], listing: '', parts: [], missing: new Map([[`deal/${selected.rec.docId}`, 'Not available']]),
+  });
+  expect(projectedCellWasShown(run.opened[0], 'Inputs!A2000')).toBe(true);
+  expect(projectedCellWasShown(run.opened[0], 'Inputs!A2001')).toBe(false);
+});
+
+it('requires explicit coverage to cite a workbook cell', () => {
+  const sent = { dealId: 'deal', rec: doc(1, 'Model.xlsx') };
+  expect(projectedCellWasShown(sent, 'Inputs!A1')).toBe(false);
+  const workbook = { text: '', remaining: [], partial: false };
+  expect(projectedCellWasShown({ ...sent, workbook }, 'Inputs!A1')).toBe(false);
 });

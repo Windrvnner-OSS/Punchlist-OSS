@@ -14,6 +14,7 @@ export type WorkbookPage = {
   range?: NamedRectangle;
   /** Ranges sent by a partial one-shot projection, including earlier rounds when carried forward. */
   shown?: NamedRectangle[];
+  whole?: true;
 };
 
 function commentPlace(cell: string) {
@@ -156,6 +157,10 @@ function shownComments(sheets: DescribedSheet[], shown: NamedRectangle[]): Comme
   });
 }
 
+export function wholeWorkbookPage(text = ''): WorkbookPage {
+  return { text, remaining: [], partial: false, whole: true };
+}
+
 function fitsWorkbook(rectangles: NamedRectangle[], limit: number) {
   return rectangles.reduce((total, { rows, columns }) => total + span(rows) * span(columns), 0) <= limit;
 }
@@ -166,7 +171,7 @@ export function pageWorkbook(
   const sheets = describeSheets(workbook);
   const [first, ...later] = fullRectangles(sheets);
   if (!selection && fitsWorkbook(first ? [first, ...later] : [], limit)) {
-    return ok({ text: wholeWorkbook(workbook), remaining: [], partial: false });
+    return ok(wholeWorkbookPage(wholeWorkbook(workbook)));
   }
   let target: NamedRectangle | null = first;
   if (selection) {

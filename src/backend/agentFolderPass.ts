@@ -8,7 +8,7 @@ import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import { cites, dealDocKey, foundAt, withEarlierCoverage, withPlaces, type AgentRun } from './agentRun';
 import { continuation } from './agentWorkbookRead';
 import { asData } from './documentData';
-import { sameDoc, splitBatch, type Batch } from './agentBatches';
+import { splitBatch, type Batch } from './agentBatches';
 import { codeOf, type Cited, type DealDoc, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
@@ -234,13 +234,9 @@ export class FolderPass {
     for (const doc of got) {
       this.readNow.add(dealDocKey(doc));
       const named = sources.some((source) => cites(source, doc));
-      const alreadyOpened = this.run.opened.some((sent) => sameDoc(sent, doc));
       const sent = this.run.open(doc.dealId, doc.rec, named);
-      // A restored whole read has no workbook page (#2248).
-      if (!alreadyOpened || sent.workbook) {
-        const workbook = withEarlierCoverage(sent.workbook, doc.workbook);
-        sent.workbook = workbook && withUnshownRanges(workbook);
-      }
+      const workbook = withEarlierCoverage(sent.workbook, doc.workbook);
+      sent.workbook = workbook && withUnshownRanges(workbook);
       if (sent.workbook) remainders.push(continuation(this.run, doc, sent.workbook, ' '));
       if (named) cited.push(sent);
     }

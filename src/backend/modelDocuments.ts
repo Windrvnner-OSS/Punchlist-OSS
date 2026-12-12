@@ -9,7 +9,7 @@ import { expected } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { convertedOnce } from './convertedOnce';
 import {
-  pageWorkbook, wholeWorkbook, withWorkbookComments, type WorkbookPage,
+  pageWorkbook, wholeWorkbook, wholeWorkbookPage, withWorkbookComments, type WorkbookPage,
 } from './modelWorkbook';
 import { failedWith, ok, resultError, unavailable } from '../domain/result';
 import { WORKBOOK_PART } from './ooxmlPackage';
@@ -25,6 +25,8 @@ const NATIVE_WORKBOOK = /\.xls[xm]$/i;
 
 /** Workbook names that storable reads as a grid. CSV is already text. */
 export const isStorableWorkbook = (name: string): boolean => /\.(xlsx|xlsm|xlsb|xls|ods)$/i.test(name);
+
+export const isModelSheet = (name: string): boolean => isStorableWorkbook(name) || /\.csv$/i.test(name);
 
 function sourceOrder(sheets: Sheet[], bytes: Uint8Array): Sheet[] {
   const zip = readZip(bytes);
@@ -67,7 +69,7 @@ export function directWorkbookReader(convert?: Converter) {
     try {
       const extension = path.extname(file.name).toLowerCase();
       const workbook = await once(file.bytes, extension, () => readWorkbook(convert, file, true));
-      if (whole) return ok({ text: wholeWorkbook(workbook), remaining: [], partial: false });
+      if (whole) return ok(wholeWorkbookPage(wholeWorkbook(workbook)));
       if (!options) return pageWorkbook(workbook, control.limits.workbookCells);
       const sheet = openWorkbookSheet(workbook.native!, options);
       if (!sheet.ok) return sheet;

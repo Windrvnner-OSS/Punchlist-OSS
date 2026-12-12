@@ -1,6 +1,6 @@
 import { failureText } from '../domain/result';
-import { isStorableWorkbook } from './modelDocuments';
-import { workbookRemainders } from './modelWorkbook';
+import { isModelSheet, isStorableWorkbook } from './modelDocuments';
+import { wholeWorkbookPage, workbookRemainders } from './modelWorkbook';
 import { checklistRun } from './checklistRunState';
 import { excludedSources } from './checklistLosses';
 import { chatAttachments } from './chatAttachments';
@@ -28,6 +28,7 @@ type ListingDoc = DocRecord & { workbook?: WorkbookPage };
 type RetryPath = (doc: DealDoc) => string;
 interface ListingPort {
   confirm?: ConfirmPresent;
+  projectWorkbook?: WorkbookProjection;
   missing: MissingSource;
   load(dealId: string, docs: ListingDoc[], model: string, mode: 'model', missing: MissingSource):
     Promise<Record<string, string>>;
@@ -89,7 +90,7 @@ export function modelDocumentListing(port: ListingPort) {
     // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
-      const ready = await projectWorkbooks(mine, out, port.missing, projectWorkbook);
+      const ready = await projectWorkbooks(mine, out, port.missing, projectWorkbook ?? port.projectWorkbook);
       await listDeal(port, {
         id, mine: ready, model, chatEvidence, spansDeals, retryPath, share, workbookRanges: !!projectWorkbook,
       }, out, comparisonNotices);
@@ -186,8 +187,10 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
   const text = lines.join('\n');
   out.lines.push(text);
   out.files.push(file);
-  out.got.push(doc);
-  out.sources.push({ ...doc, file, listing: text, requires: cleanDependency(deal, rec) });
+  // Unprojected spreadsheet uploads carry the full grid (or the original CSV text).
+  const sent = !doc.workbook && isModelSheet(rec.name) ? { ...doc, workbook: wholeWorkbookPage() } : doc;
+  out.got.push(sent);
+  out.sources.push({ ...sent, file, listing: text, requires: cleanDependency(deal, rec) });
 }
 
 function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSource['requires'] {

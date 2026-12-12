@@ -1,4 +1,10 @@
 // @vitest-environment node
+import { directWorkbookReader, storable } from '../../src/backend/modelDocuments';
+import { StandInService } from '../../src/backend/service';
+import { StoreKeeper } from '../../src/backend/storeKeeper';
+import { control } from '../../src/control';
+import { Mem } from '../adapters/memRepo';
+import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 import { read } from '../../src/backend/reportRead';
 import { kit, room } from './reportsFixtures';
 import type { Finding } from '../../src/domain/model';
@@ -224,4 +230,49 @@ it('only uses shown earlier-finding handles for still and dropped', async () => 
   const line = await read(k, current, [{ doc: earlier.docId, advisor: 'Engineer', issues: prior }], true);
   expect(line).toMatchObject({ issues: [prior[0]], dropped: [prior[1].finding] });
   expect(cites).toEqual([{ id: prior[0].finding, locs: ['p. 1'] }]);
+});
+
+it.each([true, false])('fits report citations to the workbook sent on a direct route: %s', async (direct) => {
+  const report = doc(201, 'Independent Engineer Report.xlsx');
+  const limit = control.limits.workbookCells;
+  const grid = Array.from({ length: limit + 1 }, (_, index) => [`Missing consent for parcel ${index + 1}`]);
+  const sheets = [{ name: 'Issues', grid }];
+  const bytes = modelWorkbookFixture(sheets);
+  const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
+  const service = new StandInService();
+  if (direct) Object.assign(service, { prepareWorkbook: directWorkbookReader(convert) });
+  const upload = service.upload.bind(service);
+  service.upload = async (file) => upload({ ...file, ...await storable(file, convert, direct) });
+  const reads: string[] = [];
+  service.reports = (call) => {
+    if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
+    reads.push(...call.files.map(({ text }) => text));
+    return JSON.stringify({
+      advisor: 'Independent engineer',
+      issues: [{
+        title: 'Missing consents',
+        body: ['The engineer flagged missing consents. [^1] [^2]'],
+        sources: [limit, limit + 1].map((row) => ({
+          doc: report.docId, sheet: 'Issues', cell: `A${row}`, quote: grid[row - 1][0],
+        })),
+      }],
+    });
+  };
+  const s = setup(() => ({}), { d1: [report] }, {
+    service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
+    checklist: () => ({ broad: [], product: [], sector: [] }),
+    wanted: async (_deal, ids) => ids.includes(report.docId)
+      ? [{ docId: report.docId, name: report.name, read: () => bytes }] : [],
+    pageText: async (_deal, _doc, loc) => grid[Number(loc.split('!A')[1]) - 1]?.[0] ?? null,
+  });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  await s.ai.settled();
+  const findings = val(await s.repo.list('finding', 'd1'));
+  expect(findings).toHaveLength(1);
+  const finding = findings[0].envelope.data as Finding;
+  expect(reads[0]).toContain(grid[limit - 1][0]);
+  expect(reads[0].includes(grid[limit][0])).toBe(!direct);
+  const shown = direct ? [limit] : [limit, limit + 1];
+  expect(finding.sources.map(({ loc }) => loc)).toEqual(shown.map((row) => `Issues!A${row}`));
 });

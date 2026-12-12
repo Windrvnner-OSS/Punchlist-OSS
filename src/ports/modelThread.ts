@@ -14,6 +14,7 @@ export const modelThreadSchema = z.object({
     listed: z.boolean().describe('Whether the document is listed to the main model'),
     shown: z.array(z.object({ sheet: z.string(), rows: cellRange, columns: cellRange })).optional()
       .describe('The workbook cell ranges shown to the model when the read was partial'),
+    wholeWorkbook: z.literal(true).optional().describe('The whole workbook was shown to the model'),
   })).describe('The documents it has opened'),
   listedHandles: z.array(z.string()).optional().describe('Document handles shown for use in read calls'),
   // The questions this thread may name in its answers (#1665).

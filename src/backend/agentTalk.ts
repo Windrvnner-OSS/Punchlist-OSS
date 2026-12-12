@@ -63,6 +63,14 @@ function systemTokens(system: string): number {
  * else asked afresh, in full.
  */
 export async function askTurn(
+  kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn, got: Sent[],
+): Promise<Record<string, unknown> | null> {
+  const reply = await askModelTurn(kit, question, conversation, turn);
+  conversation.finishRead(reply ? got : null, turn.preparation);
+  return reply;
+}
+
+async function askModelTurn(
   kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn,
 ): Promise<Record<string, unknown> | null> {
   conversation.unreadWhy = undefined;
@@ -165,7 +173,6 @@ export class KeptConversation {
     this.count.record(estimate, talked.tokens);
     this.told = this.run.ledger.entries.length;
     if (fresh) this.listed.clear();
-    for (const doc of this.run.shown()) this.listed.add(doc);
     this.attached = now;
     this.alreadyMissing = new Set(preparation.missing.keys());
     this.calls = talked.calls ?? [];
@@ -284,6 +291,15 @@ export class KeptConversation {
     };
   }
 
+  finishRead(got: Sent[] | null, preparation: Preparation): void {
+    if (!got) {
+      this.run.discardPendingReads();
+      return;
+    }
+    this.run.confirmRead(got, preparation);
+    if (this.id) for (const doc of this.run.shown()) this.listed.add(doc);
+  }
+
   /** the conversation as the answer leaves it, for the next question to carry on; none where the service keeps none */
   thread(): ModelThread | undefined {
     if (!this.id) return undefined;
@@ -292,6 +308,7 @@ export class KeptConversation {
     const kept = opened.map((doc) => ({
       dealId: doc.dealId, docId: doc.rec.docId, listed: !this.run.quiet.has(doc),
       ...(doc.workbook?.shown && { shown: doc.workbook.shown }),
+      ...(doc.workbook?.whole && { wholeWorkbook: true as const }),
     }));
     return {
       id: this.id,
@@ -360,7 +377,7 @@ export class KeptConversation {
       ? `Documents opened since (cite them by id):\n${newDocs.map(turn.docLine).join('\n')}\n\n`
       : '';
     const attaching = turn.listing && (!now || now !== this.attached)
-      ? `${now ? 'Given to you whole with this message:\n' : ''}${turn.listing}\n\n` : '';
+      ? `${now ? this.run.readHeading() : ''}${turn.listing}\n\n` : '';
     return `${opensSince}${attaching}${turn.turnLine}`;
   }
 

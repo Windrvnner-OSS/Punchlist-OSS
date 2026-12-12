@@ -19,7 +19,8 @@ type ModelSource = Pick<DocRecord, 'docId'> & { workbook?: WorkbookPage };
 type KeepFailure = (what: string, id: string, error: unknown) => void;
 
 function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
-  if (!page) return doc;
+  // Whole coverage from an unprojected upload has no replacement attachment text.
+  if (!page || (page.whole && !page.text)) return doc;
   const bytes = new TextEncoder().encode(page.text);
   return {
     ...doc, ...(page.partial && { variant: sha256(bytes) }), uploadName: `${doc.name}.txt`, read: () => bytes,
