@@ -12,7 +12,7 @@ import {
 import { ok, fail, failedAs, notFound, rejected, type Result } from '../../domain/result';
 import { keepDisplacedQuestion } from './keptVersions';
 import { canTakeLogResponse, holds } from '../../domain/logWrite';
-import { windowsPath } from '../../domain/sheets';
+import { isWritableLogName, windowsPath, writableLogFormats } from '../../domain/sheets';
 import { noted } from '../../ports/errorNotes';
 import { qaLogFolderKey } from '../../domain/qaLogPath';
 
@@ -36,6 +36,10 @@ export const KeepQaLog = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
+    if (!isWritableLogName(input.log.file)) {
+      const formats = writableLogFormats.join(', ');
+      return fail(rejected(`“${input.log.file}” cannot be linked as a Q&A log. Use ${formats}.`));
+    }
     // #38: A concurrent adoption cannot replace the linked file or add another one.
     const linked = d.qaLogs[0];
     if (linked && (input.created || !sameLogFile(linked, input.log))) {

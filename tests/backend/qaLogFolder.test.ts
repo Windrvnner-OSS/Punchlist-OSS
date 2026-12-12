@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { saveLog, createLog, sha256, restoreAside, whoHasOpen } from '../../src/backend/qaLogFolder';
+import {
+  saveLog, createLog, sha256, restoreAside, whoHasOpen, keptEdits, settleKept,
+} from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { datedWorkbookNames, asideFixtureName } from './qaLogWorkingFiles';
+import { trackPaths } from './openedPaths';
 import { noted } from '../../src/ports/errorNotes';
 import {
   folder, bytes, at, list, FILE, withLog, read, asides, archiveHashes, later, refuseLiveClaim, save,
@@ -179,4 +182,88 @@ describe('a new log', () => {
     const d = withLog(); expect(createLog(d, 'Project Proseware Q&A log.xlsx', bytes('new'))).toBe('Project Proseware Q&A log.xlsx');
     expect(createLog(d, FILE, bytes('new'))).toBe('Lender A Q&A (2).xlsx'); expect(read(d)).toBe('theirs');
   });
+});
+
+describe('retained log archives', () => {
+  it('recognizes an edit to a CSV whose first header starts with PK', () => {
+    const dir = folder();
+    const file = 'Questions.csv';
+    const content = 'PK,Question\n1,Hello\n';
+    const name = asideFixtureName(file).replace(/\.old$/, '.kept');
+    try {
+      fs.writeFileSync(path.join(dir, file), content);
+      fs.writeFileSync(path.join(dir, name), content);
+      expect(keptEdits(dir, file).map((edit) => edit.name)).toEqual([name]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('lists the archive once when settling 200 retained copies', () => {
+    const dir = withLog('theirs', 'Archive');
+    const archive = path.join(dir, 'Archive');
+    const kept = Array.from({ length: 100 }, (_, index) => {
+      const name = asideFixtureName(FILE, { attempt: index.toString(16).padStart(8, '0') });
+      const content = bytes(`version ${index}`);
+      const names = [name, name.replace(/\.old$/, '.kept')];
+      for (const copy of names) fs.writeFileSync(path.join(dir, copy), content);
+      return names.map((copy) => ({ name: copy, hash: sha256(content) }));
+    }).flat();
+    const listings = vi.spyOn(fs, 'readdirSync');
+    try {
+      expect(settleKept(dir, FILE, kept)).toHaveLength(200);
+      expect(listings.mock.calls.filter(([target]) => target === archive)).toHaveLength(1);
+      expect(list(archive)).toHaveLength(100);
+    } finally {
+      listings.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['a dated archive', 'A', 56],
+    ['a saved-meanwhile archive', 'AB', 35],
+  ])('keeps complete Unicode characters in %s', (kind, prefix, count) => {
+    const dir = folder('Archive');
+    const file = `${prefix}${'😀'.repeat(60)}.xlsx`;
+    const content = bytes('the retained version');
+    const hash = sha256(content);
+    try {
+      fs.writeFileSync(path.join(dir, file), content);
+      if (kind === 'a dated archive') {
+        expect(saveLog({ folder: dir, file, bytes: bytes('new'), was: hash, at }).status).toBe('written');
+      } else {
+        const name = asideFixtureName(file);
+        fs.writeFileSync(path.join(dir, name), content);
+        expect(settleKept(dir, file, [{ name, hash }])).toEqual([name]);
+      }
+      const [name] = datedWorkbookNames(path.join(dir, 'Archive'));
+      expect(name.startsWith(`${prefix}${'😀'.repeat(count)} `)).toBe(true);
+      expect(name).not.toContain('�');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+it('leaves a retained edit that changes while its archive copy is written', () => {
+  const dir = withLog('theirs', 'Archive');
+  const name = asideFixtureName(FILE);
+  const source = path.join(dir, name);
+  const content = bytes('retained');
+  fs.writeFileSync(source, content);
+  const write = fs.writeFileSync;
+  const where = trackPaths();
+  const writes = vi.spyOn(fs, 'writeFileSync').mockImplementation((target, data, options) => {
+    write(target, data, options);
+    if (where(target).includes(' saved meanwhile')) write(source, 'edited after the archive was written');
+  });
+  try {
+    expect(settleKept(dir, FILE, [{ name, hash: sha256(content) }])).toEqual([]);
+    expect(read(dir, name)).toBe('edited after the archive was written');
+  } finally {
+    writes.mockRestore();
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

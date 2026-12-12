@@ -21,7 +21,7 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { sameSheetName, type SheetReadOptions } from '../domain/sheets';
+import { isSheetName, sameSheetName, type SheetReadOptions } from '../domain/sheets';
 import { ok, fail, failureText, rejected, type Result } from '../domain/result';
 
 type Destination = { to: string };
@@ -101,7 +101,7 @@ export async function readImportBytes(
   });
 }
 
-export const isImportTableFile = (name: string) => /\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(name);
+export const isImportTableFile = isSheetName;
 
 /** Read a chosen file into a table of strings with a suggested column mapping. Nothing is changed. */
 export async function readImportFile(

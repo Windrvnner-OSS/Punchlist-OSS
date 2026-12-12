@@ -8,7 +8,7 @@ import { resultValue } from '../../src/domain/result';
 
 import { deferred } from '../fixtures/deferred';
 
-const workbook = (marker: number) => new Uint8Array([0x50, 0x4b, marker]);
+const workbook = (marker: number) => new Uint8Array([0x50, 0x4b, 0x03, 0x04, marker]);
 const sheet = { name: 'Q&A', grid: [['No.', 'Question'], ['1', 'Who owns the plant?']] };
 
 function countingConverter() {
