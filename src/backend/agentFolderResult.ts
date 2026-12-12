@@ -9,6 +9,8 @@ type FamilyFit = { text: string; keep(): void };
 type EvidenceFit = Omit<FindingsFit, 'lines'> & { selected: FolderFinding[] };
 
 const RETRY_HEADING = '\nUnavailable files:';
+/** Names left out for room are counted, never dropped silently. */
+const retryNotice = (omitted: number) => `\n${omitted} more unavailable ${noun(omitted, 'file')} not shown.`;
 const LISTING_HEADING_CHARS = '\n\nDocuments opened so far (cite them by id):\n'.length;
 
 /** Leave a usable path and evidence in view before fitting optional passages (#480, #1430). */
@@ -37,7 +39,7 @@ export function fitFolderPresentation(
 
 function fitCitationsAndPaths(findings: FolderFinding[], paths: string[], listing: Listing, room: number) {
   const reserved = paths.length ? retryReserve(paths, room - evidenceFloor(findings, listing, room)) : [];
-  const evidence = boundedEvidence(findings, listing, room - retryCost(reserved));
+  const evidence = boundedEvidence(findings, listing, room - retryCost(reserved, paths.length));
   const names = retryNames(paths, reserved, room - evidence.used);
   return { names, evidence };
 }
@@ -56,21 +58,25 @@ function evidenceFloor(findings: FolderFinding[], listing: Listing, room: number
   return evidence <= room ? evidence : moreCost(findings.length);
 }
 
-/** Reserve all names when they fit together, or prioritize the first path that fits. */
+/** Reserve all names when they fit together, or the first path that fits with room for the omission count. */
 function retryReserve(paths: string[], room: number): string[] {
   if (retryCost(paths) <= room) return paths;
-  const left = room - RETRY_HEADING.length;
+  const left = room - RETRY_HEADING.length - retryNotice(paths.length).length;
   const first = paths.find((path) => path.length <= left);
   return first ? [first] : [];
 }
 
-function retryCost(paths: string[]): number {
-  return paths.length ? paths.reduce((total, path) => total + path.length, RETRY_HEADING.length) : 0;
+/** The room the shown names take, with their omission count when some of `total` are left out. */
+function retryCost(paths: string[], total = paths.length): number {
+  if (!paths.length) return 0;
+  const omitted = paths.length < total ? retryNotice(total).length : 0;
+  return paths.reduce((sum, path) => sum + path.length, RETRY_HEADING.length) + omitted;
 }
 
 function retryNames(paths: string[], reserved: string[], room: number): string {
   const selected = new Set(reserved);
-  let left = room - Math.max(RETRY_HEADING.length, retryCost(reserved));
+  const noticeRoom = reserved.length ? 0 : retryNotice(paths.length).length;
+  let left = room - Math.max(RETRY_HEADING.length, retryCost(reserved, paths.length)) - noticeRoom;
   for (const path of paths) {
     if (!selected.has(path) && path.length <= left) {
       selected.add(path);
@@ -78,7 +84,10 @@ function retryNames(paths: string[], reserved: string[], room: number): string {
     }
   }
   const lines = paths.filter((path) => selected.has(path));
-  return lines.length ? RETRY_HEADING + lines.join('') : '';
+  const omitted = paths.length - lines.length;
+  const notice = omitted ? retryNotice(omitted) : '';
+  if (lines.length) return RETRY_HEADING + lines.join('') + notice;
+  return notice.length <= room ? notice : '';
 }
 
 /** Fit again with the space used by the count of undisplayed findings. */
