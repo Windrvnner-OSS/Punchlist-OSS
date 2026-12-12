@@ -94,15 +94,19 @@ describe('the file store', () => {
     const b = await s.upload({ name: 'Model.xlsx', bytes: zipOf({}) });
     const c = await s.upload({ name: 'notes.csv', bytes: text('x,y') });
     expect(api.files.get(a)).toMatchObject({ type: 'application/pdf', text: '%PDF-1.7 a page' });
-    expect(api.files.get(b)).toMatchObject({ type: 'text/plain', text: 'Sheet "Debt"\nItem\tValue\nSenior\t412.5' });
+    expect(api.files.get(b)).toMatchObject({
+      type: 'text/plain',
+      text: 'Workbook outline\n"Debt": 2 rows x 2 columns, 0 comments; first row: Item\tValue\n\n'
+        + 'Sheet "Debt"\n1: Item\tValue\n2: Senior\t412.5',
+    });
     expect(api.files.get(c)).toMatchObject({ type: 'text/plain', text: 'x,y' });
   });
-  it('appends all 2,000 cell comments after the unchanged grid', async () => {
+  it('appends all 2,000 cell comments after the numbered grid', async () => {
     const api = fakeApi();
     const s = svc(api, { convert: sheets });
     const id = await s.upload({ name: 'Model.xlsm', bytes: commentWorkbook(1_000, 1_000) });
     const uploaded = api.files.get(id)?.text;
-    expect(uploaded?.split('\n\nComments\n')[0]).toBe('Sheet "Debt"\nItem\tValue\nSenior\t412.5');
+    expect(uploaded?.split('\n\nComments\n')[0]).toContain('Sheet "Debt"\n1: Item\tValue\n2: Senior\t412.5');
     expect(uploaded?.match(/Legacy\d+/g)).toEqual(Array.from({ length: 1_000 }, (_, index) => `Legacy${index + 1}`));
     expect(uploaded?.match(/Threadmarker\d+/g)).toEqual(
       Array.from({ length: 1_000 }, (_, index) => `Threadmarker${index + 1}`),

@@ -1,3 +1,4 @@
+import { cellPlace, firstCitationPlace } from './sheets';
 import type { Source } from './model';
 import { cited, keepsCitationSeparator, type Cited, type Piece } from './citedValue';
 
@@ -101,12 +102,18 @@ export function markerProblem(ref: number | string): string {
 
 export type Fitted = { paragraphs: string[]; sources: Source[] };
 
+/** Compare qualified cells by their coordinates without changing the written tab or citation label (#2253). */
+export function sourcePlaceKey({ dealId, docId, loc }: Pick<Source, 'dealId' | 'docId' | 'loc'>): string {
+  const cell = cellPlace(loc);
+  return cell
+    ? JSON.stringify([dealId, docId, cell.sheet.toLowerCase(), cell.row, cell.column])
+    : JSON.stringify([dealId, docId, loc]);
+}
+
 /** A correction can add evidence while keeping each place already cited. */
 export function keepsSourcePlaces(original: Source[], corrected: Source[]): boolean {
-  // the same place as a finding's own sources keep it: a cell reference without its $ signs, in any case
-  const place = (source: Source) => `${source.docId}|${source.loc.replace(/\$/g, '').toLowerCase()}`;
-  const places = new Set(corrected.map(place));
-  return original.every((source) => places.has(place(source)));
+  const places = new Set(corrected.map(sourcePlaceKey));
+  return original.every((source) => places.has(sourcePlaceKey(source)));
 }
 
 /** Each paragraph keeps its placed citations at the same position, independent of marker numbers. */
@@ -181,18 +188,14 @@ export function citationSourceProblem(source: Source | undefined, ref: number): 
   if (!source?.quote?.trim()) return `source ${ref} needs a quote`;
 }
 
-/** A citation's note starts after its first place, outside an Excel-quoted tab name (#1889). */
-export function firstCitationPlace(loc: string): string {
-  const quotedTab = /^'(?:[^']|'')*'/.exec(loc);
-  const note = loc.indexOf(' · ', quotedTab?.[0].length ?? 0);
-  return note === -1 ? loc : loc.slice(0, note);
+/** The pages a citation's place names ("p. 12 · cl. 4" is page 12, "p. 12-14" is pages 12 to 14), or null for none. */
+export function pageSpanOf(loc: string): { from: number; to: number } | null {
+  const match = /p\.\s*(\d+)(?:-(\d+))?/.exec(firstCitationPlace(loc));
+  return match ? { from: +match[1], to: +(match[2] ?? match[1]) } : null;
 }
 
-/** The page a citation's place names ("p. 12 · cl. 4" is page 12), or null when it names none ("Ops!F12"). */
-export function pageOf(loc: string): number | null {
-  const match = /p\.\s*(\d+)/.exec(firstCitationPlace(loc));
-  return match ? +match[1] : null;
-}
+/** The first page a citation's place names, or null when it names none ("Ops!F12"). */
+export const pageOf = (loc: string): number | null => pageSpanOf(loc)?.from ?? null;
 
 /**
  * Whether a cited quote appears in a page's (or cell's) text exactly as written: no case, spacing or line-break

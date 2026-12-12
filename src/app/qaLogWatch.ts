@@ -2,21 +2,20 @@ import { control } from '../control';
 import { cellValue, FIELDS, holds } from '../domain/logWrite';
 import type { QaLog, Question } from '../domain/model';
 import { logOf, qaLogStatus, sameLogLink, updateQaLog } from './qaLog';
-import { readCells } from './qaLogCells';
 import { conflictFor } from './recordBuckets';
 import { settled } from './settled';
 import type { State } from './state';
 import type { Store } from './store';
 import type { QuestionPublication } from './storePublications';
 
-function needsSending(store: Store, log: QaLog, question: Question, previous?: Question): boolean {
+function needsSending(log: QaLog, question: Question, previous?: Question): boolean {
   const sent = log.last?.sent[question.id];
-  const read = sent && readCells(store, question, sent);
   return FIELDS.some((field) => {
     if (field === 'n' || log.mapping[field] == null) return false;
     const value = cellValue(question, field);
     if (previous && value === cellValue(previous, field)) return false;
-    return read?.[field] === undefined ? value !== '' : !holds(question, field, read[field]);
+    const read = sent?.[field];
+    return read === undefined ? value !== '' : !holds(question, field, read);
   });
 }
 
@@ -34,13 +33,13 @@ function conflictResolved(state: State, outcome: ReturnType<typeof qaLogStatus>[
   return !!recordId && !conflictFor(state, recordId);
 }
 
-function hasUnsentEdit(store: Store, log: QaLog, question: Question, previous?: State): boolean {
+function hasUnsentEdit(log: QaLog, question: Question, previous?: State): boolean {
   // #1739: A save can make a response reverted during the write differ from the new baseline.
   if (log.last && log.last !== previous?.deals[question.dealId]?.qaLogs[0]?.last) {
-    return needsSending(store, log, question);
+    return needsSending(log, question);
   }
   const before = previous?.questions[question.id];
-  return before?.rev !== question.rev && needsSending(store, log, question, before);
+  return before?.rev !== question.rev && needsSending(log, question, before);
 }
 
 /** A committed receipt names its changed rows. Reloads and a changed workbook baseline still need a full check. */
@@ -71,7 +70,7 @@ function watchAppEdits(store: Store, active: () => boolean) {
       pending.delete(dealId);
       if (!log || !canUpdate(store, dealId)) return;
       const { questions } = store.get();
-      if ([...entry.questions].some((id) => questions[id] && needsSending(store, log, questions[id]))) {
+      if ([...entry.questions].some((id) => questions[id] && needsSending(log, questions[id]))) {
         await updateQaLog(store, dealId);
       }
     });
@@ -83,7 +82,7 @@ function watchAppEdits(store: Store, active: () => boolean) {
     for (const question of questionsToCheck(state, previous, change)) {
       const dealId = question.dealId;
       const log = state.deals[dealId]?.qaLogs[0];
-      if (!log || !hasUnsentEdit(store, log, question, previous)) continue;
+      if (!log || !hasUnsentEdit(log, question, previous)) continue;
       let entry = pending.get(dealId);
       if (!entry) {
         entry = { log, questions: new Set(), cancel: () => {} };

@@ -5,7 +5,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { convKey, type Scope } from '../../src/app/conversations';
+import { convKey, pageKeyFor, type Scope } from '../../src/app/conversations';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { readPage } from '../../src/app/actions/readCitedPage';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
@@ -80,7 +80,7 @@ describe('a cited page', () => {
     const made = make();
     const dealId = await largeDeal(made);
     const ref = { doc: 'Credit agreement.pdf', docId: 'doc-credit', loc: 'p. 12' };
-    const key = `${dealId}|${ref.docId}|${ref.loc}`;
+    const key = pageKeyFor(dealId, ref);
     const docs = made.store.services.docs;
     const page = rejecting(docs, 'page');
     await readPage(made.store, dealId, ref);

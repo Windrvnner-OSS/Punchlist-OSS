@@ -21,7 +21,7 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { sameSheetName } from '../domain/sheets';
+import { isSheetName, sameSheetName, type SheetReadOptions } from '../domain/sheets';
 import { ok, fail, failureText, rejected, type Result } from '../domain/result';
 
 type Destination = { to: string };
@@ -75,10 +75,8 @@ export interface ImportTable {
   unplaced?: string;
 }
 
-type ImportLocation = { sheet?: string; headerRow?: number };
-
 /** Check only explicit choices, preserving the reader's own failure and the source table unchanged. */
-export function validateImportLocation(read: Result<ImportTable>, requested: ImportLocation): Result<ImportTable> {
+export function validateImportLocation(read: Result<ImportTable>, requested: SheetReadOptions): Result<ImportTable> {
   if (!read.ok) return read;
   const { sheet, headerRow } = requested;
   const otherSheet = sheet !== undefined && !sameSheetName(sheet, read.value.sheet);
@@ -90,7 +88,7 @@ export function validateImportLocation(read: Result<ImportTable>, requested: Imp
 
 /** Read (or re-read) a file's bytes with the person's choice of sheet and heading row. */
 export async function readImportBytes(
-  store: Store, name: string, bytes: Uint8Array, opts?: ImportLocation,
+  store: Store, name: string, bytes: Uint8Array, opts?: SheetReadOptions,
 ): Promise<Result<ImportTable>> {
   const table = await settled(() => store.services.sheets.read(bytes, name, opts));
   if (!table.ok) return table;
@@ -103,13 +101,13 @@ export async function readImportBytes(
   });
 }
 
-export const isImportTableFile = (name: string) => /\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(name);
+export const isImportTableFile = isSheetName;
 
 /** Read a chosen file into a table of strings with a suggested column mapping. Nothing is changed. */
 export async function readImportFile(
   store: Store,
   file: ImportSource,
-  options?: ImportLocation,
+  options?: SheetReadOptions,
 ): Promise<Result<ImportTable>> {
   if (!isImportTableFile(importSourceName(file))) {
     return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
@@ -330,7 +328,9 @@ export async function proposeLayout(store: Store, table: ImportTable): Promise<R
   const r = await layout({ fileName: table.name, bytes: table.bytes, sheets: table.previews, fields: IMPORT_FIELDS.map(([k]) => k) });
   if (!r.ok) return r;
   if (!table.sheets.includes(r.value.sheet) || !Number.isInteger(r.value.headerRow)) return fail({ kind: 'invalid', message: 'The proposal did not fit the file' });
-  const again = await readImportBytes(store, table.name, table.bytes, { sheet: r.value.sheet, headerRow: r.value.headerRow });
+  const again = await readImportBytes(store, table.name, table.bytes, {
+    sheet: r.value.sheet, headerRow: r.value.headerRow, preserveWhitespace: true,
+  });
   if (!again.ok) return again;
   const norm = (x: string) => x.trim().toLowerCase(); const mapping = { ...again.value.mapping };
   for (const [k] of IMPORT_FIELDS) {

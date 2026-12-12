@@ -7,6 +7,7 @@ import { carryCites } from './citedEdits';
 import { type Cited, findingPiecesFitSources, piecesFitSources, plainCited, sameCited } from './citedValue';
 import type { AuditEntry, Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
 import { wordingHash } from './model';
+import { namesMatch } from './names';
 import { sameWords } from './importExport';
 import { ok, fail, rejected, type Result } from './result';
 
@@ -60,6 +61,16 @@ function responseAudit(from: Cited, to: Cited) {
 export function workbookResponseAudit(before: Question, after: Question) {
   if (sameCited(before.response, after.response)) return [];
   return [{ ...responseAudit(before.response, after.response), recordId: before.id, dealId: before.dealId }];
+}
+
+/** #2258: A workbook response belongs to its responder, even when the author is blank. */
+export function setWorkbookResponse(
+  question: Question, text: string, responder: string, linked: Finding | undefined, ctx: Ctx,
+) {
+  const same = responder.trim() && namesMatch(responder, question.respondedBy);
+  const actor = same ? question.respondedBy : responder;
+  const edit = typedResponseEdit(question, text, { at: ctx.at, actor });
+  return setResponse(question, edit.response, edit.provenance, linked, ctx);
 }
 
 /** Share #1215's human edit rule across typed edits, imports and confirmation. */
