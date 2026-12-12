@@ -168,7 +168,7 @@ test('keeps the compaction failure itself when a refused request cannot be short
   expect(notes.join('\n')).toContain('summary service refused');
 });
 
-test('asks again to keep the conversation transcript after the first upload failed', async () => {
+test('tries the transcript upload again after a failed one, not once per run', async () => {
   const uploads: string[] = [];
   const kit = {
     inputLimit: () => 180_000,
