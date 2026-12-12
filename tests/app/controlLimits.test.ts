@@ -40,6 +40,7 @@ const RETRIES: Limit[] = [
 
 /** limits on how much goes into one model call, and how many calls or reads run at once */
 const BATCHES: Limit[] = [
+  ['limits.workbookCells', 2000, 1, null],
   ['limits.meaningIngestBatch', 32, 1, null],
   ['limits.workstreamReplyTokens', 16, 1, null],
   ['limits.describeAtOnce', 4, 1, null],

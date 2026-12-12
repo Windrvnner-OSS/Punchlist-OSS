@@ -58,6 +58,13 @@ describe('the text of a cited page or cell', () => {
     const a = await room();
     expect(await a.docs.pageText('d1', idOf(FA), 'p. 2')).toContain('credit agreement, page 2');
   });
+  it('gives a page range the text of every page in it', async () => {
+    const a = await room();
+    const text = await a.docs.pageText('d1', idOf(FA), 'p. 2-3');
+    expect(text).toContain('credit agreement, page 2');
+    expect(text).toContain('credit agreement, page 3');
+    expect(text).not.toContain('credit agreement, page 1');
+  });
   it('confirms a Word quote from the document even if the converted page lacks it', async () => {
     const a = await room();
     const own = { doc: 'Notes.docx', docId: idOf(NOTES), loc: 'p. 3', quote: 'Page three.' };

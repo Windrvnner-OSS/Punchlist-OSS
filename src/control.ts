@@ -332,6 +332,7 @@ const SPEC = {
       'has.',
       1,
     ),
+    workbookCells: count(2000, 'Cells per direct workbook tool read, based on spreadsheet agent range reads.', 1),
     checkBatch: count(4, 'Checklist items one run of the check agent works on together.', 1),
     inputTokens: count(180_000, 'Most tokens one model call may send, documents included. Batches of items are '
       + 'sized to fit and a chat is compacted before it outgrows it. Documents are read by the service, so the app '

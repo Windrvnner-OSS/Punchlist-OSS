@@ -1,11 +1,16 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
+import { directWorkbookReader } from '../../src/backend/modelDocuments';
+import { StoreKeeper } from '../../src/backend/storeKeeper';
+import { StandInService } from '../../src/backend/service';
+import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 import type { Checklist } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { MemoryFailures } from '../adapters/failures';
 import { tooLong } from '../../src/backend/limits';
 import {
-  setup, deal, val, doc, itemsIn, affectsShown, affectedAs, isAffectsAsk, OK, sentNames, Mem, type Call,
+  agentReads, isAgentAsk, setup, deal, val, doc, itemsIn, affectsShown, affectedAs, isAffectsAsk,
+  OK, sentNames, Mem, type Call,
 } from './reviewKit';
 
 const LIST: Checklist = {
@@ -219,4 +224,37 @@ describe('descriptions during arrival screening (#1442)', () => {
     val(await s.ai.firstPass('d1'));
     expect(summaryOf(recs, 30)).toBe('A notice.');
   });
+});
+
+it('revises a workbook description while screening new arrivals', async () => {
+  const workbook = doc(52, 'Permits.xlsx');
+  const recs = { d1: [DESCRIBED(1)] };
+  const sheets = [{ name: 'Permits', grid: Array.from({ length: 2001 }, (_, row) => [`Permit ${row + 1}`]) }];
+  const bytes = modelWorkbookFixture(sheets);
+  const convert = Object.assign(async () => '', { id: 'test', sheets: async () => sheets });
+  const service = Object.assign(new StandInService(), { prepareWorkbook: directWorkbookReader(convert) });
+  const agent = agentReads(recs);
+  const reads: string[] = [];
+  service.script = (call) => {
+    if (isAgentAsk(call)) return JSON.stringify(agent(call));
+    if (!isAffectsAsk(call)) return JSON.stringify(settled(call));
+    reads.push(call.files[0].text);
+    const row = { first: 2001, last: 2001 };
+    const range = { docs: [workbook.docId], sheet: 'Permits', rows: row, columns: { first: 1, last: 1 } };
+    if (reads.length === 1) return JSON.stringify({ affected: [], ranges: [range] });
+    return JSON.stringify({ descriptions: [{ docId: workbook.docId, summary: 'Renewals' }] });
+  };
+  const { ai, repo } = setup(settled, recs, {
+    service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
+    checklist: () => LIST, describes: true,
+    wanted: async (_deal, ids) => recs.d1.filter((rec) => ids.includes(rec.docId)).map(({ docId, name }) =>
+      ({ docId, name, read: () => name === workbook.name ? bytes : new Uint8Array() })),
+  });
+  await deal(repo);
+  val(await ai.firstPass('d1'));
+  recs.d1.push(workbook);
+  val(await ai.firstPass('d1'));
+  expect(reads).toHaveLength(2);
+  expect(reads[1]).toContain('2001: Permit 2001');
+  expect(recs.d1.find(({ docId }) => docId === workbook.docId)?.summary).toBe('Renewals');
 });

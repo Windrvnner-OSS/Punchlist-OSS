@@ -13,14 +13,19 @@ import type { CitationCheck } from './quoteCheck';
 import type { meaningRecords } from './meaningRecords';
 import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
+import type { WorkbookPage } from './modelWorkbook';
+import type { SheetPreviewOptions } from '../ports/sheetRead';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
 export interface Sent {
   dealId: string;
   rec: DocRecord;
+  workbook?: WorkbookPage;
   reportBacking?: ComparisonBacking;
 }
-/** a document of a deal, before it is given to a model */
+/** Prepare the ranges for a one-shot workbook attachment. */
+export type WorkbookProjection = (doc: Sent) => Promise<Result<WorkbookPage>>;
+/** A document of a deal, before it is given to a model. */
 export interface DealDoc { dealId: string; rec: DocRecord }
 export interface ChatDocumentRanking {
   rows: DealDoc[];
@@ -128,9 +133,12 @@ export interface AgentKit {
    * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryPath` to name a clean
    * draft that was not attached, adding its handle when the displayed path is shared (#1685).
    */
+  prepareWorkbook?(
+    doc: DealDoc, options?: SheetPreviewOptions,
+  ): Promise<Result<WorkbookPage>>;
   send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,
-    chatEvidence?: boolean,
+    chatEvidence?: boolean, projectWorkbook?: WorkbookProjection,
   ):
     Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[];
       listedHandles?: string[]; comparisonNotices?: string[] }>;

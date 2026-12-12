@@ -159,7 +159,7 @@ describe('answers', () => {
       `  ${D.docId} has 2 tracked changes. Its pages show them as markup, so its wording is proposed, not agreed.`,
       `  The changes in ${D.docId}, read from the file itself (these are fact, not a reading):`,
       '  - was: "The ratio is 1.15x." / now: "The ratio is 1.20x." '
-        + '(delete "1.15x" by sroe on 2026-10-01; insert "1.20x" by sroe on 2026-10-01)',
+        + '(delete "1.15x" by sroe on 2026-10-01T10:00:00; insert "1.20x" by sroe on 2026-10-01T10:00:00)',
       '  Some changes are in parts of the file this list does not reach.',
     ]));
   });

@@ -26,10 +26,8 @@ export interface DescriptionPort {
   claimedElsewhere(dealId: string, keys: string[]): Promise<Map<string, string>>;
   claim(dealId: string, keys: string[]): Promise<void>;
   release(dealId: string, keys: string[]): Promise<void>;
-  /** sends a document to the model service: its file id, if any */
-  send(dealId: string, docId: string): Promise<string | undefined>;
-  /** what a sent document is, said by the model; null when its reply cannot be used */
-  review(dealId: string, rec: DocRecord, fileId: string): Promise<Review | null>;
+  /** Sends the document and asks the model what it is. */
+  review(dealId: string, rec: DocRecord, current: () => boolean): Promise<Review | null | undefined>;
   /** keeps a document's description */
   describe(dealId: string, docId: string, review: Review): void;
   /** counts one more failed try to describe a document */
@@ -94,8 +92,8 @@ async function describeGroup(port: DescriptionPort, dealId: string, group: strin
 }
 
 /**
- * Describes one document of a round and keeps what was said. A document that cannot be sent or read is a failed
- * try for it alone; a service that cannot be reached throws, as it stops the round.
+ * Describes one document of a round and keeps what was said. An unreadable reply counts as a failed try.
+ * An unavailable source stays queued for a PC that can read it. A service failure stops the round.
  */
 async function describeOne(port: DescriptionPort, dealId: string, rec: DocRecord) {
   const id = rec.docId;
@@ -109,18 +107,16 @@ async function describeOne(port: DescriptionPort, dealId: string, rec: DocRecord
     return latest?.tries === attempt?.tries && latest?.at === attempt?.at;
   };
   if (!current()) return;
-  let review: Review | null;
+  let review: Review | null | undefined;
   try {
-    const fileId = await port.send(dealId, id);
-    if (!fileId || !current()) return;
-    review = await port.review(dealId, rec, fileId);
+    review = await port.review(dealId, rec, current);
   } catch (error) {
     if (port.unreachable(error) || isStopCut(error)) throw error;
     if (port.missing(error)) return;
     port.keptFailure('description', id, error);
     review = null;
   }
-  if (!current()) return;
+  if (review === undefined || !current()) return;
   if (review) port.describe(dealId, id, review);
   else port.missed(dealId, rec);
 }

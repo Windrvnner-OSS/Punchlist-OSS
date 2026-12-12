@@ -2,21 +2,32 @@ import { chained, expected } from '../domain/errors';
 import { fail, ok, type Failure, type Result } from '../domain/result';
 import { type Batch, pairedBatchesOf, sameDoc, splitBatch } from './agentBatches';
 import { failure } from './aiFailure';
-import type { Sent } from './agentKit';
+import type { AgentKit, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { modelProse } from './lenient';
 import { isTooLong } from './limits';
 import { isStopCut } from './stopped';
+import {
+  keepRangeAnswer, parseRangeRequests, rangeRefusal, readRequestedRanges, withRangeCoverage,
+} from './rangeRequests';
+import { docHandle } from './recordIds';
+import { hasUnshownWorkbookRows } from './workbookReads';
 
 type Reply = Record<string, unknown>;
 type FirstRead = { dealId: string; recs: DocRecord[]; left: string[] };
+const notesOnlyBatch: Batch = { first: 0, last: 0, recs: [], units: [] };
+
 type ReadMore = { added: Sent[]; kept: Sent[] };
-type EarlierRead = { reply: Reply; sent: Sent[] };
-type ReadState = { pending: Batch[]; leftOver: Map<string, string[]>; read: Sent[]; continued: boolean };
+export type EarlierRead = { reply: Reply; sent: Sent[]; notes?: string[] };
+type RangeReading = { prepare: NonNullable<AgentKit['prepareWorkbook']>; spansDeals: boolean };
+type ReadState = {
+  pending: Batch[]; leftOver: Map<string, string[]>; read: Sent[]; continued: boolean;
+};
 type ReadRounds<T extends EarlierRead> = {
   first: () => Promise<FirstRead[]>;
   cleanDrafts: (dealId: string) => Map<string, DocRecord>;
   width: number;
+  ranges?: RangeReading;
   ask: (sent: Sent[], round: number, earlier?: EarlierRead) => Promise<Result<Reply | null>>;
   accept: (reply: Reply, sent: Sent[]) => Result<T>;
   unusable: () => Result<never>;
@@ -28,15 +39,18 @@ type ReadRounds<T extends EarlierRead> = {
   unreadName?: (doc: Sent) => string;
 };
 
-function addRecords(records: Sent[], sources: Sent[]) {
+/** A later projection carries the earlier ranges as well as the newly shown rows. */
+export function addReadSources(records: Sent[], sources: Sent[]) {
   for (const source of sources) {
-    if (!records.some((record) => sameDoc(record, source))) records.push(source);
+    const index = records.findIndex((record) => sameDoc(record, source));
+    if (index < 0) records.push(source);
+    else if (source.workbook) records[index] = source;
   }
 }
 
 function queueRecords<T extends EarlierRead>(state: ReadState, input: ReadRounds<T>, records: Sent[]) {
   const unique: Sent[] = [];
-  addRecords(unique, records);
+  addReadSources(unique, records);
   state.pending.push(...pairedBatchesOf(unique, input.cleanDrafts, input.width));
   state.continued ||= state.pending.length > 1;
 }
@@ -60,16 +74,18 @@ function unreadNames(
   batch: Batch, pending: Batch[] = [], name = ({ rec }: Sent) => rec.name,
 ): string {
   const unread: Sent[] = [];
-  for (const unreadBatch of [batch, ...pending]) addRecords(unread, unreadBatch.recs);
+  for (const unreadBatch of [batch, ...pending]) addReadSources(unread, unreadBatch.recs);
   return unread.map(name).join(', ');
 }
 
 function failedRound(
-  error: Failure, state: ReadState, batch: Batch, name?: (doc: Sent) => string,
+  error: Failure, state: ReadState, batch: Batch, notes: string[] = [], name?: (doc: Sent) => string,
 ): Result<never> {
   // #450: A spend cap is a service outage, not a refusal of the documents.
   if (error.kind === 'unreachable' && error.reason === 'quota') return fail(error);
-  const names = `Unread documents: ${unreadNames(batch, state.pending, name)}`;
+  const unread = unreadNames(batch, state.pending, name);
+  const names = [...notes, ...(unread ? [`Unread documents: ${unread}`] : [])].join('\n');
+  if (!names) return fail(error);
   switch (error.kind) {
     case 'failed':
     case 'unreachable':
@@ -91,7 +107,7 @@ function narrowOrFail<T extends EarlierRead>(
   }
   if (!tooLong) {
     const failed = failure(error, 'The documents could not be read');
-    return failed.ok ? failed : failedRound(failed.error, state, batch, input.unreadName);
+    return failed.ok ? failed : failedRound(failed.error, state, batch, [], input.unreadName);
   }
   const [first, rest] = splitBatch(batch);
   if (!first || !rest || first.recs.length >= batch.recs.length) {
@@ -119,16 +135,18 @@ async function readTurn<T extends EarlierRead>(
   input: ReadRounds<T>, state: ReadState, batch: Batch, round: number, earlier?: EarlierRead,
 ): Promise<Result<Reply | undefined>> {
   for (;;) {
-    const sent = [...batch.recs];
     try {
-      const asked = await input.ask(sent, round, earlier);
-      if (!asked.ok) return failedRound(asked.error, state, batch, input.unreadName);
-      if (!asked.value) return unusableRound(input, state, batch);
-      if (!state.continued) state.read.length = 0;
-      addRecords(state.read, sent);
-      return ok(asked.value);
+      return await askReadBatch(input, state, batch, round, earlier);
     } catch (error) {
-      const narrower = narrowOrFail(input, state, batch, error);
+      const refused = refusedRangeRound(batch, earlier, error);
+      if (refused) {
+        earlier = refused;
+        batch = notesOnlyBatch;
+        continue;
+      }
+      const notes = earlier?.notes;
+      const reason = notes?.length ? chained(notes.join('\n'), error) : error;
+      const narrower = narrowOrFail(input, state, batch, reason);
       if (!narrower.ok) return narrower;
       if (!narrower.value) return ok(undefined);
       batch = narrower.value;
@@ -136,9 +154,27 @@ async function readTurn<T extends EarlierRead>(
   }
 }
 
-function unusableRound<T extends EarlierRead>(input: ReadRounds<T>, state: ReadState, batch: Batch) {
+async function askReadBatch<T extends EarlierRead>(
+  input: ReadRounds<T>, state: ReadState, batch: Batch, round: number, earlier?: EarlierRead,
+): Promise<Result<Reply>> {
+  const sent = batch.recs.map((doc) => withRangeCoverage(doc, state.read));
+  const asked = await input.ask(sent, round, earlier);
+  if (!asked.ok) return failedRound(asked.error, state, batch, earlier?.notes, input.unreadName);
+  if (!asked.value) return unusableRound(input, state, batch, earlier?.notes);
+  if (!state.continued) state.read.length = 0;
+  addReadSources(state.read, sent);
+  return ok(asked.value);
+}
+
+function refusedRangeRound(batch: Batch, earlier: EarlierRead | undefined, error: unknown): EarlierRead | undefined {
+  if (!earlier) return;
+  const refused = rangeRefusal(batch.recs[0], error);
+  if (refused) return { ...earlier, notes: [...(earlier.notes ?? []), refused] };
+}
+
+function unusableRound<T extends EarlierRead>(input: ReadRounds<T>, state: ReadState, batch: Batch, notes?: string[]) {
   const unusable = input.unusable();
-  return unusable.ok ? unusable : failedRound(unusable.error, state, batch, input.unreadName);
+  return unusable.ok ? unusable : failedRound(unusable.error, state, batch, notes, input.unreadName);
 }
 
 async function extendReading<T extends EarlierRead>(
@@ -149,6 +185,8 @@ async function extendReading<T extends EarlierRead>(
     const more = await input.followUp(state.read, state.leftOver, need);
     if (more.added.length) {
       input.trace(more.added, need);
+      // A continuation adds evidence to an existing source without reattaching its earlier page.
+      state.continued ||= more.added.some((doc) => state.read.some((read) => sameDoc(doc, read)));
       queueRecords(state, input, state.continued ? more.added : [...more.kept, ...more.added]);
     }
     need.length = 0;
@@ -158,22 +196,44 @@ async function extendReading<T extends EarlierRead>(
   }
 }
 
-/** Read every queued batch, then do the ordinary follow-up search once if the first reply requested it. */
+function firstNeed(reply: Reply, state: ReadState, page: boolean): string[] {
+  return !page || state.read.some(hasUnshownWorkbookRows) ? modelProse(reply, 'need') : [];
+}
+
+async function extendRanges<T extends EarlierRead>(
+  state: ReadState, input: ReadRounds<T>, reply: Reply, handled: Set<string>,
+): Promise<string[]> {
+  if (!input.ranges) return [];
+  const { prepare, spansDeals } = input.ranges;
+  const resolve = (handle: string) => state.read.find((doc) => docHandle(doc, spansDeals) === handle);
+  const { added, notes } = await readRequestedRanges(parseRangeRequests(reply), resolve, prepare, state.read, handled);
+  if (added.length || notes.length) state.continued = true;
+  // Each page has its own attachment and may be for the same workbook as another page in this reply.
+  const pages = added.flatMap((doc) => pairedBatchesOf([doc], input.cleanDrafts, input.width));
+  if (pages.length) state.pending.unshift(...pages);
+  else if (notes.length) state.pending.unshift(notesOnlyBatch);
+  return notes;
+}
+
+/** Read queued batches and requested ranges, with one missing-document search if the first reply asks. */
 export async function readDocumentRounds<T extends EarlierRead>(input: ReadRounds<T>) {
   const started = await startReading(input);
   if (!started.ok) return started;
   const state = started.value;
+  const handled = new Set<string>();
   let previous: Reply | undefined;
   let need: string[] = [];
+  let notes: string[] = [];
   let round = 1;
   for (let batch = state.pending.shift(); batch; batch = state.pending.shift()) {
-    const earlier = state.continued && previous ? { reply: previous, sent: state.read } : undefined;
+    const earlier = state.continued && previous ? { reply: previous, sent: state.read, notes } : undefined;
     const asked = await readTurn(input, state, batch, round, earlier);
     if (!asked.ok) return asked;
     if (!asked.value) continue;
-    previous = asked.value;
-    if (round === 1 && !input.page) need = modelProse(previous, 'need');
+    previous = keepRangeAnswer(asked.value, previous);
+    if (round === 1) need = firstNeed(asked.value, state, input.page);
     round++;
+    notes = await extendRanges(state, input, asked.value, handled);
     const more = await extendReading(state, input, need);
     if (!more.ok) return more;
   }

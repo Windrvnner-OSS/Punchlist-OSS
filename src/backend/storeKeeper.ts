@@ -20,12 +20,18 @@ import { confirmSourceGroups } from './presentSources';
 import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
 import { errorText } from '../domain/result';
+import { isStorableWorkbook } from './modelDocuments';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
-const OURS = /^(doc_[0-9a-f]{24})__/;
+const originalId = (key: string) => key.split('~', 1)[0];
+const OURS = /^(doc_[0-9a-f]{24})(~(?:workbook|[0-9a-f]{64}))?__/;
 export const storeName = (docId: string, name: string) => `${docId}__${name}`;
-/** the document a file in the store belongs to, and the name the file had in the folder; null for a file this app did not upload */
-export const fromStoreName = (name: string): { docId: string; name: string } | null => { const m = OURS.exec(name); return m ? { docId: m[1], name: name.slice(m[0].length) } : null; };
+
+/** The original document identity is shared across its whole and paged preparations. */
+export function fromStoreName(name: string): { docId: string; name: string } | null {
+  const match = OURS.exec(name);
+  return match ? { docId: match[1], name: name.slice(match[0].length) } : null;
+}
 
 interface Kept { fileId: string; usedAt: string }
 /** what happened when one document was sent: it went, or the service rejected it (#1661) */
@@ -38,6 +44,8 @@ export interface WantedDoc {
   confirmAtDispatch?: true;
   check?: () => void;
   docId: string;
+  variant?: string;
+  uploadName?: string;
   name: string;
   read: () => Uint8Array | Promise<Uint8Array>;
   /** told what happened to this document, once its send has been tried (#1661) */
@@ -85,7 +93,11 @@ export class StoreKeeper {
   private limit: number;
   private clock: () => string;
   /** `recheckMs`: how long what this PC remembers of the store is trusted before the store is asked again (another PC may have changed it) */
-  constructor(private svc: Pick<ModelService, 'upload' | 'remove' | 'list'>, private local: Folder, opts: { limit?: number; clock?: () => string; recheckMs?: number } = {}) {
+  constructor(
+    private svc: Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook'>,
+    private local: Folder,
+    opts: { limit?: number; clock?: () => string; recheckMs?: number } = {},
+  ) {
     this.limit = opts.limit ?? DEFAULT_LIMIT; this.clock = opts.clock ?? (() => new Date().toISOString()); this.recheckMs = opts.recheckMs ?? 60_000;
     try {
       for (const [docId, k] of Object.entries(JSON.parse(local.read('store.json') ?? '{}') as Record<string, Kept>))
@@ -149,6 +161,16 @@ export class StoreKeeper {
     }
   }
 
+  private key(doc: WantedDoc): string {
+    if (doc.variant) return `${doc.docId}~${doc.variant}`;
+    // Keep the numbered direct text separate from the original workbook store representation.
+    return this.svc.prepareWorkbook && isStorableWorkbook(doc.name) ? `${doc.docId}~workbook` : doc.docId;
+  }
+
+  private uploadName(doc: WantedDoc): string {
+    return storeName(this.key(doc), doc.uploadName ?? doc.name);
+  }
+
   /** Look at what is really in the store: forget what has gone, take note of what another PC uploaded, count the rest. */
   private async look(model?: string) {
     const listed = await this.providerCall(() => this.svc.list(), model);
@@ -159,12 +181,13 @@ export class StoreKeeper {
     const known = new Set([...this.kept.values()].map((k) => k.fileId));
     for (const f of listed) {
       if (known.has(f.id)) continue;
-      const ours = fromStoreName(f.name);
+      const ours = OURS.exec(f.name);
       if (!ours) continue;                                                  // someone else's: left alone, and not counted
-      const have = this.kept.get(ours.docId);
+      const key = `${ours[1]}${ours[2] ?? ''}`;
+      const have = this.kept.get(key);
       if (!have) {
-        // Another PC uploaded it, so its last use is unknown here and it goes first.
-        this.kept.set(ours.docId, { fileId: f.id, usedAt: '' });
+        // Another PC uploaded this file. Its last use is unknown here, so it goes first.
+        this.kept.set(key, { fileId: f.id, usedAt: '' });
         this.dirty = true;
         known.add(f.id);
         continue;
@@ -214,15 +237,12 @@ export class StoreKeeper {
       } catch (error) {
         if (!(error instanceof MissingSourceRead)) throw error;
         noted(error, 'reading a document for the model store');
-        if (missing) {
-          const confirmed = await doc.confirm?.([doc.docId]);
-          const reason = confirmed?.missing.find(({ docId }) => docId === doc.docId)?.reason;
-          missing(doc, reason ?? error.message);
-        }
+        if (missing) await this.reportMissing(doc, error, missing);
         continue;
       }
       requireRunningChecklist();
-      const result = await this.upload(storeName(doc.docId, doc.name), bytes, model);
+      const name = this.uploadName(doc);
+      const result = await this.upload(name, bytes, model);
       if (!result.ok) {
         doc.sent?.({ ok: false, error: errorText(result.error) });
         if (!onFailure) throw result.error;
@@ -230,12 +250,18 @@ export class StoreKeeper {
         continue;
       }
       uploaded.add(doc.docId);
-      this.kept.set(doc.docId, { fileId: result.fileId, usedAt: this.clock() });
+      this.kept.set(this.key(doc), { fileId: result.fileId, usedAt: this.clock() });
       this.dirty = true;
       doc.sent?.({ ok: true });
     }
     return uploaded;
   }
+  private async reportMissing(doc: WantedDoc, error: MissingSourceRead, missing: WantedMissing) {
+    const confirmed = await doc.confirm?.([doc.docId]);
+    const reason = confirmed?.missing.find(({ docId }) => docId === doc.docId)?.reason;
+    missing(doc, reason ?? error.message);
+  }
+
   /**
    * Make sure these documents are in the store, uploading the ones that are not, and mark them all as used now.
    * Returns the store's id for each. Fails, uploading and removing nothing, if they cannot all be in the store at once.
@@ -251,11 +277,11 @@ export class StoreKeeper {
       for (const doc of eligible) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
       const present = await presentWanted(eligible,
-        (doc) => !doc.confirmAtDispatch || !this.kept.has(doc.docId), missing);
-      const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(doc.docId)).map((doc) => doc.docId));
+        (doc) => !doc.confirmAtDispatch || !this.kept.has(this.key(doc)), missing);
+      const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(this.key(doc))).map((doc) => doc.docId));
       const want = new Map(present.map((d) => [d.docId, d]));
-      const keep = new Set(want.keys());
-      const short = () => [...want.values()].filter((d) => !this.kept.has(d.docId));
+      const keep = new Set(present.map((doc) => this.key(doc)));
+      const short = () => [...want.values()].filter((d) => !this.kept.has(this.key(d)));
       if (short().length && this.kept.size + short().length > this.limit) {
         // Before anything is taken out, be sure of what is there.
         await this.look(model);
@@ -273,7 +299,7 @@ export class StoreKeeper {
   ): Promise<WantedDoc[]> {
     const docs = [...wanted.values()];
     if (!waited) return docs;
-    const cached = docs.filter(({ docId }) => !uploaded.has(docId) && this.kept.has(docId));
+    const cached = docs.filter((doc) => !uploaded.has(doc.docId) && this.kept.has(this.key(doc)));
     const confirmed = await presentWanted(cached, (doc) => !doc.confirmAtDispatch, missing);
     const present = new Set(confirmed.map(({ docId }) => docId));
     return docs.filter(({ docId }) => uploaded.has(docId) || present.has(docId));
@@ -283,7 +309,7 @@ export class StoreKeeper {
     const now = this.clock();
     const ids: Record<string, string> = {};
     for (const doc of wanted) {
-      const kept = this.kept.get(doc.docId);
+      const kept = this.kept.get(this.key(doc));
       if (!kept) continue;
       if (!uploaded.has(doc.docId)) doc.sent?.({ ok: true, reused: true });
       if (kept.usedAt !== now) this.dirty = true;
@@ -298,11 +324,11 @@ export class StoreKeeper {
     return this.serial(async () => {
       await this.look();
       let removed = 0;
-      for (const id of gone?.(this.loaded()) ?? []) {
-        const file = this.kept.get(id);
-        if (!file) continue;
+      const goneIds = gone?.(this.loaded());
+      for (const [key, file] of this.kept) {
+        if (!goneIds?.has(originalId(key))) continue;
         await this.svc.remove(file.fileId);
-        this.kept.delete(id);
+        this.kept.delete(key);
         this.dirty = true;
         removed++;
       }
@@ -310,5 +336,5 @@ export class StoreKeeper {
     });
   }
   /** the documents in the store right now, as far as this PC knows without asking */
-  loaded(): string[] { return [...this.kept.keys()]; }
+  loaded(): string[] { return [...new Set([...this.kept.keys()].map(originalId))]; }
 }

@@ -35,7 +35,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
-- The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
+- A duplicate data room pairs each data-room document with a distinct file by case-insensitive name and exact size.
+  The smallest matched file must match by content. Documents kept only as in-app attachments are excluded
+  (#1018, #2264).
 - `deleted` lists findings and questions with their deletion details and restorable versions. A deleted question
   number is never reused. `remove issues` names the findings and marks it removes and refuses if they changed
   after approval (#340, #410).
@@ -575,9 +577,22 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   next rounds, even when the model asks for nothing more.
 - Decision: A request refused as too long never drops a document: the part set aside is read in a later round, or the
   read fails with the provider's error and the names of the unread documents.
+- Decision: Direct workbook reads show a sheet outline and worksheet row numbers. A workbook within
+  `limits.workbookCells` (default 2,000) goes whole. A larger workbook starts with the first page and names
+  unshown rectangles (#2248).
+- Decision: An agent read, draft, memo, reassessment, key-information lookup, folder batch, checklist check,
+  finding verification, document description, or report classification can request cells by document handle, sheet,
+  rows, and columns.
+  The read continues until the model requests nothing new (#2248).
+- Decision: Issues-list imports and report reads request every remaining workbook rectangle and join the results.
+  Places must be in the grid sent for their round. Upload-and-index routes retain the full grid and comments (#2248).
+- Decision: Very large issues lists (around 100,000 rows) get no special handling; they read through the same range
+  method as every other workbook. This is a known limit (#2248).
+- Decision: Spreadsheets are read by the outline, a first range and ranges the model names. There is no code
+  sandbox for spreadsheets and no full-text send of a large workbook (#2248).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
-  at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
+  at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
@@ -1030,7 +1045,16 @@ These decisions are built and wait to be confirmed:
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
 - Reports from different periods, separate instruments and documents for different parties stay independent.
   Revisions of the same report can group on verified evidence. The sweep considers each current report (#432, #2098).
-- An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
+- Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
+  the same report within a period still group. A report title can state its period with a full date, an expression
+  for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
+  dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
+  a reporting label.
+  Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
+  The sweep considers each period's current report (#432).
+- Issues lists and advisor reports are read in full, joining every workbook range for direct reads (#1026, #2248).
+  Each issues-list point retains its exact words, spacing and line breaks (#1059). Each report issue cites its place.
+  Non-workbook files are read whole, with no paging or stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
 - Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides

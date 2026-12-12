@@ -11,7 +11,7 @@ import { SOURCE_GONE, type Preparation } from './presentSources';
 import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
-import { dealDocKey, type AgentRun } from './agentRun';
+import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
 import type { ModelService, ToolSpec } from './service';
@@ -89,6 +89,14 @@ function systemTokens(system: string): number {
  * else asked afresh, in full.
  */
 export async function askTurn(
+  kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn, got: Sent[],
+): Promise<Record<string, unknown> | null> {
+  const reply = await askModelTurn(kit, question, conversation, turn);
+  conversation.finishRead(reply ? got : null, turn.preparation);
+  return reply;
+}
+
+async function askModelTurn(
   kit: AgentKit, question: AgentQuestion, conversation: KeptConversation, turn: Turn,
 ): Promise<Record<string, unknown> | null> {
   conversation.unreadWhy = undefined;
@@ -154,7 +162,7 @@ export class KeptConversation {
   held(turn: Turn, charsPerToken: number): number {
     const kept = this.id && this.count.next(0) < this.compactAt(this.run.question.model);
     if (!kept) return (systemTokens(turn.system) + this.messageTokens(this.message(turn, true, ''))) * charsPerToken;
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = JSON.stringify(turn.files);
     return this.count.next(this.messageTokens(this.message(turn, false, now))) * charsPerToken;
   }
 
@@ -165,7 +173,7 @@ export class KeptConversation {
     if (turn.compact) await this.fit(turn, system, true);
     else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.forget();
     const fresh = !this.id;
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = JSON.stringify(turn.files);
     if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
     const input = this.talkAsk(turn, message, fresh ? { system } : { conversation: this.id }, tried, reason);
@@ -191,7 +199,6 @@ export class KeptConversation {
     this.count.record(estimate, talked.tokens);
     this.told = this.run.ledger.entries.length;
     if (fresh) this.listed.clear();
-    for (const doc of this.run.shown()) this.listed.add(doc);
     this.attached = now;
     this.alreadyMissing = new Set(preparation.missing.keys());
     this.calls = talked.calls ?? [];
@@ -249,7 +256,7 @@ export class KeptConversation {
     const { question, ledger } = this.run;
     const inputLimit = this.inputLimit;
     const trigger = Math.min(this.compactAt(question.model), inputLimit);
-    const now = this.run.whole.map(dealDocKey).join(',');
+    const now = JSON.stringify(turn.files);
     if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
     this.forget();
     if (kept) await this.keepTranscript();
@@ -310,6 +317,15 @@ export class KeptConversation {
     };
   }
 
+  finishRead(got: Sent[] | null, preparation: Preparation): void {
+    if (!got) {
+      this.run.discardPendingReads();
+      return;
+    }
+    this.run.confirmRead(got, preparation);
+    if (this.id) for (const doc of this.run.shown()) this.listed.add(doc);
+  }
+
   /** the conversation as the answer leaves it, for the next question to carry on; none where the service keeps none */
   thread(): ModelThread | undefined {
     if (!this.id) return undefined;
@@ -317,6 +333,8 @@ export class KeptConversation {
     const listedHandles = this.run.keptListedHandles();
     const kept = opened.map((doc) => ({
       dealId: doc.dealId, docId: doc.rec.docId, listed: !this.run.quiet.has(doc),
+      ...(doc.workbook?.shown && { shown: doc.workbook.shown }),
+      ...(doc.workbook?.whole && { wholeWorkbook: true as const }),
     }));
     return {
       id: this.id,
@@ -385,7 +403,7 @@ export class KeptConversation {
       ? `Documents opened since (cite them by id):\n${newDocs.map(turn.docLine).join('\n')}\n\n`
       : '';
     const attaching = turn.listing && (!now || now !== this.attached)
-      ? `${now ? 'Given to you whole with this message:\n' : ''}${turn.listing}\n\n` : '';
+      ? `${now ? this.run.readHeading() : ''}${turn.listing}\n\n` : '';
     return `${opensSince}${attaching}${turn.turnLine}`;
   }
 

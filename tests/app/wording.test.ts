@@ -17,7 +17,7 @@ const literals = () => files('src').flatMap((f) => {
  * 'licence' in the control file's word lists and in the keyword prompt
  */
 const matchedUkSpelling = (s: string) =>
-  s === "src/control.ts: 'licence'" || /^src\/backend\/ai\.ts: .*consent, license, licence,/s.test(s);
+  s === "src/control.ts: 'licence'" || /^src\/backend\/(ai|workbookDispatch)\.ts: .*consent, license, licence,/s.test(s);
 
 describe('names on screen', () => {
   it('call the records folder the "Punchlist folder", never the "shared folder"', () => {

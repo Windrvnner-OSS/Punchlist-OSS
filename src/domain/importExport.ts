@@ -6,7 +6,7 @@ import type { Question, QuestionStatus } from './model';
 import { localYmd } from './model';
 import { CitedBody, CitedValue, plainCited } from './citedValue';
 import { chained } from './errors';
-import { numberParts } from './questionNumber';
+import { decodedCell, numberParts } from './questionNumber';
 import { excelCellYear, formatYmd, isRealDate, monthNumber } from './dates';
 import { AI_LABEL, control } from '../control';
 import { oneLine } from './whitespace';
@@ -25,6 +25,19 @@ export const IMPORT_FIELDS = [
 ] as const;
 export type ImportField = typeof IMPORT_FIELDS[number][0];
 export type Mapping = Record<ImportField, number | null>;
+
+// #2260: Spaces are written question text. Only an empty cell lacks a question.
+export const hasQuestion = (row: string[], column: number | null) => column != null && !!row[column];
+
+// #2260: Spaces count as question text. A number alone is a spacer for unread-row reporting (#1932).
+export function hasLogContent(row: string[], text: number | null, numberColumn?: number | null): boolean {
+  return hasQuestion(row, text) || row.some((value, column) => column !== numberColumn && value.trim() !== '');
+}
+
+export function workbookNumber(value: string): number | null {
+  const parts = numberParts(value);
+  return parts && parts.n > 0 && parts.n <= 999999999 ? parts.n : null;
+}
 
 export function mappedCell(mapping: Mapping, row: string[], field: ImportField): string {
   const column = mapping[field];
@@ -222,7 +235,7 @@ function keepRawCells(
   const { headings } = options;
   const mapped = new Set(Object.values(mapping));
   for (const [at, source] of table.entries()) {
-    if (!get(source, 'text')) {
+    if (!hasQuestion(source, mapping.text)) {
       noteSkippedRow(prepared, source, lines?.[at] ?? at + 2, options);
       continue;
     }
@@ -268,13 +281,14 @@ export function prepareImport(
   const get = mappedCell.bind(null, mapping);
   // a value read as a number, date, priority or status is read without control characters; text is
   // kept whole
-  const read = (r: string[], k: ImportField) => (
-    get(r, k).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-  );
+  const read = (r: string[], k: ImportField) => decodedCell(get(r, k));
   const out: Prepared = { rows: [], skipped: 0, skippedRows: [], badDates: 0, unknownValues: 0, unread: [] };
   const cells: Record<'received' | 'responded', DateCell[]> = { received: [], responded: [] };
   for (const [at, r] of table.entries()) {
-    const text = get(r, 'text'); if (!text) { out.skipped++; continue; }
+    if (!hasQuestion(r, mapping.text)) {
+      out.skipped++;
+      continue;
+    }
     const line = lines?.[at] ?? at + 2;
     const unread = (k: ImportField, v: string) => out.unread.push(unreadImportCell(line, k, v));
     const date = (k: 'received' | 'responded') => {
@@ -290,16 +304,14 @@ export function prepareImport(
     };
     const pr = read(r, 'priority').trim();
     const st = read(r, 'status').trim();
-    // the app numbers past Q999999, so a 7-digit number it exported reads back
-    const written = numberParts(read(r, 'n'));
-    const n = written && written.n > 0 && written.n <= 999999999 ? written.n : null;
     // the workstream as the log writes it, capitals included: never put into the app's spelling (#1059)
     const ws = get(r, 'workstream');
     noteUnknownValue(out, unread, 'priority', pr, PRIORITY);
     noteUnknownValue(out, unread, 'status', st, STATUS);
     // names and workstream are kept whole, as the cell gives them
     const row: ImportRow = {
-      n, text, askedBy: get(r, 'askedBy'), received: '', workstream: ws,
+      n: workbookNumber(get(r, 'n')), text: get(r, 'text'), askedBy: get(r, 'askedBy'),
+      received: '', workstream: ws,
       priority: PRIORITY.get(pr.toLowerCase()) ?? '', response: get(r, 'response'),
       respondedBy: get(r, 'respondedBy'), responded: '', status: STATUS.get(st.toLowerCase()) ?? '', line,
     };
@@ -349,6 +361,8 @@ export const sameWords = (a: string, b: string) => oneLine(a) === oneLine(b);
 const utcCalendarDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
 export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
+export const RESPONSE_ORIGIN = 'Response origin';
+
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;
   if (!provenance || !plainCited(question.response).trim()) return '';
@@ -365,7 +379,7 @@ export function responseOrigin(question: Question): string {
 export function questionsSheet(rows: Question[]): (string | number)[][] {
   const header = [
     '#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by',
-    'Date responded', 'Response origin',
+    'Date responded', RESPONSE_ORIGIN,
   ];
   return [header,
     ...rows.map((q) => {

@@ -686,7 +686,17 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   pairs missing for the serving model and returns model-tagged scores. Extracted text and vectors stay on the PC.
 - **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
   directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
-  Shared model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
+  Model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
+- Decision: Direct workbook reads send the sheet outline and the first page, or the whole workbook if it fits
+  `limits.workbookCells`. Unshown rectangles use inclusive, one-based row and column coordinates (#2248).
+- Decision: Chat and check agents name the workbook and range in the `read` tool. Drafts, memos, finding
+  reassessments, key-information lookups, folder batches, checklist checks, finding verification, descriptions,
+  and report classification use the `ranges` reply field with the same arguments. The read ends when the model
+  requests no new range.
+  Attachments have separate keys for each page, and citations use the workbook ID and all cells shown (#2248).
+- Decision: Issues-list imports and report reads use the same range loop to read every remaining rectangle and
+  join the results. Citations are checked against the grid of their round. Issues-list points are deduplicated by
+  place before numbering. The upload-and-index route receives the full grid and comments (#2248).
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
   settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is
@@ -921,6 +931,9 @@ refused before any line is written.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
 
+Before the next result write after a model reply, the batch checks the shared log to see whether its round is still
+open. This includes replies from both standalone requests and kept conversations.
+
 A failed share keeps the cause in the local failure log when the log is on. Only an unreachable model service is
 reported as a service outage. Read failures reported by the Punchlist folder and system errors from its files name
 the folder. Other errors report a failed check part with the exact cause. Sign-in and spend caps keep their own
@@ -979,13 +992,17 @@ A deal's checklist is made up of its own item records, linked to the findings an
   records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded
   item is a new item. A finding names its item by that ID or, failing that, by the check line that names it
   (`findingItem` in `src/app/state.ts`).
-- **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
-  - An open finding on the item makes it `finding`.
-  - If that finding is closed, the item is `person`.
-  - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
-  - A resolved mark makes an active item `person` when the check has no finding result. A not-resolved mark makes
-    it a `gap` with the recorded reason.
+- **An item's standing** (`itemStanding.ts`) excludes turned-off items from counts.
+  - An open or conflicted finding makes the item `finding` even when a later row omits the link. The row's
+    own open or conflicted finding takes precedence. A closed or deleted finding affects standing only when
+    the row points to it.
+  - Otherwise, a resolved mark makes an active item `person`. A not-resolved mark makes it a `gap` with the
+    recorded reason.
+  - An unmarked item whose row names a closed finding is `person`. If that finding was deleted, the item is
+    `gone` and still needs to be resolved.
   - An unmarked item with no finding result shows `satisfied`, `gap`, or `open` (not settled or not checked).
+- A direct gap question requires `gap` standing on an active item when saved. A saved finding draft keeps
+  its original finding through a recheck or turn-off.
 - **`mark items`** checks the selected item and source, then writes `Item.resolution` through `ApplyItemResolution`.
   A resolved mark cites one document ID with an optional page, question ID, or note. Clear removes the field.
   The operation records actor and time in the audit and uses the previous field value as the Undo inverse. The
@@ -993,7 +1010,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the original reference, and shows the current response text for a response citation.
 - **Answer settlement** runs after a response commits or an answered question is linked. The app checks the
   response against the gap's item and recorded need or the finding's title and detail using the same judgment
-  as `check answers`. It sends only the criterion and response text to the model. A full answer with a reason
+  as `check answers`. It sends only the criterion and response text to the model. A repeated response to the
+  same question and target gets a new judgment when the criterion changes. A full answer with a reason
   writes an `ApplyItemResolution` response citation or closes an open finding through `SetFindingStatus` with a
   note naming the question and quoting the response. Automatic marks use the `person` standing. Both writes
   have Undo, preserve existing marks and closures, and refuse changes to the question or target during judgment.
@@ -1046,6 +1064,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
   (`matchQuestions` in `src/domain/qaMatch.ts`).
+  Import and log updates read the entire table before matching. Spaces count as question text. A date settled by
+  neighboring rows carries through to the saved edit and the next comparison. The workbook responder supplies
+  the author of a new answer. An existing Response origin column follows the export label when a response changes or
+  the app appends a question.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
@@ -1059,9 +1081,12 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
-  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
+  through the take and its Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
-  The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
+  The direct Excel writer resolves inherited number formats with the same lookup as the preview. It writes dates as
+  serials in calendar date formats using the workbook's date system. The 1900 system skips serial 60 between
+  February 28 and March 1. The writer verifies decoded cell values and hashes the unchanged package parts.
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
   CSV read-back and refuse a write if its text differs. Excel exports use LibreOffice for the layout, then restore
   cell text the OpenDocument intermediate could not represent.
@@ -1073,6 +1098,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   goes to the failure log.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
+  New question numbers follow the highest number among live questions and all Deleted versions in the deal.
   An Answered cell without a response is reported as unread and leaves the question's status alone.
   The import files displaced nonblank responses under Deleted in the same transaction, except for spacing-only
   differences. The `import questions` receipt returns the handle that `undo imports` checks against the last import.
@@ -1094,10 +1120,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   preview gives the valid position range and explains when suggested wording can be used. Other refusals keep their
   own diagnostics. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
-- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
-  workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
+- **An issues list** is read through `src/app/issuesList.ts`. The import joins points from all workbook ranges
+  before sorting by workstream and checking for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
-  the whole-file read. Sorting and match confirmation can keep entries before the last and ask about the rest.
+  the import. Sorting and match confirmation can keep entries before the last and ask about the rest.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
   Applying previewed points attaches the exact bytes the preview read without another model call and clears the
   paged preview after success.

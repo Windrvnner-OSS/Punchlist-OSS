@@ -50,13 +50,28 @@ export const workbookStylesXml = (zip: ZipPackage): XmlNode | undefined => {
   return xml ? readSmallXml(xml) : undefined;
 };
 
+export function inherits(own: XmlNode | undefined, apply: string): boolean {
+  const flag = nodeAttribute(own, apply);
+  return flag !== undefined && !enabled(flag);
+}
+
+export function formatIndex(own: XmlNode | undefined, base: XmlNode | undefined, id: string, apply: string): number {
+  const inherited = numberAttr(base, id) ?? 0;
+  return inherits(own, apply) ? inherited : numberAttr(own, id) ?? inherited;
+}
+
 export function readCellFormats(
   zip: ZipPackage, root = workbookStylesXml(zip),
-): { customFormats: Map<number, string>; cellXfs: XmlNode[] } {
+) {
   const customFormats = new Map(xmlChildren(xmlChild(root, SPREADSHEET, 'numFmts'), SPREADSHEET, 'numFmt').map(node => [
     Number(nodeAttribute(node, 'numFmtId')),
     nodeAttribute(node, 'formatCode') ?? '',
   ]));
   const cellXfs = xmlChildren(xmlChild(root, SPREADSHEET, 'cellXfs'), SPREADSHEET, 'xf');
-  return { customFormats, cellXfs };
+  const baseXfs = xmlChildren(xmlChild(root, SPREADSHEET, 'cellStyleXfs'), SPREADSHEET, 'xf');
+  const cellFormats = (cellXfs.length ? cellXfs : [undefined]).map((own) => {
+    const base = baseXfs[numberAttr(own, 'xfId') ?? 0];
+    return { own, base, number: formatIndex(own, base, 'numFmtId', 'applyNumberFormat') };
+  });
+  return { customFormats, cellFormats, baseXfs };
 }

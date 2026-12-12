@@ -1,14 +1,14 @@
-import { pageOf } from '../domain/cite';
 /**
  * Step 3 of the third-party reports sweep (reports.ts): the standard model reads one report through for the issues it
- * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
+ * raises, and each issue becomes a finding, unless a finding on the deal already covers it.
  */
 import { earlierHandle, knownUnusable, readAsk, reportReadFamily, survivingReportHandles } from './reportsKit';
 import { readUnits, renderUnits } from './citationUnits';
 import { answerProblem } from './quoteCheck';
 import type { DocRecord } from './documents';
-import type { Cited } from './agent';
-import { keepsSourcePlaces, stripMarkers } from '../domain/cite';
+import type { Cited, Sent } from './agentKit';
+import { workbookCellKey } from './workbookReads';
+import { keepsSourcePlaces, pageSpanOf, stripMarkers } from '../domain/cite';
 import type { Source } from '../domain/model';
 import { noted } from '../ports/errorNotes';
 import { unusableTextLists } from './retryReason';
@@ -16,6 +16,7 @@ import { overlongText } from './overlongText';
 import { list as listOf, modelStrings, tagDigits, PARAGRAPH_SEAM } from './lenient';
 import { checkedIssues, type CheckedIssue } from './reportCheckedIssues';
 import { serialQueue } from './meaningSearch';
+import { readEveryWorkbookRange } from './workbookRangeRounds';
 import { isCutOff, withFewerChanges } from './limits';
 import {
   type ReportKit, type ReadLine, type ReadIssue, type Known, type Issue, type SentDoc,
@@ -52,9 +53,10 @@ function sharesConfirmedQuote(previous: readonly Source[], next: readonly Source
 
 const titleOf = (row: Record<string, unknown>) => (typeof row.title === 'string' && row.title.trim() ? row.title : '');
 
-/** One read of one report, in one call: what it has found. */
+/** Issues and citations collected across one report. */
 export class ReportRead {
   issues: ReadIssue[] = [];
+  private readonly raisedOn = new Map<string, SentDoc>();
   advisor = '';
   /** findings of the earlier draft's issues this draft no longer raises */
   dropped = new Set<string>();
@@ -68,7 +70,7 @@ export class ReportRead {
   constructor(
     readonly k: ReportKit,
     readonly rec: DocRecord,
-    readonly s: SentDoc,
+    public s: SentDoc,
     readonly before: ReadLine[],
   ) {
     this.prior = priorIssues(before);
@@ -185,6 +187,14 @@ export class ReportRead {
       this.unplaced++;
       return true;
     }
+    // #2248: Keep distinct issues at one place within a page, but never raise that place on another page.
+    if (this.target()[0]?.workbook) {
+      const cells = fitted.sources.map(({ loc }) => workbookCellKey(loc) ?? loc);
+      const places = JSON.stringify([...new Set(cells)].sort());
+      const page = this.raisedOn.get(places);
+      if (page && page !== this.s) return true;
+      this.raisedOn.set(places, this.s);
+    }
     // every issue is its own finding, with a plain unique id: two of one title never meet
     const issue: Issue = {
       title,
@@ -264,9 +274,13 @@ export class ReportRead {
   private coversPriorIssue(sources: readonly Source[]) {
     const backing = this.k.family?.(this.rec.docId)?.latestBacking;
     if (backing?.scope !== 'partial') return true;
+    // #2098: Changed pages must cover every page cited for the prior issue.
+    const coverage = new Set(backing.originalPages);
     return sources.length > 0 && sources.every(({ docId, loc }) => {
-      const page = pageOf(loc);
-      return docId === backing.original && page !== null && backing.originalPages?.includes(page);
+      const span = pageSpanOf(loc);
+      if (docId !== backing.original || !span || span.to < span.from) return false;
+      const covered = [...coverage].filter((page) => page >= span.from && page <= span.to);
+      return covered.length === span.to - span.from + 1;
     });
   }
 
@@ -365,7 +379,9 @@ function completeIssues(r: ReportRead, known: Known[]) {
 async function ask(r: ReportRead, known: Known[]) {
   const k = r.k;
   const family = reportReadFamily(k, r.rec.docId, r.s.preparation);
-  const prompt = readAsk(r, known, family);
+  const range = r.target()[0]?.workbook?.range;
+  const scope = range ? `\n\nList issues only from grid block ${JSON.stringify(range)}. The outline is context.` : '';
+  const prompt = readAsk(r, known, family) + scope;
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
   // target for a cell, is asked again (#1162)
@@ -475,22 +491,45 @@ async function readReport(
   k: ReportKit, rec: DocRecord, before: ReadLine[], last: boolean,
 ): Promise<ReadLine | 'not' | 'lost' | null> {
   const known = await k.findings();
-  // refused as too long, it is sent again with fewer of its tracked changes listed, while any are (#1381)
-  const sentAndAsked = await withFewerChanges(async (share) => {
-    const s = await k.send(rec, share, k.models.standard);
-    if (!s) return null;
-    const r = new ReportRead(k, rec, s, before);
-    return { r, got: await ask(r, known) };
+  return withFewerChanges(async (share) => {
+    const s = await k.send(rec, share, 'standard');
+    if (!s) return 'lost';
+    return readReportRanges(new ReportRead(k, rec, s, before), known,
+      (page) => k.send(rec, share, 'standard', page), last);
   });
-  // cannot be sent from this PC: left for one that can, not a try
-  if (!sentAndAsked) return 'lost';
-  const { r, got } = sentAndAsked;
-  if (got.cut) await raiseBeforeCut(r, got, known);
-  if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
-  if (notReport(got.reply)) return 'not';
-  r.heard(got.reply, known);
-  if (!(await r.takeAll(listOf(got.reply.issues), known))) return null;
+}
+
+async function readReportRanges(
+  r: ReportRead, known: Known[], send: (page: Sent) => Promise<SentDoc | null>, last: boolean,
+): Promise<ReadLine | 'not' | null> {
+  const rounds: { sent: SentDoc; got: Awaited<ReturnType<typeof ask>> }[] = [];
+  await readEveryWorkbookRange(r.s, r.k.prepareWorkbook, send, async (sent) => {
+    r.s = sent;
+    const got = await ask(r, known);
+    rounds.push({ sent, got });
+    return got.reply;
+  });
+  let report = false;
+  for (const { sent, got } of rounds) {
+    r.s = sent;
+    if (got.cut) await raiseBeforeCut(r, got, known);
+    if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
+    if (notReport(got.reply)) continue;
+    report = true;
+    r.heard(got.reply, known);
+    if (!(await r.takeAll(listOf(got.reply.issues), known))) return null;
+  }
+  if (!report) return 'not';
+  if (rounds.length > 1) retainRaisedIssues(r);
   return finish(r, last);
+}
+
+// #2248: A prior issue still raised in another grid block cannot be dropped by this draft.
+function retainRaisedIssues(r: ReportRead) {
+  const raised = new Set(r.issues.map((issue) => issue.finding ?? issue.covered));
+  for (const { finding } of r.prior) {
+    if (finding && raised.has(finding)) r.dropped.delete(finding);
+  }
 }
 
 /**
