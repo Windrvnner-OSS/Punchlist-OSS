@@ -1614,8 +1614,7 @@ describe('a deal folder that is somewhere else on this PC', () => {
     }) as typeof fs.statSync);
     try {
       const refused = await home.docs.mapFolder('d1', vdr, locked).catch((error: unknown) => error);
-      expect((refused as Error).message).toContain('could not be checked');
-      expect(String((refused as Error).cause)).toContain('file is locked');
+      expect((refused as Error).message).toContain('file is locked');
     } finally {
       spy.mockRestore();
     }
