@@ -988,6 +988,52 @@ decisions. Beyond it, these rules apply:
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 
+## Deal screen
+
+These decisions are for the rebuilt deal screen in [deal-screen-design.md](deal-screen-design.md) and are not built yet
+(#881). Once built, they replace Deal status wherever it appears and **Keep It** in confirms.
+They also replace the deal header, Overview, the Findings page, and **Deals Open On** (Pages and navigation); the
+Findings worklist beside the Checklist (Findings, Checklist); Overview's counts (Checklist); and Check again's place and
+**Check the N Left Out** (Findings, AI and models).
+
+- A deal shows its conversation on the left and, when opened, one pane on the right. The pane's tabs are Tasks, Diligence, and Q&A, always in that order, followed by any opened finding, document, or task, each with ×.
+- The selected tab is 1.5 times as wide as each other tab, and the rest share the bar equally. A hairline separates unselected tabs, the selected tab sits raised, and tabs show no counts. An unselected tab too narrow for its name drops its icon before shortening the word. The Diligence tab uses the Checklist's icon.
+- The sidebar folds to its slim rail while the pane is open and comes back when it closes. A sidebar pinned open stays, and the conversation narrows; the pane gives way only to keep the conversation at least 400px wide.
+- The checklist is the starting point for diligence, and each item's result is a finding, whether satisfied, flagged,
+  a gap, or not settled: the Diligence list and findings are one list, not two. A flagged result is closed on its
+  finding (#888).
+- A deal has no Deal status. The sidebar lists deals in one list, ordered by when the person last worked on each
+  deal, and **Archive Deal** hides one.
+- A deal's ⋯ menu offers **Archive Deal**, which asks first in the app's confirm dialog. Archived deals fold under **Archived**; a dot marks an archived deal whose data room changed, with its update line ("4 new files · 11:20 AM"). An archived deal's ⋯ menu offers **Unarchive Deal**.
+- The check of the data room against the checklist is called Diligence (**Run Diligence**, the Diligence tab), and the list of running and finished work is called Tasks. The Diligence tab shows the Checklist's own marks and groups.
+- Tasks belong to the deal, not to a conversation: they keep running and stay in Tasks when the person switches conversations, and a task's result card stays in the conversation that started it (#875).
+- Tasks are grouped as Needs Input, Running, and Completed. Each task is one row: an outline kind icon, its name, its count ("1,284 of 2,148" or "Step 3 of 5"), and, while it runs, a thin bar of the same width on every row. A round × stops it; a finished task opens from a round arrow. There are no time-remaining estimates (elapsed time may show), and an open-ended task's current file shows on hover.
+- A task's card in the chat has a fixed width and the same bar, and opens the task with **Open**. A finished task keeps its reply box.
+- Work in progress shows a small ring beside words naming the live step, never a spinner alone; on a tab, the ring sits beside the tab's name.
+- An opened question sits in a card with its question, response, sources, links, and status, beside the conversation, never covering it. A draft response is marked with a **Draft** badge.
+- A source document opens in the pane in reading mode's viewer, with page navigation and zoom. Its page text can be selected, copied, and found. A citation's quote is marked on the cited page only when it matches the page text exactly once; otherwise the page is not marked.
+- Ctrl or Cmd F in reading mode opens Find in the open document, searching every page: the match is as a native viewer's find (case ignored, not across a line end), the pill shows "3 of 17", Enter and Shift Enter step through the matches and wrap, the matches are marked on the page and the current one more strongly, and Esc closes only the pill.
+- Confirm dialogs say **Cancel**, not **Keep It** (#867).
+- The deal's name and counterparty in the breadcrumb are one button that opens **Deal Info**: name, counterparty,
+  Structure, Sector, Technology, the folders line with **Edit**, and **Delete Deal**. **Deal Memo** is an icon button
+  at the header's right (#888).
+- Overview is retired: its counts are the Diligence and Q&A filters, its Documents list is in **Folders**, and
+  indexing runs as a task (#888).
+- **Run Diligence** sits at the end of the Diligence tab's filter row. Findings that no checklist item raised join
+  the Diligence list under Flagged (#888).
+- A question asked in a conversation is answered in that conversation, and anything it needs from the person is
+  asked there. It appears in Tasks only once the person leaves the conversation while it runs, and stays there under
+  Completed once it finishes. Diligence, imports, indexing, Deal Memo, and draft responses always run as tasks (#888).
+- Needs Input holds drafts ready to review, items Diligence did not check ("N items not checked", **Run**), and
+  questions left running that wait on the person ("Awaiting draft selection", **Answer**). Its buttons share one
+  width (#888).
+- Working on a deal means sending a message in it, starting a task on it, or changing its records, details, or
+  folders. Archived lists deals whose data room changed first, newest change first, then the rest by when they were
+  last worked on; a deal's dot and update line clear once it is opened. Archiving is kept on the person's own record
+  of the deal (#888).
+- Deleting a conversation, once allowed, leaves its tasks running, and its confirm says how many are running (#888).
+- Task steps, task notices, and status text are written in a neutral voice, with no first person (#888).
+
 ## Deal memory
 
 - Decision: Deal memory uses the same structure on every deal, with one Markdown topic file per named entry (#1739).
