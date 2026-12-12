@@ -127,6 +127,7 @@ import {
   followUpEvidence, memoEvidenceAvailable, memoSummaryReadFailure, readWithEvidence,
 } from './readEvidence';
 import { readDocumentRounds } from './documentReadRounds';
+import { familyRest as familyRestFor } from './familyRest';
 import { documentRanges, readRound, type ReadAsking } from './documentReadDispatch';
 import { createWorkbookProjection, projectsWorkbook } from './workbookReads';
 import { isRangeReply, rangedWorkbookProjection, type RangeReply } from './rangeRequests';
@@ -1548,13 +1549,13 @@ export function nodeAi(o: AiOptions) {
     deadline: (id, at) => reportSweeps.setReadDeadline(id, at),
   });
   const familyRuns = new Map<string, Promise<void>>();
-  const familyRest = new Map<string, number>();
+  const familyRest = familyRestFor(() => T.retryEvery, () => nowMs());
   function familiesSoon(dealId: string) {
     const { familyJournal, familyView, appendFamily, wholeDocumentText, familyMarkup } = o.docs;
     if (!familyJournal || !appendFamily || !wholeDocumentText || !familyMarkup
       || halted() || o.docs.indexing?.(dealId) || familyRuns.has(dealId)) return;
-    // #2098 A family round yields to an active check, and rests after a failure as descriptions do.
-    if (laneBusy(dealId) || (familyRest.get(dealId) ?? 0) > nowMs()) return;
+    // #2098 A family round waits for this PC's check to end and rests, longer each time, after a failure.
+    if (mine.has(dealId) || laneBusy(dealId) || familyRest.resting(dealId)) return;
     const run = descriptionWork(dealId, () =>
       familyRound({
         read: () => familyJournal(dealId),
@@ -1583,8 +1584,8 @@ export function nodeAi(o: AiOptions) {
               keptFailure('family slice', dealId, new Error(`Unknown family handle ${handle}`)),
           };
         },
-      }, (journal) => familyView(dealId, journal)).catch((error) => {
-        familyRest.set(dealId, nowMs() + T.retryEvery);
+      }, (journal) => familyView(dealId, journal)).then(() => void familyRest.succeeded(dealId), (error) => {
+        familyRest.failed(dealId);
         throw error;
       })).finally(() => {
       familyRuns.delete(dealId);
@@ -5725,6 +5726,7 @@ export function nodeAi(o: AiOptions) {
   /** the rounds this PC left when their commands were stopped: the watcher never takes them up again (#2009) */
   const leftHere = new Set<string>();
   function forgetReadDeal(id: string) {
+    familyRest.forget(id);
     documentReads.forget(id);
     reportSweeps.forget(id);
     kinds.delete(id);

@@ -206,6 +206,7 @@ async function settleSlices(
   }, model.input, model.output);
   const checked = pending.flatMap(({ checked }) => checked);
   const unserved = new Set(pending);
+  let failure: { error: unknown } | undefined;
   for (const slice of slices) {
     if (port.stopped()) return;
     const shown = new Set(slice.primary.values());
@@ -213,11 +214,16 @@ async function settleSlices(
       [...unclear.flat(), ...comparisonCandidates.flat()].every((id) => shown.has(id)));
     if (!complete.length) continue;
     for (const item of complete) unserved.delete(item);
-    await settleSlice(port, view, model, slice, complete, checked);
+    // #2098 One slice the model cannot answer must not stop the other slices; the first failure ends the round.
+    await settleSlice(port, view, model, slice, complete, checked).catch((error) => {
+      noted(error, 'settling one family slice');
+      failure ??= { error };
+    });
   }
   if (split && unserved.size) {
     for (const item of unserved) await settleOversized(port, view, item);
   }
+  if (failure) throw failure.error;
 }
 
 async function checkSliceAttachments(

@@ -76,7 +76,9 @@ it('keeps a checked rejection, defers a shut component and rechecks a contradict
   expect(view(home.read('deal')).decisions).toEqual(view(office.read('deal')).decisions);
 });
 
-function roundFixture(output = 10_000, score?: Parameters<typeof familyRound>[0]['score']) {
+function roundFixture(
+  output = 10_000, score?: Parameters<typeof familyRound>[0]['score'], reply?: (call: number) => string,
+) {
   const shared = new Mem();
   const clock = () => '2026-12-09T00:00:00Z';
   const office = documentJournal({ shared, local: new Mem(), installId: 'office', clock });
@@ -112,11 +114,11 @@ function roundFixture(output = 10_000, score?: Parameters<typeof familyRound>[0]
       },
     },
     model: async () => ({
-      input: 100_000, output,
+      input: 100_000, output, retry: { sleep: async () => {} },
       recordInvented: (handle) => { throw new Error(handle); },
       send: async () => {
         seen.push('slice');
-        return { text: '{"decisions":{"families":[],"comparisons":[]}}' };
+        return { text: reply?.(seen.length) ?? '{"decisions":{"families":[],"comparisons":[]}}' };
       },
     }),
   }, view);
