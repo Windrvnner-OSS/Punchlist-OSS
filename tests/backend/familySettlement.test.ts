@@ -119,7 +119,8 @@ it('checks only nominated, visible, distinct documents and keeps failed text unk
     },
   });
   expect(reads.sort()).toEqual(['a', 'a', 'b', 'b']);
-  expect(settleFamilies(docs, checked, new Map()).groups).toMatchObject([{ status: 'unclear' }]);
+  expect(checked[0][1].text).toBeNull();
+  expect(settleFamilies(docs, checked, new Map()).groups).toEqual([]);
 });
 
 async function revisions(paths: string[], fields: Record<string, Partial<DocRecord>> = {}) {
@@ -181,4 +182,18 @@ it('retains a verified rendition when a neighbouring revision remains unclear', 
   const settled = settleFamilies(docs, checked, new Map());
   expect(settled.groups).toMatchObject([{ status: 'unclear' }]);
   expect(settled.decisions).toMatchObject([{ versions: [{ renditions: ['a', 'b'] }] }]);
+});
+
+it('settles checked revisions without requiring a third member’s missing text', async () => {
+  const { readFamilyPairs, settleFamilies } = await import('../../src/backend/familySettlement');
+  const docs = ['a', 'b', 'c'].map((id, index) => doc(id, id + '.pdf', {
+    stated: { version: { page: 1, quote: 'Edition ' + (index + 1) } },
+  }));
+  const checked = await readFamilyPairs(docs, [pair, ['a', 'c'], ['b', 'c']], {
+    text: async (id) => id === 'c' ? null : { text: body, pages: null },
+    markup: async () => null,
+  });
+  expect(settleFamilies(docs, checked, new Map()).decisions).toMatchObject([
+    { versions: [{ id: 'a' }, { id: 'b' }], latestVersionId: 'b' },
+  ]);
 });

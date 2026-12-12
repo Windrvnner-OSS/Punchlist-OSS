@@ -231,3 +231,22 @@ it('notes each oversized term once and retains structural and affordable word pa
     expect(notes.some((note) => note.includes(term) && note.includes('160'))).toBe(true);
   }
 });
+
+it('keeps a complete outcome when another PC replays a partial read of the same evidence', () => {
+  const { office, home } = roundFixture();
+  const verified = outcome('a', 'b');
+  office.appendFamily('deal', verified);
+  home.appendFamily('deal', { ...verified, pending: true, families: [] });
+  const stored = [...office.read('deal').familyOutcomes.values()][0].get(verified.fingerprint);
+  expect(stored?.families).toEqual(verified.families);
+});
+
+it('keeps a complete check over a partial one with a different score snapshot', () => {
+  const components = familyComponents([evidence('a'), evidence('b')]);
+  const verified = outcome('a', 'b');
+  const scores: FamilyOutcome['scores'] = [['a', 'b', 0.9]];
+  const partial = {
+    ...verified, scores, families: [], pending: true as const, fingerprint: familyFingerprint(components[0], scores),
+  };
+  expect(admittedFamilies(components, [verified, partial])).toEqual([verified]);
+});

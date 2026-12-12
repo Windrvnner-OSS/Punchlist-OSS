@@ -16,7 +16,11 @@ export type ComparisonPairs = ReadonlyMap<string, ComparisonPair>;
 export const cleanIdOf = (pair: ComparisonPair | undefined) => typeof pair === 'string' ? pair : undefined;
 type FamilyPairing = { kind: 'paired'; original: readonly string[]; clean: readonly string[] };
 
-type Copies = { readable?: ReadonlySet<string>; loaded?: ReadonlySet<string> };
+type Copies = {
+  readable?: ReadonlySet<string>;
+  loaded?: ReadonlySet<string>;
+  alternatives?: Map<string, string[]>;
+};
 
 // #1430 Retain the known dependency for the missing-draft notice if no rendition is readable.
 function rendition(ids: readonly string[], { loaded, readable }: Copies) {
@@ -39,7 +43,9 @@ export function familyCleanDraft(
     sides.has(docId) && mode === 'linked' && !!group && group === family);
   if (choices.length > 1) return null;
   if (choices.length === 1) return choices[0].docId;
-  return group ? null : rendition(clean, copies);
+  if (group) return null;
+  if (clean.length > 1) copies.alternatives?.set(comparison, clean.filter((id) => copies.readable?.has(id)));
+  return rendition(clean, copies);
 }
 
 export type Against = 'own' | 'unknown';
@@ -56,7 +62,8 @@ export function comparisonReads(
   const pairs = new Map<string, ComparisonPair>();
   const comparisons: ReturnType<typeof comparisonEntries> = [];
   const live = readable ?? new Set(outcomes.flatMap(({ input, gone }) => input.filter((id) => !gone.includes(id))));
-  const available = { loaded, readable: live };
+  const alternatives = new Map<string, string[]>();
+  const available = { loaded, readable: live, alternatives };
   for (const outcome of outcomes) {
     for (const candidate of outcome.unresolvedComparisons ?? []) pairs.set(candidate, null);
     for (const [candidate] of outcome.comparisonCandidates) pairs.set(candidate, null);
@@ -71,7 +78,7 @@ export function comparisonReads(
     }
   }
   addBackingPairs(pairs, decisions, comparisons, links, available);
-  return { pairs, comparisons };
+  return { pairs, comparisons, alternatives };
 }
 
 function addBackingPairs(
@@ -90,6 +97,9 @@ function addBackingPairs(
     const originalDocId = prior ? rendition(prior.renditions, available) : original;
     for (const id of new Set([...version.renditions, ...attachments ?? version.attachments ?? []])) {
       if (explicit.has(id)) continue;
+      if (prior && prior.renditions.length > 1) {
+        available.alternatives?.set(id, prior.renditions.filter((copy) => available.readable?.has(copy)));
+      }
       pairs.set(id, {
         kind: 'comparisonBackedLatest', versionId: version.id, scope: scopes.get(id) ?? scope, originalDocId,
       });
@@ -108,6 +118,8 @@ export function againstOf(
   const originals = new Map(comparisonEntries(outcomes).map(({ candidate, original }) => [candidate, original]));
   const familyOf = new Map<string, Family>();
   for (const family of families(clean.map((doc) => draftOf(doc, undefined, gone.has(doc.docId))), links, decisions)) {
+    // #2098 A stored side names its version even when only the alternate rendition remains.
+    for (const { id } of family.versions ?? []) familyOf.set(id, family);
     for (const { docId } of family.drafts) familyOf.set(docId, family);
   }
   for (const { docId } of docs) {

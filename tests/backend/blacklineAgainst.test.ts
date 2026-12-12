@@ -34,3 +34,30 @@ it('projects 150 comparisons in a 2,000-document room with bounded name reads', 
   expect(namesRead()).toBeLessThanOrEqual(12_774);
   expect([...against.values()]).toEqual(Array.from({ length: 150 }, () => 'own'));
 });
+
+it('keeps own provenance when the original is present only as its PDF rendition', () => {
+  const docs = ['pdf', 'clean', 'marked'].map(doc);
+  const outcome = storedOutcome(docs);
+  outcome.families = [{ versions: [
+    { id: 'word', renditions: ['word', 'pdf'], completeness: 'complete' },
+    { id: 'clean', renditions: ['clean'], completeness: 'complete' },
+  ] }];
+  outcome.comparisons = [{ candidate: 'marked', original: 'word', clean: 'clean', scope: 'full' }];
+  const pairs = cleanDrafts(outcome.families, [outcome]);
+  expect(againstOf(docs, pairs, [], new Set(), outcome.families, [outcome]).get('marked')).toBe('own');
+});
+
+it('keeps own provenance when only the PDF of a backed version remains', () => {
+  const docs = ['original', 'pdf'].map(doc);
+  const outcome = storedOutcome(docs);
+  outcome.families = [{
+    versions: [
+      { id: 'original', renditions: ['original'], completeness: 'complete' },
+      { id: 'word', renditions: ['word', 'pdf'], completeness: 'complete',
+        backing: { scope: 'full', original: 'original' } },
+    ],
+    latestVersionId: 'word',
+  }];
+  const pairs = cleanDrafts(outcome.families, [outcome]);
+  expect(againstOf(docs, pairs, [], new Set(), outcome.families, [outcome]).get('pdf')).toBe('own');
+});

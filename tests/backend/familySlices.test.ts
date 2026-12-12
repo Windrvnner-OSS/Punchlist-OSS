@@ -176,3 +176,10 @@ it('retains checked version membership in an accepted slice outcome', async () =
     }],
   });
 });
+
+it('keeps a visible pair in a slice when another member is shut', () => {
+  const source = input([['a', 'b', 'shut']], [['a', 'b'], ['b', 'shut']], [], 'shut');
+  const [slice] = packSlices(source, ample, ample, work);
+  expect(slice?.pairs).toEqual([['a', 'b']]);
+  expect([...slice.handles.values()]).toEqual(['a', 'b']);
+});

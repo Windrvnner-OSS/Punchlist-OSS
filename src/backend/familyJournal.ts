@@ -27,7 +27,7 @@ const comparison = z.object({
   renditions: ids.min(2).max(2).optional(), bundle: id.optional(),
 });
 const outcome = z.object({
-  kind: z.literal('family'), input: ids.min(2), fingerprint: id,
+  kind: z.literal('family'), input: ids.min(2), fingerprint: id, pending: z.literal(true).optional(),
   families: z.array(family), comparisons: z.array(comparison), scores,
   checkedMeaning: z.array(pair), comparisonCandidates: z.array(pair), unresolvedComparisons: ids.optional(), gone: ids,
   departureProof: z.array(z.object({ docId: id, evidence: id, content: id, places: ids })).optional(),

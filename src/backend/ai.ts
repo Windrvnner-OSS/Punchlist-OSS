@@ -1754,6 +1754,7 @@ export function nodeAi(o: AiOptions) {
     pairs: ComparisonPairs;
     outcomes: ReturnType<ReturnType<typeof familyViews>>['projected'];
     comparisons: ReturnType<typeof comparisonReads>['comparisons'];
+    alternatives: Map<string, string[]>;
     against: Map<string, Against>;
     secondary: Set<string>;
     gone: ReturnType<typeof snapshotOf>;
@@ -1780,7 +1781,9 @@ export function nodeAi(o: AiOptions) {
       && had.outcomes === outcomes && sameKindLinks(had.links, links)
       && sameParts(had.readable, readable) && sameSnapshot(had.gone, gone)) return had;
     const all = [...records, ...gone];
-    const { pairs, comparisons } = comparisonReads(decisions, outcomes, links ?? [], { readable: new Set(readable) });
+    const { pairs, comparisons, alternatives } = comparisonReads(decisions, outcomes, links ?? [], {
+      readable: new Set(readable),
+    });
     const goneIds = new Set(gone.map(({ docId }) => docId));
     const against = againstOf(all, pairs, links ?? [], goneIds, decisions, outcomes);
     const secondary = new Set<string>();
@@ -1789,7 +1792,7 @@ export function nodeAi(o: AiOptions) {
     }
     const current = {
       snapshot, decisions, readable, links: kindLinks(links ?? []), pairs, outcomes, against, secondary,
-      comparisons,
+      comparisons, alternatives,
       gone: snapshotOf(gone), cleanRecords: cleanRecordsMemo(pairs),
     };
     return links === null ? current : rememberDeal(kinds, dealId, current);
@@ -1974,10 +1977,10 @@ export function nodeAi(o: AiOptions) {
     path: whereIn, shut: o.docs.shut ? shutDocuments : undefined,
     kinds: (dealId, docs) => {
       const room = searchRoom(dealId, docs);
-      const { pairs, against, comparisons, readable } = kindsForRoom(dealId, room);
+      const { pairs, against, comparisons, readable, alternatives } = kindsForRoom(dealId, room);
       const resolve = (loaded: ReadonlySet<string>) =>
         comparisonReads(room.decisions, room.outcomes, room.links ?? [], { readable: new Set(readable), loaded });
-      return { pairs, against, comparisons, resolve };
+      return { pairs, against, comparisons, alternatives, resolve };
     },
     annotations: annotationLines, pipeline: o.blackline ?? control.blackline.pipeline, confirm: o.docs.confirmPresent,
     missing: missingSource,

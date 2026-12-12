@@ -12,7 +12,7 @@ import { absentReply, quotedPage } from './citedReplyKit';
 import { itemsIn, sentNames } from './reviewKit';
 
 describe('answers', () => {
-  const states = ['gone', 'closed', 'unsighted', 'unavailable', 'closed and PDF fails', 'original'];
+  const states = ['gone', 'closed', 'unsighted', 'unavailable', 'Word fails', 'closed and PDF fails', 'original'];
   it.each(states)('resolves comparison sides with two renditions (%s)', async (state) => {
     const word = doc(220, 'a.docx');
     const pdf = doc(221, 'b.pdf');
@@ -59,6 +59,29 @@ describe('answers', () => {
     const order = original ? ['vdr/b.pdf', 'vdr/c.pdf', 'vdr/d.pdf'] : ['vdr/b.pdf', 'vdr/d.pdf'];
     expect(listing.match(/vdr\/\w\.pdf/g)?.slice(0, order.length)).toEqual(order);
     expect(files).toHaveLength(order.length);
+  });
+
+  it('loads the other original rendition for comparison-backed context', async () => {
+    const word = doc(220, 'a.docx');
+    const pdf = doc(221, 'b.pdf');
+    const marked = doc(223, 'd.pdf');
+    const decision = cleanFamilyDecision([[word.docId, pdf.docId], [marked.docId]], marked.docId);
+    Object.assign(decision.versions[1], { backing: { scope: 'full', original: word.docId } });
+    Object.assign(marked, { decision }, markedAgainst(undefined, word));
+    const records = [word, pdf, marked];
+    const session = setup(() => absentReply('Finished.'), { d1: records }, {
+      docs: withEvidenceDocs({
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        wanted: async (_deal, ids) => [pdf, marked].filter((rec) => ids.includes(rec.docId))
+          .map(({ docId, name }) => ({ docId, name, read: () => new Uint8Array() })),
+      }),
+      turn: () => absentReply('Finished.'),
+    });
+    expectOk(await session.ai.answer(ask('Read the changes', {
+      attachments: [{ doc: marked.name, docId: marked.docId }],
+    })));
+    expect(session.turns[0].prompt).toContain('Original context: ' + pdf.docId);
   });
 
   it.each([

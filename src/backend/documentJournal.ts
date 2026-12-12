@@ -290,6 +290,9 @@ function applyReplayLine(journal: Journal, entry: ReplayLine) {
   if (line.kind === 'family') {
     const key = familyKey(line.input);
     const outcomes = journal.familyOutcomes.get(key) ?? new Map<string, FamilyOutcome>();
+    // #2098 A late partial read cannot replace a complete check of the same evidence.
+    const prior = outcomes.get(line.fingerprint);
+    if (line.pending && prior && !prior.pending) return;
     outcomes.delete(line.fingerprint);
     outcomes.set(line.fingerprint, line);
     journal.familyOutcomes.set(key, outcomes);

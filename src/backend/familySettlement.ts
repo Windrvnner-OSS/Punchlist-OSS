@@ -330,10 +330,14 @@ function settleGroup(
   return { versions: members, status, ...(status === 'family' && order.latest ? { latest: order.latest } : {}) };
 }
 
+// #2098 A failed read cannot join a revision clique or change its mutual meaning neighbors.
+export const readablePairs = (pairs: readonly CheckedPair[]) => pairs.filter((pair) => pair.every(({ text }) => text));
+
 export function settleFamilies(
-  evidence: readonly Evidence[], checked: readonly CheckedPair[], scores: ReadonlyMap<string, number>,
+  evidence: readonly Evidence[], pairs: readonly CheckedPair[], scores: ReadonlyMap<string, number>,
   decisions?: Decisions,
 ) {
+  const checked = readablePairs(pairs);
   const grouped = groupRenditions(evidence, checked, decisions);
   const byId = distinctDocuments(evidence);
   const versionsByRendition = new Map(grouped.versions.flatMap((ids) => ids.map((id) => [id, ids[0]] as const)));
@@ -363,4 +367,25 @@ export function settleFamilies(
   const renditionDecisions = grouped.versions.filter((ids) => ids.length > 1 && !groupedIds.has(ids[0]))
     .map((ids) => cleanFamilyDecision([ids], ids[0]));
   return { ...grouped, groups, decisions: [...decisionsForGroups, ...renditionDecisions] };
+}
+
+export function removeOverlaps(families: readonly FamilyDecision[]) {
+  const members = families.map(({ versions }) => versions.flatMap(({ renditions }) => renditions));
+  const counts = new Map<string, number>();
+  for (const id of members.flat()) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return families.filter((_, index) => members[index].every((id) => counts.get(id) === 1));
+}
+
+export function mergeDecisions(proven: readonly FamilyDecision[], proposed: readonly FamilyDecision[]) {
+  const renditions = proven.filter(({ versions }) => versions.length === 1).flatMap(({ versions }) => versions);
+  const accepted = proposed.filter(({ versions }) => {
+    const picked = new Set(versions.flatMap((version) => version.renditions));
+    return renditions.every((version) => !version.renditions.some((id) => picked.has(id))
+      || versions.some((choice) => choice.renditions.length === version.renditions.length
+        && version.renditions.every((id) => choice.renditions.includes(id))));
+  });
+  const picked = new Set(accepted.flatMap(({ versions }) => versions.flatMap((version) => version.renditions)));
+  const kept = proven.filter(({ versions }) =>
+    versions.every(({ renditions }) => !renditions.some((id) => picked.has(id))));
+  return removeOverlaps([...kept, ...accepted]);
 }

@@ -48,7 +48,11 @@ const promptStart = [
   'Components:',
 ].join('\n') + '\n[';
 
-function componentsOf({ groups, pairs, comparisonPairs }: UnclearGroups): Component[] {
+function componentsOf(input: UnclearGroups, visible: (id: string) => boolean): Component[] {
+  const pairs = input.pairs.filter((pair) => pair.every(visible));
+  const comparisonPairs = input.comparisonPairs.filter((pair) => pair.every(visible));
+  const nominated = new Set([...pairs.flat(), ...comparisonPairs.flat()]);
+  const groups = input.groups.map((group) => group.filter((id) => nominated.has(id))).filter((ids) => ids.length);
   const links = groups.flatMap((ids) => ids.slice(1).map((id): Pair => [ids[0], id]));
   const root = connectedRoots([...links, ...comparisonPairs]);
   const components = new Map<string, Component>();
@@ -131,7 +135,7 @@ export function packSlices(
   let outputBytes = replyEnvelope;
   let dealWork = workLimit.deal;
   let nextHandle = 1;
-  for (const component of componentsOf(unclearGroups)) {
+  for (const component of componentsOf(unclearGroups, (id) => evidence.has(id))) {
     const work = component.ids.size ** 2 + component.pairs.length + component.comparisons.length;
     if (work > dealWork || work > workLimit.component) {
       dealWork = Math.max(0, dealWork - work);
@@ -139,7 +143,6 @@ export function packSlices(
       continue;
     }
     dealWork -= work;
-    if ([...component.ids].some((id) => !evidence.has(id))) continue;
     const part = prepareComponent(component, evidence, nextHandle, unclearGroups.scores);
     if (inputEnvelope + part.inputBytes > inputLimit || replyEnvelope + part.outputBytes > outputLimit) continue;
     if (inputBytes + part.inputBytes > inputLimit || outputBytes + part.outputBytes > outputLimit) {

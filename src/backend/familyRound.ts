@@ -3,13 +3,17 @@ import { noted } from '../ports/errorNotes';
 import type { Journal } from './documentJournal';
 import { onDealPlaces, placesMatching } from './documentPresence';
 import {
-  applyComparisons, checkComparisons, needsComparisonPages, partialAttachments, type CheckedComparison,
+  applyComparisons, checkAttachments, checkComparisons, missingComparisonPages, partialAttachments,
+  unresolvedComparisonPairs, type CheckedComparison,
 } from './familyComparisons';
 import { evidenceOf, roomDateOrder, type Evidence } from './familyEvidence';
 import { connectedRoots, proposeGroups } from './familyGroups';
 import { familyKey, type FamilyObservation, type FamilyOutcome, type ScoreRows } from './familyJournal';
-import { groupRenditions, readFamilyPairs, settleFamilies, PROVISIONAL_MEANING_AGREEMENT } from './familySettlement';
-import { packSlices, readFamilySlice, type ComparisonProposal } from './familySlices';
+import {
+  groupRenditions, mergeDecisions, readFamilyPairs, readablePairs, removeOverlaps, settleFamilies,
+  PROVISIONAL_MEANING_AGREEMENT,
+} from './familySettlement';
+import { packSlices, readFamilySlice } from './familySlices';
 import {
   candidatePairKey, mutualMeaningNeighbours, type KnownMeaningScores, type MeaningCandidatePair as Pair,
   type MeaningPairScores,
@@ -86,6 +90,8 @@ export function admittedFamilies(
   for (const outcome of outcomes) {
     const key = familyKey(outcome.input);
     const component = byKey.get(key);
+    const prior = admitted.get(key);
+    if (outcome.pending && prior && !prior.pending) continue;
     if (component && match(component, outcome)) admitted.set(key, outcome);
   }
   return [...admitted.values()];
@@ -195,6 +201,7 @@ function hasSupportingRendition(
 export function familyScoreTrigger(
   component: Component, outcome: FamilyOutcome, scores: ReadonlyMap<string, number>,
 ) {
+  if (outcome.pending) return true;
   const mutual = mutualMeaningNeighbours(component.pairs, scores);
   const previous = new Map(outcome.scores.map(([left, right, score]) => [candidatePairKey([left, right]), score]));
   const accepted = acceptedEdges(outcome.families);
@@ -237,7 +244,8 @@ type Port = {
 };
 type Checked = Awaited<ReturnType<typeof readFamilyPairs>>;
 type Prepared = {
-  component: Component; checked: Checked; scores: Map<string, number>; snapshot: ScoreRows;
+  whole: Component; component: Component; pending: boolean; missingPages: Set<string>;
+  checked: Checked; scores: Map<string, number>; snapshot: ScoreRows;
   families: FamilyOutcome['families']; unclear: string[][];
   checkedMeaning: FamilyOutcome['checkedMeaning'];
   comparisonCandidates: FamilyOutcome['comparisonCandidates'];
@@ -245,13 +253,6 @@ type Prepared = {
   canAttach: boolean;
   comparisons: ReturnType<typeof checkComparisons>['comparisons'];
 };
-
-function removeOverlaps(families: FamilyOutcome['families']) {
-  const members = families.map(({ versions }) => versions.flatMap(({ renditions }) => renditions));
-  const counts = new Map<string, number>();
-  for (const id of members.flat()) counts.set(id, (counts.get(id) ?? 0) + 1);
-  return families.filter((_, index) => members[index].every((id) => counts.get(id) === 1));
-}
 
 function checkedGuards(component: Component, checked: Checked) {
   const high = new Map(component.pairs.map((pair) => [candidatePairKey(pair), 1]));
@@ -263,10 +264,22 @@ function checkedGuards(component: Component, checked: Checked) {
     .map(([left, right]): [string, string] => [left, right]);
 }
 
+// #2098 Only evidence about a verified result can erase or defer it. Leave failed reads separate,
+// retry them next round and settle every other checked pair now.
+function without(component: Component, missing: Set<string>): Component {
+  if (!component.input.some((id) => missing.has(id))) return component;
+  const kept = (id: string) => !missing.has(id);
+  return {
+    ...component, input: component.input.filter(kept), evidence: component.evidence.filter(({ docId }) => kept(docId)),
+    pairs: component.pairs.filter((pair) => pair.every(kept)),
+    comparisons: component.comparisons.filter((pair) => pair.every(kept)),
+  };
+}
+
 async function prepare(
-  port: Port, component: Component, scores: Map<string, number>,
+  port: Port, whole: Component, component: Component, scores: Map<string, number>,
 ): Promise<Prepared | undefined> {
-  const snapshot = scoreRows(component.pairs, scores);
+  const snapshot = scoreRows(whole.pairs, scores);
   const pages = new Map(component.evidence.map(({ docId, pages }) => [docId, pages]));
   const pageEvidence = new Set(component.comparisons.filter(([candidate, side]) => {
     const count = pages.get(candidate);
@@ -274,23 +287,24 @@ async function prepare(
     return !!count && !!full && count < full;
   }).flat());
   async function read() {
-    const checked = await readFamilyPairs(component.evidence, component.pairs, port.sources, pageEvidence);
-    if (checked.some((pair) => pair.some(({ text }) => !text))) return;
+    const reads = await readFamilyPairs(component.evidence, component.pairs, port.sources, pageEvidence);
+    const failed = new Set(reads.flat().filter(({ text }) => !text).map(({ doc }) => doc.docId));
+    component = without(component, failed);
+    const checked = readablePairs(reads);
     return { checked, renditions: groupRenditions(component.evidence, checked) };
   }
   let evidence = await read();
-  if (!evidence) return;
-  // #2098: Check all plausible Word sides before an unchanged outcome can suppress further reads.
   const nominated = new Set(evidence.renditions.comparisonPairs.map(([id]) => id));
-  const neighbors = unresolvedComparisonPairs(component, nominated);
-  if (needsComparisonPages(evidence.checked, neighbors)) {
+  const neighbors = unresolvedComparisonPairs(component.pairs, nominated);
+  if (missingComparisonPages(evidence.checked, neighbors).size) {
     for (const [, side] of neighbors) pageEvidence.add(side);
     evidence = await read();
-    if (!evidence || needsComparisonPages(evidence.checked, neighbors)) return;
   }
   const { checked, renditions } = evidence;
+  if (!checked.length) return;
+  const missingPages = missingComparisonPages(checked, neighbors);
   const { comparisons, marked } = checkComparisons(checked, renditions);
-  const excluded = new Set([...marked, ...comparisons.map(({ read }) => read.doc.docId)]);
+  const excluded = new Set([...marked, ...missingPages, ...comparisons.map(({ read }) => read.doc.docId)]);
   const result = settleFamilies(component.evidence, checked, scores, { excluded });
   const comparisonCandidates = new Set(result.comparisonPairs.map(([id]) => id));
   const families = removeOverlaps(result.decisions);
@@ -300,47 +314,24 @@ async function prepare(
     .map((ids) => ids.filter((id) => !settledIds.has(id) && !comparisonCandidates.has(id)))
     .filter((ids) => ids.length > 1);
   const unresolved = new Set([...excluded, ...comparisonCandidates]);
-  const candidates = unresolvedComparisonPairs(component, unresolved);
+  const candidates = unresolvedComparisonPairs(component.pairs, unresolved);
   const open = candidates.filter(([id]) => !excluded.has(id));
   const canAttach = partialAttachments(checked, renditions)
     .some(({ read, clean }) => open.some(([id, side]) => id === read.doc.docId && side === clean));
   return {
-    component, checked, scores, snapshot, families, unclear, comparisons, canAttach,
+    whole, component, checked, scores, snapshot, families, unclear, canAttach,
+    pending: whole !== component || missingPages.size > 0, missingPages, comparisons,
     checkedMeaning: checkedGuards(component, checked),
     unresolvedComparisons: [...unresolved],
     comparisonCandidates: candidates,
   };
 }
 
-// #2098: One pair nominates the comparison. Check every neighbor that fromPdf can use as a side.
-function unresolvedComparisonPairs(component: Component, candidates: ReadonlySet<string>) {
-  const pairs: FamilyOutcome['comparisonCandidates'] = [];
-  for (const [left, right] of component.pairs) {
-    if (candidates.has(left)) pairs.push([left, right]);
-    if (candidates.has(right)) pairs.push([right, left]);
-  }
-  return pairs;
-}
-
-function mergeDecisions(proven: FamilyOutcome['families'], proposed: FamilyOutcome['families']) {
-  const renditions = proven.filter(({ versions }) => versions.length === 1).flatMap(({ versions }) => versions);
-  const accepted = proposed.filter(({ versions }) => {
-    const picked = new Set(versions.flatMap((version) => version.renditions));
-    return renditions.every((version) => !version.renditions.some((id) => picked.has(id))
-      || versions.some((choice) => choice.renditions.length === version.renditions.length
-        && version.renditions.every((id) => choice.renditions.includes(id))));
-  });
-  const picked = new Set(accepted.flatMap(({ versions }) => versions.flatMap((version) => version.renditions)));
-  const kept = proven.filter(({ versions }) =>
-    versions.every(({ renditions }) => !renditions.some((id) => picked.has(id))));
-  return removeOverlaps([...kept, ...accepted]);
-}
-
 function publish(
   port: Port, view: ReturnType<typeof familyViews>, prepared: Prepared, extra: FamilyOutcome['families'] = [],
   attachments: CheckedComparison[] = [],
 ) {
-  const { component, snapshot, families } = prepared;
+  const { whole: component, snapshot, families } = prepared;
   const current = view(port.read()).components.find(({ key }) => key === component.key);
   const fingerprint = familyFingerprint(component, snapshot);
   if (port.stopped() || !current || familyFingerprint(current, snapshot) !== fingerprint) return;
@@ -348,9 +339,13 @@ function publish(
   const comparisons = extra.length ? recheckComparisons(prepared, decisions) : prepared.comparisons;
   const verified = new Map(comparisons.map((record) => [record.read.doc.docId, record]));
   for (const record of attachments) verified.set(record.read.doc.docId, record);
-  const applied = applyComparisons([...verified.values()], decisions, prepared.checked);
+  for (const id of prepared.missingPages) verified.delete(id);
+  const read = new Set(prepared.component.input);
+  const unread = component.evidence.filter(({ docId }) => !read.has(docId));
+  const applied = applyComparisons([...verified.values()], decisions, prepared.checked, unread);
   port.append({
     kind: 'family', input: component.input, fingerprint, ...applied, scores: snapshot,
+    ...(prepared.pending && { pending: true }),
     checkedMeaning: prepared.checkedMeaning, comparisonCandidates: prepared.comparisonCandidates,
     unresolvedComparisons: prepared.unresolvedComparisons, gone: goneIds(component),
     departureProof: departureProof(component),
@@ -362,24 +357,6 @@ function recheckComparisons(prepared: Prepared, decisions: FamilyOutcome['famili
     renditions.length === 2 ? [candidatePairKey([renditions[0], renditions[1]])] : [])));
   const renditions = groupRenditions(prepared.component.evidence, prepared.checked, { confirmed });
   return checkComparisons(prepared.checked, renditions).comparisons;
-}
-
-async function checkAttachments(port: Port, prepared: Prepared, proposals: ComparisonProposal[]) {
-  const { component } = prepared;
-  const ids = new Set(proposals.flatMap(({ candidate, original, clean }) => [candidate, original, clean]));
-  const pairs = component.pairs.filter(([a, b]) => ids.has(a) || ids.has(b));
-  const checked = await readFamilyPairs(component.evidence, pairs, port.sources, new Set(pairs.flat()));
-  if (checked.some((pair) => pair.some(({ text }) => !text))) throw new Error('Missing comparison text');
-  const grouped = groupRenditions(component.evidence, checked);
-  const { comparisons, marked } = checkComparisons(checked, grouped);
-  const candidates = partialAttachments(checked, grouped).filter(({ read }) => !marked.has(read.doc.docId));
-  return proposals.map(({ candidate, scope, original, clean }) => {
-    const record = [...comparisons, ...candidates].find(({ read }) => read.doc.docId === candidate);
-    if (!record || record.scope !== scope || record.original !== original || record.clean !== clean) {
-      throw new Error('Comparison proposal lacks checked evidence');
-    }
-    return record;
-  });
 }
 
 async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pending: Prepared[]) {
@@ -402,14 +379,31 @@ async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pe
     const shown = new Set(slice.primary.values());
     const complete = pending.filter(({ unclear, comparisonCandidates }) =>
       [...unclear.flat(), ...comparisonCandidates.flat()].every((id) => shown.has(id)));
-    if (!await port.visible(complete.flatMap(({ component }) => component.input))) continue;
+    // #2098 If access changed during preparation, repack only the remaining visible evidence.
+    if (!await port.visible(complete.flatMap(({ component }) => component.input))) {
+      const remaining: Prepared[] = [];
+      for (const item of complete) {
+        const visible = await visibleComponent(port, item.component);
+        const result = visible === item.component ? item : await prepare(port, item.whole, visible, item.scores);
+        if (!result) continue;
+        if (result.unclear.length || result.canAttach) remaining.push(result);
+        else publish(port, view, result);
+      }
+      if (remaining.some((item, index) => item !== complete[index]) || remaining.length < complete.length) {
+        await settleSlices(port, view, remaining);
+      }
+      continue;
+    }
     const result = await readFamilySlice({
       slice, checked, scores: pending[0].scores,
       checkComparisons: async (proposals) => {
         const attachments: CheckedComparison[] = [];
         for (const prepared of complete) {
           const selected = proposals.filter(({ candidate }) => prepared.component.input.includes(candidate));
-          if (selected.length) attachments.push(...await checkAttachments(port, prepared, selected));
+          if (!selected.length) continue;
+          const checked = await checkAttachments(port.sources, prepared.component, prepared.checked, selected);
+          if (checked.length < selected.length) prepared.pending = true;
+          attachments.push(...checked);
         }
         return attachments;
       },
@@ -432,6 +426,14 @@ function byComponent(outcomes: readonly FamilyOutcome[]) {
   return new Map(outcomes.map((outcome) => [familyKey(outcome.input), outcome]));
 }
 
+async function visibleComponent(port: Port, component: Component, hidden = new Set<string>()) {
+  if (await port.visible(component.input)) return component;
+  for (const id of component.input) {
+    if (!await port.visible([id])) hidden.add(id);
+  }
+  return without(component, hidden);
+}
+
 export async function familyRound(port: Port, view: ReturnType<typeof familyViews>) {
   const initial = port.read();
   const scores = sharedScores(initial);
@@ -445,13 +447,14 @@ export async function familyRound(port: Port, view: ReturnType<typeof familyView
     return !settled || familyScoreTrigger(component, settled, scores)
       || (!!port.score && component.pairs.some(needsScore));
   });
-  if (!candidates.length || port.stopped()) return;
   const available: Component[] = [];
+  const hidden = new Set<string>();
   for (const component of candidates) {
     if (port.stopped()) return;
-    if (await port.visible(component.input)) available.push(component);
+    const visible = await visibleComponent(port, component, hidden);
+    if (visible.pairs.length) available.push(visible);
   }
-  if (!available.length) return;
+  if (!available.length || port.stopped()) return;
   const claims = await port.claim(available.map(({ key }) => 'family:' + key));
   const held = new Set(claims);
   try {
@@ -481,7 +484,7 @@ export async function familyRound(port: Port, view: ReturnType<typeof familyView
         });
         continue;
       }
-      const result = await prepare(port, component, latest);
+      const result = await prepare(port, component, without(component, hidden), latest);
       if (!result) continue;
       if (result.unclear.length || result.canAttach) pending.push(result);
       else publish(port, view, result);

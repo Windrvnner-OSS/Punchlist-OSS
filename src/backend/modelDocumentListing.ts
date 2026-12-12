@@ -18,6 +18,7 @@ interface Kinds {
   pairs: ComparisonPairs;
   against: ReadonlyMap<string, Against>;
   comparisons?: readonly StoredComparison[];
+  alternatives?: ReadonlyMap<string, string[]>;
   resolve?(loaded: ReadonlySet<string>): Pick<Kinds, 'pairs' | 'comparisons'>;
 }
 
@@ -105,21 +106,33 @@ async function listDeal(
   const records = new Map([...(port.gone?.(id) ?? []), ...known].map((rec) => [rec.docId, rec]));
   const originals = comparisonContext(mine, kinds.pairs);
   const cleanIds = mine.flatMap(({ rec }) => cleanIdOf(kinds.pairs.get(rec.docId)) ?? []);
-  const sourceIds = new Set([...mine.map(({ rec }) => rec.docId), ...originals, ...cleanIds]);
+  const copies = new Set(mine.flatMap(({ rec }) => kinds.alternatives?.get(rec.docId) ?? []));
+  const sourceIds = new Set([...mine.map(({ rec }) => rec.docId), ...originals, ...cleanIds, ...copies]);
   const shut = port.shut?.(id, [...sourceIds]);
   const requested = mine.filter(({ rec }) => !shut?.has(rec.docId) && kinds.pairs.get(rec.docId) !== null);
   const context = known.filter(({ docId }) => originals.has(docId) && !shut?.has(docId));
   const first = new Map(context.map((rec) => [rec.docId, { dealId: id, rec }]));
   for (const doc of requested) first.set(doc.rec.docId, doc);
   let visible = comparisonOrder(first, kinds);
-  const ids = await port.load(id, visible.map(({ rec }) => rec), model, 'model', (source, reason) => {
+  const wanted = new Map(visible.map(({ rec }) => [rec.docId, rec]));
+  for (const rec of known) {
+    if (copies.has(rec.docId) && !shut?.has(rec.docId)) wanted.set(rec.docId, rec);
+  }
+  const ids = await port.load(id, [...wanted.values()], model, 'model', (source, reason) => {
     out.unavailable.set(sourceKey(source.dealId, source.rec.docId), reason);
   });
   // #2098 A failed load can leave another verified rendition in this request.
-  if (kinds.resolve && visible.some(({ rec }) => !ids[rec.docId])) {
-    const loaded = new Set(visible.filter(({ rec }) => ids[rec.docId]).map(({ rec }) => rec.docId));
+  if (kinds.resolve && (copies.size || visible.some(({ rec }) => !ids[rec.docId]))) {
+    const loaded = new Set([...wanted.keys()].filter((key) => ids[key]));
     kinds = { ...kinds, ...kinds.resolve(loaded) };
-    visible = comparisonOrder(new Map(visible.map((doc) => [doc.rec.docId, doc])), kinds);
+    const selected = new Map(visible.map((doc) => [doc.rec.docId, doc]));
+    for (const doc of requested) {
+      const pair = kinds.pairs.get(doc.rec.docId);
+      const key = pair && typeof pair === 'object' ? pair.originalDocId : cleanIdOf(pair);
+      const rec = key && copies.has(key) && wanted.get(key);
+      if (rec && ids[rec.docId] && !selected.has(rec.docId)) selected.set(rec.docId, { dealId: id, rec });
+    }
+    visible = comparisonOrder(selected, kinds);
   }
   // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
   out.sources.push(...visible.filter(({ rec }) => !ids[rec.docId]));

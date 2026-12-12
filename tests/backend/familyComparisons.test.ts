@@ -4,11 +4,13 @@ import { documentJournal } from '../../src/backend/documentJournal';
 import { familyRound, familyViews } from '../../src/backend/familyRound';
 import { Mem } from '../adapters/memRepo';
 
+const tracked = new Set(['W', 'X', 'P']);
 const common = Array.from({ length: 40 }, (_, index) => 'clause' + index);
 const before = 'repayment eighteen months';
 const after = 'repayment twenty months';
 const pages = ['definitions and interpretation', common.join(' '), 'execution and signatures'];
 const texts: Record<string, string[]> = {
+  X: [...pages, after], Y: [...pages, before + ' ' + after],
   G: [...pages, 'repayment thirty months'],
   A: [...pages, 'repayment twelve months'], B: [...pages, before],
   E: [...pages, before], C: [...pages, after], W: [...pages, after], F: [...pages, before + ' ' + after],
@@ -20,6 +22,10 @@ type Options = {
   incomplete?: boolean;
   deletionOnly?: boolean;
   fail?: string;
+  closed?: string;
+  closeBeforeSlice?: string;
+  retry?: boolean;
+  failRecheck?: string;
   unknownOrder?: boolean;
   changed?: boolean;
   excerpt?: boolean;
@@ -50,13 +56,14 @@ function addDocuments(journal: ReturnType<typeof documentJournal>, ids: string[]
       words,
       pages: content.length, properties: { Title: 'Facility', Author: 'Counsel' },
       summary: 'Facility agreement', stated: { version: { quote, page: 1 } },
-      tracked: ['W', 'P'].includes(id) ? 2 : undefined,
+      tracked: tracked.has(id) ? 2 : undefined,
     });
   }
   return { files, contents };
 }
 
 async function run(ids: string[], options: Options = {}) {
+  options = { ...options };
   const shared = new Mem();
   const journal = documentJournal({
     shared, local: new Mem(), installId: 'office', clock: () => '2026-12-09T00:00:00Z',
@@ -65,22 +72,26 @@ async function run(ids: string[], options: Options = {}) {
   const view = familyViews();
   const reads: string[] = [];
   const pageReads: string[] = [];
-  await familyRound({
+  const round = () => familyRound({
     read: () => journal.read('deal'), append: (line) => journal.appendFamily('deal', line),
-    claim: async (keys) => keys, release: async () => {}, visible: async () => true, stopped: () => false,
+    claim: async (keys) => keys, release: async () => {}, visible: async (members) =>
+      !members.some((id) => id === options.closed || reads.length && id === options.closeBeforeSlice),
+    stopped: () => false,
     sources: {
       text: async (docId, comparisonPages) => {
         const id = files.get(docId)!;
         reads.push(id);
         if (comparisonPages) pageReads.push(id);
-        if (id === options.fail) throw new Error('text unavailable');
+        if (id === options.fail || id === options.failRecheck && reads.length > ids.length) {
+          throw new Error('text unavailable');
+        }
         if (options.excerpt && id === 'S') return { text: pages[0], pages: [pages[0]] };
         const content = options.changed && id === 'S' && reads.length > ids.length ? [before] : contents.get(docId)!;
         const deferred = ['A', 'B', 'D'].includes(id) && !options.preloaded && !comparisonPages;
         const unavailable = options.missingPages && id === 'A';
         return { text: content.join(' '), pages: deferred || unavailable ? null : content };
       },
-      markup: async (id) => ['W', 'P'].includes(id) ? {
+      markup: async (id) => tracked.has(id) ? {
         tracked: 2, complete: !options.incomplete, passages: [{
           before, after: options.deletionOnly ? 'repayment months' : after,
           changes: options.deletionOnly ? [{ kind: 'delete', by: '', at: '', text: 'eighteen' }] : [
@@ -97,10 +108,18 @@ async function run(ids: string[], options: Options = {}) {
       }),
     }),
   }, view);
+  await round();
+  const first = view(journal.read('deal'));
+  if (options.retry) {
+    options.fail = undefined;
+    options.closed = undefined;
+    options.missingPages = false;
+    await round();
+  }
   const other = documentJournal({
     shared, local: new Mem(), installId: 'home', clock: () => '2026-12-09T00:00:00Z',
   });
-  return { result: view(journal.read('deal')), peer: view(other.read('deal')), reads, pageReads };
+  return { first, result: view(journal.read('deal')), peer: view(other.read('deal')), reads, pageReads };
 }
 
 it.each([
@@ -185,6 +204,51 @@ it.each([{ incomplete: true }, { unknownOrder: true }])('requires complete marku
   expect(cleanDrafts(result.decisions, result.outcomes).get('P')).toBeNull();
 });
 
+it.each([{ fail: 'W' }, { closed: 'W' }])('settles the readable pair and retries W (%j)', async (state) => {
+  const { first, result, peer } = await run(['E', 'C', 'W'], { ...state, retry: true });
+  expect(first.decisions).toEqual((await run(['E', 'C'])).result.decisions);
+  expect(first.decisions[0].latestVersionId).toBe('C');
+  expect(first.outcomes[0].comparisons).toEqual([]);
+  expect(result.outcomes[0].comparisons).toEqual([{ candidate: 'W', scope: 'full', original: 'E', clean: 'C' }]);
+  expect(peer.outcomes).toEqual(result.outcomes);
+});
+
+it.each([['W', 'X'], ['F', 'Y']])('attaches distinct comparisons %s and %s separately', async (left, right) => {
+  const { result, peer } = await run(['E', 'C', left, right]);
+  expect(result.outcomes[0].comparisons).toEqual([left, right].map((candidate) => ({
+    candidate, scope: 'full', original: 'E', clean: 'C',
+  })));
+  expect([...cleanDrafts(peer.decisions, peer.outcomes)]).toEqual([[left, 'C'], [right, 'C']]);
+});
+
+it('retains all matching PDF copies of a verified Word comparison', async () => {
+  const { result } = await run(['E', 'C', 'W', 'F', 'Y']);
+  expect(result.outcomes[0].comparisons).toEqual([
+    { candidate: 'W', scope: 'full', original: 'E', clean: 'C', renditions: ['W', 'F'] },
+    { candidate: 'Y', scope: 'full', original: 'E', clean: 'C' },
+  ]);
+  const pairs = cleanDrafts(result.decisions, result.outcomes);
+  expect(['W', 'F', 'Y'].map((id) => pairs.get(id))).toEqual(['C', 'C', 'C']);
+});
+
+it('retains the original without treating an unread clean candidate as absent', async () => {
+  const { result } = await run(['E', 'C', 'W'], { fail: 'C' });
+  expect(result.outcomes[0]?.comparisons).toEqual([{ candidate: 'W', scope: 'full', original: 'E', clean: null }]);
+  expect(result.decisions[0]?.latestVersionId).toBeUndefined();
+});
+
+it('retains a verified proposal when a neighboring draft fails on recheck', async () => {
+  const { result } = await run(['S', 'C', 'E'], { failRecheck: 'E', reply: () => [proposal] });
+  expect(result.outcomes[0].comparisons).toEqual([{ candidate: 'S', scope: 'partial', original: null, clean: 'C' }]);
+});
+
+it('keeps the clean pair when the proposed attachment itself fails on recheck', async () => {
+  const { result } = await run(['S', 'C', 'E'], { failRecheck: 'S', reply: () => [proposal] });
+  expect(result.decisions[0].latestVersionId).toBe('C');
+  expect(result.outcomes[0].comparisons).toEqual([]);
+  expect(cleanDrafts(result.decisions, result.outcomes).get('S')).toBeNull();
+});
+
 it('keeps a component pending when a required text read fails', async () => {
   const { result } = await run(['E', 'W'], { fail: 'W' });
   expect(result.outcomes).toEqual([]);
@@ -209,7 +273,7 @@ it.each(['full', 'partial'] as const)('retains a verified %s latest without its 
 });
 
 const fileNames: Record<string, string> = {
-  G: 'g.pdf', A: 'first.docx', B: 'second.docx',
+  X: 'other.docx', Y: 'other.pdf', G: 'g.pdf', A: 'first.docx', B: 'second.docx',
   E: 't.pdf', C: 'k.pdf', D: 'aa.docx', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf', S: 's.pdf',
 };
 const subsets = Array.from({ length: 64 }, (_, mask) => ['D', 'C', 'W', 'F', 'P', 'Q']
@@ -231,7 +295,7 @@ async function checkedSubset(earlier: boolean, selected: string[]) {
   const pairs = ids.flatMap((left, index) => ids.slice(index + 1).map((right) => [left, right] as const));
   const checked = await readFamilyPairs(evidence, pairs, {
     text: async (id) => ({ text: texts[id === 'D' ? 'C' : id].join(' '), pages: texts[id === 'D' ? 'C' : id] }),
-    markup: async (id) => !['W', 'P'].includes(id) ? null : {
+    markup: async (id) => !tracked.has(id) ? null : {
       tracked: 2, complete: true, passages: [{ before, after, changes: [
         { kind: 'insert', by: '', at: '', text: after }, { kind: 'delete', by: '', at: '', text: before },
       ] }],
@@ -370,9 +434,12 @@ it.each([
 });
 
 it('leaves the round pending when a competing Word original still lacks pages', async () => {
-  const { result, peer } = await run(['A', 'B', 'D', 'F'], { missingPages: true });
-  expect(result.outcomes).toEqual([]);
-  expect(peer.outcomes).toEqual([]);
+  const { first, result, peer } = await run(['A', 'B', 'D', 'F'], { missingPages: true, retry: true });
+  expect(first.decisions[0]?.versions.map(({ id }) => id)).toEqual(['1', '2', '3']);
+  expect(first.outcomes[0].comparisons).toEqual([]);
+  expect(cleanDrafts(first.decisions, first.outcomes).get('4')).toBeNull();
+  expect(result.outcomes[0].comparisons).toEqual([{ candidate: '4', scope: 'full', original: '2', clean: '3' }]);
+  expect(peer.outcomes).toEqual(result.outcomes);
 });
 
 it('keeps the PDF unresolved when two original drafts match the changed pages', async () => {
@@ -397,5 +464,23 @@ it('rejects an attachment when the re-read no longer contains the proposed page'
 
 it('leaves an unchanged excerpt shared by both drafts separate even when one version matches', async () => {
   const { result } = await run(['S', 'C', 'E'], { excerpt: true, reply: () => [proposal] });
+  expect(result.outcomes[0].comparisons).toEqual([]);
+});
+
+it('keeps verified backing when a different tracked comparison fails to read', async () => {
+  const { result } = await run(['E', 'W', 'P'], { fail: 'P' });
+  expect(result.decisions[0].latestVersionId).toBe('W');
+});
+
+it('checks each matching PDF even with multiple Word witnesses of the same sides', async () => {
+  const { result } = await run(['E', 'W', 'X', 'F']);
+  expect(result.decisions[0].versions.at(-1)?.renditions).toEqual(['W', 'F']);
+  const pairs = cleanDrafts(result.decisions, result.outcomes);
+  expect(pairs.get('F')).toMatchObject({ kind: 'comparisonBackedLatest', originalDocId: 'E' });
+});
+
+it('keeps settled revisions when the possible attachment closes before the slice', async () => {
+  const { result } = await run(['S', 'C', 'E'], { closeBeforeSlice: 'S' });
+  expect(result.decisions[0]?.latestVersionId).toBe('C');
   expect(result.outcomes[0].comparisons).toEqual([]);
 });

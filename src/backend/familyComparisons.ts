@@ -1,5 +1,6 @@
 /**
  * #2098 Recognition uses only checked evidence to identify a comparison, its original and its clean side.
+ * Only evidence about a verified result can erase or defer it. Another file sharing its sides cannot.
  * Promotion lets a comparison back latest only when it is the sole copy of the newest version.
  * Resolution chooses a readable rendition on this PC in blacklines.ts. Neither step can erase recognition.
  */
@@ -9,7 +10,7 @@ import type { FamilyDecision, FamilyVersion } from './families';
 import { strongOrders, writtenOrders } from './familyOrder';
 import {
   adversePages, changedPageSubset, conflicting, containsSide, date, groupRenditions, hasMarkup, matching, nearTotal,
-  pageCount, phrasesOf, renditionFormats, statedVersion, textAgreement, title, wordFile,
+  pageCount, phrasesOf, readFamilyPairs, renditionFormats, statedVersion, textAgreement, title, wordFile,
   type CheckedPair, type Read,
 } from './familySettlement';
 import type { ComparisonProposal } from './familySlices';
@@ -38,7 +39,7 @@ const older = (left: Read, right: Read) => {
 const propertiesAgree = (left: Read, right: Read) =>
   matching(title(left.doc), title(right.doc)) && matching(left.doc.metadata.author, right.doc.metadata.author);
 
-function conflicts(left: Read, right: Read) {
+function conflicts(left: Pick<Read, 'doc'>, right: Read) {
   return strongOrders(left.doc, right.doc).length > 0 || conflicting(title(left.doc), title(right.doc))
     || conflicting(statedVersion(left.doc), statedVersion(right.doc)) || conflicting(date(left.doc), date(right.doc));
 }
@@ -239,17 +240,32 @@ export function checkComparisons(checked: readonly CheckedPair[], grouped: Group
     }
   }
   for (const [read, matches] of alternatives) {
-    if (matches.length === 1 && [...alternatives.values()].filter((list) => list.includes(matches[0])).length === 1) {
-      comparisons.push({ ...matches[0], read });
+    const first = matches[0];
+    if (matches.every(({ original, clean, scope }) =>
+      original === first.original && clean === first.clean && scope === first.scope)) {
+      comparisons.push({ ...first, read });
     }
   }
   const verified = new Set(comparisons.map(({ read }) => id(read)));
   return { comparisons: [...comparisons, ...pdfs.filter(({ read }) => !verified.has(id(read)))], marked };
 }
 
+// #2098: One pair nominates the comparison. Check every neighbor that fromPdf can use as a side.
+export function unresolvedComparisonPairs(
+  pairs: Parameters<typeof readFamilyPairs>[1], candidates: ReadonlySet<string>,
+) {
+  const nominated: [string, string][] = [];
+  for (const [left, right] of pairs) {
+    if (candidates.has(left)) nominated.push([left, right]);
+    if (candidates.has(right)) nominated.push([right, left]);
+  }
+  return nominated;
+}
+
 // #2098: Word pages are available on demand. A shown pair can still pass the covering check on re-read.
-export function needsComparisonPages(checked: readonly CheckedPair[], candidates: readonly (readonly string[])[]) {
+export function missingComparisonPages(checked: readonly CheckedPair[], candidates: readonly (readonly string[])[]) {
   const reads = new Map(checked.flat().map((read) => [id(read), read]));
+  const missing = new Set<string>();
   const sides = new Map<string, Read[]>();
   for (const [candidate, side] of candidates) {
     const draft = reads.get(side);
@@ -263,10 +279,13 @@ export function needsComparisonPages(checked: readonly CheckedPair[], candidates
     if (read?.doc.extension.toLowerCase() !== '.pdf') continue;
     for (const draft of drafts) {
       if (!wordFile(draft.doc) || draft.text?.pages) continue;
-      if (drafts.some((other) => pdfSides(read, draft, other) || pdfSides(read, other, draft))) return true;
+      if (drafts.some((other) => pdfSides(read, draft, other) || pdfSides(read, other, draft))) {
+        missing.add(candidate);
+        break;
+      }
     }
   }
-  return false;
+  return missing;
 }
 
 // #2098: A page subset may be an excerpt. Require a proposal, matching properties and one containing version.
@@ -315,8 +334,9 @@ function backedFamily(
   group: CheckedComparison[], family: FamilyDecision, reads: ReadonlyMap<string, Read>,
 ): FamilyDecision | undefined {
   const first = group[0];
-  const renditions = group.filter(({ scope }) => scope === first.scope);
-  if (renditions.length > 2 || renditions.some((comparison) => !newerThanFamily(comparison, family, reads))) return;
+  const copies = group.filter(({ scope }) => scope === first.scope);
+  const [renditions] = comparisonCopies(copies);
+  if (renditions.some((comparison) => !newerThanFamily(comparison, family, reads))) return;
   const version: FamilyVersion = {
     id: id(first.read), renditions: renditions.map(({ read }) => id(read)),
     completeness: first.scope === 'full' ? 'complete' : 'partial',
@@ -359,36 +379,33 @@ function replaceFamily(families: FamilyDecision[], prior: FamilyDecision, next: 
   else families[index] = next;
 }
 
-function uniqueScopes(compared: readonly CheckedComparison[]) {
-  const groups = new Map<string, CheckedComparison[]>();
-  for (const comparison of compared) {
-    const { original, clean, scope, signature } = comparison;
-    const key = JSON.stringify([original, clean, scope, !original && !clean ? signature : null]);
-    const group = groups.get(key) ?? [];
-    group.push(comparison);
-    groups.set(key, group);
+// #2098 Each Word comparison can take one checked PDF rendition. Extra files remain attached.
+function comparisonCopies(group: CheckedComparison[]) {
+  const copies: CheckedComparison[][] = [];
+  for (const comparison of group) {
+    const match = !wordFile(comparison.read.doc) && copies.find(([first, second]) =>
+      !second && wordFile(first.read.doc) && matchingRendition(first.read, comparison.read));
+    if (match) match.push(comparison);
+    else copies.push([comparison]);
   }
-  return [...groups.values()].flatMap((group) => {
-    if (group.length === 1) return group;
-    const word = group.find(({ read }) => wordFile(read.doc));
-    const pdf = group.find(({ read }) => read.doc.extension.toLowerCase() === '.pdf');
-    return group.length === 2 && word && pdf && matchingRendition(word.read, pdf.read) ? [word, pdf] : [];
-  }).sort(scopeOrder);
+  return copies;
 }
 
 export function applyComparisons(
   compared: readonly CheckedComparison[], decisions: readonly FamilyDecision[], checked: readonly CheckedPair[],
+  unread: readonly Read['doc'][] = [],
 ) {
   const families = [...decisions];
   const accepted: CheckedComparison[] = [];
   const reads = new Map(checked.flat().map((read) => [id(read), read]));
   const backing = new Map<string, CheckedComparison[]>();
-  for (const record of uniqueScopes(compared)) {
+  for (const record of [...compared].sort(scopeOrder)) {
     const { read, original, clean, mayBackLatest } = record;
     if (original && clean && !sameFamily(decisions, original, clean)) continue;
     accepted.push(record);
     if (original || clean) attach(families, record, id(read));
-    if (original && !clean && mayBackLatest) {
+    // #2098 An unread possible clean side blocks only the claim that no clean version exists.
+    if (original && !clean && mayBackLatest && !unread.some((doc) => !doc.tracked && !conflicts({ doc }, read))) {
       const group = backing.get(original) ?? [];
       group.push(record);
       backing.set(original, group);
@@ -406,26 +423,60 @@ export function applyComparisons(
 }
 
 function storedScopes(accepted: readonly CheckedComparison[]): StoredComparison[] {
-  const grouped = new Map<string, StoredComparison>();
+  const grouped = new Map<string, CheckedComparison[]>();
   const standalone = new Map<string, StoredComparison[]>();
-  for (const { read, scope, original, clean, signature } of accepted) {
-    const candidate = id(read);
+  for (const comparison of accepted) {
+    const { scope, original, clean, signature } = comparison;
     const key = JSON.stringify([scope, original, clean, signature]);
-    const existing = grouped.get(key);
-    if (existing) {
-      existing.renditions = [existing.candidate, candidate];
-      continue;
+    const group = grouped.get(key) ?? [];
+    group.push(comparison);
+    grouped.set(key, group);
+  }
+  const records: StoredComparison[] = [];
+  for (const group of grouped.values()) {
+    const { scope, original, clean, signature } = group[0];
+    for (const [first, other] of comparisonCopies(group)) {
+      const candidate = id(first.read);
+      const record: StoredComparison = { candidate, scope, original, clean };
+      if (other) record.renditions = [candidate, id(other.read)];
+      records.push(record);
+      if (original || clean || !signature) continue;
+      const scopes = standalone.get(signature) ?? [];
+      scopes.push(record);
+      standalone.set(signature, scopes);
     }
-    const record = { candidate, scope, original, clean };
-    grouped.set(key, record);
-    if (original || clean || !signature) continue;
-    const scopes = standalone.get(signature) ?? [];
-    scopes.push(record);
-    standalone.set(signature, scopes);
   }
   for (const scopes of standalone.values()) {
-    if (scopes.length !== 2) continue;
+    if (!scopes.some(({ scope }) => scope !== scopes[0].scope)) continue;
     for (const scope of scopes) scope.bundle = scopes[0].candidate;
   }
-  return [...grouped.values()];
+  return records;
+}
+
+export async function checkAttachments(
+  sources: Parameters<typeof readFamilyPairs>[2],
+  component: { evidence: Read['doc'][]; pairs: Parameters<typeof readFamilyPairs>[1] },
+  previous: readonly CheckedPair[], proposals: ComparisonProposal[],
+) {
+  const ids = new Set(proposals.flatMap(({ candidate, original, clean }) => [candidate, original, clean]));
+  const pairs = component.pairs.filter(([a, b]) => ids.has(a) || ids.has(b));
+  const checked = await readFamilyPairs(component.evidence, pairs, sources, new Set(pairs.flat()));
+  const failed = new Set(checked.flat().filter(({ text }) => !text).map(({ doc }) => doc.docId));
+  const prior = new Map(previous.flat().map((read) => [read.doc.docId, read]));
+  const available = checked.map(([left, right]) => [
+    left.text ? left : prior.get(left.doc.docId)!, right.text ? right : prior.get(right.doc.docId)!,
+  ] as const);
+  const grouped = groupRenditions(component.evidence, available);
+  const { comparisons, marked } = checkComparisons(available, grouped);
+  const candidates = partialAttachments(available, grouped).filter(({ read }) => !marked.has(read.doc.docId));
+  return proposals.flatMap(({ candidate, scope, original, clean }) => {
+    if ([candidate, original, clean].some((id) => id && failed.has(id))) {
+      return [];
+    }
+    const record = [...comparisons, ...candidates].find(({ read }) => read.doc.docId === candidate);
+    if (!record || record.scope !== scope || record.original !== original || record.clean !== clean) {
+      throw new Error('Comparison proposal lacks checked evidence');
+    }
+    return record;
+  });
 }
