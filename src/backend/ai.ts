@@ -1272,6 +1272,7 @@ export function nodeAi(o: AiOptions) {
       let use: TokenUse | undefined;
       try {
         const r = await o.service.converse!(asked, (u) => { use = addUse(use, u); });
+        modelAnswers++;
         reply = conversedText(r);
         return r;
       } catch (error) {
