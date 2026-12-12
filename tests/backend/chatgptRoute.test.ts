@@ -279,3 +279,20 @@ it('reports an ending with no counts as unreported before the call is made again
   await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
   expect(seen).toEqual([{ input: 0, output: 0, unreported: 1 }, { input: 5, output: 3 }]);
 });
+
+it.each([undefined, 'chatgpt'] as const)('classifies the original code-less length refusal (%s)', async (route) => {
+  const message = 'prompt is too long';
+  const fetch: typeof globalThis.fetch = async () =>
+    Response.json({ error: { message } }, { status: 400 });
+  const { s } = service([], { route, fetch });
+  await expect(s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({
+    code: 'toolong', status: 400, cause: message,
+  });
+});
+
+it('keeps the original diagnostic of a streamed length refusal', async () => {
+  const { s } = service([{ failed: 'prompt is too long for this model', code: 'context_length_exceeded' }]);
+  await expect(s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({
+    code: 'toolong', cause: 'prompt is too long for this model',
+  });
+});

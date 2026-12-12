@@ -4,11 +4,11 @@ import { fail, notFound, ok, type Result } from '../../domain/result';
 import type { Finding } from '../../domain/model';
 import { defineAction } from '../action';
 import { numberedIssuesLists } from '../issuesList';
-import { findingRows, findingWithAsked } from '../findingRows';
+import { findingPage, findingWithAsked } from '../findingRows';
 import { dealFindings, type State } from '../state';
 import type { Store } from '../store';
 import { readChecklistRows } from './checklistStanding';
-import { dealField, pageField, paged, readDeal } from './reads';
+import { dealField, pageField, readDeal } from './reads';
 
 /** The checklist can name a finding that has no item of its own (#2). A cold read still follows that link. */
 async function withAskedChecklist(store: Store, dealId: string, findings: Finding[]): Promise<Result<State>> {
@@ -42,9 +42,9 @@ export const ListFindings = defineAction({
     const findings = dealFindings(store.get(), id);
     const state = await withAskedChecklist(store, id, findings);
     if (!state.ok) return state;
-    const { rows, counts } = findingRows(state.value, id, input);
+    const page = findingPage(state.value, id, findings, input, input.page);
     const issuesLists = numberedIssuesLists(findings);
-    return { ok: true, value: { ...paged(rows, input.page), counts, issuesLists } };
+    return { ok: true, value: { ...page, issuesLists } };
   },
 });
 
@@ -57,8 +57,8 @@ export const GetFinding = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const { id } = deal.value;
-    const found = dealFindings(store.get(), id).find((finding) => finding.id === input.finding);
-    if (!found) return fail(notFound('Finding not found', input.finding));
+    const found = store.get().findings[input.finding];
+    if (found?.dealId !== id) return fail(notFound('Finding not found', input.finding));
     const state = await withAskedChecklist(store, id, [found]);
     return state.ok ? ok(findingWithAsked(state.value, found)) : state;
   },

@@ -132,7 +132,11 @@ export class Journal {
         continue;
       }
       const data = { ...(base.data as object), state: 'succeeded', settledAt: now };
-      const group = [debtOf(id, base, data, now)];
+      const receipt = debtOf(id, base, base.rev, data, now);
+      if (!receipt) {
+        continue;
+      }
+      const group = [receipt];
       const link = this.undoLink(id, base.data as Operation, now);
       if (link) {
         group.push(link);
@@ -153,12 +157,12 @@ export class Journal {
       return;
     }
     const base = this.file.get(input.opId);
-    if (!base || base.rev !== input.originalRevision || base.schema > CURRENT_SCHEMA) {
+    if (!base) {
       return;
     }
     const data = base.data as Operation | null;
     if (data?.state !== 'succeeded' || data.undoneBy) return;
-    return debtOf(input.opId, base, { ...data, undoneBy: inverseId }, at);
+    return debtOf(input.opId, base, input.originalRevision, { ...data, undoneBy: inverseId }, at);
   }
 
   readable(): boolean {
@@ -254,10 +258,8 @@ export class Journal {
     }
     for (const { id, data, keepsSchema } of tx.writes) {
       const current = touched.get(id) ?? this.effective(id);
-      const rev = (current?.rev ?? 0) + 1;
-      revs[id] = rev;
-      const schema = Math.max(keepsSchema ? current?.schema ?? 0 : 0, schemaOf('op', data));
-      const env = { schema, kind: 'op', rev, updatedAt, data };
+      const env = operationEnvelope(data, current, updatedAt, keepsSchema);
+      revs[id] = env.rev;
       touched.set(id, env);
       mutations.push({ put: { id, env } });
     }
@@ -268,9 +270,17 @@ export class Journal {
   }
 }
 
-function debtOf(id: string, base: Envelope, data: unknown, at: string): Debt {
-  const proposed = { schema: schemaOf('op', data), kind: 'op', rev: base.rev + 1, updatedAt: at, data };
-  return { id, base, proposed };
+function operationEnvelope(
+  data: unknown, current: Envelope | undefined, updatedAt: string, keepsSchema = false,
+): Envelope {
+  const schema = Math.max(keepsSchema ? current?.schema ?? 0 : 0, schemaOf('op', data));
+  return { schema, kind: 'op', rev: (current?.rev ?? 0) + 1, updatedAt, data };
+}
+
+// #2251: A confirmed change line does not authorize editing a newer or stale operation.
+function debtOf(id: string, base: Envelope, expectedRev: number, data: unknown, at: string): Debt | undefined {
+  if (writeRefusal({ id, expectedRev }, base)) return;
+  return { id, base, proposed: operationEnvelope(data, base, at) };
 }
 
 function loaded(id: string, envelope: Envelope): Loaded {
@@ -283,7 +293,9 @@ function changedRevision(recordId: string, expected: number | 'any' | null, actu
   }
 }
 
-function writeRefusal(write: Transaction['writes'][number], current: Envelope | undefined): Failure | undefined {
+function writeRefusal(
+  write: Pick<Transaction['writes'][number], 'id' | 'expectedRev' | 'keepsSchema'>, current: Envelope | undefined,
+): Failure | undefined {
   const { id, keepsSchema, expectedRev } = write;
   if (current && current.schema > CURRENT_SCHEMA && !keepsSchema) return { kind: 'rejected', message: NEWER };
   if (current && expectedRev === null) {

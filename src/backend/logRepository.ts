@@ -6,7 +6,7 @@
  *                       deal nobody is working on is never synced again; `_` holds the deals themselves and the list of them.
  *                       A file that reaches the size limit is left as it is and the next number is started, so the file
  *                       that changes on each save, and has to be carried by the sync client, stays small.
- *   local folder    install.json    this copy's random id, and the shared folder it is for (another folder, another id)
+ *   local folder    install.json    this copy's id, and the shared folder it is for (another folder, another id)
  *                   changes-…       a full copy of each of its own change files, outside the synced folder
  *                   ops.json        the local undo journal (ops-<id>.json, one for each shared folder)
  *
@@ -14,6 +14,7 @@
  * install, a restored folder, a conflict copy) is read like any other: lines are told apart by what they say, not by
  * the file they are in. How lines become records is in changeLog.ts.
  */
+import { sha256 } from '../domain/sha256';
 import { control } from '../control';
 import type { Repository, Transaction, Loaded, Version, SyncState, Recovered, Write, Delete, Seen } from '../ports';
 import {
@@ -29,7 +30,9 @@ import {
 } from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
-import { carryJournal, rememberJournalIds, type JournalFolder } from './journalFolder';
+import {
+  carryJournal, rememberJournalIds, sameJournalCursor, type JournalCursor, type JournalFolder,
+} from './journalFolder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { dealRecordIds, loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { checkedCitationWrites } from './citationWrites';
@@ -67,6 +70,8 @@ export interface LogRepositoryOptions {
    * Kept beside the install id; when it differs at start, the folder was copied from another PC and a new install id is taken.
    */
   machine?: () => string;
+  /** OS machine ID, used only to derive the install ID for this folder (#2313). */
+  machineId?: string;
   /**
    * The shared folder, as the shell names it. Kept beside the install id; when it differs at start, a person has connected
    * another folder, and this PC starts there as a new install: nothing it kept for the last folder (its copies of its own
@@ -118,7 +123,7 @@ const idOfFile = (name: string) => /^changes-(.+)-[A-Za-z0-9_]+-\d{4,}\.jsonl$/.
 
 /** A file's whole lines under an id (one cut off, or ended by healing a torn write, is passed over). */
 function linesOf(text: string, id: string): { l: string; at: string }[] {
-  return text.split('\n').flatMap((l) => {
+  return wholeLines(text).flatMap((l) => {
     try {
       const x = JSON.parse(l);
       return isLine(x) && x.pc === id ? [{ l, at: x.at }] : [];
@@ -245,7 +250,7 @@ export class LogRepository implements Repository {
   private segment = new Map<string, { n: number; size: number }>();
   private view = new Combined();
   private seq = 0;
-  private read = new Map<string, number>();                 // file name → how much of it has been taken in
+  private read = new Map<string, number | JournalCursor>();
   private ops: Journal;
   private clock: () => string;
   private watchers = new Set<(change: { kind: RecordKind | 'sync'; id: string }) => void>();
@@ -294,7 +299,7 @@ export class LogRepository implements Repository {
     // No id known for this folder, and what this PC kept about itself lost, now or before: the id its own change files
     // there give, so it carries on under it with its undo journal
     if (!id && !copied && this.lost) id = this.ownId(saved) ?? '';
-    if (!id) id = (o.newId ?? (() => globalThis.crypto.randomUUID()))();
+    if (!id) id = this.newInstallId();
     this.id = id; if (o.place) this.ids[o.place] = id;
     // The undo journal (with its interrupted actions and the saves still to be written) goes with the install to its new id in
     // this folder: copied before install.json is written, and only if the new id has none yet, so a start that fails here has
@@ -477,6 +482,28 @@ export class LogRepository implements Repository {
   }
   /** the file scope a deal's changes are written under (as `commit` names it): an id that cannot go in a file name is kept in `_` */
   private scopeName(dealId: string) { return /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(dealId) ? dealId : GLOBAL; }
+
+  /** Rebuild the local copies of this PC's complete change records before publishing its identity (#2313). */
+  private newInstallId(): string {
+    const { machineId, place, shared, local } = this.o;
+    if (!machineId) return this.randomInstallId();
+    // Decision: a live clone of the same PC shares this ID, as the same computer.
+    const id = sha256(JSON.stringify([machineId, place]));
+    // A copied app folder must leave its previous owner’s saved effects under the previous install ID.
+    if (place && this.lastIds[place] === id) return this.randomInstallId();
+    for (const name of shared.list()) {
+      if (idOfFile(name) !== id || local.read(name) !== null) continue;
+      const text = shared.read(name);
+      if (text === null) continue;
+      const end = text.lastIndexOf('\n') + 1;
+      if (end) local.write(name, text.slice(0, end));
+    }
+    return id;
+  }
+
+  private randomInstallId(): string {
+    return (this.o.newId ?? (() => globalThis.crypto.randomUUID()))();
+  }
 
   /**
    * What this PC kept about itself: install.json, or its spare copy (install.spare.json, written just before it, so
@@ -694,7 +721,7 @@ export class LogRepository implements Repository {
     if (this.o.place) this.lastIds[this.o.place] = this.id;
     this.keepPlaceRecord(this.id, true);
     try {
-      const id = (this.o.newId ?? (() => globalThis.crypto.randomUUID()))();
+      const id = this.randomInstallId();
       saveInstallRecords(this.o.local, JSON.stringify(this.install(id)), this.installed().texts);
     }
     catch (error) { noted(error, 'making the install id'); /* the check runs again at the next start */ }
@@ -752,9 +779,16 @@ export class LogRepository implements Repository {
     let whole = true;
     const required = (name: string) => requiredScope === undefined || this.scopeOf(name) === requiredScope;
     for (const name of names) {
-      let text: string | null = null;
+      let text: string | null;
+      let cursor: JournalCursor | null | undefined;
       try {
-        if (this.o.shared.size(name) === this.read.get(name)) continue;
+        const previous = this.read.get(name);
+        cursor = this.o.shared.journalCursor?.(name);
+        // #2276: The sync client can replace a peer file without changing its size.
+        // A number is what this PC itself appended: that file is unchanged while its size is.
+        const unchanged = typeof previous === 'object' ? !!cursor && sameJournalCursor(previous, cursor)
+          : previous === (cursor ? cursor.size : this.o.shared.size(name));
+        if (unchanged) continue;
         text = this.o.shared.read(name);
       } catch (error) {
         noted(error, 'reading a shared log file');
@@ -762,7 +796,7 @@ export class LogRepository implements Repository {
         continue;
       }
       if (text == null) continue;
-      if (this.readChangeLines(text, changed, writeReceipts)) this.read.set(name, bytes(text));
+      if (this.readChangeLines(text, changed, writeReceipts)) this.read.set(name, cursor ?? bytes(text));
       else if (required(name)) whole = false;
     }
     return whole;
@@ -1313,7 +1347,8 @@ export class LogRepository implements Repository {
     if (!appended.ok) return appended;
     this.segment.set(scope, { n: segment.n, size: segment.size + size });
     this.view.add(line, true);
-    this.read.set(file, (this.read.get(file) ?? 0) + size);
+    const previous = this.read.get(file);
+    this.read.set(file, (typeof previous === 'number' ? previous : previous?.size ?? 0) + size);
     this.ownLines.add(text.slice(0, -1));
     return ok(undefined);
   }

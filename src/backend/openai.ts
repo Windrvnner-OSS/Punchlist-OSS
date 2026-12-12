@@ -27,13 +27,14 @@ import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
-import { isStorableWorkbook, storable } from './modelDocuments';
+import { directWorkbookReader, isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
-  credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial, refusedCredential,
+  confirmFileDeletion, credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial,
+  refusedCredential,
   retryDelayMs, retryFirstMs, retrying, shouldRetry, unreadBody,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -67,12 +68,9 @@ interface OpenAiOptions {
   timeoutMs?: number;
 }
 
-type Reply = Pick<Response, 'ok' | 'status'> & {
-  text: string;
-  failure?: ModelError;
-  diagnostic?: string;
-  secrets?: string[];
-};
+type Reply =
+  | { ok: true; status: number; statusText?: string; text: string; secrets?: string[] }
+  | { ok: false; status: number; failure: ModelError };
 type Attempt =
   | { kind: 'reply'; reply: Reply }
   | { kind: 'signedOut'; error: Promise<ModelError> }
@@ -112,7 +110,9 @@ function requireCompletedReply(reply: Responded): void {
   if (reply.status !== 'failed') return;
   const refusal = reply.error;
   const message = refusal?.message;
-  throw new Error(`${SERVICE} did not finish the reply${message ? `: ${message}` : ''}`);
+  throw new Error(`${SERVICE} did not finish the reply${message ? `: ${message}` : ''}`, {
+    cause: refusal?.diagnostic,
+  });
 }
 
 function countUsage(
@@ -144,8 +144,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       switch (attempt.kind) {
         case 'reply': {
           const { reply } = attempt;
-          const value = reply.ok ? { ...reply, secrets: [token] }
-            : reply.failure ? reply : { ...reply, text: withoutSecrets(reply.text, [token]) };
+          const value = reply.ok ? { ...reply, secrets: [token] } : reply;
           return { kind: 'done', value };
         }
         case 'signedOut':
@@ -198,7 +197,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const skip = skipBody?.(status) && (ok || (!mayRetry && status !== 402 && status !== 429));
     if (skip) dropBody(response);
     const text = skip ? '' : await readOpenAiText(response, signal, mayRetry, vetoed);
-    if (ok) return { kind: 'reply', reply: { ok, status, text } };
+    if (ok) return { kind: 'reply', reply: { ok, status, statusText: response.statusText, text } };
     const clean = withoutSecrets(text, [token]);
     const err = errorEnvelope(clean);
     const said = err?.message ?? clean;
@@ -218,20 +217,13 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }
     failure.message = `${SERVICE} said ${status}: ${said}`;
     Object.assign(failure, { param: err?.param ?? undefined });
-    return { kind: 'reply', reply: { ok, status, text: clean, failure } };
+    return { kind: 'reply', reply: { ok: false, status, failure } };
   }
 
   /** Read successful JSON, or surface a refusal already classified at the connector edge. */
   function parseReply<T>(r: Reply): T {
     if (r.ok) return readJsonBody<T>(r.text, r.secrets);
-    if (r.failure) throw r.failure;
-    const err = errorEnvelope(r.text);
-    const said = err?.message ?? r.text;
-    const refusal = classify({
-      provider: 'chatgpt', status: r.status, providerCode: err?.code ?? undefined, text: said, cause: r.diagnostic,
-    }) ?? new ModelError(said, r.diagnostic ?? said, { status: r.status });
-    refusal.message = `${SERVICE} said ${r.status}: ${said}`;
-    throw Object.assign(refusal, { param: err?.param ?? undefined });
+    throw r.failure;
   }
   const post = <T>(path: string, payload: Record<string, unknown>, options: RequestOptions = { inference: true }) =>
     request(path, {
@@ -327,6 +319,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
+    prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
     inlineTextBytes(files) {
       if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data, file.transcript));
       return files.reduce((sum, id) => {
@@ -398,7 +391,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     },
     async upload(file) {
       if (inline) return inline.upload(file);
-      const { bytes, type } = await storable(file, o.convert);
+      const { bytes, type } = await storable(file, o.convert, true);
       const extension = type === 'text/plain' && isStorableWorkbook(file.name) ? '.txt' : '';
       const name = `${file.name.replace(/[\\/]/g, '_')}${extension}`;
       if (o.api === 'chat' && type === 'text/plain') {
@@ -416,10 +409,18 @@ export function openAiService(o: OpenAiOptions): ModelService {
     async remove(fileId) {
       if (inline) return inline.remove(fileId);
       if (local.delete(fileId) || fileId.startsWith('local_')) return;
-      const r = await request(`/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }, {
-        skipBody: (status) => status === 404,
-      });
-      if (r.status !== 404) parseReply(r);
+      const path = `/files/${encodeURIComponent(fileId)}`;
+      const remove = async () => {
+        const r = await request(path, { method: 'DELETE' }, { skipBody: (status) => status === 404 });
+        if (!r.ok) {
+          if (r.status !== 404) throw r.failure;
+          return;
+        }
+        readJsonBody(r.text, r.secrets, { status: r.status, statusText: r.statusText ?? '' });
+      };
+      await confirmFileDeletion(fileId, remove, async () => parseReply(await request(path)),
+        (error) => error instanceof ModelError && error.status === 404,
+        { provider: o.route ?? 'openai', tries: maxRetries, firstMs: retryFirstMs(o.retryMs) });
     },
     async list() {
       if (inline) return inline.list();
@@ -453,7 +454,7 @@ type Responded = {
   id: string;
   status?: string;
   incomplete_details?: { reason?: string } | null;
-  error?: { message?: string; code?: string } | null;
+  error?: { message?: string; code?: string; diagnostic?: string } | null;
   output?: {
     type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string;
   }[];

@@ -21,16 +21,16 @@ function annotationText({ contentsObj, fieldType, fieldValue, options }: PdfAnno
   return text;
 }
 
-/** Read the page stream and the visible annotations PDF.js reports (evidence projection audit). */
-export async function readPdfPageText(page: PDFPageProxy, separateItems = false): Promise<string> {
+/** Read both text projections from one page stream and its visible annotations (evidence projection audit). */
+export async function readPdfPageText(page: PDFPageProxy): Promise<{ text: string; wordText: string }> {
   const content = await page.getTextContent();
-  const body = separateItems
-    ? content.items.map((item) => ('str' in item ? item.str : '')).join(' ')
-    : itemStrings(content.items).join('');
   const annotations: PdfAnnotation[] = await page.getAnnotations({ intent: 'display' });
   const extra = annotations.flatMap(annotationText);
-  if (!extra.length) return body;
-  return [...(body ? [body] : []), ...extra].join('\n');
+  const withAnnotations = (body: string) => [...(body ? [body] : []), ...extra].join('\n');
+  return {
+    text: withAnnotations(itemStrings(content.items).join('')),
+    wordText: withAnnotations(content.items.map((item) => ('str' in item ? item.str : '')).join(' ')),
+  };
 }
 
 /** Each page's text of a PDF, in page order, as PDF.js reports it (a line break where it reports the end of a line). */
@@ -45,7 +45,7 @@ export async function pdfPageTexts(bytes: Uint8Array): Promise<string[]> {
   try {
     const out: string[] = [];
     for (let i = 1; i <= doc.numPages; i++) {
-      out.push(await readPdfPageText(await doc.getPage(i)));
+      out.push((await readPdfPageText(await doc.getPage(i))).text);
     }
     return out;
   } finally {

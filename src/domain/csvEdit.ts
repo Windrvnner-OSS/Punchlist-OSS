@@ -27,28 +27,44 @@ function rawFields(raw: string): string[] {
 
 /** `text` with the steps made; `text` is the file decoded, without its byte-order mark */
 export function editCsv(text: string, steps: SheetEdit[]): string {
-  let recs = records(text);
+  const recs = records(text);
   const eol = recs.find((r) => r.end)?.end ?? '\r\n';
-  const all = recs.every((r) => !r.raw || /^".*"$/s.test(r.raw));                       // a file that quotes every field keeps doing so
-  const quote = (v: string) => (all || /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const all = recs.every(({ raw }) => rawFields(raw).every((field) => field.startsWith('"')));
+  const quote = (value: string) => (all || /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
   const width = maxOf(recs, (record) => parseCsv(record.raw)[0]?.length ?? 0, 1);
   // Null means the original record is left as written.
-  let rows: (string[] | null)[] = recs.map(() => null);
-  // a line given a value keeps every other field exactly as the file writes it; only the fields set are written anew
-  const fields = (i: number) => { rows[i] ??= rawFields(recs[i].raw); return rows[i]!; };
+  const rows: (string[] | null)[] = recs.map(() => null);
   for (const s of steps) {
     if (s.kind === 'rows') {
-      if (recs.slice(s.after + 1).some((record) => record.raw.replace(/[",\s]/g, ''))) {
+      const tail = recs.slice(s.after + 1);
+      if (tail.some((record) => record.raw.replace(/[",\s]/g, ''))) {
         throw new Error(`row ${s.after + 2} of the file is not empty`);
       }
-      // Give the preceding record a line ending before replacing the empty tail.
-      if (recs[s.after] && !recs[s.after].end) recs[s.after].end = eol;
-      recs = recs.slice(0, s.after + 1).concat(Array.from({ length: s.count }, () => ({ raw: '', end: eol })));
-      rows = rows.slice(0, s.after + 1).concat(Array.from({ length: s.count }, () => Array<string>(width).fill('')));
+      // Reuse blank tail records before adding rows, keeping their original fields and endings (#2309).
+      const needed = s.count - tail.length;
+      if (needed > 0) {
+        const last = recs.at(-1);
+        if (last && !last.end) last.end = eol;
+        for (let index = 0; index < needed; index++) {
+          recs.push({ raw: '', end: eol });
+          rows.push(Array<string>(width).fill(quote('')));
+        }
+      }
     } else {
-      while (recs.length <= s.row) { recs.push({ raw: '', end: eol }); rows.push(null); }
-      const f = fields(s.row); while (f.length <= s.col) f.push(''); f[s.col] = quote(String(s.value));
+      while (recs.length <= s.row) {
+        recs.push({ raw: '', end: eol });
+        rows.push(null);
+      }
+      const original = rawFields(recs[s.row].raw);
+      const fields = rows[s.row] ??= original.slice();
+      while (fields.length <= s.col) fields.push(quote(''));
+      const value = String(s.value);
+      const raw = original[s.col];
+      // Keep the original spelling when a supplied value agrees with the file (#2309).
+      const unchanged = raw !== undefined && (parseCsv(raw, undefined, { preserveLineBreaks: true })[0]?.[0] ?? '')
+        === value;
+      fields[s.col] = unchanged ? raw : quote(value);
     }
   }
-  return recs.map((r, i) => (rows[i] ? rows[i]!.map((f) => (f === '' && all ? '""' : f)).join(',') : r.raw) + r.end).join('');
+  return recs.map((record, index) => (rows[index]?.join(',') ?? record.raw) + record.end).join('');
 }

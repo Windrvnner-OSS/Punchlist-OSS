@@ -235,7 +235,11 @@ describe('the OpenAI-compatible connector', () => {
     await expect(s.upload({ name: 'photo.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xfe]) })).rejects.toThrow(/cannot read photo\.jpg/);
     const sheets = { sheets: async () => [{ name: 'Debt', grid: [['DSCR', '1.32']] }] } as any;
     const id = await svc(api, { convert: sheets }).upload({ name: 'Model.xlsx', bytes: zipOf({}) });
-    expect(api.files.get(id)).toMatchObject({ name: 'Model.xlsx.txt', type: 'text/plain', text: 'Sheet "Debt"\nDSCR\t1.32' });   // named as the text it now is
+    expect(api.files.get(id)).toMatchObject({
+      name: 'Model.xlsx.txt', type: 'text/plain',
+      text: 'Workbook outline\n"Debt": 1 rows x 2 columns, 0 comments; first row: DSCR\t1.32\n\n'
+        + 'Sheet "Debt"\n1: DSCR\t1.32',
+    });
   });
 
   it('an Azure text document goes in the message fenced as document text, unchanged', async () => {
@@ -277,7 +281,10 @@ describe('the OpenAI-compatible connector', () => {
     const noteOpening = `BEGIN DOCUMENT TEXT ${noteCode} (Document "doc_2__Note.txt")`;
     const sheetOpening = `BEGIN DOCUMENT TEXT ${sheetCode} (Document "doc_3__Model.xlsx.txt")`;
     expect(content[1].text).toBe(`${noteOpening}\nThe ratio is 1.25x.\nEND DOCUMENT TEXT ${noteCode}`);
-    expect(content[2].text).toBe(`${sheetOpening}\nSheet "Debt"\nDSCR\t1.32\nEND DOCUMENT TEXT ${sheetCode}`);
+    expect(content[2].text).toBe(
+      `${sheetOpening}\nWorkbook outline\n"Debt": 1 rows x 2 columns, 0 comments; first row: DSCR\t1.32\n\n`
+      + `Sheet "Debt"\n1: DSCR\t1.32\nEND DOCUMENT TEXT ${sheetCode}`,
+    );
     expect(content[3].text).toBe('q');
     expect(api.sent[0].body.messages[0].content[0]).toEqual({ type: 'file', file: { file_id: pdf } });
     expect((await s.list()).map((f) => f.name)).toEqual(['doc_2__Note.txt', 'doc_3__Model.xlsx.txt', 'doc_1__Credit Agreement.pdf']);

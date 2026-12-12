@@ -25,12 +25,11 @@ function checkOf(state: State, deal: Deal) {
 }
 
 /** The deal's work that stopped before it finished, with the handle `Retry` and `DiscardOperation` take. */
-function interruptedOf(state: State, dealId: string) {
-  return Object.values(state.ops)
-    .filter((op) => op.dealId === dealId && op.state === 'interrupted')
-    .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
-    .map(({ id, command, targets, error, startedAt, inverse }) => (
-      { id, command, targets, error: error ?? null, startedAt, hasInverse: !!inverse }
+function interruptedOf(store: Store, dealId: string) {
+  return store.interruptedOps()
+    .filter((op) => op.dealId === dealId)
+    .map(({ id, command, targets, state, error, startedAt, inverse }) => (
+      { id, command, targets, state, error: error ?? null, startedAt, hasInverse: !!inverse }
     ));
 }
 
@@ -76,7 +75,7 @@ function dealStatus(store: Store, deal: Deal) {
     reviewProgress: state.progress[deal.id] ?? null,
     unresolvedSearch: unresolvedProgress(store, deal.id),
     missingFolders: missingFoldersOf(state, deal.id),
-    interrupted: interruptedOf(state, deal.id),
+    interrupted: interruptedOf(store, deal.id),
     readOnly: dealLockReason(state, deal, store.readOnly()),
     qaLog: deal.qaLogs[0] ?? null,
     can: state.can,

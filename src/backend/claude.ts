@@ -20,12 +20,12 @@ import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError'
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
-  readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
+  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { noteRequestRetry } from './requestDiagnostics';
-import { storable } from './modelDocuments';
+import { directWorkbookReader, storable } from './modelDocuments';
 
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
@@ -49,7 +49,7 @@ interface ClaudeOptions {
     messages(input: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message>;
     parts(ids: string[] | undefined): (Anthropic.DocumentBlockParam | Anthropic.TextBlockParam)[];
     checkSignIn(): Promise<void>;
-  } & Pick<ModelService, 'upload' | 'remove' | 'list'>;
+  } & Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook'>;
 }
 
 // Decision: a refused credential waits for replacement, without losing the provider diagnostic if the wait ends.
@@ -102,7 +102,9 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
       const secrets = requestSecrets(request.headers);
       const received = await untilAbort(signal, async () => {
         const received = await next({ ...request, signal });
-        if (received.status === 200 && received.body) return finishRead(received, secrets);
+        if (received.status === 200 && (received.body || method === 'DELETE')) {
+          return finishRead(received, secrets, method === 'DELETE');
+        }
         return received;
       });
       const response = await sdkReply(received, secrets, method === 'POST' && options?.path === '/v1/files', signal);
@@ -162,7 +164,7 @@ async function sdkReply(
 
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
  * the complete response. */
-async function finishRead(response: Response, secrets: string[]): Promise<Response> {
+async function finishRead(response: Response, secrets: string[], deleting: boolean): Promise<Response> {
   let body: ArrayBuffer;
   try {
     body = await response.arrayBuffer();
@@ -173,7 +175,7 @@ async function finishRead(response: Response, secrets: string[]): Promise<Respon
   }
   const text = new TextDecoder().decode(body);
   try {
-    readJsonBody(text, secrets);
+    readJsonBody(text, secrets, deleting ? response : undefined);
   } catch (error) {
     throw requestEnded(error);
   }
@@ -328,6 +330,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
+    prepareWorkbook: o.transport?.prepareWorkbook ?? directWorkbookReader(o.convert),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
       try {
@@ -402,7 +405,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async upload(file) {
       if (o.transport) return o.transport.upload(file);
-      const { bytes, type } = await storable(file, o.convert);
+      const { bytes, type } = await storable(file, o.convert, true);
       let id: string;
       // the store keeps only the last part of a name, and the document id at its front must survive
       try { const named = await toFile(bytes, file.name.replace(/[\\/]/g, '_'), { type }); id = (await call((c) => c.files.upload({ file: named }))).id; } catch (e) { return failed(e, true); }
@@ -410,13 +413,19 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async remove(fileId) {
       if (o.transport) return o.transport.remove(fileId);
-      try {
-        await call((c) => c.files.delete(fileId), false);
-      } catch (e) {
-        // already gone is not an error
-        if (!(e instanceof Anthropic.NotFoundError)) failed(e);
-      }
-      names.delete(fileId); use.uploaded = use.uploaded.filter((x) => x !== fileId);
+      const remove = async () => {
+        const { data, response } = await call((c) => c.files.delete(fileId).withResponse(), false)
+          .catch((error) => failed(error));
+        // The SDK returns null for a bodyless 204 (#2291).
+        if (!data) readJsonBody('', [], response);
+      };
+      const lookup = () => call((c) => c.files.retrieveMetadata(fileId), false).catch((error) => failed(error));
+      await confirmFileDeletion(fileId, remove, lookup,
+        (error) => error instanceof ModelError && error.status === 404, {
+          provider: 'claude', tries: maxRetries, firstMs: control.timings.aiRetryWait,
+        });
+      names.delete(fileId);
+      use.uploaded = use.uploaded.filter((id) => id !== fileId);
     },
     async list() {
       if (o.transport) return o.transport.list();

@@ -2,7 +2,7 @@
 import { expect, test, vi } from 'vitest';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { AddDealItems } from '../../src/app/commands/checklist';
-import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
+import { CreateFinding, EditFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { ApplyItemResolution } from '../../src/app/commands/itemResolution';
 import { CreateQuestion, SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
 import { unresolvedTargets } from '../../src/app/state';
@@ -164,4 +164,33 @@ test.each(['gap', 'finding'] as const)('linking an answered question triggers se
   expect(judge).toHaveBeenCalledTimes(1);
   if (target === 'gap') expect(store.get().items[id].resolution?.status).toBe('resolved');
   else expect(store.get().findings[id].status).toBe('closed');
+});
+
+test.each(['gap', 'finding'] as const)('a repeated answer is judged against a changed %s criterion', async (target) => {
+  const { store, id, dealId, respond } = await fixture(target);
+  const judged: string[] = [];
+  store.services.ai.addresses = async (input) => {
+    judged.push(input.question);
+    return ok({ verdict: 'no', why: 'Incomplete' });
+  };
+  async function save(response: string) {
+    await respond(response);
+    await store.quiesce();
+  }
+  await save(answer);
+  await save('Pending');
+  await save(answer);
+  expect(judged).toHaveLength(2);
+  const changed = 'Coverage for the new site';
+  if (target === 'gap') {
+    store.services.ai.checklist = async () => ok([{ id, text, need: changed, result: 'gap', docs: [] }]);
+  } else {
+    resultValue(await store.dispatch(EditFinding, {
+      dealId, findingId: id, title, workstream: 'Insurance', body: [changed],
+    }));
+  }
+  await save('Pending');
+  await save(answer);
+  expect(judged).toHaveLength(4);
+  expect(judged[3]).toContain(changed);
 });
