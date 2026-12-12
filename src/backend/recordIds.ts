@@ -28,23 +28,32 @@ export function promptIdsIn(text: string): string[] {
 }
 
 /** whether every permanent id in a model's text is one it was shown */
-export const namesOnlyShown = (text: string, shown: readonly string[]): boolean =>
-  recordIdsIn(text).every((id) => shown.includes(id));
+export function namesOnlyShown(text: string, shown: readonly string[]): boolean {
+  const ids = new Set(shown);
+  return recordIdsIn(text).every((id) => ids.has(id));
+}
 
-/** the reply values, each meant to be an id, that are not exactly one of the ids shown (in order, with repeats) */
+/** the reply values that are not exactly one of the ids shown (in order, with repeats) */
+function unknownFrom(values: readonly unknown[], shown: ReadonlySet<string>): unknown[] {
+  return values.filter((value) => typeof value !== 'string' || !shown.has(value));
+}
+
 export const unknownIds = (values: readonly unknown[], shown: readonly string[]): unknown[] =>
-  values.filter((value) => typeof value !== 'string' || !shown.includes(value));
+  unknownFrom(values, new Set(shown));
 
 /**
  * The sides of a reply's id pairs (`"<id> <id>"`, or the first id alone) that are not exactly shown: the first against
  * `firsts`, each after it against `rests`; a value that is not text is unknown whole (#1162)
  */
-export const unknownInPairs = (values: readonly unknown[], firsts: readonly string[], rests: readonly string[]) =>
-  values.flatMap((value) => {
+export function unknownInPairs(values: readonly unknown[], firsts: readonly string[], rests: readonly string[]) {
+  const firstIds = new Set(firsts);
+  const restIds = new Set(rests);
+  return values.flatMap((value) => {
     if (typeof value !== 'string') return [value];
     const [first, ...rest] = value.split(' ');
-    return [...unknownIds([first], firsts), ...unknownIds(rest, rests)];
+    return [...unknownFrom([first], firstIds), ...unknownFrom(rest, restIds)];
   });
+}
 
 /** how much of one offending value a retry quotes back: a reply's own text is never sent back whole (#1665) */
 const QUOTED_AT_MOST = 100;
@@ -89,13 +98,15 @@ export const unknownValuesReason = (values: readonly unknown[], shown: readonly 
   idsNotGiven(unknownIds(values, shown));
 
 /** the retry's reason when a model's text names an id, or `named` holds a value, that is not one of those shown */
-export const unshownIdsReason = (text: string, shown: readonly string[], named: readonly unknown[] = []) =>
-  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownIds(named, shown)]);
+export function unshownIdsReason(text: string, shown: readonly string[], named: readonly unknown[] = []) {
+  const ids = new Set(shown);
+  return idsNotGiven([...unknownFrom(recordIdsIn(text), ids), ...unknownFrom(named, ids)]);
+}
 
 /** `unshownIdsReason` for a reply whose `pairs` name an id of `firsts`, then ids of `rests` (`unknownInPairs`) */
 export const unshownPairsReason = (text: string, shown: readonly string[], pairs: readonly unknown[],
   firsts: readonly string[], rests: readonly string[]) =>
-  idsNotGiven([...recordIdsIn(text).filter((id) => !shown.includes(id)), ...unknownInPairs(pairs, firsts, rests)]);
+  idsNotGiven([...unknownIds(recordIdsIn(text), shown), ...unknownInPairs(pairs, firsts, rests)]);
 
 /** a document a prompt shows, of one deal */
 type ShownDoc = { dealId: string; rec: DocRecord };
@@ -201,10 +212,11 @@ export const docsUnusable = (sent: readonly ShownDoc[], spansDeals: boolean, key
   (text: string): string | false => {
     const docIds = [...sent.map((x) => x.rec.docId), ...gone.map((g) => g.docId)];
     const goneIds = gone.map((g) => (spansDeals ? `${g.dealId}/${g.docId}` : g.docId));
-    const otherIds = shown ? recordIdsIn(text).filter((id) => !id.startsWith('doc_') && !shown.includes(id)) : [];
-    const handles = new Set([
-      ...(shown ?? []), ...docIds, ...sent.map((doc) => docHandle(doc, spansDeals)), ...goneIds, ...listed,
-    ]);
+    const handles = new Set(shown);
+    const otherIds = shown ? recordIdsIn(text).filter((id) => !id.startsWith('doc_') && !handles.has(id)) : [];
+    for (const handle of [...docIds, ...sent.map((doc) => docHandle(doc, spansDeals)), ...goneIds, ...listed]) {
+      handles.add(handle);
+    }
     const unshownDocs = documentHandlesIn(text).filter((handle) => !handles.has(handle));
     const citations = unsentCitations(readJson(text, keys), sent, spansDeals, where, goneIds);
     return idsNotGiven([...otherIds, ...unshownDocs, ...citations]);

@@ -253,3 +253,42 @@ it('prefers a unique full label and never falls through an ambiguous full label'
   expect(lookup(selected.replace('Québec', 'Quebec'))).toBeUndefined();
   expect(lookup(selected.replace('  ', ' '))).toBeUndefined();
 });
+
+describe('checking IDs in a 2,000-document prompt', () => {
+  const ids = Array.from({ length: 2000 }, (_, index) => `doc_${index.toString(16).padStart(24, '0')}`);
+  const prose = ids.join(' ');
+  const pairs = ids.map((id) => `${id} ${question}`);
+
+  it.each([
+    ['prose', (shown: string[]) => namesOnlyShown(prose, shown), true],
+    ['values', (shown: string[]) => unknownIds(ids, shown), []],
+    ['pairs', (shown: string[]) => unknownInPairs(pairs, shown, [question]), []],
+    ['prose and values', (shown: string[]) => unshownIdsReason(prose, shown, ids), false],
+    ['prose and pairs', (shown: string[]) => unshownPairsReason(prose, shown, [], [], []), false],
+  ] as const)('reads each shown handle once when checking %s', (_kind, check, expected) => {
+    let reads = 0;
+    const shown = new Proxy(ids, {
+      get(target, key, receiver) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    expect(check(shown)).toEqual(expected);
+    expect(reads).toBe(ids.length);
+  });
+});
+
+
+it('reads each non-document handle once while validating a 2,000-question reply with citations', () => {
+  const ids = Array.from({ length: 2000 }, (_, index) => `q_${String(index).padStart(26, '0')}`);
+  let reads = 0;
+  const shown = new Proxy(ids, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const check = docsUnusable([], false, ['text'], () => '', shown);
+  expect(check(JSON.stringify({ text: ids.join(' '), sources: [] }))).toBe(false);
+  expect(reads).toBe(ids.length);
+});

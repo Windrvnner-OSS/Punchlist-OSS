@@ -56,11 +56,11 @@ function scanTextLists(reply: unknown, parent?: string, scope?: 'memo' | 'riskRo
 /* Validate the same selected reply that the caller projects into its records. */
 export async function unusableSaid(
   unusable: Unusable | undefined, text: string, keys: string[] = [],
-  { kind, reply = readJson(text, keys) }: { kind?: string; reply?: unknown } = {},
+  { kind, reply = readJson(text, keys) }: { kind?: string; reply?: Record<string, unknown> | null } = {},
 ) {
   if (unusableTextLists(reply, kind)) return true;
   try {
-    return unusable ? await unusable(text) : false;
+    return unusable ? await unusable(text, reply) : false;
   } catch (error) {
     expected(error, InvalidTextList);
     return `\n${(error as InvalidTextList).message}`;

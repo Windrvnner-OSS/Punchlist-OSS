@@ -47,11 +47,18 @@ export function refusedRequest(
   what: string, status: number, body: unknown, secrets: (string | undefined)[] = [],
 ): Error {
   const read = typeof body === 'string' ? jsonOrText(body) : body;
-  const detail = typeof read === 'string' ? read.trim() : refusalDetail(read);
+  return refusedReply(what, status, read, secrets);
+}
+
+/** Format a refusal already decoded to check its error code. */
+export function refusedReply(
+  what: string, status: number, body: unknown, secrets: (string | undefined)[],
+): Error {
+  const detail = typeof body === 'string' ? body.trim() : refusalDetail(body);
   const said = [control.models.service, `HTTP ${status}`, ...(detail ? [detail] : [])].join(', ');
   // the fields an OAuth client library keeps on its error (oauth4webapi `ResponseBodyError`), so callers read them
   const known = secrets.filter((secret): secret is string => !!secret);
-  const fields = typeof read === 'object' && read !== null ? providerFields(read, known) : {};
+  const fields = typeof body === 'object' && body !== null ? providerFields(body, known) : {};
   return Object.assign(new Error(withoutSecrets(`${what} (${said})`, known)), { status, ...fields });
 }
 

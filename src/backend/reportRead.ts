@@ -154,11 +154,17 @@ export class ReportRead {
     readonly rec: DocRecord,
     readonly s: SentDoc,
     readonly before: ReadLine[],
+    known: Known[],
   ) {
     this.prior = priorIssues(before);
     this.priorByHandle = new Map(this.prior.map((issue, index) => [earlierHandle(index + 1), issue]));
+    for (const finding of known) {
+      const id = finding.id;
+      if (!this.known.has(id)) this.known.set(id, finding);
+    }
   }
 
+  private readonly known = new Map<unknown, Known>();
   readonly prior: ReadIssue[];
   private readonly priorByHandle: ReadonlyMap<string, ReadIssue>;
 
@@ -179,7 +185,7 @@ export class ReportRead {
   }
 
   /** One row of a reply. False when a finding could not be written: the read is not done, and is asked again. */
-  async take(row: Record<string, unknown>, issue: CheckedIssue, known: Known[]): Promise<boolean> {
+  async take(row: Record<string, unknown>, issue: CheckedIssue): Promise<boolean> {
     switch (issue.kind) {
       case 'still':
         await this.cite(issue.id, await this.placed(row));
@@ -192,7 +198,7 @@ export class ReportRead {
         this.unplaced++;
         return true;
       case 'written':
-        return this.raise(row, issue, known);
+        return this.raise(row, issue);
     }
   }
 
@@ -202,14 +208,14 @@ export class ReportRead {
   }
 
   /** Classify a reply row before fitting its sources or writing any changes. */
-  issueOf(row: Record<string, unknown>, known: Known[]) {
+  issueOf(row: Record<string, unknown>) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
     const was = this.priorIssue(row.still);
     const stillAt = was?.finding ?? was?.covered;
     if (was && stillAt) {
       return { kind: 'still', id: stillAt, raised: was } as const;
     }
-    const covering = known.find((f) => f.id === row.covered);
+    const covering = this.known.get(row.covered);
     const title = titleOf(row);
     // one only a closed finding covers is raised again, so it must come written out: as covered only, it has no page
     if (covering?.closed && !covering.deleted && !title) return { kind: 'untitled' } as const;
@@ -242,7 +248,6 @@ export class ReportRead {
   async raise(
     row: Record<string, unknown>,
     { title, body, covering }: { title: string; body: string; covering?: Known },
-    known: Known[],
   ): Promise<boolean> {
     const k = this.k;
     const fitted = await this.fitWritten(row, body);
@@ -260,7 +265,7 @@ export class ReportRead {
       sources: fitted.sources,
     };
     // a closed finding on the same issue is named, by its id: with none named, the one given as covering it
-    const was = known.find((f) => f.id === row.earlier) ?? covering;
+    const was = this.known.get(row.earlier) ?? covering;
     if (was?.closed && !was.deleted) issue.earlier = was.id;
     if (!(await k.raise(id, issue))) return false;
     this.issues.push({ title, finding: id });
@@ -275,10 +280,10 @@ export class ReportRead {
   }
 
   /** each row of a reply, in order. False when a finding could not be written */
-  async takeAll(rows: unknown[], known: Known[]) {
-    for (const checked of checkedIssues(this, rows, known)) {
+  async takeAll(rows: unknown[]) {
+    for (const checked of checkedIssues(this, rows)) {
       if (checked.row) {
-        if (!(await this.take(checked.row, checked.issue, known))) return false;
+        if (!(await this.take(checked.row, checked.issue))) return false;
         continue;
       }
       noted(new Error(checked.problem), 'reading a report issue');
@@ -328,9 +333,9 @@ type KeptIssue = { link?: string; title?: string; body?: string; sources: Source
  * The usable issues of a reply: a covered or still-raised one is named by its finding, a written one by its title and
  * body, and counts only if its sources open.
  */
-async function usableIssues(r: ReportRead, known: Known[], reply: Record<string, unknown>) {
+async function usableIssues(r: ReportRead, reply: Record<string, unknown>) {
   const kept: KeptIssue[] = [];
-  for (const checked of checkedIssues(r, listOf(reply.issues), known)) {
+  for (const checked of checkedIssues(r, listOf(reply.issues))) {
     if (!checked.row) continue;
     const { row, issue } = checked;
     if (issue.kind === 'still') kept.push({ link: `still:${issue.id}`, sources: await r.placed(row) });
@@ -380,10 +385,10 @@ function allIssuesCarried(original: KeptIssue[], corrected: KeptIssue[]): boolea
  * own entry of the correction. A correction may retitle or reword an issue to fix its citations, but never swaps one
  * issue for a copy of another.
  */
-function completeIssues(r: ReportRead, known: Known[]) {
+function completeIssues(r: ReportRead) {
   return async (original: Record<string, unknown>, corrected: Record<string, unknown>): Promise<boolean> => {
-    const was = await usableIssues(r, known, original);
-    const now = await usableIssues(r, known, corrected);
+    const was = await usableIssues(r, original);
+    const now = await usableIssues(r, corrected);
     return allIssuesCarried(was, now);
   };
 }
@@ -412,8 +417,8 @@ async function ask(r: ReportRead, known: Known[]) {
   const sentBack = {
     usable: hasIssuesOrIsNotReport,
     wrong: NO_ISSUES,
-    complete: completeIssues(r, known),
-    citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply, known),
+    complete: completeIssues(r),
+    citations: (reply: Record<string, unknown>) => checkReportCitations(r, reply),
   };
   try {
     return {
@@ -433,10 +438,10 @@ function citableIssue(issue: ReturnType<ReportRead['issueOf']>, text: string): b
 }
 
 /** Covered and still-raised issues supply places only; new issues also supply a cited body. */
-async function checkReportCitations(r: ReportRead, reply: Record<string, unknown>, known: Known[]) {
+async function checkReportCitations(r: ReportRead, reply: Record<string, unknown>) {
   const problems: string[] = [];
   let supported = false;
-  for (const checked of checkedIssues(r, listOf(reply.issues), known)) {
+  for (const checked of checkedIssues(r, listOf(reply.issues))) {
     if (!checked.row) {
       problems.push(checked.problem);
       continue;
@@ -464,13 +469,13 @@ const hasIssuesOrIsNotReport = (reply: Record<string, unknown> | null) =>
  * A reply cut off keeps its entries before the last, which may be cut in two (#1162). One naming a finding it was not
  * shown or a document it was not given fails the whole prefix. The read is not finished either way: one try is counted.
  */
-async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>>, known: Known[]) {
+async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>>) {
   const kept = got.rows.slice(0, -1);
   if (!kept.length) return;
   const prefix = JSON.stringify({ issues: kept });
   const said = unusableTextLists({ issues: kept }) || await got.unusable(prefix);
   if (said) return r.k.kept(got.text ?? prefix, said, got.model);
-  await r.takeAll(kept, known);
+  await r.takeAll(kept);
 }
 
 /**
@@ -487,17 +492,17 @@ export async function read(
   const sentAndAsked = await withFewerChanges(async (share) => {
     const s = await k.send(rec, share, k.models.standard);
     if (!s) return null;
-    const r = new ReportRead(k, rec, s, before);
+    const r = new ReportRead(k, rec, s, before, known);
     return { r, got: await ask(r, known) };
   });
   // cannot be sent from this PC: left for one that can, not a try
   if (!sentAndAsked) return 'lost';
   const { r, got } = sentAndAsked;
-  if (got.cut) await raiseBeforeCut(r, got, known);
+  if (got.cut) await raiseBeforeCut(r, got);
   if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
   if (notReport(got.reply)) return 'not';
   r.heard(got.reply);
-  if (!(await r.takeAll(listOf(got.reply.issues), known))) return null;
+  if (!(await r.takeAll(listOf(got.reply.issues)))) return null;
   return finish(r, last);
 }
 

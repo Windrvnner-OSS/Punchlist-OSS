@@ -160,6 +160,16 @@ it.each([false, true])('report and direct check save pieces (rewrite report word
   await s.ai.settled();
   const rows = val(await s.repo.list('finding', 'd1'));
   expect(rows).toHaveLength(2);
+  const [first, second] = rows.map(({ envelope }) => {
+    const { id, title, body, sources, itemId, report, createdAt, raisedAt, updatedAt, ...common } =
+      envelope.data as Finding;
+    expect(id && title && body.length && sources.length && (itemId || report)).toBeTruthy();
+    expect([raisedAt, updatedAt]).toEqual([createdAt, createdAt]);
+    return common;
+  });
+  expect(first).toEqual(second);
+  expect(JSON.stringify(first)).toBe(JSON.stringify(second));
+
   for (const [title, text, docId] of [
     ['Completion guarantee', checkWords, contract.docId],
     ['Missing consent', reportWords, report.docId],
@@ -224,4 +234,26 @@ it('only uses shown earlier-finding handles for still and dropped', async () => 
   const line = await read(k, current, [{ doc: earlier.docId, advisor: 'Engineer', issues: prior }], true);
   expect(line).toMatchObject({ issues: [prior[0]], dropped: [prior[1].finding] });
   expect(cites).toEqual([{ id: prior[0].finding, locs: ['p. 1'] }]);
+});
+
+it('reads known finding handles in bounded passes when matching 120 report issues', async () => {
+  const [report] = room();
+  const ids = Array.from({ length: 2000 }, (_, index) => `f_${String(index).padStart(26, '0')}`);
+  const covered = ids.slice(-120);
+  let reads = 0;
+  const { k } = kit([report], {
+    answer: () => ({
+      issues: covered.map((id) => ({ covered: id, sources: [{ doc: report.docId, page: 1 }] })),
+    }),
+  });
+  k.findings = async () => ids.map((id) => ({
+    get id() {
+      reads++;
+      return id;
+    },
+    title: id,
+  }));
+  const line = await read(k, report, [], true);
+  expect(line).toMatchObject({ issues: covered.map((id) => ({ covered: id })) });
+  expect(reads).toBe(6240);
 });

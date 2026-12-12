@@ -64,19 +64,24 @@ export function earlierResponses(lines: Heard[]) {
 }
 
 export async function affectedResponses<Question extends Identified, Finding extends Identified>(
-  fresh: Question[], findings: Finding[], todo: (response: Question) => Finding[],
+  fresh: Question[], findings: Finding[], todo: (response: Question) => ReadonlySet<Finding>,
   ask: (responses: Question[], findings: Finding[]) => Promise<{ affected?: unknown } | null>,
 ) {
   const bearsOn = new Map<string, Question[]>();
   const size = control.limits.heardBatch;
   for (let start = 0; start < fresh.length; start += size) {
     const group = fresh.slice(start, start + size);
-    const listed = findings.filter((finding) => group.some((response) => todo(response).includes(finding)));
+    const pending = new Set<Finding>();
+    for (const response of group) {
+      for (const finding of todo(response)) pending.add(finding);
+    }
+    const listed = findings.filter((finding) => pending.has(finding));
+    const byId = new Map(listed.map((finding) => [finding.id, finding]));
     const reply = await ask(group, listed);
     if (!reply || !('affected' in reply)) return null;
     for (const row of modelStrings(reply, 'affected')) {
       const [id, ...asked] = row.split(' ');
-      const finding = listed.find((candidate) => candidate.id === id);
+      const finding = byId.get(id);
       if (finding) attachResponses(bearsOn, finding, group, asked, todo);
     }
   }
@@ -85,13 +90,13 @@ export async function affectedResponses<Question extends Identified, Finding ext
 
 function attachResponses<Question extends Identified, Finding extends Identified>(
   bearsOn: Map<string, Question[]>, finding: Finding, group: Question[], asked: string[],
-  todo: (response: Question) => Finding[],
+  todo: (response: Question) => ReadonlySet<Finding>,
 ) {
   const named = group.filter((response) => asked.includes(response.id));
   const existing = bearsOn.get(finding.id) ?? [];
   // A finding named with no recognized question is looked at with every response in the call.
   for (const response of named.length ? named : group) {
-    if (!existing.includes(response) && todo(response).includes(finding)) existing.push(response);
+    if (!existing.includes(response) && todo(response).has(finding)) existing.push(response);
   }
   if (existing.length) bearsOn.set(finding.id, existing);
 }

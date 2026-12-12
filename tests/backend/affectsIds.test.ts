@@ -1,7 +1,8 @@
 // @vitest-environment node
 // When documents arrive, the fast model sees the new documents, the open findings and the settled checklist items by
 // their permanent ids, never by per-prompt labels; a reply naming an id it was not shown is asked again (#1162).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as projections from '../../src/backend/aiRecordProjections';
 import { asRecord } from '../../src/backend/documentData';
 import { tokensOf } from '../../src/backend/limits';
 import type { DocRecord } from '../../src/backend/documents';
@@ -112,6 +113,19 @@ describe('the affects prompt at deal scale (#1162)', () => {
     expect(shown.every((x) => x.docs.join() === NOTICE.docId)).toBe(true);
   });
 
+  it('parses each document-impact reply once with 2,000 checklist targets', async () => {
+    const raw = '{"affected":[]}';
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      const { s } = await dealScale({ items: 2000, findings: 1, affects: () => raw });
+      expect(s.affectCalls.length).toBeGreaterThan(1);
+      // The citation-aware model stand-in also reads the reply once.
+      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(s.affectCalls.length * 2);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   it('puts every target against every one of 250 arrivals, with the arrivals counted in each part', async () => {
     const LIMIT = 6500;
     const arrived = arrivals(250);
@@ -177,6 +191,44 @@ describe('the fast model names the findings a response affects by their ids (#11
     expect(s.hearCalls[0].prompt).toContain(`\n${both}\n`);
     expect(s.hearCalls[0].prompt).not.toMatch(/^F\d+: /m);
     expect(s.hearCalls[0].prompt).toContain('Reply as JSON: {"affected": ["<finding id> <question id>"]}');
+  });
+
+  it('fingerprints each answered question once in a 2,000-question deal', async () => {
+    const s = setup(() => ({}), {}, { hears: () => ({ affected: [] }) });
+    await deal(s.repo);
+    for (let index = 0; index < 500; index++) {
+      await finding(s.repo, findingId(index), `Finding ${index}`);
+    }
+    for (let number = 1; number <= 2000; number++) {
+      await question(s.repo, `q_${number}`, number, `Question ${number}`, number <= 50 ? `Answer ${number}` : '');
+    }
+    const fingerprint = vi.spyOn(projections, 'saidOf');
+    try {
+      const result = val(await s.ai.responses('d1'));
+      expect(result.heard).toHaveLength(50);
+      expect(s.hearCalls).toHaveLength(1);
+      expect(fingerprint).toHaveBeenCalledTimes(50);
+    } finally {
+      fingerprint.mockRestore();
+    }
+  });
+
+  it('parses each response-impact reply once in a 2,000-question deal', async () => {
+    const raw = '{"affected":[]}';
+    const s = setup(() => ({}), {}, { hears: () => raw });
+    await deal(s.repo);
+    await finding(s.repo, findingId(1), 'Unresolved consent');
+    for (let number = 1; number <= 2000; number++) {
+      await question(s.repo, `q_${number}`, number, `Question ${number}`, 'An answer.');
+    }
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      expect(val(await s.ai.responses('d1')).heard).toHaveLength(2000);
+      // The citation-aware model stand-in also reads the reply once.
+      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(s.hearCalls.length * 2);
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it('maps a finding and its question back by their ids', async () => {
