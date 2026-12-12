@@ -190,6 +190,24 @@ export function withAccepted(
   return ok(result);
 }
 
+function suggestionIndex(live: Question[], sender: SenderOfName, taken: Set<string>) {
+  const index = new Map<string, number[]>();
+  for (const [position, question] of live.entries()) {
+    if (taken.has(question.id)) continue;
+    const words = plain(question.text);
+    addIndexedPlace(index, placeKey(words, 'any', null), position);
+    addIndexedPlace(index, placeKey(words, sender(question.askedBy), null), position);
+  }
+  return new Map([...index].map(([key, places]) => [key, { places, next: 0 }]));
+}
+
+function firstAvailable(candidates: Candidates | undefined, live: Question[], taken: Set<string>) {
+  if (!candidates) return Infinity;
+  const { places } = candidates;
+  while (candidates.next < places.length && taken.has(live[places[candidates.next]].id)) candidates.next++;
+  return places[candidates.next] ?? Infinity;
+}
+
 /**
  * For each row that matched nothing, a live question with the same words but for capitals, spacing and punctuation,
  * from the same sender or none, that no row took: where the row could slot in. At most one row per question.
@@ -200,13 +218,14 @@ export function suggestMatches(
   const taken = new Set(matched.values());
   const out = new Map<number, Suggestion>();
   const sender = lookupSender(rows, live, OWN_SENDER);
-  const wordsOf = new Map(live.map((q) => [q.id, plain(q.text)]));
+  const index = suggestionIndex(live, sender, taken);
   for (const [idx, row] of rows.entries()) {
     if (matched.has(idx)) continue;
     const wording = plain(row.text);
     const name = sender(row.askedBy);
-    const hit = live.find((q) => !taken.has(q.id) && wordsOf.get(q.id) === wording
-      && (!name || !sender(q.askedBy) || sender(q.askedBy) === name));
+    const first = firstAvailable(index.get(placeKey(wording, name || 'any', null)), live, taken);
+    const blank = name ? firstAvailable(index.get(placeKey(wording, '', null)), live, taken) : Infinity;
+    const hit = live[Math.min(first, blank)];
     if (!hit) continue;
     taken.add(hit.id);
     out.set(idx, {

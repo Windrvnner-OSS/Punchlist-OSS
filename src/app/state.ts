@@ -1,6 +1,6 @@
 /** Application state and selectors for deal records and the local interface. */
-import { plainCited } from '../domain/citedValue';
 import { maxOf } from '../domain/extrema';
+import { plainCited } from '../domain/citedValue';
 import type { ShownNote } from './commands/keptVersions';
 import { modelLeftWorkstreamBlank } from '../domain/workstreams';
 import { workstreamFor } from './checklistWorkstream';
@@ -218,8 +218,13 @@ export const initialState = (can = capabilities()): State => ({
   },
 });
 
+export const byQuestionNumber = (first: Question, second: Question) => first.n - second.n;
+
+export const byFindingDate = (first: Finding, second: Finding) =>
+  second.raisedAt.localeCompare(first.raisedAt) || first.id.localeCompare(second.id);
+
 export const dealQuestions = (s: State, dealId: string): Question[] =>
-  Object.values(s.questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
+  Object.values(s.questions).filter((q) => q.dealId === dealId).sort(byQuestionNumber);
 
 function snapshotNumber({ snapshot }: { snapshot: unknown }): number {
   return Number((snapshot as { n?: number } | undefined)?.n) || 0;
@@ -236,7 +241,7 @@ export function nextQuestionNumber(s: State, dealId: string): number {
 }
 
 export const dealFindings = (s: State, dealId: string) =>
-  Object.values(s.findings).filter((f) => f.dealId === dealId).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt) || a.id.localeCompare(b.id));
+  Object.values(s.findings).filter((f) => f.dealId === dealId).sort(byFindingDate);
 
 /** Why a deal cannot be deleted just now, or null: changes to it from another PC are still held back, and deleting it
  * would lose them. */
@@ -315,7 +320,10 @@ export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabe
  * "10 of 12" in the queue is the tenth row of the list.
  */
 export function groupedFindings(s: State, dealId: string) {
-  const findings = dealFindings(s, dealId);
+  return groupFindings(dealFindings(s, dealId));
+}
+
+export function groupFindings(findings: Finding[]) {
   const label = workstreamGrouper(findings.map(workstreamHead));
   const head = (finding: Finding) => label(workstreamHead(finding));
   const rank = (finding: Finding) => Number(finding.updated && finding.status === 'open');
@@ -325,7 +333,6 @@ export function groupedFindings(s: State, dealId: string) {
   return { findings: sorted, head };
 }
 
-export const listedFindings = (s: State, dealId: string): Finding[] => groupedFindings(s, dealId).findings;
 
 function resolutionPlace(source: NonNullable<ItemStanding['source']>): string {
   if (source.kind === 'note') return source.text;

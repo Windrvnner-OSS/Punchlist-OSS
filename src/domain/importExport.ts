@@ -324,23 +324,32 @@ export function prepareImport(
       if (a.length) rec.readings = a; if (b.length) res.readings = b;
     }
   }
-  for (const col of [cells.received, cells.responded]) {
-    // the nearest dates above and below that are already settled, as they stood after the row's own check
-    const settled = col.map((c) => (c.readings.length === 1 && c.readings[0] ? c.readings[0] : ''));
-    for (const [i, c] of col.entries()) {
-      if (c.readings.length < 2) continue;
-      const above = settled.slice(0, i).reverse().find(Boolean), below = settled.slice(i + 1).find(Boolean);
-      const near = c.readings.filter((x) => (!above || above <= x) && (!below || x <= below));
-      if (near.length === 1) c.readings = near;
-      else {
-        const past = c.readings.filter((reading) => reading <= today);
-        if (past.length === 1) c.readings = past;
-      }
-    }
-    for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
-  }
+  for (const col of [cells.received, cells.responded]) settleDateColumn(col, today);
   keepRawCells(out, table, get, mapping, o, lines);
   return out;
+}
+
+/** Only dates settled by the row's own check can serve as neighbors for other rows. */
+function settleDateColumn(column: DateCell[], today: string) {
+  const settled = column.map((cell) => cell.readings.length === 1 ? cell.readings[0] : '');
+  const below: string[] = [];
+  let next = '';
+  for (let index = settled.length - 1; index >= 0; index--) {
+    below[index] = next;
+    next = settled[index] || next;
+  }
+  let above = '';
+  for (const [index, cell] of column.entries()) {
+    if (cell.readings.length > 1) {
+      const after = below[index];
+      const near = cell.readings.filter((reading) => (!above || above <= reading) && (!after || reading <= after));
+      const resolved = near.length === 1 ? near : cell.readings.filter((reading) => reading <= today);
+      if (resolved.length === 1) cell.readings = resolved;
+    }
+    if (cell.readings.length === 1) cell.done(cell.readings[0]);
+    else cell.bad();
+    above = settled[index] || above;
+  }
 }
 
 /**

@@ -1224,7 +1224,9 @@ flags typed (`entryFor`), and builds its input (`input.ts`). Conflicting flags a
 connecting to the host. The `open` row names no catalog entry. The CLI uses
 the existing deal lookup and saves the selected deal locally. A deal number from `deals` is the deal's place in an
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
-deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
+deal's number is refused until `deals` is run. The CLI reuses the requested page from the deal list it reads for
+stable numbering. Every scoped request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope.
+The runner holds no business rule.
 
 ### Model usage
 

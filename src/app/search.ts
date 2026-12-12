@@ -4,7 +4,7 @@
  */
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
-import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from './state';
+import { type State, byQuestionNumber, byFindingDate, dealTwinLabels, myDeals } from './state';
 import { plainCited } from '../domain/citedValue';
 import { sourcePlaceKey } from '../domain/cite';
 import { type Deal, type Finding, type Question } from '../domain/model';
@@ -50,13 +50,18 @@ const itemKeys = new WeakMap<SearchItem, string>();
 function itemsByDeal(items: Record<string, Item>) {
   const cached = groupsByItems.get(items);
   if (cached) return cached;
-  const groups = new Map<string, Item[]>();
-  for (const item of Object.values(items)) {
-    const group = groups.get(item.dealId);
-    if (group) group.push(item);
-    else groups.set(item.dealId, [item]);
-  }
+  const groups = recordsByDeal(items);
   groupsByItems.set(items, groups);
+  return groups;
+}
+
+function recordsByDeal<T extends { dealId: string }>(records: Record<string, T>) {
+  const groups = new Map<string, T[]>();
+  for (const record of Object.values(records)) {
+    const group = groups.get(record.dealId);
+    if (group) group.push(record);
+    else groups.set(record.dealId, [record]);
+  }
   return groups;
 }
 
@@ -176,13 +181,15 @@ function gather(state: State, query: string, dealId?: string): Hit[] {
   const hits: TitleRanks = [[], [], []];
   const items: TitleRanks = [[], [], []];
   const checklistByDeal = itemsByDeal(state.items);
+  const findingsByDeal = recordsByDeal(state.findings);
+  const questionsByDeal = recordsByDeal(state.questions);
   const add = (hit: Hit) => hits[rank(hit.title)].push(hit);
   for (const deal of deals) {
     const { id, name, target, counterparty, product, sector, technology } = deal;
     if ([name, target, counterparty, product, sector, technology].some(matches)) add(dealHit(deal, twinOf));
     const inDeal = hitLocation(deal, twinOf);
-    for (const hit of findingHits(dealFindings(state, id), matches, inDeal)) add(hit);
-    for (const hit of questionHits(dealQuestions(state, id), matches, inDeal)) add(hit);
+    for (const hit of findingHits((findingsByDeal.get(id) ?? []).sort(byFindingDate), matches, inDeal)) add(hit);
+    for (const hit of questionHits((questionsByDeal.get(id) ?? []).sort(byQuestionNumber), matches, inDeal)) add(hit);
     addItemHits(checklistItems(state, id, checklistByDeal.get(id)), id, rankKey, inDeal, items);
   }
   return hits[0].concat(hits[1], hits[2], items[0], items[1], items[2]);

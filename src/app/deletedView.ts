@@ -1,9 +1,9 @@
 import { plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
-import { fmtDateTime, formatDateTime } from '../domain/dateTime';
+import { formatDateTime } from '../domain/dateTime';
 import { sameContent } from '../domain/versions';
 import { issuesListTitle } from './issuesList';
-import { removable } from './commands/issuesList';
+import { removableByDocument } from './commands/issuesList';
 import type { DeletedCopy, ShownNote } from './commands/keptVersions';
 import type { State } from './state';
 
@@ -24,15 +24,7 @@ export function visibleDeletedNotes(state: DeletedState, dealId: string, kind?: 
 type ListsState = Pick<State, 'findings' | 'questions'> & Partial<Pick<State, 'threads'>>;
 
 function removableLists(state: ListsState, dealId: string) {
-  // A list is its file. A revised list saved under the same name is a separate import.
-  const names = new Map<string, string>();
-  for (const finding of Object.values(state.findings)) {
-    if (finding.dealId !== dealId) continue;
-    for (const mark of finding.onLists ?? []) {
-      if (!names.has(mark.doc)) names.set(mark.doc, mark.list);
-    }
-  }
-  return [...names].map(([doc, list]) => ({ doc, list, ...removable(state, dealId, doc) }))
+  return [...removableByDocument(state, dealId)].map(([doc, parts]) => ({ doc, ...parts }))
     .filter(({ made, joined }) => made.length > 0 || joined.length > 0)
     .sort((a, b) => a.list.localeCompare(b.list) || a.at.localeCompare(b.at) || a.doc.localeCompare(b.doc));
 }
@@ -87,17 +79,37 @@ export function deletedRows(notes: ShownNote[], conflicts?: State['conflicts']):
   ]).filter((row) => !duplicatesConflict(row, conflicts)).sort((a, b) => b.at.localeCompare(a.at));
 }
 
+function countList<K>(counts: Map<K, number>, key: K) {
+  const count = (counts.get(key) ?? 0) + 1;
+  counts.set(key, count);
+  return count;
+}
+
 /** Distinguish revisions by import time and number those with the same displayed name and time. */
 export function deletedIssuesLists(state: ListsState, dealId: string) {
-  const lists = removableIssuesLists(state, dealId);
-  return lists.map((list) => {
+  const titles = new Map<string, number>();
+  const minutesByTitle = new Map<string, number>();
+  const minutesByName = new Map<string, number>();
+  const secondsByName = new Map<string, number>();
+  const entries = removableIssuesLists(state, dealId).map((list) => {
     const title = issuesListTitle(list.list);
-    const twins = lists.filter((other) => other !== list && issuesListTitle(other.list) === title);
-    const minute = fmtDateTime(list.at);
-    const seconds = twins.some((other) => other.at && fmtDateTime(other.at) === minute);
-    const when = formatDateTime(list.at, seconds);
-    const tied = lists.filter((other) => other.list === list.list && formatDateTime(other.at, seconds) === when);
-    const revision = tied.length > 1 ? tied.indexOf(list) + 1 : undefined;
-    return { ...list, title, twin: twins.length > 0, when, revision };
+    const minute = formatDateTime(list.at);
+    const second = formatDateTime(list.at, true);
+    const titleMinute = JSON.stringify([title, minute]);
+    const minuteKey = JSON.stringify([list.list, minute]);
+    const secondKey = JSON.stringify([list.list, second]);
+    countList(titles, title);
+    if (list.at) countList(minutesByTitle, titleMinute);
+    // Revisions tie on the saved list name and time at the displayed precision.
+    const minutePosition = countList(minutesByName, minuteKey);
+    const secondPosition = countList(secondsByName, secondKey);
+    return { list, title, minute, second, titleMinute, minuteKey, secondKey, minutePosition, secondPosition };
+  });
+  return entries.map((entry) => {
+    const { list, title, minute, second, titleMinute, minuteKey, secondKey, minutePosition, secondPosition } = entry;
+    const seconds = (minutesByTitle.get(titleMinute) ?? 0) > Number(!!list.at);
+    const ties = seconds ? secondsByName.get(secondKey)! : minutesByName.get(minuteKey)!;
+    const revision = ties > 1 ? (seconds ? secondPosition : minutePosition) : undefined;
+    return { ...list, title, twin: titles.get(title)! > 1, when: seconds ? second : minute, revision };
   });
 }
