@@ -37,7 +37,7 @@ function calledNames(): Set<string> {
 
 office('every public command is run through the built program by a proof scenario or has a stated reason', () => {
   const called = calledNames();
-  const publicNames = TYPED_NAMES.filter((row) => !row.planned).map((row) => row.name);
+  const publicNames = TYPED_NAMES.map((row) => row.name);
   const missing = publicNames.filter((name) => !called.has(name) && !(name in LEFT_OUT));
   expect(missing).toEqual([]);
   for (const name of Object.keys(LEFT_OUT)) expect(publicNames).toContain(name);
