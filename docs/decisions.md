@@ -546,6 +546,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   comparison out of a clean later draft (#2098).
 - Decision: A wider outcome replaces a narrower one only when it holds every comparison the narrower one verified (#2098).
 - Decision: No count limits which meaning scores count as revision evidence; every scored pair does (#2098).
+- Decision: A saved family outcome is current only while the rank of each PC's file times among the group's drafts is
+  unchanged. A time that orders no second draft, or a clock that moves every draft equally, does not change it (#2098).
 - Decision: Two file properties order two saves within one day only when both carry a time of day and a zone.
   Otherwise their dates decide (#2098).
 - A family round starts only while this PC has no check open on the deal. After a failure it rests for

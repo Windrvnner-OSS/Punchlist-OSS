@@ -25,6 +25,35 @@ export function evidenceFingerprint(doc: Evidence) {
   return [shared, places, properties && Object.entries(properties).sort(([a], [b]) => a < b ? -1 : 1)] as const;
 }
 
+/**
+ * #2098 The time observations that order drafts, reduced to their rank among the group's drafts for each PC and kind
+ * of time. A saved latest version is stale exactly when one of these ranks changes, as git re-checks an entry whose
+ * stat data changed, so a clock that moves every draft equally leaves a saved outcome valid.
+ */
+export function orderRanks(evidence: readonly Evidence[]) {
+  const observed = new Map<string, [string, string | number][]>();
+  const observe = (kind: string, docId: string, pc: string, value: string | number | undefined) => {
+    if (value === undefined) return;
+    const key = `${kind}:${pc}`;
+    observed.set(key, [...observed.get(key) ?? [], [docId, value]]);
+  };
+  for (const { docId, firstSeen, times, copies } of evidence) {
+    for (const [pc, at] of firstSeen) observe('seen', docId, pc, at);
+    for (const place of [{ times }, ...copies ?? []]) {
+      for (const [pc, moments] of Object.entries(place.times ?? {})) {
+        observe('created', docId, pc, moments.created);
+        observe('modified', docId, pc, moments.modified);
+      }
+    }
+  }
+  // One draft's time orders nothing, so a first sighting by another PC does not touch a saved outcome (#2098).
+  const orders = [...observed].filter(([, entries]) => new Set(entries.map(([docId]) => docId)).size > 1);
+  return orders.sort(([left], [right]) => left < right ? -1 : 1).map(([key, entries]) => {
+    const values = [...new Set(entries.map(([, value]) => value))].sort((a, b) => a < b ? -1 : 1);
+    return [key, entries.map(([docId, value]) => [docId, values.indexOf(value)]).sort()] as const;
+  });
+}
+
 export const memberMark = (doc: Evidence) => sha256(JSON.stringify(evidenceFingerprint(doc)));
 
 export function restrictComponent(component: Component, ids: ReadonlySet<string>): Component {

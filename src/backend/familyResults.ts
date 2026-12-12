@@ -5,7 +5,7 @@ import { paged } from './documentVerifiedReads';
 import { evidenceOf, roomDateOrder, type Evidence } from './familyEvidence';
 import { connectedRoots, proposeGroups } from './familyGroups';
 import { familyKey, type FamilyOutcome, type ScoreRows } from './familyJournal';
-import { evidenceFingerprint, memberMark, type Component } from './familyReads';
+import { evidenceFingerprint, memberMark, orderRanks, type Component } from './familyReads';
 import { candidatePairKey, type MeaningCandidatePair as Pair } from './meaningSearch';
 
 export function familyComponents(evidence: readonly Evidence[]): Component[] {
@@ -40,7 +40,7 @@ type Scope = Pick<Component, 'evidence'>;
 export function familyFingerprint(component: Scope, scores: ScoreRows, gone?: ReadonlySet<string>) {
   const { evidence } = component;
   const inputs = evidence.map((doc) => evidenceFingerprint(gone ? { ...doc, gone: gone.has(doc.docId) } : doc));
-  return sha256(JSON.stringify([inputs, scores]));
+  return sha256(JSON.stringify([inputs, orderRanks(evidence), scores]));
 }
 
 function matchesOutcome(component: Scope, outcome: FamilyOutcome): boolean {

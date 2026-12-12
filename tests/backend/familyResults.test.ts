@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { FamilyOutcome } from '../../src/backend/familyJournal';
-import { projectOutcomes } from '../../src/backend/familyResults';
+import { evidenceOf } from '../../src/backend/familyEvidence';
+import { familyFingerprint, projectOutcomes } from '../../src/backend/familyResults';
 
 const pairsOf = (ids: string[]) => ids.flatMap((left, index) =>
   ids.slice(index + 1).map((right): [string, string] => [left, right]));
@@ -31,4 +32,26 @@ it('keeps a narrower outcome whose verified comparison the wider outcome does no
   const projected = projectOutcomes([outcome(['a', 'b', 'c'], [attached('c')]), outcome(['a', 'b', 'c', 'd'])]);
   expect(projected.flatMap(({ comparisons }) => comparisons.map(({ candidate }) => candidate))).toEqual(['c']);
   expect(projected.flatMap(({ families }) => families)).toEqual(revisions);
+});
+
+const stamped = (docId: string, times: Record<string, { modified?: number; created?: number }>) =>
+  evidenceOf({ docId, name: 'Agreement.pdf', hash: docId, folder: 'room', rel: 'Agreement.pdf', size: 1, times },
+    { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!;
+
+it('changes the family fingerprint when file times change which draft is older, and only then', () => {
+  const day = 86_400_000;
+  const fingerprint = (a: number, b: number, home?: [number, number]) => familyFingerprint({
+    evidence: [
+      stamped('a', { office: { modified: a }, ...home ? { home: { modified: home[0] } } : {} }),
+      stamped('b', { office: { modified: b }, ...home ? { home: { modified: home[1] } } : {} }),
+    ],
+  }, []);
+  const settled = fingerprint(10 * day, 20 * day);
+  expect(fingerprint(30 * day, 40 * day)).toBe(settled);
+  expect(fingerprint(20 * day, 10 * day)).not.toBe(settled);
+  // Another PC's times for both drafts can order them, so they count; one draft's time alone orders nothing.
+  expect(fingerprint(10 * day, 20 * day, [5 * day, 6 * day])).not.toBe(settled);
+  const oneSighting = familyFingerprint({ evidence: [stamped('a', { office: { modified: 10 * day } }),
+    stamped('b', { office: { modified: 20 * day }, home: { modified: day } })] }, []);
+  expect(oneSighting).toBe(settled);
 });
