@@ -241,6 +241,7 @@ export class KeptConversation {
         const checkpoint = await compactResearch(this.run, budget, fixed, this.inputLimit, 'half');
         this.applyCheckpoint(checkpoint, previous);
       } catch (compactionError) {
+        noted(compactionError, 'shortening a refused chat request');
         throw chained(`Could not shorten the refused request: ${causeOf(compactionError)}`, error);
       }
     } else if (fresh) {
