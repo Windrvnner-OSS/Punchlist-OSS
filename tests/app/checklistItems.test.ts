@@ -315,7 +315,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     await syncAll(A, B); await B.store.boot(); await B.store.loadDeal(id, { gaps: false });
     expectOk(await A.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'Insurance is in place', from: [{
       layer: 'deal', value: '' }] }] }));
-    expectOk(await B.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'INSURANCE is in place.', from: [{
+    expectOk(await B.store.dispatch(AddDealItems, { dealId: id, items: [{ text: 'INSURANCE is in place', from: [{
       layer: 'broad', value: '' }] }] }));
     await syncAll(A, B);
     const iid = itemId(id, 'insurance is in place');
@@ -480,7 +480,7 @@ describe('each list of the firm’s is a record of its own', () => {
     const a = await deal(A, 'Proseware');
     await syncAll(A, B); await B.store.boot();
     // B brings the list in again without Proseware loaded: the list changes, the deal does not
-    expectOk(await B.store.dispatch(BringInList, { list: list('broad', '', ['insurance is in place.',
+    expectOk(await B.store.dispatch(BringInList, { list: list('broad', '', ['INSURANCE is in place',
       'Model is audited', 'Lenders’ counsel opinion', 'Security is perfected']) }));
     await syncAll(A, B);
     const offered = () => offeredItems(A.store.get(), a).map((w) => w.text);

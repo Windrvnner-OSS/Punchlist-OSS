@@ -20,7 +20,7 @@ import {
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
-import { key } from '../../domain/checklist';
+import { foldedWordingKey } from '../../domain/checklist';
 import { noteImportEdit } from './noteImportEdit';
 import { namesSomeone, withImportedCells } from '../../domain/importedCells';
 import { snapshotTitle } from '../../domain/tombstoneTitle';
@@ -174,7 +174,7 @@ export const ImportQuestions = define({
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
-      const parts = [d.id, row.n == null ? '' : String(row.n), partyIdPart(row.askedBy), key(row.text)];
+      const parts = [d.id, row.n == null ? '' : String(row.n), partyIdPart(row.askedBy), foldedWordingKey(row.text)];
       const base = parts.join('\0');
       let k = nth.get(base) ?? 0; let qid = derivedId('q', k ? [...parts, String(k)] : parts);
       while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }

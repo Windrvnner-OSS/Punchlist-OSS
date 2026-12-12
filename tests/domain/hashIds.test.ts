@@ -5,8 +5,8 @@ import { derivedId } from '../../src/domain/derivedId';
 import { docIdFor } from '../../src/domain/documentId';
 import { sha256 } from '../../src/domain/sha256';
 
-it('keeps the existing checklist and document ID bytes', () => {
-  expect(itemId('d_demo', 'Café 😃')).toBe('i_f90719e1a5408fc25c532f58');
+it('keeps the checklist and document ID recipes', () => {
+  expect(itemId('d_demo', 'Café 😃')).toBe('i_497ef821973fdd253f8d1ea2');
   expect(listId('broad', 'Unused name')).toBe('l_1ef9cbbeab23a34f74076a4f');
   expect(docIdFor(sha256('abc'))).toBe('doc_ba7816bf8f01cfea414140de');
 });

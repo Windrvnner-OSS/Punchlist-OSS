@@ -171,12 +171,12 @@ it('keeps distinct earlier wording for identical requests in different sections'
   expect(unmatched(preview.value.items)).toEqual(items);
 });
 
-it('treats a request that is only spaces or a period as padding, not an item', async () => {
+it('treats a request that is only spaces as padding, not an item, and keeps a lone period as written', async () => {
   const store = await checklist([{ text: 'Held request' }]);
   const file = path.join(root, 'blank-looking.csv');
   fs.writeFileSync(file, 'No.,Section,Request\n1,Legal,Lease\n2,Legal,   \n3,Legal,.\n');
   expect(await previewTemplate(store, { ...choices, path: file })).toMatchObject({
-    ok: true, value: { items: [{ text: 'Lease', section: 'Legal' }], skipped: 2, left: [] },
+    ok: true, value: { items: [{ text: 'Lease', section: 'Legal' }, { text: '.', section: 'Legal' }], skipped: 1 },
   });
 });
 

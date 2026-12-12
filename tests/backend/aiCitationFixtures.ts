@@ -54,7 +54,7 @@ export const LIST: Checklist = {
   ],
   product: [
     { id: 'p1', text: 'Derivatives have been signed off by the directors' },
-    { id: 'p2', text: ' the lock-up ratio is the same in the  credit agreement and the term sheet ' },
+    { id: 'p2', text: ' the lock-up ratio is the same in the credit agreement and the term sheet ' },
     { id: 'b2', text: 'Same id as an earlier item' },
     { id: '', text: 'No id' },
     { id: 'p3', text: ' ' },

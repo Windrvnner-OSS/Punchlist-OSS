@@ -9,7 +9,7 @@
  * two, is one item.
  */
 import { z } from 'zod';
-import { namesMatch, partyIdPart } from './names';
+import { comparisonKey, namesMatch, partyIdPart } from './names';
 import { DealId, QuestionId } from './model';
 import { sha256 } from './sha256';
 import { oneLine } from './whitespace';
@@ -42,10 +42,16 @@ export function norm(text: string): string {
 }
 
 /**
- * What makes two wordings one item: the normalized wording with its case folded (upper then lower case, so "Straße" and
- * "STRASSE" are one key) and without a trailing period. Case and a final period never make two items.
+ * What makes two checklist wordings one item: the app's name rule (`comparisonKey`, #262, #1889) on the wording with
+ * its edge spaces trimmed. Capitals and accents never make two items; inner spaces and punctuation, a final period
+ * and the shape of a quote or dash included, are as written.
  */
 export function key(text: string): string {
+  return comparisonKey(text.trim());
+}
+
+/** The earlier comparison, for wording that is not a checklist item: `norm()`, case folded, final period dropped. */
+export function foldedWordingKey(text: string): string {
   return norm(text).toUpperCase().toLowerCase().replace(/\.$/, '').trim();
 }
 
