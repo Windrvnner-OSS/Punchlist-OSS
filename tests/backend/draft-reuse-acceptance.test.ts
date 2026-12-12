@@ -118,9 +118,9 @@ async function checkReuse(world: Awaited<ReturnType<typeof mixedDraft>>, expecte
   expect(plainCited(repeatedDraft?.text ?? '').match(/\[\^1\]/g)).toHaveLength(2);
   expect(repeatedDraft?.sources).toEqual([]);
   const lastPrompt = backend.calls.filter((call) => call.prompt.includes('Draft a response to this question')).at(-1);
-  const reusedDraft = (line: string) => line.startsWith('Response (drafted by AI');
-  const reuseLine = earlierIn(lastPrompt!.prompt).flatMap((r) => r.text.split('\n')).find(reusedDraft);
-  expect(reuseLine).toContain(`${expected.replace(/\s+/g, ' ')} ${documentText}”`);
+  const reused = earlierIn(lastPrompt!.prompt).find((r) => r.text.includes('\nResponse (drafted by AI'));
+  // #1555: the reused response is shown with its own paragraphs
+  expect(reused?.text).toContain(`${expected}\n\n${documentText}”`);
 }
 
 it('keeps brackets from a reused response when an accepted draft cites the same number (#287)', async () => {

@@ -2923,7 +2923,7 @@ export function nodeAi(o: AiOptions) {
       try {
         const model = (await models()).standard;
         // each as `suggestPrompt` sends it, so a part's size counts the markers and the id on both of them
-        const lines = i.questions.map((q) => asRecord(q.id, foldWhitespace(q.text)));
+        const lines = i.questions.map((q) => asRecord(q.id, q.text.trim()));
         // the reply is one id however many questions are shown, so only the input limit sizes a part
         const size = partSize({
           cap: i.questions.length, out: 1, outLimit: Infinity, in: tokensEach(lines), inLimit: inLimit(model),
