@@ -4,7 +4,7 @@ import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
-  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, type Operation,
+  Question, QuestionField, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, type Operation,
 } from '../../domain/model';
 import { isRealDate } from '../../domain/dates';
 import {
@@ -128,8 +128,7 @@ function importStatus(
 // #1770: Blank cells leave the log alone. Compare parties and workstreams under #262.
 function mergeImportedFields(existing: Question, row: ImportRow): Question {
   const question = { ...existing };
-  const fields = ['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'] as const;
-  for (const field of fields) {
+  for (const field of QuestionField.options) {
     const value = row[field];
     const given = field === 'askedBy' ? namesSomeone(value) : value.trim() !== '';
     const same = isNameField(field) ? namesMatch : sameText;

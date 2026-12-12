@@ -22,8 +22,8 @@ import { logHolds } from '../domain/logWrite';
 import {
   KeepQaLog, RecordQaLogExport, fileTaken,
 } from './commands/qaLogs';
-import { CSV_SHEET, windowsPath } from '../domain/sheets';
-import { qaLogFolderKey, qaLogPath, qaLogPlace } from '../domain/qaLogPath';
+import { CSV_SHEET } from '../domain/sheets';
+import { qaLogFolderKey, qaLogPath, qaLogPlace, sameLogFile } from '../domain/qaLogPath';
 import { questionsSheet, suggestMapping, type Mapping } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
@@ -63,12 +63,9 @@ export function markQaLogSeen(store: Store, questionId: string): Result<void> {
 export function logChoice(store: Store, dealId: string, path: string | null): 'same' | 'new' | null {
   const at = path ? qaLogPlace(path) : null;
   if (!store.services.qaLogs || !at) return null;
-  const folder = qaLogFolderKey(at.folder);
   const had = logOf(store, dealId);
-  if (had) {
-    const same = qaLogFolderKey(had.folder) === folder && windowsPath(had.file) === windowsPath(at.file);
-    return same ? 'same' : null;
-  }
+  if (had) return sameLogFile(had, at) ? 'same' : null;
+  const folder = qaLogFolderKey(at.folder);
   const inside = ({ path }: { path: string }) => {
     const parent = qaLogFolderKey(path);
     return folder === parent || folder.startsWith(parent + '\\');

@@ -6,7 +6,7 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 describe('reading a checklist from a table', () => {
   it('turns rows into items, carries a section down to the rows under it, and counts empty rows', () => {
     const rows = [['Insurance', 'Insurance is in place'], ['', 'Insurer is rated A- or better'], ['', '  '], ['Model', 'The model is audited']];
-    expect(prepareChecklist(rows, { item: 1, section: 0 })).toEqual({ skipped: 1, items: [
+    expect(prepareChecklist(rows, { item: 1, section: 0 })).toEqual({ skipped: 1, omitted: [2], items: [
       { text: 'Insurance is in place', section: 'Insurance' }, { text: 'Insurer is rated A- or better', section: 'Insurance' }, { text: 'The model is audited', section: 'Model' }] });
   });
   it('carries a subsection down within its section, and starts each new section with none', () => {
@@ -66,5 +66,7 @@ it('carries section and subsection markers through a portfolio checklist without
     });
     return texts.map((text) => subsection ? { text, section, subsection } : { text, section });
   });
-  expect(prepareChecklist(rows, { item: 2, section: 0, subsection: 1 })).toEqual({ skipped: 25, items: expected });
+  const prepared = prepareChecklist(rows, { item: 2, section: 0, subsection: 1 });
+  expect(prepared).toMatchObject({ skipped: 25, items: expected });
+  expect(prepared.omitted).toEqual(rows.flatMap((row, at) => row[2] === '  ' ? [at] : []));
 });

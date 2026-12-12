@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { defineAction } from '../action';
 import { FirmLayerList } from '../../domain/checklist';
 import {
-  checklistColumnItem, keepChecklistTemplateWording, prepareChecklistTemplate,
+  keepChecklistTemplateWording, prepareChecklist, prepareChecklistTemplate,
 } from '../../domain/checklistImport';
 import { tableRowsAsWritten } from '../../domain/listRead';
 import { LIST_HAS_NO_ITEMS } from '../commands/checklist';
@@ -13,7 +13,6 @@ import {
 import {
   checklistDestination, checklistDestinationRefusal, checklistReviewRevisions, checklistReviewTarget,
 } from '../checklistReview';
-import { checklistItemsAsRead } from '../listRead';
 import { fail, ok, rejected } from '../../domain/result';
 
 const { layer, name } = FirmLayerList.shape;
@@ -31,16 +30,10 @@ function reviewColumns(source: MappedSource, bringIn: Set<number>) {
     return fail(rejected('A chosen column is missing from the worksheet'));
   }
   const { items, skipped, omitted } = source.template
-    ? prepareChecklistTemplate(rows, mapping) : prepareMappedColumns(source, item);
+    ? prepareChecklistTemplate(rows, mapping) : prepareChecklist(rows, mapping);
   const written = tableRowsAsWritten(columns, rows);
   const left = omitted.map((at) => ({ line: rowNumbers?.[at] ?? at + 2, text: written[at + 1] }));
   return ok({ items, left, omissions: left.map((row) => ({ ...row, included: false })), skipped });
-}
-
-function prepareMappedColumns(source: MappedSource, item: number) {
-  const prepared = checklistItemsAsRead(true, source, source.mapping, null)!;
-  const omitted = source.rows.flatMap((row, at) => checklistColumnItem(row, item) === null ? [at] : []);
-  return { ...prepared, omitted };
 }
 
 function reviewItems(reading: z.infer<typeof ChecklistReviewReading>, bringIn: Set<number>) {
@@ -55,7 +48,7 @@ function reviewItems(reading: z.infer<typeof ChecklistReviewReading>, bringIn: S
   }
   const chosen = new Set([...bringIn].map((line) => positions.get(line)!));
   const tied = bringIn.size ? tieChecklistReading(reading, chosen) : base;
-  const { items } = checklistItemsAsRead(false, null, { item: null, section: null }, tied)!;
+  const items = tied.items.map(({ lines: _, ...item }) => item);
   const omissions = omittedChecklistLines(base, source).map((row) => ({ ...row, included: bringIn.has(row.line) }));
   return ok({ items, left: omittedChecklistLines(tied, source), omissions, skipped: 0 });
 }

@@ -106,7 +106,7 @@ export interface Toast {
   glyph: 'done' | 'warn';
 }
 
-interface UiState extends HostActivity {
+interface UiState {
   /** `changed`: only questions with unseen changes taken from the Q&A log */
   qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
@@ -171,9 +171,6 @@ export interface State {
 
 export { myDeals } from './dealUi';
 
-/** No checklist read yet, and no failed read to say why (#1645). */
-const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
-
 export const initialState = (can = capabilities()): State => ({
   activity: initialHostActivity(),
   can,
@@ -198,7 +195,8 @@ export const initialState = (can = capabilities()): State => ({
   gaps: {},
   checks: {},
   progress: {},
-  ...NO_CHECKLIST_READS,
+  checklists: {},
+  checklistFailures: {},
   threads: {},
   suggested: {},
   prefs: DEFAULT_PREFS,
@@ -208,7 +206,6 @@ export const initialState = (can = capabilities()): State => ({
   sync: null,
   indexing: {},
   ui: {
-    ...initialHostActivity(),
     ...freshDealUi(),
     toasts: [],
   },

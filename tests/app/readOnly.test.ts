@@ -376,7 +376,9 @@ describe('read-only while nobody is signed in', () => {
     for (let i = 1; i <= 60; i++) await store.dispatch(CreateQuestion, { dealId, text: `Provide the executed copy of contract ${i}.` }, { quiet: true });
     const run = runDraftAll(store, dealId); await tick(30);
     si.st.signedIn = false; await tick(400);
-    const held = store.get().ui.batch; expect(held).not.toBeNull(); expect(held!.done).toBeLessThan(60);
+    const held = store.get().activity.batch;
+    expect(held).not.toBeNull();
+    expect(held!.done).toBeLessThan(60);
     si.st.signedIn = true;
     const result = await run;
     if (!result.ok) throw chained(result.error.message, result.error);
