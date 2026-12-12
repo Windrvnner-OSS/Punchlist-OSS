@@ -148,7 +148,7 @@ import { journalReplaced, sameJournalCursor, type JournalCursor } from './journa
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
-import { noted, notedUnless } from '../ports/errorNotes';
+import { noted, notedFailure, notedUnless } from '../ports/errorNotes';
 import { inWorkers } from './workerFanIn';
 import {
   checkedRecords, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -2062,8 +2062,7 @@ export function nodeAi(o: AiOptions) {
   /** a deal's findings or questions; null when they cannot be read just now (a deal not read yet while the folder is out of reach) */
   // The chat search reports which deals it could not read and continues with those it could.
   const live = async <T>(kind: 'finding' | 'question', dealId: string): Promise<T[] | null> => {
-    const result = await settled(() => o.repo.list(kind, dealId));
-    if (!result.ok) noted(resultError(result.error), `reading a deal's ${kind} records`);
+    const result = notedFailure(await settled(() => o.repo.list(kind, dealId)), `reading a deal's ${kind} records`);
     return result.ok ? result.value.map((row) => row.envelope.data as T) : null;
   };
   /** The documents in folders this person may not open, each with that folder. */
