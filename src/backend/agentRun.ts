@@ -11,17 +11,20 @@ import { oneLine } from '../domain/whitespace';
 import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { questionIdsIn } from './qaRow';
-import { docHandle, documentHandlesIn, listedDocumentPath, uniqueDisplayedPath } from './recordIds';
+import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import { fittedFamilyBlocks, type TreeKit } from './agentTreeKit';
 import {
-  documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, sourceKey, type Preparation,
+  documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, preparedPresent,
+  sourceKey, type Preparation,
 } from './presentSources';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
+import { resolveReadNames } from './agentWorkbookRead';
+import { wholeWorkbookPage, type WorkbookPage } from './modelWorkbook';
 
 type DealDocRef = { dealId: string; rec: { docId: string } };
 
@@ -280,7 +283,9 @@ export class AgentRun {
         this.gone.push(kept);
         continue;
       }
-      const doc = { dealId: kept.dealId, rec };
+      const doc: Sent = { dealId: kept.dealId, rec };
+      if (kept.wholeWorkbook) doc.workbook = wholeWorkbookPage('', kept.shown);
+      else if (kept.shown) doc.workbook = { text: '', remaining: [], partial: true, shown: kept.shown };
       if (this.opened.some((x) => sameDoc(x, doc))) continue;
       this.opened.push(doc);
       if (!kept.listed) this.quiet.add(doc);
@@ -362,21 +367,13 @@ export class AgentRun {
 
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
-    const recs = this.readRecords();
-    const picked: DealDoc[] = [];
-    const missing: string[] = [];
-    for (const name of named) {
-      // a name is tried as the model wrote it first, so a document whose own name starts or ends with a bracket or
-      // quote is found; only when nothing matches is the model's wrapping quote or bracket taken off
-      const said = name.trim();
-      const unwrapped = said.replace(/^["'`[]+|["'`\]]+$/g, '');
-      const found = this.opened.find((x) => this.idOf(x) === name) ?? recs.find((x) => this.idOf(x) === name)
-        ?? uniqueDisplayedPath(recs, ({ rec, dealId }) => this.kit.where(rec, dealId), said, unwrapped);
-      if (found && !picked.some((x) => sameDoc(x, found))) picked.push(found);
-      else if (!found) missing.push(unwrapped);
-    }
+    const { picked, missing } = this.pickRead(named);
     const result = this.readDocs(picked, width, missing);
     return this.whole.length ? result : this.refuse(result);
+  }
+
+  pickRead(named: string[]) {
+    return resolveReadNames(named, this.opened, this.readRecords(), (doc) => this.idOf(doc), this.kit.where);
   }
 
   /**
@@ -385,8 +382,23 @@ export class AgentRun {
    * opened, so only they count as searched and may be cited (#1213)
    */
   readDocs(docs: DealDoc[], width: number, missing: string[] = []): string {
-    const batch = batchesOf(docs, this.kit.cleanDrafts, width)[0]?.recs ?? [];
-    this.whole = batch.map((d) => this.selectForRead(d));
+    return this.attachReadBatch(docs, this.firstReadBatch(docs, width), width, missing);
+  }
+
+  readHeading(): string {
+    if (!this.whole.length) return '';
+    return this.whole.some(({ workbook }) => workbook?.partial)
+      ? 'Given to you with this message:\n' : 'Given to you whole with this message:\n';
+  }
+
+  firstReadBatch(docs: DealDoc[], width: number) {
+    return batchesOf(docs, this.kit.cleanDrafts, width)[0]?.recs ?? [];
+  }
+
+  attachReadBatch(
+    docs: DealDoc[], batch: DealDoc[], width: number, missing: string[], workbooks = new Map<DealDoc, WorkbookPage>(),
+  ): string {
+    this.whole = batch.map((doc) => this.selectForRead(doc, workbooks.get(doc)));
     for (const s of this.whole) {
       const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
       const step: ResearchStep = { kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true };
@@ -421,11 +433,12 @@ export class AgentRun {
     return [...choices].map((handle) => `Note: a person chose ${handle} as the current draft.\n`).join('');
   }
 
-  private selectForRead(doc: DealDoc): Sent {
+  private selectForRead(doc: DealDoc, workbook?: WorkbookPage): Sent {
     const alreadyOpened = this.opened.some((sent) => sameDoc(doc, sent));
     const sent = this.open(doc.dealId, doc.rec, false);
     if (!alreadyOpened) this.pendingRead.add(sent);
-    return sent;
+    // Confirmed coverage can describe several earlier attachments, not the file being requested.
+    return workbook || sent.workbook ? { ...sent, workbook } : sent;
   }
 
   /** A file absent during preparation or a retry remains visible as a named omission in the result. */
@@ -434,7 +447,9 @@ export class AgentRun {
     const missing = new Map(preparation.missing);
     for (const doc of selected) {
       const key = sourceKey(doc.dealId, doc.rec.docId);
-      if (!sent.includes(doc) && !missing.has(key)) missing.set(key, unavailableSource(doc.rec.name));
+      if (!sent.some((file) => sameDoc(file, doc)) && !missing.has(key)) {
+        missing.set(key, unavailableSource(doc.rec.name));
+      }
     }
     for (const [key, reason] of missing) {
       const doc = known.find(({ dealId, rec }) => sourceKey(dealId, rec.docId) === key);
@@ -466,18 +481,39 @@ export class AgentRun {
   discardPendingReads(): void {
     for (const doc of this.pendingRead) this.forgetUnavailable(doc);
     this.pendingRead.clear();
+    this.whole = [];
+  }
+
+  /** List the files in this request while keeping workbook citation coverage pending. */
+  listRead(got: Sent[]): void {
+    this.whole = got;
+    for (const doc of this.pendingRead) {
+      if (got.some((file) => sameDoc(file, doc))) this.quiet.delete(doc);
+    }
   }
 
   /** keep a previously opened document citable if a later attachment fails */
-  confirmRead(got: Sent[]): void {
-    for (const doc of got) this.quiet.delete(doc);
+  confirmRead(got: Sent[], preparation?: Preparation): void {
+    const present = got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
+    for (const doc of present) {
+      const opened = this.open(doc.dealId, doc.rec);
+      opened.workbook = withEarlierCoverage(opened.workbook, doc.workbook);
+    }
     for (const doc of this.pendingRead) {
-      if (got.includes(doc)) continue;
+      if (present.some((sent) => sameDoc(sent, doc))) continue;
       this.quiet.delete(doc);
       this.opened.splice(this.opened.indexOf(doc), 1);
       this.touched.delete(doc);
     }
     this.pendingRead.clear();
-    this.whole = got;
+    this.whole = present;
   }
+}
+
+/** Keep all cells shown so far, bounded by a known whole read (#2248). */
+export function withEarlierCoverage(earlier?: WorkbookPage, page?: WorkbookPage): WorkbookPage | undefined {
+  if (!page || (earlier?.whole && page.whole && !page.shown)) return earlier;
+  if (earlier?.whole && !page.whole) return { ...page, whole: true, shown: earlier.shown, remaining: [] };
+  if (page.whole || !earlier?.shown || !page.shown) return page;
+  return { ...page, shown: [...earlier.shown, ...page.shown] };
 }

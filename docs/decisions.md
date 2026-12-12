@@ -8,6 +8,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Command-line interface
 
+- Decision: Commands given conflicting flags or selectors refuse with an error that names them, and nothing runs
+  (#2308).
+- Decision: JSON output of each retryable operation says whether it failed or was interrupted, with its error
+  text (#2310).
+
 - Decision: the old GUI is removed; the CLI is the app. (#1735)
 - Command text uses en-US. Screens show the configured service name and model-content label. CLI output, errors and
   logs keep the provider name and model id.
@@ -35,7 +40,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
-- The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
+- A duplicate data room pairs each data-room document with a distinct file by case-insensitive name and exact size.
+  The smallest matched file must match by content. Documents kept only as in-app attachments are excluded
+  (#1018, #2264).
 - `deleted` lists findings and questions with their deletion details and restorable versions. A deleted question
   number is never reused. `remove issues` names the findings and marks it removes and refuses if they changed
   after approval (#340, #410).
@@ -139,13 +146,20 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   An accepted AI draft exports in the Q&A log as "AI draft, accepted on" a UTC date, without naming who accepted it.
   Who responded from outside the firm is kept. (#1779)
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
-- `log --adopt` links a spreadsheet by path. `log --folder` creates the first log in the typed folder or
-  records a move of the linked log (#1739).
+- `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
+  imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
+  folder or records a move of the linked log (#1739).
 - Updates add no columns and never write to a formula cell. To reply to one party, pass `from` to `ExportQuestions`.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- A Q&A log update first archives the file it replaces and never deletes anything else.
+- A Q&A log update first archives the file it replaces and preserves its original at a recoverable name until the
+  archive is verified and publication is attempted. A successful save moves only its own verified redundant aside
+  into Moved workbooks, preserving open handles. Dated copies and failed partial copies are retained.
+  On a share without hard links, an interrupted publish can leave a partial workbook at the live name. The complete
+  staged copy is kept and named in the error. Receipt recovery never moves an occupied live name (#278).
+  Only the publisher retires its settled metadata and confirmed redundant stage. An unconfirmed stage stays until
+  someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -161,6 +175,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Matching a row to a question only picks its row and never changes text. When both changed,
   the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
+- Decision: A CSV row written back keeps its exact original text except for the cells that changed. Empty fields
+  keep their original quoting (#2309).
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
   refused, and the memo refuses unrepresentable text with the character and its location (#1153).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays
@@ -538,9 +554,22 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   next rounds, even when the model asks for nothing more.
 - Decision: A request refused as too long never drops a document: the part set aside is read in a later round, or the
   read fails with the provider's error and the names of the unread documents.
+- Decision: Direct workbook reads show a sheet outline and worksheet row numbers. A workbook within
+  `limits.workbookCells` (default 2,000) goes whole. A larger workbook starts with the first page and names
+  unshown rectangles (#2248).
+- Decision: An agent read, draft, memo, reassessment, key-information lookup, folder batch, checklist check,
+  finding verification, document description, or report classification can request cells by document handle, sheet,
+  rows, and columns.
+  The read continues until the model requests nothing new (#2248).
+- Decision: Issues-list imports and report reads request every remaining workbook rectangle and join the results.
+  Places must be in the grid sent for their round. Upload-and-index routes retain the full grid and comments (#2248).
+- Decision: Very large issues lists (around 100,000 rows) get no special handling; they read through the same range
+  method as every other workbook. This is a known limit (#2248).
+- Decision: Spreadsheets are read by the outline, a first range and ranges the model names. There is no code
+  sandbox for spreadsheets and no full-text send of a large workbook (#2248).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
-  at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
+  at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
@@ -593,6 +622,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   provides folder discovery and sync (#111).
 - The `TeamFolder` action reports and changes the shared folder on this PC. Its name defaults to Punchlist
   (`host.sharedFolder`) (#1739).
+- Decision: A saved folder path is stored exactly as given, including leading and trailing spaces (#2312).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
@@ -603,6 +633,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
+- Decision: A PC uses the OS machine ID where available for its identity. A clone with that ID is the same PC (#2313).
 - Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
   and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
   without appending locally, and heal repairs a local failure after a shared commit. An append that throws counts as
@@ -752,6 +783,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The shared loop shortens its own backoff by a random 0 to 25%. A delay the service names is not jittered.
 - Decision: A 200 reply that is not JSON is retried like any failed call (twice, quietly) and then fails with
   the reply's exact text kept (#453).
+- Decision: After an unreadable or empty file-deletion reply, the app retrieves the file by ID. It treats HTTP
+  404 on lookup as meaning the file is gone. Other outcomes leave the delete failure on its retry path (#2291).
 - Decision: A spend or usage cap shows the provider's own message at once, and the call is retried on the outage
   schedule until the cap is lifted. The app keeps sending calls (#450).
 - Decision: A whole reply that echoes a fence code in a kept conversation is corrected in that conversation
@@ -998,7 +1031,8 @@ These decisions are built and wait to be confirmed:
   a reporting label.
   Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
   The sweep considers each period's current report (#432).
-- An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
+- Issues lists and advisor reports are read in full, joining every workbook range for direct reads (#1026, #2248).
+  Each issues-list point retains its exact words, spacing and line breaks (#1059). Each report issue cites its place.
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
 - Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides

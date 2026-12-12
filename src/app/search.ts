@@ -6,7 +6,8 @@ import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
 import { type State, byQuestionNumber, byFindingDate, dealTwinLabels, myDeals } from './state';
 import { plainCited } from '../domain/citedValue';
-import { docKey, type Deal, type Finding, type Question } from '../domain/model';
+import { sourcePlaceKey } from '../domain/cite';
+import { type Deal, type Finding, type Question } from '../domain/model';
 import { wordStartSearch } from '../domain/words';
 import { comparisonKey } from '../domain/names';
 import type { Item } from '../domain/checklist';
@@ -110,7 +111,7 @@ function findingHits(findings: Finding[], matches: TextMatches, inDeal: InDeal):
     }
     const seen = new Set<string>();
     for (const source of finding.sources) {
-      const key = `${docKey(source)}|${source.loc ?? ''}`;
+      const key = sourcePlaceKey(source);
       if (seen.has(key) || !matches(source.doc)) continue;
       seen.add(key);
       hits.push(documentHit(`${finding.id}|${key}`, source, inDeal(source.loc ?? '')));

@@ -39,6 +39,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
   const documents = inlineDocuments(o.convert);
   const transport = {
     upload: documents.upload,
+    prepareWorkbook: documents.prepareWorkbook,
     list: documents.list,
     remove: documents.remove,
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
@@ -51,13 +52,20 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
       await request(o, o.probeModel || o.models.standard, { messages: [{ role: 'user', content: 'Hello' }] }, true);
     },
   };
-  return claudeService({ key: o.key, models: o.models, transport });
+  return {
+    ...claudeService({ key: o.key, models: o.models, transport }),
+    inlineTextBytes: (ids: readonly string[]) => documents.textSize(ids, inlineText),
+  };
+}
+
+function inlineText(file: InlineDocument): string {
+  return documentText(file.name, file.data, file.transcript);
 }
 
 function documentPart(file: InlineDocument):
   Anthropic.DocumentBlockParam | Anthropic.TextBlockParam {
   if (file.type !== 'application/pdf') {
-    return { type: 'text', text: documentText(file.name, file.data, file.transcript) };
+    return { type: 'text', text: inlineText(file) };
   }
   return {
     type: 'document', title: file.name,

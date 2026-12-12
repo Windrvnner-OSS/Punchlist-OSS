@@ -137,8 +137,19 @@ function questionTextOf(question: Question): string[] {
   return [...textOf({ ...question, draft }), 'Earlier draft', textJson(earlier, 2)];
 }
 
+/** Preserve the text status display as JSON callers receive both retryable states (#2310). */
+function statusTextOf(data: unknown): string[] {
+  if (data === null || typeof data !== 'object' || !('interrupted' in data) || !Array.isArray(data.interrupted)) {
+    return textOf(data);
+  }
+  const interrupted = (data.interrupted as { state?: string }[]).flatMap(({ state, ...operation }) =>
+    state === 'failed' ? [] : [operation]);
+  return textOf({ ...data, interrupted });
+}
+
 /** Use command-specific text where the data has a more useful plain-language form. */
 function commandText(command: string, outcome: ActionOutcome, undoable: boolean): string[] {
+  if (command === 'status' && outcome.kind === 'action') return statusTextOf(outcome.data);
   if (command === 'memory' && outcome.kind === 'action') {
     return memoryTextOf(outcome.data as Pick<Deal, 'memory' | 'rev'>);
   }

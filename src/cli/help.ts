@@ -4,12 +4,13 @@ import type { CatalogDescription } from '../app/catalog';
 export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>
   & Partial<Pick<CatalogDescription, 'kind'>>;
 import {
-  allowedFlagNames, isSecretSwitch, kebab, propertiesOf, requiredProperties, typeOfProperty, type Property,
+  allowedFlagNames, isSecretSwitch, kebab, propertiesOf, requiredProperties, spellingInput,
+  typeOfProperty, type Property,
 } from './input';
 import { jsonShape, takesJson } from './jsonShape';
 import { EXIT } from './output';
 import type { TypedName } from '../app/typedNames';
-import type { TypedRow } from './resolve';
+import { presetOf, type TypedRow } from './resolve';
 
 type TablePick = NonNullable<TypedName['by']>[number];
 
@@ -106,6 +107,9 @@ function entryUsage(
 function usageLines(row: TypedRow, entries: readonly EntryDescription[], positionals: Positionals): string[] {
   const picks = row.by ? uniquePicks(row.by) : [{ entry: '' } as TablePick];
   const lines = picks.flatMap((pick) => {
+    if (pick.entry === 'SetQuestionsStatus' && row.flags?.[row.name]) {
+      return [`punchlist ${row.name} <questionId> <questionId>`];
+    }
     const group = pick.entry ? entries.filter((entry) => entry.name === pick.entry) : entries;
     return usageGroups(group).map((choice) => entryUsage(row, choice, positionals, pick.when?.flag));
   });
@@ -151,11 +155,34 @@ function uniquePicks(picks: readonly TablePick[]): TablePick[] {
   });
 }
 
+// Close and reopen take several question ids as words. Only mark takes --seen or a JSON --set (#2270).
+function helpSpelling(row: TypedRow, spelling: string, descriptions: readonly EntryDescription[], slots: Positionals) {
+  const preset = presetOf(row.flags?.[spelling]);
+  const positionals = { ...slots };
+  const byName = new Map(descriptions.map((entry) => [entry.name, entry]));
+  const entries = row.entries.flatMap((name) => {
+    const entry = byName.get(name);
+    if (!entry) return [];
+    const { inputSchema, words, supplied } = spellingInput(name, entry.inputSchema, preset);
+    if (words.length) positionals[name] = words;
+    if (!supplied.length) return [{ ...entry, inputSchema }];
+    const properties = propertiesOf(inputSchema);
+    for (const flag of supplied) delete properties[flag];
+    if (name === 'SetQuestionsStatus') delete properties.set;
+    return [{ ...entry, inputSchema: { ...inputSchema, properties } }];
+  });
+  const by = preset.status ? row.by?.filter((pick) => !pick.when?.flag) : row.by;
+  const shown = entries.filter((entry) => !by || by.some((pick) => pick.entry === entry.name));
+  const aliases = [row.name, ...row.aliases].filter((name) => name !== spelling);
+  return { row: { ...row, name: spelling, aliases, by }, entries: shown, positionals };
+}
+
 /** The help for one typed name: usage, each flag as its schema describes it, and what each entry does. */
 export function commandHelp(
-  row: TypedRow, descriptions: readonly EntryDescription[], positionals: Positionals, pageSize: number,
+  typed: TypedRow, descriptions: readonly EntryDescription[], slots: Positionals, pageSize: number,
+  spelling = typed.name,
 ): string {
-  const entries = row.entries.flatMap((name) => descriptions.filter((entry) => entry.name === name));
+  const { row, entries, positionals } = helpSpelling(typed, spelling, descriptions, slots);
   const flags = flagsOf(entries, []);
   const local = LOCAL.find(([name]) => name === row.name);
   const usage = local ? [`punchlist ${local[1]}`] : usageLines(row, entries, positionals);

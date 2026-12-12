@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { chained } from '../../src/domain/errors';
-import { savedFolder, settingsProblem } from '../../src/host/folderKeeper';
+import { savedFolder, saveSharedFolder, settingsProblem } from '../../src/host/folderKeeper';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
 let localPath: string;
@@ -38,11 +38,20 @@ it('does not report an error when there is no saved settings file', () => {
   expect(notes).toEqual([]);
 });
 
-it('reads and trims a valid saved folder path without reporting an error', () => {
-  const folder = path.join(localPath, 'shared folder');
-  writeFileSync(settingsFile, JSON.stringify({ sharedFolder: `  ${folder}  ` }));
+it.each([
+  '  /team/Punchlist  ',
+  'C:\\Shared\\Punchlist ',
+])('reads the saved folder path %j exactly as written', (folder) => {
+  writeFileSync(settingsFile, JSON.stringify({ sharedFolder: folder }));
   expect(savedFolder(localPath)).toBe(folder);
   expect(notes).toEqual([]);
+});
+
+it('round-trips a shared folder path with a leading space', () => {
+  const folder = ` ${localPath}-shared`;
+  saveSharedFolder(localPath, folder);
+  expect(JSON.parse(readFileSync(settingsFile, 'utf8')).sharedFolder).toBe(folder);
+  expect(savedFolder(localPath)).toBe(folder);
 });
 
 it.each([
