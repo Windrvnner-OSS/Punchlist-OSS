@@ -181,3 +181,16 @@ it.each([109, 2000])('nominates all %i same-name revisions across folders', asyn
   expect(groups.map((group) => group.length)).toEqual([count]);
   expect(pairs).toHaveLength(count * (count - 1) / 2);
 });
+
+it('keeps nominating revisions when only one of them has been described', async () => {
+  const proposeGroups = await propose();
+  const words = Array.from({ length: 30 }, (_, index) => `shared${index}`);
+  const docs = [
+    doc('a', 'One/a.pdf', { words, summary: 'Credit facility terms and repayment schedule', keywords: ['facility'] }),
+    doc('b', 'Two/b.pdf', { words: [...words.slice(0, 28), 'other1', 'other2'] }),
+    ...Array.from({ length: 18 }, (_, index) => doc(`x${index}`, `Area${index}/x.pdf`, {
+      words: Array.from({ length: 30 }, (_, word) => `x${index}w${word}`),
+    })),
+  ];
+  expect(proposeGroups(docs).pairs).toContainEqual(['a', 'b']);
+});
