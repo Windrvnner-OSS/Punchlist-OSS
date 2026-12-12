@@ -60,7 +60,7 @@ export function busy(status: number | undefined): boolean {
   return status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500 && status < 600);
 }
 
-export function busyWait(retry: number, firstMs: number, afterMs?: number): number {
+function busyWait(retry: number, firstMs: number, afterMs?: number): number {
   return afterMs === undefined ? doubled(firstMs, retry) : Math.min(afterMs, RETRY_AFTER_MAX_MS);
 }
 

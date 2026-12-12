@@ -9,7 +9,7 @@ export type NumberedFolder = Pick<Folder, 'append' | 'read' | 'list' | 'size'>
 
 /** One file's text, with the label a damaged line in it is reported under (empty for the newest file). */
 // `unreadable` is why the file could not be read; the other files are still returned.
-export interface NumberedText { name: string; text: string; where: string; unreadable?: string }
+interface NumberedText { name: string; text: string; where: string; unreadable?: string }
 
 /** Count physical lines before skipping empty framing. Whitespace in damaged records stays as written. */
 export function* numberedLines(text: string): IterableIterator<{ raw: string; line: number }> {

@@ -7,6 +7,7 @@ import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { datedWorkbookNames, expectDormantArchives, refuseFiveWorkbookClaims } from './qaLogWorkingFiles';
 import { folder, at, archiveNames, stagedLogs } from './qaLogInterruptedSaveFixture';
 import { expectOk } from '../expectOk';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 
 it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication is refused with %s', (code) => {
   const dir = folder();
@@ -18,6 +19,8 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication i
   const update = fs.readFileSync(path.resolve('tests/fixtures/excel-1904.xlsx'));
   fs.writeFileSync(target, original);
   refuseFiveWorkbookClaims(target, code);
+  const notes: string[] = [];
+  installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
   try {
     const save = () => saveLog({ folder: dir, file, bytes: update, was: sha256(original), at });
     const archive = path.join(dir, '01. Archive');
@@ -41,7 +44,9 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication i
     for (const name of dormant) expect(fs.readFileSync(path.join(dir, name))).toEqual(original);
     expectDormantArchives(dir, file, dormant);
     expect(archiveNames(archive)).toHaveLength(7);
+    expect(notes.join('\n')).toContain('was refused');
   } finally {
+    installErrorNotes(undefined);
     vi.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
   }

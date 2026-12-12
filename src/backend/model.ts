@@ -21,7 +21,7 @@ export function envKey(env: NodeJS.ProcessEnv = process.env): string | undefined
 }
 
 /** the model for each tier */
-export type Tiers = { fast: string; standard: string; thorough: string };
+type Tiers = { fast: string; standard: string; thorough: string };
 
 /**
  * The models for a live test run (PUNCHLIST_LIVE=1, no signed-in user): every tier on the fast model to keep paid

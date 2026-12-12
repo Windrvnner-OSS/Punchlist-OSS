@@ -10,7 +10,7 @@ import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
-import { failureParts, resultError, type Failure } from '../domain/result';
+import { failureParts, failureText, resultError, type Failure } from '../domain/result';
 import { interleave } from './meaningRanking';
 import { orderRecordMeaning, type RecordKind, type RecordScores } from './meaningRecords';
 import { rankRecords } from './recordSearch';
@@ -400,8 +400,8 @@ async function briefOf(run: AgentRun, dealId: string): Promise<Brief> {
       : { paragraphs: ['no open findings.'], result };
   }
   if (brief.error.kind === 'unreachable') throw unreachableRead(brief.error);
-  // biome-ignore lint/plugin: render-error allowance, area PR 17
-  return { paragraphs: [`the catch-up could not be written: ${brief.error.message}.`], result: 'could not be written' };
+  const why = failureText(brief.error);
+  return { paragraphs: [`the catch-up could not be written: ${why}.`], result: 'could not be written' };
 }
 
 /**

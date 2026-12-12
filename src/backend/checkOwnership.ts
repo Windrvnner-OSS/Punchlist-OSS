@@ -6,7 +6,7 @@
  */
 import { ownerStop, runSharedWork, WorkOwners } from './workOwners';
 
-export interface CheckOwnership {
+interface CheckOwnership {
   /** the stop of the command the code now running serves, or none for host work: only command code asks */
   ownerStop(): AbortSignal | undefined;
   /** `owner`, a command's stop, waits on the round (none: the app owns it); `stopped` runs if its last owner stops */
