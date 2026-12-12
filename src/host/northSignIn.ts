@@ -1,11 +1,11 @@
 import type { Credential } from '../backend/signInToken';
 import { redactedCause } from '../backend/requestDiagnostics';
 import { readTextKeepingRefusal } from '../backend/requestRetry';
-import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable, type AccountFlow } from './accountHost';
 import {
-  authorize, exchange, nonce, refusalCode, refreshSignal, refusedRequest, takeTurn, type BrowserSignIn,
+  authorize, exchange, jsonOrText, nonce, refusalCode, refreshSignal, refusedReply, refusedRequest,
+  takeTurn, type BrowserSignIn,
 } from './oauth';
 
 interface NorthOptions {
@@ -19,16 +19,6 @@ interface Tokens {
   refresh_token?: unknown;
   expires_in?: unknown;
   token_type?: unknown;
-}
-
-function parsed(raw: string): Tokens | undefined {
-  try {
-    return JSON.parse(raw) as Tokens;
-  } catch (error) {
-    // a reply that is not JSON (a proxy's page) has no token fields; its text is kept in the refusal
-    expected(error, SyntaxError);
-    return undefined;
-  }
 }
 
 const rotatedToken = (tokens: Tokens) =>
@@ -64,8 +54,9 @@ export function northSignIn(options: NorthOptions): AccountFlow {
     // A failed body read follows the same path as a failed exchange, not the token parser.
     const raw = await reply.text().catch(interrupted);
     if (signal.aborted) interrupted();
-    const body = parsed(raw);
-    if (!reply.ok) return refused(reply.status, raw, fields, renewing && refusalCode(body) === 'invalid_grant');
+    const read = jsonOrText(raw);
+    if (!reply.ok) return refused(reply.status, read, fields, renewing && refusalCode(read) === 'invalid_grant');
+    const body = read as Tokens | null;
     // A renewal that succeeds without a token is an unusable reply, retried like an outage.
     if (renewing && !body?.access_token) {
       throw new RefreshUnavailable(new Error('The renewal reply had no access token'));
@@ -77,12 +68,12 @@ export function northSignIn(options: NorthOptions): AccountFlow {
   }
 
   /** A refused token request: a spent refresh token starts a new sign-in; any other refusal says what it said. */
-  function refused(status: number, raw: string, fields: Record<string, string>, spent: boolean): undefined {
+  function refused(status: number, body: unknown, fields: Record<string, string>, spent: boolean): undefined {
     if (spent) {
       refreshToken = undefined;
       return undefined;
     }
-    throw refusedRequest('The account sign-in refused the token request', status, raw, tokenRequestSecrets(fields));
+    throw refusedReply('The account sign-in refused the token request', status, body, tokenRequestSecrets(fields));
   }
 
   async function signIn(io: BrowserSignIn): Promise<Credential> {
