@@ -1,5 +1,5 @@
 import { key } from './checklist';
-import { responseOrigin, STATUS_LABEL, type ImportRow } from './importExport';
+import { RESPONSE_ORIGIN, responseOrigin, STATUS_LABEL, type ImportRow } from './importExport';
 import type { Question } from './model';
 
 export const namesSomeone = (value: string): boolean => key(value) !== '';
@@ -46,7 +46,7 @@ function withoutRepeatedCells(question: Question) {
   };
   const cells = Object.entries(importedCells ?? {}).filter(([cell, value]) => value !== repeated[cell]);
   const origin = responseOrigin(question);
-  const columns = importedColumns?.filter(({ heading, value }) => heading !== 'Response origin' || value !== origin);
+  const columns = importedColumns?.filter(({ heading, value }) => heading !== RESPONSE_ORIGIN || value !== origin);
   return {
     ...fields,
     ...(cells.length ? { importedCells: Object.fromEntries(cells) } : {}),

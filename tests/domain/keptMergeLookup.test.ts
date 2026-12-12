@@ -19,6 +19,14 @@ describe('rows are lined up with the one Q&A row lookup (#1111)', () => {
     m.steps.filter((s) => s.kind === 'cell' && s.row <= upTo);
   const lines = (m: ReturnType<typeof merge>) => m.ask.map((a) => a.rows.map((r) => r.line));
 
+  it.each(['   ', 'Same'])('places retained edits by decoded number for question "%s"', (text) => {
+    const base = [H, ['1\u0001', text, '', ''], ['2\u0001', text, '', '']];
+    const kept = base.map((row) => [...row]);
+    kept[1][3] = 'Answer';
+    const log = [H, base[2], base[1]];
+    expect(merge(base, kept, log).steps).toEqual([{ kind: 'cell', row: 2, col: 3, value: 'Answer' }]);
+  });
+
   it('a row whose question the log spaces otherwise is not merged into it: text is compared as the file has it', () => {
     const base = deal();
     const kept = deal();
@@ -144,4 +152,18 @@ describe('rows are lined up with the one Q&A row lookup (#1111)', () => {
     expect(m.added).toBe(1);
     expect(after(base, m.steps).slice(-2)).toEqual([['2', 'Second question', ''], ['Section B']]);
   });
+});
+
+it('adds a retained question containing only spaces', () => {
+  const base = table([['Question'], ['Terms?']]);
+  const kept = { ...base, rows: [...base.rows, ['   ']], lines: [2, 3], lastRow: 3 };
+  expect(mergeKept(base, kept, base, 'Question').added).toBe(1);
+});
+
+it('ignores retained padding outside the question column and keeps a typed note', () => {
+  const base = table([['Question', 'Notes'], ['Terms?', '']]);
+  const kept = { ...base, rows: [...base.rows, ['', '  '], ['', 'Note']], lines: [2, 3, 4], lastRow: 4 };
+  const result = mergeKept(base, kept, base, 'Question');
+  expect(result.added).toBe(1);
+  expect(result.steps).toContainEqual({ kind: 'cell', row: 2, col: 1, value: 'Note' });
 });

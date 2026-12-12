@@ -3,7 +3,7 @@ import { chained } from '../domain/errors';
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
-import { citedParagraphsFromModel } from '../domain/cite';
+import { citedParagraphsFromModel, sourcePlaceKey } from '../domain/cite';
 import { settled } from '../domain/result';
 import { checkPlacedSources, presentPlacedModelText } from './presentCitations';
 import {
@@ -81,11 +81,8 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   return true;
 }
 
-/** a source's place, as two sources are told apart */
-const placeOf = (x: Source) => `${x.docId ?? x.doc}|${String(x.loc).replace(/\$/g, '').toLowerCase()}`;
-
 /** A failed quote at an already-cited place is still evidence of what the latest reply said. */
-const unconfirmedPlace = (source: Source) => JSON.stringify([placeOf(source), source.quote]);
+const unconfirmedPlace = (source: Source) => JSON.stringify([sourcePlaceKey(source), source.quote]);
 
 /**
  * Add a report's places to a finding's sources, after its own, so the [^n] markers in its detail still point where they
@@ -101,10 +98,10 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
     if (r.value.conflict?.length) return false;
     const d = r.value.envelope.data as Record<string, unknown> & { sources?: Source[] };
     const had = d.sources ?? [];
-    const have = new Set(had.map(placeOf));
+    const have = new Set(had.map(sourcePlaceKey));
     const flagged = new Set(had.filter((source) => source.quoteUnconfirmed).map(unconfirmedPlace));
     const fresh = add.filter((source) => {
-      const place = placeOf(source);
+      const place = sourcePlaceKey(source);
       if (source.quoteUnconfirmed) {
         const key = unconfirmedPlace(source);
         if (flagged.has(key)) return false;

@@ -7,6 +7,7 @@ import { UNIT_RULE } from './citationUnits';
 import { readJson } from './lenient';
 import { notRead } from './aiFailure';
 import type { confirming } from './quoteCheck';
+import { isRangeReply, rangeOnly } from './rangeRequests';
 
 export const KEY_INFORMATION = 'keyinfo';
 const KEY_INFORMATION_RULES = `${DOCUMENT_JSON_RULE} ${DOCUMENT_CITATION_RULE}`;
@@ -18,8 +19,8 @@ export function readSystem(kind: string, standard: string, advisorRule: string, 
 }
 
 // #1739: Validate the reply shape here. Check each party's citations separately when fitting its sources.
-export function readReplyCheck(kind: string, standard: Unusable): Unusable {
-  return kind === KEY_INFORMATION ? keyInformationUnusable : standard;
+export function readReplyCheck(kind: string, standard: Unusable, ranges?: boolean): Unusable {
+  return kind === KEY_INFORMATION ? (text) => keyInformationUnusable(text, ranges) : standard;
 }
 
 const REQUEST = 'Find the sponsor, the buyer, the seller, the target, the lenders and advisers, and the deal details.';
@@ -50,8 +51,11 @@ function readable(reply: Record<string, unknown> | null): reply is Reply {
 }
 
 /** An invalid citation only disqualifies its party. A missing or unreadable proposal needs a fresh reply. */
-function keyInformationUnusable(text: string): string | false {
-  return readable(readJson(text, ['parties', 'details'])) ? false : 'Give both the parties list and the details text.';
+function keyInformationUnusable(text: string, ranges?: boolean): string | false {
+  const keys = ranges ? ['parties', 'details', 'ranges'] : ['parties', 'details'];
+  const reply = readJson(text, keys);
+  const continuing = reply && rangeOnly(reply) && isRangeReply(reply, ranges);
+  return continuing || readable(reply) ? false : 'Give both the parties list and the details text.';
 }
 
 async function proposedParty(party: Proposal, sent: Sent[], fit: FitConfirmed) {

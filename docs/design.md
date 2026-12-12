@@ -15,9 +15,11 @@ A terminal and a script use the same command names, inputs and defaults.
 - Each public catalog entry has one typed name in `src/app/typedNames.ts`. A name has at most two words. A noun
   usually works in its singular or plural form.
 - Output is plain en-US text. It uses the generic service name from the control file.
-- Command help lists the real actions, required fields and refusals.
+- Command help lists the actions, required fields and refusals for the spelling used. For example,
+  `close findings` supplies the status and `log --adopt --path <path>` links an existing Q&A log.
 - Results keep document and record wording verbatim.
 - `open` remembers a deal for later invocations. `--deal` selects a deal for the current command only.
+  `open` refuses `--deal`, `--base` and `--file`, including empty values and revision zero.
   A failed read of the saved choice reports the cause and leaves the record untouched.
 - A numbered deal never silently points at a different record. If a name is ambiguous, the command returns the
   matches and their identifiers.

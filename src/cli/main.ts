@@ -11,7 +11,7 @@ import { flagWord, hasScope, parseArgv, scopeFlag, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import { choiceRefusal } from './conflictingChoices';
-import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
+import { prepareFindingEdit } from './editFinding';
 import {
   allDeals, openedDeal, reportSelectionRecovery, resolveDealArg, saveCliSelection,
   stableNumbers, type DealRow, type NumberedDeal,
@@ -253,24 +253,24 @@ function understand(deps: Deps, report: Reporter): Understood | number {
     const named = read.error.kind === 'invalid' ? read.error.fields?.command : undefined;
     return report.usage(named ?? '', read.error);
   }
-  const parsed = read.value;
-  const given = flag(parsed, 'format');
+  const parsed = { ok: true as const, value: read.value };
+  const given = flag(parsed.value, 'format');
   if (given !== undefined && given !== 'text' && given !== 'json') {
     return report.usage('', `--format is text or json, not "${given}"`);
   }
-  const words = parsed.words[0] === 'help' ? parsed.words.slice(1) : parsed.words;
-  const asked = parsed.words[0] === 'help' || parsed.booleans.has('help');
-  const bare = withoutCommand(parsed, words, asked, report);
+  const words = parsed.value.words[0] === 'help' ? parsed.value.words.slice(1) : parsed.value.words;
+  const asked = parsed.value.words[0] === 'help' || parsed.value.booleans.has('help');
+  const bare = withoutCommand(parsed.value, words, asked, report);
   if (bare !== undefined) return bare;
   const resolved = resolveWords(indexRows(deps.rows), words);
   if (!resolved.ok) return report.usage(words[0], resolved.error);
-  const { row, rest, preset } = resolved.value;
-  const stray = unknownFlag(deps, row, parsed);
-  if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed, stray));
+  const { row, spelling, rest, preset } = resolved.value;
+  const stray = unknownFlag(deps, row, parsed.value);
+  if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed.value, stray));
   // An entry with its own `base` input takes `--base` as that input, not as a revision.
   const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');
   const global = GLOBAL_FLAGS.filter((name) => !(ownsBase && name === 'base'));
-  const value = withoutOffSelectors(deps, row, parsed);
+  const value = withoutOffSelectors(deps, row, parsed.value);
   const args: Parsed = {
     words: rest,
     flags: new Map([...value.flags].filter(([name]) => !global.includes(name))),
@@ -280,7 +280,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (!base.ok) return report.usage(row.name, base.error);
   const command = {
     row,
-    spelling: words.slice(0, words.length - rest.length).join(' '),
+    spelling,
     args,
     preset,
     deal: flag(value, 'deal'),
@@ -315,7 +315,7 @@ async function dealByNumber(context: Context, word: string): Promise<NumberedDea
 async function openDeal(context: Context): Promise<number> {
   const { client, report, args, deps, row } = context;
   const word = args.words[0];
-  if (word === undefined || args.words.length > 1 || [context.deal, context.base, context.file].some(Boolean)) {
+  if (word === undefined || args.words.length > 1 || hasScope(context)) {
     return report.usage(row.name, 'Name the deal: `punchlist open <number or name>`.');
   }
   let opened: NumberedDeal | { id: string; name: string } | undefined;
@@ -375,7 +375,7 @@ function numbered(outcome: Result<ActionOutcome>, deals: readonly NumberedDeal[]
 
 async function runEntry(context: Context, picked: readonly string[]): Promise<number> {
   const { deps, client, report, row, args } = context;
-  const entries = picked.map((name) => ({ name, inputSchema: findingEditCliSchema(name, schemaOf(deps, name)) }));
+  const entries = picked.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
@@ -479,8 +479,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const ids = [...args.words, ...flaggedIds(row, args, deps.positionals).map((name) => flagWord(command, name))];
   const booleans = booleanFlagNames(row.entries.map((name) => schemaOf(deps, name)));
   const entry = picked.length === 1 ? picked[0] : '';
-  const schema = findingEditCliSchema(entry, schemaOf(deps, entry));
-  const conflict = choiceRefusal(command, ids, booleans, entry, schema, deps.positionals[entry] ?? []);
+  const conflict = choiceRefusal(command, ids, booleans, entry, schemaOf(deps, entry), deps.positionals[entry] ?? []);
   if (conflict) return report.usage(command.row.name, conflict);
   if (command.row.entries.includes(StopHost.name)) {
     return runStopHost(command, report, schemaOf(deps, StopHost.name), deps.stopHost);
@@ -508,8 +507,8 @@ export async function run(deps: Deps): Promise<number> {
     return EXIT.done;
   }
   if (understood.kind === 'help') {
-    const { row } = understood.command;
-    deps.io.stdout.write(`${commandHelp(row, deps.descriptions, deps.positionals, deps.pageSize)}\n`);
+    const { row, spelling } = understood.command;
+    deps.io.stdout.write(`${commandHelp(row, deps.descriptions, deps.positionals, deps.pageSize, spelling)}\n`);
     return EXIT.done;
   }
   if (understood.kind === 'approve') return approve(deps, understood.receipt, report);
