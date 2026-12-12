@@ -410,3 +410,21 @@ it('reports a slice failure even when the host is stopped before the next slice'
   await expect(run(office)).rejects.toThrow('Invalid JSON');
   expect(seen).toHaveLength(3);
 });
+
+it('keeps settling a second oversized group when the first group fails', async () => {
+  const { office, run, view } = eightDrafts(180, (call) =>
+    call <= 3 ? 'not json' : '{"decisions":{"families":[],"comparisons":[]}}');
+  const template = office.read('deal').docs.get('b')!;
+  const others = ['p', 'q', 'r', 's', 't', 'u', 'v', 'w'];
+  for (const docId of others) {
+    office.append('deal', { ...template, docId, hash: docId, folder: docId, name: 'Lease.pdf', rel: 'Lease.pdf' });
+  }
+  const pairs = others.flatMap((left, index) => others.slice(index + 1).map((right): [string, string] =>
+    [left, right]));
+  office.appendFamily('deal', {
+    kind: 'familyScores', model: 'small', scores: pairs.map(([left, right]) => [left, right, 0.5]),
+  });
+  await expect(run(office)).rejects.toThrow('Invalid JSON');
+  const checked = view(office.read('deal')).settled.flatMap(({ checkedPairs }) => checkedPairs);
+  expect(checked.some(([id]) => others.includes(id))).toBe(true);
+});

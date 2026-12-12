@@ -536,7 +536,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   verifies them whole (#2098).
 - A family round starts only while this PC has no check open on the deal. After a failure it rests for
   `timings.modelRetryEvery`, doubling for each further failure in a row (at most five doublings). One slice the model
-  cannot answer does not stop the other slices (#2098).
+  cannot answer does not stop the other slices or groups. An unreachable service ends the round at once and never
+  lengthens the rest; a stop sets none (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file

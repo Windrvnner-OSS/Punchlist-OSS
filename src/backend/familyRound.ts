@@ -207,7 +207,7 @@ async function settleSlices(
   }, model.input, model.output);
   const checked = pending.flatMap(({ checked }) => checked);
   const unserved = new Set(pending);
-  let failure: { error: unknown } | undefined;
+  const failures: FirstFailure = {};
   for (const slice of slices) {
     if (port.stopped()) break;
     const shown = new Set(slice.primary.values());
@@ -215,18 +215,28 @@ async function settleSlices(
       [...unclear.flat(), ...comparisonCandidates.flat()].every((id) => shown.has(id)));
     if (!complete.length) continue;
     for (const item of complete) unserved.delete(item);
-    // #2098 One slice the model cannot answer must not stop the other slices; the first failure ends the round.
-    await settleSlice(port, view, model, slice, complete, checked).catch((error) => {
-      if (unreachable(error)) throw error;
-      noted(error, 'settling one family slice');
-      failure ??= { error };
-    });
+    await settleSlice(port, view, model, slice, complete, checked)
+      .catch(keepFirstFailure(failures, 'settling one family slice'));
   }
   if (split && unserved.size && !port.stopped()) {
-    for (const item of unserved) await settleOversized(port, view, item);
+    for (const item of unserved) {
+      await settleOversized(port, view, item).catch(keepFirstFailure(failures, 'settling one oversized family group'));
+    }
   }
-  // #2098 A stop never hides a slice failure: it is thrown here, and the host's stop decides what to do with it.
-  if (failure) throw failure.error;
+    if (failures.first) throw failures.first.error;
+}
+
+type FirstFailure = { first?: { error: unknown } };
+
+// #2098 One slice, batch or group the model cannot answer must not stop the others. An unreachable service (sign-in,
+// spend cap, outage, stop) ends the round at once; any other failure is noted and the first is thrown when the round
+// has finished its other work, so a stop never hides it.
+function keepFirstFailure(failures: FirstFailure, what: string) {
+  return (error: unknown) => {
+    if (unreachable(error)) throw error;
+    noted(error, what);
+    failures.first ??= { error };
+  };
 }
 
 async function checkSliceAttachments(
@@ -309,13 +319,9 @@ async function settleOversized(port: Port, view: ReturnType<typeof familyViews>,
     batch.push(prepare(scope, [pair], scores, unread));
     batches.set(index, batch);
   }
-  // #2098 A batch the model cannot answer must not stop the other batches; the first failure ends the round.
-  let failure: { error: unknown } | undefined;
-  const settleBatch = (work: Prepared[]) => settleSlices(port, view, work, false).catch((error) => {
-    if (unreachable(error)) throw error;
-    noted(error, 'settling one oversized family batch');
-    failure ??= { error };
-  });
+  const failures: FirstFailure = {};
+  const settleBatch = (work: Prepared[]) => settleSlices(port, view, work, false)
+    .catch(keepFirstFailure(failures, 'settling one oversized family batch'));
   for (const batch of batches.values()) {
     if (port.stopped()) break;
     const pending = batch.filter(({ unclear, canAttach }) => unclear.length || canAttach);
@@ -327,7 +333,7 @@ async function settleOversized(port: Port, view: ReturnType<typeof familyViews>,
     const [comparison] = narrower(item, ids);
     if (comparison?.canAttach) await settleBatch([comparison]);
   }
-  if (failure) throw failure.error;
+  if (failures.first) throw failures.first.error;
 }
 
 function sharedScores(journal: Journal) {
