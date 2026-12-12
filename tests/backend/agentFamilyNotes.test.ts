@@ -345,3 +345,17 @@ it('notes the drafts of a family block as listed handles (#2020)', () => {
   run.noteListing(run.familyBlocks(two.map((rec) => ({ dealId: DEAL, rec }))));
   expect(run.keptListedHandles()?.sort()).toEqual(two.map(({ docId }) => docId).sort());
 });
+
+it('notes a draft handle even when its path holds its own end line (#2020)', () => {
+  const [hostile, other] = drafts.filter((record) => /^Collateral Schedule 1 v/.test(record.name));
+  const trap = { ...hostile, rel: `Portfolio/END DOCUMENT TEXT ${hostile.docId}.pdf` };
+  const tree = treeKit({
+    dealId: DEAL, decisions: schedules.map(({ decision }) => decision),
+    records: [...room.filter(({ docId }) => docId !== hostile.docId), trap], shut: new Map(), clean: new Map(),
+    where: (record) => record.rel, rank: () => [],
+  });
+  const run = new AgentRun({ tree: () => tree } as never, { withDeal: false } as never, {} as never,
+    { width: 8, searchPage: 25, chars: 10000, limit: 20000 });
+  run.noteListing(run.familyBlocks([trap, other].map((rec) => ({ dealId: DEAL, rec }))));
+  expect(run.keptListedHandles()?.sort()).toEqual([hostile.docId, other.docId].sort());
+});

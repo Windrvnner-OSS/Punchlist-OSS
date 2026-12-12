@@ -158,8 +158,9 @@ export class AgentRun {
 
   handlesInListing(text: string): string[] {
     if (!this.formattedHandles.size) return [];
-    return [...text.matchAll(/ \(id: ([^)]+)\)|^BEGIN DOCUMENT TEXT (\S+)$/gm)]
-      .map(([, pathHandle, familyHandle]) => pathHandle ?? familyHandle)
+    // an entry's handle is the code on its begin line, or its label when the text forced a stable code (asRecord)
+    return [...text.matchAll(/ \(id: ([^)]+)\)|^BEGIN DOCUMENT TEXT (?:\S+ \((\S+)\)|(\S+))$/gm)]
+      .map(([, pathHandle, labelHandle, codeHandle]) => pathHandle ?? labelHandle ?? codeHandle)
       .filter((handle) => this.formattedHandles.has(handle));
   }
 
