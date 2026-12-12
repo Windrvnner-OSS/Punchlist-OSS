@@ -88,3 +88,18 @@ it('The family omission notice shares the folder result budget', () => {
   expect(fitted.families).toBe(familyNotice);
   expect(fitted.found.used + fitted.families.length).toBeLessThanOrEqual(budget);
 });
+
+it('counts the unavailable files that do not fit instead of leaving them out silently', () => {
+  const paths = ['Permits/Grid Consent.pdf', 'Permits/Land Access Consent.pdf', 'Permits/Drainage Determination.pdf'];
+  const notice = '\n2 more unavailable files not shown.';
+  const room = names.length + paths[0].length + notice.length;
+  const fitted = fitFolderPresentation([], paths, listing, room);
+  expect(fitted.names).toBe(`${names}${paths[0]}${notice}`);
+  expect(fitted.names.length).toBeLessThanOrEqual(room);
+});
+
+it('shows every unavailable file with no notice when they all fit', () => {
+  const paths = ['Permits/Grid Consent.pdf', 'Permits/Land Access Consent.pdf'];
+  const room = names.length + paths.join('\n- ').length + 100;
+  expect(fitFolderPresentation([], paths, listing, room).names).toBe(`${names}${paths.join('\n- ')}`);
+});
