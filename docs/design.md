@@ -226,7 +226,7 @@ diagnostic, including any failure to restore the previous folder. The host retri
 
 `add unresolved` shows new questions, proposed links with their fingerprints, and any points that still need
 `retry unresolved`. One confirmation applies the whole batch. `--preview` shows the same lists without starting an
-apply.
+apply. A finding on a turned-off item is excluded, including when the check row supplies the link.
 
 `retry unresolved` takes the keys in `out` and searches again.
 

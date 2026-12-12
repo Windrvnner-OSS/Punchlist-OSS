@@ -436,7 +436,7 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
   const askedFindings = new Set(qs.map((q) => q.linkedFinding).filter(Boolean));
   const points: Unresolved[] = [];
   for (const f of dealFindings(s as State, dealId)) {
-    const item = f.itemId ? s.items[f.itemId] : undefined;
+    const item = findingItem(s, f);
     const asked = askedFindings.has(f.id) || (f.itemId && askedItems.has(f.itemId));
     if (askBlock(f.status, !!item?.off) || s.conflicts[f.id] || asked) continue;
     // A finding's title is the only input used to suggest a link to it.
