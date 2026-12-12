@@ -20,7 +20,7 @@ type RowIndex = ReadonlyMap<string, TypedRow>;
 const MAX_WORDS = 2;
 
 /** `--status open` is the flag `status` with the value `open`; a flag with no value is on. */
-function presetOf(written: string | undefined): Record<string, string> {
+export function presetOf(written: string | undefined): Record<string, string> {
   if (!written) return {};
   const [flag, ...value] = written.replace(/^--/, '').split(' ');
   return { [flag]: value.join(' ') || 'true' };
@@ -42,11 +42,11 @@ export function indexRows(rows: readonly TypedRow[]): RowIndex {
 /** The longest leading words that name a row; what follows is the command's own arguments. */
 export function resolveWords(
   index: RowIndex, words: string[],
-): Result<{ row: TypedRow; rest: string[]; preset: Record<string, string> }> {
+): Result<{ row: TypedRow; spelling: string; rest: string[]; preset: Record<string, string> }> {
   for (let count = Math.min(MAX_WORDS, words.length); count > 0; count -= 1) {
     const spelling = words.slice(0, count).join(' ');
     const row = index.get(spelling);
-    if (row) return ok({ row, rest: words.slice(count), preset: presetOf(row.flags?.[spelling]) });
+    if (row) return ok({ row, spelling, rest: words.slice(count), preset: presetOf(row.flags?.[spelling]) });
   }
   return fail({
     kind: 'notFound',

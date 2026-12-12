@@ -11,7 +11,8 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, failedAs, failedWith, invalid, type Result } from '../domain/result';
 import {
-  CSV_SHEET, parseCsvPaced, writtenAsMeant, type Sheet, type SheetEdit, type SheetReadOptions,
+  CSV_SHEET, isWritableLogName, parseCsvPaced, writtenAsMeant, writableLogFormats,
+  type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
@@ -36,7 +37,6 @@ function retainedLogEdits(folder: string, file: string) {
   return { found, wait };
 }
 
-const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
 type ReadOptions = Parameters<QaLogFiles['read']>[1];
 type SheetTable = Extract<Awaited<ReturnType<SpreadsheetCodec['read']>>, { ok: true }>['value'];
@@ -177,8 +177,8 @@ async function checkConvertedLog(
 function logPlace(o: LogFileOptions, folder: string, file: string) {
   const overlap = logStorageProblem(o, folder, file);
   if (overlap) return overlap;
-  if (!EXT.test(path.extname(file))) {
-    return fail(invalid('Only .xlsx, .xlsm, .xls, .ods and .csv logs can be updated'));
+  if (!isWritableLogName(file)) {
+    return fail(invalid(`Only ${writableLogFormats.join(', ')} logs can be updated`));
   }
   const at = path.join(folder, file);
   try {

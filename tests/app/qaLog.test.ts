@@ -11,6 +11,8 @@ import { entriesOf } from '../../src/app/commands/keptVersions';
 import {
   keepImportedLog, updateQaLog, startLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
+import { readCsv } from '../../src/domain/sheets';
+import { readImportFile } from '../../src/app/transfer';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
 import {
@@ -407,4 +409,33 @@ describe('a deal\'s Q&A log', () => {
       ok: false, error: { message: 'create gone' },
     });
   });
+});
+
+it('refuses to save an association for a binary Excel log', async () => {
+  const { store, dealId } = await make(files().f, null);
+  const file = 'Questions.XLSB';
+  const result = await store.dispatch(KeepQaLog, {
+    dealId,
+    log: {
+      name: 'Questions', file, folder: 'X:\\Logs', sheet: 'Log', headerRow: 1,
+      mapping: suggestMapping(columns), headers,
+    },
+  });
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining(file) } });
+  expect(logOf(store, dealId)).toBeUndefined();
+});
+
+it('keeps a binary Excel import ineligible for log adoption', async () => {
+  const { store, dealId } = await make(files().f, null);
+  const path = PATH.replace('.xlsx', '.xlsb');
+  const contents = new TextEncoder().encode('No.,Question\n1,What is the DSCR?\n');
+  const source = { name: 'Questions.xlsb', arrayBuffer: async () => contents.buffer };
+  // The spreadsheet service stands in for the workbook converter.
+  store.services.sheets = { ...store.services.sheets, read: async (bytes, _name, opts) => readCsv(bytes, opts) };
+  await expect(readImportFile(store, source)).resolves.toMatchObject({
+    ok: true, value: { rows: [['1', 'What is the DSCR?']] },
+  });
+  expect(logChoice(store, dealId, path)).toBeNull();
+  await expect(keepImportedLog(store, dealId, { ...importedLog, path })).resolves.toMatchObject({ ok: true });
+  expect(logOf(store, dealId)).toBeUndefined();
 });

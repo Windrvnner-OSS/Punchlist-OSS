@@ -14,7 +14,8 @@ import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
 import { errorText, failedAs, failedWith, ok, fail, invalid } from '../domain/result';
 import {
-  cellsAsShown, encodeLike, exportDocument, exportSheetName, isWorkbook, readCsv, readSheetTable,
+  cellsAsShown, encodeLike, exportDocument, exportSheetName, hasCompoundHeader, hasZipHeader,
+  isWorkbook, readCsv, readSheetTable,
 } from '../domain/sheets';
 import type { Sheet, SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
@@ -77,8 +78,9 @@ export function libreOfficeSheets(convert: Converter, readError?: (error: unknow
         }
       }
       // LibreOffice would read any bytes as plain text, so a file that is not what its name says is refused first
-      const zip = bytes[0] === 0x50 && bytes[1] === 0x4b; const ole = bytes[0] === 0xd0 && bytes[1] === 0xcf; const rtf = new TextDecoder().decode(bytes.slice(0, 5)) === '{\\rtf';
-      const fits = /\.(docx|docm|odt)$/i.test(name) ? zip : /\.doc$/i.test(name) ? ole || rtf : /\.rtf$/i.test(name) ? rtf : false;
+      const rtf = new TextDecoder().decode(bytes.slice(0, 5)) === '{\\rtf';
+      const fits = /\.(docx|docm|odt)$/i.test(name) ? hasZipHeader(bytes)
+        : /\.doc$/i.test(name) ? hasCompoundHeader(bytes) || rtf : /\.rtf$/i.test(name) && rtf;
       if (!convert.text || !fits) return fail({ kind: 'invalid', message: 'That file could not be read' });
       const dir = makeStagingFolder(os.tmpdir());
       try { const file = path.join(dir, `list${path.extname(name).toLowerCase()}`); fs.writeFileSync(file, bytes); return ok(await convert.text(file)); }
@@ -120,7 +122,7 @@ function refusingContent<T>(edit: () => T): T {
 }
 
 export const directXlsx = (ext: string, bytes: Uint8Array): boolean =>
-  /^\.xls[xm]$/i.test(ext) && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  /^\.xls[xm]$/i.test(ext) && hasZipHeader(bytes);
 
 /**
  * A Q&A log with `steps` made in it, as bytes of the same kind of file. An .xlsx or .xlsm is edited directly, so

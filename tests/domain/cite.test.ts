@@ -156,3 +156,15 @@ describe('stripMarkers keeps words apart', () => {
 it('keeps words separate when stripping an adjacent model absence marker', () => {
   expect(stripMarkers('First [^absent]Second')).toBe('First Second');
 });
+
+it('keeps corrected cells only in the same deal and written tab (#2253)', () => {
+  const source = { doc: 'Book.xlsx', docId: 'book', dealId: 'one', loc: 'Sales!A1' };
+  expect(keepsSourcePlaces([source], [{ ...source, loc: 'Sales$!A1' }])).toBe(false);
+  expect(keepsSourcePlaces([source], [{ ...source, loc: "'sales'!$A$1 · note" }])).toBe(true);
+  expect(keepsSourcePlaces([source], [{ ...source, dealId: 'two' }])).toBe(false);
+});
+
+it('treats different page-reference spellings as distinct sources', () => {
+  const source = { doc: 'Report.pdf', docId: 'report', loc: 'p. 7' };
+  expect(keepsSourcePlaces([source], [{ ...source, loc: 'P. 7' }])).toBe(false);
+});

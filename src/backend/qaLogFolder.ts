@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readZip, partText } from './zipParts';
 import { expected, isKind } from '../domain/errors';
+import { hasCompoundHeader, hasZipHeader, isWorkbook } from '../domain/sheets';
+import { cutToBytes } from './temporaryFile.mjs';
 import {
   asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, guardMovedLog,
   readLiveLog, removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
@@ -37,8 +39,8 @@ function stamp(at: Date): string {
 }
 /** a log's name cut short, if need be, so that it fits a file name with `rest` (a date, a name, an extension) after it */
 function fit(name: string, rest: string): string {
-  let n = name; while (n && Buffer.byteLength(n + rest) > MAX_NAME - 6) n = n.slice(0, -1);   // 6: room for " (99)"
-  return n.trimEnd();
+  // Leave room for the numeric collision suffix.
+  return cutToBytes(name, MAX_NAME - 6 - Buffer.byteLength(rest)).trimEnd();
 }
 
 /**
@@ -125,14 +127,17 @@ function allArchiveCopies(folder: string, names: string[], ext: string): Archive
   return names.flatMap((name) => archiveCopies(path.join(folder, name), ext));
 }
 
-function archiveHash(copy: ArchiveCopy): string {
+function readArchiveHash(file: string): string {
   try {
-    copy.hash ??= sha256(fs.readFileSync(copy.file));
+    return logHash(file);
   } catch (error) {
     noted(error, 'hashing an archived copy');
-    copy.hash = '';
+    return '';
   }
-  return copy.hash;
+}
+
+function archiveHash(copy: ArchiveCopy): string {
+  return copy.hash ??= readArchiveHash(copy.file);
 }
 
 /** The same save attempt keeps its identity when an aside is renamed to .kept or .left. */
@@ -144,23 +149,27 @@ function savedMeanwhile(name: string): string {
 function ownsArchivedEdit(
   copies: ArchiveCopy[], name: string, work: KeptWorkingFile, size: number, hash: string,
 ): boolean {
-  if (work.baseHash === hash && findArchiveCopy(copies, work.archiveId, hash)) return true;
+  // The batch index locates candidates. Their bytes can change while other edits are being filed.
+  if (work.baseHash === hash) {
+    const base = copies.some((copy) => copy.id === work.archiveId && readArchiveHash(copy.file) === hash);
+    if (base) return true;
+  }
   const suffix = savedMeanwhile(name);
   for (const copy of copies) {
     if (copy.size !== size) continue;
     const stem = path.basename(copy.name, path.extname(copy.name)).replace(/ \(\d+\)$/, '');
-    if (stem.endsWith(suffix) && archiveHash(copy) === hash) return true;
+    if (stem.endsWith(suffix) && readArchiveHash(copy.file) === hash) return true;
   }
   return false;
 }
 
-function archiveKeptEdit(dir: string, file: string, workingName: string, bytes: Uint8Array, at: Date): string {
+function archiveKeptEdit(dir: string, file: string, workingName: string, bytes: Uint8Array, at: Date): ArchiveCopy {
   const ext = path.extname(file);
   const suffix = ` ${stamp(at)}${savedMeanwhile(workingName)}`;
   const stem = fit(path.basename(file, ext), `${suffix}${ext}`);
   const { name, file: copy } = createLogCopy(dir, `${stem}${suffix}`, ext, bytes);
   if (logHash(copy) !== sha256(bytes)) throw new Error('the archive copy differs');
-  return name;
+  return { id: sha256(Buffer.from(name)), name, file: copy, size: bytes.length };
 }
 
 /**
@@ -168,12 +177,14 @@ function archiveKeptEdit(dir: string, file: string, workingName: string, bytes: 
  * Office one (.xlsx, .xlsm), an old Office file (.xls), or none of these (.csv)
  */
 const sameKind = (ext: string, b: Uint8Array) => {
-  const zip = b[0] === 0x50 && b[1] === 0x4b, ole = b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0; const e = ext.toLowerCase();
-  if (e === '.xls') return ole; if (e === '.csv') return !zip && !ole; if (!zip) return false;
+  const kind = ext.toLowerCase();
+  if (kind === '.xls') return hasCompoundHeader(b);
+  if (kind === '.csv') return !isWorkbook(b);
+  if (!hasZipHeader(b)) return false;
   // only a package that shows it is the other kind is another log's: a damaged one (cut short) is still this log's to file
   try {
     const z = readZip(b);
-    return e === '.ods' ? partText(z, '[Content_Types].xml') === null : partText(z, 'mimetype') === null;
+    return kind === '.ods' ? partText(z, '[Content_Types].xml') === null : partText(z, 'mimetype') === null;
   }
   catch (error) { noted(error, 'reading the file as a zip'); return true; }
 };
@@ -305,11 +316,13 @@ export function settleKept(folder: string, file: string, kept: ReviewedKept[]): 
   });
   if (!mine.length) return [];
   const dir = archiveOf(folder);
-  return mine.flatMap(({ edit, work }) => settleReviewedCopy({ folder, dir, file }, edit, work) ? [edit.name] : []);
+  const copies = archiveCopies(dir, path.extname(file));
+  const context = { folder, dir, file, copies };
+  return mine.flatMap(({ edit, work }) => settleReviewedCopy(context, edit, work) ? [edit.name] : []);
 }
 
 function settleReviewedCopy(
-  { folder, dir, file }: { folder: string; dir: string; file: string },
+  { folder, dir, file, copies }: { folder: string; dir: string; file: string; copies: ArchiveCopy[] },
   edit: ReviewedKept, work: KeptWorkingFile,
 ): boolean {
   try {
@@ -318,15 +331,14 @@ function settleReviewedCopy(
     if (sha256(bytes) !== edit.hash) return false;
     const saved = fs.statSync(source).mtime;
     try {
-      const copies = archiveCopies(dir, path.extname(file));
       if (!ownsArchivedEdit(copies, edit.name, work, bytes.length, edit.hash)) {
-        archiveKeptEdit(dir, file, edit.name, bytes, saved);
+        copies.push(archiveKeptEdit(dir, file, edit.name, bytes, saved));
       }
-      return true;
+      return !!checkedLog(source, edit.hash);
     } catch (error) {
       noted(error, 'filing a kept edit');
       // Mark the same bytes reviewed so they are not merged before the next filing attempt.
-      if (edit.name.endsWith('.old')) {
+      if (edit.name.endsWith('.old') && checkedLog(source, edit.hash)) {
         const retained = `${source.slice(0, -4)}.${edit.left ? 'left' : 'kept'}`;
         restoreWorkingLog(source, retained);
       }
@@ -348,7 +360,7 @@ function putBackOrFile(at: string, aside: string, dir: string, saved: Date): voi
   try {
     const bytes = fs.readFileSync(aside);
     const retained = archiveKeptEdit(dir, path.basename(at), aside, bytes, saved);
-    noted(new Error(`Saved meanwhile at ${path.join(dir, retained)}`), 'retaining a displaced Q&A workbook');
+    noted(new Error(`Saved meanwhile at ${retained.file}`), 'retaining a displaced Q&A workbook');
   } catch (error) {
     if (!fs.existsSync(at) || !isKind(error, 'EBUSY', 'EPERM', 'EACCES')) throw error;
     noted(error, `filing the retained log edit at ${aside}`);

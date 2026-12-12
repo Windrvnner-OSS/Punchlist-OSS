@@ -20,10 +20,7 @@ export const MarkQuestionsSeen = defineAction({
     for (const id of questions) {
       if (state.questions[id]?.dealId !== dealId) return fail(notFound('Question not found', id));
     }
-    for (const id of questions) {
-      const seen = markQaLogSeen(store, id);
-      if (!seen.ok) return seen;
-    }
-    return ok(null);
+    const seen = markQaLogSeen(store, questions);
+    return seen.ok ? ok(null) : seen;
   },
 });
