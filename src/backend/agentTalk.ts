@@ -353,10 +353,11 @@ export class KeptConversation {
   private async keepTranscript(): Promise<void> {
     const { kit, question } = this.run;
     if (this.kept || !question.transcript?.trim() || !kit.keepTranscript) return;
-    this.kept = true;
     try {
       const old = this.transcript;
       this.transcript = await kit.keepTranscript(question.transcript);
+      // set once the upload worked, so a failed upload is asked again on the next turn
+      this.kept = true;
       if (old && old !== this.transcript) {
         await kit.drop?.(old).catch((error: unknown) => noted(error, 'removing the last transcript'));
       }
