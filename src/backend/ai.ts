@@ -1567,8 +1567,9 @@ export function nodeAi(o: AiOptions) {
     const { familyJournal, familyView, appendFamily, wholeDocumentText, familyMarkup } = o.docs;
     if (!familyJournal || !appendFamily || !wholeDocumentText || !familyMarkup
       || halted() || o.docs.indexing?.(dealId) || familyRuns.has(dealId)) return;
-    // #2098 Family presence probes wait for the active checklist to finish confirming its own sources.
-    const run = descriptionWork(dealId, () => inLane(dealId, () =>
+    // #2098 A family round yields to an active check and starts again on the next tick; it never queues behind one.
+    if (laneBusy(dealId)) return;
+    const run = descriptionWork(dealId, () =>
       familyRound({
         read: () => familyJournal(dealId),
         append: (line) => appendFamily(dealId, line),
@@ -1596,7 +1597,7 @@ export function nodeAi(o: AiOptions) {
               keptFailure('family slice', dealId, new Error(`Unknown family handle ${handle}`)),
           };
         },
-      }, (journal) => familyView(dealId, journal)))).finally(() => {
+      }, (journal) => familyView(dealId, journal))).finally(() => {
       familyRuns.delete(dealId);
       documentReads.request(dealId);
     });
@@ -4936,9 +4937,14 @@ export function nodeAi(o: AiOptions) {
   const T: Timing = { ...TIMING, ...(o.timing ?? {}) };
   // the runs that write a deal's checklist results and findings take turns on a deal, on this PC: two at once would each raise the same findings
   const lanes = new Map<string, Promise<void>>();
+  const laneRuns = new Map<string, number>();
+  const laneBusy = (dealId: string) => (laneRuns.get(dealId) ?? 0) > 0;
   const inLane = <R>(dealId: string, go: () => Promise<R>): Promise<R> => {
+    laneRuns.set(dealId, (laneRuns.get(dealId) ?? 0) + 1);
     const run = (lanes.get(dealId) ?? Promise.resolve()).then(go);
     lanes.set(dealId, whenSettled(run));
+    const leave = () => laneRuns.set(dealId, (laneRuns.get(dealId) ?? 1) - 1);
+    void run.then(leave, leave);
     return run;
   };
   const me = o.installId ?? 'local';

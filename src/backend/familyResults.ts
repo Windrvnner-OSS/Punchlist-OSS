@@ -156,8 +156,32 @@ function hasVerifiedFamily(superset: FamilyOutcome, outcome: FamilyOutcome) {
       renditions.every((id) => version.renditions.includes(id))))));
 }
 
+const familyDocs = (family: FamilyOutcome['families'][number]) =>
+  family.versions.flatMap(({ renditions }) => renditions);
+
+// #2098 PCs that each see part of a room can verify families that share a draft without either containing the other.
+// Without one PC reading both, that is not high accuracy, so the overlapping families are left out until one does.
+function withoutOverlaps(outcomes: FamilyOutcome[]) {
+  const owners = new Map<string, Set<FamilyOutcome>>();
+  for (const outcome of outcomes) {
+    for (const family of outcome.families) {
+      for (const id of familyDocs(family)) owners.set(id, (owners.get(id) ?? new Set()).add(outcome));
+    }
+  }
+  const contested = (family: FamilyOutcome['families'][number]) =>
+    familyDocs(family).some((id) => owners.get(id)!.size > 1);
+  if (![...owners.values()].some((set) => set.size > 1)) return outcomes;
+  return outcomes.map((outcome) => outcome.families.some(contested)
+    ? { ...outcome, families: outcome.families.filter((family) => !contested(family)) }
+    : outcome);
+}
+
 // #2098 Checking a wider scope cannot supersede an independently verified family with an unclear result.
 function projectOutcomes(outcomes: FamilyOutcome[]) {
+  return withoutOverlaps(supersededOutcomes(outcomes));
+}
+
+function supersededOutcomes(outcomes: FamilyOutcome[]) {
   type Saved = { outcome: FamilyOutcome; ids: Set<string>; pairs: Set<string> };
   const supersets = new Map<string, Saved[]>();
   return [...outcomes].sort((left, right) => right.input.length - left.input.length).filter((outcome) => {

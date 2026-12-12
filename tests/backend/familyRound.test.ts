@@ -343,3 +343,25 @@ it('scores only pairs whose text can support a revision despite a shared nominat
   await run(office);
   expect(scored).toEqual([['a', 'b']]);
 });
+
+it('shows no family when two PCs verified overlapping groups that neither contains', async () => {
+  const { office, home, run, view } = roundFixture();
+  addMarch(office);
+  for (const [index, docId] of ['a', 'b', 'c'].entries()) {
+    office.append('deal', {
+      docId, summary: 'Agreement', stated: { date: { quote: `2025-0${index + 1}-01`, page: 1 } },
+    });
+  }
+  const rows = [['a', 'b', 0.99], ['a', 'c', 0.99], ['b', 'c', 0.99]] as [string, string, number][];
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: rows });
+  await run(office, 'c');
+  await run(home, 'a');
+  const shown = families(
+    ['a', 'b', 'c'].map((docId) => ({ docId, path: `${docId}/Agreement.pdf` })) as never, [],
+    view(office.read('deal')).decisions);
+  expect(shown.filter(({ drafts }) => drafts.some(({ docId }) => docId === 'b'))).toEqual([]);
+  await run(office);
+  const whole = view(office.read('deal')).decisions;
+  expect(whole.flatMap(({ versions }) => versions.flatMap(({ renditions }) => renditions)).sort())
+    .toEqual(['a', 'b', 'c']);
+});
