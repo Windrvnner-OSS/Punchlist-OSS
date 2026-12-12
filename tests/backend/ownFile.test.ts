@@ -82,7 +82,8 @@ describe('own files', () => {
     expect((await office.gaps('d1') as any).value).toEqual([{ id: 'b1', title: 'The model is audited' }]);
     shared.files.set('checks-office-d1.jsonl', '');                                     // the sync client lost every line
     expect((await make('home').gaps('d1') as any).value).toEqual([]);                  // a PC reading now sees nothing yet
-    expect((await office.gaps('d1') as any).value).toEqual([{ id: 'b1', title: 'The model is audited' }]);   // the office reads its file again: put back
+    // the office reads its file again: put back
+    expect((await office.gaps('d1') as any).value).toEqual([{ id: 'b1', title: 'The model is audited' }]);
     expect((await make('home').gaps('d1') as any).value).toEqual([{ id: 'b1', title: 'The model is audited' }]);
   });
 

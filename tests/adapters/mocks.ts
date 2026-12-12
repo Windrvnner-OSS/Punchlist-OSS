@@ -316,7 +316,10 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const risks = mockRisks(fs);
     return { summary: fs.length ? [`${fs.length} open finding${fs.length === 1 ? '' : 's'} on the deal.`] : [], ratings: Object.fromEntries(fs.map((f) => [f.id, rating(f.workstream)])), risks };
   }),
-  gaps: (dealId) => gate(opts, 'gaps', async () => (await mockChecklist(repo, dealId)).filter((r) => r.result === 'gap').map((r) => ({ id: r.id, title: r.text }))),
+  gaps: (dealId) => gate(opts, 'gaps', async () => {
+    const rows = await mockChecklist(repo, dealId);
+    return rows.filter((r) => r.result === 'gap').map((r) => ({ id: r.id, title: r.text }));
+  }),
   // The mock reads only the named deal's findings: the deal is the retrieval boundary. With no deal it has nothing to cite.
   answer: (i) => settled(async () => { const t0 = Date.now(); const steps: ResearchStep[] = [firstSearch(i.message)];
     // Stand-in for reading a whole folder: "review the permits folder" lists it, then reads it a batch at a time, slowly enough to stop

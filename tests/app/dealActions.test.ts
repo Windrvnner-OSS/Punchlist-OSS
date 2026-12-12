@@ -71,7 +71,9 @@ describe('the open gaps action', () => {
     const made = make();
     const dealId = await largeDeal(made);
     const rows = await made.store.services.ai.checklist!(dealId);
-    const gaps = rows.ok ? rows.value.filter((row) => row.result === 'gap').map((row) => ({ id: row.id, title: row.text })) : [];
+    const gaps = rows.ok
+      ? rows.value.filter((row) => row.result === 'gap').map((row) => ({ id: row.id, title: row.text }))
+      : [];
     expect(gaps.length).toBeGreaterThan(0);
     expect(await OpenGaps.run(made.store, { dealId })).toEqual(ok(gaps));
     await made.store.refreshGaps(dealId);
