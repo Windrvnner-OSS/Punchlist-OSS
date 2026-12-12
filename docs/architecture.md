@@ -905,6 +905,9 @@ refused before any line is written.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
 
+Before the next result write after a model reply, the batch checks the shared log to see whether its round is still
+open. This includes replies from both standalone requests and kept conversations.
+
 A failed share keeps the cause in the local failure log when the log is on. Only an unreachable model service is
 reported as a service outage. Read failures reported by the Punchlist folder and system errors from its files name
 the folder. Other errors report a failed check part with the exact cause. Sign-in and spend caps keep their own
