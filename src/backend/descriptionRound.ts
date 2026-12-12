@@ -21,10 +21,8 @@ export interface DescriptionPort {
   claimedElsewhere(dealId: string, keys: string[]): Promise<Map<string, string>>;
   claim(dealId: string, keys: string[]): Promise<void>;
   release(dealId: string, keys: string[]): Promise<void>;
-  /** sends a document to the model service: its file id, if any */
-  send(dealId: string, docId: string): Promise<string | undefined>;
-  /** what a sent document is, said by the model; null when its reply cannot be used */
-  review(dealId: string, rec: DocRecord, fileId: string): Promise<Review | null>;
+  /** Sends the document and asks the model what it is. */
+  review(dealId: string, rec: DocRecord): Promise<Review | null>;
   /** keeps a document's description */
   describe(dealId: string, docId: string, review: Review): void;
   /** counts one more failed try to describe a document */
@@ -94,8 +92,7 @@ async function describeGroup(port: DescriptionPort, dealId: string, group: strin
 async function describeOne(port: DescriptionPort, dealId: string, rec: DocRecord) {
   const id = rec.docId;
   // could not be sent: a failed try for this one, and no other
-  const fileId = await triedForDescription(port, id, () => port.send(dealId, id));
-  const r = fileId ? await triedForDescription(port, id, () => port.review(dealId, rec, fileId)) : undefined;
+  const r = await triedForDescription(port, id, () => port.review(dealId, rec));
   if (r) port.describe(dealId, id, r);
   else port.missed(dealId, id, rec);
 }

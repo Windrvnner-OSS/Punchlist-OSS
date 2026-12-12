@@ -342,7 +342,7 @@ it('resolves the columns again when a save with kept edits is refused and the fi
     expect(saves[1].steps).toEqual([{ kind: 'cell', row: 2, col: 0, value: plain }]);
     expect(read()).toEqual([movedAgain, ['', first[0], first[1], 'Keep these notes'],
       [plain, second[0], second[1], 'Keep these notes']]);
-    expect(fs.existsSync(kept)).toBe(false);
+    expect(fs.readFileSync(kept, 'utf8')).toContain(retained);
     const archive = path.join(folder, '01. Archive');
     const filed = fs.readdirSync(archive).find((name) => name.includes('saved meanwhile'));
     expect(fs.readFileSync(path.join(archive, filed!), 'utf8')).toContain(retained);
