@@ -395,7 +395,6 @@ export function settleFamilies(
   const verified = groups.every(({ status }) => status === 'family') ? groups
     : revisionGroups(nominated.filter((pair) => positive.has(candidatePairKey(pair))), grouped.versions)
       .map(checkGroup);
-  console.error('GRP', JSON.stringify(groups), JSON.stringify([...positive]));
   const decisionsForGroups = verified.filter(({ status }) => status === 'family')
     .map(({ versions, latest }) => cleanFamilyDecision(versions, latest));
   const groupedIds = new Set(decisionsForGroups.flatMap(({ versions }) => versions.map(({ id }) => id)));
