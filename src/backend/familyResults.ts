@@ -149,35 +149,71 @@ export function currentScope(evidence: ReadonlyMap<string, Evidence>, ids: reado
   if (members.length === ids.length) return { evidence: members };
 }
 
+const sameComparison = (left: FamilyOutcome['comparisons'][number], right: FamilyOutcome['comparisons'][number]) =>
+  left.candidate === right.candidate && left.scope === right.scope && left.original === right.original
+  && left.clean === right.clean;
+
 function hasVerifiedFamily(superset: FamilyOutcome, outcome: FamilyOutcome) {
+  // #2098 A wider outcome cannot replace a checked comparison it no longer holds.
+  if (!outcome.comparisons.every((kept) => superset.comparisons.some((other) => sameComparison(other, kept)))) {
+    return false;
+  }
   if (outcome.comparisons.length) return true;
   return outcome.families.every(({ versions }) => superset.families.some((family) =>
     versions.every(({ renditions }) => family.versions.some((version) =>
       renditions.every((id) => version.renditions.includes(id))))));
 }
 
-const familyDocs = (family: FamilyOutcome['families'][number]) =>
-  family.versions.flatMap(({ renditions }) => renditions);
+type Family = FamilyOutcome['families'][number];
+const familyDocs = (family: Family) => family.versions.flatMap(({ renditions }) => renditions);
+// The checked drafts, their order and latest version; attachments differ between PCs without disagreement.
+const familyShape = (family: Family) => JSON.stringify([
+  family.versions.map(({ id, renditions }) => [id, renditions]), family.latestVersionId, family.lastCompleteVersionId,
+]);
+
+function mergedAttachments(families: readonly Family[]): Family {
+  const [first] = families;
+  if (families.length === 1) return first;
+  return {
+    ...first,
+    versions: first.versions.map((version, index) => {
+      const attachments = [...new Set(families.flatMap((family) => family.versions[index].attachments ?? []))];
+      return attachments.length ? { ...version, attachments } : version;
+    }),
+  };
+}
 
 // #2098 PCs that each see part of a room can verify families that share a draft without either containing the other.
 // Without one PC reading both, that is not high accuracy, so the overlapping families are left out until one does.
+// The same checked family from several PCs is one family, with every PC's attachments.
 function withoutOverlaps(outcomes: FamilyOutcome[]) {
-  const owners = new Map<string, Set<FamilyOutcome>>();
+  const owners = new Map<string, Set<string>>();
+  const equal = new Map<string, Family[]>();
   for (const outcome of outcomes) {
     for (const family of outcome.families) {
-      for (const id of familyDocs(family)) owners.set(id, (owners.get(id) ?? new Set()).add(outcome));
+      const shape = familyShape(family);
+      equal.set(shape, [...equal.get(shape) ?? [], family]);
+      for (const id of familyDocs(family)) owners.set(id, (owners.get(id) ?? new Set()).add(shape));
     }
   }
-  const contested = (family: FamilyOutcome['families'][number]) =>
-    familyDocs(family).some((id) => owners.get(id)!.size > 1);
-  if (![...owners.values()].some((set) => set.size > 1)) return outcomes;
-  return outcomes.map((outcome) => outcome.families.some(contested)
-    ? { ...outcome, families: outcome.families.filter((family) => !contested(family)) }
-    : outcome);
+  const contested = (family: Family) => familyDocs(family).some((id) => owners.get(id)!.size > 1);
+  const shown = new Set<string>();
+  return outcomes.map((outcome) => {
+    const families = outcome.families.filter((family) => !contested(family)).flatMap((family) => {
+      const shape = familyShape(family);
+      if (shown.has(shape)) return [];
+      shown.add(shape);
+      return [mergedAttachments(equal.get(shape)!)];
+    });
+    // Keep the saved outcome itself when nothing changed, so projections stay comparable by identity.
+    const unchanged = families.length === outcome.families.length
+      && families.every((family, index) => family === outcome.families[index]);
+    return unchanged ? outcome : { ...outcome, families };
+  });
 }
 
 // #2098 Checking a wider scope cannot supersede an independently verified family with an unclear result.
-function projectOutcomes(outcomes: FamilyOutcome[]) {
+export function projectOutcomes(outcomes: FamilyOutcome[]) {
   return withoutOverlaps(supersededOutcomes(outcomes));
 }
 
