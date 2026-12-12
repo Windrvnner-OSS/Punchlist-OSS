@@ -3,7 +3,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { runSyncOutput } from '../processChild';
+import { strToU8, zipSync } from 'fflate';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { readZip, partText } from '../../src/backend/zipParts';
@@ -20,18 +20,20 @@ const header = `<row r="1">${t('A1', 'No.')}${t('B1', 'Question')}${t('C1', 'Rec
 // style 1 shows a date in a format of the workbook's own; style 2 is Excel's built-in short date (14); style 3 a plain number
 const styles = `<styleSheet xmlns="${main}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\\ mmm\\ yyyy"/></numFmts><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="14" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs></styleSheet>`;
 
-function book(rows: string[], o: { in1904?: boolean } = {}): string {
-  const dir = tmp(); const put = (name: string, xml: string) => { fs.mkdirSync(path.dirname(path.join(dir, 'x', name)), { recursive: true }); fs.writeFileSync(path.join(dir, 'x', name), `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${xml}`); };
+function book(rows: string[], o: { in1904?: boolean; styles?: string } = {}): string {
+  const parts: Record<string, Uint8Array> = {};
+  const put = (name: string, xml: string) => {
+    parts[name] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${xml}`);
+  };
   put('[Content_Types].xml', `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`);
   put('_rels/.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
   put('xl/workbook.xml', `<workbook xmlns="${main}" xmlns:r="${rel}">${o.in1904 ? '<workbookPr date1904="1"/>' : ''}<sheets><sheet name="Log" sheetId="1" r:id="rId1"/></sheets></workbook>`);
   put('xl/_rels/workbook.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId3" Type="${rel}/styles" Target="styles.xml"/></Relationships>`);
-  put('xl/styles.xml', styles);
+  put('xl/styles.xml', o.styles ?? styles);
   put('xl/worksheets/sheet1.xml', `<worksheet xmlns="${main}" xmlns:r="${rel}"><sheetData>${[header, ...rows].join('')}</sheetData></worksheet>`);
-  runSyncOutput('zip', ['-q', '-X', '-r', path.join(dir, 'log.xlsx'), '.'], {
-    timeout: processTimeout, cwd: path.join(dir, 'x'),
-  });
-  return path.join(dir, 'log.xlsx');
+  const file = path.join(tmp(), 'log.xlsx');
+  fs.writeFileSync(file, zipSync(parts));
+  return file;
 }
 async function write(file: string, steps: SheetEdit[]) {
   const out = path.join(tmp(), 'out.xlsx'); const bytes = editXlsx(fs.readFileSync(file), 'Log', steps); fs.writeFileSync(out, bytes);
@@ -39,7 +41,46 @@ async function write(file: string, steps: SheetEdit[]) {
 }
 const cellOf = (xml: string, ref: string) => new RegExp(`<c r="${ref}"[^>]*?(?:/>|>.*?</c>)`).exec(xml)?.[0];
 
+function writtenCell(style: number, value: string, workbookStyles = styles) {
+  const file = book([`<row r="2"><c r="C2" s="${style}"/></row>`], { styles: workbookStyles });
+  const bytes = editXlsx(fs.readFileSync(file), 'Log', [{ kind: 'cell', row: 1, col: 2, value, date: true }]);
+  return cellOf(partText(readZip(bytes), 'xl/worksheets/sheet1.xml')!, 'C2');
+}
+
+const inheritedStyles = styles.replace(
+  '</cellStyleXfs>',
+  '<xf numFmtId="14" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>',
+).replace('cellStyleXfs count="1"', 'cellStyleXfs count="2"').replace(
+  '<cellXfs count="4">',
+  '<cellXfs count="7">',
+).replace(
+  '</cellXfs>',
+  '<xf numFmtId="0" xfId="1" applyNumberFormat="0"/>'
+    + '<xf numFmtId="14" xfId="0" applyNumberFormat="0"/>'
+    + '<xf numFmtId="20" xfId="1" applyNumberFormat="1"/></cellXfs>',
+);
+
 describe('a date written into an .xlsx log', () => {
+  it('writes a serial when the cell inherits a date format from its base style', () => {
+    expect(writtenCell(4, '2026-11-12', inheritedStyles)).toBe('<c r="C2" s="4"><v>46338</v></c>');
+  }, processTimeout);
+
+  it('keeps text when the cell inherits General despite its own date format ID', () => {
+    expect(writtenCell(5, '2026-11-12', inheritedStyles)).toMatch(/^<c r="C2" s="5" t="inlineStr">/);
+  }, processTimeout);
+
+  it('keeps text when an applied time-only format overrides an inherited date format', () => {
+    expect(writtenCell(6, '2026-11-12', inheritedStyles)).toMatch(/^<c r="C2" s="6" t="inlineStr">/);
+  }, processTimeout);
+
+  it.each([
+    ['1900-01-01', 1],
+    ['1900-02-28', 59],
+    ['1900-03-01', 61],
+  ])('writes %s as 1900-system serial %i', (date, serial) => {
+    expect(writtenCell(2, date)).toBe(`<c r="C2" s="2"><v>${serial}</v></c>`);
+  }, processTimeout);
+
   it('is a real date in the cell\'s own date format, and reads back as the date written', async () => {
     const r = await write(book([`<row r="2">${t('A2', '1')}${t('B2', 'DSCR?')}<c r="C2" s="1"/></row>`]), [{ kind: 'cell', row: 1, col: 2, value: '2026-11-12', date: true }]);
     expect(cellOf(r.xml, 'C2')).toBe('<c r="C2" s="1"><v>46338</v></c>'); expect(r.wrong).toBeNull();

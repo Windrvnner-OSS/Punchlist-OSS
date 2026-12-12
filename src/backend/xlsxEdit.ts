@@ -48,23 +48,24 @@ interface DateStyles {
  * text, bracketed parts ([Red], [$-409]) and escaped characters are left out.
  */
 function dateStyles(zip: ZipPackage): DateStyles {
-  const { customFormats, cellXfs } = readCellFormats(zip);
+  const { customFormats, cellFormats } = readCellFormats(zip);
   const ownDate = (id: number) => {
     const code = customFormats.get(id);
     return code !== undefined && /[dy]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''));
   };
   const dateFormat = (id: number) => BUILT_IN_DATES.includes(id) || ownDate(id);
-  const formatOfStyle = cellXfs.map((xf) => Number(nodeAttribute(xf, 'numFmtId') ?? 0));
+  const editableDates = cellFormats.map(({ number }) => dateFormat(number));
   const workbook = partText(zip, 'xl/workbook.xml') ?? '';
   const props = xmlChild(readSmallXml(workbook), SPREADSHEET, 'workbookPr');
   const in1904 = enabled(nodeAttribute(props, 'date1904'));
-  // what day 0 is: Excel's 1900 count is off by its Feb 29, 1900, so it starts a day early
-  const day0 = in1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 30);
+  const day0 = in1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, 31);
   return {
-    isDate: (style) => style !== undefined && dateFormat(formatOfStyle[Number(style)] ?? 0),
+    isDate: (style) => style !== undefined && editableDates[Number(style)] === true,
     serial: (ymd) => {
       const [year, month, day] = ymd.split('-').map(Number);
-      return (Date.UTC(year, month - 1, day) - day0) / DAY_MS;
+      const days = (Date.UTC(year, month - 1, day) - day0) / DAY_MS;
+      // The 1900 system reserves serial 60 for the nonexistent February 29 (#2272).
+      return !in1904 && days >= 60 ? days + 1 : days;
     },
   };
 }
