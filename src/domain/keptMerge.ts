@@ -19,7 +19,7 @@
  */
 import type { SheetEdit } from './sheets';
 import { formKeys, matchQuestions, senderFor, type MatchRow } from './qaMatch';
-import { numberParts } from './questionNumber';
+import { hasLogContent, hasQuestion, workbookNumber } from './importExport';
 
 export type KeptTable = { columns: string[]; cols: number[]; rows: string[][]; lines: number[]; lastRow: number };
 export interface KeptMerge {
@@ -105,8 +105,6 @@ function keptColumns(base: KeptTable, kept: KeptTable, log: KeptTable, choices: 
   });
   return { kb, kk, question, numbers, senders, both };
 }
-/** a row that asks a question: a heading or a blank line stands for none, as the log update reads it (logWrite.ts) */
-const hasQuestion = (r: string[], text: number) => (r[text] ?? '').trim() !== '';
 
 /**
  * A table's rows by their question, exactly as written. A row with no question (a heading, a note) is never the same
@@ -127,7 +125,7 @@ function byQuestion(rows: string[][], text: number): Map<string, number[]> {
 type LookupCols = { text: number; n?: number; by?: number };
 /** a row as the lookup reads it: its number as the log update reads it ("Q4", "4."), its question and its sender */
 const lookupRow = (r: string[], c: LookupCols): MatchRow => ({
-  n: c.n === undefined ? null : numberParts(r[c.n] ?? '')?.n ?? null,
+  n: c.n === undefined ? null : workbookNumber(r[c.n] ?? ''),
   text: r[c.text] ?? '',
   askedBy: c.by === undefined ? '' : r[c.by] ?? '',
 });
@@ -234,7 +232,7 @@ function addedByLog(base: KeptTable, kept: KeptTable, log: KeptTable, c: MergeCo
  */
 function unchangedHeadings(kept: string[][], kt: number, base: string[][], bt: number,
   asWas: (j: number, i: number) => boolean): Set<number> {
-  const heading = (r: string[], text: number) => !hasQuestion(r, text) && r.some((v) => v.trim());
+  const heading = (r: string[], text: number) => !hasQuestion(r, text) && hasLogContent(r, text);
   const free = base.flatMap((r, i) => (heading(r, bt) ? [i] : []));
   const out = new Set<number>();
   for (const [j, r] of kept.entries()) {
@@ -419,7 +417,8 @@ export function mergeKept(
   };
   const headingsAsWere = unchangedHeadings(kept.rows, kt, base.rows, bt, asWas);
   kept.rows.forEach((r, j) => {
-    if (used[j] || !r.some((v) => v.trim()) || headingsAsWere.has(j)) return;
+    if (used[j] || headingsAsWere.has(j)) return;
+    if (!hasLogContent(r, kt)) return;
     const mine = bkk >= 0 ? (r[bkk] ?? '').trim() : ''; const theirsBy = (l: number) => (bll >= 0 ? (log.rows[l][bll] ?? '').trim() : '');
     if (heldAlready(r)) return;
     const same = savedAgain.out[j] >= 0 ? savedAgain.out[j] : undefined;
