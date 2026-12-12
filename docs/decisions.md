@@ -767,6 +767,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
 - Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
+- The local meaning encoder sorts passages by token length, longest first, and packs model calls to 1,024 padded
+  tokens (`MEANING_BATCH_TOKENS`), then returns vectors in input order. Padding to the longest passage in a fixed batch
+  wasted about three quarters of the work. The model, precision and chunking are unchanged.
 - The error a model is shown when the local meaning search model is missing keeps the file path of the missing file
   (#2136).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.

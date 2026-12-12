@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { localMeaningEncoder } from '../../src/backend/meaningEncoder';
+import { MEANING_BATCH_TOKENS } from '../../src/backend/meaningModels';
 import { errorText } from '../../src/domain/result';
 
 vi.mock('node:fs/promises', { spy: true });
@@ -96,8 +97,8 @@ test('loads offline q8 CPU models and applies CLS and masked mean pooling', asyn
   expect(medium[0]).toBeCloseTo(3 / Math.hypot(3, 12));
   expect(medium[1]).toBeCloseTo(12 / Math.hypot(3, 12));
   expect(Array.from(runtime.run.mock.lastCall?.[0].attention_mask.data, Number)).toEqual([
-    1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1,
-  ]);
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0,
+  ]); // the longer row runs first
   await encoder.dispose();
   expect(runtime.dispose).toHaveBeenCalledTimes(2);
 });
@@ -160,13 +161,39 @@ test('reports the first required file even when a later access fails sooner', as
   }
 });
 
-test('builds the model inputs at the widest of 1.1 million token rows', async () => {
+const wordsOf = (count: number) => Array.from({ length: count }, (_, index) => String(index + 200)).join(' ');
+
+test('returns each text its own vector in input order whatever the batch order', async () => {
+  const encoder = localMeaningEncoder(root);
+  const texts = [5, 1, 9, 2, 7, 3, 300, 4].map(wordsOf);
+  const together = await encoder.encode('medium', 'passage', texts);
+  for (const [index, text] of texts.entries()) {
+    const alone = await encoder.encode('medium', 'passage', [text]);
+    expect(Array.from(together.subarray(index * 768, (index + 1) * 768))).toEqual(Array.from(alone));
+  }
+  await encoder.dispose();
+});
+
+test('packs batches under the token budget and encodes every text once', async () => {
+  const encoder = localMeaningEncoder(root);
+  runtime.run.mockClear();
+  const texts = [...Array.from({ length: 200 }, () => wordsOf(1)), ...Array.from({ length: 3 }, () => wordsOf(400))];
+  const vectors = await encoder.encode('medium', 'passage', texts);
+  expect(vectors).toHaveLength(203 * 768);
+  const shapes = runtime.run.mock.calls.map(([{ input_ids }]) => input_ids.dims as number[]);
+  expect(shapes.reduce((total, [rows]) => total + rows, 0)).toBe(203);
+  for (const [rows, width] of shapes) expect(rows === 1 || rows * width <= MEANING_BATCH_TOKENS).toBe(true);
+  expect(shapes.length).toBeLessThan(203);
+  await encoder.dispose();
+});
+
+test('sorts a 1.1 million row batch by length and packs it under the token budget', async () => {
   const count = 1_100_000;
   const checked = new Error('Model inputs checked');
   runtime.tokenize.mockReturnValue([101, 102]);
   runtime.tokenize.mockReturnValueOnce([101, 123, 102]);
   runtime.load.mockImplementationOnce(async () => Object.assign((inputs: HiddenInput) => {
-    expect(inputs.input_ids.dims).toEqual([count, 3]);
+    expect(inputs.input_ids.dims).toEqual([Math.floor(MEANING_BATCH_TOKENS / 3), 3]);
     throw checked;
   }, { dispose: () => {} }));
   const encoder = localMeaningEncoder(root);
@@ -177,7 +204,6 @@ test('builds the model inputs at the widest of 1.1 million token rows', async ()
     runtime.tokenize.mockReset();
   }
 }, 30_000);
-
 
 test('reports the first required missing model file even when later checks would finish sooner', async () => {
   const missingRoot = path.join(root, 'missing');
