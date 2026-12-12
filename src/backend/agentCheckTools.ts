@@ -34,7 +34,8 @@ const ANSWER_HELP = 'Your answer for the items, once you have what you need: for
   + '"gap" when the data room has no document for it after you searched. An "ok" or a "finding" names its places in '
   + '"where". A "gap" says in "need" what is missing. An item you leave out is not answered.';
 
-/** the reply keys of a check turn, and what a reply holds */
+// #2248: The standard check revises rows by range. The check agent uses its read tool.
+export const CHECK_ROWS_KEYS = ['items', 'ranges'];
 export const CHECK_KEYS = ['tool', 'items'];
 export const CHECK_SHAPE = '{"tool": …} or {"items": [{"id": "…", "result": "ok" | "finding" | "gap", '
   + '"where": […]}]}';

@@ -10,9 +10,9 @@ type Workbook = { sheets: Sheet[]; comments: Comments };
 export type NamedRectangle = { sheet: string } & SheetRectangle;
 export type WorkbookPage = {
   text: string; remaining: NamedRectangle[]; partial: boolean;
-  /** The grid rectangle in this attachment when the model requested a range. */
+  /** The grid rectangle in this paged attachment. */
   range?: NamedRectangle;
-  /** Ranges sent by a partial one-shot projection, including earlier rounds when carried forward. */
+  /** Citable ranges, including the used area of each sheet for a whole read. */
   shown?: NamedRectangle[];
   whole?: true;
 };
@@ -81,7 +81,7 @@ function renderWorkbook(sheets: DescribedSheet[], grids: string[]): string {
 
 // #2248: the outline shows the first row of every sheet, even outside the selected ranges.
 function outlineRectangles(sheets: DescribedSheet[]): NamedRectangle[] {
-  return sheets.flatMap(({ name, grid: [firstRow] }) => firstRow?.length ? [{
+  return sheets.flatMap(({ name, grid: [firstRow], extent }) => extent.rowCount && firstRow?.length ? [{
     sheet: name, rows: { first: 1, last: 1 }, columns: { first: 1, last: firstRow.length },
   }] : []);
 }
@@ -133,6 +133,14 @@ function fullRectangles(sheets: DescribedSheet[]): NamedRectangle[] {
   }] : []);
 }
 
+// #2248: A native selection may include formatting beyond the used area in the outline.
+function usedPage(page: NamedRectangle, sheets: DescribedSheet[]): NamedRectangle[] {
+  const { extent } = sheets.find(({ name }) => name === page.sheet)!;
+  const rows = { first: page.rows.first, last: Math.min(page.rows.last, extent.rowCount) };
+  const columns = { first: page.columns.first, last: Math.min(page.columns.last, extent.columnCount) };
+  return rows.first <= rows.last && columns.first <= columns.last ? [{ sheet: page.sheet, rows, columns }] : [];
+}
+
 function renderRange(sheets: DescribedSheet[], page: NamedRectangle) {
   const { sheet, rows, columns } = page;
   const { grid } = sheets.find(({ name }) => name === sheet)!;
@@ -157,8 +165,8 @@ function shownComments(sheets: DescribedSheet[], shown: NamedRectangle[]): Comme
   });
 }
 
-export function wholeWorkbookPage(text = ''): WorkbookPage {
-  return { text, remaining: [], partial: false, whole: true };
+export function wholeWorkbookPage(text = '', shown?: NamedRectangle[]): WorkbookPage {
+  return { text, remaining: [], partial: false, whole: true, shown };
 }
 
 function fitsWorkbook(rectangles: NamedRectangle[], limit: number) {
@@ -169,10 +177,11 @@ export function pageWorkbook(
   workbook: Workbook, limit: number, selection?: { options: SheetPreviewOptions; layout: SheetLayout },
 ): Result<WorkbookPage> {
   const sheets = describeSheets(workbook);
-  const [first, ...later] = fullRectangles(sheets);
-  if (!selection && fitsWorkbook(first ? [first, ...later] : [], limit)) {
-    return ok(wholeWorkbookPage(wholeWorkbook(workbook)));
+  const rectangles = fullRectangles(sheets);
+  if (!selection && fitsWorkbook(rectangles, limit)) {
+    return ok(wholeWorkbookPage(wholeWorkbook(workbook), rectangles));
   }
+  const [first, ...later] = rectangles;
   let target: NamedRectangle | null = first;
   if (selection) {
     const { options, layout } = selection;
@@ -184,14 +193,14 @@ export function pageWorkbook(
   }
   const { page, remaining } = target ? firstPage(target, limit, !!selection) : { page: null, remaining: [] };
   const pages = page ? [page] : [];
-  const shown = [...outlineRectangles(sheets), ...pages];
+  const shown = [...outlineRectangles(sheets), ...pages.flatMap((box) => usedPage(box, sheets))];
   const grids = !page && selection
     ? [sheetTitle(selection.layout.sheet)] : pages.map((box) => renderRange(sheets, box));
   return ok({
     text: withWorkbookComments(renderWorkbook(sheets, grids), shownComments(sheets, shown)),
     remaining: selection ? remaining : [...remaining, ...later],
     partial: true,
-    ...(selection && page && { range: page }),
+    ...(page && { range: page }),
     shown,
   });
 }

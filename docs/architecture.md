@@ -689,11 +689,12 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 - Decision: Direct workbook reads send the sheet outline and the first page, or the whole workbook if it fits
   `limits.workbookCells`. Unshown rectangles use inclusive, one-based row and column coordinates (#2248).
 - Decision: Chat and check agents name the workbook and range in the `read` tool. Drafts, memos, finding
-  reassessments, and folder batches use the `ranges` reply field with the same arguments. The read ends when
-  the model requests no new range.
+  reassessments, folder batches, checklist checks, finding verification, descriptions, and report classification
+  use the `ranges` reply field with the same arguments. The read ends when the model requests no new range.
   Attachments have separate keys for each page, and citations use the workbook ID and all cells shown (#2248).
-- Decision: Issues-list imports read the whole workbook. The upload-and-index route receives the full grid
-  and comments (#2248).
+- Decision: Issues-list imports and report reads use the same range loop to read every remaining rectangle and
+  join the results. Citations are checked against the grid of their round. Issues-list points are deduplicated by
+  place before numbering. The upload-and-index route receives the full grid and comments (#2248).
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
   settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is
@@ -1065,10 +1066,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   preview gives the valid position range and explains when suggested wording can be used. Other refusals keep their
   own diagnostics. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
-- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
-  workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
+- **An issues list** is read through `src/app/issuesList.ts`. The import joins points from all workbook ranges
+  before sorting by workstream and checking for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
-  the whole-file read. Sorting and match confirmation can keep entries before the last and ask about the rest.
+  the import. Sorting and match confirmation can keep entries before the last and ask about the rest.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
   Applying previewed points attaches the exact bytes the preview read without another model call and clears the
   paged preview after success.

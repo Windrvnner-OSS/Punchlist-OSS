@@ -2,12 +2,13 @@ import { expect, it } from 'vitest';
 import { carriedThread } from '../../src/app/threads';
 import { directWorkbookReader, storable } from '../../src/backend/modelDocuments';
 import { projectedCellWasShown } from '../../src/backend/workbookReads';
+import { withRangeCoverage } from '../../src/backend/rangeRequests';
 import { KeptConversation } from '../../src/backend/agentTalk';
 import type { ModelThread } from '../../src/ports/modelThread';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit, Sent } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
-import type { WorkbookPage } from '../../src/backend/modelWorkbook';
+import { pageWorkbook, wholeWorkbookPage, type WorkbookPage } from '../../src/backend/modelWorkbook';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { cellPlace, type Sheet } from '../../src/domain/sheets';
@@ -104,12 +105,14 @@ it('keeps cells from an earlier read citable after a later ranged read', () => {
   expect(projectedCellWasShown(sent, 'Inputs!A2002')).toBe(false);
 });
 
-it('keeps every cell citable after a whole read is followed by a narrower range', () => {
+it.each([true, false])('keeps whole coverage after a narrower read (known dimensions %s)', (known) => {
   const selected = { dealId: 'deal', rec: { docId: 'd0', name: 'Model.xlsx', pages: 1 } as DocRecord };
   const kit = { records: () => [selected.rec], where: (rec: { name: string }) => rec.name } as unknown as AgentKit;
   const run = new AgentRun(kit, { deals: ['deal'] } as never, { steps: [] } as never,
     { width: 8, searchPage: 25, chars: 375_000, limit: 750_000 });
-  const whole: WorkbookPage = { text: '', remaining: [], partial: false, whole: true };
+  const sheets = [{ name: 'Inputs', grid: [['Rate'], ['Fixed']] }];
+  const whole = val(pageWorkbook({ sheets, comments: [] }, 2));
+  if (!known) delete whole.shown;
   const narrow: WorkbookPage = {
     text: '', remaining: [], partial: true,
     shown: [{ sheet: 'Inputs', rows: { first: 2, last: 2 }, columns: { first: 1, last: 1 } }],
@@ -119,9 +122,10 @@ it('keeps every cell citable after a whole read is followed by a narrower range'
   run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, narrow]]));
   run.confirmRead(run.whole);
   expect(projectedCellWasShown(run.opened[0], 'Inputs!A1')).toBe(true);
+  expect(projectedCellWasShown(run.opened[0], 'Inputs!A999')).toBe(!known);
 });
 
-it('keeps the citation boundary of a paged workbook when a kept thread is restored', async () => {
+it.each([2, 3])('restores workbook citation bounds after a read limited to %i cells', (limit) => {
   const selected = { dealId: 'deal', rec: { docId: 'd0', name: 'Model.xlsx' } as DocRecord };
   const kit = {
     records: () => [selected.rec], where: (rec: DocRecord) => rec.name, talk: () => {},
@@ -129,17 +133,21 @@ it('keeps the citation boundary of a paged workbook when a kept thread is restor
   const start = (thread: ModelThread) => new AgentRun(kit, { deals: ['deal'], model: 'standard', thread } as never,
     { steps: [] } as never, { width: 8, searchPage: 25, chars: 1000, limit: 2000 });
   const run = start({ id: 'context', model: 'standard', tokens: 0, opened: [] });
-  run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, await firstWorkbookPage()]]));
+  const sheets = [{ name: 'Inputs', grid: [['Rate'], ['Fixed'], ['Variable']] }];
+  const page = val(pageWorkbook({ sheets, comments: [] }, limit));
+  run.attachReadBatch([selected], [selected], 8, [], new Map([[selected, page]]));
   run.confirmRead(run.whole);
-  expect(projectedCellWasShown(run.opened[0], 'Inputs!A2001')).toBe(false);
+  expect(projectedCellWasShown(run.opened[0], 'Inputs!A3')).toBe(limit === 3);
 
   const thread = new KeptConversation(run, () => 1000).thread();
   const logged = JSON.parse(JSON.stringify(thread));
   const carried = carriedThread([{ role: 'ai', state: 'done', thread: logged }]);
   expect(carried).toBeDefined();
   const restored = start(carried!);
-  expect(projectedCellWasShown(restored.opened[0], 'Inputs!A2001')).toBe(false);
-  expect(projectedCellWasShown(restored.opened[0], 'Inputs!A5')).toBe(true);
+  expect(projectedCellWasShown(restored.opened[0], 'Inputs!A999')).toBe(false);
+  expect(projectedCellWasShown(restored.opened[0], 'Missing!A2')).toBe(false);
+  expect(projectedCellWasShown(restored.opened[0], 'Inputs!A3')).toBe(limit === 3);
+  expect(projectedCellWasShown(restored.opened[0], 'Inputs!A2')).toBe(true);
   restored.readDocs([selected], 8);
   expect(restored.whole[0].workbook).toBeUndefined();
 });
@@ -175,4 +183,37 @@ it('requires explicit coverage to cite a workbook cell', () => {
   expect(projectedCellWasShown(sent, 'Inputs!A1')).toBe(false);
   const workbook = { text: '', remaining: [], partial: false };
   expect(projectedCellWasShown({ ...sent, workbook }, 'Inputs!A1')).toBe(false);
+});
+
+it('excludes empty tabs and native formatting outside the outline from a ranged read', async () => {
+  const sheets = [{ name: 'Rates', grid: [['Rate'], ['Fixed']] }, { name: 'Empty', grid: [['']] }];
+  const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
+  const bytes = modelWorkbookFixture([{ name: 'Rates', grid: [['Rate'], ['Fixed'], ['', 'Native']] }]);
+  const file = { name: 'Model.xlsx', bytes };
+  const options = { sheet: 'Rates', rows: { first: 1, last: 3 }, columns: { first: 1, last: 2 } };
+  const page = val(await directWorkbookReader(convert)(file, options));
+  const sent = { workbook: page } as Sent;
+  expect(projectedCellWasShown(sent, 'Rates!A2')).toBe(true);
+  expect.soft(projectedCellWasShown(sent, 'Empty!A1')).toBe(false);
+  expect.soft(projectedCellWasShown(sent, 'Rates!A3')).toBe(false);
+  expect.soft(projectedCellWasShown(sent, 'Rates!B2')).toBe(false);
+});
+
+it.each([1, 2])('keeps whole-sheet bounds after an earlier read with a cell limit of %i', (limit) => {
+  const sheets = [{ name: 'Inputs', grid: [['Rate'], ['Fixed']] }];
+  const workbook = val(pageWorkbook({ sheets, comments: [] }, 2));
+  const sent = { dealId: 'deal', rec: doc(1, 'Model.xlsx'), workbook };
+  const earlier = { ...sent, workbook: val(pageWorkbook({ sheets, comments: [] }, limit)) };
+  const repeated = withRangeCoverage(sent, [earlier]);
+  expect(projectedCellWasShown(repeated, 'Inputs!A1')).toBe(true);
+  expect(projectedCellWasShown(repeated, 'Inputs!A2')).toBe(true);
+  expect(projectedCellWasShown(repeated, 'Inputs!A999')).toBe(false);
+});
+
+it('preserves known sheet sizes when a later upload has no sizes', () => {
+  const sheets = [{ name: 'Inputs', grid: [['Rate'], ['Fixed']] }];
+  const sent = { dealId: 'deal', rec: doc(1, 'Model.xlsx'), workbook: val(pageWorkbook({ sheets, comments: [] }, 2)) };
+  const next = withRangeCoverage({ ...sent, workbook: wholeWorkbookPage() }, [sent]);
+  expect(projectedCellWasShown(next, 'Missing!A1')).toBe(false);
+  expect(projectedCellWasShown(next, 'Inputs!A2')).toBe(true);
 });

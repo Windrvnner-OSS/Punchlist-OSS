@@ -12,7 +12,7 @@ import { ask, deal, doc, finding, isFirstTurn, isTurn, searchFor, setup, val, ty
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService } from './claudeTestService';
 import { fakeServer } from './openaiStandIn';
-import { agentReads, isAgentAsk } from './reviewKit';
+import { agentReads, isAgentAsk, itemsIn } from './reviewKit';
 import { financialWorkbook } from './fixtures/financialWorkbook';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
@@ -243,7 +243,9 @@ it('lets the model correct an invalid coordinate after seeing the reader error',
   expect(calls[2].files[0].text).toContain('Sheet "Schedule 12" (rows 4600–4650, columns 1–3)');
 });
 
-function unprojectedWorkbook(sheets: Sheet[], kind: 'description' | 'report' | 'search') {
+function unprojectedWorkbook(
+  sheets: Sheet[], kind: 'description' | 'report' | 'search', revise: boolean | 'refuse' = false,
+) {
   const rec = kind === 'description' ? { ...record, summary: undefined } : record;
   const bytes = modelWorkbookFixture(sheets);
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
@@ -253,12 +255,16 @@ function unprojectedWorkbook(sheets: Sheet[], kind: 'description' | 'report' | '
       return JSON.stringify(isFirstTurn(call) ? searchFor('Model') : { text: 'Read.', sources: [] });
     }
     if (call.files.length) calls.push(call);
-    return kind === 'description' ? '{"summary":"A workbook","keywords":[]}' : '{"text":"Read.","sources":[]}';
+    if (kind !== 'description') return '{"text":"Read.","sources":[]}';
+    if (revise === 'refuse' && calls.length === 2) throw tooLong('Provider refused row 4600');
+    const ranges = revise && calls.length === 1 ? [request('Schedule 1', 4600, 4600)] : undefined;
+    return JSON.stringify({ summary: 'A workbook', ranges });
   });
   svc.reports = (call) => {
-    if (!call.files.length) return JSON.stringify({ reports: [rec.docId], unsure: [] });
+    if (!call.files.length) return JSON.stringify({ reports: [], unsure: [rec.docId] });
     calls.push(call);
-    return '{"advisor":"Independent engineer","issues":[]}';
+    const ranges = calls.length === 1 ? [request('Schedule 1', 4600, 4600)] : undefined;
+    return JSON.stringify(ranges ? { ranges } : { report: false });
   };
   const upload = svc.upload.bind(svc);
   const service = Object.assign(svc, {
@@ -277,15 +283,36 @@ function unprojectedWorkbook(sheets: Sheet[], kind: 'description' | 'report' | '
   return { ai, repo, calls };
 }
 
-it.each(['description', 'report', 'search'] as const)('bounds a large workbook on a %s read', async (kind) => {
+it('returns a refused range to the description model with the earlier evidence', async () => {
+  const { ai, repo, calls } = unprojectedWorkbook(financialWorkbook(), 'description', 'refuse');
+  await deal(repo);
+  ai.describeSoon('d1', [record.docId]);
+  await ai.described('d1');
+  expect(calls).toHaveLength(3);
+  expect(calls[2].prompt).toContain('Provider refused row 4600');
+  expect(calls[2].files[0].text).not.toMatch(/^4600:/m);
+});
+
+it.each(['description', 'report'] as const)('honors a named range on a %s read', async (kind) => {
+  const { ai, repo, calls } = unprojectedWorkbook(financialWorkbook(), kind, true);
+  await deal(repo);
+  if (kind === 'description') {
+    ai.describeSoon('d1', [record.docId]);
+    await ai.described('d1');
+  } else {
+    val(await ai.firstPass('d1'));
+    await ai.settled();
+  }
+  expect(calls).toHaveLength(2);
+  expect(calls[1].files[0].text).toMatch(/^4600:/m);
+});
+
+it.each(['description', 'search'] as const)('bounds a large workbook on a %s read', async (kind) => {
   const { ai, repo, calls } = unprojectedWorkbook(financialWorkbook(), kind);
   await deal(repo);
   if (kind === 'description') {
     ai.describeSoon('d1', [record.docId]);
     await ai.described('d1');
-  } else if (kind === 'report') {
-    val(await ai.firstPass('d1'));
-    await ai.settled();
   } else {
     val(await ai.answer(ask('Find the model.')));
   }
@@ -294,11 +321,11 @@ it.each(['description', 'report', 'search'] as const)('bounds a large workbook o
   expect(text.length).toBeLessThan(30_000);
   expect(text).toContain('Sheet "Schedule 1" (rows 1–666, columns 1–3)');
   expect(text).not.toMatch(/^667:/m);
-  const ranges = Array.from({ length: 20 }, (_, index) => JSON.stringify({
-    sheet: `Schedule ${index + 1}`, rows: { first: index === 0 ? 667 : 1, last: 5000 },
-    columns: { first: 1, last: 3 },
-  }));
-  expect(text.split('\nRectangles not shown:\n')[1]?.split('\n')).toEqual(ranges);
+  if (kind === 'description') {
+    expect(calls[0].prompt).toContain(JSON.stringify(request('Schedule 20', 2, 5000)));
+  } else {
+    expect(text.split('\nRectangles not shown:\n')[1]?.split('\n')).toHaveLength(20);
+  }
 });
 
 it.each(['inline', 'OpenAI', 'Claude'])('sends the outline and first page through %s uploads', async (route) => {
@@ -391,17 +418,33 @@ it('reports why a workbook projection could not be prepared', async () => {
   expect(calls).toHaveLength(0);
 });
 
-it('verifies findings using projected workbook uploads only', async () => {
-  const sheets = [{ name: 'Inputs', grid: Array.from({ length: 2001 }, () => ['Value']) }];
+it.each([false, true])('verifies findings with a range revision when requested: %s', async (revise) => {
+  await checkWorkbookRanges('verify', revise);
+});
+
+it.each([false, true])('checks checklist rows with a range revision when requested: %s', async (revise) => {
+  await checkWorkbookRanges('check', revise);
+});
+
+async function checkWorkbookRanges(kind: 'verify' | 'check', revise: boolean) {
+  const sheets = [{ name: 'Sheet1', grid: Array.from({ length: 2001 }, () => ['Value']) }];
   const bytes = modelWorkbookFixture(sheets);
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const uploads: string[] = [];
   const calls: Call[] = [];
-  const agent = agentReads(records);
+  const agent = agentReads(records, kind === 'check' ? () => 'finding' : undefined);
   const svc = new StandInService((call) => {
     if (isAgentAsk(call)) return JSON.stringify(agent(call));
-    if (call.prompt.includes('does it still stand as written?')) calls.push(call);
-    return '{"stands":true}';
+    const verification = call.prompt.includes('does it still stand as written?');
+    const items = itemsIn(call);
+    if (!verification && !items.length) return '{}';
+    calls.push(call);
+    const ranges = revise && calls.length === 1 ? [request('Sheet1', 2001, 2001, 1, 1)] : undefined;
+    if (verification) return JSON.stringify({ stands: ranges ? undefined : true, ranges });
+    const selected = revise ? items.slice(calls.length - 1, calls.length) : items;
+    const cell = ['A1', 'A2001'][calls.length - 1];
+    const where = [{ doc: record.docId, sheet: 'Sheet1', cell, quote: 'Value' }];
+    return JSON.stringify({ items: selected.map(({ tag }) => ({ id: tag, result: 'ok', where })), ranges });
   });
   const upload = svc.upload.bind(svc);
   const service = Object.assign(svc, {
@@ -412,19 +455,34 @@ it('verifies findings using projected workbook uploads only', async () => {
     },
   });
   const { ai, repo } = setup(() => ({}), records, {
+    pageText: async () => 'Value',
+    checklist: () => ({
+      broad: kind === 'check' ? [
+        { id: 'c1', text: 'Check the signed notice' }, { id: 'c2', text: 'Check the consent' },
+      ] : [],
+      product: [], sector: [],
+    }),
     service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
     wanted: async (_dealId, ids) => ids.includes(record.docId)
       ? [{ docId: record.docId, name: record.name, read: () => bytes }] : [],
   });
   await deal(repo);
-  await finding(repo, 'f_verify', 'Value', {
-    sources: [{ doc: record.name, docId: record.docId, loc: 'Inputs!A1' }],
+  if (kind === 'verify') await finding(repo, 'f_verify', 'Value', {
+    sources: [{ doc: record.name, docId: record.docId, loc: 'Sheet1!A1' }],
   });
-  val(await ai.checkAll({ dealId: 'd1', deep: true }));
+  if (kind === 'check') {
+    val(await ai.firstPass('d1'));
+    expect(val(await ai.checklist('d1')).map(({ result }) => result)).toEqual(['satisfied', 'satisfied']);
+  } else val(await ai.checkAll({ dealId: 'd1', deep: true }));
   expect(calls[0].files[0].text).toContain('Workbook outline');
-  expect(uploads).toHaveLength(1);
-  expect(uploads[0]).toMatch(/\.xlsx\.txt$/);
-});
+  expect(calls).toHaveLength(revise ? 2 : 1);
+  if (revise) {
+    expect(calls[0].prompt).toContain(JSON.stringify(request('Sheet1', 2001, 2001, 1, 1)));
+    expect(calls[1].files[0].text).toMatch(/^2001:/m);
+    expect(calls[1].prompt).toContain('Earlier answer:');
+  }
+  expect(uploads.every((name) => /\.xlsx\.txt$/.test(name))).toBe(true);
+}
 
 it('keeps the North workbook serialization and CSV bytes', async () => {
   const sheets = financialWorkbook();

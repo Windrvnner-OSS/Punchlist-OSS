@@ -37,6 +37,10 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { keepCombinedReply } from './descriptionRangeReply';
+import { checklistRangeRounds } from './checklistRangeRounds';
+import { rangeDispatchPrompt, readRangeDispatch } from './rangeDispatch';
+import { readIssuesList } from './issuesListRead';
 import { fitMemoRisk, MEMO_RISK_SHAPE, memoRiskReadOptions } from './memoRiskCitations';
 import { fitModelCitations } from './fitModelCitations';
 import {
@@ -61,7 +65,7 @@ import {
 } from './aiReplyValidation';
 import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
-import { verifyFindingPrompt } from './verifyFindingPrompt';
+import { VERIFY_SHAPE, verifyFindingPrompt } from './verifyFindingPrompt';
 import { citedParagraphsFromModel } from '../domain/cite';
 import {
   errorText, failedWith, failureText, ok, fail, resultError, resultValue, settled, rejected, signedOut,
@@ -202,9 +206,8 @@ import {
   unreadSelectedChecklistLosses, uploadNotices, type SourceLossLedger,
 } from './checklistLosses';
 import {
-  checklistDispatchSnapshot, checklistPriorReads, checklistReplyLoss, correctionHeldSourceIds,
+  checklistPriorReads, checklistReplyLoss, correctionHeldSourceIds,
   dispatchChecklistRows, isChecklistCorrectionHold,
-  type ChecklistDispatchSnapshot,
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
@@ -262,7 +265,7 @@ import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
 import {
-  addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
+  addressesPrompt, answerHistory, COMBINED_SHAPE, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt,
   jsonRepairPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskWriteUpPrompt,
@@ -1073,34 +1076,6 @@ export function nodeAi(o: AiOptions) {
     askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false),
     (reply, said, model) => keptRejection('rejected reply (cut off)', 'issuesList', model, reply, said));
 
-  /**
-   * An issues list's points, read from its file in one call, as every other document is read: the model gives each
-   * point with the words the list gives it and the number or reference the list gives it (#1026). The reply is
-   * not paged, checked against the file's text or matched to it. The shared retry policy asks again for an unreadable
-   * reply. A reply cut off at the length limit fails the whole-file read.
-   */
-  async function readIssuePoints(
-    name: string, source: Pick<Ask, 'files' | 'preparation'>, model: Ask['model'],
-  ): Promise<Result<{ n: string; text: string }[]>> {
-    const prompt = [
-      `${name} is an issues list: the points one party raises on a deal's documents. List every point of it, in order.`,
-      'For each: "n": its number or reference as the list writes it ("" when it has none); "text": the point, in the',
-      'list\'s own words exactly as written. Never reword, shorten or merge. Leave out headings, introductions',
-      'and notes that raise no point.',
-      'Reply as JSON: {"points": [{"n": "1", "text": "…"}]}',
-    ].join('\n');
-    const ask = { model, ...source, prompt };
-    try {
-      const reply = await askIssueArray<{ n?: unknown; text?: unknown }>(ask, 'points');
-      // the list's own words, number and point alike, are the reply's as given, spacing and line breaks included;
-      // a point with no words (or only white space) is no point (#1059)
-      const given = (v: unknown) => (typeof v === 'string' ? v : '');
-      return ok(reply.map((p) => ({ n: given(p?.n), text: given(p?.text) })).filter((p) => p.text.trim()));
-    } catch (e) {
-      if ((e as { code?: string })?.code === 'unread') return unusableFailure(e as Error);
-      return failure(e, 'The file could not be read');
-    }
-  }
   const repairJson = ({ kind, model, preparation }: Ask, raw: string, keys: string[], shape?: string) =>
     complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) },
       keys, kind);
@@ -1474,13 +1449,39 @@ export function nodeAi(o: AiOptions) {
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
    * when the service fails.
    */
-  async function review(dealId: string, doc: DocRecord, fileId: string): Promise<Review | null> {
+  async function review(dealId: string, doc: DocRecord): Promise<Review | null> {
+    const model = (await models()).fast;
+    if (projectsWorkbook({ prepareWorkbook }, doc)) return reviewWorkbook({ dealId, rec: doc }, model);
+    const fileId = (await loadModelSources(dealId, [doc], model))[doc.docId];
+    if (!fileId) return null;
     const prompt = `Describe the document ${doc.name}.\n${describeFields()}\n`
       + `Reply as JSON: {${DESCRIPTION_SHAPE}}`;
     const files = [fileId];
     const preparation = prepareSources([{ dealId, rec: doc, file: fileId }]);
-    const input = { kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files, preparation, prompt };
+    const input = { kind: 'describe', model, system: JSON_ONLY, files, preparation, prompt };
     return reviewOf(await askJson<DescriptionReply>(input, ['summary', 'keywords']));
+  }
+  async function reviewWorkbook(doc: Sent, model: string) {
+    return withFewerChanges(async (share) => {
+      const send = (docs: Sent[]) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection);
+      const answer = await readRangeDispatch(await send([doc]), {
+        prepare: prepareWorkbook, send,
+        ask: async ({ files, preparation, listing, got }, prior) => {
+          if (!got.length) return { sent: got, reply: null };
+          const contract = workbookReply({
+            keys: ['summary', 'keywords', 'ranges'], shape: `{${DESCRIPTION_SHAPE}}`,
+          }, got, true);
+          const body = `Documents:\n${listing}\n\nDescribe the document ${doc.rec.name}.\n${describeFields()}\n`
+            + `Reply as JSON: ${contract.shape}`;
+          const prompt = rangeDispatchPrompt(body, got, contract, prior);
+          const reply = await askJson(
+            { kind: 'describe', model, system: JSON_ONLY, files, preparation, prompt }, contract.keys, contract.shape,
+          );
+          return { sent: got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId)), reply };
+        },
+      });
+      return reviewOf(answer.reply);
+    });
   }
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
@@ -1508,11 +1509,6 @@ export function nodeAi(o: AiOptions) {
   /** what a description round's groups use of this backend (descriptionRound.ts) */
   const describing: DescriptionPort = {
     records: (dealId) => o.docs.records(dealId), shared: () => !!o.shared, claimedElsewhere, claim, release,
-    send: async (dealId, id) => {
-      const model = (await models()).fast;
-      const record = o.docs.records(dealId).find(({ docId }) => docId === id);
-      return record ? (await loadModelSources(dealId, [record], model))[id] : undefined;
-    },
     review, describe: (dealId, id, r) => o.docs.describe!(dealId, id, r), missed: missedDescription, unreachable,
     keptFailure,
   };
@@ -1598,14 +1594,18 @@ export function nodeAi(o: AiOptions) {
         await release(dealId, keys).catch((error) => noted(error, 'releasing report claims'));
       },
       again: () => reportsSoon(dealId),
-      ask: (input, keys, back) => back
+      ask: (input, keys, back, shape) => back
         ? askSentBack(input, keys, back.usable, back.wrong, undefined, back.citations, back.complete)
-        : askJson(input, keys),
+        : askJson(input, keys, shape),
       unusable: (sent, keys, shown, listed) => docsUnusable(sent, false, keys, where, shown, [], listed),
       kept: (reply, said, model) => keptRejection('rejected reply (cut off)', 'report', model, reply, said),
-      send: async (rec, share, model) => {
+      prepareWorkbook,
+      send: async (rec, share, tier, page) => {
+        const model = m[tier];
+        // #2248: Standard extraction must read outline rows again in their grid blocks.
+        const project = tier === 'fast' ? rangeProjection : prepareWorkbook;
         const { files, preparation, listing, got, listedHandles } =
-          await sendForDeals(sentOf(dealId, [rec]), false, share, model);
+          await sendForDeals(page ? [page] : sentOf(dealId, [rec]), false, share, model, undefined, false, project);
         return got.length ? { files, preparation, listing, sent: got, listedHandles } : null;
       },
       fit: (text, cited, sent) => fitConfirmed(text, cited, sent, { once: true }),
@@ -1892,7 +1892,7 @@ export function nodeAi(o: AiOptions) {
   }
   const { load: loadModelSources, sendable } = modelSourceLoading(o, keptFailure);
   const prepareWorkbook = workbookSource(o.docs, o.service.prepareWorkbook);
-  const searchWorkbookProjection = createWorkbookProjection({ prepareWorkbook }, true);
+  const searchWorkbookProjection = createWorkbookProjection({ prepareWorkbook });
   const send = modelDocumentListing({
     projectWorkbook: searchWorkbookProjection,
     load: loadModelSources, describe: describeSoon, records: (dealId) => o.docs.records(dealId),
@@ -2119,7 +2119,6 @@ export function nodeAi(o: AiOptions) {
     const left = evidence(dealId, [], found).records.filter((r) => !sentIds.has(r.docId));
     return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
-  const workbookProjection = createWorkbookProjection(agentKit);
   const rangeProjection = rangedWorkbookProjection(agentKit.prepareWorkbook);
 
   /** What an answer's read asks with, and the model it is on. */
@@ -2139,8 +2138,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<Result<Record<string, unknown> | null>> {
     const earlier = [...(asking.again?.earlier ?? []), ...(prior?.sent ?? [])];
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
-    const project = asking.kind === 'search' ? searchWorkbookProjection
-      : asking.ranges ? rangeProjection : workbookProjection;
+    const project = asking.kind === 'search' ? searchWorkbookProjection : rangeProjection;
     return withFewerChanges(async (share) => {
       const spansDeals = asking.deals.length > 1;
       const { files, preparation, listing, got, listedHandles, comparisonNotices } = await sendForDeals(
@@ -2570,10 +2568,12 @@ export function nodeAi(o: AiOptions) {
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ) => withFewerChanges((share) => check(items, sent, { ...options, share }, planned, ledger));
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
-  async function askChecklistRows(asked: Ask, fix: boolean) {
+  async function askChecklistRows(asked: Ask, fix: boolean, contract: ReturnType<typeof workbookReply>) {
     const why: Why = {};
     try {
-      const reply = await askJson<{ items?: unknown }>({ ...asked, why }, ['items'], undefined, fix);
+      const reply = await askJson<{ items?: unknown; ranges?: unknown }>(
+        { ...asked, why }, contract.keys, contract.shape, fix,
+      );
       return { reply, cut: false, error: why.error };
     } catch (error) {
       if (!isCutOff(error)) throw error;
@@ -2597,11 +2597,10 @@ export function nodeAi(o: AiOptions) {
     items: ChecklistItem[], sent: Sent[], how: CheckHow,
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ): Promise<Checked> {
-    const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, attempt } = how;
-    const project = workbookProjection;
-    const { files, preparation, listing, got, listedHandles } = await sendForDeals(
-      sent, false, share, model, undefined, false, project,
-    );
+    const { model, share, quick, redo, fix, scope, earlier, earlierSent, attempt } = how;
+    const send = (docs: Sent[]) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection);
+    const dispatch = await send(sent);
+    const { preparation, got } = dispatch;
     const standardWithhold = !quick && attempt.onReplyLoss === 'withhold';
     if (standardWithhold) recordUnavailableChecklistPreparation(sent, got, preparation, confirmedPreparationWhy);
     const admitting = redo && attempt.onReplyLoss === 'withhold';
@@ -2610,33 +2609,23 @@ export function nodeAi(o: AiOptions) {
       if (held) return held;
       if (!got.length) return null;
     }
-    const present = () => got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
     const carried = carryChecklistSources(items, earlier, earlierSent);
     const priorReads = checklistPriorReads(items, how.priorReads, earlierSent);
     extendPreparation(preparation, [...carried.values()].flat(), []);
-    const earlierFor = (id: string) => (carried.get(id) ?? []).filter(({ dealId, rec }) =>
-      preparedPresent(preparation, dealId, rec.docId));
     return dispatchChecklistRows({ items, planned, carried, priorReads, preparation, ledger, attempt, using: got,
       correction: redo && { requested: sent, redo },
       ask: async (items, using, replyPolicy) => {
-        let snapshot: ChecklistDispatchSnapshot | undefined;
-        const listed = () => preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, false));
-        const unusable = checkUnusable(items, present, earlierFor, listed, where);
-        const asked: Ask = {
-          kind: quick ? 'glance' : 'check', split: true, model, system: RULES, files, preparation,
-          prompt: checkPrompt(listing, items, quick, redo, scope?.rule, earlier), unusable,
-          captureChecklistDispatch: () => { snapshot = checklistDispatchSnapshot(items, got, carried, preparation); },
-          ...(shared ? { shared } : {}),
-          ...(cacheDocuments ? { cacheDocuments } : {}),
-        };
-        const answer = await askChecklistRows(asked, fix && !redo);
+        const state = await checklistRangeRounds(dispatch, {
+          send, items, how, carried, where, prepare: prepareWorkbook, ask: askChecklistRows, system: RULES,
+        });
+        const { answer, snapshot, listed, unusable, preparation } = state;
         if (codeOf(answer.error) === SOURCE_GONE) throw answer.error;
-        const how = { model, quick, scope, fix, unusable, ...answer };
-        if (!snapshot) return checkRowsAgainstSources(items, [], () => [], how);
+        const outcome = { model, quick, scope, fix, unusable, ...answer };
+        if (!snapshot) return checkRowsAgainstSources(items, [], () => [], outcome);
         const { current: dispatched, carried: carriedAtDispatch } = snapshot;
         if (answer.cut && replyPolicy.onReplyLoss === 'withhold') {
           const shownHandles = listed();
-          how.unusable = checkUnusable(
+          outcome.unusable = checkUnusable(
             items, () => [...dispatched], (id) => [...(carriedAtDispatch.get(id) ?? [])], () => shownHandles, where);
         }
         const shown = checklistSources(dispatched, [...carriedAtDispatch.values()].flat());
@@ -2653,7 +2642,7 @@ export function nodeAi(o: AiOptions) {
         if (blocked) return blocked;
         const sourcesFor = (id: string) =>
           checklistSources(current, (carriedAtDispatch.get(id) ?? []).filter((doc) => survived.includes(doc)));
-        return checkRowsAgainstSources(items, current, sourcesFor, how, withheld);
+        return checkRowsAgainstSources(items, current, sourcesFor, outcome, withheld);
       },
     });
   }
@@ -2669,7 +2658,7 @@ export function nodeAi(o: AiOptions) {
     items: ChecklistItem[], sent: Sent[], sourcesFor: (id: string) => Sent[],
     { model, quick, scope, fix, unusable, reply, cut, cutText, error }:
       Pick<CheckHow, 'model' | 'quick' | 'scope' | 'fix'> & { unusable: ReturnType<typeof checkUnusable> }
-      & Awaited<ReturnType<typeof askChecklistRows>>,
+      & Awaited<ReturnType<typeof checklistRangeRounds>>['answer'],
     withheld?: Map<string, Seen>,
   ): Promise<Checked> {
     const out: NonNullable<Checked> = Object.assign(withheld ?? new Map<string, Seen>(), {
@@ -3275,13 +3264,10 @@ export function nodeAi(o: AiOptions) {
       return ok({ pairs: out, ...(items ? { missed: { kind, at: lost.places(), ...cause } } : {}) });
     },
     async issuesList(i) {
-      // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
-      // are sorted into workstreams and compared with the deal's findings and each other, with no file: the whole
-      // list in one call when it fits, otherwise in parts. A point that cannot be read or sorted fails the import.
       const fast = (await models()).fast;
       const file = await issuesListFile(o, keptFailure, missingSource, i, fast);
       if (!file.ok) return file;
-      const got = await readIssuePoints(i.doc.doc, file.value, fast);
+      const got = await readIssuesList(i.doc.doc, file.value, fast, askIssueArray);
       if (!got.ok) return got;
       const read = got.value;
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
@@ -3416,20 +3402,28 @@ export function nodeAi(o: AiOptions) {
    * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
    * (#1381). Undefined when a folder stopped answering since they were chosen: it is not judged on the rest.
    */
-  async function verifyAsk(sent: Sent[], required: Set<string>, model: string, ask: string, why?: Why) {
+  async function verifyAsk(
+    sent: Sent[], required: Set<string>, model: string, ask: (shape: string) => string, why?: Why,
+  ) {
     return withFewerChanges(async (share) => {
-      const { files, preparation, listing, got } = await sendForDeals(
-        sent, false, share, model, undefined, false, workbookProjection,
-      );
-      requireDispatchedEvidence(required, sent, got, preparation);
-      if (!got.length) return undefined;
-      requirePreparedEvidence(preparation, required);
-      const prompt = `Documents:\n${listing}\n\n${ask}`;
-      const reply = await askJson<{ stands?: unknown; reason?: unknown }>({
-        kind: 'verify', model, system: `${JSON_ONLY}\n${ADVISOR_RULE}`, files, preparation, prompt, why,
-      }, ['stands']);
-      if (codeOf(why?.error) === SOURCE_GONE) throw why?.error;
-      return reply;
+      const send = (docs: Sent[]) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection);
+      const answer = await readRangeDispatch(await send(sent), {
+        send, prepare: prepareWorkbook,
+        ask: async ({ files, preparation, listing, got }, prior) => {
+          requireDispatchedEvidence(required, sent, got, preparation);
+          if (!got.length) return { sent: got, reply: null };
+          requirePreparedEvidence(preparation, required);
+          const contract = workbookReply({ shape: VERIFY_SHAPE, keys: ['stands', 'ranges'] }, got, !!prepareWorkbook);
+          const body = `Documents:\n${listing}\n\n${ask(contract.shape)}`;
+          const prompt = rangeDispatchPrompt(body, got, contract, prior);
+          const reply = await askJson({
+            kind: 'verify', model, system: `${JSON_ONLY}\n${ADVISOR_RULE}`, files, preparation, prompt, why,
+          }, contract.keys, contract.shape);
+          if (codeOf(why?.error) === SOURCE_GONE) throw why?.error;
+          return { sent: got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId)), reply };
+        },
+      });
+      return answer.reply;
     });
   }
   // by round and finding: read once for both stages
@@ -3489,7 +3483,7 @@ export function nodeAi(o: AiOptions) {
       assertEvidenceAvailable(docs.filter(({ docId }) => unavailable.has(docId))
         .map(({ docId, name }) => describeMissing(docId, unavailableSource(name))));
       if (!ready.length) return undefined;
-      const prompt = verifyFindingPrompt(f.title, original, responses, f.closed, earlier);
+      const prompt = (shape: string) => verifyFindingPrompt(f.title, original, responses, f.closed, earlier, shape);
       const reply = await verifyAsk(sentOf(dealId, ready), required, model, prompt, why);
       return verifyLook(reply);
     });
@@ -4513,6 +4507,7 @@ export function nodeAi(o: AiOptions) {
   /** documents attached to an affects question so the same reply describes them (#1442) */
   type Attached = {
     dealId: string; listing: string; files: string[]; preparation: Preparation; docs: DocRecord[]; replied: boolean;
+    got: Sent[]; listedHandles: string[]; ranges?: boolean;
     /** what the impact named without being shown, for the call that asks for it again without the files */
     refused?: string;
   };
@@ -4528,17 +4523,9 @@ export function nodeAi(o: AiOptions) {
   ): Promise<PartReply<DocRecord[] | null> | undefined> {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const text = affectsPrompt(attached.dealId, part, findings, items, attached);
-    // each try's reply as it came, to be kept if its impact names what was not shown
-    let lastReply: string | undefined;
-    const unusable = (reply: string) => {
-      lastReply = reply;
-      return false;
-    };
-    const why: Why = {};
-    const input = { kind: 'affects', split: true, model, system: JSON_ONLY, ...text, unusable, why };
-    const asked = await askCombined(input, attached);
-    const present = presentCombinedSources(attached, part, text.preparation, why);
+    const { asked, present, lastReply } = await askCombinedRanges(
+      attached, model, (source) => affectsPrompt(attached.dealId, part, findings, items, source), part,
+    );
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;
     // a reply cut off is kept as it was cut, not as the reader rebuilt it
@@ -4546,7 +4533,7 @@ export function nodeAi(o: AiOptions) {
     const lists = combinedAffectsLists(reply, cut, model, arrived, keptRejection);
     if (!lists) return undefined;
     const { descriptions, affected, impactCut } = lists;
-    await saveDescriptions(attached, text.preparation, descriptions);
+    await saveDescriptions(attached, asked.preparation, descriptions);
     if (!('affected' in reply)) return undefined;
     const whole = modelStrings({ affected }, 'affected');
     if (shownOnly(whole, these, part)) return affectedPart(present, these, whole, impactCut);
@@ -4556,6 +4543,42 @@ export function nodeAi(o: AiOptions) {
     attached.refused = named || undefined;
     return undefined;
   }
+  async function askCombinedRanges(
+    attached: Attached, model: string, promptOf: (source: Attached) => ReturnType<typeof affectsPrompt>,
+    part: DocRecord[],
+  ) {
+    let lastReply: string | undefined;
+    let last: (NonNullable<Awaited<ReturnType<typeof askCombined>>> & { preparation: Preparation }) | undefined;
+    let present = part;
+    const why: Why = {};
+    const answer = await withFewerChanges((share) => readRangeDispatch(attached, {
+      prepare: prepareWorkbook,
+      send: (docs) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection),
+      keep: keepCombinedReply,
+      ask: async (dispatch, prior) => {
+        const contract = workbookReply({
+          shape: COMBINED_SHAPE,
+          keys: ['descriptions', 'affected', 'ranges'],
+        }, dispatch.got, !!prepareWorkbook);
+        const text = promptOf({ ...attached, ...dispatch, ranges: contract.ranges });
+        const prompt = rangeDispatchPrompt(text.prompt, dispatch.got, contract, prior);
+        const input: Ask = {
+          kind: 'affects', split: true, model, system: JSON_ONLY, ...text, prompt, why,
+          unusable: (reply) => {
+            lastReply = reply;
+            return false;
+          },
+        };
+        const result = await askCombined(input, attached, contract);
+        last = result && { ...result, preparation: text.preparation };
+        present = presentCombinedSources(attached, part, text.preparation, why);
+        const sent = dispatch.got.filter(({ dealId, rec }) => preparedPresent(text.preparation, dealId, rec.docId));
+        return { sent, reply: result?.cut ? null : result?.reply ?? null };
+      },
+    }));
+    return { asked: last && { ...last, reply: answer.reply ?? last.reply }, present, lastReply };
+  }
+
   /** An impact read with no accessible arrivals cannot fall back to a read of their paths (#417). */
   function presentCombinedSources(attached: Attached, part: DocRecord[], preparation: Preparation, why: Why) {
     const present = ({ docId }: DocRecord) => preparedPresent(preparation, attached.dealId, docId);
@@ -4567,14 +4590,14 @@ export function nodeAi(o: AiOptions) {
   type Combined = { descriptions?: unknown; affected?: unknown };
   /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */
   async function askCombined(
-    input: Ask, attached: Attached,
+    input: Ask, attached: Attached, contract: ReturnType<typeof workbookReply>,
   ): Promise<{ reply: Combined | null; cut: boolean; text?: string } | undefined> {
     try {
-      const reply = await askJson<Combined>(input, ['descriptions', 'affected']);
+      const reply = await askJson<Combined>(input, contract.keys, contract.ranges ? contract.shape : undefined);
       if (codeOf(input.why?.error) !== SOURCE_GONE) attached.replied = true;
       return { reply, cut: false };
     } catch (e) {
-      if (unreachable(e)) throw e;
+      if (unreachable(e) || (contract.ranges && isTooLong(e))) throw e;
       if (!isCutOff(e)) {
         keptFailure('reading arrival descriptions', attached.dealId, e);
         return undefined;
@@ -4669,10 +4692,10 @@ export function nodeAi(o: AiOptions) {
   async function attach(
     dealId: string, docs: DocRecord[], share: ChangeShare, model: string,
   ): Promise<Attached | undefined> {
-    const sent = await sendForDeals(sentOf(dealId, docs), false, share, model);
+    const sent = await sendForDeals(sentOf(dealId, docs), false, share, model, undefined, false, rangeProjection);
     if (!sent.got.length) return undefined;
     return {
-      dealId, listing: sent.listing, files: sent.files, preparation: sent.preparation,
+      dealId, ...sent,
       docs: sent.got.map((s) => s.rec), replied: false,
     };
   }

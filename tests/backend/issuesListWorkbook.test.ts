@@ -1,52 +1,93 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { directWorkbookReader, storable } from '../../src/backend/modelDocuments';
-import { issuesListFile } from '../../src/backend/modelSourceLoading';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
-import type { Sheet } from '../../src/domain/sheets';
-import { expectOk } from '../expectOk';
-import { memoryFolder } from '../adapters/memoryFolder';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
+import { doc, Mem, setup, val } from './reviewKit';
 
-// #2248: an issues list is read in one call with no range tools, so every row of it must reach the model.
-async function uploaded(sheets: Sheet[]) {
+type Point = { text: string; n?: string; sheet: string; cell: string };
+
+async function importGrid(grid: string[][], extract: (text: string, round: number) => Point[]) {
+  const record = doc(201, 'Issues.xlsx');
+  const sheets = [{ name: 'Issues', grid }];
+  const bytes = modelWorkbookFixture(sheets);
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const service = Object.assign(new StandInService(), { prepareWorkbook: directWorkbookReader(convert) });
-  const rawUpload = service.upload.bind(service);
-  service.upload = async (file) => rawUpload({ ...file, ...(await storable(file, convert, true)) });
-  const local = memoryFolder();
-  const folder = { ...local, write: (key: string, value: string) => { local.files.set(key, value); } };
-  const keeper = new StoreKeeper(service, folder, { recheckMs: 0 });
-  const bytes = modelWorkbookFixture(sheets);
-  const doc = { docId: 'doc_000000000000000000000001', doc: 'Issues.xlsx' };
-  const preview = { docId: doc.docId, name: doc.doc, read: () => bytes };
-  const o = { docs: { wanted: async () => [], wantedPreview: () => preview }, keeper, service } as never;
-  const file = await issuesListFile(o, () => {}, () => {}, { dealId: 'd1', doc, bytes } as never, 'fast');
-  return { service, file };
+  const upload = service.upload.bind(service);
+  service.upload = async (file) => upload({ ...file, ...await storable(file, convert, true) });
+  const reads: string[] = [];
+  service.script = (call) => {
+    if (!call.files.length) {
+      const named = /For each of points ([P\d, ]+):/.exec(call.prompt);
+      const points = named ? named[1].split(', ') : [...call.prompt.matchAll(/^(P\d+): /gm)].map((m) => m[1]);
+      return JSON.stringify({ points: points.map((p) => ({ p: Number(p.slice(1)), workstream: 'Legal' })) });
+    }
+    const [file] = call.files;
+    reads.push(file.text);
+    return JSON.stringify({ points: extract(file.text, reads.length) });
+  };
+  const s = setup(() => ({}), { d1: [record] }, {
+    service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
+    wanted: async () => [{ docId: record.docId, name: record.name, read: () => bytes }],
+  });
+  const result = await s.ai.issuesList!({
+    dealId: 'd1', doc: { doc: record.name, docId: record.docId }, findings: [], workstreams: ['Legal'],
+  });
+  return { reads, result };
 }
 
-it('uploads every point of an issues-list workbook larger than the cell budget', async () => {
-  const grid = Array.from({ length: 2001 }, (_, index) => [`Point ${index + 1}`]);
-  const { service, file } = await uploaded([{ name: 'Issues', grid } as Sheet]);
-  expectOk(file);
-  const sent = new TextDecoder().decode([...service.files.values()][0].bytes);
-  expect(sent).toContain('Point 2001');
-  expect(sent).not.toContain('Rectangles not shown');
+it.each([1, 2, 14])('reads every issues-list range with %i columns and keeps points once', async (width) => {
+  const rows = width === 14 ? 201 : 2001;
+  const grid = Array.from({ length: rows }, (_, row) => [
+    width === 14 && !row ? 'Issue' : `Point ${row + 1}`,
+    ...(width > 1 ? [row ? String(row) : 'Reference'] : []),
+    ...Array.from({ length: width === 14 ? 12 : 0 }, (_, column) => `Person ${column + 1}, row ${row + 1}`),
+  ]);
+  const { reads, result } = await importGrid(grid, (text, round) => {
+    const points = [...text.matchAll(/^(\d+): (Point \d+)(?:\t.*)?$/gm)].map((match) => ({
+      n: '', text: match[2], sheet: 'Issues', cell: `A${match[1]}`,
+    }));
+    if (width === 2 && round === 2) {
+      return [{ sheet: 'Issues', cell: 'A1', text: 'Outline only' }];
+    }
+    return [...points, points[0]];
+  });
+  expect(reads).toHaveLength(width === 2 ? 4 : 2);
+  if (width === 2) expect(reads[2]).toBe(reads[1]);
+  const shown = new Set(reads.join('\n').split('\n'));
+  for (const [index, row] of grid.entries()) expect(shown.has(`${index + 1}: ${row.join('\t')}`)).toBe(true);
+  expect(val(result).points.map(({ text }) => text)).toEqual(
+    grid.map(([point]) => point).filter((point) => point !== 'Issue'),
+  );
 });
 
-// A layout with one column per person raising issues: every person's column and every row reach the model whole.
-it('uploads every row and every person column of a one-column-per-person issues list', async () => {
-  const people = Array.from({ length: 12 }, (_, index) => `Person ${index + 1}`);
-  const grid = [['No.', 'Issue', ...people], ...Array.from({ length: 200 }, (_, row) => [
-    String(row + 1), `Issue text ${row + 1}`, ...people.map((_, column) => (
-      (row + column) % 5 === 0 ? `Comment ${row + 1} from person ${column + 1}` : '')),
-  ])];
-  const { service, file } = await uploaded([{ name: 'Issues', grid } as Sheet]);
-  expectOk(file);
-  const sent = new TextDecoder().decode([...service.files.values()][0].bytes);
-  for (const row of [1, 100, 200]) expect(sent).toContain(`Issue text ${row}`);
-  for (const column of [1, 12]) expect(sent).toContain(`from person ${column}`);
-  expect(sent).toContain('Person 12');
-  expect(sent).not.toContain('Rectangles not shown');
+it('keeps separate numbered points in one cell and removes a repeated point', async () => {
+  const first = { n: 'a', text: 'Supply the permit.', sheet: 'Issues', cell: 'A1' };
+  const second = { ...first, n: 'b', text: 'Confirm renewal.' };
+  const { result } = await importGrid([['a. Supply the permit. b. Confirm renewal.']], () => [first, second, first]);
+  expect(val(result).points.map(({ text }) => text)).toEqual([first.text, second.text]);
+});
+
+it('fails an issues-list import with the failed range and provider reason', async () => {
+  const grid = Array.from({ length: 2001 }, () => ['Supply the permit.']);
+  const { result } = await importGrid(grid, (_text, round) => {
+    if (round > 1) throw new Error('Provider refused permit list');
+    return [{ sheet: 'Issues', cell: 'A1', text: 'Supply the permit.' }];
+  });
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain('Provider refused permit list');
+  expect(JSON.stringify(result)).toContain('2001');
+});
+
+it.each([1, 1001])('retries invalid issue locations on a two-row sheet with %i columns', async (width) => {
+  const grid = [['Supply the permit.'], Array.from({ length: width }, () => 'Terms')];
+  const point = { sheet: 'Issues', cell: 'A1', text: 'Supply the permit.' };
+  const { result, reads } = await importGrid(grid, (_, round) => {
+    if (round === 1) return [point, { ...point, cell: 'A999', text: 'Wrong row' }];
+    if (round === 2) return [point, { ...point, sheet: 'Missing', text: 'Wrong sheet' }];
+    return round === 3 ? [point] : [];
+  });
+  expect(val(result).points.map(({ text }) => text)).toEqual([point.text]);
+  expect(reads).toHaveLength(width === 1 ? 3 : 4);
 });

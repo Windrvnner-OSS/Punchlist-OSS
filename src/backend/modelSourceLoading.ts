@@ -9,7 +9,7 @@ import type { DocRecord } from './documents';
 import { sha256 } from '../domain/sha256';
 import type { WantedDoc } from './storeKeeper';
 import { MissingSourceRead, unavailableSource } from './presence';
-import type { AgentKit } from './agentKit';
+import type { AgentKit, Sent } from './agentKit';
 import type { ModelService } from './service';
 import { isStorableWorkbook } from './modelDocuments';
 import type { WorkbookPage } from './modelWorkbook';
@@ -89,35 +89,47 @@ export function modelSourceLoading(
   return { load: loadModelSources, sendable };
 }
 
-/** An issues list is read in one call with no range tools, so a workbook goes whole, never paged (#2248). */
-async function wholeWorkbookSource(doc: WantedDoc, prepare?: ModelService['prepareWorkbook']): Promise<WantedDoc> {
-  if (!prepare || !isStorableWorkbook(doc.name)) return doc;
-  const page = await prepare({ name: doc.name, bytes: await doc.read() }, undefined, true);
-  if (!page.ok) throw resultError(page.error);
-  const bytes = new TextEncoder().encode(page.value.text);
-  return { ...doc, variant: sha256(bytes), uploadName: `${doc.name}.txt`, read: () => bytes };
-}
-
 // #1739: Preview supplies the source bytes without adding an attachment to the deal.
 export async function issuesListFile(
   o: Pick<AiOptions, 'docs' | 'keeper' | 'service'>, keptFailure: KeepFailure, missingSource: MissingSource,
   input: Parameters<NonNullable<AiService['issuesList']>>[0], model: string,
 ) {
   const { dealId, doc, bytes } = input;
+  const record: Sent = {
+    dealId, rec: { docId: doc.docId, name: doc.doc, rel: doc.doc, folder: '', hash: '', size: bytes?.length ?? 0 },
+  };
   try {
     const preview = bytes && o.docs.wantedPreview?.(doc, bytes);
     const sources = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId], 'model');
-    const wanted = await Promise.all(sources.map((source) => wholeWorkbookSource(source, o.service.prepareWorkbook)));
-    const file = (await o.keeper.ensure(wanted, undefined, undefined, model))[doc.docId];
-    if (!file) {
-      const cause = `${doc.doc} left this PC's copy or is not available here.`;
-      missingSource({ dealId, rec: doc }, cause);
-      return fail({ kind: 'failed', message: 'The file could not be read', cause });
-    }
-    const preparation = bytes ? undefined : prepareSources([{ dealId, rec: doc, file }]);
-    return ok({ files: [file], preparation });
+    const prepare = issueWorkbookReader(sources[0], o.service.prepareWorkbook);
+    const page = prepare && await prepare(record);
+    if (page && !page.ok) throw resultError(page.error);
+    const send = (workbook?: WorkbookPage) => sendIssuesListPage(o.keeper, sources, record, model, !!bytes, workbook);
+    const file = await send(page?.value);
+    if (file) return ok({ ...file, prepare, send });
+    const cause = `${doc.doc} left this PC's copy or is not available here.`;
+    missingSource({ dealId, rec: doc }, cause);
+    return fail({ kind: 'failed', message: 'The file could not be read', cause });
   } catch (error) {
     keptFailure('sending issues list', doc.docId, error);
     return failure(error, 'The file could not be read');
   }
+}
+
+function issueWorkbookReader(source: WantedDoc | undefined, prepare?: ModelService['prepareWorkbook']) {
+  if (!source || !isStorableWorkbook(source.name)) return;
+  return workbookSource({ wanted: async () => [source] }, prepare);
+}
+
+async function sendIssuesListPage(
+  keeper: AiOptions['keeper'], sources: WantedDoc[], record: Sent, model: string,
+  preview: boolean, workbook?: WorkbookPage,
+) {
+  const wanted = sources.map((source) => wantedWorkbook(source, workbook));
+  const { rec } = record;
+  const doc = { ...record, workbook };
+  const file = (await keeper.ensure(wanted, undefined, undefined, model))[rec.docId];
+  if (!file) return;
+  const preparation = preview ? undefined : prepareSources([{ ...doc, file }]);
+  return { files: [file], preparation, sent: [doc] };
 }

@@ -284,7 +284,7 @@ export class AgentRun {
         continue;
       }
       const doc: Sent = { dealId: kept.dealId, rec };
-      if (kept.wholeWorkbook) doc.workbook = wholeWorkbookPage();
+      if (kept.wholeWorkbook) doc.workbook = wholeWorkbookPage('', kept.shown);
       else if (kept.shown) doc.workbook = { text: '', remaining: [], partial: true, shown: kept.shown };
       if (this.opened.some((x) => sameDoc(x, doc))) continue;
       this.opened.push(doc);
@@ -510,10 +510,10 @@ export class AgentRun {
   }
 }
 
-/** Cells an earlier read of this workbook showed stay citable; an earlier whole read shows every cell (#2248). */
+/** Keep all cells shown so far, bounded by a known whole read (#2248). */
 export function withEarlierCoverage(earlier?: WorkbookPage, page?: WorkbookPage): WorkbookPage | undefined {
-  if (!page) return earlier;
-  if (earlier?.whole || page.whole) return { ...page, whole: true, shown: undefined, remaining: [] };
-  if (!earlier?.shown || !page.shown) return page;
+  if (!page || (earlier?.whole && page.whole && !page.shown)) return earlier;
+  if (earlier?.whole && !page.whole) return { ...page, whole: true, shown: earlier.shown, remaining: [] };
+  if (page.whole || !earlier?.shown || !page.shown) return page;
   return { ...page, shown: [...earlier.shown, ...page.shown] };
 }

@@ -236,10 +236,11 @@ it.each([true, false])('fits report citations to the workbook sent on a direct r
   const report = doc(201, 'Independent Engineer Report.xlsx');
   const limit = control.limits.workbookCells;
   const grid = Array.from({ length: limit + 1 }, (_, index) => [`Missing consent for parcel ${index + 1}`]);
-  const sheets = [{ name: 'Issues', grid }];
+  const sheets = [{ name: 'Issues', grid }, { name: 'Annex', grid: [['Additional consent']] }];
   const bytes = modelWorkbookFixture(sheets);
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const service = new StandInService();
+  service.offered.standard = service.offered.fast;
   if (direct) Object.assign(service, { prepareWorkbook: directWorkbookReader(convert) });
   const upload = service.upload.bind(service);
   service.upload = async (file) => upload({ ...file, ...await storable(file, convert, direct) });
@@ -247,12 +248,16 @@ it.each([true, false])('fits report citations to the workbook sent on a direct r
   service.reports = (call) => {
     if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
     reads.push(...call.files.map(({ text }) => text));
+    if (reads.at(-1)?.includes('Sheet "Annex" (rows 1–1')) return '{"issues":[]}';
+    // The last block cannot cite row 1 even though the outline and the first call both showed it.
+    const visible = direct ? [reads.at(-1)?.includes(grid[limit][0]) ? limit + 1 : limit] : [limit, limit + 1];
+    if (direct && reads.length === 2) visible.push(1);
     return JSON.stringify({
       advisor: 'Independent engineer',
       issues: [{
         title: 'Missing consents',
-        body: ['The engineer flagged missing consents. [^1] [^2]'],
-        sources: [limit, limit + 1].map((row) => ({
+        body: [visible.map((row, index) => ({ sentence: grid[row - 1][0], cites: [index + 1] }))],
+        sources: visible.map((row) => ({
           doc: report.docId, sheet: 'Issues', cell: `A${row}`, quote: grid[row - 1][0],
         })),
       }],
@@ -269,10 +274,59 @@ it.each([true, false])('fits report citations to the workbook sent on a direct r
   val(await s.ai.firstPass('d1'));
   await s.ai.settled();
   const findings = val(await s.repo.list('finding', 'd1'));
-  expect(findings).toHaveLength(1);
-  const finding = findings[0].envelope.data as Finding;
+  expect(reads).toHaveLength(direct ? 4 : 1);
+  if (direct) expect(reads[3]).toContain('1: Additional consent');
   expect(reads[0]).toContain(grid[limit - 1][0]);
   expect(reads[0].includes(grid[limit][0])).toBe(!direct);
-  const shown = direct ? [limit] : [limit, limit + 1];
-  expect(finding.sources.map(({ loc }) => loc)).toEqual(shown.map((row) => `Issues!A${row}`));
+  const places = findings.flatMap(({ envelope }) => (envelope.data as Finding).sources.map(({ loc }) => loc));
+  expect(places).toEqual([limit, limit + 1].map((row) => `Issues!A${row}`));
+});
+
+function workbookReport(answer: (n: number, id: string) => unknown) {
+  const report = doc(201, 'Engineer.xlsx');
+  const grid = Array.from({ length: control.limits.workbookCells }, (_, index) => [`Parcel ${index + 1}`]);
+  const sheets = [{ name: 'Cover', grid }, { name: 'Cover$', grid: [['Permit renewal']] }];
+  const prepare = directWorkbookReader(Object.assign(async () => '', { id: 'test', sheets: async () => sheets }));
+  const file = { name: report.name, bytes: modelWorkbookFixture(sheets) };
+  const { k, findings } = kit([report], { answer: ({ n }) => answer(n, report.docId) });
+  k.prepareWorkbook = (_doc, options) => prepare(file, options);
+  const send = k.send;
+  k.send = async (rec, share, tier, page) => {
+    const dispatch = (await send(rec, share, tier))!;
+    const first = { dealId: 'd1', rec, workbook: val(await prepare(file)) };
+    return { ...dispatch, sent: [page ?? first] };
+  };
+  return { k, report, findings };
+}
+
+it('raises a new issue at the same place only on its first report page', async () => {
+  const { k, report, findings } = workbookReport((n, id) => {
+    const issue = (title: string, sheet: string) => ({
+      title, body: [title + ' [^1]'], sources: [{ doc: id, sheet, cell: 'A1', quote: title }],
+    });
+    const first = issue('Consent', 'Cover');
+    return { issues: n === 1 ? [first] : [issue('Consent again', 'Cover'), issue('Consent', 'Cover$')] };
+  });
+  k.fit = async (text, cited) => ({
+    text, invalid: [],
+    sources: (cited ?? []).map(({ sheet, cell }) => ({
+      doc: report.name, docId: report.docId, loc: `${sheet}!${cell}`, quote: text,
+    })),
+  });
+  const newId = vi.spyOn(k, 'newId');
+  const line = await read(k, report, [], true);
+  expect(newId).toHaveBeenCalledTimes(2);
+  expect([...findings.values()].map(({ title }) => title)).toEqual(['Consent', 'Consent']);
+  expect(line).toMatchObject({ issues: [{ title: 'Consent' }, { title: 'Consent' }] });
+});
+
+it.each([false, true])('joins report decisions across sheets (not a report: %s)', async (notReport) => {
+  const { k, report } = workbookReport((n) => {
+    if (notReport) return { report: false };
+    return n === 1 ? { issues: [], dropped: ['E1'] } : { issues: [{ still: 'E1' }] };
+  });
+  const prior = { title: 'Permit renewal', finding: 'f_renew' };
+  const line = await read(k, report, [{ doc: 'earlier', advisor: 'Engineer', issues: [prior] }], true);
+  if (notReport) expect(line).toBe('not');
+  else expect(line).toMatchObject({ issues: [prior], dropped: [] });
 });

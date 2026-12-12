@@ -1,4 +1,5 @@
-import { failureText, errorText } from '../domain/result';
+import { chained } from '../domain/errors';
+import { failureText, errorText, resultValue } from '../domain/result';
 import type { SheetPreviewOptions } from '../ports/sheetRead';
 import { sameDoc } from './agentBatches';
 import type { AgentKit, Sent, WorkbookProjection } from './agentKit';
@@ -17,7 +18,7 @@ type Prepare = NonNullable<AgentKit['prepareWorkbook']>;
 
 const RANGE_SHAPE = '{"docs":["…"],"sheet":"…","rows":{"first":1,"last":2},"columns":{"first":1,"last":3}}';
 
-function rangeReplyShape(shape: string): string {
+export function rangeReplyShape(shape: string): string {
   return shape.replace(/}\s*$/, `, "ranges": [${RANGE_SHAPE}]}`);
 }
 
@@ -95,6 +96,7 @@ function requestKey(handle: string, { sheet, rows, columns }: SheetPreviewOption
 }
 
 function mergeRangePage(earlier: WorkbookPage, page: WorkbookPage): WorkbookPage {
+  if (page.whole) return withEarlierCoverage(earlier, page)!;
   const fresh = page.shown && earlier.shown ? unshown(page.shown, earlier.shown) : page.shown;
   const merged = withEarlierCoverage(earlier, { ...page, shown: fresh })!;
   return withUnshownRanges({ ...merged, remaining: earlier.remaining });
@@ -114,27 +116,31 @@ export function rangedWorkbookProjection(prepare?: Prepare): WorkbookProjection 
   };
 }
 
-async function readRange(doc: Sent, options: SheetPreviewOptions, prepare: Prepare, notes: string[]) {
+type RangeRead = { prepare: Prepare; notes: string[]; exhaustive?: boolean };
+
+async function readRange(doc: Sent, options: SheetPreviewOptions, { prepare, notes, exhaustive }: RangeRead) {
   try {
     const page = await prepare(doc, options);
+    if (exhaustive) return resultValue(page);
     if (page.ok) return page.value;
     notes.push(`${JSON.stringify(options)}: ${failureText(page.error)}`);
   } catch (error) {
+    if (exhaustive) throw chained(`${doc.rec.name} ${JSON.stringify(options)}`, error);
     notes.push(`${JSON.stringify(options)}: ${errorText(error)}`);
   }
 }
 
 // #2248: Validate a large request through the reader before advancing past an already shown page.
 async function readUnshownRange(
-  doc: Sent, options: SheetPreviewOptions, previous: WorkbookPage, prepare: Prepare, notes: string[],
+  doc: Sent, options: SheetPreviewOptions, previous: WorkbookPage, read: RangeRead,
 ) {
-  const page = await readRange(doc, options, prepare, notes);
+  const page = await readRange(doc, options, read);
   if (!page || !previous.shown) return;
   if (!page.shown || unshown(page.shown, previous.shown).length) return page;
   const { sheet, rows, columns } = options;
   if (!sheet || !rows || !columns) return;
   const [next] = unshown([{ sheet, rows, columns }], previous.shown);
-  if (next) return readRange(doc, next, prepare, notes);
+  if (next) return readRange(doc, next, read);
 }
 
 export function keepRangeAnswer(reply: Record<string, unknown>, previous?: Record<string, unknown>) {
@@ -159,7 +165,7 @@ export function rangeRevision(reply: Record<string, unknown>, notes?: string[]):
 
 export async function readRequestedRanges(
   parsed: ParsedRequests, resolve: (handle: string) => Sent | undefined, prepare: Prepare,
-  earlier: Sent[], handled: Set<string>,
+  earlier: Sent[], handled: Set<string>, exhaustive?: boolean,
 ): Promise<{ added: Sent[]; notes: string[] }> {
   const notes: string[] = [];
   const added: Sent[] = [];
@@ -183,7 +189,7 @@ export async function readRequestedRanges(
     const source = sourceKey(doc.dealId, doc.rec.docId);
     const previous = latest.get(source) ?? doc.workbook;
     if (covered(options, previous)) continue;
-    const page = await readUnshownRange(doc, options, previous, prepare, notes);
+    const page = await readUnshownRange(doc, options, previous, { prepare, notes, exhaustive });
     if (!page) continue;
     const workbook = mergeRangePage(previous, page);
     latest.set(source, workbook);
