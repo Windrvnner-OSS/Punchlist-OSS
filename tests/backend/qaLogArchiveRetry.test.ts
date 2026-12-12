@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { saveLog, sha256 } from '../../src/backend/qaLogFolder';
-import { tmp } from './docsKit';
+import { folder as qaFolder } from './qaLogFolderFixture';
 
 it.each(['EBUSY', 'EPERM', 'EACCES'])('allows a retry after an archive exclusive open is refused (%s)', (code) => {
-  const folder = tmp();
+  const folder = qaFolder();
   const file = 'Q&A.csv';
   const original = Buffer.from('original log');
   const live = path.join(folder, file);
@@ -34,7 +34,7 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('allows a retry after an archive exclusive
 });
 
 it('does not report a safe retry when a refused archive open may have created a file', () => {
-  const folder = tmp();
+  const folder = qaFolder();
   const file = 'Q&A.csv';
   const original = Buffer.from('original log');
   const live = path.join(folder, file);
