@@ -7,6 +7,31 @@ export type BlacklineDoc = Pick<DocRecord,
   'docId' | 'name' | 'folder' | 'rel' | 'relations' | 'stated' | 'times'
   | 'summary' | 'undescribed' | 'relationAttempt'>;
 export type BlacklinePairs = ReadonlyMap<string, string | false>;
+export type FamilyPairing =
+  | { kind: 'backing'; versionId: string }
+  | { kind: 'paired'; original: readonly string[]; clean: readonly string[] }
+  | { kind: 'unresolved' | 'standalone' | 'alternate' };
+export type ReportPairs = ReadonlyMap<string, string | false | FamilyPairing>;
+
+export function familyCleanDraft(
+  comparison: string, storedPairing: FamilyPairing, links: readonly LinkRead[],
+): string | null {
+  if (storedPairing.kind !== 'paired') return null;
+  const { original, clean } = storedPairing;
+  const sides = new Set([...original, ...clean]);
+  const relevant = links.filter(({ link, inConflict }) => !inConflict
+    && (link.docId === comparison || sides.has(link.docId))).map(({ link }) => link);
+  if (relevant.some(({ mode }) => mode === 'alone')) return null;
+  const group = relevant.find(({ docId, mode }) => docId === comparison && mode === 'linked')?.family;
+  const chosen = relevant.filter(({ docId, current }) => sides.has(docId) && current);
+  if (chosen.length) return chosen.length === 1 ? chosen[0].docId : null;
+  const choices = relevant.filter(({ docId, mode, family }) =>
+    sides.has(docId) && mode === 'linked' && !!group && group === family);
+  if (choices.length > 1) return null;
+  if (choices.length === 1) return choices[0].docId;
+  return group ? null : clean[0] ?? null;
+}
+
 export type Against = 'own' | 'unknown';
 
 export const isBlackline = (doc: Pick<DocRecord, 'relations'>) => doc.relations?.comparison !== undefined;

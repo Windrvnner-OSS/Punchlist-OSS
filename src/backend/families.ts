@@ -31,7 +31,30 @@ interface FamilyEdge {
   reason: string;
 }
 
+export interface ComparisonBacking {
+  scope: 'full' | 'partial';
+  original: string | null;
+}
+
+export interface FamilyVersion {
+  id: string;
+  renditions: readonly string[];
+  completeness: 'complete' | 'partial';
+  backing?: ComparisonBacking;
+  attachments?: readonly string[];
+}
+
+export interface FamilyDecision {
+  versions: readonly FamilyVersion[];
+  latestVersionId?: string;
+  lastCompleteVersionId?: string;
+  attachments?: readonly string[];
+}
+
 export interface Family {
+  versions?: readonly FamilyVersion[];
+  latestVersionId?: string;
+  lastCompleteVersionId?: string;
   name: string;
   drafts: FamilyDraft[];
   linked: boolean;
@@ -86,7 +109,7 @@ function automaticFamilyName(drafts: readonly FamilyDraft[]): string {
 }
 
 /** Comparisons are not clean drafts, regardless of which direction proposed a same-draft edge. */
-export function automaticFamilies(docs: readonly Draft[]): Family[] {
+function relationFamilies(docs: readonly Draft[]): Family[] {
   const clean = docs.filter(({ relations }) => !relations?.comparison);
   const edges = acceptedEdges(clean);
   const root = connectedRoots(edges.map(({ from, to }) => [from, to]));
@@ -104,6 +127,43 @@ export function automaticFamilies(docs: readonly Draft[]): Family[] {
     }));
 }
 
-export function families(docs: readonly Draft[], links: readonly LinkRead[] = []): Family[] {
-  return applyFamilyLinks(docs, links).families;
+/** Apply validated decisions to the roster remaining after explicit links and unlinks. */
+export function automaticFamilies(docs: readonly Draft[], decisions?: readonly FamilyDecision[]): Family[] {
+  if (!decisions) return relationFamilies(docs);
+  const byId = new Map(docs.map((doc) => [doc.docId, familyDraft(doc)]));
+  return decisions.flatMap((decision) => decidedFamily(decision, byId));
+}
+
+function decidedFamily(decision: FamilyDecision, byId: ReadonlyMap<string, FamilyDraft>): Family[] {
+  const versions = decision.versions.flatMap((version) => {
+    const renditions = version.renditions.filter((id) => byId.has(id));
+    if (!renditions.length) return [];
+    const attachments = (version.attachments ?? (version.id === decision.latestVersionId ? decision.attachments : []))
+      ?.filter((id) => byId.has(id));
+    return [{ ...version, renditions, attachments }];
+  });
+  const drafts = versions.flatMap(({ renditions }) => renditions.map((id) => byId.get(id)!));
+  if (drafts.length < 2 || drafts.every(({ gone }) => gone)) return [];
+  const storedSizes = new Map(decision.versions.map(({ id, renditions }) => [id, renditions.length]));
+  const unchanged = versions.length === decision.versions.length
+    && versions.every(({ id, renditions }) => storedSizes.get(id) === renditions.length);
+  const latest = versions.find(({ id }) => id === decision.latestVersionId);
+  const latestVersionId = unchanged && latest?.renditions.some((id) => !byId.get(id)?.gone)
+    ? latest.id : undefined;
+  const lastComplete = versions.find(({ id, completeness, renditions }) => id === decision.lastCompleteVersionId
+    && completeness === 'complete' && renditions.some((docId) => !byId.get(docId)?.gone));
+  const lastCompleteVersionId = lastComplete?.id;
+  const current = versions.find(({ id }) => id === latestVersionId)?.renditions;
+  return [{
+    name: automaticFamilyName(drafts), drafts: drafts.map((draft) => ({
+      ...draft, current: !draft.gone && (current?.includes(draft.docId) ?? false),
+    })),
+    versions, latestVersionId, lastCompleteVersionId, linked: false, chosen: false, selectedDocId: null,
+  }];
+}
+
+export function families(
+  docs: readonly Draft[], links: readonly LinkRead[] = [], decisions?: readonly FamilyDecision[],
+): Family[] {
+  return applyFamilyLinks(docs, links, decisions).families;
 }

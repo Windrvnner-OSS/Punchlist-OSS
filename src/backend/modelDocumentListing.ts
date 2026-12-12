@@ -4,6 +4,7 @@ import { chatAttachments } from './chatAttachments';
 import { noted } from '../ports/errorNotes';
 import type { DealDoc, Sent } from './agentKit';
 import type { DocRecord } from './documents';
+import { backingLabel } from './familyClues';
 import type { ChangeShare } from './limits';
 import type { Against, BlacklinePairs } from './blacklines';
 import { docHandle } from './recordIds';
@@ -153,13 +154,18 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
       + 'so its wording is proposed, not agreed.');
   }
   lines.push(...annotations);
-  if (deal.kinds.pairs.has(rec.docId)) lines.push(listBlackline(port, deal, doc, out));
+  if (doc.reportBacking) {
+    lines.push(`  ${id}: ${backingLabel(doc.reportBacking.scope)}. Cite it as comparison-backed evidence.`);
+  } else if (deal.kinds.pairs.has(rec.docId)) {
+    lines.push(listBlackline(port, deal, doc, out));
+  }
   const text = lines.join('\n');
   out.lines.push(text);
   out.files.push(file);
   out.got.push(doc);
   out.handles.push(id);
-  out.sources.push({ ...doc, file, listing: text, requires: cleanDependency(deal, rec) });
+  const requires = doc.reportBacking ? undefined : cleanDependency(deal, rec);
+  out.sources.push({ ...doc, file, listing: text, requires });
 }
 
 function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSource['requires'] {

@@ -469,10 +469,18 @@ export interface DocListing {
   /** set only when the service rejected the document on every try (#1661) */
   unreadable?: { at: string; error: string; service: string };
 }
+interface DraftVersionDetails {
+  renditionIds?: readonly string[];
+  attachmentIds?: readonly string[];
+  completeness?: 'complete' | 'partial';
+  comparisonScope?: 'full' | 'partial';
+}
 export interface DraftFamily {
   name: string;
   mode: 'auto' | 'linked';
-  drafts: { docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[] }[];
+  drafts: (DraftVersionDetails & {
+    docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[];
+  })[];
 }
 interface FamilyLinkVersion {
   id: string;
@@ -495,7 +503,7 @@ export interface DocPlaceRef {
   /** The last recorded place of a document no longer seen in the deal. */
   gone?: true;
 }
-export interface DraftRef {
+export interface DraftRef extends DraftVersionDetails {
   doc: string;
   docId: string;
   date: string | null;

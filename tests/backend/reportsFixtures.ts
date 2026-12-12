@@ -1,3 +1,4 @@
+import { stripMarkers } from '../../src/domain/cite';
 import { citedFixtureReply } from './citationModel';
 // What the advisor-report tests share: the Relecloud room as the document service lists it, the issues a stand-in
 // advisor raises in each report, the stand-in models' replies, and a kit over memory for the reports sweep.
@@ -186,9 +187,12 @@ export function kit(
           docId: sent[0].rec.docId,
           loc: `p. ${c.page}`,
           quote: String(c.quote ?? ''),
+          ...(c.quote ? { quoteConfirmed: true as const } : {}),
         })),
     }),
-    findings: async () => [...findings.values()].map(({ issue: _i, ...f }) => f),
+    findings: async () => [...findings.values()].map(({ issue, ...f }) => ({
+      ...f, ...(issue ? { evidence: { body: issue.body.map(stripMarkers), sources: issue.sources } } : {}),
+    })),
     raise: async (id, issue) => {
       if (!findings.has(id)) findings.set(id, { id, title: issue.title, report: issue.report, issue });
       return true;

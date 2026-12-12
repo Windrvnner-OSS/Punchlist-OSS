@@ -58,7 +58,7 @@ it('keeps pending drafts in report families but not in the sweep', () => {
     hash: 'next', size: 1,
   };
   const result = reportCandidates([first, next], {
-    where: (record) => record.rel, shut: new Set<string>(), blacklines: new Set<string>(),
+    where: (record) => record.rel, shut: new Set<string>(), blacklines: new Map(),
     pending: new Set(['first']),
   });
   expect(result.docs.map(({ docId }) => docId)).toEqual(['next']);

@@ -3,6 +3,7 @@
  * findings it compares a report with, and the kit of services the backend gives it.
  */
 import type { familyPresencePart, Preparation } from './presentSources';
+import type { ComparisonBacking, FamilyVersion } from './families';
 import type { DocRecord } from './documents';
 import type { Sent, Cited, FittedAnswer, Unusable } from './agentKit';
 import type { Source } from '../domain/model';
@@ -65,6 +66,7 @@ export interface Known {
   title: string;
   /** the document id of the report whose read raised it, when one did */
   report?: string;
+  evidence?: { body: string[]; sources: Source[] };
   closed?: boolean;
   /** a person deleted it: an issue it covers is not raised again */
   deleted?: boolean;
@@ -111,7 +113,14 @@ export interface ReportKit {
   earlier: Map<string, string[]>;
   /** The shared family clues for the report read. */
   family?: (docId: string) => {
-    text: string; selected: string | null; handles: string[]; prepared?: ReturnType<typeof familyPresencePart>;
+    text: string;
+    selected: string | null;
+    handles: string[];
+    currentRenditions?: readonly string[];
+    latestBacking?: ComparisonBacking;
+    lastCompleteVersionId?: string;
+    versions?: readonly FamilyVersion[];
+    prepared?: ReturnType<typeof familyPresencePart>;
   } | undefined;
   /** the deal's check log, as written so far */
   lines: () => Promise<ReportLine[]>;

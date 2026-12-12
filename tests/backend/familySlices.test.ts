@@ -123,7 +123,7 @@ it('keeps incompatible overlapping checked cliques separate and accepts a single
   await expect(readFamilySlice(context, async () => ({ text: payload([['D1', 'D2'], ['D2', 'D3']]) })))
     .resolves.toEqual({ families: [], comparisons: [] });
   await expect(readFamilySlice(context, async () => ({ text: payload([['D1', 'D2']]) })))
-    .resolves.toMatchObject({ families: [['a', 'b']] });
+    .resolves.toMatchObject({ families: [{ versions: [{ id: 'a' }, { id: 'b' }] }] });
 });
 
 it('rejects ordinary comparison membership and accepts only checked comparison scope and sides', async () => {
@@ -151,4 +151,17 @@ it('retries a provider cutoff and preserves the terminal provider error without 
   });
   expect(send).toHaveBeenCalledTimes(2);
   expect(write).not.toHaveBeenCalled();
+});
+
+it('retains checked version membership in an accepted slice outcome', async () => {
+  const context = await setup();
+  const outcome = await readFamilySlice(context, async () => ({ text: payload([['D1', 'D2']]) }));
+  expect(outcome).toMatchObject({
+    families: [{
+      versions: [
+        { id: 'a', renditions: ['a'], completeness: 'complete' },
+        { id: 'b', renditions: ['b'], completeness: 'complete' },
+      ],
+    }],
+  });
 });

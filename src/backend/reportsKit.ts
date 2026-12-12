@@ -5,23 +5,137 @@
 import { noted } from '../ports/errorNotes';
 import { chained } from '../domain/errors';
 import { TIMER_MAX } from '../control';
-import { citedParagraphsFromModel } from '../domain/cite';
+import { citedParagraphsFromModel, renderPieces, stripMarkers } from '../domain/cite';
 import { settled } from '../domain/result';
 import { checkPlacedSources, presentPlacedModelText } from './presentCitations';
 import {
   extendPreparation, familyPresencePart, preparedPresent, type ConfirmPresent, type MissingSource, type Preparation,
 } from './presentSources';
 import { list as listOf, readJson, isObject } from './lenient';
+import { UNIT_RULE, UNIT_SHAPE } from './citationUnits';
+import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { unknownValuesReason } from './recordIds';
-import type { ReportKit, SentDoc } from './reportTypes';
+import type { ReadIssue, ReadLine, ReportKit, SentDoc } from './reportTypes';
 import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
-import { draftOf, families, type Family } from './families';
-import { familyBlock, visibleFamily } from './familyClues';
+import { draftOf, families, type Family, type FamilyDecision } from './families';
+import { familyBlock, latestFamilyVersion, visibleFamily } from './familyClues';
 import type { LinkRead } from './familyLinks';
+import { isBlackline, type ReportPairs } from './blacklines';
+import { WORD_OLD, WORD_XML } from './officeText';
 import { doubled } from './retry';
 import type { Known, Issue } from './reports';
+
+/** sentences of one paragraph, written out for the model */
+const sentences = (...parts: string[]) => parts.join(' ');
+
+/** the opening of the prompt: what to list, and what to leave out */
+function issuesAsk(k: ReportKit, id: string) {
+  const what = sentences(
+    `${id} is a report by an outside advisor or consultant on this deal.`,
+    'List every issue the advisor raises in it: anything they flag as a problem, risk, concern, shortfall,',
+    'non-compliance, a missing, expired or doubtful permit, consent or license, or a point still open.',
+    'Where it is unclear whether something is an issue, list it.',
+    'Leave out notes on the limits of the advisor’s own work, such as what they could not verify because of their',
+    'scope or method ("as this was desktop research we could not verify the soil quality"),',
+    'and their plain description of the project.',
+  );
+  const how = sentences(
+    'Write each issue up as a finding: a one-line "title",',
+    `a "workstream" (one of ${k.workstreams.join(' | ')}, or "" when unsure),`,
+    `a "body" of one or two paragraphs that names the advisor and says what they raised: ${UNIT_SHAPE}.`,
+    `and "sources" citing the page of ${id} where it is raised.`,
+    UNIT_RULE,
+    'Give a verbatim quote for each source, including covered and still-raised issues.',
+  );
+  return `${what}\n${how}`;
+}
+
+/** the deal's findings, so an issue one already covers is named rather than raised again: each by its id (#1162) */
+function knownAsk(id: string, known: Known[]) {
+  if (!known.length) return '';
+  const mark = (f: Known) => (f.deleted ? ' (deleted)' : f.closed ? ' (closed)' : '');
+  const listed = asRecords(known.map((f) => ({ id: f.id, text: `${f.title}${mark(f)}` })));
+  const rule = sentences(
+    'An issue an open finding, or one marked (deleted), already covers is given as {"covered": "<finding id>"}',
+    `with its "sources", the page of ${id} where it is raised, and nothing else.`,
+    'An issue only a finding marked (closed) covers is written up in full like any other,',
+    'with "earlier": "<finding id>".',
+  );
+  return `\n\nThese findings are already on the deal. ${ID_ON_MARKERS}\n${listed}\n${rule}`;
+}
+
+export const earlierHandle = (digits: string | number) => `E${digits}`;
+
+/** Which of the other drafts raised which listed issues, an empty read included (#1802). */
+function draftResults(drafts: ReadLine[], before: ReadIssue[]) {
+  const labels = (draft: ReadLine) => draft.issues.map((issue) => {
+    const key = issue.finding ?? issue.covered;
+    return before.findIndex((x) => x === issue || (key !== undefined && (x.finding ?? x.covered) === key)) + 1;
+  }).filter((n) => n > 0).map(earlierHandle);
+  return drafts.map((draft) => `${draft.doc}: ${labels(draft).join(', ') || 'no issues'}`).join('\n');
+}
+
+/** The issues seen so far in the family's other drafts, and what each draft raised. */
+function earlierAsk(id: string, before: ReadIssue[] | undefined, drafts: ReadLine[], allowDrops: boolean) {
+  if (!drafts.length) return '';
+  const results = `\n\nWhat each other draft raised:\n${asData(draftResults(drafts, before ?? []))}`;
+  if (!before?.length) return results;
+  // an earlier draft's issue is no saved record with an id of its own: it keeps its per-prompt label (#1162)
+  const listed = before.map((x, i) => `${earlierHandle(i + 1)}: ${x.title}`).join('\n');
+  const rule = sentences(
+    'An issue another draft raised that this report also raises is given as {"still": "E2"}',
+    `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
+    allowDrops
+      ? 'Put in "dropped" the E numbers of those this report no longer raises only when this is the current draft.'
+      : 'Keep every issue whose absence cannot be checked in the partial comparison.',
+  );
+  return `${results}\n\nOther drafts of this report raised these issues:\n${asData(listed)}\n${rule}`;
+}
+
+/** the reply's shape */
+function replyAsk(id: string, before: ReadIssue[], family: boolean, unresolved: boolean, allowDrops: boolean) {
+  const source = (page: number) => `"sources": [{"doc": "${id}", "page": ${page}, "quote": "…"}]`;
+  const pastOnly = family && allowDrops ? ', "pastOnly": false' : '';
+  const full = `{"title": "…", "workstream": "…", "body": ["…"], ${source(12)}${pastOnly}}`;
+  const still = before?.length ? `, {"still": "E1", ${source(8)}}` : '';
+  const dropped = before?.length && allowDrops ? ', "dropped": ["E1"]' : '';
+  const advisor = sentences(
+    'Also give "advisor": who wrote the report, in a few words (such as "the independent engineer").',
+    `If ${id} is not in fact a report by an outside advisor, reply {"report": false}.`,
+  );
+  const order = 'Give every issue, in the order the report raises them.';
+  const issues = `[${full}, {"covered": "<finding id>", ${source(30)}${pastOnly}}${still}]`;
+  const current = unresolved ? ', "current": "the current draft document id, or null when unclear"' : '';
+  const shape = `Reply as JSON: {"advisor": "…", "issues": ${issues}${dropped}${current}}`;
+  return `\n${advisor}\n${order}\n${shape}`;
+}
+
+/** Where a read has got to, as the prompt needs it. */
+interface ReadAt { k: ReportKit; s: SentDoc; rec: DocRecord; prior: ReadIssue[]; before: ReadLine[] }
+
+/** The prompt that reads a report's issues. */
+export function readAsk(
+  { k, s, rec, prior, before }: ReadAt, known: Known[], family: ReturnType<NonNullable<ReportKit['family']>>,
+) {
+  const id = rec.docId;
+  const block = family && (family.prepared?.part.text ?? asData(family.text));
+  const resolved = !!family?.currentRenditions || !!family?.selected;
+  const instructions = resolved
+    ? 'Use the current renditions listed in the family block. Issues raised in any listed rendition are current.'
+    : 'Use the chosen current draft when named. Otherwise decide which draft is current from the family clues. '
+      + 'State its document id as "current", or null when unclear.';
+  const allowDrops = family?.latestBacking?.scope !== 'partial';
+  const coverage = allowDrops
+    ? 'When reading another version and prior results include the current version, use "pastOnly": true '
+      + 'on a new or covered issue only if the current version no longer raises it.'
+    : 'Partial comparison coverage cannot establish that an issue is gone or older-only.';
+  const clues = block ? `${block}\n${instructions} ${coverage}\n\n` : '';
+  const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior, before, allowDrops);
+  const shape = replyAsk(id, prior, !!family, !!family && !resolved, allowDrops);
+  return `Documents:\n${s.listing}\n\n${clues}${body}${shape}`;
+}
 
 /** what the finding writes need beside the store */
 interface FindingWrites {
@@ -39,13 +153,17 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
   const notes = await settled(() => repo.list('tombstone', dealId));
   // biome-ignore lint/plugin: render-error allowance, area PR 16
   if (!notes.ok) throw chained(notes.error.message, notes.error);
-  type Finding = { id: string; title?: unknown; status?: string; report?: unknown };
+  type Finding = Pick<import('../domain/model').Finding, 'id' | 'title' | 'status' | 'report' | 'body' | 'sources'>;
   const reportOf = (d: { report?: unknown }) => (typeof d.report === 'string' ? { report: d.report } : {});
   const live: Known[] = [];
   for (const l of held.value) {
     const d = l.envelope.data as Finding;
     if (typeof d.title !== 'string') continue;
-    live.push({ id: d.id, title: d.title, ...reportOf(d), ...(d.status === 'closed' ? { closed: true } : {}) });
+    live.push({
+      id: d.id, title: d.title, ...reportOf(d), ...(d.status === 'closed' ? { closed: true } : {}),
+      ...(d.report ? { evidence: { body: d.body.map((part) => stripMarkers(renderPieces(part))), sources: d.sources } }
+        : {}),
+    });
   }
   // a finding a person deleted: an issue it covers is not raised again
   type Note = { kind?: string; snapshot?: { id?: unknown; title?: unknown; report?: unknown } };
@@ -134,27 +252,50 @@ interface Candidates {
   /** documents in a folder this person may not open */
   shut: { has: (docId: string) => boolean };
   /** blacklines: a comparison of two drafts */
-  blacklines: { has: (docId: string) => boolean };
+  blacklines: ReportPairs;
   pending?: ReadonlySet<string>;
 }
 
-/** Every readable draft remains a report candidate and sees the other drafts' prior results (#1802). */
-export function reportCandidates(all: DocRecord[], c: Candidates, links: readonly LinkRead[] = []) {
-  const candidates = all.filter((record) => !c.blacklines.has(record.docId));
+function reportSource(record: DocRecord, pairs: ReportPairs, backingIds: ReadonlySet<string>, family?: Family) {
+  const id = record.docId;
+  if (!pairs.has(id)) return !backingIds.has(id) && !isBlackline(record);
+  const pair = pairs.get(id);
+  const latest = family && latestFamilyVersion(family);
+  return !!(pair && typeof pair === 'object' && pair.kind === 'backing' && latest?.backing
+    && pair.versionId === latest.id && latest.renditions.includes(id));
+}
+
+/** Every readable revision remains a report candidate and sees the other revisions' prior results (#1802). */
+export function reportCandidates(
+  all: DocRecord[], c: Candidates, links: readonly LinkRead[] = [], decisions?: readonly FamilyDecision[],
+  gone: readonly DocRecord[] = [],
+) {
+  const roster = [...all, ...gone].filter(({ docId }) => decisions || !c.blacklines.has(docId));
+  const goneIds = new Set(gone.map(({ docId }) => docId));
+  const backingIds = new Set(decisions?.flatMap(({ versions }) =>
+    versions.filter(({ backing }) => backing).flatMap(({ renditions }) => renditions)));
+  const grouped = families(roster.map((record) => draftOf(record, c.where(record), goneIds.has(record.docId))),
+    links, decisions);
+  const membership = new Map(grouped.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
   const docs: DocRecord[] = [];
   const deferred: string[] = [];
-  for (const record of candidates) {
-    if (c.shut.has(record.docId)) continue;
-    if (c.pending?.has(record.docId)) deferred.push(record.docId);
+  for (const record of all) {
+    const id = record.docId;
+    if (c.shut.has(id) || !reportSource(record, c.blacklines, backingIds, membership.get(id))) continue;
+    if (c.pending?.has(id)) deferred.push(id);
     else docs.push(record);
   }
-  const grouped = families(candidates.map((record) => draftOf(record, c.where(record))), links)
-    .map((family) => visibleFamily(family, c.shut)).filter((family) => family.drafts.length > 1);
-  const familyOf = new Map(grouped.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
+  const readable = new Set(docs.map(({ docId }) => docId));
+  const familyOf = new Map<string, Family>();
   const earlier = new Map<string, string[]>();
   for (const family of grouped) {
-    const ids = family.drafts.map(({ docId }) => docId);
-    for (const id of ids) earlier.set(id, ids.filter((other) => other !== id));
+    const visible = visibleFamily(family, { has: (id) => decisions ? !readable.has(id) : c.shut.has(id) });
+    const ids = visible.drafts.map(({ docId }) => docId);
+    if (ids.length < 2 && !visible.latestVersionId) continue;
+    for (const id of ids) {
+      familyOf.set(id, visible);
+      earlier.set(id, ids.filter((other) => other !== id));
+    }
   }
   return { docs, deferred, earlier, familyOf };
 }
@@ -305,13 +446,24 @@ export function reportFamilyPresence(
   dealId: string, family: Family | undefined, records: ReadonlyMap<string, DocRecord>, room: () => string,
 ) {
   if (!family) return undefined;
+  const gone = new Set(family.drafts.filter((draft) => draft.gone).map(({ docId }) => docId));
+  const readable = visibleFamily(family, { has: (id) => !records.has(id) || gone.has(id) });
+  const latest = latestFamilyVersion(readable);
+  const currentRenditions = latest?.renditions;
+  const selected = readable.chosen ? readable.selectedDocId : currentRenditions?.find(
+    (id) => WORD_XML.test(records.get(id)!.name) || WORD_OLD.test(records.get(id)!.name),
+  ) ?? currentRenditions?.find((id) => /\.pdf$/i.test(records.get(id)!.name)) ?? null;
   const handle = (docId: string) => docId;
   const attachedRoom = room();
   return {
-    text: familyBlock(family, records, handle, attachedRoom),
-    selected: family.chosen ? family.selectedDocId : null,
-    handles: family.drafts.map(({ docId }) => docId),
-    prepared: familyPresencePart(dealId, family, records, handle, attachedRoom),
+    text: familyBlock(readable, records, handle, attachedRoom),
+    selected,
+    currentRenditions,
+    latestBacking: latest?.backing,
+    lastCompleteVersionId: readable.lastCompleteVersionId,
+    versions: readable.versions,
+    handles: readable.drafts.map(({ docId }) => docId),
+    prepared: familyPresencePart(dealId, readable, records, handle, attachedRoom),
   };
 }
 

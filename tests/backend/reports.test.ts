@@ -50,7 +50,7 @@ describe('reported periods in the findings sweep (#432)', () => {
         ...(related && i === 1 ? { relations: { same: ['0'], reason: 'Same report and period' } } : {}),
       };
     });
-    return reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() });
+    return reportCandidates(docs, { where, shut: new Set(), blacklines: new Map() });
   }
 
   it.each([
@@ -1192,7 +1192,7 @@ it('passes only related drafts to a mixed-folder report read and keeps the manua
     id: 'current', rev: 1, dealId: 'deal', docId: '0', mode: 'auto' as const, family: null, current: true,
     createdAt: '', updatedAt: '',
   };
-  const result = reportCandidates(docs, { where, shut: new Set(), blacklines: new Set() }, [
+  const result = reportCandidates(docs, { where, shut: new Set(), blacklines: new Map() }, [
     { link: choice, inConflict: false },
   ]);
   expect(result.docs.map(({ docId }) => docId)).toEqual(['0', '1', '2', '3']);

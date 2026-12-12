@@ -160,7 +160,7 @@ async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promi
   const question = SORT_ASK.replace('Which of them are', 'Is it one of the');
   const prompt = [
     `Documents:\n${s.listing}\n`,
-    `Read the first pages of ${s.sent[0].rec.docId}. ${question}`,
+    `Read the first pages of ${rec.docId}. ${question}`,
     'Reply as JSON: {"report": true} or {"report": false}.',
   ].join('\n');
   const input = {
@@ -239,7 +239,11 @@ async function readDone(
   }
   const current = got.current && k.docs.find((draft) => draft.docId === got.current);
   const currentName = current ? current.name : rec.name;
-  for (const finding of got.dropped ?? []) await k.mark(finding, `No longer raised in ${currentName}`);
+  const currentRenditions = k.family?.(rec.docId)?.currentRenditions ?? [];
+  const pendingSibling = currentRenditions.some((id) => id !== rec.docId && !before.some(({ doc }) => doc === id));
+  if (!pendingSibling) {
+    for (const finding of got.dropped ?? []) await k.mark(finding, `No longer raised in ${currentName}`);
+  }
   await k.say({ read: got });
   const isNew = (finding?: string) =>
     finding && !before.some((draft) => draft.issues.some((issue) => issue.finding === finding));
@@ -250,7 +254,9 @@ async function readDone(
 
 /** Read one report, under its claim. True when the model was asked and answered. */
 async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<boolean> {
-  const held = await k.claim([`reports:read:${rec.docId}`]);
+  const version = k.family?.(rec.docId)?.versions?.find(({ renditions }) => renditions.includes(rec.docId));
+  const claimId = version ? `version:${version.id}` : rec.docId;
+  const held = await k.claim([`reports:read:${claimId}`]);
   if (!held.length) return false;
   // a read can outlast the claim's lease, so it is renewed while the read runs, as other long work renews its claim
   // one renewal at a time; it is waited for when the read ends, so it cannot land after the release and hold the

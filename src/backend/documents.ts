@@ -63,7 +63,8 @@ import {
   DocumentMeaning, findMatchingAttachment, type MeaningReads, meaningListingChanged, noteMeaningRead,
 } from './documentMeaning';
 import type { MeaningSearch } from './meaningSearch';
-import type { LinkRead } from './familyLinks';
+import { applyFamilyLinks, type LinkRead } from './familyLinks';
+import { draftOf, type FamilyDecision } from './families';
 import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
@@ -186,6 +187,7 @@ interface FolderMatch { folder: string; matched: number; checked: number }
 
 export interface DocumentsOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
+  familyDecisions?: (dealId: string) => readonly FamilyDecision[] | undefined;
   describeSoon?: (dealId: string, docIds: string[]) => void;
   shared: Folder; local: Folder;
   /** the shared folder's own path, for the attachments kept inside it */
@@ -552,7 +554,11 @@ export function nodeDocuments(o: DocumentsOptions) {
   function familyRecords(dealId: string) {
     const live = [...records(dealId).values()].filter(onDeal(dealId));
     const gone = goneRecords(dealId);
-    const applied = grouping.groupedFamilies(dealId, live, o.linksNow?.(dealId) ?? [], gone);
+    const links = o.linksNow?.(dealId) ?? [];
+    const decisions = o.familyDecisions?.(dealId);
+    const applied = decisions ? applyFamilyLinks([
+      ...live.map((record) => draftOf(record)), ...gone.map((record) => draftOf(record, undefined, true)),
+    ], links, decisions) : grouping.groupedFamilies(dealId, live, links, gone);
     const byId = new Map([...live, ...gone].map((record) => [record.docId, record]));
     return { ...applied, byId };
   }
@@ -1832,6 +1838,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   return Object.assign(service, {
+    familyDecisions: o.familyDecisions,
     all, onDeal,
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
     rejectedJournalLines: (dealId: string) => both(dealId).rejectedLines,

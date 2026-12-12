@@ -2,6 +2,7 @@ import { namesMatch } from '../domain/names';
 import { distinctWordOverlap, tokens } from '../domain/words';
 import { noted } from '../ports/errorNotes';
 import type { ChangeList } from './convert';
+import type { FamilyDecision } from './families';
 import type { Evidence } from './familyEvidence';
 import { revisionGroups } from './familyGroups';
 import { familyOrder, strongOrders, versionSequence } from './familyOrder';
@@ -277,6 +278,13 @@ type Group = {
   status: 'family' | 'unclear';
 };
 
+export function cleanFamilyDecision(versions: readonly Version[], latest?: string): FamilyDecision {
+  return {
+    versions: versions.map((renditions) => ({ id: renditions[0], renditions, completeness: 'complete' })),
+    ...(latest ? { latestVersionId: latest, lastCompleteVersionId: latest } : {}),
+  };
+}
+
 type RevisionGroup = {
   edges: (readonly CheckedPair[])[];
   positive: ReadonlySet<string>;
@@ -338,5 +346,10 @@ export function settleFamilies(
   const groups = revisionGroups(nominated, grouped.versions).map(
     (ids) => settleGroup(ids, versions, edges, byId, positive),
   );
-  return { ...grouped, groups };
+  const decisionsForGroups = groups.filter(({ status }) => status === 'family')
+    .map(({ versions, latest }) => cleanFamilyDecision(versions, latest));
+  const groupedIds = new Set(groups.flatMap(({ versions }) => versions.map((ids) => ids[0])));
+  const renditionDecisions = grouped.versions.filter((ids) => ids.length > 1 && !groupedIds.has(ids[0]))
+    .map((ids) => cleanFamilyDecision([ids], ids[0]));
+  return { ...grouped, groups, decisions: [...decisionsForGroups, ...renditionDecisions] };
 }

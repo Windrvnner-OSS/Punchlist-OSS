@@ -3,6 +3,7 @@ import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
+import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
 import type { ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
@@ -14,7 +15,11 @@ import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
-export interface Sent { dealId: string; rec: DocRecord }
+export interface Sent {
+  dealId: string;
+  rec: DocRecord;
+  reportBacking?: ComparisonBacking;
+}
 /** a document of a deal, before it is given to a model */
 export interface DealDoc { dealId: string; rec: DocRecord }
 export interface ChatDocumentRanking {

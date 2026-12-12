@@ -170,7 +170,8 @@ import {
   cleanRecordsMemo, describedWords, hasMainSource, kindLinks, rememberDeal, sameKindLinks, sameSnapshot, searchMemo,
   snapshotOf, withCleanRecords,
 } from './searchMemo';
-import { cleanDrafts, againstOf, pendingRelations, type Against } from './blacklines';
+import type { FamilyDecision } from './families';
+import { cleanDrafts, againstOf, pendingRelations, type Against, type ReportPairs } from './blacklines';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citePresentFinding, reportCandidates, reportFamilyPresence,
@@ -289,6 +290,8 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 /** what the runners need of the document service */
 export interface AiDocs extends EvidenceDocuments {
   rejectedJournalLines?(dealId: string): number;
+  familyDecisions?(dealId: string): readonly FamilyDecision[] | undefined;
+  reportPairings?(dealId: string): ReportPairs;
   placesOnDeal?(dealId: string): (record: DocRecord) => DocPlace[];
   closedPlaceOnPc?(dealId: string): (place: DocPlace) => string | null;
   confirmPresent?: ConfirmPresent;
@@ -1599,14 +1602,17 @@ export function nodeAi(o: AiOptions) {
     const room = searchRoom(dealId, all);
     const { pairs, pending } = kindsForRoom(dealId, room);
     const { docs, deferred, earlier, familyOf } = reportCandidates(
-      all, { where: roomPath, shut, blacklines: pairs, pending }, room.links ?? [],
+      all, { where: roomPath, shut, blacklines: o.docs.reportPairings?.(dealId) ?? pairs, pending }, room.links ?? [],
+      o.docs.familyDecisions?.(dealId), o.docs.goneRecords?.(dealId),
     );
     const records = new Map(all.map((record) => [record.docId, record]));
+    const familyPresence = (id: string) =>
+      reportFamilyPresence(dealId, familyOf.get(id), records, () => o.docs.attachedRoom(dealId));
     if (deferred.length) documentReads.admit(dealId, deferred, deferred, false);
     const m = await models();
     await sweepReports({
       dealId, docs, earlier,
-      family: (id) => reportFamilyPresence(dealId, familyOf.get(id), records, () => o.docs.attachedRoom(dealId)),
+      family: familyPresence,
       where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
@@ -1623,11 +1629,22 @@ export function nodeAi(o: AiOptions) {
       unusable: (sent, keys, shown, listed) => docsUnusable(sent, false, keys, where, shown, [], listed),
       kept: (reply, said, model) => keptRejection('rejected reply (cut off)', 'report', model, reply, said),
       send: async (rec, share, model) => {
-        const { files, preparation, listing, got, listedHandles } =
-          await sendForDeals(sentOf(dealId, [rec]), false, share, model);
-        return got.length ? { files, preparation, listing, sent: got, listedHandles } : null;
+        const family = familyPresence(rec.docId);
+        const backing = family?.currentRenditions?.includes(rec.docId) ? family.latestBacking : undefined;
+        const original = backing?.original && !shut.has(backing.original) ? records.get(backing.original) : undefined;
+        const sent = original ? sentOf(dealId, [original]) : [];
+        sent.push({ dealId, rec, reportBacking: backing });
+        const { files, preparation, listing, got, listedHandles } = await sendForDeals(sent, false, share, model);
+        if (!got.some((doc) => doc.rec.docId === rec.docId)) return null;
+        preparation.required = new Set([sourceKey(dealId, rec.docId)]);
+        return { files, preparation, listing, sent: got, listedHandles };
       },
-      fit: (text, cited, sent) => fitConfirmed(text, cited, sent, { once: true }),
+      fit: async (text, cited, sent) => {
+        const fitted = await fitConfirmed(text, cited, sent, { once: true });
+        const backing = new Set(sent.filter((doc) => doc.reportBacking).map(({ rec }) => rec.docId));
+        return { ...fitted, sources: fitted.sources.map((source) =>
+          backing.has(source.docId) ? { ...source, reading: true } : source) };
+      },
       findings: () => knownFindings(o.repo, dealId),
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
       cite: (id, add) => citePresentFinding(writes, id, dealId, add, o.docs.confirmPresent, missingSource),
@@ -4644,9 +4661,11 @@ export function nodeAi(o: AiOptions) {
     const now = Date.parse(clock());
     const due = part.filter((r) => canDescribe(dealId, r, now));
     if (!due.length) return [];
-    const shut = shutDocuments(dealId, due.map((r) => r.docId));
+    const records = o.docs.records(dealId);
+    const shut = shutDocuments(dealId, records.map((r) => r.docId));
     const candidates = reportCandidates(
-      o.docs.records(dealId), { where: roomPath, shut, blacklines: cleanOf(dealId) }, linkReads(dealId) ?? [],
+      records, { where: roomPath, shut, blacklines: o.docs.reportPairings?.(dealId) ?? cleanOf(dealId) },
+      linkReads(dealId) ?? [], o.docs.familyDecisions?.(dealId), o.docs.goneRecords?.(dealId),
     );
     const readable = new Set(candidates.docs.map((r) => r.docId));
     const wanted = due.filter((r) => readable.has(r.docId)).slice(0, width);

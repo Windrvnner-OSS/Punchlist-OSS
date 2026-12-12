@@ -2,7 +2,7 @@ import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import type { Evidence } from './familyEvidence';
 import { connectedRoots } from './familyGroups';
-import { settleFamilies } from './familySettlement';
+import { cleanFamilyDecision, settleFamilies } from './familySettlement';
 import { isCutOff } from './limits';
 import { candidatePairKey, type MeaningCandidatePair as Pair, mutualMeaningNeighbours } from './meaningSearch';
 import { retrier, type RetryOptions } from './retry';
@@ -219,7 +219,7 @@ function checkComparison(
 function checkFamily(
   context: SliceCheck, value: unknown, comparisons: ReadonlySet<string>, checked: CheckedPairs,
   mutualMeaning: ReadonlySet<string>,
-): string[] {
+) {
   if (!Array.isArray(value) || value.length < 2) throw new Error('Invalid family proposal');
   const ids = new Set(value.map((handle) => {
     const id = resolveHandle(context, handle);
@@ -233,18 +233,22 @@ function checkFamily(
   const result = settleFamilies([...evidence.values()], witnesses, context.scores, {
     confirmed, mutualMeaning,
   });
-  const wholeFamily = result.groups.some(({ versions, status }) =>
+  const wholeFamily = result.groups.find(({ versions, status }) =>
     status === 'family' && versions.flat().length === ids.size);
-  const wholeVersion = result.versions.some((version) => version.length === ids.size);
-  if (!wholeFamily && !wholeVersion) throw new Error('Family proposal lacks checked revision or rendition evidence');
-  return [...ids].sort();
+  const wholeVersion = result.versions.find((version) => version.length === ids.size);
+  if (wholeFamily) return cleanFamilyDecision(wholeFamily.versions, wholeFamily.latest);
+  if (wholeVersion) return cleanFamilyDecision([wholeVersion], wholeVersion[0]);
+  throw new Error('Family proposal lacks checked revision or rendition evidence');
 }
 
-function separateOverlaps(families: string[][]) {
-  const unique = [...new Map(families.map((family) => [JSON.stringify(family), family])).values()];
+function separateOverlaps(families: ReturnType<typeof checkFamily>[]) {
+  const idsOf = (family: ReturnType<typeof checkFamily>) => family.versions.flatMap(({ renditions }) => renditions);
+  const unique = [...new Map(families.map((family) => [JSON.stringify(idsOf(family).sort()), family])).values()];
   const counts = new Map<string, number>();
-  for (const family of unique) for (const id of family) counts.set(id, (counts.get(id) ?? 0) + 1);
-  return unique.filter((family) => family.every((id) => counts.get(id) === 1));
+  for (const family of unique) {
+    for (const id of idsOf(family)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return unique.filter((family) => idsOf(family).every((id) => counts.get(id) === 1));
 }
 
 function validateReply(context: SliceCheck, reply: Reply) {

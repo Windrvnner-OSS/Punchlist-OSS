@@ -1,6 +1,6 @@
 import type { DocPlace, DocRecord } from './documents';
 import type { DraftFamily, DraftRef } from '../ports';
-import { type Family, type FamilyDraft, familyName } from './families';
+import { type Family, type FamilyDraft, type FamilyVersion, familyName } from './families';
 import { shownFolder, shownPath } from './roomPath';
 
 interface DraftClue { kind: string; text: string }
@@ -18,14 +18,52 @@ function appendTimes(clues: DraftClue[], record: DocRecord): void {
 /** Apply links before projecting a family onto the documents the model may see (#1802). */
 export function visibleFamily(family: Family, hidden: { has(docId: string): boolean }): Family {
   const drafts = family.drafts.filter(({ docId }) => !hidden.has(docId));
-  if (drafts.length === family.drafts.length) return family;
-  const chosen = drafts.find(({ current }) => current);
+  const versions = family.versions?.flatMap((version) => {
+    const renditions = version.renditions.filter((id) => !hidden.has(id));
+    if (!renditions.length) return [];
+    const attachments = version.attachments?.filter((id) => !hidden.has(id));
+    const backing = version.backing && hidden.has(version.backing.original ?? '')
+      ? { ...version.backing, original: null } : version.backing;
+    return [{ ...version, renditions, attachments, backing }];
+  });
+  const sameVersions = versions?.length === family.versions?.length && versions?.every((version, index) => {
+    const previous = family.versions?.[index];
+    return version.renditions.length === previous?.renditions.length
+      && version.attachments?.length === previous?.attachments?.length && version.backing === previous?.backing;
+  });
+  if (drafts.length === family.drafts.length && (!versions || sameVersions)) return family;
   const selectedDocId = drafts.some(({ docId }) => docId === family.selectedDocId) ? family.selectedDocId : null;
+  const latestVersionId = versions?.find(({ id }) => id === family.latestVersionId)?.id;
   return {
-    ...family, drafts, selectedDocId, chosen: !!chosen,
+    ...family, drafts, versions, selectedDocId, chosen: family.chosen && selectedDocId !== null,
+    latestVersionId,
+    lastCompleteVersionId: versions?.find(({ id }) => id === family.lastCompleteVersionId)?.id,
     name: familyName(drafts),
     edges: family.edges?.filter(({ from, to }) => !hidden.has(from) && !hidden.has(to)),
   };
+}
+
+export function latestFamilyVersion(family: Family): FamilyVersion | undefined {
+  return family.versions?.find(({ id }) => id === family.latestVersionId);
+}
+
+export function backingLabel(scope: 'full' | 'partial'): string {
+  return scope === 'full' ? 'Latest by evidence — full comparison, no clean later draft'
+    : 'Latest known — partial comparison, no clean later draft';
+}
+
+function latestClues(family: Family, handle: (id: string) => string): string[] {
+  const latest = latestFamilyVersion(family);
+  if (!latest) return [];
+  const current = latest.renditions.map(handle).join(', ');
+  const complete = family.versions?.find(({ id }) => id === family.lastCompleteVersionId);
+  return [
+    family.chosen ? `Current chosen: ${handle(family.selectedDocId!)}` : 'Current version is newest by evidence.',
+    `Current renditions: ${current}`,
+    ...(latest.backing ? [
+      backingLabel(latest.backing.scope), `Last complete: ${complete?.renditions.map(handle).join(', ') ?? 'unknown'}`,
+    ] : []),
+  ];
 }
 
 /** The clues are as recorded. Grouping and display assign them no order of importance (#1802). */
@@ -59,12 +97,14 @@ export function familyBlock(
   const heading = [
     `Draft family: ${family.name}`,
     'Consider all the evidence listed for each draft. Some clues may be missing.',
+    ...latestClues(family, handle),
   ];
   for (const draft of family.drafts) {
     const record = records.get(draft.docId);
     const path = record ? shownPath(record, room ?? 'Attachments') : draft.path;
-    heading.push(`  ${handle(draft.docId)}: ${path}${draft.current ? ' (current chosen)' : ''}`);
-    const missing = missingDraft(draft, family.selectedDocId);
+    const chosen = family.chosen && draft.docId === family.selectedDocId ? ' (current chosen)' : '';
+    heading.push(`  ${handle(draft.docId)}: ${path}${chosen}`);
+    const missing = missingDraft(draft, family.latestVersionId ? null : family.selectedDocId);
     if (missing) heading.push(`    ${missing}`);
     for (const { kind, text } of draftClues(draft, record, room)) {
       heading.push(`    ${kind}: ${text}`);
@@ -90,6 +130,23 @@ function relationReasons(
   return reasons;
 }
 
+function historyDrafts(family: Family) {
+  if (!family.versions) return family.drafts.map((draft) => ({ draft }));
+  const drafts = new Map(family.drafts.map((draft) => [draft.docId, draft]));
+  return family.versions.flatMap((version) => {
+    const members = version.renditions.map((id) => drafts.get(id)).filter((draft) => draft !== undefined);
+    const draft = members.find(({ docId }) => docId === family.selectedDocId)
+      ?? members.find(({ gone }) => !gone) ?? members[0];
+    return draft ? [{
+      draft,
+      renditionIds: version.renditions,
+      attachmentIds: version.attachments ?? [],
+      completeness: version.completeness,
+      comparisonScope: version.backing?.scope,
+    }] : [];
+  });
+}
+
 function listedFamily(
   family: Family, byId: ReadonlyMap<string, DocRecord>,
   view: { closed: ReadonlyMap<string, string>; room: string; placeOf: (record: DocRecord) => DocPlace | undefined },
@@ -97,12 +154,12 @@ function listedFamily(
   const reasons = relationReasons(family, byId, view.closed);
   return {
     name: family.name, mode: family.linked ? 'linked' : 'auto',
-    drafts: family.drafts.map((draft) => {
+    drafts: historyDrafts(family).map(({ draft, ...version }) => {
       const record = byId.get(draft.docId)!;
       const clues = draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room);
       for (const text of reasons.get(draft.docId) ?? []) clues.push({ kind: 'Draft relation', text });
       return {
-        docId: draft.docId, path: shownPath(view.placeOf(record) ?? record, view.room),
+        ...version, docId: draft.docId, path: shownPath(view.placeOf(record) ?? record, view.room),
         current: draft.current, gone: draft.gone, clues,
       };
     }),
@@ -122,10 +179,10 @@ export function familyDraftRefs(
   family: Family, byId: ReadonlyMap<string, DocRecord>,
   view: { closed: ReadonlyMap<string, string>; room: string },
 ): DraftRef[] {
-  return family.drafts.map((draft) => {
+  return historyDrafts(family).map(({ draft, ...version }) => {
     const record = byId.get(draft.docId)!;
     return {
-      doc: record.name, docId: draft.docId, folder: shownFolder(record, view.room),
+      ...version, doc: record.name, docId: draft.docId, folder: shownFolder(record, view.room),
       date: view.closed.has(draft.docId) ? null : draft.date,
       current: draft.current, gone: draft.gone,
       clues: draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room),
