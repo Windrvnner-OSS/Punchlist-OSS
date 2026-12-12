@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import {
-  readJson, list, modelStrings, modelProse, prose, int, pageOf, word, tagDigits,
+  readJson, list, modelStrings, modelProse, prose, int, pageSpanOf, word, tagDigits,
 } from '../../src/backend/lenient';
 
 const want = { text: 'It is 1.25x. [^1]', sources: [{ doc: 'D1', page: 14 }] };
@@ -62,8 +62,12 @@ describe('reading a field that is nearly the shape asked for', () => {
   });
 
   it('a page is a page however it is written; a clause number is not a page', () => {
-    expect([pageOf(14), pageOf('14'), pageOf('p. 14'), pageOf('p14'), pageOf('Page 14'), pageOf('pp. 14-16'), pageOf('14–16')]).toEqual([14, 14, 14, 14, 14, 14, 14]);
-    expect([pageOf('clause 14.2'), pageOf('14.2'), pageOf('section 3'), pageOf('s. 14'), pageOf(14.5), pageOf(''), pageOf(null), pageOf('Schedule 2, p. 14')]).toEqual([null, null, null, null, null, null, null, null]);
+    const one = { from: 14, to: 14 };
+    const spans = (...inputs: unknown[]) => inputs.map((input) => pageSpanOf(input));
+    expect(spans(14, '14', 'p. 14', 'p14', 'Page 14')).toEqual([one, one, one, one, one]);
+    expect(spans('pp. 14-16', '14–16')).toEqual([{ from: 14, to: 16 }, { from: 14, to: 16 }]);
+    const notPages = ['clause 14.2', '14.2', 'section 3', 's. 14', 14.5, '', null, 'Schedule 2, p. 14'];
+    expect(spans(...notPages)).toEqual(notPages.map(() => null));
   });
 
   it('accepts explicit tags and bare numbers, but not prose starting with a number', () => {
