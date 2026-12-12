@@ -58,21 +58,24 @@ it('both import callers refuse an explicit heading mismatch before model work', 
   expect(await ReadChecklistImport.run(store, input)).toEqual(refusal);
   expect(await readQaPath(store, 'deal', input)).toEqual(refusal);
   expect(read).toHaveBeenCalledTimes(2);
-  expect(read).toHaveBeenLastCalledWith(expect.any(Uint8Array), 'Diligence.xlsx', { headerRow: 8 });
+  // The Q&A path keeps spaces-only cells as they are (#2260); the checklist read does not.
+  expect(read).toHaveBeenLastCalledWith(expect.any(Uint8Array), 'Diligence.xlsx', {
+    headerRow: 8, preserveWhitespace: true,
+  });
   expect(layout).not.toHaveBeenCalled();
   expect(readList).not.toHaveBeenCalled();
 });
 
 it('retains omitted heading defaults and refuses a relative Q&A path before opening it', async () => {
   const { store, read } = importStore();
-  const readWithHeading = (headerRow: number | undefined) =>
-    expect(read).toHaveBeenLastCalledWith(expect.any(Uint8Array), 'Diligence.xlsx', { headerRow });
+  const readWithHeading = (headerRow: number | undefined, preserveWhitespace?: boolean) =>
+    expect(read).toHaveBeenLastCalledWith(expect.any(Uint8Array), 'Diligence.xlsx', { headerRow, preserveWhitespace });
   expect(resultValue(await checklistWorksheet(store, { path })).headerRow).toBe(9);
   readWithHeading(1);
   expect(resultValue(await checklistWorksheet(store, { path }, true)).headerRow).toBe(9);
   readWithHeading(undefined);
   expect(resultValue(await readQaPath(store, 'deal', { path })).source.headerRow).toBe(9);
-  readWithHeading(undefined);
+  readWithHeading(undefined, true);
   expect(await readQaPath(store, 'deal', { path: 'Diligence.xlsx' }))
     .toEqual(fail(rejected('Give the full path of the import file')));
   expect(read).toHaveBeenCalledTimes(3);
