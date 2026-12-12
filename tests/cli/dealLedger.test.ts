@@ -1,8 +1,9 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { ledgerName, numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
 import { processTimeout } from '../host/hostLifecycleHarness';
@@ -79,6 +80,8 @@ test('a ledger that cannot be read is an error that does not say it is damaged o
   expect(JSON.stringify(result)).not.toMatch(/damaged|remove/);
 }, processTimeout);
 
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 test.each([
   { thrown: 'ledger storage unavailable', message: 'ledger storage unavailable' },
   { thrown: null, message: 'null' },

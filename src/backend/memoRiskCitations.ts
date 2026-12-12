@@ -1,21 +1,15 @@
 import { control } from '../control';
-import { keepsPlaces, splitCited } from '../domain/cite';
+import { citedFromModel, keepsPlaces } from '../domain/cite';
 import type { RiskGroup } from '../domain/memo';
 import { withoutMemoMarks } from './aiCitationReplies';
 import type { Cited, Sent } from './agentKit';
-import { PARAGRAPH_SEAM, modelProse } from './lenient';
-import { memoWriteUp } from './memoReplies';
+import { PARAGRAPH_SEAM } from './lenient';
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { unid } from './memoStages';
 import type { confirming } from './quoteCheck';
 import { fittedRead, type ReadAgain } from './reassessReads';
 
-export const MEMO_RISK_SHAPE = '{"paragraphs": ["one paragraph per string, with [^n] or [^absent]"], "sources": [...]}';
-
-/** Count paragraph breaks inside strings, including the separator used to fit citations across paragraphs (#659). */
-function memoRiskParagraphs(reply: object | null | undefined): string[] {
-  return modelProse(reply, 'paragraphs').flatMap((paragraph) => paragraph.split(/\r?\n[^\S\r\n]*\r?\n|\u0000/))
-    .filter((paragraph) => paragraph.trim());
-}
+export const MEMO_RISK_SHAPE = `{"paragraphs": ${UNIT_SHAPE}, "sources": [...]}`;
 
 /** Characters the memo file cannot carry; the document builder would drop or choke on them (#659, #806). */
 const UNWRITABLE_TEXT = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/;
@@ -35,7 +29,7 @@ function memoRiskFits(paragraphs: string[], ids: Set<string>): boolean {
  * carry (never altered: the findings' own words stand instead) (#806). The prompt is the only guard against advice.
  */
 function memoRiskKept(reply: Record<string, unknown>): boolean {
-  const paragraphs = memoRiskParagraphs(memoWriteUp(reply));
+  const paragraphs = renderUnitParagraphs(readUnits(reply.paragraphs).units);
   return paragraphs.length > 0 && !hasUnwritableText(paragraphs);
 }
 
@@ -53,7 +47,8 @@ export async function fitMemoRisk(
   const out = await fit(
     paragraphs.join(PARAGRAPH_SEAM), reply.sources as Cited[], sent, { once: true, keepInvalid: true },
   );
-  if (!splitCited(out.text, out.sources.length).some((piece) => piece.absent || piece.refs.length)) {
+  const pieces = citedFromModel(out.text, out.sources.length);
+  if (typeof pieces === 'string' || !pieces.some((piece) => typeof piece !== 'string')) {
     keep('No citation in the write-up could be placed.');
     return group;
   }
@@ -71,16 +66,17 @@ export function completeMemoRisk(
 
 /** The memo paragraphs that remain after removing bare parenthetical finding references. */
 function writtenMemoRisk(reply: Record<string, unknown>, ids: Set<string>): string[] {
-  return memoRiskParagraphs(reply).map((p) => unid(p, ids)).filter((p) => p.trim());
+  return renderUnitParagraphs(readUnits(reply.paragraphs).units).map((p) => unid(p, ids)).filter((p) => p.trim());
 }
 
 /** Send unusable write-ups through the document reader's retry policy (#659). */
 export function memoRiskReadOptions(escalate: string, ids: Set<string>, fit: Parameters<typeof fittedRead>[3]) {
-  const usable = (reply: Record<string, unknown>) => memoRiskFits(memoRiskParagraphs(reply), ids);
+  const usable = (reply: Record<string, unknown>) =>
+    memoRiskFits(renderUnitParagraphs(readUnits(reply.paragraphs).units), ids);
   const wrong = 'it is empty, has characters a document cannot hold, or is longer than '
     + `two paragraphs and ${control.memo.riskWords} words: shorten it to fit`;
   return {
     escalate, usable, wrong, retrySharedModel: true, complete: completeMemoRisk(ids, fit),
-    cited: (reply: Record<string, unknown>) => memoRiskParagraphs(reply),
+    cited: 'paragraphs' as const,
   };
 }

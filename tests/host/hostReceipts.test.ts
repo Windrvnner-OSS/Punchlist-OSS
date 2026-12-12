@@ -1,8 +1,10 @@
 // @vitest-environment node
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { resultValue } from '../../src/domain/result';
 import {
   buildFixture, cleanFixture, fixture, fixtureConnector, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 let enabled: string;
@@ -35,3 +37,7 @@ test('a receipt outlives the connection that was given it, for the next run of t
     await host.close();
   }
 }, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import {
   deal,
@@ -19,7 +20,6 @@ import {
 } from './aiKit';
 import { Mem } from '../adapters/memRepo';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { asRecord } from '../../src/backend/documentData';
 import { qid, LISTED_ID, itemsIn, affectedAs, expectAskedAgainNaming } from './reviewKit';
 import {
@@ -27,7 +27,7 @@ import {
   question,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('when something changes', () => {
   it(
@@ -174,7 +174,7 @@ describe('when something changes', () => {
       );
       expect(s.calls[0].prompt).toContain(
         'Take these into account. A response is not a document: refer to it as "response <id>", ' +
-          'with the id its question is shown by, and give it no [^n] marker.',
+          'with the id its question is shown by, and give it no source number.',
       );
       expect(s.calls[0].prompt).not.toMatch(/Q13|Q14|Q15|Unrelated/);
       // a response that was an AI draft from the data room is said to be one, not passed off as received from the firm

@@ -3,6 +3,9 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { isRetainedStagingFolder } from '../../src/backend/temporaryFile.mjs';
 import { idOf, pc, pdf, tmp } from './docsKit';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it('keeps a complete attachment when a partial copy cannot be moved and retries the same bytes', async () => {
   const root = tmp();

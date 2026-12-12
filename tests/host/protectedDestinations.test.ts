@@ -1,12 +1,15 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { hostServices } from '../../src/host/runtime';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { fixture, processTimeout } from './hostLifecycleHarness';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 test('hosted exports refuse a destination alias into the working folder', async () => {
   const options = fixture();

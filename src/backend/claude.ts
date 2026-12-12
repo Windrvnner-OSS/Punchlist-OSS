@@ -9,7 +9,7 @@
  * The key is given by the caller and never written anywhere. Each tier goes to its own model (`models`); the
  * live tests alone send every tier to the fast model (liveModels in src/backend/model.ts).
  */
-import { withoutSecrets } from '../domain/errors';
+import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
 import { currentStopSignal, type SignInToken } from './signInToken';
@@ -50,6 +50,18 @@ interface ClaudeOptions {
     parts(ids: string[] | undefined): (Anthropic.DocumentBlockParam | Anthropic.TextBlockParam)[];
     checkSignIn(): Promise<void>;
   } & Pick<ModelService, 'upload' | 'remove' | 'list'>;
+}
+
+// Decision: a refused credential waits for replacement, without losing the provider diagnostic if the wait ends.
+async function replacementKey(
+  source: SignInToken, refusedKey: string, refusal: InstanceType<typeof Anthropic.AuthenticationError>,
+) {
+  try {
+    return await source.get();
+  } catch (error) {
+    const diagnostic = withoutSecrets(refusal.message, [refusedKey]);
+    throw chained(diagnostic, error);
+  }
 }
 
 /** What the calls cost, for the usage log and for the person who pays. `uploaded` is what this service put in the store and has not removed. */
@@ -254,14 +266,16 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     return client;
   }
   async function call<T>(run: (c: Anthropic) => Promise<T>, stoppable = true, model?: string): Promise<T> {
+    const source = o.key;
+    let key = typeof source === 'string' ? source : await source.get();
     for (;;) {
-      const key = typeof o.key === 'string' ? o.key : await o.key.get();
       try {
         return await raceStop(run(clientFor(key)), stoppable);
-      } catch (e) {
-        if (!(typeof o.key !== 'string' && e instanceof Anthropic.AuthenticationError)) throw e;
-        noteRequestRetry(e, { provider: 'claude', model }, [key]);
-        o.key.refused(key);
+      } catch (error) {
+        if (typeof source === 'string' || !(error instanceof Anthropic.AuthenticationError)) throw error;
+        noteRequestRetry(error, { provider: 'claude', model }, [key]);
+        source.refused(key);
+        key = await replacementKey(source, key, error);
       }
     }
   }

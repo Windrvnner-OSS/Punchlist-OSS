@@ -15,3 +15,15 @@ export const required = [
 ];
 
 export const guardFiles = [...new Set(required.map(([file]) => file))];
+
+const socket = 'tests/host/localSocket.test.ts';
+export const windowsAcl = [
+  [socket, 'live Windows pipe has a protected DACL that denies network logons and allows only the current user'],
+  [socket, 'live Windows pipe denies a different local user'],
+];
+
+/** Only an actual passing assertion in the selected platform's report satisfies a requirement. */
+export function missingPassingTests(requiredTests, results) {
+  return requiredTests.filter(([file, name]) =>
+    !results.some(({ file: path, fullName, status }) => path === file && fullName === name && status === 'passed'));
+}

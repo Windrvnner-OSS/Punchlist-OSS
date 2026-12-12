@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
@@ -7,9 +8,8 @@ import type { LineRead } from '../../src/domain/listRead';
 import { checklistSpreadsheet, portfolioFile } from '../fixtures/checklistSpreadsheet';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp } from './recoveryKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const HEADING = 'Portfolio project diligence';
 const NOTE = 'Cover note for counsel';

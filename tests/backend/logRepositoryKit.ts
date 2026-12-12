@@ -1,55 +1,78 @@
+// @vitest-environment node
+import { Mem as MemoryFolder } from '../adapters/memRepo';
+import { Store } from '../../src/app/store';
+import { LogRepository } from '../../src/backend/logRepository';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { MemoryLocal } from '../adapters/local';
 import { expectOk } from '../expectOk';
-import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import type { Result } from '../../src/domain/result';
 import type { Repository } from '../../src/ports';
-import { MemoryJournal } from '../adapters/memoryJournal';
 
-export class Mem extends MemoryJournal implements Folder {
-  files = new Map<string, string>();
+/** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
+export class Mem extends MemoryFolder {
   refuse = 0;
   reads: string[] = [];
 
-  list() {
-    return [...this.files.keys()];
-  }
-
-  size(name: string) {
+  override size(name: string) {
     const text = this.files.get(name);
     return text == null ? -1 : Buffer.byteLength(text);
   }
 
-  read(name: string) {
+  override read(name: string) {
     this.reads.push(name);
-    return this.files.get(name) ?? null;
+    return super.read(name);
   }
 
-  append(name: string, text: string) {
+  override append(name: string, text: string) {
     if (this.refuse && !--this.refuse) {
       throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
     }
-    this.files.set(name, (this.files.get(name) ?? '') + text);
+    super.append(name, text);
   }
-
-  write(name: string, text: string) {
-    this.files.set(name, text);
-  }
-
-  // Changes to the in-memory file text stand in for changes to disk modification times.
-  modifiedAt(name: string) {
-    let hash = 0;
-    for (const char of this.files.get(name) ?? '') hash = (hash * 31 + char.charCodeAt(0)) | 0;
-    return hash;
+}
+/** Keep the longer copy on both PCs. A partial delivery can cut the text on arrival. */
+export function carry(a: Mem, b: Mem, upTo?: (text: string) => string) {
+  for (const [from, to] of [[a, b], [b, a]] as const) {
+    for (const [name, incoming] of from.files) {
+      const current = to.files.get(name) ?? '';
+      if (incoming.length > current.length) to.files.set(name, upTo ? upTo(incoming) : incoming);
+    }
   }
 }
 
-let tick = 0;
-export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, tick++)).toISOString();
+
+let pcs = 0;
+
+/** Give each PC its own copy of the shared folder, its own clock and a distinct record ID range. */
+export function pcAt(label: string, user: string, ahead: number, shared = new Mem(), local = new Mem()) {
+  const pcNumber = pcs++ % 10;
+  let elapsed = 0;
+  let nextId = 0;
+  const now = () => new Date(Date.UTC(2026, 10, 10, 12, 0, 0, elapsed++) + ahead).toISOString();
+  const options = { latency: [0, 0] as [number, number] };
+  function open() {
+    const repo = new LogRepository({
+      shared, local, label, user: () => user, clock: now, newId: () => label.toLowerCase(),
+    });
+    const store = new Store({
+      repo, ai: mockAi(options), docs: mockDocuments(options), sheets: csvCodec,
+      fs: {}, session: mockSession(options), local: new MemoryLocal(), clock: { now },
+      ids: { next: (prefix) => `${prefix}_01HZZZZZZZZZZZZZZZ${pcNumber}${String(nextId++).padStart(7, '0')}` },
+    });
+    return { repo, store };
+  }
+  return { shared, open, tick: (ms: number) => { elapsed += ms; } };
+}
+
+let clockTick = 0;
+export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, clockTick++)).toISOString();
 
 export function pc(label: string, user: string, shared = new Mem(), local = new Mem(), segmentBytes?: number) {
-  let sequence = 0;
+  let nextId = 0;
   const repo = new LogRepository({
     shared, local, label, user: () => user, clock, segmentBytes,
-    newId: () => `${label.replace(/\W/g, '').toLowerCase()}${sequence++ || ''}`,
+    newId: () => `${label.replace(/\W/g, '').toLowerCase()}${nextId++ || ''}`,
   });
   return { repo, shared, local };
 }

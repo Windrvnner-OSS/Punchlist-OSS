@@ -1,12 +1,13 @@
 // @vitest-environment node
-import { createHash } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { deepStrictEqual } from 'node:assert';
+import { hash } from 'node:crypto';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
   fingerprintLine, fingerprintStore, packFingerprints, readFingerprintLine, relearn, unpackFingerprints,
   type Fingerprints,
 } from '../../src/backend/fingerprintFile';
 
-const hashOf = (n: number) => createHash('sha256').update(`file-${n}`).digest('hex');
+const hashOf = (n: number) => hash('sha256', `file-${n}`);
 function entries(count: number): Fingerprints {
   const all: Fingerprints = {};
   for (let n = 0; n < count; n++) {
@@ -33,17 +34,25 @@ it('writes a learned line as a list and reads it back', () => {
   expect(readFingerprintLine('{"cut":')).toBeNull();
 });
 
-it('drops the oldest-learned entries of 400,000 to fit a cap, keeping the newest in order', { timeout: 60_000 }, () => {
-  const all = entries(400_000);
+describe('drops the oldest-learned entries of 400,000 to fit a cap', { concurrent: false, shuffle: false }, () => {
   const cap = 20_000_000;
-  const { text, kept } = packFingerprints(all, cap);
-  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(cap);
-  const keys = Object.keys(all);
-  const keptKeys = Object.keys(kept);
-  expect(keptKeys.length).toBeGreaterThan(190_000);
-  expect(keptKeys.length).toBeLessThan(400_000);
-  expect(keptKeys).toEqual(keys.slice(keys.length - keptKeys.length));
-  expect(unpackFingerprints(text)).toEqual(kept);
+  let all: Fingerprints;
+  let packed: ReturnType<typeof packFingerprints>;
+  beforeAll(() => { all = entries(400_000); });
+
+  it('keeps the newest entries in original order without exceeding the cap', () => {
+    packed = packFingerprints(all, cap);
+    expect(Buffer.byteLength(packed.text)).toBeLessThanOrEqual(cap);
+    const keys = Object.keys(all);
+    const keptKeys = Object.keys(packed.kept);
+    expect(keptKeys.length).toBeGreaterThan(190_000);
+    expect(keptKeys.length).toBeLessThan(400_000);
+    deepStrictEqual(keptKeys, keys.slice(keys.length - keptKeys.length));
+  });
+
+  it('decodes every kept fingerprint exactly', () => {
+    deepStrictEqual(unpackFingerprints(packed.text), packed.kept);
+  });
 });
 
 it('leaves everything alone when it is under the cap', () => {

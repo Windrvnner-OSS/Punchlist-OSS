@@ -124,6 +124,24 @@ function folderRetry(waits: readonly number[]) {
   return { budget, whenFree };
 }
 
+/** Inspect the append boundary without loading the preceding log. */
+function hasTornTail(file: string): boolean {
+  const fd = fs.openSync(file, 'r');
+  return withOpenFile(fd, file, () => {
+    const { size } = regularFileStat(fd, file);
+    if (!size) return false;
+    const tail = Buffer.alloc(1);
+    if (fs.readSync(fd, tail, 0, 1, size - 1n) !== 1) {
+      throw new Error(`The file changed while checking its last byte: ${file}`);
+    }
+    return tail[0] !== 10;
+  });
+}
+
+function fileVersion({ dev, ino, size, mtimeNs, ctimeNs }: fs.BigIntStats) {
+  return `${dev}:${ino}:${size}:${mtimeNs}:${ctimeNs}`;
+}
+
 function readIfPresent<T>(file: string, read: (file: string) => T): T | null {
   try {
     return read(file);
@@ -168,7 +186,7 @@ function publishedOperations(
     publishedHint: (name) => {
       const entry = fs.lstatSync(at(name), { bigint: true, throwIfNoEntry: false });
       if (!entry?.isFile()) return null;
-      return `${entry.dev}:${entry.ino}:${entry.size}:${entry.mtimeNs}:${entry.ctimeNs}`;
+      return fileVersion(entry);
     },
     retryWriterFlush: (name) => flushes.retry(at(name)),
     releaseWriterFlush: (name) => flushes.release(at(name)),
@@ -296,20 +314,6 @@ function syncJournal(file: string, cursor: JournalCursor): void {
       throw new Error(`The journal changed before its sync: ${file}`);
     }
     fs.fsyncSync(fd);
-  });
-}
-
-/** Inspect the append boundary without loading the preceding log. */
-function hasTornTail(file: string): boolean {
-  const fd = fs.openSync(file, 'r');
-  return withOpenFile(fd, file, () => {
-    const { size } = regularFileStat(fd, file);
-    if (!size) return false;
-    const tail = Buffer.alloc(1);
-    if (fs.readSync(fd, tail, 0, 1, size - 1n) !== 1) {
-      throw new Error(`The file changed while checking its last byte: ${file}`);
-    }
-    return tail[0] !== 10;
   });
 }
 

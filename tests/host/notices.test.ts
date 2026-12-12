@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
+import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { noticeEffect } from '../../src/app/noticeIntents';
 import { withCatalogHost } from './dispatchCatalogFixture';
@@ -95,3 +96,5 @@ test('adding and dismissing a kept notice leaves unreadable sibling notices on d
     expect(store.services.local.read('kept-notices')).toEqual([damaged]);
   });
 }, processTimeout);
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

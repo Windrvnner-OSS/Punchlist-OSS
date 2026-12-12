@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -6,9 +7,8 @@ import { tableFrom } from '../../src/domain/sheets';
 import { setup } from '../backend/reviewKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { recoveryApp } from './recoveryKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const text = 'Provide the signed lease\nFor counsel only\nProvide the signed lease\nSend the cap table';
 const path = '/imports/Checklist.txt';

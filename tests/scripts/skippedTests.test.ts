@@ -1,11 +1,13 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 // A test the diff skips counts as the regression it hides (docs/review-prompt.md), so lint refuses `.skip` in a test
 // file. A test skipped on a stated condition (`skipIf`) is allowed.
-import { spawnSync } from 'node:child_process';
+import { runSync } from '../processChild';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const biome = path.resolve('node_modules/@biomejs/biome/bin/biome');
 const directories: string[] = [];
@@ -24,16 +26,16 @@ function lint(files: Record<string, string>) {
   copyFileSync('scripts/grit/keep-the-error.grit', path.join(dir, 'scripts/grit/keep-the-error.grit'));
   copyFileSync('scripts/grit/render-the-error.grit', path.join(dir, 'scripts/grit/render-the-error.grit'));
   copyFileSync('scripts/grit/require-expect-ok.grit', path.join(dir, 'scripts/grit/require-expect-ok.grit'));
-  spawnSync('git', ['init', '-q'], { cwd: dir });
+  runSync('git', ['init', '-q'], { timeout: processTimeout, cwd: dir });
   for (const [file, source] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), source);
   }
   const args = [biome, 'lint', '--diagnostic-level=error', 'tests'];
-  return spawnSync(process.execPath, args, { cwd: dir, encoding: 'utf8' });
+  return runSync(process.execPath, args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
 }
 
-const header = "import { describe, it } from 'vitest';\n";
+const header = "import { describe, it, vi } from 'vitest';\n";
 
 describe('skipped tests', () => {
   it.each([
@@ -50,3 +52,5 @@ describe('skipped tests', () => {
     expect(result.status, result.stdout + result.stderr).toBe(0);
   });
 });
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));

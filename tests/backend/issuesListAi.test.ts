@@ -240,7 +240,7 @@ describe('reading an issues list', () => {
       // every point titled with its own words
       expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
     }
-  }, 120_000);
+  });
   it('a long list against 5,000 findings is compared with the findings a share at a time, each call within the budget', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     const F = Array.from({ length: 5000 }, (_, k) => ({ id: `f${k}`, title: `Finding ${k} on the credit agreement security package`, text: 'The security package does not include an equity pledge over the holding company and the account bank has not signed. '.repeat(3).trim() }));
@@ -251,7 +251,7 @@ describe('reading an issues list', () => {
     expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
     expect(biggest).toBeLessThanOrEqual(108_000);                                       // the budget: 60% of the 180,000 input limit
     expect(s.calls.filter(isSort).length).toBeLessThan(30); expect(sent).toBeLessThan(3_000_000);   // not one call per point (15 calls, 1.8M tokens)
-  }, 120_000);
+  });
   it('a join named from opening words or titles is kept only when a call with both in full confirms it', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     // the sorter names a finding for point 900 and an earlier point for point 1000; the confirmation says only the first is the same
@@ -264,14 +264,14 @@ describe('reading an issues list', () => {
     const pts = r.ok ? r.value.points : [];
     expect(pts[899].same).toEqual({ finding: 'f2' }); expect(pts[999].same).toBeUndefined();   // not confirmed: a finding of its own
     expect(pairs).toContain(`B: the earlier point ${L[1].text}`);                             // both in full
-  }, 120_000);
+  });
   it('a call the service refuses as too long, though counted to fit, is asked again in a shorter form, not failed', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     const base = stand(L);
     const s = setup((c: Call) => { if (tokensOf(c.prompt) > 60_000) throw tooLong('prompt is too long'); return base(c); }, { d1: rec }, { shared: new Mem(), installId: 'pc' });
     const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: FINDINGS, workstreams: ['Legal', 'Financial'] });
     expect(r.ok ? r.value.points.length : r.error.message).toBe(1200);
-  }, 120_000);
+  });
   it('compares each finding by its whole text, so a point differing only past character 400 is joined to the right '
     + 'finding without a confirming call (#1108)', async () => {
     const words = (k: number, end: string) => `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(3)}${end}`;

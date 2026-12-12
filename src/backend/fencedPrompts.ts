@@ -4,7 +4,7 @@ import { type Source, WORKSTREAMS } from '../domain/model';
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { sharedLists } from './affectsText';
 import { checkText, HEADINGS_NOTE } from './agentCheck';
-import { SENTENCE_CITATIONS } from './agentPrompts';
+import { UNIT_RULE, UNIT_SHAPE } from './citationUnits';
 import type { ChangeList } from './convert';
 import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
 import { AI_DRAFTED } from './qaRow';
@@ -71,8 +71,8 @@ export function checkPrompt(
   const where = quick ? (scope ? named : '') : places;
   const finding = '"finding" when they do not, or they differ between documents. Write it up: a one-line "title", '
     + `a "workstream" (one of ${WORKSTREAMS.join(' | ')}, or "" when unsure), `
-    + 'a "body" of one or two paragraphs with [^n] markers, and "sources" citing each place that shows it '
-    + `(one place is enough when it shows in only one). Number each item’s markers from [^1]. ${SENTENCE_CITATIONS}`;
+    + `a "body" of one or two paragraphs as ${UNIT_SHAPE}, and "sources" citing each place that shows it `
+    + `(one place is enough when it shows in only one). ${UNIT_RULE} Source numbers start at 1 for each item.`;
   const more = '"more" when these documents do not settle it: none of them deals with it. '
     + 'Add "need": a few words describing the documents that would settle it.';
   // party scoping: with the deal's scope rule, each place also says which party its document is about
@@ -210,7 +210,7 @@ export function priorResponses(earlier: PriorResponse[]): string {
   });
   const use = 'If one of them answers this question as it is asked, name it in "reused": it is put in the draft '
     + 'word for word, credited to whoever asked it. Earlier responses are named only by their ids. Do not '
-    + 'repeat or restate one in "text": write there only what the documents add, with [^n] markers, or nothing. '
+    + 'repeat or restate one in "text": write only what the documents add, as sentence units, or give an empty array. '
     + 'Use none that answers a different question, however alike the words.';
   return '\nResponses already given on this deal to questions that read like it:\n'
     + `${ID_ON_MARKERS}\n${asRecords(shown)}\n${use}`;
@@ -327,7 +327,7 @@ export function spreadsheetLayoutPrompt(
 export function findingResponsesPrompt(lines: string): string {
   const heading = '\n\nResponses received on the questions asked about this finding:';
   const named = 'A response is not a document: refer to it as "response <id>", with the id its question is shown '
-    + 'by, and give it no [^n] marker.';
+    + 'by, and give it no source number.';
   return `${heading} ${ID_ON_MARKERS}\n${lines}\nTake these into account. ${named}`;
 }
 

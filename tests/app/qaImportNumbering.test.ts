@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
@@ -10,9 +11,8 @@ import { prepareImport, questionsSheet, suggestMapping } from '../../src/domain/
 import { Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { largeDeal, make, QUESTIONS } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 it('assigns new numbers in file order across ten lender logs and skips a deleted number', async () => {
   const made = make();

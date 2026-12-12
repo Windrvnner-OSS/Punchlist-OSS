@@ -3,7 +3,10 @@ import { errorText } from '../../src/domain/result';
 import { openSystemBrowser } from '../../src/host/openSystemBrowser';
 
 const { execFile } = vi.hoisted(() => ({ execFile: vi.fn() }));
-vi.mock('node:child_process', () => ({ execFile }));
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...await importOriginal<typeof import('node:child_process')>(),
+  execFile,
+}));
 
 const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
 

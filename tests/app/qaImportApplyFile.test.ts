@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // An outside caller applies a Q&A log by staging the file, as it previews it: the host reads the rows itself.
 import { expect, it, vi } from 'vitest';
@@ -8,9 +9,8 @@ import { hostedIntakeRequired } from '../../src/app/intakeFile';
 import { dealQuestions, type State } from '../../src/app/state';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, QUESTIONS } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 type Peer = ReturnType<typeof createCatalogSession>;
 
@@ -68,7 +68,7 @@ it('applies a staged Q&A log without the caller re-sending its rows, and refuses
   const sent = dealQuestions(made.store.get(), dealId).filter(({ response }) => response === 'Sent.');
   expect(sent).toHaveLength(QUESTIONS);
   peer.dispose();
-}, 120_000);
+});
 
 it('reports every row of a mixed import in text and JSON against the committed revisions', async () => {
   const made = make();

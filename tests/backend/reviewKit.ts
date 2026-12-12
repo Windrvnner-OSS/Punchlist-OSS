@@ -7,7 +7,7 @@ import { expect } from 'vitest';
 import { escaped } from './fence';
 import { nodeAi, type AiDocs, type AiOptions } from '../../src/backend/ai';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import type { Repository } from '../../src/ports';

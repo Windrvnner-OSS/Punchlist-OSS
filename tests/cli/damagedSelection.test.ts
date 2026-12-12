@@ -1,8 +1,11 @@
 // @vitest-environment node
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { setup } from './runnerHarness';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 test('open reports the preserved damaged selection on the command error stream', async () => {
   const { go, home, err, out } = setup();

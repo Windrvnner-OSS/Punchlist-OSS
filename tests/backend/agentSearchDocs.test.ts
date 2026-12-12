@@ -10,7 +10,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
@@ -86,7 +86,7 @@ describe('searching documents from the chat, a page at a time', () => {
     ]);
     expectOk(await s.ai.answer(ask('Hello')));
     expect(s.reads.map(names)).toEqual([RANKED.slice(0, 8), RANKED.slice(8, 16)]);
-  }, 60_000);
+  });
 
   it('reads the first and second 8 of the ranking, with no pick, and says how many pages there are', async () => {
     const s = setup(docs(), docs(2));
@@ -96,7 +96,7 @@ describe('searching documents from the chat, a page at a time', () => {
     expect(names(second)).toEqual(RANKED.slice(8, 16));
     expect(s.picks).toHaveLength(0);
     expect(s.turns[1].prompt).toContain('Page 1 of 4. Ask for page 2 for more.');
-  }, 60_000);
+  });
 
   it('puts a blackline\'s clean draft just before it, within the 8', async () => {
     const s = setup(docs());
@@ -104,7 +104,7 @@ describe('searching documents from the chat, a page at a time', () => {
     const got = names(s.reads[s.reads.length - 1]);
     expect(got).toHaveLength(8);
     expect(got.indexOf('Turbine warranty 05.pdf') + 1).toBe(got.indexOf('Turbine warranty 05 (blackline).pdf'));
-  }, 60_000);
+  });
 
   it('never splits a blackline from its clean draft across pages: the pair starts the next page', async () => {
     const s = setupIn(roomWith('08'), [docs(), docs(2)]);
@@ -114,20 +114,20 @@ describe('searching documents from the chat, a page at a time', () => {
     expect(first).toEqual(['01', '02', '03', '04', '05', '06', '07'].map(warranty));
     expect(second).toEqual(['08', '08 (blackline)', '09', '10', '11', '12', '13', '14'].map(warranty));
     expect(s.turns[1].prompt).toContain('Page 1 of 4. Ask for page 2 for more.');
-  }, 60_000);
+  });
 
   it('reads both halves of a page refused as too long', async () => {
     const s = setupIn(ROOM, [docs()], 4);
     expectOk(await s.ai.answer(ask('Hello')));
     expect(s.reads.map(names)).toEqual([RANKED.slice(0, 4), RANKED.slice(4, 8)]);
     expect(s.turns[1].prompt).not.toContain('Not opened');
-  }, 60_000);
+  });
 
   it.each([true, false])('fits earlier citations only when the later answer keeps them (%s)', async (keep) => {
     const [first, second] = ROOM;
-    const earlier = { text: 'The first warranty applies. [^1]',
+    const earlier = { text: [[{ sentence: 'The first warranty applies.', cites: [1] }]],
       sources: [quotedPage(first.docId, 1, 'The first warranty applies.')] };
-    const later = keep ? earlier : { text: 'The second warranty applies. [^1]',
+    const later = keep ? earlier : { text: [[{ sentence: 'The second warranty applies.', cites: [1] }]],
       sources: [quotedPage(second.docId, 1, 'The second warranty applies.')] };
     const s = setupIn([first, second], [docs(), later], 1,
       (call) => names(call).includes(first.name) ? earlier : later);
@@ -147,7 +147,7 @@ describe('searching documents from the chat, a page at a time', () => {
     expectOk(await s.ai.answer(ask('Hello')));
     expect(names(s.reads[s.reads.length - 1])).toEqual(RANKED.slice(24));
     expect(s.turns[1].prompt).toContain('Page 4 of 4.');
-  }, 60_000);
+  });
 
   it('after the model searches everything, page 2 of documents is the second 8', async () => {
     const s = setup({ ...docs(), what: 'all' }, docs(2));
@@ -156,14 +156,14 @@ describe('searching documents from the chat, a page at a time', () => {
     expect(s.turns[0].prompt).not.toContain(footer);
     expect(s.turns[1].prompt).toContain(footer);
     expect(s.reads.map(names)).toEqual([RANKED.slice(0, 8), RANKED.slice(8, 16)]);
-  }, 60_000);
+  });
 
   it('a page past the last says how many pages there are, and reads nothing', async () => {
     const s = setup(docs(9));
     expectOk(await s.ai.answer(ask('Hello')));
     expect(s.reads).toHaveLength(0);
     expect(s.turns[1].prompt).toContain('Documents: no page 9: there are 4 pages.');
-  }, 60_000);
+  });
 });
 
 describe('what the search helper writes is kept as written', () => {
@@ -172,7 +172,7 @@ describe('what the search helper writes is kept as written', () => {
     expectOk(await s.ai.answer(ask('Hello')));
     expect(s.turns[1].prompt).toContain('opened');
     expect(s.turns[1].prompt).toContain(' Helper words.\t');
-  }, 60_000);
+  });
 });
 
 
@@ -315,7 +315,7 @@ describe('a turn whose reply cannot be read', () => {
       if (!result.ok) {
         expect((result.error as { cause?: string }).cause).toMatch(/\): The reply could not be read as JSON/);
       }
-    }, 60_000);
+    });
 });
 
 describe('a repair the service refuses in a kept conversation', () => {
@@ -331,5 +331,5 @@ describe('a repair the service refuses in a kept conversation', () => {
     const result = await ai.answer(ask('Hello'));
     expect(result.ok).toBe(false);
     if (!result.ok) expect((result.error as { cause?: string }).cause).toContain('HTTP 400: provider rejected');
-  }, 60_000);
+  });
 });

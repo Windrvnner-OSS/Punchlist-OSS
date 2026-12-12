@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
@@ -9,10 +10,9 @@ import { installErrorNotes } from '../../src/ports/errorNotes';
 import type { Version } from '../../src/ports';
 import { disk, memRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
-import { processTimeout } from '../deadlines';
 import { createStoreFixture } from './storeFixture';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const { makeStore, clock, resetIds } = createStoreFixture();
 

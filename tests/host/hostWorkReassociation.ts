@@ -8,7 +8,7 @@ import { resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { asideFixtureName } from '../backend/qaLogWorkingFiles';
-import { fixture, gate, workbookTimeout } from './hostLifecycleHarness';
+import { fixture, gate, processTimeout } from './hostLifecycleHarness';
 import { durableQuestion, hasHostOffice, seedWorkbook } from './hostWorkData';
 
 function replacementWorkbook(home: string, log: Awaited<ReturnType<typeof seedWorkbook>>['log']) {
@@ -78,4 +78,4 @@ workbookCases('settles the original workbook after reassociation', async () => {
     release.resolve();
     await host.close();
   }
-}, workbookTimeout);
+}, processTimeout);

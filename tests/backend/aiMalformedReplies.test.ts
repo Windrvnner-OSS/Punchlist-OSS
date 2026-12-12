@@ -1,11 +1,8 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
+import { expect, it } from 'vitest';
 import { scaleMemoInput } from '../fixtures/memoScale';
 import { ask, deal, doc, FA, flagIds, setup, val } from './aiKit';
 import { itemsIn } from './reviewKit';
-
-vi.setConfig({ testTimeout: processTimeout });
 
 it('retries a kept chat reply whose selected block has a non-text member after 500 entries', async () => {
   const texts = Array.from({ length: 500 }, (_, index) =>

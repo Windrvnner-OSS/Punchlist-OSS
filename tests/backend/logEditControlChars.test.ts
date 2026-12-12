@@ -1,7 +1,8 @@
 // A response holding a character XML 1.0 cannot carry is written as Excel's own _xHHHH_ code
 // and reads back as the value (#1149).
+import { processDeadlines } from '../setup/processDeadlines';
+import { describe, it, expect, vi } from 'vitest';
 import { expectOk } from '../expectOk';
-import { describe, it, expect } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
@@ -10,6 +11,7 @@ import { readZip, partText } from '../../src/backend/zipParts';
 import { sha256 } from '../../src/backend/qaLogFolder';
 import { zipOf } from './fixtures/zipOf';
 import { OFFICE_REL, PACKAGE_REL, SPREADSHEET } from '../../src/backend/ooxmlNames';
+import { processTimeout } from '../deadlines';
 
 const SHEET = 'Q&A log';
 const book = () => zipOf({
@@ -40,28 +42,28 @@ describe('a response with a control character, saved through the log save', () =
     const r = await saveResponse('line one\u000bline two');
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(r.cell).toBe('line one\u000bline two');
-  }, 60_000);
+  }, processTimeout);
   it('keeps other characters XML cannot carry', async () => {
     const value = 'a\u0001b\u0008c\u000cd\u001fe';
     const r = await saveResponse(value);
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(r.cell).toBe(value);
-  }, 60_000);
+  }, processTimeout);
   it('keeps text that looks like an Excel code as typed', async () => {
     const r = await saveResponse('see _x000B_ here');
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(r.cell).toBe('see _x000B_ here');
-  }, 60_000);
+  }, processTimeout);
   it('writes each one as its _xHHHH_ code and a literal code as _x005F_', async () => {
     const r = await saveResponse('a\u000bb\u0001c\ufffed _x000B_ plain');
     expect(r.sheetXml).toContain('a_x000B_b_x0001_c_xFFFE_d _x005F_x000B_ plain');
-  }, 60_000);
+  }, processTimeout);
   it('leaves a tab as it is, writes U+FFFF as a code, and escapes a lower-case literal code', async () => {
     const r = await saveResponse('a\tb\uffffc _x000b_');
     expect(r.cell).toBe('a\tb\uffffc _x000b_');
     expect(r.sheetXml).not.toContain('_x0009_');
     expect(r.sheetXml).toContain('_xFFFF_c _x005F_x000b_');
-  }, 60_000);
+  }, processTimeout);
   it.each([
     ['a literal code followed by the start of another', '_x000B_x000B_'],
     ['an unfinished code followed by a control character', '_x0041\u000b'],
@@ -73,20 +75,20 @@ describe('a response with a control character, saved through the log save', () =
     const r = await saveResponse(value);
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(r.cell).toBe(value);
-  }, 60_000);
+  }, processTimeout);
   it('stores CR and CRLF without changing either', async () => {
     const value = 'a\rb\r\nc _x000D_ _x000d_';
     const r = await saveResponse(value);
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(r.cell).toBe(value);
     expect(r.sheetXml).toContain('a_x000D_b_x000D_\nc _x005F_x000D_ _x005F_x000d_');
-  }, 60_000);
+  }, processTimeout);
   it('leaves plain text as it is', async () => {
     const r = await saveResponse('Fabrikam & Co <ok>');
     expect(r.saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(r.cell).toBe('Fabrikam & Co <ok>');
     expect(r.sheetXml).toContain('Fabrikam &amp; Co &lt;ok&gt;');
-  }, 60_000);
+  }, processTimeout);
 });
 
 it.each(['xls', 'ods'])('refuses a %s log read-back that lost a character without replacing it', async (ext) => {
@@ -130,3 +132,6 @@ it('names the unrepresentable export sheet-name character', async () => {
   const result = await libreOfficeSheets(converter).write('Invalid\u000bname', [['text']]);
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/sheet name.*U\+000B/i) } });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

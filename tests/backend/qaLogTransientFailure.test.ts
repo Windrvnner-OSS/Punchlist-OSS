@@ -1,5 +1,6 @@
 // A reader that fails for a moment (a timeout, LibreOffice not starting) never sets a good kept edit aside as damaged:
 // only a failure typed `refused`, which the file itself causes again, files it as it is. 2,000 questions.
+import { processDeadlines } from '../setup/processDeadlines';
 import { installErrorNotes } from '../../src/ports/errorNotes';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -13,6 +14,7 @@ import { exportDocument } from '../../src/domain/sheets';
 import { hasOffice as has, soffice } from './officePrerequisites';
 import { cachedWorkbook } from './workbookCache';
 import { asideFixtureName, later } from './qaLogWorkingFiles';
+import { processTimeout } from '../deadlines';
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-transient-lo-'));
 const lo = libreOfficeConverter({ soffice, profile });
@@ -66,7 +68,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).not.toContain(keptName);
     expect(fs.existsSync(path.join(folder, keptName))).toBe(true);
-  }, 240_000);
+  }, processTimeout);
 
   it('is filed as it is when the file itself refuses to be read', async () => {
     const { folder, keptName } = await keptFolder();
@@ -74,7 +76,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const r = await nodeQaLogs({ convert: failingOnKept(error) }).read({ folder, file: FILE }, OPTIONS);
     if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
-  }, 240_000);
+  }, processTimeout);
 
   it('among 100 kept edits, only those refused are filed as they are', async () => {
     const { folder, keptNames } = await keptFolder(100);
@@ -83,7 +85,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files).toHaveLength(34);                                   // reads 0, 3, 6 … 99 were refused
     expect(r.value.kept!.files.every((f) => keptNames.includes(f.name))).toBe(true);
-  }, 600_000);
+  }, processTimeout);
 
   it('is filed as it is when the archive copy it was made from has gone', async () => {
     const { folder, keptName } = await keptFolder();
@@ -91,7 +93,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, OPTIONS);
     if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
-  }, 240_000);
+  }, processTimeout);
 
   it('is filed as it is when the archive copy no longer matches', async () => {
     const { folder, keptName } = await keptFolder();
@@ -100,7 +102,7 @@ describe.skipIf(!has)('a kept edit whose reader fails', () => {
     const r = await nodeQaLogs({ convert: lo }).read({ folder, file: FILE }, OPTIONS);
     if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept!.files.map((f) => f.name)).toEqual([keptName]);
-  }, 240_000);
+  }, processTimeout);
 });
 
 describe('a save whose edit fails', () => {
@@ -148,6 +150,9 @@ describe('a save whose edit fails', () => {
     expect(!r.ok && r.error.kind).toBe('rejected');
   });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;
 
 it('notes the queued filename and the original transient read failure without settling the edit', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-queued-note-'));

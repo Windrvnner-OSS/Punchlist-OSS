@@ -22,6 +22,7 @@ import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, Res
 import { ResolveConflict, ReopenConflict } from './conflicts';
 import { RestoreVersion } from './keptVersions';
 import { AddDealItems, SetItemsOff, RegroupDealItems, BringInList, RestoreList } from './checklist';
+import { ApplyItemResolution } from './itemResolution';
 import { SetDealMember } from './members';
 import { WriteFamilyLinks } from './familyLinks';
 
@@ -36,6 +37,7 @@ export const COMMANDS = [
   RestoreFindingSnapshot, Reassess, ApplyReassessment, AttachDocumentToFinding, UseAsResponse, ImportQuestions,
   RevertImport, UndoLastImport, ImportIssuesList, RevertIssuesList, RemoveIssuesList, RestoreIssuesList,
   ResolveConflict, ReopenConflict, RestoreVersion, RenumberQuestion, AddDealItems, SetItemsOff, RegroupDealItems,
+  ApplyItemResolution,
   BringInList, RestoreList, SetDealMember, KeepQaLog, MoveQaLogFolder, RecordQaLogExport, RestoreQaLogs,
   TakeFromQaLog, RestoreQuestionSnapshots,
   WriteFamilyLinks,

@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { createHmac } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -62,4 +64,7 @@ test('stop closes the client end when the host answers but never closes its pipe
     remote.destroy();
     await rm(home, { recursive: true, force: true });
   }
-}, 15_000);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

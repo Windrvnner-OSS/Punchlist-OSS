@@ -5,6 +5,7 @@
  */
 const LABELS: Record<string, string> = {
   AddDealItems: 'Add checklist items',
+  ApplyItemResolution: 'Mark checklist item',
   RegroupDealItems: 'Group checklist items',
   AddFolders: 'Add folders',
   BringInList: 'Import a checklist',

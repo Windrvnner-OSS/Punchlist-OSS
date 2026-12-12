@@ -1,0 +1,49 @@
+// Capture a real export before the guard installs. The exported function must still hit the patched sink.
+globalThis.earlySpawn = require('node:child_process').spawn;
+
+if (process.argv[2]?.startsWith('P13 ')) {
+  function int(value) {
+    return value >> 0;
+  }
+  process._kill = (pid, signal) => {
+    const normalizedPid = int(pid);
+    console.log('delivery pid', normalizedPid === process.pid ? 'self' : normalizedPid, int(signal));
+    return 0;
+  };
+  process.binding('process_wrap').Process.prototype.kill = (signal) => {
+    console.log('delivery handle', int(signal));
+    return 0;
+  };
+  if (typeof process._debugProcess === 'function') {
+    process._debugProcess = (pid) => {
+      console.log('delivery debug', int(pid));
+    };
+  }
+}
+
+// The disposable parent remains call-through. Only its inherited fork loads the actual guard.
+if (process.argv[1]?.endsWith('fork-child.cjs') && process.env.PUNCHLIST_PROBE_FORK_CONTROL === 'true'
+    && process.env.PUNCHLIST_OWNERSHIP_PROBE === 'green') {
+  require(process.env.PUNCHLIST_PROBE_GUARD);
+}
+
+// Re-enter the installed sink from below it, while the first native call is still on the stack.
+if (process.env.PUNCHLIST_STAGE3_CASE === 'sync second launch') {
+  const binding = process.binding('spawn_sync');
+  const original = binding.spawn;
+  let entered = false;
+  binding.spawn = function spawn(options) {
+    if (entered) return Reflect.apply(original, this, arguments);
+    entered = true;
+    const result = Reflect.apply(original, this, arguments);
+    const target = JSON.stringify(process.execPath);
+    try {
+      binding.spawn(options);
+    } catch (error) {
+      if (error.code !== 'ERR_TEST_CHILD_OWNERSHIP' ||
+          !error.message.includes('denied spawnSync for ' + target)) throw error;
+      console.log('CONTINUED sync second launch');
+    }
+    return result;
+  };
+}

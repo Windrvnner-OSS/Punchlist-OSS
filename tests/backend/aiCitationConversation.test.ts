@@ -1,8 +1,8 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { ask, doc, FA, searchFor, setup, val, type Call, quoted, tag } from './aiKit';
 import { holdUntil } from './reviewKit';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { currentStopSignal } from '../../src/backend/signInToken';
 import { stopCut } from '../../src/backend/stopCut';
 import {
@@ -11,7 +11,7 @@ import {
   twoTurns,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('a kept conversation', () => {
   it(

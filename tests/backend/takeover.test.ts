@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // A check whose PCs have all gone is finished by a PC that holds its documents: by Check again, and by the
 // background look over deals once this PC has indexed the deal. Rounds are read back from the shared folder.
 import { withEvidenceDocs } from './evidenceDocsKit';
@@ -5,9 +6,8 @@ import { describe, it, expect, vi } from 'vitest';
 import type { AiDocs } from '../../src/backend/ai';
 import { view } from '../../src/backend/rounds';
 import { setup, Mem, doc, deal, val, OK, itemsIn, checkLines } from './reviewKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the sample size a round started by the shipped control file carries */
 const SAMPLE = { percent: 10, least: 5 };

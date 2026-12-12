@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { quotedPage } from './citedReplyKit';
 import { expect, it, vi } from 'vitest';
@@ -7,9 +8,8 @@ import type { AiDocs, AiOptions } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
 import { familyLinkId } from '../../src/domain/familyLink';
 import { ask, clauseChanges, doc, expectAskedAgainNaming, nth, sentNames, setup, val, type Call } from './reviewKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 function readPermits(records: DocRecord[], wanted?: AiDocs['wanted'], more: {
   compactAt?: number; width?: number; reply?: (call: Call) => object | string;
@@ -423,7 +423,7 @@ it.each([false, true])('keeps unavailable paths distinct from citations: %s', as
       const previous = s.turns[turn - 1].prompt;
       const id = previous.includes(missing.docId) ? ` (${missing.docId})` : '';
       return {
-        text: `I could not open ${path}${id}.`,
+        text: [[{ sentence: `I could not open ${path}${id}.`, ...(citeUnread ? { cites: [1] } : { absent: true }) }]],
         sources: citeUnread ? [{ doc: path, page: 2 }] : [],
       };
     },
@@ -433,7 +433,7 @@ it.each([false, true])('keeps unavailable paths distinct from citations: %s', as
     expect(s.turns[1].prompt).toContain(path);
     expect(result.ok).toBe(!citeUnread);
     if (result.ok) {
-      expect(result.value.text).toBe(`I could not open ${path}.`);
+      expect(result.value.text).toBe(`I could not open ${path}. [^absent]`);
       expect(result.value.sources).toEqual([]);
     }
     expect(s.turns[1].prompt).not.toContain(missing.docId);

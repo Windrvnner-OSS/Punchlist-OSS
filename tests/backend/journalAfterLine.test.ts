@@ -262,6 +262,8 @@ it('a disk-full journal write keeps its kind and the complete write diagnostic',
     }));
   expect(await repo.transaction(pending('new'))).toEqual({
     ok: false,
-    error: { kind: 'storageFull', message: 'The disk is full: atomic write failed: ENOSPC: no space\nexact detail' },
+    error: {
+      kind: 'storageFull', message: 'The disk is full', cause: 'atomic write failed: ENOSPC: no space\nexact detail',
+    },
   });
 });

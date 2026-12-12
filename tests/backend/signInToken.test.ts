@@ -47,11 +47,24 @@ describe('the token holder', () => {
     await expect(h.get()).rejects.toMatchObject({ code: 'unreachable', signedOut: true });
   });
   it("a check round's wait is capped, so a PC signed out mid-check lets go of its pieces; a person's own call still waits", async () => {
+    vi.useFakeTimers();
     const h = tokenHolder({});
-    await expect(withSignInCap(20, () => h.get())).rejects.toMatchObject({ code: 'unreachable', signedOut: true });
-    let got = ''; const own = h.get().then((t) => { got = t; });
-    await new Promise((r) => setTimeout(r, 40)); expect(got).toBe('');
-    h.set('later'); await own; expect(got).toBe('later');
+    const capped = withSignInCap(20, () => h.get());
+    const own = h.get();
+    try {
+      const refusal = expect(capped).rejects.toMatchObject({ code: 'unreachable', signedOut: true });
+      expect(h.waiting()).toBe(true);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(20);
+      await refusal;
+      expect(h.waiting()).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      h.set('later');
+      vi.useRealTimers();
+    }
+    expect(await own).toBe('later');
+    expect(h.waiting()).toBe(false);
   });
   it('when the sign-in gives up, waiting calls and new ones fail as unreachable until a person signs in again', async () => {
     const h = tokenHolder({}); const a = h.get();

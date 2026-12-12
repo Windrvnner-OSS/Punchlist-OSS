@@ -1,10 +1,11 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { nodeAi } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { keepLines, pc, val } from './docsKit';
 import { roomAtScale } from './presenceRoom';
@@ -266,3 +267,6 @@ it.each(['departed', 'unshown'] as const)('rejects later checklist citations to 
     await ai.close();
   }
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

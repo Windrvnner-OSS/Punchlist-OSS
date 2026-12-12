@@ -1,6 +1,7 @@
 import { waitForStep } from '../deadlines';
 import { callHosted } from '../host/hostedCatalogCall';
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { RequestDraft } from '../../src/app/commands/drafts';
@@ -141,3 +142,6 @@ test('a cold SearchAllDeals and full open share the portfolio record reads', asy
     }
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

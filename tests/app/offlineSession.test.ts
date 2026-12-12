@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, it, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { startQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
@@ -12,9 +13,9 @@ import { mockSession } from '../adapters/mocks';
 import { gate } from '../fixtures/gate';
 import { scaleQuestionText } from '../fixtures/qaScale';
 import { make } from './dealKit';
-import { processTimeout, waitForStep } from '../deadlines';
+import { waitForStep } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const outage = fail<never>({ kind: 'unreachable', message: 'The service refused this key: 401 Invalid API key.' });
 

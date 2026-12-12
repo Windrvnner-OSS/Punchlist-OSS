@@ -82,6 +82,8 @@ export function stallFreeClock(step = 100) {
 export const ITEM = (i: number) => ({ id: `c${i}`, text: `Clause ${i} of the finance documents is in order` });
 export const numOf = (text: string) => +(/Clause (\d+)/.exec(text)?.[1] ?? 0);
 
+type ModelCall = { model: string; prompt: string; system?: string };
+
 export interface Script {
   /** milliseconds each model call takes */
   delay?: number;
@@ -103,7 +105,9 @@ export interface Script {
   /** throw as a call that has waited for sign-in as long as it may (nobody is signed in to the model service) */
   signedOut?: () => boolean;
   /** a call waits on this before it answers */
-  hold?: (c: { model: string; prompt: string }) => Promise<void> | undefined;
+  hold?: (call: ModelCall) => Promise<void> | undefined;
+  /** Gate entry to the hold callback, independently of whether the reply will be held. */
+  beforeHold?: (call: ModelCall) => Promise<void> | undefined;
 }
 /** a stand-in model for one PC, with the script its replies follow (which can be changed during a test) */
 export function model(script: Script = {}) {
@@ -114,7 +118,12 @@ export function model(script: Script = {}) {
     return s.script.finding?.(n, 'fast') || s.script.flagged?.(n) ? 'finding' : undefined;
   });
   const svc = new StandInService(async (c) => {
-    const sc = s.script; await new Promise((r) => setTimeout(r, sc.delay ?? 15)); const held = sc.hold?.(c); if (held) await held;
+    const sc = s.script;
+    await new Promise((resolve) => setTimeout(resolve, sc.delay ?? 15));
+    const beforeHold = sc.beforeHold?.(c);
+    if (beforeHold) await beforeHold;
+    const held = sc.hold?.(c);
+    if (held) await held;
     if (sc.down?.()) throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' });
     if (sc.signedOut?.()) throw signedOut();
     const ref = (n: number) => nth(c, n);
@@ -131,13 +140,13 @@ export function model(script: Script = {}) {
         result: 'finding',
         title: `Clause ${n} differs between the documents`,
         workstream: 'Legal',
-        body: ['One says this. [^1] The other says that. [^2]'],
+        body: [[{ sentence: 'One says this.', cites: [1] }, { sentence: 'The other says that.', cites: [2] }]],
         next: 'Ask.',
         // The PDF fixture adds its page label to the text on each page.
         sources: [quotedPage(ref(1), 1, 'page 1'), quotedPage(ref(1), 2, 'page 2')],
       };
       return c.prompt.includes('Add "where"') ? { id: it.tag, result: 'ok', where: [{ doc: ref(1), page: 1, quote: 'in order' }] } : { id: it.tag, result: 'ok' }; }) });
-    return JSON.stringify({ text: 'ok', sources: [] });
+    return JSON.stringify({ text: [[{ sentence: 'ok', absent: true }]], sources: [] });
   });
   return Object.assign(svc, { set(next: Script) { s.script = next; } });
 }
@@ -185,6 +194,7 @@ interface PairOptions {
   syncFile?: SyncFile;
   nowA?: () => number;
   nowB?: () => number;
+  clockA?: () => string;
   clockB?: () => string;
   one?: boolean;
 }
@@ -268,7 +278,7 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
     const common = { batch: o.batch, checklist, timing: { ...FAST, ...o.timing } };
     const A = await pcApp(root, 'Office', {
       ...common, service: o.serviceA ?? svcA, user: o.users?.[0] ?? 'adoe',
-      shared: sync.A, inTouch: () => touch.A, now: o.nowA,
+      shared: sync.A, inTouch: () => touch.A, now: o.nowA, clock: o.clockA,
     });
     office = A;
     const result = await A.store.dispatch(CreateDeal, {

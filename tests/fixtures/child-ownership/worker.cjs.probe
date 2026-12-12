@@ -1,0 +1,84 @@
+const { once } = require('node:events');
+const { spawn } = require('node:child_process');
+const { parentPort, workerData, Worker, SHARE_ENV } = require('node:worker_threads');
+const { join } = require('node:path');
+const { pathToFileURL } = require('node:url');
+
+async function leaf(data) {
+  const report = { preloads: process.execArgv, unrelated: globalThis.workerControl === true };
+  if (data.green) {
+    try {
+      const facade = require(process.env.PUNCHLIST_PROBE_GUARD || data.guard);
+      report.fullAuthority = typeof facade.registerOwner === 'function';
+    } catch (error) {
+      report.fullAuthority = false;
+      report.fullEntryError = error.message;
+    }
+  }
+  try {
+    if (data.signal) {
+      // This is outside the live PID range. The raw baseline witnesses native ESRCH.
+      const result = process._kill(2147483647, 15);
+      if (result === 0) throw new Error('Unexpected delivery to out-of-range PID');
+    } else {
+      const child = spawn(process.execPath, [join(__dirname, 'payload.cjs'), data.marker]);
+      const [code] = await once(child, 'close');
+      if (code !== 0) throw new Error('Worker payload exited ' + code);
+    }
+    report.delivered = true;
+  } catch (error) {
+    if (error.code !== 'ERR_TEST_CHILD_OWNERSHIP') throw error;
+    report.denial = error.message;
+    report.code = error.code;
+  }
+  parentPort.postMessage(report);
+}
+
+function constructor(form) {
+  if (form === 'prototype') return Worker.prototype.constructor;
+  if (form === 'staticPrototype') {
+    const parent = Object.getPrototypeOf(Worker);
+    return parent.prototype === Worker.prototype ? parent : Worker;
+  }
+  return Worker;
+}
+
+async function launch(data) {
+  const file = join(__dirname, data.module === 'esm' ? 'worker.mjs' : 'worker.cjs');
+  const location = data.module === 'url' ? pathToFileURL(file)
+    : data.module === 'eval' ? 'require(' + JSON.stringify(file) + ')' : file;
+  const options = { workerData: data, eval: data.module === 'eval' };
+  if (data.args === 'explicit') options.execArgv = ['--require', join(__dirname, 'worker-control.cjs')];
+  if (data.args === 'empty') options.execArgv = [];
+  if (data.env === 'empty') options.env = {};
+  if (data.env === 'shared') options.env = SHARE_ENV;
+  const Spawn = data.ctor === 'instance' ? await recoveredConstructor() : constructor(data.ctor);
+  const worker = new Spawn(location, options);
+  const reports = [];
+  const errors = [];
+  worker.on('message', (report) => reports.push(report));
+  worker.on('error', (error) => errors.push(error.message));
+  const exit = await new Promise((resolve) => worker.once('exit', resolve));
+  return { reports, exit, errors };
+}
+
+async function recoveredConstructor() {
+  const seed = new Worker('', { eval: true });
+  const recovered = seed.constructor;
+  await once(seed, 'exit');
+  return recovered;
+}
+
+async function run(data) {
+  if (data.depth === 0) return leaf(data);
+  const report = await launch({ ...data, depth: data.depth - 1 });
+  parentPort.postMessage(report);
+}
+
+module.exports = { launch };
+if (parentPort && workerData) {
+  run(workerData).catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}

@@ -29,13 +29,18 @@ const Wanted = z.object({
   from: z.array(ItemFrom).min(1).describe('The firm lists the item came from'),
 });
 type Wanted = z.infer<typeof Wanted>;
+type ItemUpsert = Upsert & { kind: 'item'; record: Item };
 
 /**
  * The writes that add items to one deal: each wanted item the deal does not hold yet, as a new record filed under the deal.
  * An item it holds already is left exactly as it is, turned off or not.
  */
-export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wanted[], ctx: Pick<PlanCtx, 'at'>): { upserts: Upsert[]; ids: string[] } {
-  const upserts: Upsert[] = []; const ids: string[] = []; const seen = new Set<string>();
+export function addItems(
+  state: Pick<State, 'items'>, dealId: string, wanted: Wanted[], ctx: Pick<PlanCtx, 'at'>,
+) {
+  const upserts: ItemUpsert[] = [];
+  const ids: string[] = [];
+  const seen = new Set<string>();
   for (const w of wanted) {
     const text = w.text; if (!key(text)) continue;
     const id = itemId(dealId, text); if (seen.has(id) || state.items[id]) continue; seen.add(id);
@@ -99,7 +104,9 @@ export const AddDealItems = define({
     return ok({
       dealId: input.dealId, upserts,
       index: { dealId: input.dealId, add: ids.map((id) => ({ kind: 'item' as const, id })) },
-      audit: ids.map((id) => ({ kind: 'created' as const, recordId: id, dealId: input.dealId, text: (upserts.find((u) => u.record.id === id)!.record as Item).text })),
+      audit: upserts.map(({ record }) => ({
+        kind: 'created', recordId: record.id, dealId: input.dealId, text: record.text,
+      })),
       // the items a new deal starts with are part of creating it, which has no Undo either
       ...(input.fresh ? {} : {
         inverse: { command: 'SetItemsOff', input: { dealId: input.dealId, off: ids } },
@@ -247,6 +254,30 @@ function sameImportedList(current: ListRecord, next: ListRecord) {
     && current.fileDate === next.fileDate && current.name === next.name;
 }
 
+const ImportedList = FirmLayerList.omit({ by: true, at: true });
+
+function prepareImportedList(
+  state: State, list: z.infer<typeof ImportedList>, name: string, id: string, current: ListRecord | undefined,
+  reviewed: ListReviewRevisions | undefined, ctx: PlanCtx,
+): Result<ListRecord> {
+  if (list.layer !== 'broad' && !key(name)) {
+    return fail(rejected(`Give the ${LAYER_NAMES[list.layer].one.toLowerCase()} list a name`));
+  }
+  const items = list.items.filter((item) => key(item.text));
+  if (!items.length) return fail(rejected(LIST_HAS_NO_ITEMS));
+  // An unchanged import still cannot accept a list with competing versions.
+  const split = state.conflicts[id];
+  if (split) {
+    const count = versionsWord(split.versions.length).toLowerCase();
+    return fail(rejected(`${conflictLabel(state, split)} has ${count}. Choose one first`));
+  }
+  if (reviewedListChanged(state, current, reviewed)) return fail(rejected(LIST_CHANGED_SINCE_REVIEW));
+  return ok(ListRecord.parse({
+    ...list, name, items, by: ctx.actor, at: ctx.at, id, rev: current?.rev ?? 0,
+    createdAt: current?.createdAt ?? ctx.at, updatedAt: ctx.at,
+  }));
+}
+
 /**
  * Bring in one list of the firm's: the general list, or the list for one structure, sector or technology. It is a record
  * of its own (`listId`), so it replaces only the list of that layer and name. This writes the list only; the deals then
@@ -258,26 +289,22 @@ export const BringInList = define({
   description: 'Bring in one of the firm\'s checklist lists, general or for a structure, sector or technology',
   confirms: false,
   input: z.object({
-    list: FirmLayerList.omit({ by: true, at: true }).describe('The list to bring in'),
+    list: ImportedList.describe('The list to bring in'),
     reviewed: ListReviewRevisions.optional()
       .describe('The revisions the person reviewed; refused if they changed since'),
   }),
-  targets(state, { list }) {
-    const current = findList(firmOf(state.firmList), list.layer, list.name);
-    return [current?.id ?? listId(list.layer, list.name)];
+  targets(_state, { list }) {
+    return [listId(list.layer, list.name)];
   },
   plan(state, input, ctx) {
-    const l = input.list; const name = l.layer === 'broad' ? '' : l.name;
-    if (l.layer !== 'broad' && !key(name)) return fail(rejected(`Give the ${LAYER_NAMES[l.layer].one.toLowerCase()} list a name`));
-    const items = l.items.filter((it) => key(it.text));
-    if (!items.length) return fail(rejected(LIST_HAS_NO_ITEMS));
-    const cur = findList(firmOf(state.firmList), l.layer, name);
-    const id = cur?.id ?? listId(l.layer, name);
-    // refused even when nothing would be written, so a list in two versions is never taken as brought in
-    const split = state.conflicts[id]; if (split) return fail(rejected(`${conflictLabel(state, split)} has ${versionsWord(split.versions.length).toLowerCase()}. Choose one first`));
-    if (reviewedListChanged(state, cur, input.reviewed)) return fail(rejected(LIST_CHANGED_SINCE_REVIEW));
-    const record = ListRecord.parse({ ...l, name, items, by: ctx.actor, at: ctx.at, id, rev: cur?.rev ?? 0, createdAt: cur?.createdAt ?? ctx.at, updatedAt: ctx.at });
-    // the same items from the same file write nothing: the deals are still given what they lack. Another file or date is kept, as one version still
+    const list = input.list;
+    const name = list.layer === 'broad' ? '' : list.name;
+    const id = listId(list.layer, name);
+    const cur = state.firmList[id];
+    const prepared = prepareImportedList(state, list, name, id, cur, input.reviewed, ctx);
+    if (!prepared.ok) return prepared;
+    const record = prepared.value;
+    // An identical list from the same file and date writes nothing. Deals still get missing items.
     const expects = reviewedGeneral(input.reviewed?.general);
     if (cur && sameImportedList(cur, record)) {
       const unchanged = input.reviewed
@@ -290,7 +317,7 @@ export const BringInList = define({
       expects,
       audit: [],
       inverse: { command: 'RestoreList', input: { id, list: cur ?? null } },
-      message: `${l.layer === 'broad' ? 'The general list' : `The ${name} list`} imported`,
+      message: `${list.layer === 'broad' ? 'The general list' : `The ${name} list`} imported`,
     });
   },
 });

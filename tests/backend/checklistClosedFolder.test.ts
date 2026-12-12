@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { dispatchChecklistRows } from '../../src/backend/checklistDispatch';
 import { optionalChecklistRead } from '../../src/backend/checklistReadPolicy';
 import { recordLiveLoss, type SourceLossLedger } from '../../src/backend/checklistLosses';
@@ -13,6 +14,8 @@ import { modelSourceLoading } from '../../src/backend/modelSourceLoading';
 import { close } from '../e2e/awayKit';
 import { keepLines, pc } from './docsKit';
 import { roomAtScale } from './presenceRoom';
+
+vi.setConfig(processDeadlines('hookTimeout'));
 
 it('carries a closed folder and a separately missing file from store preparation to the checklist hold', async () => {
   const names = ['Legal D/Agreement.pdf', 'Permit.pdf', 'Survivor.pdf'];

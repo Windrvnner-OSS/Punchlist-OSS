@@ -1,11 +1,12 @@
 // @vitest-environment node
 // The proof (#1739), the failure log: a draft the model service cannot answer is listed by `punchlist failures` with
 // what went wrong, read from the failure log's own files.
-import fs, { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { processDeadlines } from '../setup/processDeadlines';
+import fs, { mkdirSync, mkdtempSync, rmSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { PassThrough } from 'node:stream';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { tmpdir } from 'node:os';
+import { PassThrough } from 'node:stream';
 import { TeamFolder } from '../../src/app/actions/teamFolder';
 import { describeCatalog } from '../../src/app/catalog';
 import type { Store } from '../../src/app/store';
@@ -19,7 +20,6 @@ import { finishRun } from '../../src/cli/entry';
 import { ownTerminal } from '../../src/cli/terminal';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
 import { done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
-import { waitedTestTimeout } from '../deadlines';
 import { processTimeout } from './hostLifecycleHarness';
 
 vi.mock('node:fs', async (original) => {
@@ -34,12 +34,12 @@ beforeAll(async () => {
   program = await buildProofProgram();
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-failures-'));
-}, processTimeout * 3);
+}, processTimeout);
 afterAll(async () => {
   await stopHostsUnder(root);
   rmSync(program.dir, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
-}, waitedTestTimeout);
+}, processTimeout);
 
 test('a draft that fails is listed by the failures command with its cause', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
@@ -54,7 +54,10 @@ test('a draft that fails is listed by the failures command with its cause', asyn
   // the draft's own line, beside the lines of the replies the model service gave on the way (their text kept whole)
   expect(failures).toContainEqual({ at: expect.any(String), what: 'draft', id: added.id, cause: drafted.error });
   expect(failures.every((line: { cause: string }) => line.cause)).toBe(true);
-}, processTimeout * 4);
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;
 
 test.each(['text', 'json'])('an unexpected model exception keeps the full diagnostic in %s', async (format) => {
   let stdout = '';

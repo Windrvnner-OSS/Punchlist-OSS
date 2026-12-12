@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 /**
  * The chat's search of the records the app holds (findings and the Q&A log), at deal scale: ranked by the document
@@ -10,7 +11,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { tooLong } from '../../src/backend/limits';
 import { planConversations } from '../../src/backend/chatgptTalk';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
-import { StandInService } from '../../src/backend/service';
+import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo } from '../adapters/memRepo';
 import type { Folder } from '../../src/backend/logRepository';
@@ -20,9 +21,8 @@ import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { qaRow } from '../../src/backend/qaRow';
 import { expectFencedEvidence } from './fence';
 import { qid } from './reviewKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 /** the settings the chat reads when its options give none; a test sets the ones it needs */
 const setting = vi.hoisted(() => ({ compactAt: 125_000, searchPage: 25 }));
@@ -53,7 +53,7 @@ type Call = { model: string; system?: string; prompt: string };
 let t = 0;
 const clock = () => new Date(Date.UTC(2026, 10, 26, 9, 0, 0, t++)).toISOString();
 const isTurn = (c: Call) => !!c.system?.includes('You work in turns');
-const answer = { text: 'ok', sources: [] };
+const answer = { text: [[{ sentence: 'ok', absent: true }]], sources: [] };
 /** a 1,200-character response on the lock-up, with its number in it so each one is told apart */
 const longText = (i: number) =>
   `Response ${i}: the lock-up ratio is conformed. ${'The lenders accept it. '.repeat(50)}`;

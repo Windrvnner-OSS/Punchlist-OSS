@@ -1,13 +1,15 @@
-import { fork } from 'node:child_process';
-import { once } from 'node:events';
+import { startChildAwaitingMessage } from '../childMessage';
+import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { rolldown } from 'rolldown';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { JournalFile } from '../../src/backend/journalFile';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { clock, put, related } from './journalCrashRecords';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 let root: string;
 let worker: string;
@@ -41,19 +43,17 @@ function fixture() {
 }
 
 async function killAt(dir: string, mode: string, boundary: string) {
-  const child = fork(worker, [dir, mode, boundary], { execArgv: [], stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
-  const exited = once(child, 'exit');
-  const timeout = setTimeout(() => child.kill('SIGKILL'), 5_000);
+  const { child, message } = startChildAwaitingMessage({
+    name: `journal crash fixture at ${boundary}`,
+    kind: 'fork',
+    file: worker,
+    args: [dir, mode, boundary],
+    options: { execArgv: [], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] },
+  }, `Child exited before reaching ${boundary}`);
   try {
-    const marker = await Promise.race([
-      once(child, 'message').then(([message]) => message),
-      exited.then(([code, signal]) => `exit ${code} ${signal}`),
-    ]);
-    expect(marker).toBe(boundary);
+    expect(await message).toBe(boundary);
   } finally {
-    clearTimeout(timeout);
-    child.kill('SIGKILL');
-    await exited;
+    await child.stop('hard');
   }
 }
 
@@ -67,7 +67,7 @@ test.each([...stageBoundaries, 'acknowledged'])('first placement survives proces
   expect([...journal.entries()]).toEqual(expected.map(({ put }) => [put.id, put.env]));
   journal.commit([put('next')]);
   expect(open().get('next')).toEqual(put('next').put.env);
-}, 10_000);
+});
 
 const appendBoundaries = ['before-append', 'partial-append', 'before-sync', 'synced', 'acknowledged'] as const;
 
@@ -86,7 +86,7 @@ test.each(appendBoundaries)('append survives process death at %s', async (at) =>
   }
   journal.commit([put('next')]);
   expect([...open().entries()].map(([id]) => id)).toEqual(complete ? ['one', 'two', 'next'] : ['one', 'next']);
-}, 10_000);
+});
 
 test.each([...stageBoundaries, ...appendBoundaries])('replacement and next append survive death at %s', async (at) => {
   const { dir, open } = fixture();
@@ -106,4 +106,4 @@ test.each([...stageBoundaries, ...appendBoundaries])('replacement and next appen
     await killAt(dir, 'append', 'acknowledged');
   }
   expect([...open().entries()]).toEqual([...expected, ['two', put('two').put.env]]);
-}, 15_000);
+});

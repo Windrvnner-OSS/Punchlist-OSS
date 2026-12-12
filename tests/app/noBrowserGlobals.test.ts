@@ -1,11 +1,11 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // App and backend code do not reach for a browser global (#1240).
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const LAYERS = ['src/app', 'src/backend', 'src/domain', 'src/ports'];
 // Every name the browser provides as a global. Any use of one as an identifier counts, as a value or as a member holder

@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // #2009: a command effect outlives its request but not the host. When the host stops, an effect's model call ends and
 // the Store's drain completes: a draft ends as ended with the stop's reason (drafted again later), a key-information
@@ -14,9 +15,8 @@ import { dealFindings } from '../../src/app/state';
 import { resultValue } from '../../src/domain/result';
 import { largeDeal, make } from './dealKit';
 import { failingAtStop, hungModel } from './stopStandIn';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const PROVIDER_FAILURE = 'The model service said 500: internal error';
 

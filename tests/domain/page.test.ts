@@ -1,8 +1,18 @@
 /** Paging of a ranked list: by record count and by the characters a page may hold (#1102, #1091). */
 import { describe, it, expect } from 'vitest';
 import { pageOfList } from '../../src/domain/page';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 describe('pageOfList', () => {
+  it('pages a deal-scale count-only list without rendering its rows', () => {
+    const rows = portfolioQuestions();
+    const render = () => { throw new Error('Count-only pages do not render rows'); };
+    expect(pageOfList(rows, 96, 25, Infinity, render)).toEqual({
+      items: rows.slice(2375), page: 96, pages: 96, total: 2376,
+    });
+    expect(pageOfList(rows, 97, 25, Infinity, render)).toEqual({ items: [], page: 97, pages: 96, total: 2376 });
+  });
+
   const forty = Array.from({ length: 40 }, (_v, i) => i);
   const short = (x: number) => `row ${x}`;
   it('gives 25, then the last 15, then none', () => {

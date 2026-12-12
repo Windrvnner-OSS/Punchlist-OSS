@@ -1,5 +1,5 @@
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { nodeSession } from '../../src/backend/session';
 import { composeBackend } from '../../src/backend/compose';
 import { quotaFailure } from '../../src/backend/modelError';
@@ -10,7 +10,7 @@ import { Mem } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
 import { base, fakeTime, fixture } from './hostLifecycleHarness';
 
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 test('startup shows a spend cap immediately and the existing outage probe can carry on after it clears', async () => {
   const options = fixture();

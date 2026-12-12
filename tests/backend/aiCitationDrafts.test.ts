@@ -1,21 +1,21 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { fenced } from './fence';
 import { deal, doc, FA, sentNames, setup, TS, val, type Call, quoted, tag, finding } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
-import { processTimeout } from '../deadlines';
 import { SERVICE } from '../../src/control';
 import {
   question,
 } from './aiCitationFixtures';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('drafts, reassessments, the brief, the import layout and whether an answer addresses a question', () => {
   it('a draft is found only with a document behind it', async () => {
     const text = 'The credit agreement sets it at 1.25x. [^1]';
     const found = setup((c) => ({
       status: 'found',
-      text,
+      text: [[{ sentence: 'The credit agreement sets it at 1.25x.', cites: [1] }]],
       sources: [quoted({ doc: tag(c, FA), page: 14 })],
     }));
     const draft = val(
@@ -34,8 +34,11 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     expect(found.calls.map((c) => c.model)).toEqual(['standard']);
     for (const reply of [
       { status: 'none' },
-      { status: 'found', text: 'It is 1.25x.', sources: [] },
-      { status: 'found', text: 'It is 1.25x. [^1]', sources: [quoted({ doc: FA.docId, page: 999 })] },
+      { status: 'found', text: [[{ sentence: 'It is 1.25x.', absent: true }]], sources: [] },
+      {
+        status: 'found', text: [[{ sentence: 'It is 1.25x.', cites: [1] }]],
+        sources: [quoted({ doc: FA.docId, page: 999 })],
+      },
     ])
       expect(
         val(
@@ -56,8 +59,8 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
   it('a draft is asked for under 29,490 characters, and one that runs over is sent back to be cut down', async () => {
     const s = setup((_c, n) =>
       n === 1
-        ? { status: 'found', text: 'x'.repeat(31_000), sources: [] }
-        : { status: 'found', text: 'Shorter. [^absent]', sources: [] },
+        ? { status: 'found', text: [[{ sentence: 'x'.repeat(31_000), absent: true }]], sources: [] }
+        : { status: 'found', text: [[{ sentence: 'Shorter.', absent: true }]], sources: [] },
     );
     await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' });
     expect(s.calls[0].system ?? s.calls[0].prompt).toMatch(/29,490 characters/);
@@ -72,7 +75,10 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
   it(title, async () => {
     const BLU = doc(88, 'Credit Agreement (blackline).pdf', { summary: 'Lock-up ratio changes.' });
     const only = setup(
-      (c) => ({ status: 'found', text: 'It is 1.10x. [^1]', sources: [{ doc: tag(c, BLU), page: 2 }] }),
+      (c) => ({
+        status: 'found', text: [[{ sentence: 'It is 1.10x.', cites: [1] }]],
+        sources: [{ doc: tag(c, BLU), page: 2 }],
+      }),
       { d1: [FA, BLU] },
     );
     expect(
@@ -81,7 +87,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     const both = setup(
       (c) => ({
         status: 'found',
-        text: 'It is 1.25x [^1], and moved from 1.10x. [^2]',
+        text: [[{ sentence: 'It is 1.25x, and moved from 1.10x.', cites: [1, 2] }]],
         sources: [
           { doc: tag(c, FA), page: 14 },
           { doc: tag(c, BLU), page: 2 },
@@ -376,4 +382,14 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
       expect(thrice.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
     },
   );
+});
+
+it('escalates a no-answer correction after a malformed draft', async () => {
+  const s = setup((_call, attempt) => attempt === 1
+    ? { status: 'found', text: [[{ sentence: 'Missing evidence.' }]], sources: [] }
+    : { status: 'none' });
+  const result = val(await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'What is the ratio?' }));
+  expect(result).toEqual({ status: 'none', text: '', sources: [] });
+  expect(s.calls.map(({ model }) => model)).toEqual(['standard', 'standard', 'thorough']);
+  expect(s.calls[1].prompt).toContain('text[0][0]');
 });

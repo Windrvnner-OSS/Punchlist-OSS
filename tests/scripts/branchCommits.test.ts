@@ -1,19 +1,37 @@
 // @vitest-environment node
-import { execFileSync } from 'node:child_process';
+import { processDeadlines } from '../setup/processDeadlines';
+import { runSync, runSyncOutput } from '../processChild';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { processTimeout } from '../deadlines';
 // @ts-expect-error the script is plain JavaScript
 import { addedFiles, addedText, branchRange } from '../../scripts/branch-commits.mjs';
 import { noted } from '../../src/ports/errorNotes';
+
+vi.mock('../../scripts/allowance.mjs', async (load) => {
+  const ownedOptions = (options: object) => ({ ...options, timeout: processTimeout });
+  const read = (file: string, args: string[], options: object) => runSyncOutput(file, args, ownedOptions(options));
+  const sync = (file: string, args: string[], options: object) => runSync(file, args, ownedOptions(options));
+  const actual = await load<{
+    git(cwd: string, ...args: (string | { run: typeof read })[]): string;
+    mergeBase(cwd: string, spawn: typeof sync, run: typeof read): string | null;
+  }>();
+  return {
+    ...actual,
+    git: (cwd: string, ...args: string[]) => actual.git(cwd, ...args, { run: read }),
+    mergeBase: (cwd: string) => actual.mergeBase(cwd, sync, read),
+  };
+});
 
 const directories: string[] = [];
 
 function repo() {
   const dir = mkdtempSync(path.join(tmpdir(), 'branch-commits-'));
   directories.push(dir);
-  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' });
+  const git = (...args: string[]) =>
+    runSyncOutput('git', args, { timeout: processTimeout, cwd: dir, encoding: 'utf8' });
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 't@example.com');
   git('config', 'user.name', 't');
@@ -31,7 +49,7 @@ afterEach(() => {
 });
 
 // Each test builds a Git repository, which can take several seconds on a busy machine.
-describe('the branch commits', { timeout: 20_000 }, () => {
+describe('the branch commits', { timeout: processTimeout }, () => {
   it('lists the lines a branch commit adds', () => {
     const { dir, git, commit } = repo();
     git('checkout', '-q', '-b', 'feature');
@@ -150,3 +168,6 @@ describe('the branch commits', { timeout: 20_000 }, () => {
     expect(() => branchRange(dir)).toThrow(/git fetch .*origin \+refs\/heads\/main:refs\/remotes\/origin\/main/);
   });
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

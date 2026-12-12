@@ -1,12 +1,13 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { afterEach, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { StandInService, newDeal, pcApp, pdf, put, tmp, until, untilIndexed, type PcApp } from './kit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+
 
 afterEach(() => vi.useRealTimers());
 
@@ -94,7 +95,7 @@ it('fails within seconds, not the window, when a real indexing run loses the dat
     (fs as any).createReadStream = realStream;
     await pc.backend.close();
   }
-}, 60_000);
+}, processTimeout);
 
 it('fails with the error when the indexing progress cannot be read', async () => {
   const pc = pcAnswering([{ ok: false, error: { kind: 'failed', message: 'index gone' } }]);
@@ -107,3 +108,6 @@ it('names the wait it was given when it times out', async () => {
   const pc = pcAnswering([running]);
   await expect(untilIndexed(pc, 'deal', 200, 'the office to index')).rejects.toThrow('the office to index');
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

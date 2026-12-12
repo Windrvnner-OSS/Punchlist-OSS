@@ -1,5 +1,7 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
+import { RequestDraft } from '../../src/app/commands/drafts';
 import { SetResponse } from '../../src/app/commands/questions';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import { composeBackend } from '../../src/backend/compose';
@@ -10,6 +12,7 @@ import { hostServices } from '../../src/host/runtime';
 import { base, fixture, seed } from '../host/hostLifecycleHarness';
 import { seedPortfolio } from '../host/hostLifecyclePortfolio';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { processTimeout } from '../deadlines';
 
 async function portfolio(options: ReturnType<typeof fixture>) {
   const peer = fixture();
@@ -31,6 +34,8 @@ async function portfolio(options: ReturnType<typeof fixture>) {
 test('draft all protects saved responses and reaches the last eligible portfolio question', async () => {
   const options = fixture();
   const before = await portfolio(options);
+  expect(before.questions).toHaveLength(2376);
+  expect(before.questions.filter(({ conflict }) => conflict)).toHaveLength(101);
   const answer = 'The required conditions are stated in the credit agreement.';
   const sources = [{ doc: 'Credit agreement.pdf', loc: 'p. 2', docId: 'credit-agreement' }];
   const draft = vi.fn(async (_request: { questionId: string }) =>
@@ -73,4 +78,48 @@ test('draft all protects saved responses and reaches the last eligible portfolio
   } finally {
     await host.close();
   }
-}, 240_000);
+}, processTimeout);
+
+test('a restarted host reads the final portfolio question and its draft receipts from disk', async () => {
+  const options = fixture();
+  const { dealId, last, questions } = await portfolio(options);
+  expect(questions).toHaveLength(2376);
+  expect(questions.filter(({ conflict }) => conflict)).toHaveLength(101);
+  const input = { dealId, questionId: last.id };
+  const answer = 'The credit agreement states the conditions.';
+  const sources = [{ doc: 'Credit agreement.pdf', loc: 'p. 2', docId: 'credit-agreement' }];
+  const host = resultValue(await startHost({
+    ...options,
+    storeServices(backend) {
+      const draft = async () => ok({ status: 'found' as const, text: answer, sources });
+      return { ...hostServices(backend), ai: { ...backend.ai, draft } };
+    },
+  }));
+  let opId: string;
+  try {
+    const { store } = host.active()!;
+    await store.loadDeal(dealId, { gaps: false });
+    ({ opId } = resultValue(await host.accept(() => store.dispatch(RequestDraft, input))));
+    await store.settled(opId);
+  } finally {
+    await host.close();
+  }
+  const restarted = resultValue(await startHost({ ...options, storeServices: hostServices }));
+  try {
+    const { repo } = restarted.active()!.backend;
+    const record = resultValue(await repo.get('question', last.id));
+    expect(Question.parse(record?.envelope.data).draft).toMatchObject({ opId, status: 'found', text: answer, sources });
+    const request = resultValue(await repo.get('op', opId));
+    expect(request?.envelope.data).toMatchObject({
+      command: 'RequestDraft', state: 'succeeded', resultRevs: { [last.id]: 2 },
+    });
+    expect(resultValue(await repo.list('op')).map(({ envelope }) => envelope.data)).toContainEqual(
+      expect.objectContaining({ command: 'ApplyDraft', state: 'succeeded', resultRevs: { [last.id]: 3 } }),
+    );
+  } finally {
+    await restarted.close();
+  }
+}, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

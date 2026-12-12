@@ -1,10 +1,12 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { STALE_MS } from '../../src/app/store';
 import {
   base, beginEdit, buildFixture, cleanFixture, fixture, processHost, processTimeout, seed,
+  registerLifecycleHostCleanup,
 } from './hostLifecycleHarness';
 
 beforeAll(() => buildFixture(), processTimeout);
@@ -37,3 +39,7 @@ test('the heartbeat keeps renewing while the runtime close waits after the repli
     options.clean();
   }
 }, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

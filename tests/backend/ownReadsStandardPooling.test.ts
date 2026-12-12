@@ -7,9 +7,12 @@ import { memRepo } from '../adapters/memRepo';
 import { docsHash, type RoundDef } from '../../src/backend/rounds';
 import * as checklistDispatch from '../../src/backend/checklistDispatch';
 import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { items } from './arrivalEvidenceKit';
 import { ownChecklist } from './ownReadsKit';
 import { checkLines, deal, itemsIn, Mem, val } from './reviewKit';
+
+vi.setConfig(processDeadlines('hookTimeout'));
 
 function seedWideNamedRound(
   records: ReturnType<typeof roomAtScale>['records'], rows: typeof items, namedId: string,

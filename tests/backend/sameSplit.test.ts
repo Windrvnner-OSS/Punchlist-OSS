@@ -1,8 +1,9 @@
 // @vitest-environment node
 /** Cutting a duplicate check's comparison after the service refuses it as too long (#452). */
 import { describe, it, expect } from 'vitest';
-import { halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from '../../src/backend/sameSplit';
-import type { Compare } from '../../src/backend/sameSplit';
+import {
+  halveForCutOff, LostItems, Refusals, samePrompt, splitCompare, type Compare,
+} from '../../src/backend/sameSplit';
 
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_v, k) => from + k);
 const shown = (part: Compare) => part.mine.length + part.rest.length;

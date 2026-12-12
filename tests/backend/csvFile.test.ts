@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../setup/processDeadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,10 +8,9 @@ import { CsvCells } from '../../src/domain/csvCells';
 import { parseCsv, parseCsvPaced } from '../../src/domain/sheets';
 import { eachCsvCell } from '../../src/backend/csvFile';
 import { nextTurn } from '../../src/backend/csvPacing';
-import { processTimeout } from '../deadlines';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
-vi.setConfig({ testTimeout: processTimeout, hookTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 const roots: string[] = [];
 afterAll(() => {
@@ -97,7 +97,7 @@ describe('a CSV read a piece at a time', () => {
     await eachCsvCell(at, () => count++);
     expect(count).toBe(16_000_000);
     expect(process.memoryUsage().rss - before).toBeLessThan(80 * 1024 * 1024);
-  }, 120_000);
+  });
 });
 
 it.each([1, 2, 3, 5, 1024])('preserves CSV text with paced slices of %i code units', async (sliceSize) => {

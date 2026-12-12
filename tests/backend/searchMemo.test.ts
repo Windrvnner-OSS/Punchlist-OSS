@@ -2,7 +2,7 @@
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { deepStrictEqual } from 'node:assert';
-import { expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
@@ -193,36 +193,60 @@ it('regroups ranked results after family link edits', async () => {
   expect(await order()).toEqual([first.docId, middle.docId, draft.docId]);
 });
 
-it.each([[1_000, 50], [2_000, 200]])(
-  'keeps the same search results as a fresh instance across edits to %i documents and %i queries',
-  async (size, count) => {
-    const { records, links, fresh } = searchFixture(size);
+function searchEdits({ records, links }: ReturnType<typeof searchFixture>) {
+  const [edited, draft] = records;
+  return [
+    { label: 'initial ranking', edit: () => {} },
+    { label: 'summary edit', edit: () => { edited.summary = 'Cashflow'; } },
+    { label: 'name edit', edit: () => { edited.name = 'Metering.pdf'; } },
+    { label: 'word edit', edit: () => { edited.words![0] = 'licensing'; } },
+    { label: 'folder edit', edit: () => { draft.folder = '/fixtures/Attachments'; } },
+    { label: 'link edit', edit: () => { links[0].link.mode = 'alone'; links[0].link.rev++; } },
+    { label: 'link conflict', edit: () => { links[0].inConflict = true; } },
+    { label: 'document removal', edit: () => { records.splice(2, 1); } },
+  ];
+}
+
+for (const [size, count] of [[1_000, 50], [2_000, 200]]) {
+  describe(`keeps fresh-instance ranking across edits to ${size} documents and ${count} queries`, {
+    concurrent: false, shuffle: false,
+  }, () => {
+    const fixture = searchFixture(size);
+    const { fresh } = fixture;
     const ai = fresh();
-    const [edited, draft] = records;
     const queries = ['revenue', 'generation', 'offtake', 'licensing', 'permits', 'ppa', 'cashflow', 'metering', 'app'];
-    const edits = [
-      () => { edited.summary = 'Cashflow'; },
-      () => { edited.name = 'Metering.pdf'; },
-      () => { edited.words![0] = 'licensing'; },
-      () => { draft.folder = '/fixtures/Attachments'; },
-      () => {
-        links[0].link.mode = 'alone';
-        links[0].link.rev++;
-      },
-      () => { links[0].inConflict = true; },
-      () => { records.splice(2, 1); },
-    ];
-    for (const edit of [() => {}, ...edits]) {
-      edit();
-      const clean = fresh();
-      expect(await ai.rankDocuments!('other', 'revenue')).toEqual(await clean.rankDocuments!('other', 'revenue'));
-      for (let queryIndex = 0; queryIndex < count; queryIndex++) {
-        const query = queryIndex < queries.length ? queries[queryIndex] : `${queryIndex}`;
-        const actual = await ai.rankDocuments!('deal', query);
-        expectOk(actual);
-        deepStrictEqual(actual, await clean.rankDocuments!('deal', query));
-      }
+    for (const { label, edit } of searchEdits(fixture)) {
+      describe(label, { concurrent: false, shuffle: false }, () => {
+        let clean: ReturnType<typeof fresh>;
+        beforeAll(async () => {
+          edit();
+          clean = fresh();
+          expect(await ai.rankDocuments!('other', 'revenue')).toEqual(await clean.rankDocuments!('other', 'revenue'));
+        });
+        // Each group uses the same warm instance and the same new comparator for this revision.
+        for (let start = 0; start < count; start += 25) {
+          it(`returns the exact ranking for queries ${start + 1} to ${start + 25}`, async () => {
+            for (let index = start; index < start + 25; index++) {
+              const query = queries[index] ?? `${index}`;
+              const actual = await ai.rankDocuments!('deal', query);
+              expectOk(actual);
+              deepStrictEqual(actual, await clean.rankDocuments!('deal', query));
+            }
+          });
+        }
+      });
     }
-  },
-  180_000,
-);
+  });
+}
+
+it('does not rank a closed-folder search when the room has no closed folders', () => {
+  const { records } = searchFixture(2_000);
+  const rank = vi.fn(() => records);
+  const tree = treeKit({
+    dealId: 'deal', records, shut: new Map(), clean: new Map(), where: ({ rel }) => rel,
+    attachedRoom: 'Attachments', rank,
+  });
+  expect(tree.find('offtake')).toHaveLength(2_000);
+  expect(tree.closed('offtake')).toEqual([]);
+  expect(rank).toHaveBeenCalledTimes(1);
+});

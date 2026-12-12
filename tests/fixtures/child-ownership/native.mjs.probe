@@ -1,0 +1,32 @@
+import { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+
+export async function nativeLaunch(name, file, args) {
+  const stdio = Array.from({ length: 3 }, () => ({ type: 'ignore' }));
+  const options = { file, args: [file, ...args], stdio, windowsHide: true };
+  if (name === 'P16 native spawnSync') {
+    const result = process.binding('spawn_sync').spawn(options);
+    if (result.status !== 0 || result.error) throw new Error('Native sync failed ' + JSON.stringify(result));
+    return;
+  }
+  if (name === 'P16 ChildProcess.prototype.spawn') {
+    const child = new ChildProcess();
+    ChildProcess.prototype.spawn.call(child, { ...options, stdio: 'ignore' });
+    const [status] = await once(child, 'close');
+    if (status !== 0) throw new Error('Direct ChildProcess spawn exited ' + status);
+    return;
+  }
+  const { Process } = process.binding('process_wrap');
+  const native = new Process();
+  try {
+    const closed = new Promise((resolve) => {
+      native.onexit = resolve;
+    });
+    const error = native.spawn(options);
+    if (error) throw new Error('Native async spawn failed ' + error);
+    const status = await closed;
+    if (status !== 0) throw new Error('Native async spawn exited ' + status);
+  } finally {
+    native.close();
+  }
+}

@@ -8,9 +8,9 @@ import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { readZip, writeZip } from '../../src/backend/zipParts';
 import { idOf, indexAll, pc, put, tmp, val } from './docsKit';
 import { notesWithProperties, parts } from './propertyKit';
-import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 function encryptedOfficePackage() {
   const zip = readZip(notesWithProperties());

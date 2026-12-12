@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { nodeSession } from '../../src/backend/session';
 import { UnreadCheckRecords } from '../../src/backend/aiRepositoryReads';
 import type { ModelService } from '../../src/backend/service';
@@ -8,6 +8,9 @@ import { nodeFolder } from '../../src/backend/nodeFolder';
 import { tmp } from './docsKit';
 import { Mem } from '../adapters/memRepo';
 import { expectOk } from '../expectOk';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 describe('the model-work errors keep the real cause', () => {
   it('a models() failure that is not a sign-out says why the service was not reached', async () => {

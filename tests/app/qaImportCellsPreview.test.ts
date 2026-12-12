@@ -1,3 +1,5 @@
+import { diligenceQuestions } from '../backend/dealList';
+import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
 import { PreviewQaImport } from '../../src/app/actions/qaImport';
@@ -6,12 +8,12 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { DeleteQuestion } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { deal, make, sheet } from './importKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const headers = 'Number,Question,Priority,Status,Submitted by';
-const question = (n: number) => `Confirm covenant headroom for facility ${n}.`;
+const wording = diligenceQuestions();
+const question = (number: number) => wording[number - 1];
 
 it('the preview lists the cells an import would keep, for every question it updates', async () => {
   const { store } = make();

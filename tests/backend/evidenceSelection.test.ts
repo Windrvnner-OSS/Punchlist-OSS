@@ -1,7 +1,8 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { selectEvidence } from '../../src/backend/evidenceSelection';
 import { keepLines, pc, pdf, val } from './docsKit';
@@ -75,3 +76,6 @@ it('keeps an unknown model input in the presence check instead of skipping its I
     present: [], missing: [{ docId: 'unknown', reason: expect.stringContaining('unknown') }],
   });
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;

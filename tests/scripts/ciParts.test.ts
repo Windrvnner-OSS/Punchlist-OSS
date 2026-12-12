@@ -37,6 +37,7 @@ const sharedScale = [
 const windowsExtras = [
   'tests/app/actionConfirmation.test.ts', 'tests/cli/dealLedger.test.ts',
   'tests/backend/sharedFolderAdapter.test.ts', 'tests/backend/sharedFolderRecovery.test.ts',
+  'tests/backend/sharedFolderRecoveryScale.test.ts',
   'tests/backend/sharedFolderAdapterPlacementFailure.test.ts',
   'tests/backend/journalDisk.test.ts', 'tests/backend/journalProcess.test.ts',
   'tests/backend/journalScale.test.ts', 'tests/backend/localChanges.test.ts', ...sharedScale,

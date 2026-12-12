@@ -1,9 +1,12 @@
 import path from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { folderPlacement } from '../../src/backend/folderPlacement';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { deferred } from '../fixtures/deferred';
 import { tmp } from './docsKit';
+import { processDeadlines } from '../setup/processDeadlines';
+
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 it.each(['mapping', 'placement', 'search'] as const)('keeps overlapping folder saves (%s)', async (kind) => {
   const root = tmp();

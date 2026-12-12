@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ACTIONS } from '../../src/app/actions/all';
 import { CATALOG } from '../fixtures/catalogEntries';
+import { describeCatalog } from '../../src/app/catalog';
 import { inputSchemaOf } from '../../src/app/commandSchema';
 import { VENDOR } from './vendorNamesKit';
 
@@ -44,7 +45,48 @@ function propertiesOf(root: any, node: any, path: string, followed: string[] = [
   return [...propertyEntries(node, path), ...below];
 }
 
+/** Compare the publisher to the declared input, including properties on alternative branches and array entries. */
+function shapeOf(root: object) {
+  const fields = (node: any, path: string, followed: Set<string>): string[] => {
+    const next = new Set(followed);
+    if (typeof node.$ref === 'string') {
+      if (next.has(node.$ref)) return [];
+      next.add(node.$ref);
+    }
+    const required = [...(node.required ?? [])].sort().join(',');
+    const signature = JSON.stringify([path, node.type, required, node.const, node.enum]);
+    return [signature, ...childrenOf(root, node, path).flatMap((child) => fields(child.node, child.path, next))];
+  };
+  return fields(root, 'input', new Set()).sort();
+}
+
 describe('command descriptions', () => {
+  it('publishes the fields, required names and types declared by every input', () => {
+    const empty: string[] = [];
+    for (const command of ALL) {
+      const declared = z.toJSONSchema(command.input, { io: 'input' });
+      const published = inputSchemaOf(command);
+      expect(shapeOf(published), command.name).toEqual(shapeOf(declared));
+      if (declared.type === 'object' && !Object.keys(declared.properties ?? {}).length) empty.push(command.name);
+    }
+    expect(empty.sort()).toEqual(['AppStatus', 'ListFailures']);
+    const chat = describeCatalog().find(({ name }) => name === 'Chat');
+    expect(chat?.inputSchema).toMatchObject({
+      type: 'object',
+      properties: {
+        message: { type: 'string' },
+        wait: { type: 'boolean' },
+        attachments: {
+          type: 'array',
+          items: {
+            type: 'object', required: ['doc', 'docId'],
+            properties: { doc: { type: 'string' }, docId: { type: 'string' } },
+          },
+        },
+      },
+    });
+  });
+
   it('gives every command a one-line description and a yes or no for whether approval is required', () => {
     for (const command of ALL) {
       expect(command.description, command.name).toMatch(/^\S[^\n]*\S$/);

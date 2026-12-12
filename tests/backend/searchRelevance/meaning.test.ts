@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processDeadlines } from '../../setup/processDeadlines';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -102,3 +103,6 @@ it('ranks the whole seeded room by its best passage for 30 fixed questions', asy
   expect(encode).toHaveBeenCalledTimes(3);
   expect(keywordScore).not.toHaveBeenCalled();
 }, processTimeout);
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

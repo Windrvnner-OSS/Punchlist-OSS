@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { plainCited } from '../../src/domain/citedValue';
 import { recordMatches } from './reviewKit';
 import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const words = 'The agreement records the outstanding approval.';
 const highRisks = 104;
@@ -197,7 +198,7 @@ it('logs the exact original model reply after the document read rebuilds the wri
   const failures = new MemoryFailures();
   const model = modelReply();
   const original = (call: Call) => JSON.stringify({
-    paragraphs: ['Uncited replacement prose. [^2]'],
+    paragraphs: [[{ sentence: 'Uncited replacement prose.', cites: [2] }]],
     sources: [quoted({ doc: tag(call, FA), page: 1 })],
     extra: 'Not part of the fitted write-up',
   }, null, 2);

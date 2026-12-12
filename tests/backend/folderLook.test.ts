@@ -1,64 +1,15 @@
-// @vitest-environment node
-// Looking at an indexed deal's folders again: a listing compared with the last run's, at deal scale, and what a
-// folder that cannot be reached does (nothing).
-import { expectOk } from '../expectOk';
-import type { Result } from '../../src/domain/result';
-import { describe, it, expect, afterAll } from 'vitest';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { nodeDocuments, walk } from '../../src/backend/documents';
-import { nodeFolder } from '../../src/backend/nodeFolder';
-import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { StandInService } from '../../src/backend/service';
+// Looking at an indexed deal's folders again compares its listing with the last run at deal scale.
+import { describe, it, expect, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { walk } from '../../src/backend/documents';
+import { processDeadlines } from '../setup/processDeadlines';
+import { processTimeout } from '../deadlines';
 import { bar } from './barFolders';
+import {
+  freezeFolderClock, setSkew, tmp, put, csv, pc, folder, val, names, putQuarterlyReports,
+} from './folderLookKit';
 
-const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
-const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'look-')); made.push(d); return d; };
-const put = (root: string, rel: string, data: string | Uint8Array) => { const p = path.join(root, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, data); return p; };
-let t = 0;
-let skew = 0;
-let freezeClock = false;
-const clock = () => new Date(Date.UTC(2026, 10, 17, 9, 0, 0, freezeClock ? t : t++) + skew).toISOString();
-// spreadsheets as .csv: indexed with no converter, so thousands of files index quickly
-const csv = (n: number | string) => `Item,Value\nline ${n},${n}\n`;
-type PcOptions = { folders?: () => string[]; foldersNow?: () => string[]; settleMs?: number; id?: string };
-function pc(root: string, o: PcOptions = {}) {
-  const sharedPath = path.join(root, 'shared'); const shared = nodeFolder(sharedPath), local = nodeFolder(path.join(root, o.id ? `local-${o.id}` : 'local'));
-  const keeper = new StoreKeeper(new StandInService(), local, { limit: 500, clock, recheckMs: 0 }); const indexed: string[] = [];
-  const docs = nodeDocuments({
-    shared, local, sharedPath, installId: o.id ?? 'A', keeper, clock,
-    workPath: path.join(root, o.id ? `work-${o.id}` : 'work'),
-    folders: async () => o.folders?.() ?? [path.join(root, 'vdr')],
-    ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}),
-    onIndexed: (d) => indexed.push(d),
-    settleMs: o.settleMs ?? 50,
-  });
-  return { docs, indexed, shared };
-}
-const folder = (p: string) => ({ path: p, label: path.basename(p), files: 0, size: '', indexed: 0, reviewed: 0 });
-const val = <T,>(r: Result<T>) => {
-  expectOk(r);
-  return r.value;
-};
-const names = (docs: any) => (docs.records('d1') as { rel: string }[]).map((r) => r.rel).sort();
-
-/** Twenty facilities, five report types, and five years of quarterly reports. */
-function putQuarterlyReports(room: string) {
-  const reports = [
-    'Capital Expenditure', 'Liquidity Forecast', 'Maintenance Reserve', 'Insurance Claims', 'Debt Service',
-  ];
-  for (let year = 2022; year <= 2026; year++) {
-    for (let quarter = 1; quarter <= 4; quarter++) {
-      for (let facility = 1; facility <= 20; facility++) {
-        const period = `Q${quarter} ${year}`;
-        for (const report of reports) {
-          const rel = `Finance/Facility ${facility}/${report} - ${period}.csv`;
-          const row = `${report},Facility ${facility},${period},${facility * 12000}\n`;
-          put(room, rel, `Report,Facility,Period,Amount\n${row}`);
-        }
-      }
-    }
-  }
-}
 describe('looking at an indexed deal’s folders again', () => {
   it('a replacement supersedes older sightings and an unchanged copy restores its sighting (#33)', async () => {
     const root = tmp();
@@ -75,25 +26,25 @@ describe('looking at an indexed deal’s folders again', () => {
       computer.docs.records('d1').filter((record) => record.rel === rel).map((record) => record.docId);
     const officeLines = () => (office.shared.read('docs-office-d1.jsonl') ?? '').trimEnd().split('\n').length;
     // Use exact 24-hour intervals to exercise the folder-read heartbeat boundary.
-    freezeClock = true;
+    freezeFolderClock(true);
     try {
       val(await office.docs.index('d1', [folder(room)]));
       await office.docs.settled('d1');
       expect(office.docs.records('d1')).toHaveLength(2000);
       const [original] = versions(office);
-      skew = clockDifference;
+      setSkew(clockDifference);
       val(await laptop.docs.mapFolder('d1', room, copy, true));
       val(await laptop.docs.index('d1', [folder(room)]));
       await laptop.docs.settled('d1');
       const indexed = officeLines();
       for (let day = 1; day <= 31; day++) {
-        skew = day * dayMs;
+        setSkew(day * dayMs);
         expect(await office.docs.freshen!('d1')).toEqual({ ok: true, value: 'same' });
       }
       expect(val(await office.docs.freshen!('d1'))).toBe('same');
       const afterLooks = officeLines();
 
-      skew += clockDifference;
+      setSkew(31 * dayMs + clockDifference);
       put(copy, rel, 'Report,Period,Amount\nRevised liquidity forecast,Q1 2022,125000\n');
       expect(val(await laptop.docs.freshen!('d1'))).toBe('running');
       await laptop.docs.settled('d1');
@@ -101,7 +52,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(versions(laptop)).toEqual(versions(office));
       expect(versions(office)).toHaveLength(1);
       expect(afterLooks).toBe(indexed + 31);
-      skew -= clockDifference;
+      setSkew(31 * dayMs);
       expect(val(await office.docs.freshen!('d1'))).toBe('running');
       await office.docs.settled('d1');
       expect(versions(office)).toContain(original);
@@ -111,7 +62,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(officeLines()).toBe(resighted);
 
       // The laptop replaces a different revision and therefore does not retract the original again.
-      skew = 62 * dayMs + clockDifference;
+      setSkew(62 * dayMs + clockDifference);
       put(copy, rel, 'Report,Period,Amount\nFinal liquidity forecast with reserve,Q1 2022,140000\n');
       expect(val(await laptop.docs.freshen!('d1'))).toBe('running');
       await laptop.docs.settled('d1');
@@ -119,15 +70,15 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(versions(laptop)).toContain(original);
 
       // Restarting the office PC leaves both standing sightings alone.
-      skew -= clockDifference;
+      setSkew(62 * dayMs);
       const reopened = pc(root, { id: 'office' });
       expect(val(await reopened.docs.freshen!('d1'))).toBe('same');
       expect(versions(reopened)).toEqual(versions(laptop));
     } finally {
-      skew = 0;
-      freezeClock = false;
+      setSkew(0);
+      freezeFolderClock(false);
     }
-  }, 120000);
+  }, processTimeout);
 
   it('continues checking folders when the write for an unchanged folder is refused (#33)', async () => {
     const root = tmp();
@@ -142,7 +93,7 @@ describe('looking at an indexed deal’s folders again', () => {
       .filter((line) => JSON.parse(line).read === stable).length;
     const append = office.shared.append;
     try {
-      skew = 86_400_001;
+      setSkew(86_400_001);
       put(changing, 'Receivables.csv', csv('Receivables aging'));
       office.shared.append = (name, line) => {
         if (JSON.parse(line).read === stable) {
@@ -162,7 +113,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(stableReads()).toBe(2);
     } finally {
       office.shared.append = append;
-      skew = 0;
+      setSkew(0);
     }
   });
 
@@ -409,11 +360,11 @@ describe('looking at an indexed deal’s folders again', () => {
       who = 'office'; val(await office.docs.freshen!('d1')); await office.docs.settled('d1');
       expect(laptop.docs.unread!('d1')).toEqual([]);
       for (let day = 1; day <= 31; day++) {                                          // both PCs in use, and nothing changes
-        skew = day * 86_400_000;
+        setSkew(day * 86_400_000);
         for (const [name, x] of [['office', office], ['laptop', laptop]] as const) { who = name; expect(val(await x.docs.freshen!('d1'))).toBe('same'); }
       }
       who = 'office'; expect(laptop.docs.unread!('d1')).toEqual([]); expect(office.docs.unread!('d1')).toEqual([]);
-    } finally { undo(); skew = 0; }
+    } finally { undo(); setSkew(0); }
   }, 120000);
   for (const how of ['renamed', 'removed'] as const) it(`a closed folder named only by a PC no longer used does not hold checks back once it is ${how}`, async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
@@ -428,12 +379,12 @@ describe('looking at an indexed deal’s folders again', () => {
       if (how === 'renamed') fs.renameSync(clean, path.join(vdr, '30 Clean team (old)')); else fs.rmSync(clean, { recursive: true });
       // for 30 days the laptop still counts as in use, and the folder as closed to it; after that, not
       for (const day of [0, 1, 2, 31, 32, 60]) {
-        skew = day * 86_400_000;
+        setSkew(day * 86_400_000);
         val(await office.docs.freshen!('d1'));
         await office.docs.settled('d1');
         expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual(day < 30 ? [clean] : []);
       }
-    } finally { undo(); skew = 0; }
+    } finally { undo(); setSkew(0); }
   }, 120000);
 
   it('a PC whose copy no longer holds an empty folder another PC may not open stops speaking for it at its next look', async () => {
@@ -458,11 +409,11 @@ describe('looking at an indexed deal’s folders again', () => {
     try {
       const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
       for (const day of [1, 10, 29, 30, 31, 40, 60]) {
-        skew = day * 86_400_000;
+        setSkew(day * 86_400_000);
         expect(val(await x.docs.freshen!('d1'))).toBe('same');
         expect(x.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
       }
-    } finally { undo(); skew = 0; }
+    } finally { undo(); setSkew(0); }
   }, 120000);
   it('the listing is in a fixed order and holds every file but the housekeeping ones', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr');
@@ -471,3 +422,6 @@ describe('looking at an indexed deal’s folders again', () => {
   });
 
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

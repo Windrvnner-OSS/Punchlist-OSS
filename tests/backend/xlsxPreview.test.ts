@@ -1,12 +1,14 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { processDeadlines } from '../setup/processDeadlines';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { selectSheetRectangle } from '../../src/backend/sheetRead';
 import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet } from '../../src/backend/xlsxPreview';
 import { hasOffice, soffice } from './officePrerequisites';
+import { processTimeout } from '../deadlines';
 
 const fixture = (ext: string) => join(__dirname, 'fixtures', `SheetFormatting.${ext}`);
 
@@ -132,7 +134,7 @@ it.skipIf(!hasOffice).each(['xls', 'ods', 'xlsb'])('re-exports legacy workbooks 
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 60_000);
+}, processTimeout);
 
 it('hides rows by default when the sheet sets zeroHeight, except rows marked visible', () => {
   const zip = readZip(readFileSync(fixture('xlsx')));
@@ -163,3 +165,6 @@ it('does not treat a style or cell in a foreign namespace as spreadsheet data', 
   expect(cells.map(({ column }) => column)).toEqual([2]);
   expect(layout.defaultRowHeight).toBe(14);
 });
+
+vi.setConfig(processDeadlines('testTimeout'));
+export const keepDefaultDeadlines = true;

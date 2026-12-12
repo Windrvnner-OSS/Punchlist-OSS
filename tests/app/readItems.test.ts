@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // ListChecklistItems and GetChecklistItem: a deal's checklist, in the app's order, read by id (#1616).
 import { expectOk } from '../expectOk';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,9 +8,8 @@ import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, refusal } from './dealKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const get = (made: ReturnType<typeof make>, deal: string, item: string) =>
   GetChecklistItem.run(made.store, GetChecklistItem.input.parse({ deal, item }));

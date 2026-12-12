@@ -1,3 +1,4 @@
+import { processDeadlines } from '../setup/processDeadlines';
 // Importing an issues list, at deal scale: a 164-point list into a deal with 126 findings. Each point becomes a
 // finding unless it joins one: 23 join a finding already raised and 4 join an earlier point's. Every finding a point is on
 // is marked with it. Undo takes the import back exactly: its findings go and only its marks come off.
@@ -28,9 +29,8 @@ import { Finding, Question } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { issuesListClock, planIssuesListSeed } from './issuesListKit';
-import { processTimeout } from '../deadlines';
 
-vi.setConfig({ testTimeout: processTimeout });
+vi.setConfig(processDeadlines('testTimeout'));
 
 const clock = issuesListClock();
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -80,7 +80,7 @@ describe('confirmed issues list removal', () => {
     expectOk(await store.dispatch(Undo, { opId: removal.value.opId }));
     expect(store.get().tombstones[findingId]).toBeUndefined();
     expect(removable(store.get(), dealId, DOC).made.map(({ id }) => id)).toEqual([findingId]);
-  }, 30_000);
+  });
 
   it('refuses a queued removal when another mark has joined the same finding', async () => {
     const { store, dealId, had } = await dealWith(1);
@@ -212,7 +212,7 @@ describe('removal while another PC changes the approved list', () => {
       const removed = await repo.list('tombstone', dealId);
       expect(removed.ok && removed.value.length).toBe(0);
     }
-  }, 120_000);
+  });
 });
 const findingIds = (store: Store, dealId: string) =>
   dealFindings(store.get(), dealId).map((finding) => finding.id).sort();

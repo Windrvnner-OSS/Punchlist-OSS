@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { waitedTestTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import type { HostConnection } from '../../src/host/connect';
@@ -8,7 +10,7 @@ import { resultValue } from '../../src/domain/result';
 import { writeFrame } from '../../src/host/socketFrames';
 import {
   buildFixture, cleanFixture, fixture, fixtureCall, fixtureConnector, fixturePeer, output, processHost,
-  processTimeout, seed,
+  processTimeout, registerLifecycleHostCleanup, seed,
 } from './hostLifecycleHarness';
 
 beforeAll(() => buildFixture(), processTimeout);
@@ -126,7 +128,7 @@ test('a refusal reports the failed immediate restoration and recovery reopens th
         .toMatchObject({ ok: true, value: { data: { path: original.folder } } });
     }, { timeout: processTimeout, interval: 250 });
   }, (folder) => ({ ...refusal(folder), PUNCHLIST_FIXTURE_REFUSE_RESTORE: '1' }));
-}, processTimeout * 2);
+}, waitedTestTimeout);
 
 function hostLog(original: ReturnType<typeof fixture>) {
   const { localPath } = original.install.places();
@@ -166,3 +168,7 @@ test.each([false, true])('a detached switch finishes and logs its outcome (refus
     PUNCHLIST_FIXTURE_HOLD_SWITCH: folder,
   }));
 }, processTimeout);
+
+registerLifecycleHostCleanup();
+vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+export const keepDefaultDeadlines = true;
