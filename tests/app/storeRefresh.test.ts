@@ -56,7 +56,7 @@ it('awaiting a superseded gaps refresh sees the newest gaps for the deal', async
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
   const dealId = Object.keys(store.get().deals)[0];
-  const reads = overlappingReads([{ title: 'Older gap' }], [{ title: 'Newer gap' }]);
+  const reads = overlappingReads([{ id: 'a', title: 'Older gap' }], [{ id: 'b', title: 'Newer gap' }]);
   store.services.ai.gaps = reads.read;
   const first = store.refreshGaps(dealId);
   const second = store.refreshGaps(dealId);
@@ -64,5 +64,5 @@ it('awaiting a superseded gaps refresh sees the newest gaps for the deal', async
   await first;
   const gaps = store.get().gaps[dealId];
   await second;
-  expect(gaps).toEqual([{ title: 'Newer gap' }]);
+  expect(gaps).toEqual([{ id: 'b', title: 'Newer gap' }]);
 });
