@@ -2,8 +2,8 @@ import { SignIn } from '../app/actions/signIn';
 import { TeamFolder } from '../app/actions/teamFolder';
 import { describeCatalog } from '../app/catalog';
 import type { Store } from '../app/store';
-import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
-import { fail, invalid, notFound, ok, rejected, unavailable, type Result } from '../domain/result';
+import { parseCatalogInput, runHostedAction, type ActionOutcome, type CatalogRequest } from '../app/dispatchCatalog';
+import { fail, invalid, notFound, rejected, unavailable, type Result } from '../domain/result';
 import type { AiSignIn, SharedPlace } from '../ports';
 import { sessionReply, type Request } from './catalogPeer';
 
@@ -25,28 +25,27 @@ export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSig
     describe: () => describeCatalog(),
     confirm: async () => fail(notFound('Confirmation is no longer available')),
     async dispatch(
-      { name, input, base, fileGrant }: CatalogRequest, _take?: unknown, connection?: AbortSignal,
+      request: CatalogRequest, _take?: unknown, connection?: AbortSignal,
     ): Promise<Result<ActionOutcome>> {
+      const { name, base, fileGrant } = request;
       if (name !== 'SignIn' && name !== 'TeamFolder') return noFolder();
       // neither entry reads a record revision or a file, so the catalog's own refusal of either applies here too
       if (base !== undefined || fileGrant !== undefined) return fail(invalid(`${name} takes no revision or file`));
-      if (name === 'SignIn') return run(name, input, connection);
+      const run = (signal?: AbortSignal) => {
+        const entry = actions[name];
+        const parsed = parseCatalogInput(setupStore, entry, request, undefined);
+        return parsed.ok ? runHostedAction(setupStore, entry, parsed.value, signal) : parsed;
+      };
+      if (name === 'SignIn') return run(connection);
       if (choosing) return fail(rejected('The Punchlist folder is being set.'));
       choosing = true;
       try {
-        return await run(name, input);
+        return await run();
       } finally {
         choosing = false;
       }
     },
   };
-
-  async function run(
-    name: 'SignIn' | 'TeamFolder', input: unknown, connection?: AbortSignal,
-  ): Promise<Result<ActionOutcome>> {
-    const result = await actions[name].run(setupStore, input as never, 'hosted', connection);
-    return result.ok ? ok({ kind: 'action', data: result.value }) : result;
-  }
 
   async function reply({ method, payload, bytes }: Request, connection?: AbortSignal): Promise<Result<unknown>> {
     // nothing here reads a file, so a staged one is answered like any other entry: set the folder first

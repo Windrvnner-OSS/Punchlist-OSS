@@ -1,17 +1,20 @@
 // Reading a list in, whole: one reading, and when it leaves lines unplaced, one whole reading by the thorough model.
 import { chained } from '../../src/domain/errors';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
-  checklistCellRows, checklistPaste, checklistSourceLines, checklistWrittenLines, pastedLines, readList,
+  checklistCellRows, checklistPaste, checklistSourceLines, checklistWrittenLines, readList,
   tieChecklistLines,
 } from '../../src/app/listRead';
 import {
   tableLines, tieOut, textLines, type LineRead, type ListReading, type ListReply,
 } from '../../src/domain/listRead';
+import * as listReading from '../../src/domain/listRead';
 import { mockAi } from '../adapters/mocks';
 import { ok, fail, type Result } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
 import { ITEMS, LEFT_OUT, pastedLines as mockUpLines } from '../fixtures/pastedList';
+
+const pastedLines = (text: string) => checklistPaste('Header\n' + text)!.lines.slice(1);
 
 const LINES = ['1. Site', '1.1 Title report', '1.2 Leases cover the array', 'Page 2 of 6'];
 const RIGHT: LineRead[] = [{ n: 1, k: 'section' }, { n: 2, k: 'item' }, { n: 3, k: 'item' }, { n: 4, k: 'left' }];
@@ -196,4 +199,19 @@ describe('a pasted line keeps its own text (#1061)', () => {
     const tied = tieChecklistLines(lines, reading({ item: 2 }), new Set(), written)!;
     expect(tied.items.map((i) => i.text)).toEqual(['Broker letter \tand cover note']);
   });
+});
+
+
+it('splits a deal-scale checklist paste once while retaining its written lines', () => {
+  const rows = Array.from({ length: 2_100 }, (_, at) => `${at + 1}\tRequest ${at + 1}`);
+  const split = vi.spyOn(listReading, 'textLines');
+  try {
+    const source = checklistPaste(rows.join('\r\n'))!;
+    expect(source.written).toEqual(rows);
+    expect(source.lines.at(-1)).toBe('2100 | Request 2100');
+    expect(source.cellRows).toHaveLength(2_100);
+    expect(split).toHaveBeenCalledTimes(1);
+  } finally {
+    split.mockRestore();
+  }
 });

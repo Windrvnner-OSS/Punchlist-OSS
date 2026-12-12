@@ -138,7 +138,7 @@ describe('the whole pipeline on the real backend', () => {
     const stop = pickUpIndexing(again.store);
     try {
       await until('the deal to read as indexed', () => again.store.get().deals[dealId]?.stage === 'ready');
-      expect(again.store.get().ui.indexStalled).not.toContain(dealId);
+      expect(again.store.get().activity.indexStalled).not.toContain(dealId);
       expect(again.store.get().deals[dealId].folders[0]).toMatchObject({ files: 3, indexed: 3 });
     } finally { stop(); await again.backend.idle(); await again.backend.close(); }
   }, processTimeout);

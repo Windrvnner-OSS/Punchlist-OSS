@@ -158,7 +158,7 @@ it('notes the queued filename and the original transient read failure without se
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-queued-note-'));
   const file = FILE.replace('.xlsx', '.xls');
   const archive = archivedAt(folder).replace('.xlsx', '.xls');
-  const base = Buffer.from([0xd0, 0xcf, 0x11, 0xe0]);
+  const base = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
   const keptName = asideFixtureName(file, { base });
   const cause = new Error('Workbook read failed', { cause: new Error('edit is locked by another process') });
   const read = vi.fn(async (file: string) => {

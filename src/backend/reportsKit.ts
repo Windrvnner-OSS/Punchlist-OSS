@@ -3,7 +3,7 @@ import { chained } from '../domain/errors';
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
-import { citedParagraphsFromModel } from '../domain/cite';
+import { citedParagraphsFromModel, sourcePlaceKey } from '../domain/cite';
 import { settled } from '../domain/result';
 import { checkPlacedSources, presentPlacedModelText } from './presentCitations';
 import {
@@ -59,27 +59,18 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
   return [...live, ...gone];
 }
 
-/** The fields shared by checklist findings and advisor report findings. */
-export function aiFindingData(
-  dealId: string, id: string, now: string, finding: Pick<Issue, 'title' | 'workstream' | 'body' | 'sources'>,
-) {
-  return {
-    id, dealId, rev: 0, createdAt: now, updatedAt: now,
-    title: finding.title, workstream: finding.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
-    body: citedParagraphsFromModel(finding.body, finding.sources.length), sources: finding.sources,
-    origin: 'ai', note: '', reviewed: null, updated: false,
-  };
-}
-
 /**
  * Write a new finding for an advisor's issue under its own id, which records the report that raised it. True when it
  * is written. A finding a person deleted stays deleted: the read lists it as known, so an issue it covers is given as
  * covered (reportRead.ts).
  */
 export async function raiseFinding(w: FindingWrites, dealId: string, id: string, f: Issue): Promise<boolean> {
+  const now = w.clock();
   const data = {
-    ...aiFindingData(dealId, id, w.clock(), f),
-    report: f.report,
+    id, dealId, rev: 0, createdAt: now, updatedAt: now,
+    title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
+    body: citedParagraphsFromModel(f.body, f.sources.length), sources: f.sources, report: f.report,
+    origin: 'ai', note: '', reviewed: null, updated: false,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
   const index = { dealId, add: [{ kind: 'finding' as const, id }] };
@@ -90,11 +81,8 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   return true;
 }
 
-/** a source's place, as two sources are told apart */
-const placeOf = (x: Source) => `${x.docId ?? x.doc}|${String(x.loc).replace(/\$/g, '').toLowerCase()}`;
-
 /** A failed quote at an already-cited place is still evidence of what the latest reply said. */
-const unconfirmedPlace = (source: Source) => JSON.stringify([placeOf(source), source.quote]);
+const unconfirmedPlace = (source: Source) => JSON.stringify([sourcePlaceKey(source), source.quote]);
 
 /**
  * Add a report's places to a finding's sources, after its own, so the [^n] markers in its detail still point where they
@@ -110,10 +98,10 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
     if (r.value.conflict?.length) return false;
     const d = r.value.envelope.data as Record<string, unknown> & { sources?: Source[] };
     const had = d.sources ?? [];
-    const have = new Set(had.map(placeOf));
+    const have = new Set(had.map(sourcePlaceKey));
     const flagged = new Set(had.filter((source) => source.quoteUnconfirmed).map(unconfirmedPlace));
     const fresh = add.filter((source) => {
-      const place = placeOf(source);
+      const place = sourcePlaceKey(source);
       if (source.quoteUnconfirmed) {
         const key = unconfirmedPlace(source);
         if (flagged.has(key)) return false;

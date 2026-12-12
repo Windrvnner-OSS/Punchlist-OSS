@@ -65,10 +65,10 @@ describe('the index deal action', () => {
       ok: false,
       error: { kind: 'notFound', message: `${FOLDERS[0].path} could not be opened on this PC` },
     });
-    expect(made.store.get().ui.indexStalled).toContain(made.dealId);
-    expect(made.store.get().ui.indexWaiting[made.dealId]).toBe('away');
+    expect(made.store.get().activity.indexStalled).toContain(made.dealId);
+    expect(made.store.get().activity.indexWaiting[made.dealId]).toBe('away');
     await made.store.dispatch(DeleteDeal, { dealId: made.dealId, typedName: 'Project Proseware' }, { quiet: true });
-    await vi.waitFor(() => expect(made.store.get().ui.indexWaiting[made.dealId]).toBeUndefined());
+    await vi.waitFor(() => expect(made.store.get().activity.indexWaiting[made.dealId]).toBeUndefined());
   });
 
   it('fails with the thrown text when the service throws', async () => {
@@ -87,7 +87,7 @@ describe('the index deal action', () => {
     expect(result).toMatchObject({ ok: false, error: { kind: 'rejected' } });
     expect(!result.ok && result.error.message).toContain('LookForNewDocuments');
     expect(made.store.get().indexing[made.dealId]).toBeUndefined();
-    expect(made.store.get().ui.indexStalled ?? []).not.toContain(made.dealId);
+    expect(made.store.get().activity.indexStalled ?? []).not.toContain(made.dealId);
   });
 
   it('is not found for an unknown deal', async () => {
@@ -114,7 +114,7 @@ it('records settled siblings after explicit indexing without stalling or restart
   try {
     await finishRun(made);
     expect(store.get().deals[dealId].folders[0].indexed).toBe(20);
-    expect(store.get().ui.indexStalled ?? []).not.toContain(dealId);
+    expect(store.get().activity.indexStalled ?? []).not.toContain(dealId);
     expect(start).toHaveBeenCalledTimes(1);
   } finally {
     if (store.get().deals[dealId].stage === 'indexing') {

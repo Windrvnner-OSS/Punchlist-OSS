@@ -11,6 +11,7 @@ import { SOURCE_GONE } from './presentSources';
 import type { VerifyLook } from './verifyEvidence';
 import { causeOf, unreachable } from './aiFailure';
 import type { RLine } from './rounds';
+import { inParts } from './parts';
 
 export async function recordVerdict(
   say: (dealId: string, line: Pick<RLine, 'verified'>) => Promise<unknown>,
@@ -64,39 +65,55 @@ export function earlierResponses(lines: Heard[]) {
 }
 
 export async function affectedResponses<Question extends Identified, Finding extends Identified>(
-  fresh: Question[], findings: Finding[], todo: (response: Question) => ReadonlySet<Finding>,
+  fresh: Question[], findings: Finding[], todo: (response: Question) => Finding[],
   ask: (responses: Question[], findings: Finding[]) => Promise<{ affected?: unknown } | null>,
 ) {
   const bearsOn = new Map<string, Question[]>();
-  const size = control.limits.heardBatch;
-  for (let start = 0; start < fresh.length; start += size) {
-    const group = fresh.slice(start, start + size);
-    const pending = new Set<Finding>();
-    for (const response of group) {
-      for (const finding of todo(response)) pending.add(finding);
-    }
+  const checked = new Map<Question, Set<Finding>>();
+  const remaining = (response: Question) =>
+    todo(response).filter((finding) => !checked.get(response)?.has(finding));
+  const done = await inParts(fresh, control.limits.heardBatch, async (group) => {
+    const pending = new Set(group.flatMap(remaining));
     const listed = findings.filter((finding) => pending.has(finding));
-    const byId = new Map(listed.map((finding) => [finding.id, finding]));
-    const reply = await ask(group, listed);
-    if (!reply || !('affected' in reply)) return null;
-    for (const row of modelStrings(reply, 'affected')) {
-      const [id, ...asked] = row.split(' ');
-      const finding = byId.get(id);
-      if (finding) attachResponses(bearsOn, finding, group, asked, todo);
-    }
-  }
-  return bearsOn;
+    const parts = await inParts(listed, listed.length, async (part) => {
+      const shown = new Set(part);
+      const responses = group.filter((response) => remaining(response).some((finding) => shown.has(finding)));
+      const reply = await ask(responses, part);
+      if (!reply || !('affected' in reply)) throw new Error('The responses could not be looked at');
+      for (const row of modelStrings(reply, 'affected')) {
+        const [id, ...asked] = row.split(' ');
+        const finding = part.find((candidate) => candidate.id === id);
+        if (finding) attachResponses(bearsOn, finding, responses, asked, remaining);
+      }
+      for (const response of responses) {
+        const completed = checked.get(response) ?? new Set<Finding>();
+        for (const finding of remaining(response)) {
+          if (shown.has(finding)) completed.add(finding);
+        }
+        checked.set(response, completed);
+      }
+      return completedPart(part);
+    });
+    // If a single finding still does not fit, inParts can shrink the response group instead (#2282).
+    if (parts.stopped !== undefined) throw parts.stopped;
+    return completedPart(group);
+  });
+  return { bearsOn, checked, stopped: done.stopped };
+}
+
+function completedPart(items: readonly unknown[]) {
+  return { got: new Map(items.map((_, index) => [index, true])) };
 }
 
 function attachResponses<Question extends Identified, Finding extends Identified>(
   bearsOn: Map<string, Question[]>, finding: Finding, group: Question[], asked: string[],
-  todo: (response: Question) => ReadonlySet<Finding>,
+  todo: (response: Question) => Finding[],
 ) {
   const named = group.filter((response) => asked.includes(response.id));
   const existing = bearsOn.get(finding.id) ?? [];
   // A finding named with no recognized question is looked at with every response in the call.
   for (const response of named.length ? named : group) {
-    if (!existing.includes(response) && todo(response).has(finding)) existing.push(response);
+    if (!existing.includes(response) && todo(response).includes(finding)) existing.push(response);
   }
   if (existing.length) bearsOn.set(finding.id, existing);
 }

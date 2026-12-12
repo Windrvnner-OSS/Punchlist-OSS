@@ -4,7 +4,7 @@ import { ok, settled } from '../domain/result';
 import { contentMark } from '../domain/versions';
 import type { Command, Plan } from './command';
 import { SetFindingStatus } from './commands/findings';
-import { ApplyItemResolution, isFlagged, resolutionItem, resolutionQuestion } from './commands/itemResolution';
+import { ApplyItemResolution, resolutionItem, resolutionQuestion } from './commands/itemResolution';
 import { publishResponseCheckNotice } from './responseCheckNotices';
 import { itemStanding, type State } from './state';
 import type { Store } from './store';
@@ -25,7 +25,7 @@ function criterion(state: State, dealId: string, target: Target): Criterion | un
   if (!item.ok || item.value.off || item.value.resolution) return;
   const rows = state.checklists[dealId];
   const row = Array.isArray(rows) && rows.find(({ id }) => id === target.id);
-  if (!row || itemStanding(state, dealId, row).kind !== 'gap' || isFlagged(state, dealId, target.id)) return;
+  if (!row || itemStanding(state, dealId, row).kind !== 'gap') return;
   const need = row.need ? `, ${row.need}` : '';
   return { rev: item.value.rev, text: `Has this been provided in full: ${item.value.text}${need}` };
 }
@@ -71,7 +71,7 @@ async function judgeAnswer(store: Store, question: Question, target: Target) {
   if (!selected || !sameQuestion(store.get(), question, target)) return;
   const seen = sessions.get(store) ?? new Set<string>();
   sessions.set(store, seen);
-  const key = `${question.id}|${contentMark(answer)}|${target.id}`;
+  const key = `${question.id}|${contentMark(answer)}|${contentMark(selected.text)}|${target.id}`;
   if (seen.has(key)) return;
   seen.add(key);
   const result = await settled(() => store.services.ai.addresses!({ dealId, question: selected.text, answer }));

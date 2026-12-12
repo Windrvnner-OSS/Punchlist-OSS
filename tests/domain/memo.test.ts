@@ -333,3 +333,12 @@ it('counts equivalent workstreams together across findings and open questions', 
     { workstream: 'No workstream', High: 0, Medium: 0, Low: 0, open: 1 },
   ]);
 });
+
+it('numbers equivalent worksheet footnotes by first use (#2253)', () => {
+  const sources = ["'Sales'!$A$1", 'Sales$!A1', 'sales!a1'].map((loc) => ({ doc: 'Book.xlsx', docId: 'book', loc }));
+  const body = [citedFromModel('First [^1] Second [^2] Again [^3]', 3)];
+  const row = finding('Totals', { sources, body });
+  const memo = memoContent(input({ findings: [row], ratings: { [row.id]: 'High' } }));
+  expect(memo.refs).toEqual(["Book, 'Sales'!$A$1", 'Book, Sales$!A1']);
+  expect(memo.risks[0].paras[0].map((part) => part.refs)).toEqual([[1], [2], [1]]);
+});

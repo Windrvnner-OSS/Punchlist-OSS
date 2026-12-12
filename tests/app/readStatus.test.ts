@@ -3,6 +3,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
 import { describe, expect, it, vi } from 'vitest';
+import { render } from '../../src/cli/output';
 import { APP_VERSION } from '../../src/app/appVersion';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
 import { questionCounts, findingCounts } from '../../src/app/dealCounts';
@@ -96,6 +97,27 @@ describe('DealStatus', () => {
     const status = await read(made, dealId);
     const interrupted = status.interrupted.map((op) => [op.id, op.command, op.error]);
     expect(interrupted).toEqual([['op_a', 'DraftAll', 'The app closed']]);
+  });
+
+  it('includes both retryable states and their error text in the JSON deal status', async () => {
+    const { made, dealId } = await busyDeal();
+    const { ops } = made.store.get();
+    const startedAt = '2026-11-02T10:00:00.000Z';
+    ops.op_a = { id: 'op_a', command: 'DraftAll', input: {}, targets: [], dealId,
+      state: 'interrupted', startedAt, error: 'The app closed' };
+    ops.op_b = { id: 'op_b', command: 'EditDeal', input: {}, targets: [], dealId,
+      state: 'failed', startedAt, error: 'Disk is full' };
+    const status = await read(made, dealId);
+    const result = ok({ kind: 'action' as const, data: status });
+    const json = JSON.parse(render('status', null, result, 'json').text);
+    expect(json.data.interrupted).toMatchObject([
+      { id: 'op_a', state: 'interrupted', error: 'The app closed' },
+      { id: 'op_b', state: 'failed', error: 'Disk is full' },
+    ]);
+    const text = JSON.parse(render('status', null, result, 'text').text);
+    expect(text.interrupted).toEqual([
+      { id: 'op_a', command: 'DraftAll', targets: [], error: 'The app closed', startedAt, hasInverse: false },
+    ]);
   });
 
   it('says why the deal is read-only: two versions or signed out', async () => {

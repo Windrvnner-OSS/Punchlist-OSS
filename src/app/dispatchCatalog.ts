@@ -14,7 +14,7 @@ import {
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
 import { runStoppableResult } from '../backend/stopped';
-import { actionParseFailure } from './action';
+import { actionParseFailure, type Action } from './action';
 import { loadedDeal } from './actions/loadedDeal';
 import { prepareHostedUnresolved } from './actions/unresolved';
 import { prepareHostedQaImport } from './actions/qaImport';
@@ -97,7 +97,7 @@ function parseHostedRequest(store: Store, request: CatalogRequest) {
     : parsed;
 }
 
-function parseCatalogInput(
+export function parseCatalogInput(
   store: Store, entry: Parameters<typeof hostedInput>[0], request: CatalogRequest, slot: ReferenceSlot | undefined,
 ) {
   const schema = hostedInput(entry);
@@ -353,12 +353,18 @@ function addedQuestionWorkstream(store: Store, opId: string): { workstream?: str
   return question ? { workstream: question.workstream } : {};
 }
 
+export async function runHostedAction(
+  store: Store, entry: Action<any, any, any>, input: unknown, connection?: AbortSignal,
+) {
+  const result = await entry.runParsed(store, input, 'hosted', connection);
+  return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
+}
+
 async function executeHostedRequest(
   store: Store, { entry, policy, input, submissionId, base }: ParsedRequest, connection?: AbortSignal,
 ) {
   if (entry.kind === 'action' && 'runParsed' in entry) {
-    const result = await entry.runParsed(store, input, 'hosted', connection);
-    return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
+    return runHostedAction(store, entry, input, connection);
   }
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));
   const prepare = recordsLoader(policy.loadRecords);

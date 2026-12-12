@@ -28,6 +28,28 @@ describe('matching a data room by its files', () => {
     const m = matchesIn(found, [rec('a.pdf', 1000), rec('b.pdf', 1000), rec('c.pdf', 5)]);
     expect(m.map((x) => x.file.room)).toEqual(['X/a.pdf']);
   });
+  const pair = [{ room: 'F/A', size: 5 }, { room: 'F/B', size: 5 }];
+  const either = { ...rec('A', 5, 'h-B'), copies: [{ folder: 'F', rel: 'B', name: 'B' }] };
+
+  it('reserves A for the document that cannot match B in either file order', () => {
+    const docs = [either, rec('A', 5)];
+    for (const room of [pair, [...pair].reverse()]) {
+      const matches = matchesIn(room, docs);
+      expect(matches.map(({ file, rec }) => [file.room, rec.hash]).sort()).toEqual([['F/A', 'h-A'], ['F/B', 'h-B']]);
+      expect(sameRoomAs('d', room, docs, sameHash)).toEqual({ dealId: 'd', files: 2, matched: 2 });
+    }
+  });
+
+  it('uses one smallest-file hash to resolve interchangeable documents in either file order', () => {
+    const docs = [either, { ...either, ...rec('A', 5) }];
+    for (const room of [pair, [...pair].reverse()]) {
+      const hashOf = vi.fn((file: { room: string }) => file.room === 'F/A' ? 'h-A' : 'different');
+      expect(sameRoomAs('d', room, docs, hashOf)).toEqual({ dealId: 'd', files: 2, matched: 2 });
+      expect(hashOf).toHaveBeenCalledExactlyOnceWith(pair[0]);
+    }
+    expect(sameRoomAs('d', pair, [either, rec('A', 5)], () => 'h-B')).toBeNull();
+  });
+
   it('a deal holds the room when every one of its documents matches a file and the smallest match is identical', () => {
     const room = files(10, 'Doc');
     expect(sameRoomAs('d', room, recsOf(room), sameHash)).toEqual({ dealId: 'd', files: 10, matched: 10 });

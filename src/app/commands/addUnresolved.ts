@@ -11,10 +11,10 @@ import { Question, DealId, QuestionId, FindingId } from '../../domain/model';
 import { numbering } from './questions';
 import { ok, fail, notFound, rejected, type Failure } from '../../domain/result';
 import {
-  dealQuestions, findingWorkstreamItemId, nextQuestionNumber, itemStanding, unresolvedTargets, type State,
+  dealQuestions, findingItem, findingWorkstreamItemId, nextQuestionNumber, itemStanding, unresolvedTargets, type State,
 } from '../state';
 import { canLinkUnresolved, isApprovedLink } from '../unresolvedLinks';
-import type { ChecklistRow } from '../../ports';
+import { openFindingsByItem } from '../itemStanding';
 
 const Link = z.object({
   linkedItem: z.string().min(1).optional().describe('The id of the checklist item the question is for'),
@@ -99,6 +99,18 @@ const AddUnresolvedInput = z.object({
   link: z.array(ChosenQuestion.and(Link)).describe('Questions to link to an item or a finding'),
 }).refine((x) => x.add.length + x.link.length > 0, NOTHING_TO_ADD);
 
+// #2278: Recheck gap eligibility against current findings before writing the batch.
+function staleGap(state: State, { dealId, add, link }: z.output<typeof AddUnresolvedInput>) {
+  const checked = state.checklists[dealId];
+  const rows = new Map(Array.isArray(checked) ? checked.map((row) => [row.id, row]) : []);
+  const flags = openFindingsByItem(state, dealId);
+  return [...add, ...link].find(({ linkedItem, linkedFinding }) => {
+    if (!linkedItem || linkedFinding) return false;
+    const row = rows.get(linkedItem);
+    return !row || itemStanding(state, dealId, row, flags).kind !== 'gap';
+  });
+}
+
 type UnresolvedPlan = Plan & { upserts: QuestionUpsert[] };
 
 export const AddUnresolved = define<z.output<typeof AddUnresolvedInput>, z.input<typeof AddUnresolvedInput>,
@@ -127,6 +139,10 @@ export const AddUnresolved = define<z.output<typeof AddUnresolvedInput>, z.input
     const name = (l: { linkedItem?: string; linkedFinding?: string }) => (l.linkedFinding ? `“${state.findings[l.linkedFinding]?.title ?? 'a finding'}”` : `“${(Array.isArray(state.checklists[d.id]) ? (state.checklists[d.id] as { id: string; text: string }[]).find((r) => r.id === l.linkedItem)?.text : state.items[l.linkedItem!]?.text) ?? 'an item'}”`);
     for (const l of [...input.add, ...input.link]) {
       if (l.linkedFinding && (state.findings[l.linkedFinding]?.dealId !== d.id || state.findings[l.linkedFinding].status !== 'open')) return fail(rejected(`${name(l)} is no longer an open finding on this deal`));
+      // #2280: The finding may name its item through a check row.
+      if (l.linkedFinding && findingItem(state, state.findings[l.linkedFinding])?.off) {
+        return fail(rejected('Its checklist item is turned off'));
+      }
       if (l.linkedItem && !onChecklist(state, d.id, l.linkedItem)) return fail(notFound('An item is no longer on this deal’s checklist', l.linkedItem));
     }
     // one question per point: a new question and a link, or two of either, for the same item or finding would ask it twice
@@ -135,12 +151,8 @@ export const AddUnresolved = define<z.output<typeof AddUnresolvedInput>, z.input
       if (!k) continue; if (seen.has(k)) return fail(rejected(`${name(l)} is asked about twice in this change`)); seen.add(k);
     }
     if (new Set(input.link.map((l) => l.questionId)).size !== input.link.length) return fail(rejected('A question is linked twice in this change'));
-    // Recheck the latest checklist so a gap already settled by a document does not become a question.
-    const rows = Array.isArray(state.checklists[d.id]) ? state.checklists[d.id] as ChecklistRow[] : [];
-    for (const l of [...input.add, ...input.link]) {
-      if (!l.linkedItem || l.linkedFinding) continue; const r = rows.find((x) => x.id === l.linkedItem);
-      if (!r || itemStanding(state, d.id, r).kind !== 'gap') return fail(rejected(`${name(l)} is no longer a gap`));
-    }
+    const stale = staleGap(state, input);
+    if (stale) return fail(rejected(`${name(stale)} is no longer a gap`));
     for (const l of input.add) { const q = asked(l); if (q) return fail(rejected(`Q${q.n} was asked about ${name(l)} since`)); }
     const upserts: QuestionUpsert[] = [];
     const audit: AuditDraft[] = [];

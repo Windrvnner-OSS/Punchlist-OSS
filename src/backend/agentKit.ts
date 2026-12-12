@@ -12,10 +12,14 @@ import type { CitationCheck } from './quoteCheck';
 import type { meaningRecords } from './meaningRecords';
 import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
+import type { WorkbookPage } from './modelWorkbook';
+import type { SheetPreviewOptions } from '../ports/sheetRead';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
-export interface Sent { dealId: string; rec: DocRecord }
-/** a document of a deal, before it is given to a model */
+export interface Sent { dealId: string; rec: DocRecord; workbook?: WorkbookPage }
+/** Prepare the ranges for a one-shot workbook attachment. */
+export type WorkbookProjection = (doc: Sent) => Promise<Result<WorkbookPage>>;
+/** A document of a deal, before it is given to a model. */
 export interface DealDoc { dealId: string; rec: DocRecord }
 export interface ChatDocumentRanking {
   rows: DealDoc[];
@@ -50,9 +54,7 @@ export type FitAnswer = (
  * not shown: a failed reply, asked again as an empty one is (retry.ts; #1105). A text is the reason it cannot be used
  * (the ids it named without being given them), which the next try's prompt carries (#1665); true says none.
  */
-export type Unusable = (
-  text: string, reply?: Record<string, unknown> | null,
-) => boolean | string | Promise<boolean | string>;
+export type Unusable = (text: string) => boolean | string | Promise<boolean | string>;
 export type Ask = {
   kind: string; model: string; system?: string; prompt: string; files?: string[];
   preparation?: Preparation; unusable?: Unusable;
@@ -125,9 +127,12 @@ export interface AgentKit {
    * draft that was not attached, adding its handle when the displayed path is shared (#1685).
    * The listing also names possible clean drafts of ambiguous blacklines by their handles (#1805).
    */
+  prepareWorkbook?(
+    doc: DealDoc, options?: SheetPreviewOptions,
+  ): Promise<Result<WorkbookPage>>;
   send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,
-    chatEvidence?: boolean,
+    chatEvidence?: boolean, projectWorkbook?: WorkbookProjection,
   ):
     Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[];
       listedHandles?: string[]; comparisonNotices?: string[] }>;

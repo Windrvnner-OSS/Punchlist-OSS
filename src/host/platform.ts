@@ -134,27 +134,27 @@ const quiet = (file: string, args: string[]) => execFileSync(file, args, {
   encoding: 'utf8', windowsHide: true, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'],
 });
 
-/**
- * Who this install belongs to: on Windows the machine's MachineGuid and the Windows user's SID, so a folder copied to
- * another PC or user is a new install (logRepository's `machine`). Elsewhere, the machine id and the user id. Empty if
- * neither can be read, which turns the copied-install check off rather than stopping the app.
- */
-export function machineIdentity(platform = process.platform, run = quiet): string {
+/** Read the OS machine ID independently of the user who owns local saved effects (#2313). */
+export function machineIdentity(platform = process.platform, run = quiet): { id: string; owner: string } {
+  let id = '';
   try {
     if (platform === 'win32') {
       const key = 'HKLM\\SOFTWARE\\Microsoft\\Cryptography';
-      const machine = run('reg', ['query', key, '/v', 'MachineGuid']);
-      const user = run('whoami', ['/user', '/fo', 'csv', '/nh']);
-      const guid = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(machine)?.[1];
-      const sid = /(S-1-[\d-]+)/.exec(user)?.[1];
-      return guid && sid ? `${guid}:${sid}` : '';
+      const output = run('reg', ['query', key, '/v', 'MachineGuid']);
+      id = /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(output)?.[1] ?? '';
+    } else {
+      id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
     }
-    const id = fs.readFileSync('/etc/machine-id', 'utf8').trim();
-    return id ? `${id}:${os.userInfo().uid}` : '';
+    if (id) {
+      const user = platform === 'win32'
+        ? /(S-1-[\d-]+)/.exec(run('whoami', ['/user', '/fo', 'csv', '/nh']))?.[1]
+        : String(os.userInfo().uid);
+      if (user) return { id, owner: `${id}:${user}` };
+    }
   } catch (error) {
     noted(error, 'reading the machine identity');
-    return '';
   }
+  return { id, owner: '' };
 }
 
 /**

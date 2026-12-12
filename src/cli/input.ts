@@ -1,5 +1,6 @@
 import { expected } from '../domain/errors';
 import { fail, invalid, ok, type Result } from '../domain/result';
+import { findingEditCliSchema } from './editFinding';
 import type { Parsed } from './argv';
 
 /** What a typed name adds to the schema: the order its words fill properties, and the flag values it presets. */
@@ -167,19 +168,13 @@ function fillPositionals(
   return ok(value);
 }
 
-/** A typed word for a number property is a number, as a number flag's value is (#1739). */
-function numberWords(
-  words: Record<string, unknown>, properties: Record<string, Property>,
-): Result<Record<string, unknown>> {
-  const value = { ...words };
-  for (const [name, word] of Object.entries(words)) {
-    const type = typeOfProperty(properties[name] ?? {});
-    if (typeof word !== 'string' || (type !== 'integer' && type !== 'number')) continue;
-    const number = toNumber(kebab(name), type, word);
-    if (!number.ok) return number;
-    value[name] = number.value;
-  }
-  return ok(value);
+/** #2308: Detect a named input that the positional words already supply. */
+export function duplicatePositionalFlag(
+  schema: object, parsed: Parsed, positionals: readonly string[],
+): string | undefined {
+  const words = fillPositionals(parsed.words, positionals, propertiesOf(schema));
+  if (!words.ok) return undefined;
+  return Object.keys(words.value).map(kebab).find((name) => parsed.flags.has(name) || parsed.booleans.has(name));
 }
 
 function setFlag(
@@ -219,9 +214,7 @@ export function buildInput(
   const properties = propertiesOf(schema);
   const filled = fillPositionals(parsed.words, spec.positionals ?? [], properties);
   if (!filled.ok) return filled;
-  const positional = numberWords(filled.value, properties);
-  if (!positional.ok) return positional;
-  const value: Record<string, unknown> = { ...positional.value };
+  const value = filled.value;
   const slot = DEAL_SLOTS.find((name) => name in properties);
   if (slot && deal !== undefined && !(slot in value)) value[slot] = deal;
   const numbers = coercePositionalNumbers(value, properties);
@@ -258,15 +251,32 @@ function bulkStatusSpec(
  * property's values, so `enable items <id> <id>` turns those items on.
  */
 function arrayPresetSpec(
-  schema: object, parsed: Parsed, flags: Readonly<Record<string, string>>,
+  names: string[], parsed: Parsed, flags: Preset,
 ): { parsed: Parsed; flags: Readonly<Record<string, string>> } {
-  const properties = propertiesOf(schema);
-  const names = Object.keys(flags).filter((flag) => typeOfProperty(properties[flag] ?? {}) === 'array');
   if (names.length === 0) return { parsed, flags };
   const rest = Object.fromEntries(Object.entries(flags).filter(([flag]) => !names.includes(flag)));
   const flagged = new Map(parsed.flags);
   for (const name of names) flagged.set(name, [...(flagged.get(name) ?? []), ...parsed.words]);
   return { parsed: { ...parsed, words: [], flags: flagged }, flags: rest };
+}
+
+type Preset = Readonly<Record<string, string>>;
+
+function arrayPresets(schema: object, flags: Preset) {
+  const names = Object.keys(flags);
+  if (!names.length) return [];
+  const properties = propertiesOf(schema);
+  return names.filter((flag) => typeOfProperty(properties[flag] ?? {}) === 'array');
+}
+
+/** A scalar preset supplies a value. An array preset names the slot for the typed words (#2270). */
+export function spellingInput(name: string, schema: object, preset: Preset) {
+  const input = findingEditCliSchema(name, schema) as Property;
+  const words = arrayPresets(input, preset);
+  const supplied = Object.keys(preset).filter((flag) => !words.includes(flag));
+  const required = input.required?.filter((field) => !supplied.includes(kebab(field)));
+  const inputSchema = supplied.length ? { ...input, required } : input;
+  return { name, inputSchema, words, supplied };
 }
 
 interface EntryChoice { name: string; inputSchema: object }
@@ -281,8 +291,9 @@ export function chooseRequest(
   flags: Readonly<Record<string, string>>, deal?: string,
 ): Result<{ name: string; input: Record<string, unknown> }> {
   let refusal: Result<never> = fail(invalid('Nothing to run'));
-  for (const { name, inputSchema } of entries) {
-    const preset = arrayPresetSpec(inputSchema, parsed, flags);
+  for (const entry of entries) {
+    const { name, inputSchema, words } = spellingInput(entry.name, entry.inputSchema, flags);
+    const preset = arrayPresetSpec(words, parsed, flags);
     const spec = bulkStatusSpec(name, preset.parsed, preset.flags);
     const built = spec.ok
       ? buildInput(inputSchema, spec.value.parsed, { positionals: positionals[name], flags: spec.value.flags }, deal)
@@ -291,7 +302,7 @@ export function chooseRequest(
       refusal = built;
       continue;
     }
-    const required = (inputSchema as Property).required ?? [];
+    const required = inputSchema.required ?? [];
     const missing = required.filter((property) => !(property in built.value));
     if (missing.length === 0) return ok({ name, input: built.value });
     const allowed = allowedFlagNames([inputSchema]);

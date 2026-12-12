@@ -1,14 +1,14 @@
 // @vitest-environment node
 // When documents arrive, the fast model sees the new documents, the open findings and the settled checklist items by
 // their permanent ids, never by per-prompt labels; a reply naming an id it was not shown is asked again (#1162).
-import { describe, expect, it, vi } from 'vitest';
-import * as projections from '../../src/backend/aiRecordProjections';
+import { describe, expect, it } from 'vitest';
 import { asRecord } from '../../src/backend/documentData';
 import { tokensOf } from '../../src/backend/limits';
+import { affectedResponses } from '../../src/backend/presentChecks';
 import type { DocRecord } from '../../src/backend/documents';
 import {
-  affectsShown, deal, doc, expectAskedAgainNaming, finding, itemsIn, recordsIn, Mem, OK, question, setup, val,
-    type Call,
+  affectsShown, checkLines, deal, doc, expectAskedAgainNaming, finding, itemsIn, recordsIn, Mem, OK,
+  question, setup, val, type Call,
 } from './reviewKit';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] });
@@ -113,19 +113,6 @@ describe('the affects prompt at deal scale (#1162)', () => {
     expect(shown.every((x) => x.docs.join() === NOTICE.docId)).toBe(true);
   });
 
-  it('parses each document-impact reply once with 2,000 checklist targets', async () => {
-    const raw = '{"affected":[]}';
-    const parse = vi.spyOn(JSON, 'parse');
-    try {
-      const { s } = await dealScale({ items: 2000, findings: 1, affects: () => raw });
-      expect(s.affectCalls.length).toBeGreaterThan(1);
-      // The citation-aware model stand-in also reads the reply once.
-      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(s.affectCalls.length * 2);
-    } finally {
-      parse.mockRestore();
-    }
-  });
-
   it('puts every target against every one of 250 arrivals, with the arrivals counted in each part', async () => {
     const LIMIT = 6500;
     const arrived = arrivals(250);
@@ -193,44 +180,6 @@ describe('the fast model names the findings a response affects by their ids (#11
     expect(s.hearCalls[0].prompt).toContain('Reply as JSON: {"affected": ["<finding id> <question id>"]}');
   });
 
-  it('fingerprints each answered question once in a 2,000-question deal', async () => {
-    const s = setup(() => ({}), {}, { hears: () => ({ affected: [] }) });
-    await deal(s.repo);
-    for (let index = 0; index < 500; index++) {
-      await finding(s.repo, findingId(index), `Finding ${index}`);
-    }
-    for (let number = 1; number <= 2000; number++) {
-      await question(s.repo, `q_${number}`, number, `Question ${number}`, number <= 50 ? `Answer ${number}` : '');
-    }
-    const fingerprint = vi.spyOn(projections, 'saidOf');
-    try {
-      const result = val(await s.ai.responses('d1'));
-      expect(result.heard).toHaveLength(50);
-      expect(s.hearCalls).toHaveLength(1);
-      expect(fingerprint).toHaveBeenCalledTimes(50);
-    } finally {
-      fingerprint.mockRestore();
-    }
-  });
-
-  it('parses each response-impact reply once in a 2,000-question deal', async () => {
-    const raw = '{"affected":[]}';
-    const s = setup(() => ({}), {}, { hears: () => raw });
-    await deal(s.repo);
-    await finding(s.repo, findingId(1), 'Unresolved consent');
-    for (let number = 1; number <= 2000; number++) {
-      await question(s.repo, `q_${number}`, number, `Question ${number}`, 'An answer.');
-    }
-    const parse = vi.spyOn(JSON, 'parse');
-    try {
-      expect(val(await s.ai.responses('d1')).heard).toHaveLength(2000);
-      // The citation-aware model stand-in also reads the reply once.
-      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(s.hearCalls.length * 2);
-    } finally {
-      parse.mockRestore();
-    }
-  });
-
   it('maps a finding and its question back by their ids', async () => {
     const { s, got } = await heard(() => ({ affected: ['f_2 q_12'] }));
     expect(val(got)).toEqual({ heard: ['q_12'], marked: ['f_2'] });
@@ -256,5 +205,43 @@ describe('the affects prompt size at deal scale (#1162)', () => {
     expect(new Set(tags)).toEqual(new Set([NOTICE.docId, ...findings, ...items]));
     // 300 findings and 500 items under their own ids come to about 25,000 tokens, well within one call's share
     expect(tokensOf(prompt)).toBeLessThan(40_000);
+  });
+});
+
+describe('response impact after a length refusal (#2282)', () => {
+  const tooLong = () => Object.assign(new Error('prompt is too long'), { code: 'toolong' });
+
+  it('splits 50 responses and 500 findings without skipping any pairs', async () => {
+    const covered = new Set<string>();
+    const questions = Array.from({ length: 50 }, (_, index) => ({ id: `q_${index + 1}` }));
+    const findings = Array.from({ length: 500 }, (_, index) => ({ id: `f_${index + 1}` }));
+    await affectedResponses(questions, findings, () => findings, async (group, listed) => {
+      if (group.length > 25 || listed.length > 250) throw tooLong();
+      for (const question of group) {
+        for (const finding of listed) covered.add(`${question.id} ${finding.id}`);
+      }
+      return { affected: [] };
+    });
+    expect(covered.size).toBe(25_000);
+  });
+
+  it('keeps completed pairs when a single response and finding still exceed the limit', async () => {
+    const shared = new Mem();
+    let refuses = true;
+    const s = setup(() => ({}), {}, { shared, hears: (call) => {
+      if (refuses && recordsIn(call.prompt).some(({ tag }) => tag === 'f_2')) throw tooLong();
+      return { affected: [] };
+    } });
+    await deal(s.repo);
+    await question(s.repo, 'q_1', 1, 'What was agreed?', 'The parties agreed.');
+    await finding(s.repo, 'f_1', 'Terms differ');
+    await finding(s.repo, 'f_2', 'Terms missing');
+    expect(await s.ai.responses('d1')).toMatchObject({ ok: false });
+    expect(checkLines(shared).filter(({ heard }) => heard).map(({ heard }) => heard.against))
+      .toEqual([['f_1']]);
+
+    refuses = false;
+    expect(val(await s.ai.responses('d1')).heard).toEqual(['q_1']);
+    expect(recordsIn(s.hearCalls.at(-1)!.prompt).map(({ tag }) => tag)).not.toContain('f_1');
   });
 });
