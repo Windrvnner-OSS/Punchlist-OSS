@@ -1049,6 +1049,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
   (`matchQuestions` in `src/domain/qaMatch.ts`).
+  Import and log updates read the entire table before matching. Spaces count as question text. A date settled by
+  neighboring rows carries through to the saved edit and the next comparison. The workbook responder supplies
+  the author of a new answer. An existing Response origin column follows the export label when a response changes or
+  the app appends a question.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
