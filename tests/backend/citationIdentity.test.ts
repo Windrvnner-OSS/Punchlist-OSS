@@ -17,7 +17,9 @@ it('fits qualified cells once per tab and keeps the first label and nonblank quo
   });
   const cells = ['Sales$!A1', 'Sales!A1', "'SALES'!$a$1", "'Revenue!2026'!A1", 'A1'];
   const cited = cells.map((cell, index) => ({ doc: rec.docId, cell, quote: index === 2 ? 'Total' : '' }));
-  const fitted = fitAnswer('A [^1] B [^2] C [^3] D [^4]', cited, [{ dealId: 'd1', rec }], { once: true });
+  const workbook = { text: '', remaining: [], partial: false, whole: true };
+  const sent = [{ dealId: 'd1', rec, workbook }];
+  const fitted = fitAnswer('A [^1] B [^2] C [^3] D [^4]', cited, sent, { once: true });
   expect(fitted.sources).toEqual([cell(cells[0]), { ...cell(cells[1]), quote: 'Total' }, cell(cells[3])]);
   expect(fitted.text).toBe('A [^1] B [^2] C [^2] D [^3]');
   expect(fitted.unplaced).toEqual([5]);
