@@ -86,7 +86,9 @@ function wordPostings(docs: readonly Evidence[]): Posting[] {
   const buckets: Buckets = new Map();
   for (const { docId, words, summary, keywords } of docs) {
     const description = [summary ?? '', ...keywords ?? []].flatMap(tokens).map(fold);
-    for (const key of bandKeys(new Set([...(words ?? []), ...description]))) add(buckets, key, docId);
+    // #2098 The top words and the description are separate signatures, so describing a document adds nominations.
+    for (const key of bandKeys(new Set(words ?? []), 'words')) add(buckets, key, docId);
+    for (const key of bandKeys(new Set(description), 'description')) add(buckets, key, docId);
   }
   return [...buckets.values()].filter((ids) => ids.size > 1).map((ids) => ({ ids: [...ids] }));
 }

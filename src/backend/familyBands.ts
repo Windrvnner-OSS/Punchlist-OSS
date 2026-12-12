@@ -31,10 +31,10 @@ function mixed(hash: number, seed: number): number {
 }
 
 /** One key per band, equal for two word sets exactly when the band's minimum hashes all match. */
-export function bandKeys(words: ReadonlySet<string>): string[] {
+export function bandKeys(words: ReadonlySet<string>, signature: string): string[] {
   if (!words.size) return [];
   const hashes = [...words].map(wordHash);
   const minimums = SEEDS.map((seed) => Math.min(...hashes.map((hash) => mixed(hash, seed))));
   return Array.from({ length: BANDS }, (_, band) =>
-    `${band}:${minimums.slice(band * ROWS, (band + 1) * ROWS).join(',')}`);
+    `${signature}:${band}:${minimums.slice(band * ROWS, (band + 1) * ROWS).join(',')}`);
 }

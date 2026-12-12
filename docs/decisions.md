@@ -526,8 +526,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
 - A dated folder without a common name stem nominates no cross-date lineage pair. Its documents stay separate
   unless word, title or text evidence nominates them (#2098).
-- Word evidence nominates a pair through banded MinHash: a pair is a candidate when any band of their word-set
-  signatures matches, so nomination work grows with the documents, not with every pair sharing a word (#2098).
+- Word evidence nominates a pair through banded MinHash: a pair is a candidate when any band of their top-word or
+  description signatures matches (128 slots, 25 bands of 5 rows, the values datasketch derives for a Jaccard
+  threshold of 0.5). Unrelated documents rarely share a band; documents with near-identical words always do (#2098).
+- Two PCs that each verify a family sharing a draft, neither containing the other, show neither until one PC
+  verifies them whole (#2098).
+- A family round starts only when no check is running on the deal and tries again on the next tick (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file
