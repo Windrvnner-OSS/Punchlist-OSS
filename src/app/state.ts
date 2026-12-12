@@ -1,5 +1,7 @@
 /** Application state and selectors for deal records and the local interface. */
 import { plainCited } from '../domain/citedValue';
+import { maxOf } from '../domain/extrema';
+import type { ShownNote } from './commands/keptVersions';
 import { modelLeftWorkstreamBlank } from '../domain/workstreams';
 import { workstreamFor } from './checklistWorkstream';
 import { namesMatch } from '../domain/names';
@@ -219,9 +221,19 @@ export const initialState = (can = capabilities()): State => ({
 export const dealQuestions = (s: State, dealId: string): Question[] =>
   Object.values(s.questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
 
-/** One past the highest number the deal has used, counting deleted questions too: a number is never handed out twice. */
-export const nextQuestionNumber = (s: State, dealId: string): number =>
-  Math.max(0, ...dealQuestions(s, dealId).map((q) => q.n), ...Object.values(s.tombstones).filter((t) => t.kind === 'question' && t.dealId === dealId).map((t) => Number((t.snapshot as { n?: number } | undefined)?.n) || 0)) + 1;
+function snapshotNumber({ snapshot }: { snapshot: unknown }): number {
+  return Number((snapshot as { n?: number } | undefined)?.n) || 0;
+}
+
+/** #2254: Every deleted copy reserves its number alongside the primary snapshot and live questions. */
+export function nextQuestionNumber(s: State, dealId: string): number {
+  const live = maxOf(Object.values(s.questions), (question) => question.dealId === dealId ? question.n : 0, 0);
+  const highest = maxOf(Object.values(s.tombstones), (note: ShownNote) => {
+    if (note.dealId !== dealId || note.kind !== 'question') return 0;
+    return maxOf(note.copies ?? [], snapshotNumber, snapshotNumber(note));
+  }, live);
+  return highest + 1;
+}
 
 export const dealFindings = (s: State, dealId: string) =>
   Object.values(s.findings).filter((f) => f.dealId === dealId).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt) || a.id.localeCompare(b.id));

@@ -1061,7 +1061,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
-  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
+  through the take and its Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
   The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
@@ -1075,6 +1076,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   goes to the failure log.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
+  New question numbers follow the highest number among live questions and all Deleted versions in the deal.
   An Answered cell without a response is reported as unread and leaves the question's status alone.
   The import files displaced nonblank responses under Deleted in the same transaction, except for spacing-only
   differences. The `import questions` receipt returns the handle that `undo imports` checks against the last import.
