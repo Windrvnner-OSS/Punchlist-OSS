@@ -1,4 +1,4 @@
-import type { AgentKit, Sent } from './agentKit';
+import type { AgentKit, Sent, WorkbookProjection } from './agentKit';
 import type { ChangeShare } from './limits';
 import { listedDocumentPath, type docHandle } from './recordIds';
 
@@ -14,7 +14,7 @@ export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
 ) {
   return async function sendForDeals(
     sent: Sent[], spansDeals: boolean, share: ChangeShare, model: string,
-    deals = sent.map((doc) => doc.dealId), chatEvidence = false,
+    deals = sent.map((doc) => doc.dealId), chatEvidence = false, projectWorkbook?: WorkbookProjection,
   ) {
     const listedHandles: string[] = [];
     const listed = listedDocumentPath(
@@ -27,7 +27,7 @@ export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
       },
     );
     const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc),
-      model, chatEvidence);
+      model, chatEvidence, projectWorkbook);
     return { ...result, listedHandles: [...new Set([...listedHandles, ...(result.listedHandles ?? [])])] };
   };
 }
