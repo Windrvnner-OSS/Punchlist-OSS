@@ -38,19 +38,24 @@ export const logName = (file: string) => {
 /** the deal's log, if it has one */
 export const logOf = (store: Store, dealId: string): QaLog | undefined => store.get().deals[dealId]?.qaLogs[0];
 
-/** Mark this question’s current log update seen and forget marks from older updates. */
-export function markQaLogSeen(store: Store, questionId: string): Result<void> {
+/** Mark the selected questions’ current log updates seen and forget marks from older updates. */
+export function markQaLogSeen(store: Store, questionIds: readonly string[]): Result<void> {
   const state = store.get();
   const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.version;
-  const version = updateOf(questionId);
-  const question = state.questions[questionId];
-  if (version === undefined || !question || !qaChanged(state, question).length) return ok(undefined);
+  const marks = new Map<string, string>();
+  for (const id of questionIds) {
+    const question = state.questions[id];
+    const version = updateOf(id);
+    if (version !== undefined && question && qaChanged(state, question).length) marks.set(id, version);
+  }
+  if (!marks.size) return ok(undefined);
   const stale = Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) !== when);
   return savePreferenceChange(store, ({ qaSeen }) => {
-    const next = { ...qaSeen, [questionId]: version };
+    const next = { ...qaSeen };
     for (const [id, when] of stale) {
-      if (next[id] === when && id !== questionId) delete next[id];
+      if (next[id] === when) delete next[id];
     }
+    for (const [id, version] of marks) next[id] = version;
     return { qaSeen: next };
   });
 }

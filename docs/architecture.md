@@ -1022,8 +1022,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
-  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
-  does not clear a Changed mark on another PC.
+  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` saves all new marks in one local
+  preference update. Changed marks on other PCs are independent.
   The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
   CSV read-back and refuse a write if its text differs. Excel exports use LibreOffice for the layout, then restore
