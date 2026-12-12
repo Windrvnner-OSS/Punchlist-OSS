@@ -4663,10 +4663,15 @@ export function nodeAi(o: AiOptions) {
     try {
       if (!only) await payOwed(dealId, marked);
       const past = earlierResponses((await lines(dealId)).flatMap(({ heard }) => heard ? [heard] : []));
-      const keyOf = (q: Asked) => `${q.id}|${saidOf(q)}`;
+      // #2275: a response's key and its pending findings are worked out once, not on every comparison.
+      const saids = new Map<Asked, string>();
+      const said = (q: Asked) => saids.get(q) ?? saids.set(q, saidOf(q)).get(q)!;
+      const keyOf = (q: Asked) => `${q.id}|${said(q)}`;
       const have = await o.repo.list('finding', dealId); if (!have.ok) return have;
       const findings = openFindingsForResponses(have.value, only);
-      const todo = (q: Asked) => findings.filter((f) => !past.get(keyOf(q))?.against.has(f.id));
+      const pending = new Map<Asked, typeof findings>();
+      const todo = (q: Asked) => pending.get(q)
+        ?? pending.set(q, findings.filter((f) => !past.get(keyOf(q))?.against.has(f.id))).get(q)!;
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number'
         && todo(q).length > 0);
       if (!fresh.length) return ok({ heard: [], marked });
@@ -4676,7 +4681,7 @@ export function nodeAi(o: AiOptions) {
         return verifyHeard(dealId, finding, responses, await models());
       }, mark);
       for (const [q, completed] of checked) {
-        const heard = responseLook(q, saidOf(q), past.get(keyOf(q)), bearsOn, [...completed], unsure);
+        const heard = responseLook(q, said(q), past.get(keyOf(q)), bearsOn, [...completed], unsure);
         await say(dealId, { heard });
       }
       if (stopped !== undefined) return failure(stopped, 'The responses could not be looked at');
