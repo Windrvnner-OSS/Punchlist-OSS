@@ -2232,7 +2232,7 @@ describe('documents and runners together, on a real folder', () => {
         await docs.settled('d1');
         await Promise.all(passes);
         await expectRealFolderCitations(ai, repo, docs);
-        const gaps = [{ title: 'The model has been audited' }];
+        const gaps = [{ id: 's1', title: 'The model has been audited' }];
         expect(val(await ai.gaps('d1'))).toEqual(gaps);
         const logs = fs.readdirSync(path.join(root, 'shared')).filter((name) => name.startsWith('checks-'));
         expect(logs).toEqual(['checks-office-d1.jsonl']);
