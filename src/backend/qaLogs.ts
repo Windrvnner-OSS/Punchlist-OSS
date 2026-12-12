@@ -11,7 +11,8 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, failedAs, failedWith, type Result } from '../domain/result';
 import {
-  CSV_SHEET, parseCsvPaced, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
+  CSV_SHEET, isWritableLogName, parseCsvPaced, writtenAsMeant, withSteps, tableFrom, writableLogFormats,
+  type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
@@ -26,8 +27,6 @@ import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/q
 import { noted } from '../ports/errorNotes';
 import { folderOverlapProblem } from './cleanupPaths';
 import { makeStagingFolder } from './temporaryFile.mjs';
-
-const EXT = /^\.(xlsx|xlsm|xls|ods|csv)$/i;
 
 /** A shared archive or working file can change before its local copy is made (#278). */
 function copyLogFile(source: string, target: string, hash?: string): string {
@@ -237,8 +236,9 @@ export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
   const where = (folder: string, file: string) => {
     const overlap = logStorageProblem(o, folder, file);
     if (overlap) return overlap;
-    if (!EXT.test(path.extname(file))) {
-      return fail({ kind: 'invalid' as const, message: 'Only .xlsx, .xlsm, .xls, .ods and .csv logs can be updated' });
+    if (!isWritableLogName(file)) {
+      const message = `Only ${writableLogFormats.join(', ')} logs can be updated`;
+      return fail({ kind: 'invalid' as const, message });
     }
     const at = path.join(folder, file);
     restoreAside(folder, file);

@@ -113,3 +113,9 @@ it('keeps the original decoder cause in an invalid CSV result', () => {
     decode.mockRestore();
   }
 });
+
+it('reads a CSV whose first header starts with PK', () => {
+  expect(readCsv(new TextEncoder().encode('PK,Question\n1,Hello\n'))).toMatchObject({
+    ok: true, value: { columns: ['PK', 'Question'], rows: [['1', 'Hello']] },
+  });
+});

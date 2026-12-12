@@ -6,13 +6,14 @@ import { SERVICE } from '../control';
 import { commentLine } from './commentLines';
 import type { Converter } from './convert';
 import { workbookComments } from './sheetComments';
+import { isWorkbookName } from '../domain/sheets';
 import { expected } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 type DocumentFile = { name: string; bytes: Uint8Array };
 
 /** Workbook names that storable reads as a grid. CSV is already text. */
-export const isStorableWorkbook = (name: string): boolean => /\.(xlsx|xlsm|xlsb|xls|ods)$/i.test(name);
+export const isStorableWorkbook = isWorkbookName;
 
 /** A spreadsheet grid, with one line per row and cells split by tabs, followed by cell comments. */
 async function sheetText(convert: Converter, file: DocumentFile): Promise<string> {

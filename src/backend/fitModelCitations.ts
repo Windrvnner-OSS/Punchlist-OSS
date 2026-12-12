@@ -3,9 +3,8 @@ import type { Source } from '../domain/model';
 import type { Cited, FitAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { list, pageOf } from './lenient';
+import { isSheetName } from '../domain/sheets';
 import { sentAs } from './recordIds';
-
-const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 
 type CitationContext = {
   records: (dealId: string) => DocRecord[];
@@ -16,7 +15,7 @@ type CitationContext = {
 
 /** Resolve a model location against the document as sent or its page count after sending. */
 function citationLocation(citation: Cited, sent: Sent, records: CitationContext['records']): string | undefined {
-  if (SHEET.test(sent.rec.name)) {
+  if (isSheetName(sent.rec.name)) {
     if (typeof citation.cell !== 'string') return undefined;
     const cell = (citation.cell.includes('!') || typeof citation.sheet !== 'string'
       ? citation.cell : `${citation.sheet}!${citation.cell}`).trim();
