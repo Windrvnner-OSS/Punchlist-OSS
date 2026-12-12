@@ -7,7 +7,7 @@
  */
 import { openRounds, type Observer, type RLine, type RoundState, type View } from './rounds';
 
-export interface RoundYieldPort {
+interface RoundYieldPort {
   me: string;
   /** how long a PC may be quiet and still count as live */
   lapse: number;

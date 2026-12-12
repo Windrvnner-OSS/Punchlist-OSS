@@ -85,7 +85,7 @@ export function startTimeCommand(pid: number, platform: Exclude<NodeJS.Platform,
 }
 
 /** Whether the process has ended but is not yet collected by its parent (Linux), so it holds nothing any more. */
-export function isZombie(pid: number): boolean {
+function isZombie(pid: number): boolean {
   try {
     return process.platform === 'linux' && linuxStat(pid)?.state === 'Z';
   } catch (error) {
