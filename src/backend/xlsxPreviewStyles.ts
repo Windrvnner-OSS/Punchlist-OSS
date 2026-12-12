@@ -2,7 +2,8 @@ import { DRAWING, SPREADSHEET } from './ooxmlNames';
 import { readSmallXml, xmlChild, xmlChildren, type XmlNode } from './xmlStream';
 import type { SheetStyle } from '../ports/sheetRead';
 import {
-  nodeAttribute as attr, enabled, numberAttr, readCellFormats, workbookPartText, workbookStylesXml,
+  nodeAttribute as attr, enabled, formatIndex, inherits, numberAttr, readCellFormats,
+  workbookPartText, workbookStylesXml,
 } from './xlsxParts';
 import type { ZipPackage } from './zipParts';
 
@@ -128,25 +129,13 @@ function readAlignment(tag: XmlNode | undefined): SheetStyle {
   };
 }
 
-function inherits(tag: XmlNode | undefined, apply: string): boolean {
-  const flag = attr(tag, apply);
-  return flag !== undefined && !enabled(flag);
-}
-
-function formatIndex(own: XmlNode | undefined, base: XmlNode | undefined, id: string, apply: string): number {
-  const inherited = numberAttr(base, id) ?? 0;
-  return inherits(own, apply) ? inherited : numberAttr(own, id) ?? inherited;
-}
-
-function resolveFormat(own: XmlNode | undefined, bases: XmlNode[]) {
-  const base = bases[numberAttr(own, 'xfId') ?? 0];
+function resolveAppearance(own: XmlNode | undefined, base: XmlNode | undefined) {
   const ownAlignment = firstTag(own, 'alignment');
   const baseAlignment = firstTag(base, 'alignment');
   return {
     font: formatIndex(own, base, 'fontId', 'applyFont'),
     fill: formatIndex(own, base, 'fillId', 'applyFill'),
     border: formatIndex(own, base, 'borderId', 'applyBorder'),
-    number: formatIndex(own, base, 'numFmtId', 'applyNumberFormat'),
     alignment: readAlignment(!inherits(own, 'applyAlignment') && ownAlignment ? ownAlignment : baseAlignment),
   };
 }
@@ -179,19 +168,18 @@ function workbookDefaultFont(
 
 export function readWorkbookStyles(zip: ZipPackage): WorkbookStyles {
   const xml = workbookStylesXml(zip);
-  const { customFormats, cellXfs } = readCellFormats(zip, xml);
+  const { customFormats, cellFormats, baseXfs } = readCellFormats(zip, xml);
   const colorOf = readColors(xml, workbookPartText(zip, 'theme'));
   const fonts = xmlChildren(firstTag(xml, 'fonts'), SPREADSHEET, 'font').map((tag) => readFont(tag, colorOf));
   const fills = xmlChildren(firstTag(xml, 'fills'), SPREADSHEET, 'fill').map((tag) => readFill(tag, colorOf));
   const borders = xmlChildren(firstTag(xml, 'borders'), SPREADSHEET, 'border').map((tag) => readBorders(tag, colorOf));
-  const bases = xmlChildren(firstTag(xml, 'cellStyleXfs'), SPREADSHEET, 'xf');
-  const formats = (cellXfs.length ? cellXfs : [undefined]).map((xf) => resolveFormat(xf, bases));
-  const styles = formats.map((format) => {
+  const styles = cellFormats.map(({ own, base }) => {
+    const format = resolveAppearance(own, base);
     const font = fonts[format.font];
     const fill = fills[format.fill];
     const sides = borders[format.border];
     return { ...format.alignment, ...(font && { font }), ...(fill && { fill }), ...(sides && { borders: sides }) };
   });
-  const dates = formats.map((format) => dateFormat(format.number, customFormats));
-  return { styles, defaultFont: workbookDefaultFont(xml, bases, fonts), isDate: (style) => dates[style] ?? false };
+  const dates = cellFormats.map(({ number }) => dateFormat(number, customFormats));
+  return { styles, defaultFont: workbookDefaultFont(xml, baseXfs, fonts), isDate: (style) => dates[style] ?? false };
 }

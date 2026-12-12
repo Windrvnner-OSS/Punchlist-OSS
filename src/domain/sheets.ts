@@ -369,15 +369,39 @@ function cp1252(text: string): number[] {
   });
 }
 
-/** a workbook is a ZIP (.xlsx, .xlsm, .xlsb, .ods) or an OLE container (.xls), whatever it is called */
-export function isWorkbook(b: Uint8Array): boolean {
-  const zip = b[0] === 0x50 && b[1] === 0x4b;
-  return zip || (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0);
-}
+const ZIP_HEADER = [0x50, 0x4b, 0x03, 0x04];
+const COMPOUND_HEADER = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+export const hasZipHeader = (bytes: Uint8Array): boolean =>
+  ZIP_HEADER.every((byte, index) => bytes[index] === byte);
+
+export const hasCompoundHeader = (bytes: Uint8Array): boolean =>
+  COMPOUND_HEADER.every((byte, index) => bytes[index] === byte);
+
+/** A workbook is a ZIP or a compound file, whatever it is called. */
+export const isWorkbook = (bytes: Uint8Array): boolean => hasZipHeader(bytes) || hasCompoundHeader(bytes);
 
 export const CSV_SHEET = 'Sheet1';
-/** a spreadsheet by its file name: read as cells, never as pages */
-export const isSheetName = (name: string) => /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i.test(name);
+const spreadsheetFormats = {
+  xlsx: { workbook: true, writable: true },
+  xlsm: { workbook: true, writable: true },
+  xls: { workbook: true, writable: true },
+  ods: { workbook: true, writable: true },
+  csv: { workbook: false, writable: true },
+  xlsb: { workbook: true, writable: false },
+} as const;
+
+function sheetFormat(name: string) {
+  const extension = name.match(/\.([^./\\]+)$/)?.[1].toLowerCase();
+  if (!extension || !Object.hasOwn(spreadsheetFormats, extension)) return undefined;
+  return spreadsheetFormats[extension as keyof typeof spreadsheetFormats];
+}
+
+export const isSheetName = (name: string): boolean => sheetFormat(name) !== undefined;
+export const isWorkbookName = (name: string): boolean => sheetFormat(name)?.workbook === true;
+export const isWritableLogName = (name: string): boolean => sheetFormat(name)?.writable === true;
+export const writableLogFormats = Object.entries(spreadsheetFormats)
+  .filter(([, format]) => format.writable).map(([extension]) => `.${extension}`);
 
 /** A .csv read as text: raw strings, no number or date guessing. One sheet. */
 export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {

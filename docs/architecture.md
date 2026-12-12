@@ -505,9 +505,9 @@ transaction waits. Other installs can still recover their work that arrived afte
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
 Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
 If the inverse lands before its journal write succeeds, receipt recovery checks the original revision and settles
-both receipts together when their persisted bases still match. Discard checks the durable revision under the lock it
-shares with Retry. Hosted checklist additions keep Undo. Hosted draft batches run the approved questions while sign-in
-and the question bases hold.
+both receipts together when their persisted bases still match and their schemas are supported. Newer receipts stay
+read-only. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist additions keep
+Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -1060,7 +1060,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
   `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
   stays unchanged. The host runs it automatically. `log` shows status and pending placements.
-  `log --folder` creates or relocates a log, `log --adopt` links an existing file, and `log --retry` retries a busy log.
+  `log --folder` creates or relocates a log. `log --adopt` links an existing spreadsheet the app can update.
+  `log --retry` retries a busy log.
   `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
@@ -1069,7 +1070,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
   through the take and its Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
-  The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
+  The direct Excel writer resolves inherited number formats with the same lookup as the preview. It writes dates as
+  serials in calendar date formats using the workbook's date system. The 1900 system skips serial 60 between
+  February 28 and March 1. The writer verifies decoded cell values and hashes the unchanged package parts.
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
   CSV read-back and refuse a write if its text differs. Excel exports use LibreOffice for the layout, then restore
   cell text the OpenDocument intermediate could not represent.

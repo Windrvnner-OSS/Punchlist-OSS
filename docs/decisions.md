@@ -35,7 +35,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
-- The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
+- A duplicate data room pairs each data-room document with a distinct file by case-insensitive name and exact size.
+  The smallest matched file must match by content. Documents kept only as in-app attachments are excluded
+  (#1018, #2264).
 - `deleted` lists findings and questions with their deletion details and restorable versions. A deleted question
   number is never reused. `remove issues` names the findings and marks it removes and refuses if they changed
   after approval (#340, #410).
@@ -139,8 +141,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   An accepted AI draft exports in the Q&A log as "AI draft, accepted on" a UTC date, without naming who accepted it.
   Who responded from outside the firm is kept. (#1779)
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
-- `log --adopt` links a spreadsheet by path. `log --folder` creates the first log in the typed folder or
-  records a move of the linked log (#1739).
+- `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
+  imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
+  folder or records a move of the linked log (#1739).
 - Updates add no columns and never write to a formula cell. To reply to one party, pass `from` to `ExportQuestions`.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
