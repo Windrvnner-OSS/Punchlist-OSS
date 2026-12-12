@@ -14,7 +14,7 @@ import {
   dealQuestions, findingItem, findingWorkstreamItemId, nextQuestionNumber, itemStanding, unresolvedTargets, type State,
 } from '../state';
 import { canLinkUnresolved, isApprovedLink } from '../unresolvedLinks';
-import type { ChecklistRow } from '../../ports';
+import { openFindingsByItem } from '../itemStanding';
 
 const Link = z.object({
   linkedItem: z.string().min(1).optional().describe('The id of the checklist item the question is for'),
@@ -99,6 +99,18 @@ const AddUnresolvedInput = z.object({
   link: z.array(ChosenQuestion.and(Link)).describe('Questions to link to an item or a finding'),
 }).refine((x) => x.add.length + x.link.length > 0, NOTHING_TO_ADD);
 
+// #2278: Recheck gap eligibility against current findings before writing the batch.
+function staleGap(state: State, { dealId, add, link }: z.output<typeof AddUnresolvedInput>) {
+  const checked = state.checklists[dealId];
+  const rows = new Map(Array.isArray(checked) ? checked.map((row) => [row.id, row]) : []);
+  const flags = openFindingsByItem(state, dealId);
+  return [...add, ...link].find(({ linkedItem, linkedFinding }) => {
+    if (!linkedItem || linkedFinding) return false;
+    const row = rows.get(linkedItem);
+    return !row || itemStanding(state, dealId, row, flags).kind !== 'gap';
+  });
+}
+
 type UnresolvedPlan = Plan & { upserts: QuestionUpsert[] };
 
 export const AddUnresolved = define<z.output<typeof AddUnresolvedInput>, z.input<typeof AddUnresolvedInput>,
@@ -139,12 +151,8 @@ export const AddUnresolved = define<z.output<typeof AddUnresolvedInput>, z.input
       if (!k) continue; if (seen.has(k)) return fail(rejected(`${name(l)} is asked about twice in this change`)); seen.add(k);
     }
     if (new Set(input.link.map((l) => l.questionId)).size !== input.link.length) return fail(rejected('A question is linked twice in this change'));
-    // Recheck the latest checklist so a gap already settled by a document does not become a question.
-    const rows = Array.isArray(state.checklists[d.id]) ? state.checklists[d.id] as ChecklistRow[] : [];
-    for (const l of [...input.add, ...input.link]) {
-      if (!l.linkedItem || l.linkedFinding) continue; const r = rows.find((x) => x.id === l.linkedItem);
-      if (!r || itemStanding(state, d.id, r).kind !== 'gap') return fail(rejected(`${name(l)} is no longer a gap`));
-    }
+    const stale = staleGap(state, input);
+    if (stale) return fail(rejected(`${name(stale)} is no longer a gap`));
     for (const l of input.add) { const q = asked(l); if (q) return fail(rejected(`Q${q.n} was asked about ${name(l)} since`)); }
     const upserts: QuestionUpsert[] = [];
     const audit: AuditDraft[] = [];

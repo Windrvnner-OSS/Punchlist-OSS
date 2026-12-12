@@ -70,9 +70,12 @@ export function keepAside(kind: 'question' | 'finding', dealId: string, recordId
 // #1739: When the workbook wins, keep the app's previous question in Deleted.
 export function keepDisplacedQuestion(
   previous: Question, next: Question, actor: string, tombstones: Record<string, Tombstone>,
-) {
+): Upsert[] {
   const version = { snapshot: previous, by: actor, from: 'In the app', at: previous.updatedAt, edited: true };
-  return keepAside('question', previous.dealId, previous.id, [version], [next], tombstones);
+  const aside = keepAside('question', previous.dealId, previous.id, [version], [next], tombstones);
+  // #2252: Workbook Undo owns only the Deleted entries its operation creates.
+  return aside.upserts.filter(({ record }) => !tombstones[record.id])
+    .map((write) => ({ ...write, expectedRev: null }));
 }
 
 // #1931: File replacements keep the pre-import response, not intermediate values from other workbook rows.
@@ -83,10 +86,7 @@ export function displacedResponses(
     const next = after.get(previous.id)!;
     if (!plainCited(previous.response).trim()) return [];
     if (sameWords(plainCited(previous.response), plainCited(next.response))) return [];
-    const aside = keepDisplacedQuestion(previous, next, actor, state.tombstones);
-    // An entry already in Deleted was not created by this import and does not belong to its Undo.
-    return aside.upserts.filter(({ record }) => !state.tombstones[record.id])
-      .map((write) => ({ ...write, expectedRev: null }));
+    return keepDisplacedQuestion(previous, next, actor, state.tombstones);
   });
 }
 
