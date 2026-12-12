@@ -197,3 +197,12 @@ it('settles checked revisions without requiring a third member’s missing text'
     { versions: [{ id: 'a' }, { id: 'b' }], latestVersionId: 'b' },
   ]);
 });
+
+it('keeps different borrowers and amounts separate despite identical boilerplate', async () => {
+  const boilerplate = body.repeat(10);
+  const result = await renditions({
+    left: { stated: signed }, right: { stated: signed }, confirmed: true,
+    pageTexts: { left: [boilerplate + ' Orion 1000'], right: [boilerplate + ' Atlas 2000'] },
+  });
+  expect(result.versions).toEqual([['a'], ['b']]);
+});

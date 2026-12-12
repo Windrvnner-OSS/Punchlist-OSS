@@ -181,3 +181,11 @@ it('lists families with the same name in the same order whatever order the docum
   expect(forward).toHaveLength(120);
   expect(backward).toEqual(forward);
 });
+
+it.each(['auto', 'linked'] as const)('clears automatic latest for conflicting %s current selections', (mode) => {
+  const links = [read('a', mode, 'a', true), read('b', mode, 'a', true)];
+  const decision = { ...revisions('a', 'b'), latestVersionId: 'b' };
+  const { families: [family] } = applyFamilyLinks([agreement, revision], links, [decision]);
+  expect(family.latestVersionId).toBeUndefined();
+  expect(family.drafts.some(({ current }) => current)).toBe(false);
+});

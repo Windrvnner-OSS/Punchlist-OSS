@@ -528,9 +528,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   unless word, title or text evidence nominates them (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
-- Shared read errors and exhausted family reads leave only the affected documents separate. Formats without family
-  text are not nominated. Missing PC-local evidence defers the component, keeps the previous outcome and retries
-  on the existing deal timer (#2098).
+- Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file
+  this PC cannot read stays out of this round and is retried on the next round or restart. Other readable pairs
+  settle normally. Formats without family text are never nominated. Comparison page loss holds only the comparison
+  that needs those pages (#2098).
 - Decision: A complete slice reply uses `{"decisions":{"families":Handle[][],"comparisons":ComparisonProposal[]}}`.
   Only `decisions.families` accepts ID arrays as families. Code rejects bare arrays and checks each proposal (#2098).
 - Decision: Code parses written dates and defaults to month first. Paths, filenames, stated dates and descriptive

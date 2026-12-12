@@ -12,7 +12,8 @@ export function withEvidenceDocs<T extends Omit<AiDocs, Inventory> & Partial<Pic
   const familyView: AiDocs['familyView'] = (dealId) => {
     const outcome = storedOutcome([...docs.records(dealId), ...goneRecords(dealId)]);
     return {
-      order: 0, familyOrder: 0, scope: '', components: [], outcomes: [outcome], departures: new Map(),
+      order: 0, familyOrder: 0, scope: '', components: [], evidence: new Map(),
+      outcomes: [outcome], settled: [outcome], departures: new Map(),
       ...(!outcome.families.length && !outcome.comparisons.length
         ? empty : { projected: [outcome], decisions: outcome.families }),
     };

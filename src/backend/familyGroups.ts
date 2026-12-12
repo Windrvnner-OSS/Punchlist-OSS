@@ -3,23 +3,17 @@ import { comparisonKey } from '../domain/names';
 import { distinctWordOverlap, fold, tokens } from '../domain/words';
 import { withoutDates } from './documentDates';
 import type { Evidence } from './familyEvidence';
-import { candidatePairKey, type MeaningCandidatePair } from './meaningSearch';
+import type { MeaningCandidatePair } from './meaningSearch';
 
-// Fixture values. Task 8 measures these cuts and the work discarded at each limit.
+// Fixture values. Task 8 measures these cuts against room evidence.
 const PROVISIONAL_WORD_SHARE = 0.2;
-const PROVISIONAL_WORD_DEGREE = 2;
-const PROVISIONAL_WORD_OVERLAP = 1;
-const PROVISIONAL_EXPANSION_WORK = 12000;
-const PROVISIONAL_CLIQUE_WORK = 12000;
 const PROVISIONAL_PAGE_SHARE = 0.5;
 const PROVISIONAL_COMPARISON_CONTAINMENT = 0.8;
 const PROVISIONAL_VERSION_LINEAGE = /\p{N}+(?:\.\p{N}+)*/gu;
 
 type Pair = MeaningCandidatePair;
 type Buckets = Map<string, Set<string>>;
-type Posting = { ids: string[]; term?: string };
-type WorkLimit = (ids: string[], term?: string) => void;
-type Edge = { pair: Pair; structural: boolean; overlap: number };
+type Posting = { ids: string[] };
 
 const lexical = (left: string, right: string) => left === right ? 0 : left < right ? -1 : 1;
 const comparePairs = (left: Pair, right: Pair) => lexical(left[0], right[0]) || lexical(left[1], right[1]);
@@ -94,22 +88,11 @@ function wordPostings(docs: readonly Evidence[]): Posting[] {
     const description = [summary ?? '', ...keywords ?? []].flatMap(tokens).map(fold);
     for (const word of new Set([...(words ?? []), ...description])) add(buckets, word, docId);
   }
-  return [...buckets].filter(([, ids]) => ids.size > 1 && ids.size < docs.length * PROVISIONAL_WORD_SHARE)
-    .map(([term, ids]) => ({ ids: [...ids], term }))
-    .sort((left, right) => left.ids.length - right.ids.length || lexical(left.term, right.term));
-}
-
-/** Join buckets by their first member before expanding any posting pairs. */
-function postingComponents(postings: readonly Posting[]): Posting[][] {
-  const roots = connectedRoots(postings.flatMap(({ ids }) => ids.slice(1).map((id): Pair => [ids[0], id])));
-  const groups = new Map<string, Posting[]>();
-  for (const posting of postings) {
-    const id = roots(posting.ids[0]);
-    const group = groups.get(id) ?? [];
-    group.push(posting);
-    groups.set(id, group);
-  }
-  return [...groups.values()];
+  // #2098 In a small room the frequency test would suppress every pair.
+  const share = docs.length * PROVISIONAL_WORD_SHARE;
+  const shareAllows = (count: number) => share <= 2 ? count < docs.length || docs.length === 2 : count < share;
+  return [...buckets.values()].filter((ids) => ids.size > 1 && shareAllows(ids.size))
+    .map((ids) => ({ ids: [...ids] }));
 }
 
 /** Path compression keeps successive joins cheap even for long chains. */
@@ -133,42 +116,26 @@ export function connectedRoots(edges: Iterable<Pair>): (id: string) => string {
   return root;
 }
 
-function expansionWork({ ids }: Posting): number {
-  return ids.length * (ids.length - 1) / 2;
-}
-
-function expand(postings: readonly Posting[]): Edge[] {
-  const edges = new Map<string, Edge>();
-  for (const { ids, term } of postings) {
-    for (let left = 0; left < ids.length; left++) {
-      for (let right = left + 1; right < ids.length; right++) {
-        const pair: Pair = [ids[left], ids[right]];
-        const key = candidatePairKey(pair);
-        const edge = edges.get(key) ?? { pair, structural: false, overlap: 0 };
-        if (term !== undefined) edge.overlap++;
-        else edge.structural = true;
-        edges.set(key, edge);
-      }
-    }
-  }
-  return [...edges.values()];
-}
-
-function admitEdges(edges: readonly Edge[]): Pair[] {
-  const pairs = edges.filter(({ structural }) => structural).map(({ pair }) => pair);
-  const wordOnly = edges.filter(({ structural, overlap }) => !structural && overlap >= PROVISIONAL_WORD_OVERLAP)
-    .sort((left, right) => right.overlap - left.overlap || comparePairs(left.pair, right.pair));
-  const degree = new Map<string, number>();
-  for (const { pair } of wordOnly) {
-    const [left, right] = pair;
-    const leftDegree = degree.get(left) ?? 0;
-    const rightDegree = degree.get(right) ?? 0;
-    if (leftDegree >= PROVISIONAL_WORD_DEGREE || rightDegree >= PROVISIONAL_WORD_DEGREE) continue;
-    degree.set(left, leftDegree + 1);
-    degree.set(right, rightDegree + 1);
-    pairs.push(pair);
+function completePairs(ids: readonly string[]): Pair[] {
+  const pairs: Pair[] = [];
+  for (let left = 0; left < ids.length; left++) {
+    for (let right = left + 1; right < ids.length; right++) pairs.push([ids[left], ids[right]]);
   }
   return pairs;
+}
+
+function expand(postings: readonly Posting[]): Pair[] {
+  const neighbors: Buckets = new Map();
+  for (const { ids } of postings) {
+    ids.sort();
+    for (let left = 0; left < ids.length; left++) {
+      const targets = neighbors.get(ids[left]) ?? new Set<string>();
+      neighbors.set(ids[left], targets);
+      for (let right = left + 1; right < ids.length; right++) targets.add(ids[right]);
+    }
+  }
+  return [...neighbors.keys()].sort().flatMap((left) =>
+    [...neighbors.get(left)!].sort().map((right): Pair => [left, right]));
 }
 
 function comparisonPairs(pairs: readonly Pair[], docs: readonly Evidence[]): Pair[] {
@@ -177,15 +144,16 @@ function comparisonPairs(pairs: readonly Pair[], docs: readonly Evidence[]): Pai
   function canCompare(candidate: Evidence, draft: Evidence): boolean {
     const candidateWords = terms.get(candidate.docId)!;
     const draftWords = terms.get(draft.docId)!;
-    const overlap = distinctWordOverlap(candidateWords, draftWords);
     const pageShare = candidate.pages && draft.pages ? candidate.pages / draft.pages : undefined;
-    if (pageShare && pageShare < PROVISIONAL_PAGE_SHARE
-      && overlap >= candidateWords.size * PROVISIONAL_COMPARISON_CONTAINMENT && overlap > 0) return true;
     if (pageShare && pageShare > 1 / PROVISIONAL_PAGE_SHARE) return false;
     const { title, author } = candidate.metadata;
     const matchingProperties = title && author && title === draft.metadata.title && author === draft.metadata.author;
-    return !!(candidate.tracked || matchingProperties)
-      && overlap > 0 && overlap >= draftWords.size * PROVISIONAL_COMPARISON_CONTAINMENT;
+    const partial = !!pageShare && pageShare < PROVISIONAL_PAGE_SHARE;
+    if (!partial && !candidate.tracked && !matchingProperties) return false;
+    const overlap = distinctWordOverlap(candidateWords, draftWords);
+    return overlap > 0 && (partial && overlap >= candidateWords.size * PROVISIONAL_COMPARISON_CONTAINMENT
+      || !!(candidate.tracked || matchingProperties)
+        && overlap >= draftWords.size * PROVISIONAL_COMPARISON_CONTAINMENT);
   }
   return pairs.flatMap(([left, right]) => {
     const sides: Pair[] = [];
@@ -195,52 +163,54 @@ function comparisonPairs(pairs: readonly Pair[], docs: readonly Evidence[]): Pai
   }).sort(comparePairs);
 }
 
-// #2098 Word postings must never join or exhaust structural components before nomination.
-function structuralCandidates(docs: readonly Evidence[], onWorkLimit?: WorkLimit): Posting[] {
-  const postings: Posting[] = [];
-  for (const component of postingComponents(nonWordPostings(docs))) {
-    const work = component.reduce((sum, posting) => sum + expansionWork(posting), 0);
-    if (work > PROVISIONAL_EXPANSION_WORK) {
-      onWorkLimit?.([...new Set(component.flatMap(({ ids }) => ids))].sort());
-      continue;
-    }
-    postings.push(...component);
-  }
-  return postings;
-}
-
 /** Propose from the shared evidence snapshot. The pair list is the input to batched meaning scoring. */
-export function proposeGroups(evidence: readonly Evidence[], onWorkLimit?: WorkLimit) {
+export function proposeGroups(evidence: readonly Evidence[]) {
   const hashes = new Set<string>();
   const docs = [...evidence].sort((left, right) => lexical(left.docId, right.docId)).filter(({ hash }) => {
     if (hashes.has(hash)) return false;
     hashes.add(hash);
     return true;
   });
-  const postings = structuralCandidates(docs, onWorkLimit);
-  let wordPostingWork = 0;
-  // #2098 Charge rarer terms first within each word component, independently of structural work.
-  for (const component of postingComponents(wordPostings(docs))) {
-    let remaining = PROVISIONAL_EXPANSION_WORK;
-    for (const posting of component) {
-      const work = expansionWork(posting);
-      if (work > remaining) {
-        onWorkLimit?.(posting.ids, posting.term);
-        continue;
-      }
-      remaining -= work;
-      wordPostingWork += work;
-      postings.push(posting);
+  const words = wordPostings(docs);
+  const postings = [...nonWordPostings(docs), ...words];
+  // #2098 One posting covering the room already proves every nominated edge.
+  const complete = postings.some(({ ids }) => ids.length === docs.length) ? docs.map(({ docId }) => docId) : null;
+  let pairs: Pair[] | undefined;
+  const nominated = () => pairs ??= complete ? completePairs(complete) : expand(postings);
+  return {
+    get pairs() { return nominated(); },
+    get groups() { return revisionGroups(nominated()); },
+    get comparisonPairs() { return comparisonPairs(nominated(), docs); },
+  };
+}
+
+// #2098 A complete ordered edge list proves one clique without building another copy of its graph.
+function completeClique(pairs: readonly Pair[], versionOf?: ReadonlyMap<string, string>) {
+  const first = pairs[0]?.[0];
+  if (first === undefined) return;
+  const ids = [first];
+  for (const [left, right] of pairs) {
+    if (left !== first) break;
+    if (right <= ids.at(-1)!) return;
+    ids.push(right);
+  }
+  if (ids.length * (ids.length - 1) / 2 !== pairs.length
+    || versionOf && ids.some((id) => versionOf.get(id) !== id)) return;
+  let index = 0;
+  for (let left = 0; left < ids.length; left++) {
+    for (let right = left + 1; right < ids.length; right++) {
+      const pair = pairs[index++];
+      if (pair[0] !== ids[left] || pair[1] !== ids[right]) return;
     }
   }
-  const pairs = admitEdges(expand(postings));
-  pairs.sort(comparePairs);
-  return { pairs, groups: revisionGroups(pairs), comparisonPairs: comparisonPairs(pairs, docs), wordPostingWork };
+  return ids;
 }
 
 /** Project only checked revision edges onto versions. Each edge keeps its nominated rendition witness in pairs. */
 export function revisionGroups(pairs: readonly Pair[], versions?: readonly (readonly string[])[]): string[][] {
   const versionOf = versions && new Map(versions.flatMap((ids) => ids.map((id) => [id, ids[0]] as const)));
+  const complete = completeClique(pairs, versionOf);
+  if (complete) return [complete];
   const adjacency: Buckets = new Map();
   const edges: Pair[] = [];
   for (const [from, to] of pairs) {
@@ -260,29 +230,26 @@ export function revisionGroups(pairs: readonly Pair[], versions?: readonly (read
 
 function maximalCliques(ids: string[], adjacency: Buckets): string[][] {
   const groups: string[][] = [];
-  let work = PROVISIONAL_CLIQUE_WORK;
-  // Bron–Kerbosch with a pivot. Charge every visit and each scan, including branches producing no clique.
-  function visit(members: string[], remaining: Set<string>, excluded: Set<string>): boolean {
-    work -= 1 + remaining.size + excluded.size;
-    if (work < 0) return false;
+  // #2098 Avoid recursive search for a complete nomination, including deal-scale same-name revisions.
+  if (ids.every((id) => adjacency.get(id)!.size === ids.length - 1)) return [ids];
+  // Bron–Kerbosch with a pivot enumerates only groups with evidence for every pair.
+  function visit(members: string[], remaining: Set<string>, excluded: Set<string>) {
     if (!remaining.size && !excluded.size) {
       groups.push([...members].sort());
-      return true;
+      return;
     }
     const pivot = remaining.values().next().value ?? excluded.values().next().value!;
     const neighbours = adjacency.get(pivot)!;
     for (const candidate of remaining) {
       if (neighbours.has(candidate)) continue;
-      work -= remaining.size + excluded.size;
-      if (work < 0) return false;
       const adjacent = adjacency.get(candidate)!;
       const next = new Set([...remaining].filter((id) => adjacent.has(id)));
       const seen = new Set([...excluded].filter((id) => adjacent.has(id)));
-      if (!visit([...members, candidate], next, seen)) return false;
+      visit([...members, candidate], next, seen);
       remaining.delete(candidate);
       excluded.add(candidate);
     }
-    return true;
   }
-  return visit([], new Set(ids), new Set()) ? groups : [];
+  visit([], new Set(ids), new Set());
+  return groups;
 }

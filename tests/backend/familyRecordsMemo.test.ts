@@ -56,7 +56,7 @@ function settle(docs: ReturnType<typeof nodeDocuments>, dealId: string, latest =
   docs.appendFamily(dealId, {
     kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
     families: [cleanFamilyDecision([[first.docId], [second.docId]], latest)],
-    comparisons: [], scores: [], checkedMeaning: [], comparisonCandidates: [],
+    comparisons: [], scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [],
     gone: component.evidence.filter(({ gone }) => gone).map(({ docId }) => docId),
   });
 }

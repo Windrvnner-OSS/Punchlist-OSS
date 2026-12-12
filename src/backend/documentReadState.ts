@@ -1,5 +1,5 @@
 import { noted } from '../ports/errorNotes';
-import { familyReadRetries, readRetryPolicy, retryDue, type ReadAttempt } from './documentReadRetry';
+import { readRetryPolicy, retryDue, type ReadAttempt } from './documentReadRetry';
 import type { DocRecord } from './documents';
 
 type ReadState = {
@@ -11,7 +11,6 @@ type Selection = { descriptions: string[]; wakeAt?: number };
 type DealReads = {
   descriptions: Set<string>;
   reads: Map<string, ReadState>;
-  families: ReturnType<typeof familyReadRetries>;
   queued?: Promise<void>;
   checking?: Promise<void>;
 };
@@ -47,14 +46,9 @@ class DocumentReads {
   private state(dealId: string): DealReads {
     const deal = this.deals.get(dealId) ?? {
       descriptions: new Set<string>(), reads: new Map<string, ReadState>(),
-      families: familyReadRetries(() => this.port.now()),
     };
     this.deals.set(dealId, deal);
     return deal;
-  }
-
-  familyRetries(dealId: string) {
-    return this.state(dealId).families;
   }
 
   decision(dealId: string, record: DocRecord, now: number) {
@@ -97,8 +91,7 @@ class DocumentReads {
       for (const id of map.keys()) if (!visible.has(id)) map.delete(id);
     }
     const selection = this.select(dealId, deal, records, now);
-    const wakeAt = Math.min(selection.wakeAt ?? Infinity, deal.families.deadline() ?? Infinity);
-    this.port.deadline(dealId, Number.isFinite(wakeAt) ? wakeAt : undefined);
+    this.port.deadline(dealId, selection.wakeAt);
     if (selection.descriptions.length) this.port.enqueue(dealId, selection);
   }
 

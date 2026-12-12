@@ -115,7 +115,14 @@ export function applyFamilyLinks(
   const remaining = docs.filter(({ docId }) => !moved.has(docId) && links.get(docId)?.mode !== 'alone');
   const automatic = automaticFamilies(remaining, decisions).map((family) => {
     const selected = selectedDrafts(family.drafts, links, 'auto');
-    return chooseCurrent(family, competingSelections(selected, problems) ? null : selected[0] ?? null);
+    const conflict = competingSelections(selected, problems)
+      || family.drafts.some(({ docId }) => problems.some((problem) =>
+        problem.docId === docId && problem.reason === 'severalCurrent'));
+    if (!conflict) return chooseCurrent(family, selected[0] ?? null);
+    return {
+      ...family, latestVersionId: undefined, name: familyName(family.drafts),
+      drafts: family.drafts.map((draft) => ({ ...draft, current: false })),
+    };
   });
   const families = [...automatic, ...linked].sort(byNameThenSmallestDocId);
   return { families, problems };

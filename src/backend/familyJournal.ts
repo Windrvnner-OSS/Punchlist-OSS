@@ -29,16 +29,13 @@ const comparison = z.object({
 const outcome = z.object({
   kind: z.literal('family'), input: ids.min(2), fingerprint: id,
   families: z.array(family), comparisons: z.array(comparison), scores,
-  checkedMeaning: z.array(pair), comparisonCandidates: z.array(pair), unresolvedComparisons: ids.optional(), gone: ids,
+  checkedPairs: z.array(pair), checkedMeaning: z.array(pair),
+  comparisonCandidates: z.array(pair), unresolvedComparisons: ids.optional(), gone: ids,
   departureProof: z.array(z.object({ docId: id, evidence: id, content: id, places: ids })).optional(),
 });
 const batch = z.object({
   kind: z.literal('familyScores'), model: id, scores: scores.refine((rows) => rows.length > 0),
 });
-const readFailure = z.object({
-  kind: z.literal('familyReadFailure'), fingerprint: id, needsPages: z.boolean().nullable(),
-});
-
 const header = {
   v: z.literal(1), pc: id, at: id.refine((at) => Number.isFinite(Date.parse(at))),
   order: z.number().int().safe().optional(),
@@ -55,7 +52,7 @@ export function comparisonEntries(outcomes: readonly FamilyOutcome[] = []) {
 }
 
 export type ScoreRows = z.infer<typeof scores>;
-export type FamilyObservation = FamilyOutcome | z.infer<typeof batch> | z.infer<typeof readFailure>;
+export type FamilyObservation = FamilyOutcome | z.infer<typeof batch>;
 export type FamilyLine = FamilyObservation & { v: 1; pc: string; at: string; order?: number };
 export type SharedFamilyScore = { model: string; score: number };
 
@@ -96,12 +93,12 @@ function validOutcome(line: z.infer<typeof outcome>): boolean {
     return true;
   })
     && line.scores.every(([left, right]) => input.has(left) && input.has(right))
-    && [...line.checkedMeaning, ...line.comparisonCandidates].every(([left, right]) =>
+    && [...line.checkedPairs, ...line.checkedMeaning, ...line.comparisonCandidates].every(([left, right]) =>
       left !== right && input.has(left) && input.has(right));
 }
 
 const familyLine = z.discriminatedUnion('kind', [
-  outcome.extend(header), batch.extend(header), readFailure.extend(header),
+  outcome.extend(header), batch.extend(header),
 ])
   .refine((line) => line.kind !== 'family' || validOutcome(line), 'Invalid family outcome membership');
 

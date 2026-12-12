@@ -24,6 +24,6 @@ export function storedOutcome(docs: Fixture[]): FamilyOutcome {
     kind: 'family', input: docs.map(({ docId }) => docId), fingerprint: 'fixture',
     families: docs.flatMap(({ decision }) => decision ?? []),
     comparisons: docs.flatMap(({ docId, attachment }) => attachment ? [{ candidate: docId, ...attachment }] : []),
-    scores: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+    scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
   };
 }

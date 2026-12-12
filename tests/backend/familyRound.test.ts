@@ -1,4 +1,3 @@
-import { readRetryPolicy, familyReadRetries } from '../../src/backend/documentReadRetry';
 import { expect, it } from 'vitest';
 import { evidenceOf } from '../../src/backend/familyEvidence';
 import {
@@ -20,15 +19,18 @@ function outcome(...ids: string[]): FamilyOutcome {
   return {
     kind: 'family', input: ids, fingerprint: familyFingerprint(component, []),
     families: [cleanFamilyDecision(ids.map((id) => [id]), ids.at(-1))], comparisons: [], scores: [],
+    checkedPairs: component.pairs.map(([left, right]) => [left, right]),
     checkedMeaning: [[ids[0], ids[1]]], comparisonCandidates: [], gone: [],
   };
 }
 
-it.each([false, true])('admits the current superset regardless of obsolete subset arrival %s', (reverse) => {
+it.each([false, true])('admits checked groups independently of arrival order %s', (reverse) => {
   const components = familyComponents(['a', 'b', 'c'].map((id) => evidence(id)));
   const outcomes = [outcome('a', 'b'), outcome('a', 'b', 'c')];
-  expect(admittedFamilies(components, reverse ? outcomes.reverse() : outcomes)).toEqual([outcome('a', 'b', 'c')]);
-  expect(admittedFamilies(components, [outcome('a', 'b')])).toEqual([]);
+  expect(admittedFamilies(components, reverse ? outcomes.reverse() : outcomes)).toEqual(
+    expect.arrayContaining([outcome('a', 'b'), outcome('a', 'b', 'c')]),
+  );
+  expect(admittedFamilies(components, [outcome('a', 'b')])).toEqual([outcome('a', 'b')]);
 });
 
 it('admits the split component and expires only the outcome whose evidence changed', () => {
@@ -44,11 +46,11 @@ it('uses the settled score snapshot and reopens only across the provisional marg
   const pair = '["a","b"]';
   const scores = (score: number) => new Map([[pair, score]]);
   expect(admittedFamilies([component], [settled])).toEqual([settled]);
-  expect(familyScoreTrigger(component, settled, scores(0.81))).toBe(false);
-  expect(familyScoreTrigger(component, { ...settled, checkedMeaning: [] }, scores(0.99))).toBe(false);
-  expect(familyScoreTrigger(component, settled, scores(0.99))).toBe(true);
-  expect(familyScoreTrigger(component, outcome('a', 'b'), scores(0.99))).toBe(false);
-  expect(familyScoreTrigger(component, outcome('a', 'b'), scores(0.5))).toBe(true);
+  expect(familyScoreTrigger(settled, scores(0.81))).toBe(false);
+  expect(familyScoreTrigger({ ...settled, checkedMeaning: [] }, scores(0.99))).toBe(false);
+  expect(familyScoreTrigger(settled, scores(0.99))).toBe(true);
+  expect(familyScoreTrigger(outcome('a', 'b'), scores(0.99))).toBe(false);
+  expect(familyScoreTrigger(outcome('a', 'b'), scores(0.5))).toBe(true);
 });
 
 it('keeps a checked rejection, defers a shut component and rechecks a contradictory shared score once', async () => {
@@ -74,7 +76,7 @@ it('keeps a checked rejection, defers a shut component and rechecks a contradict
   expect(view(home.read('deal')).decisions).toEqual(view(office.read('deal')).decisions);
 });
 
-function roundFixture() {
+function roundFixture(output = 10_000, score?: Parameters<typeof familyRound>[0]['score']) {
   const shared = new Mem();
   const clock = () => '2026-12-09T00:00:00Z';
   const office = documentJournal({ shared, local: new Mem(), installId: 'office', clock });
@@ -88,23 +90,20 @@ function roundFixture() {
   const seen: string[] = [];
   const lines: FamilyObservation[] = [];
   const reads: string[] = [];
-  let now = Date.parse(clock());
-  const retries = new Map([office, home].map((peer) => [peer, familyReadRetries(() => now)]));
-  const advanceRetry = (attempt = 1) => { now += readRetryPolicy.baseDelayMs * 5 ** (attempt - 1); };
-  const restart = (peer: typeof office) => retries.set(peer, familyReadRetries(() => now));
   type Visibility = boolean | string | ((ids: string[]) => boolean);
   const run = (peer: typeof office, visible: Visibility = true, failed?: string, failure?: string) => familyRound({
-    read: () => peer.read('deal'), retries: retries.get(peer)!, append: (line) => {
+    read: () => peer.read('deal'), append: (line) => {
       lines.push(line);
       peer.appendFamily('deal', line);
     },
-    claim: async (keys) => keys, release: async () => {}, stopped: () => false,
-    visible: async (ids) => typeof visible === 'function' ? visible(ids)
-      : visible !== false && (visible === true || !ids.includes(visible)),
+    claim: async (keys) => keys, release: async () => {}, stopped: () => false, score,
+    available: async (ids) => new Set(ids.filter((id) => typeof visible === 'function' ? visible([id])
+      : visible !== false && (visible === true || id !== visible))),
     sources: {
       text: async (id) => {
         reads.push(id);
         if (id === failed && failure === 'text') throw new Error('PDF text read failed');
+        if (id === failed && failure === 'blank') return { text: '', pages: [''] };
         return id === failed ? null : { text: 'A document with enough shared text for agreement', pages: null };
       },
       markup: async (id) => {
@@ -113,7 +112,7 @@ function roundFixture() {
       },
     },
     model: async () => ({
-      input: 100_000, output: 10_000,
+      input: 100_000, output,
       recordInvented: (handle) => { throw new Error(handle); },
       send: async () => {
         seen.push('slice');
@@ -121,12 +120,12 @@ function roundFixture() {
       },
     }),
   }, view);
-  return { office, home, run, view, seen, lines, reads, advanceRetry, restart };
+  return { office, home, run, view, seen, lines, reads };
 }
 
-function addMarch(office: ReturnType<typeof documentJournal>, name = 'Agreement.pdf') {
+function addMarch(office: ReturnType<typeof documentJournal>, name = 'Agreement.pdf', words?: string[]) {
   const b = office.read('deal').docs.get('b')!;
-  office.append('deal', { ...b, docId: 'c', hash: 'c', folder: 'Mar', name, rel: name });
+  office.append('deal', { ...b, docId: 'c', hash: 'c', folder: 'Mar', name, rel: name, words: words ?? b.words });
 }
 
 it('settles the paged drafts when a non-paged file shares their words', async () => {
@@ -137,92 +136,30 @@ it('settles the paged drafts when a non-paged file shares their words', async ()
   expect(lines).toMatchObject([{ kind: 'family', input: ['a', 'b'] }]);
 });
 
-it.each(['text', 'markup', 'null'])('shares exhausted %s evidence and retries it on restart', async (failure) => {
-  const { office, home, run, view, lines, seen, advanceRetry, restart } = roundFixture();
+it.each(['text', 'markup', 'null', 'blank'])(
+  'retries only unsettled %s evidence across rounds and PCs',
+  async (failure) => {
+  const { office, home, run, view, lines, seen, reads } = roundFixture();
   addMarch(office, failure === 'markup' ? 'Agreement.docx' : 'Agreement.pdf');
   office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
-  await run(home, 'a');
-  const beforeExhaustion = () => lines.every(({ kind }) => kind !== 'familyReadFailure');
-  for (let attempt = 1; attempt <= readRetryPolicy.maxAttempts; attempt++) {
-    expect(lines).toEqual([]);
-    expect(seen).toEqual([]);
-    await run(office, beforeExhaustion, 'c', failure);
-    advanceRetry(attempt);
-  }
-  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure']);
-  for (let round = 0; round < 5; round++) {
-    await run(round % 2 ? office : home, round % 2 ? true : 'c', 'c', failure);
-  }
-  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure', 'family']);
-  expect(seen).toEqual([]);
+  await run(office, true, 'c', failure);
   const [settled] = view(office.read('deal')).outcomes;
-  expect(settled.families).toHaveLength(1);
   expect(settled.families[0].versions.map(({ id }) => id)).toEqual(['a', 'b']);
+  await run(home, 'c');
+  await run(office, true, 'c', failure);
   expect(view(home.read('deal')).outcomes).toEqual([settled]);
-
-  restart(home);
-  await run(home, true, 'c', failure);
-  expect(view(home.read('deal')).outcomes).toEqual([settled]);
-  expect(lines).toHaveLength(2);
-  restart(home);
-  await run(home);
-  expect(lines.filter(({ kind }) => kind === 'family')).toHaveLength(2);
-  expect(view(office.read('deal')).outcomes).not.toEqual([settled]);
-});
-
-it('reads changed shared evidence after the previous fingerprint exhausted its attempts', async () => {
-  const { office, home, run, lines, reads, advanceRetry } = roundFixture();
-  addMarch(office);
-  for (let attempt = 1; attempt <= readRetryPolicy.maxAttempts; attempt++) {
-    await run(office, true, 'c', 'text');
-    advanceRetry(attempt);
-  }
-  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure', 'family']);
-  const before = reads.filter((id) => id === 'c').length;
-  home.append('deal', { docId: 'c', summary: 'Reindexed agreement' });
-  await run(office);
-  expect(reads.filter((id) => id === 'c')).toHaveLength(before + 1);
-  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure', 'family', 'family']);
-});
-
-it.each(['hidden', 'transient', 'shared'])('settles unchanged %s evidence at most once', async (kind) => {
-  const { office, home, run, seen, lines, reads } = roundFixture();
-  addMarch(office);
-  if (kind === 'shared') {
-    const c = office.read('deal').docs.get('c')!;
-    office.append('deal', { ...c, readError: 'Invalid PDF' });
-  }
-  for (let round = 0; round < 5; round++) {
-    await run(round % 2 ? home : office, kind === 'hidden' ? 'c' : true, kind === 'hidden' ? undefined : 'c');
-  }
-  const settled = kind === 'shared' ? 1 : 0;
-  expect(seen).toHaveLength(settled);
-  expect(lines).toHaveLength(settled);
-  expect(reads.filter((id) => id === 'c')).toHaveLength(kind === 'transient' ? 2 : 0);
-  if (kind === 'hidden') {
-    await run(office);
-    expect(seen).toHaveLength(1);
-    expect(lines).toHaveLength(1);
-  }
-});
-
-it.each(['deadline', 'fingerprint'])('retries a local read after the %s changes', async (trigger) => {
-  const { office, run, seen, lines, reads, advanceRetry } = roundFixture();
-  addMarch(office);
-  await run(office, true, 'c');
-  await run(office, true, 'c');
-  expect(reads.filter((id) => id === 'c')).toHaveLength(1);
-  expect(lines).toEqual([]);
-  expect(seen).toEqual([]);
-
-  if (trigger === 'deadline') advanceRetry();
-  else office.append('deal', { docId: 'c', summary: 'Updated agreement' });
-  await run(office);
-  await run(office);
-  expect(reads.filter((id) => id === 'c')).toHaveLength(2);
-  expect(seen).toEqual(['slice']);
   expect(lines).toHaveLength(1);
-});
+  expect(seen).toEqual([]);
+  if (failure !== 'markup') expect(reads.filter((id) => id === 'c')).toHaveLength(2);
+  await run(home);
+  expect(view(office.read('deal')).settled).toContainEqual(settled);
+  const after = lines.length;
+  const calls = seen.length;
+  await run(office);
+  expect(lines).toHaveLength(after);
+  expect(seen).toHaveLength(calls);
+  },
+);
 
 it('preserves the complete decision across alternating PCs with different hidden members', async () => {
   const { office, home, run, view, lines } = roundFixture();
@@ -233,10 +170,6 @@ it('preserves the complete decision across alternating PCs with different hidden
   office.appendFamily('deal', {
     kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99], ['a', 'c', 0.99], ['b', 'c', 0.99]],
   });
-  await run(office, 'c');
-  await run(home, 'a');
-  await run(office, 'c');
-  expect(lines).toEqual([]);
   await run(office);
   const complete = view(office.read('deal')).outcomes[0];
   expect(complete.families[0]).toMatchObject({ latestVersionId: 'c' });
@@ -255,8 +188,9 @@ it('preserves the complete decision across alternating PCs with different hidden
 it('settles only the changed component and ignores time-only sightings with unchanged parsed dates', async () => {
   const { office, run, view, seen } = roundFixture();
   const [a, b] = ['a', 'b'].map((id) => office.read('deal').docs.get(id)!);
-  office.append('deal', { ...a, docId: 'c', hash: 'c', name: 'Schedule.pdf', rel: 'Schedule.pdf' });
-  office.append('deal', { ...b, docId: 'd', hash: 'd', name: 'Schedule.pdf', rel: 'Schedule.pdf' });
+  const schedule = { name: 'Schedule.pdf', rel: 'Schedule.pdf', words: ['schedule'] };
+  office.append('deal', { ...a, ...schedule, docId: 'c', hash: 'c' });
+  office.append('deal', { ...b, ...schedule, docId: 'd', hash: 'd' });
   await run(office);
   const outcomes = new Map(view(office.read('deal')).outcomes.map((entry) => [entry.input[0], entry]));
   expect([...outcomes.keys()].sort()).toEqual(['a', 'c']);
@@ -323,13 +257,12 @@ it('preserves a checked latest after all copies of that revision depart', async 
 });
 
 it('does not reopen an accepted revision while another rendition still supports it', () => {
-  const component = familyComponents(['a', 'b', 'c'].map((id) => evidence(id)))[0];
   const checked = {
     ...outcome('a', 'b', 'c'), families: [cleanFamilyDecision([['a', 'b'], ['c']], 'c')],
     checkedMeaning: [['a', 'c'], ['b', 'c']] as [string, string][],
   };
   const scores = new Map([['["a","c"]', 0.50], ['["b","c"]', 0.90]]);
-  expect(familyScoreTrigger(component, checked, scores)).toBe(false);
+  expect(familyScoreTrigger(checked, scores)).toBe(false);
 });
 
 it('narrows nomination when a folder is removed from the shared deal', () => {
@@ -341,41 +274,72 @@ it('narrows nomination when a folder is removed from the shared deal', () => {
   expect(view(journal, ['Jan', 'Feb']).components[0].input).toEqual(['a', 'b']);
 });
 
-it.each([130, 200])('notes every member when a work limit leaves %i documents separate', async (length) => {
-  const { installErrorNotes } = await import('../../src/ports/errorNotes');
-  const notes: string[] = [];
-  const docs = Array.from({ length }, (_, index) => evidence('member-' + index, index + '/Agreement.pdf'));
-  installErrorNotes(({ text }) => notes.push(text));
-  try {
-    familyComponents(docs);
-    familyComponents([...docs].reverse());
-  } finally {
-    installErrorNotes(undefined);
-  }
-  expect(notes).toHaveLength(1);
-  expect(notes[0]).toContain('work limit');
-  for (const { docId } of docs) expect(notes[0]).toContain('"' + docId + '"');
+it.each(['hidden', 'text', 'gone'])('settles readable pairs with a %s neighbor', async (kind) => {
+  const { office, home, run, view, lines, seen } = roundFixture();
+  addMarch(office);
+  if (kind === 'gone') office.append('deal', { docId: 'c', left: { folder: 'Mar', rel: 'Agreement.pdf' } });
+  await run(office, kind === 'hidden' ? 'c' : true, kind === 'text' ? 'c' : undefined, 'text');
+  const settled = view(office.read('deal')).outcomes.find(({ input }) => input.join() === 'a,b');
+  expect(settled).toBeDefined();
+  await run(home, 'c');
+  expect(view(home.read('deal')).outcomes).toContainEqual(settled);
+  expect(lines).toHaveLength(1);
+  expect(seen).toHaveLength(1);
 });
 
-it('notes each oversized term once and retains structural and affordable word pairs', async () => {
-  const { installErrorNotes } = await import('../../src/ports/errorNotes');
-  const notes: string[] = [];
-  const docs = Array.from({ length: 1000 }, (_, index) => ({
-    ...evidence(String(index), index < 2 ? 'Shared.pdf' : `File${index}.pdf`),
-    words: index < 160 ? ['dense', 'frequent'] : [],
-  }));
-  docs[1].words.push('rare');
-  docs[2].words.push('rare');
-  installErrorNotes(({ text }) => notes.push(text));
-  try {
-    const groups = familyComponents(docs);
-    familyComponents([...docs].reverse());
-    expect(groups.map(({ pairs }) => pairs)).toEqual([[['0', '1'], ['1', '2']]]);
-  } finally {
-    installErrorNotes(undefined);
-  }
-  expect(notes).toHaveLength(2);
-  for (const term of ['dense', 'frequent']) {
-    expect(notes.some((note) => note.includes(term) && note.includes('160'))).toBe(true);
-  }
+it('keeps a settled pair fingerprint when another readable file changes its evidence', async () => {
+  const { office, run, view, lines } = roundFixture();
+  addMarch(office, 'Agreement.pdf', ['schedule', 'appendix']);
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
+  await run(office);
+  const pair = view(office.read('deal')).settled.find(({ input }) => input.join() === 'a,b');
+  expect(pair?.families[0].versions.map(({ id }) => id)).toEqual(['a', 'b']);
+  office.append('deal', { docId: 'c', summary: 'Changed appendix' });
+  expect(view(office.read('deal')).outcomes).toContainEqual(pair);
+  await run(office, 'c');
+  expect(lines.filter((line) => line.kind === 'family' && line.input.join() === 'a,b')).toHaveLength(1);
+});
+
+it('batches a nomination that exceeds the model reply budget without dropping pairs', async () => {
+  const { office, run, view, seen, lines } = roundFixture(180);
+  const template = office.read('deal').docs.get('b')!;
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  for (const docId of ids.slice(2)) office.append('deal', { ...template, docId, hash: docId, folder: docId });
+  const pairs = ids.flatMap((left, index) => ids.slice(index + 1).map((right): [string, string] => [left, right]));
+  office.appendFamily('deal', {
+    kind: 'familyScores', model: 'small', scores: pairs.map(([left, right]) => [left, right, 0.5]),
+  });
+  await run(office);
+  const checked = view(office.read('deal')).settled.flatMap(({ checkedPairs }) => checkedPairs);
+  expect(checked.sort()).toEqual(pairs);
+  const calls = seen.length;
+  const appends = lines.length;
+  expect(calls).toBeGreaterThan(1);
+  await run(office);
+  expect(seen).toHaveLength(calls);
+  expect(lines).toHaveLength(appends);
+});
+
+it('preserves a checked family when a newly readable neighbor leaves the larger group unresolved', async () => {
+  const { office, run, view } = roundFixture();
+  addMarch(office);
+  office.appendFamily('deal', {
+    kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99], ['b', 'c', 1]],
+  });
+  await run(office, 'c');
+  const before = view(office.read('deal')).decisions;
+  expect(before[0].versions.map(({ id }) => id)).toEqual(['a', 'b']);
+  await run(office);
+  expect(view(office.read('deal')).decisions).toEqual(before);
+});
+
+it('scores only pairs whose text can support a revision despite a shared nomination', async () => {
+  const scored: (readonly string[])[] = [];
+  const { office, run } = roundFixture(10_000, async (pairs) => {
+    scored.push(...pairs);
+    return { model: 'small', scores: new Map([['["a","b"]', 0.99]]) };
+  });
+  addMarch(office, 'Agreement.pdf', ['schedule', 'appendix']);
+  await run(office);
+  expect(scored).toEqual([['a', 'b']]);
 });

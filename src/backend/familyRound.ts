@@ -1,178 +1,32 @@
-import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import type { Journal } from './documentJournal';
-import { onDealPlaces, placesMatching } from './documentPresence';
-import { paged } from './documentVerifiedReads';
 import {
   applyComparisons, checkAttachments, checkComparisons, partialAttachments,
   unresolvedComparisonPairs, type CheckedComparison,
 } from './familyComparisons';
-import { evidenceOf, roomDateOrder, type Evidence } from './familyEvidence';
-import { connectedRoots, proposeGroups } from './familyGroups';
+import type { Evidence } from './familyEvidence';
 import { familyKey, type FamilyOutcome, type ScoreRows } from './familyJournal';
 import {
-  deferRead, evidenceFingerprint, memberMark, readComponent, readFingerprint, retryExhausted, sharedReadFailures,
-  type Checked, type Component, type FamilyEvidence, type MissingReads, type ReadPort,
+  readComponent, restrictComponent,
+  type Checked, type Component, type ReadPort,
 } from './familyReads';
 import {
-  groupRenditions, mergeDecisions, removeOverlaps, settleFamilies,
+  connectedComponents, currentScope, departureProof, familyFingerprint, familyViews, goneIds,
+} from './familyResults';
+import {
+  canScoreRevision, groupRenditions, mergeDecisions, removeOverlaps, settleFamilies,
   PROVISIONAL_MEANING_AGREEMENT,
 } from './familySettlement';
-import { packSlices, readFamilySlice } from './familySlices';
+import { packSlices, readFamilySlice, type ComparisonProposal, type FamilySlice } from './familySlices';
 import {
   candidatePairKey, mutualMeaningNeighbours, type KnownMeaningScores, type MeaningCandidatePair as Pair,
   type MeaningPairScores,
 } from './meaningSearch';
 
+export { admittedFamilies, familyComponents, familyFingerprint, familyViews } from './familyResults';
+
 // Task 8 measures the margin against false reopenings of checked outcomes.
 const PROVISIONAL_MEANING_MARGIN = 0.05;
-
-export function familyComponents(evidence: readonly Evidence[]): Component[] {
-  const eligible = evidence.filter(({ name }) => paged(name));
-  const proposals = proposeGroups(eligible, noteLimit);
-  const root = connectedRoots(proposals.pairs);
-  const components = new Map<string, Component>();
-  function component(id: string) {
-    const key = root(id);
-    const value = components.get(key) ?? { key: '', input: [], evidence: [], pairs: [], comparisons: [] };
-    components.set(key, value);
-    return value;
-  }
-  for (const pair of proposals.pairs) component(pair[0]).pairs.push(pair);
-  for (const pair of proposals.comparisonPairs) component(pair[0]).comparisons.push(pair);
-  for (const doc of eligible.sort((a, b) => a.docId < b.docId ? -1 : 1)) {
-    const group = components.get(root(doc.docId));
-    if (!group) continue;
-    group.input.push(doc.docId);
-    group.evidence.push(doc);
-  }
-  // Clique search discards the entire connected component when its work budget runs out (#2098).
-  const grouped = new Set(proposals.groups.flat());
-  for (const [key, group] of components) {
-    if (!grouped.has(group.input[0])) {
-      noteLimit(group.input);
-      components.delete(key);
-    } else group.key = familyKey(group.input);
-  }
-  return [...components.values()];
-}
-
-// #2098 Rebuilding the same family view must not repeat a failure log entry.
-const notedLimits = new Set<string>();
-
-function noteLimit(ids: string[], term?: string) {
-  const key = sha256(JSON.stringify([term, ids]));
-  if (notedLimits.has(key)) return;
-  notedLimits.add(key);
-  const detail = term === undefined
-    ? 'left separate: ' + JSON.stringify(ids)
-    : 'skipped word ' + JSON.stringify(term) + ' in ' + ids.length + ' documents';
-  noted(new Error('Family work limit exceeded, ' + detail), 'grouping documents');
-}
-
-export function familyFingerprint(component: Component, scores: ScoreRows, gone?: ReadonlySet<string>) {
-  const { evidence, pairs, comparisons } = component;
-  const inputs = evidence.map((doc) => evidenceFingerprint(gone ? { ...doc, gone: gone.has(doc.docId) } : doc));
-  return sha256(JSON.stringify([inputs, pairs, comparisons, scores]));
-}
-
-function matchesOutcome(component: Component, outcome: FamilyOutcome): boolean {
-  return outcome.fingerprint === familyFingerprint(component, outcome.scores);
-}
-
-export function admittedFamilies(
-  components: readonly Component[], outcomes: Iterable<FamilyOutcome>, match = matchesOutcome,
-) {
-  const byKey = new Map(components.map((component) => [component.key, component]));
-  const admitted = new Map<string, FamilyOutcome>();
-  for (const outcome of outcomes) {
-    const key = familyKey(outcome.input);
-    const component = byKey.get(key);
-    if (component && match(component, outcome)) admitted.set(key, outcome);
-  }
-  return [...admitted.values()];
-}
-
-function departureContent(doc: Evidence) {
-  const [shared, , properties] = evidenceFingerprint(doc);
-  const { folder: _folder, rel: _rel, name: _name, places: _places, gone: _gone, ...content } = shared;
-  return sha256(JSON.stringify([content, properties]));
-}
-
-const placeMark = ({ folder, rel, name }: Pick<Evidence, 'folder' | 'rel' | 'name'>) =>
-  sha256(JSON.stringify([folder, rel, name]));
-function departureProof(component: Component) {
-  return component.evidence.map((doc) => ({
-    docId: doc.docId, evidence: memberMark(doc), content: departureContent(doc),
-    places: [doc, ...doc.copies ?? []].map(placeMark),
-  }));
-}
-
-// A departure changes availability without invalidating the checked identity of unchanged content.
-function matchesBeforeDeparture(journal: Journal, component: Component, outcome: FamilyOutcome) {
-  const gone = new Set(outcome.gone);
-  if (!component.evidence.some((doc) => doc.gone && !gone.has(doc.docId))) return false;
-  if (outcome.fingerprint === familyFingerprint(component, outcome.scores, gone)) return true;
-  const proof = new Map(outcome.departureProof?.map((member) => [member.docId, member]));
-  return component.evidence.every((doc) => {
-    const saved = proof.get(doc.docId);
-    if (!saved) return false;
-    if (!doc.gone || gone.has(doc.docId)) return saved.evidence === memberMark(doc);
-    const history = journal.sight.get(doc.docId)?.places.values() ?? [];
-    const departed = new Set([...history].filter(({ by }) => !by.size).map(placeMark));
-    return saved.content === departureContent(doc) && saved.places.every((place) => departed.has(place));
-  });
-}
-
-const goneIds = (component: Component) => component.evidence.filter(({ gone }) => gone).map(({ docId }) => docId);
-
-function journalComponents(journal: Journal, folders?: string[] | null) {
-  const kept = placesMatching(onDealPlaces(folders));
-  const docs = new Map([...journal.docs].flatMap(([id, doc]) => {
-    const [place, ...copies] = kept(doc);
-    return place ? [[id, { ...doc, ...place, times: place.times, copies: copies.length ? copies : undefined }]] : [];
-  }));
-  const order = roomDateOrder({ docs, lastOrder: journal.lastOrder });
-  const shared = { sight: journal.sight, closed: new Set<string>() };
-  const evidence = [...docs.values()].flatMap((doc) =>
-    doc.name && doc.hash ? [evidenceOf(doc, shared, order)!] : []);
-  return familyComponents(evidence);
-}
-
-/** Rebuild membership from shared evidence before projecting it through any PC's visibility. */
-export function familyViews() {
-  type View = {
-    order: number; familyOrder: number; scope: string; components: Component[]; outcomes: FamilyOutcome[];
-    departures: Map<string, FamilyOutcome>; projected: FamilyOutcome[];
-    decisions: FamilyOutcome['families'];
-  };
-  const cache = new WeakMap<Journal, { view: View; nominated: Component[] }>();
-  return (journal: Journal, folders?: string[] | null) => {
-    const scope = JSON.stringify(folders ? [...folders].sort() : null);
-    const cached = cache.get(journal);
-    const saved = cached?.view;
-    const sameDocs = saved?.scope === scope && saved.order === journal.lastOrder;
-    if (sameDocs && saved.familyOrder === journal.lastFamilyOrder) return saved;
-    const nominated = sameDocs ? cached!.nominated : journalComponents(journal, folders);
-    const components = sharedReadFailures(nominated, journal.familyReadFailures);
-    const records = [...journal.familyOutcomes.values()].flatMap((outcomes) => [...outcomes.values()]);
-    const outcomes = admittedFamilies(components, records);
-    const settled = byComponent(outcomes);
-    const pending = components.filter(({ key }) => !settled.has(key));
-    const departures = byComponent(admittedFamilies(pending, records,
-      (component, outcome) => matchesBeforeDeparture(journal, component, outcome)));
-    const projected = [...outcomes, ...departures.values()];
-    const sameOutcomes = saved?.projected.length === projected.length
-      && projected.every((outcome, index) => outcome === saved.projected[index]);
-    const decisions = sameOutcomes ? saved.decisions : projected.flatMap(({ families }) => families);
-    const view = {
-      order: journal.lastOrder, familyOrder: journal.lastFamilyOrder, scope,
-      components, outcomes, departures, projected, decisions,
-    };
-    cache.set(journal, { view, nominated });
-    return view;
-  };
-}
 
 function acceptedEdges(families: FamilyOutcome['families']) {
   const membership = new Map(families.flatMap(({ versions }, family) =>
@@ -196,9 +50,9 @@ function hasSupportingRendition(
 }
 
 export function familyScoreTrigger(
-  component: Component, outcome: FamilyOutcome, scores: ReadonlyMap<string, number>,
+  outcome: FamilyOutcome, scores: ReadonlyMap<string, number>,
 ) {
-  const { pairs } = requiredEvidence(component);
+  const pairs = outcome.checkedPairs;
   const mutual = mutualMeaningNeighbours(pairs, scores);
   const previous = new Map(outcome.scores.map(([left, right, score]) => [candidatePairKey([left, right]), score]));
   const accepted = acceptedEdges(outcome.families);
@@ -235,7 +89,7 @@ type Port = ReadPort & {
 };
 
 type Prepared = {
-  whole: Component; component: Component;
+  component: Component; unread: Evidence[];
   checked: Checked; scores: Map<string, number>; snapshot: ScoreRows;
   families: FamilyOutcome['families']; unclear: string[][];
   checkedMeaning: FamilyOutcome['checkedMeaning'];
@@ -255,28 +109,11 @@ function checkedGuards(component: Component, checked: Checked) {
     .map(([left, right]): [string, string] => [left, right]);
 }
 
-const sharedUnavailable = ({ readFailed, gone, exhausted }: FamilyEvidence) => readFailed || gone || exhausted;
-
-// #2098 Shared read failures leave those files separate and every other pair eligible.
-// Missing PC-local evidence defers the whole component and leaves its previous outcome untouched.
-function requiredEvidence(component: Component): Component {
-  const missing = new Set(component.evidence.filter(sharedUnavailable).map((doc) => doc.docId));
-  if (!missing.size) return component;
-  const kept = (id: string) => !missing.has(id);
-  return {
-    ...component, input: component.input.filter(kept), evidence: component.evidence.filter(({ docId }) => kept(docId)),
-    pairs: component.pairs.filter((pair) => pair.every(kept)),
-    comparisons: component.comparisons.filter((pair) => pair.every(kept)),
-  };
-}
-
-async function prepare(
-  port: Port, whole: Component, component: Component, scores: Map<string, number>, missing: MissingReads,
-): Promise<Prepared | undefined> {
+function prepare(
+  component: Component, checked: Checked, scores: Map<string, number>, unread: Evidence[],
+): Prepared {
   const snapshot = scoreRows(component.pairs, scores);
-  const evidence = await readComponent(port, component, missing);
-  if (!evidence) return;
-  const { checked, renditions } = evidence;
+  const renditions = groupRenditions(component.evidence, checked);
   const { comparisons, marked } = checkComparisons(checked, renditions);
   const excluded = new Set([...marked, ...comparisons.map(({ read }) => read.doc.docId)]);
   const result = settleFamilies(component.evidence, checked, scores, { excluded });
@@ -293,36 +130,55 @@ async function prepare(
   const canAttach = partialAttachments(checked, renditions)
     .some(({ read, clean }) => open.some(([id, side]) => id === read.doc.docId && side === clean));
   return {
-    whole, component, checked, scores, snapshot, families, unclear, canAttach, comparisons,
+    component, unread, checked, scores, snapshot, families, unclear, canAttach, comparisons,
     checkedMeaning: checkedGuards(component, checked),
     unresolvedComparisons: [...unresolved],
     comparisonCandidates: candidates,
   };
 }
 
-async function publish(
+function publish(
   port: Port, view: ReturnType<typeof familyViews>, prepared: Prepared, extra: FamilyOutcome['families'] = [],
   attachments: CheckedComparison[] = [],
 ) {
-  const { whole: component, snapshot, families } = prepared;
-  if (!await stillVisible(port, prepared)) return;
-  const current = view(port.read()).components.find(({ key }) => key === component.key);
+  const { component, snapshot, families } = prepared;
+  const { evidence, settled } = view(port.read());
+  const current = currentScope(evidence, component.input);
   const fingerprint = familyFingerprint(component, snapshot);
   if (port.stopped() || !current || familyFingerprint(current, snapshot) !== fingerprint) return;
+  const previous = settled.find((outcome) => familyKey(outcome.input) === component.key);
+  const priorPairs = new Set(previous?.checkedPairs.map(candidatePairKey));
+  if (previous && component.pairs.every((pair) => priorPairs.has(candidatePairKey(pair)))
+    && !familyScoreTrigger(previous, prepared.scores)) return;
   const decisions = mergeDecisions(families, extra);
   const comparisons = extra.length ? recheckComparisons(prepared, decisions) : prepared.comparisons;
   const verified = new Map(comparisons.map((record) => [record.read.doc.docId, record]));
   for (const record of attachments) verified.set(record.read.doc.docId, record);
-  const unread = component.evidence.filter(sharedUnavailable);
-  const applied = applyComparisons([...verified.values()], decisions, prepared.checked, unread);
-  port.append({
-    kind: 'family', input: component.input, fingerprint, ...applied, scores: snapshot,
+  const applied = applyComparisons([...verified.values()], decisions, prepared.checked, prepared.unread);
+  const outcome = {
+    kind: 'family' as const, input: component.input, fingerprint, ...applied, scores: snapshot,
+    checkedPairs: component.pairs.map(([left, right]): [string, string] => [left, right]),
     checkedMeaning: prepared.checkedMeaning, comparisonCandidates: prepared.comparisonCandidates,
     unresolvedComparisons: prepared.unresolvedComparisons, gone: goneIds(component),
     departureProof: departureProof(component),
-  });
-  for (const doc of prepared.component.evidence) port.retries.readOk(readFingerprint(doc));
-  port.retries.clear(component.key);
+  };
+  // #2098 Save the clean family's own evidence so later comparison reads cannot invalidate it.
+  for (const family of decisions) {
+    const ids = new Set(family.versions.flatMap(({ renditions }) => renditions));
+    if (ids.size < 2 || ids.size === component.input.length) continue;
+    const scope = restrictComponent(component, ids);
+    const previous = settled.find((record) => familyKey(record.input) === familyKey(scope.input));
+    if (previous && !familyScoreTrigger(previous, prepared.scores)) continue;
+    const scores = scoreRows(scope.pairs, prepared.scores);
+    port.append({
+      kind: 'family', input: scope.input, fingerprint: familyFingerprint(scope, scores), scores,
+      families: [family], comparisons: [], comparisonCandidates: [], gone: goneIds(scope),
+      checkedPairs: scope.pairs.map(([left, right]) => [left, right]),
+      checkedMeaning: prepared.checkedMeaning.filter((pair) => pair.every((id) => ids.has(id))),
+      departureProof: departureProof(scope),
+    });
+  }
+  port.append(outcome);
 }
 
 function recheckComparisons(prepared: Prepared, decisions: FamilyOutcome['families']) {
@@ -332,7 +188,9 @@ function recheckComparisons(prepared: Prepared, decisions: FamilyOutcome['famili
   return checkComparisons(prepared.checked, renditions).comparisons;
 }
 
-async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pending: Prepared[]) {
+async function settleSlices(
+  port: Port, view: ReturnType<typeof familyViews>, pending: Prepared[], split = true,
+) {
   if (!pending.length || port.stopped()) return;
   const model = await port.model();
   const slices = packSlices({
@@ -344,48 +202,114 @@ async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pe
       return component.pairs.filter((pair) => pair.every((id) => ids.has(id)));
     }),
     comparisonPairs: pending.flatMap(({ comparisonCandidates }) => comparisonCandidates),
-    scores: pending[0].scores, onWorkLimit: noteLimit,
+    scores: pending[0].scores,
   }, model.input, model.output);
   const checked = pending.flatMap(({ checked }) => checked);
+  const unserved = new Set(pending);
   for (const slice of slices) {
     if (port.stopped()) return;
     const shown = new Set(slice.primary.values());
     const complete = pending.filter(({ unclear, comparisonCandidates }) =>
       [...unclear.flat(), ...comparisonCandidates.flat()].every((id) => shown.has(id)));
     if (!complete.length) continue;
-    const visible = await Promise.all(complete.map((item) => stillVisible(port, item)));
-    if (visible.some((open) => !open)) {
-      await settleSlices(port, view, complete.filter((_, index) => visible[index]));
-      continue;
-    }
-    const deferred = new Set<Prepared>();
-    const result = await readFamilySlice({
-      slice, checked, scores: pending[0].scores,
-      checkComparisons: async (proposals) => {
-        const attachments: CheckedComparison[] = [];
-        for (const prepared of complete) {
-          const selected = proposals.filter(({ candidate }) => prepared.component.input.includes(candidate));
-          if (!selected.length) continue;
-          const result = await checkAttachments(port.sources, prepared.component, prepared.checked, selected);
-          if (result.attachments.length < selected.length) {
-            deferred.add(prepared);
-            const missing = new Map([...result.failed].map((id) => [id, false]));
-            const fingerprint = familyFingerprint(prepared.whole, prepared.snapshot);
-            await deferRead(port, prepared.component, fingerprint, missing);
-          }
-          attachments.push(...result.attachments);
-        }
-        return attachments;
-      },
-      recordInvented: model.recordInvented, retry: model.retry,
-    }, model.send);
-    for (const prepared of complete) {
-      if (deferred.has(prepared)) continue;
-      const input = new Set(prepared.component.input);
-      const attachments = result.comparisons.filter(({ read }) => input.has(read.doc.docId));
-      await publish(port, view, prepared, result.families.filter(({ versions }) =>
-        versions.every(({ renditions }) => renditions.every((id) => input.has(id)))), attachments);
-    }
+    for (const item of complete) unserved.delete(item);
+    await settleSlice(port, view, model, slice, complete, checked);
+  }
+  if (split && unserved.size) {
+    for (const item of unserved) await settleOversized(port, view, item);
+  }
+}
+
+async function checkSliceAttachments(
+  port: Port, complete: Prepared[], proposals: ComparisonProposal[], failed: Set<string>,
+) {
+  const attachments: CheckedComparison[] = [];
+  for (const prepared of complete) {
+    const selected = proposals.filter(({ candidate }) => prepared.component.input.includes(candidate));
+    if (!selected.length) continue;
+    const verified = await checkAttachments(port.sources, prepared.component, prepared.checked, selected);
+    const candidates = new Set(verified.map(({ read }) => read.doc.docId));
+    for (const { candidate } of selected) if (!candidates.has(candidate)) failed.add(candidate);
+    attachments.push(...verified);
+  }
+  return attachments;
+}
+
+async function settleSlice(
+  port: Port, view: ReturnType<typeof familyViews>, model: Awaited<ReturnType<Port['model']>>,
+  slice: FamilySlice, complete: Prepared[], checked: Checked,
+) {
+  const inputs = complete.flatMap(({ component }) => component.input);
+  const available = await port.available(inputs);
+  if (available.size < inputs.length) {
+    await settlePrepared(port, view, complete.flatMap((item) => narrower(item, available)));
+    return;
+  }
+  const failed = new Set<string>();
+  const result = await readFamilySlice({
+    slice, checked, scores: complete[0].scores,
+    checkComparisons: (proposals) => checkSliceAttachments(port, complete, proposals, failed),
+    recordInvented: model.recordInvented, retry: model.retry,
+  }, model.send);
+  const availableAfter = await port.available(inputs);
+  const keep = new Set([...availableAfter].filter((id) => !failed.has(id)));
+  for (const current of complete.flatMap((item) => narrower(item, keep))) {
+    const input = new Set(current.component.input);
+    publish(port, view, current, result.families.filter(({ versions }) =>
+      versions.every(({ renditions }) => renditions.every((id) => input.has(id)))),
+    result.comparisons.filter(({ read, original, clean }) =>
+      [read.doc.docId, original, clean].every((id) => !id || input.has(id))));
+  }
+}
+
+function publishOversizedCleanGroups(port: Port, view: ReturnType<typeof familyViews>, item: Prepared) {
+  for (const family of item.families) {
+    const ids = new Set(family.versions.flatMap(({ renditions }) => renditions));
+    if (ids.size === item.component.input.length) continue;
+    for (const checked of narrower(item, ids)) publish(port, view, checked);
+  }
+}
+
+// #2098 Only the serving model's limits split a slice. Disjoint pairs can share a prompt and settle independently.
+async function settleOversized(port: Port, view: ReturnType<typeof familyViews>, item: Prepared) {
+  const { component, checked, scores, unread } = item;
+  publishOversizedCleanGroups(port, view, item);
+  const positions = new Map(component.input.map((id, index) => [id, index]));
+  const comparisons = new Map<string, Pair[]>();
+  for (const pair of component.comparisons) {
+    const key = candidatePairKey(pair);
+    const sides = comparisons.get(key) ?? [];
+    sides.push(pair);
+    comparisons.set(key, sides);
+  }
+  const wanted = new Set(item.unclear.flat());
+  const work = settlementWork(view(port.read()), scores);
+  const batches = new Map<number, Prepared[]>();
+  for (const pair of checked) {
+    const ids = pair.map(({ doc }) => doc.docId);
+    if (!ids.every((id) => wanted.has(id))) continue;
+    const [left, right] = pair;
+    const edge: Pair = [left.doc.docId, right.doc.docId];
+    const scope = {
+      key: familyKey(ids), input: ids, evidence: [left.doc, right.doc],
+      pairs: [edge], comparisons: comparisons.get(candidatePairKey(edge)) ?? [],
+    };
+    if (!work.needsWork(scope)) continue;
+    const index = (positions.get(ids[0])! + positions.get(ids[1])!) % positions.size;
+    const batch = batches.get(index) ?? [];
+    batch.push(prepare(scope, [pair], scores, unread));
+    batches.set(index, batch);
+  }
+  for (const batch of batches.values()) {
+    if (port.stopped()) return;
+    const pending = batch.filter(({ unclear, canAttach }) => unclear.length || canAttach);
+    for (const item of batch) if (!pending.includes(item)) publish(port, view, item);
+    await settleSlices(port, view, pending, false);
+  }
+  for (const candidate of new Set(item.comparisonCandidates.map(([id]) => id))) {
+    const ids = new Set(item.comparisonCandidates.filter(([id]) => id === candidate).flat());
+    const [comparison] = narrower(item, ids);
+    if (comparison?.canAttach) await settleSlices(port, view, [comparison], false);
   }
 }
 
@@ -393,108 +317,136 @@ function sharedScores(journal: Journal) {
   return new Map([...journal.familyScores].map(([key, { score }]) => [key, score]));
 }
 
-function byComponent(outcomes: readonly FamilyOutcome[]) {
-  return new Map(outcomes.map((outcome) => [familyKey(outcome.input), outcome]));
-}
-
-async function stillVisible(port: Port, { whole, component, snapshot }: Prepared) {
-  if (await port.visible(component.input)) return true;
-  port.retries.defer(whole.key, familyFingerprint(whole, snapshot), false);
-  return false;
-}
-
-async function readyComponent(port: Port, whole: Component, scores: Map<string, number>) {
-  const component = requiredEvidence(whole);
-  const visible = await port.visible(component.input);
-  const fingerprint = familyFingerprint(whole, scoreRows(component.pairs, scores));
-  if (!visible) port.retries.defer(whole.key, fingerprint, false);
-  return visible && port.retries.ready(whole.key, fingerprint, true) ? component : undefined;
-}
-
-async function prepareCurrent(
-  port: Port, view: ReturnType<typeof familyViews>, whole: Component, scores: Map<string, number>,
-) {
-  while (!port.stopped()) {
-    const required = await readyComponent(port, whole, scores);
-    if (!required) return;
-    const missing: MissingReads = new Map();
-    const result = await prepare(port, whole, required, scores, missing);
-    if (result) return result;
-    const snapshot = scoreRows(required.pairs, scores);
-    const exhausted = await deferRead(port, required, familyFingerprint(whole, snapshot), missing);
-    if (!exhausted) return;
-    const current = view(port.read()).components.find(({ key }) => key === whole.key);
-    if (!current || familyFingerprint(current, snapshot) === familyFingerprint(whole, snapshot)) return;
-    whole = current;
+function settlementWork(view: ReturnType<ReturnType<typeof familyViews>>, scores: Map<string, number>) {
+  const covered = new Set<string>();
+  const reconsider: FamilyOutcome[] = [];
+  for (const outcome of view.settled) {
+    for (const pair of outcome.checkedPairs) covered.add(candidatePairKey(pair));
+    if (familyScoreTrigger(outcome, scores)) reconsider.push(outcome);
   }
+  const needsWork = (component: Component) => component.pairs.some((pair) => !covered.has(candidatePairKey(pair)))
+    || reconsider.some(({ input }) => input.every((id) => component.input.includes(id)));
+  return { needsWork };
 }
 
-async function settleClaimed(port: Port, view: ReturnType<typeof familyViews>, held: ReadonlySet<string>) {
-  const journal = port.read();
-  const latest = sharedScores(journal);
-  const currentView = view(journal);
-  const currentOutcomes = byComponent(currentView.outcomes);
+function readableGroups(component: Component, checked: Checked, keep: ReadonlySet<string>) {
+  const scope = restrictComponent(component, keep);
+  const pairs = checked.filter((pair) => pair.every(({ doc }) => keep.has(doc.docId)));
+  const groups = connectedComponents(scope.evidence, scope.pairs, scope.comparisons);
+  return groups.map((group) => ({
+    group, checked: pairs.filter(([{ doc }]) => group.input.includes(doc.docId)),
+  }));
+}
+
+function narrower(prepared: Prepared, keep: ReadonlySet<string>): Prepared[] {
+  const { component, checked, scores, unread } = prepared;
+  if (component.input.every((id) => keep.has(id))) return [prepared];
+  const missing = component.evidence.filter(({ docId }) => !keep.has(docId));
+  return readableGroups(component, checked, keep).map(({ group, checked }) =>
+    prepare(group, checked, scores, [...unread, ...missing]));
+}
+
+async function settlePrepared(port: Port, view: ReturnType<typeof familyViews>, prepared: Prepared[]) {
   const pending: Prepared[] = [];
-  for (const component of currentView.components) {
+  for (const item of prepared) {
     if (port.stopped()) return;
-    if (!held.has('family:' + component.key)) continue;
-    const current = currentOutcomes.get(component.key);
-    if (current && !familyScoreTrigger(component, current, latest)) continue;
-    const departure = currentView.departures.get(component.key);
-    if (departure && await readyComponent(port, component, latest)) {
-      port.append({
-        ...departure, fingerprint: familyFingerprint(component, departure.scores),
-        gone: goneIds(component), departureProof: departureProof(component),
-      });
-      port.retries.clear(component.key);
-      continue;
-    }
-    const result = await prepareCurrent(port, view, component, latest);
-    if (!result) continue;
-    if (result.unclear.length || result.canAttach) pending.push(result);
-    else await publish(port, view, result);
+    if (item.unclear.length || item.canAttach) pending.push(item);
+    else publish(port, view, item);
   }
   await settleSlices(port, view, pending);
 }
 
+async function readCurrent(
+  port: Port, whole: Component, needsRead: (component: Component) => boolean,
+) {
+  const live = whole.evidence.filter(({ gone }) => !gone).map(({ docId }) => docId);
+  const available = await port.available(live);
+  const component = restrictComponent(whole, available);
+  if (!needsRead(component) || port.stopped()) return [];
+  const { checked, pending } = await readComponent(port, component);
+  const readable = new Set(checked.flatMap((pair) => pair.map(({ doc }) => doc.docId)));
+  const visible = await port.available([...readable]);
+  const keep = new Set([...visible].filter((id) => !pending.has(id)));
+  const unread = whole.evidence.filter(({ docId, gone }) => !gone && !keep.has(docId));
+  return readableGroups(component, checked, keep).map((group) => ({ ...group, unread }));
+}
+
+function needsMeaning(port: Port, journal: Journal, view: ReturnType<ReturnType<typeof familyViews>>) {
+  if (!port.score) return () => false;
+  const checked = new Set<string>();
+  const permitted = new Set<string>();
+  for (const outcome of view.settled) {
+    for (const pair of outcome.checkedPairs) checked.add(candidatePairKey(pair));
+    for (const pair of outcome.checkedMeaning) permitted.add(candidatePairKey(pair));
+  }
+  const preferred = port.preferredMeaningModel;
+  const known = preferred ? journal.familyScoreModels.get(preferred) : journal.familyScores;
+  return (pair: Pair) => {
+    const key = candidatePairKey(pair);
+    return !known?.has(key) && (!checked.has(key) || permitted.has(key));
+  };
+}
+
+async function scoreReadable(port: Port, pairs: Pair[], journal: Journal) {
+  const scored = pairs.length ? await port.score?.(pairs, journal.familyScoreModels) : undefined;
+  if (!scored || port.stopped()) return;
+  const existing = port.read().familyScoreModels.get(scored.model);
+  const rows = scoreRows(pairs.filter((pair) => !existing?.has(candidatePairKey(pair))), scored.scores);
+  if (rows.length) port.append({ kind: 'familyScores', model: scored.model, scores: rows });
+}
+
+async function settleClaimed(port: Port, view: ReturnType<typeof familyViews>, held: ReadonlySet<string>) {
+  const journal = port.read();
+  const current = view(journal);
+  const work = settlementWork(current, sharedScores(journal));
+  const needsScore = needsMeaning(port, journal, current);
+  const readable: Awaited<ReturnType<typeof readCurrent>> = [];
+  for (const departure of current.departures.values()) {
+    const component = currentScope(current.evidence, departure.input);
+    const whole = current.components.find(({ input }) => input.includes(departure.input[0]));
+    if (port.stopped()) return;
+    if (!component || !whole || !held.has('family:' + whole.key)) continue;
+    port.append({
+      ...departure, fingerprint: familyFingerprint(component, departure.scores),
+      gone: goneIds(component), departureProof: departureProof(component),
+    });
+  }
+  for (const component of current.components) {
+    if (port.stopped()) return;
+    if (held.has('family:' + component.key)) {
+      readable.push(...await readCurrent(port, component, (scope) =>
+        work.needsWork(scope) || scope.pairs.some(needsScore)));
+    }
+  }
+  const possible: Pair[] = readable.flatMap(({ checked }) => checked.flatMap((pair) => {
+    const edge: Pair = [pair[0].doc.docId, pair[1].doc.docId];
+    return needsScore(edge) && canScoreRevision(pair) ? [edge] : [];
+  }));
+  await scoreReadable(port, possible, journal);
+  const latest = port.read();
+  const scores = sharedScores(latest);
+  const workNow = settlementWork(view(latest), scores);
+  const prepared = readable.filter(({ group }) => workNow.needsWork(group)).map(({ group, checked, unread }) => {
+    const item = prepare(group, checked, scores, unread);
+    // #2098 A pending neighbor cannot send a previously checked, unchanged group back to the model.
+    item.unclear = item.unclear.filter((ids) => workNow.needsWork(restrictComponent(group, new Set(ids))));
+    return item;
+  });
+  await settlePrepared(port, view, prepared);
+}
+
 export async function familyRound(port: Port, view: ReturnType<typeof familyViews>) {
   const initial = port.read();
-  const restartReads = port.retries.restartReads(initial.familyReadFailures);
-  const scores = sharedScores(initial);
-  const preferred = port.preferredMeaningModel;
-  const known = preferred ? initial.familyScoreModels.get(preferred) ?? new Set<string>() : scores;
-  const needsScore = (pair: Pair) => !known.has(candidatePairKey(pair));
   const first = view(initial);
-  const outcomes = byComponent(first.outcomes);
-  const candidates = first.components.filter((component) => {
-    const settled = outcomes.get(component.key);
-    return component.evidence.some((doc) => doc.exhausted && restartReads.has(readFingerprint(doc)))
-      || !settled || familyScoreTrigger(component, settled, scores)
-      || (!!port.score && requiredEvidence(component).pairs.some(needsScore));
-  });
-  const available: Component[] = [];
-  port.retries.keep(new Set(candidates.map(({ key }) => key)));
-  for (const component of candidates) {
-    if (port.stopped()) return;
-    const ready = await readyComponent(port, component, scores);
-    if (ready) available.push(ready);
-  }
-  if (!available.length || port.stopped()) return;
-  const claims = await port.claim(available.map(({ key }) => 'family:' + key));
-  const held = new Set(claims);
+  const work = settlementWork(first, sharedScores(initial));
+  const needsScore = needsMeaning(port, initial, first);
+  const departures = new Set([...first.departures.values()].map(({ input }) => input[0]));
+  const candidates = first.components.filter((component) =>
+    work.needsWork(component) || component.pairs.some(needsScore) || component.input.some((id) => departures.has(id)));
+  if (!candidates.length || port.stopped()) return;
+  const claims = await port.claim(candidates.map(({ key }) => 'family:' + key));
   try {
-    const mine = available.filter(({ key }) => held.has('family:' + key));
-    const pairs = mine.flatMap(({ pairs }) => pairs).filter(needsScore);
-    const scored = pairs.length ? await port.score?.(pairs, initial.familyScoreModels) : undefined;
-    if (scored) {
-      const existing = port.read().familyScoreModels.get(scored.model);
-      const rows = scoreRows(pairs.filter((pair) => !existing?.has(candidatePairKey(pair))), scored.scores);
-      if (rows.length && !port.stopped()) port.append({ kind: 'familyScores', model: scored.model, scores: rows });
-    }
-    for (const component of candidates) {
-      if (held.has('family:' + component.key)) await retryExhausted(port, component, restartReads);
-    }
-    await settleClaimed(port, view, held);
+    await settleClaimed(port, view, new Set(claims));
   } finally {
     if (claims.length) await port.release(claims).catch((error) => noted(error, 'releasing family claims'));
   }

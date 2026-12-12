@@ -336,7 +336,7 @@ it('replays family outcomes and score replacements without changing the document
   office.append('deal', { docId: 'a' });
   const outcome = {
     kind: 'family' as const, input: ['a', 'b'], fingerprint: 'fingerprint',
-    families: [], comparisons: [], scores: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+    families: [], comparisons: [], scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
   };
   office.appendFamily('deal', outcome);
   home.appendFamily('deal', { ...outcome, fingerprint: 'replacement' });

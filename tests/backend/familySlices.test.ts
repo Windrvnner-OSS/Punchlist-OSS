@@ -8,7 +8,6 @@ const { packSlices, readFamilySlice } = await import('../../src/backend/familySl
 type Pair = MeaningCandidatePair;
 const terms = ['cedar', 'maple', 'oak', 'pine'];
 const ample = 100_000;
-const work = { component: ample, deal: ample };
 
 function document(id: string, shut = false, tracked?: number) {
   const name = id + '.pdf';
@@ -28,7 +27,7 @@ function input(groups: string[][], pairs: Pair[], comparisonPairs: Pair[] = [], 
 it('packs overlapping groups with comparison sides as extra handles and defers components with shut documents', () => {
   const source = input([['a', 'b'], ['b', 'c'], ['d', 'shut']], [['a', 'b'], ['b', 'c'], ['d', 'shut']],
     [['compare', 'b'], ['compare', 'side']], 'shut');
-  const [slice, extra] = packSlices(source, ample, ample, work);
+  const [slice, extra] = packSlices(source, ample, ample);
   expect(extra).toBeUndefined();
   expect([...slice.primary.values()]).toEqual(['a', 'b', 'c']);
   expect([...slice.handles.values()]).toEqual(['a', 'b', 'c', 'compare', 'side']);
@@ -39,15 +38,10 @@ it('packs overlapping groups with comparison sides as extra handles and defers c
 });
 
 it.each([
-  ['input', 1, ample, work],
-  ['output', ample, 1, work],
-  ['component work', ample, ample, { component: 1, deal: ample }],
-  ['deal work', ample, ample, { component: ample, deal: 1 }],
-] as const)('keeps components over the %s limit separate', (kind, inputLimit, outputLimit, workLimit) => {
-  const onWorkLimit = vi.fn();
-  const source = { ...input([['a', 'b']], [['a', 'b']]), onWorkLimit };
-  expect(packSlices(source, inputLimit, outputLimit, workLimit)).toEqual([]);
-  if (kind.endsWith('work')) expect(onWorkLimit).toHaveBeenCalledWith(['a', 'b']);
+  [1, ample], [ample, 1],
+] as const)('leaves a pair for a model with enough room (%i, %i)', (inputLimit, outputLimit) => {
+  const source = input([['a', 'b']], [['a', 'b']]);
+  expect(packSlices(source, inputLimit, outputLimit)).toEqual([]);
 });
 
 it('packs 2,000 documents in bulk with exactly one primary occurrence each', () => {
@@ -64,7 +58,7 @@ const payload = (families: string[][] = [], comparisons: unknown[] = []) =>
 
 async function setup(pairs: Pair[] = [['a', 'b']], comparisonPairs: Pair[] = [], groups = [['a', 'b']]) {
   const source = input(groups, pairs, comparisonPairs);
-  const [slice] = packSlices(source, ample, ample, work);
+  const [slice] = packSlices(source, ample, ample);
   const evidence = source.evidence.filter((doc) => doc !== null);
   const checked = await readFamilyPairs(evidence, [...pairs, ...comparisonPairs], {
     text: async () => ({ text: terms.join(' '), pages: null }),
@@ -111,7 +105,7 @@ it('rejects and journals an invented handle', async () => {
 
 it('rejects handles from another slice', async () => {
   const source = input([['a', 'b'], ['c', 'd']], [['a', 'b'], ['c', 'd']]);
-  const [slice, second] = packSlices(source, 2200, ample, work);
+  const [slice, second] = packSlices(source, 2200, ample);
   expect(second).toBeDefined();
   const other = [...second.primary.keys()][0];
   await expect(readFamilySlice({ ...await setup(), slice }, async () => ({
@@ -179,7 +173,14 @@ it('retains checked version membership in an accepted slice outcome', async () =
 
 it('keeps a visible pair in a slice when another member is shut', () => {
   const source = input([['a', 'b', 'shut']], [['a', 'b'], ['b', 'shut']], [], 'shut');
-  const [slice] = packSlices(source, ample, ample, work);
+  const [slice] = packSlices(source, ample, ample);
   expect(slice?.pairs).toEqual([['a', 'b']]);
   expect([...slice.handles.values()]).toEqual(['a', 'b']);
+});
+
+it('accepts valid formatted JSON independently of the compact packing estimate', async () => {
+  const context = await setup();
+  const reply = JSON.stringify({ decisions: { families: [], comparisons: [] } }, null, 10);
+  await expect(readFamilySlice(context, async () => ({ text: reply })))
+    .resolves.toEqual({ families: [], comparisons: [] });
 });

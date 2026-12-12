@@ -729,14 +729,15 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   `familyGroups.ts` uses them to nominate connected components across folder layouts. `familySettlement.ts` checks
   rendition and revision evidence from nominated text and markup. `familyOrder.ts` establishes order from version
   and date evidence. A family records verified latest and last complete versions separately when established.
-- **Only unclear groups go to a bulk slice.** `familySlices.ts` packs whole components with tree context and
-  candidate sides within input, reply and work budgets. It checks the complete reply, handles and evidence before
-  saving an outcome. Unsupported or over-budget groups stay separate. Failed replies retry without saving an outcome.
-- **Families replay shared outcomes and scores.** The typed document-journal reader accepts family outcomes and
-  model-tagged pair scores only from `families-<install>-<deal>.jsonl` files and document observations from document
-  journal files. The outcome must match the current component and its evidence. A late score can reopen an accepted
-  or kept-separate outcome when it contradicts the checked evidence. A person's links override automatic grouping,
-  and each PC projects the result through its own access.
+- **Only unclear evidence goes to a bulk slice.** `familySlices.ts` packs candidates and their sides within the
+  model's input and reply limits. When a revision group exceeds those limits, the round batches its candidate pairs.
+  It checks the complete reply, handles and evidence before saving the result.
+- **Families replay checked pairs and settled groups.** The document journal accepts family outcomes and model-tagged
+  scores from `families-<install>-<deal>.jsonl` files. Each outcome covers the pairs it checked. Its fingerprint uses
+  only its members' evidence and saved score snapshot. A file this PC cannot read stays out of the current round and
+  is retried next round or after restart. Other readable pairs settle normally. A missing page read holds only the
+  comparison that needs those pages. Formats without family text are never nominated. Each PC applies its own access
+  when showing verified results, and explicit family links and unlinks take precedence.
 - **Descriptions share a retry policy.** One timer per deal tracks the earliest waiting retry. The watcher
   rebuilds that deadline from saved attempts, and deal deletion clears it. A dispatch without progress waits
   for a watcher tick unless the attempt changes (#434).

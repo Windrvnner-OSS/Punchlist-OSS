@@ -1,7 +1,6 @@
 /**
  * #2098 Recognition uses only checked evidence to identify a comparison, its original and its clean side.
- * Shared read failures leave those files separate and allow other checked pairs to settle.
- * PC-local unavailability defers publication of the component, preserving any previous outcome.
+ * A missing read leaves its comparisons pending while other checked pairs settle.
  * Promotion lets a comparison back latest only when it is the sole copy of the newest version.
  * Resolution chooses a readable rendition on this PC in blacklines.ts. Neither step can erase recognition.
  */
@@ -47,7 +46,7 @@ function conflicts(left: Pick<Read, 'doc'>, right: Read) {
 
 function passages(read: Read) {
   return (read.markup?.passages ?? []).flatMap(({ before, after, changes }) =>
-    changes.some(({ kind, text }) => kind === 'delete' && tokens(text).length)
+    changes.some(({ kind, text }) => (kind === 'delete' || kind === 'insert') && tokens(text).length)
     && tokens(after).length && tokens(before).join(' ') !== tokens(after).join(' ') ? [[before, after] as const] : []);
 }
 
@@ -85,6 +84,10 @@ function scopeAgainst(candidate: Read, draft: Read, before: boolean): Scope | un
   if (right >= PROVISIONAL_SIDE_COVERAGE && overlap >= draft.words.size * PROVISIONAL_SIDE_COVERAGE) return 'full';
 }
 
+function keepsOriginalContext(original: string, later: string) {
+  return (' ' + tokens(later).join(' ') + ' ').includes(' ' + tokens(original).join(' ') + ' ');
+}
+
 function bySide(candidate: Read, neighbors: readonly Read[], versions: Versions, before: boolean) {
   const sides = new Map<string, { read: Read; scope: Scope }>();
   const conflictingScopes = new Set<string>();
@@ -93,7 +96,9 @@ function bySide(candidate: Read, neighbors: readonly Read[], versions: Versions,
     if (!version || conflicting(title(candidate.doc), title(read.doc))) continue;
     const matches = before ? older(read, candidate) : !conflicts(read, candidate);
     if (!matches || !passages(candidate).every(([original, later]) =>
-      containsSide(read, before ? original : later) && !containsSide(read, before ? later : original))) continue;
+      containsSide(read, before ? original : later)
+      && (before ? !containsSide(read, later)
+        : !containsSide(read, original) || keepsOriginalContext(original, later)))) continue;
     const scope = scopeAgainst(candidate, read, before);
     if (!scope) continue;
     const previous = sides.get(version);
@@ -141,7 +146,7 @@ function fromMarkup(
 function laterText(read: Read, witness: Read): Read {
   let text = read.searchable;
   for (const [before] of passages(witness)) {
-    text = text.replace(' ' + tokens(before).join(' ') + ' ', ' ');
+    if (tokens(before).length) text = text.replace(' ' + tokens(before).join(' ') + ' ', ' ');
   }
   return { ...read, phrases: phrasesOf(tokens(text)) };
 }
@@ -151,7 +156,8 @@ function matchingRendition(first: Read, other: Read) {
     && !!pageCount(first) && !!pageCount(other) && !adversePages(first, other) && !adversePages(other, first)
     && !changedPageSubset(first, other) && !changedPageSubset(other, first)
     && nearTotal(textAgreement(laterText(first, first), laterText(other, first)))
-    && passages(first).every(([before, after]) => containsSide(other, before) && containsSide(other, after));
+    && passages(first).every(([before, after]) =>
+      (!tokens(before).length || containsSide(other, before)) && containsSide(other, after));
 }
 
 function changedDraftPages(original: Read, clean: Read) {
@@ -189,7 +195,8 @@ function pdfScope(candidate: Read, clean: Read, original: Read): Scope | undefin
 }
 
 function fromPdf(candidate: Read, neighbors: readonly Read[], versions: Versions): CheckedComparison | undefined {
-  if (candidate.doc.extension.toLowerCase() !== '.pdf') return;
+  if (candidate.doc.extension.toLowerCase() !== '.pdf' || !candidate.text?.pages?.length
+    || !propertiesAgree(candidate, candidate)) return;
   const hits = new Map<string, CheckedComparison>();
   const drafts = neighbors.filter((read) => versions.has(id(read)));
   for (const clean of drafts) {
@@ -263,27 +270,33 @@ export function unresolvedComparisonPairs(
   return nominated;
 }
 
-// #2098: Word pages are available on demand. A shown pair can still pass the covering check on re-read.
-export function missingComparisonPages(checked: readonly CheckedPair[], candidates: readonly (readonly string[])[]) {
-  const reads = new Map(checked.flat().map((read) => [id(read), read]));
+// #2098 An excerpt can have one clean side. Its native text can identify the need for page coverage.
+function possiblePartialScope(candidate: Read, draft: Read) {
+  const count = pageCount(candidate);
+  const full = pageCount(draft);
+  return !!count && !!full && count / full <= PROVISIONAL_CHANGED_PAGE_SHARE
+    && propertiesAgree(candidate, draft) && !conflicts(candidate, draft);
+}
+
+function pagesNeeded(candidate: Read, drafts: readonly Read[]) {
   const missing = new Set<string>();
-  const sides = new Map<string, Read[]>();
-  for (const [candidate, side] of candidates) {
-    const draft = reads.get(side);
-    if (!draft || hasMarkup(draft)) continue;
-    const list = sides.get(candidate) ?? [];
-    list.push(draft);
-    sides.set(candidate, list);
+  for (const draft of drafts) {
+    const needsPages = possiblePartialScope(candidate, draft)
+      || drafts.some((other) => pdfSides(candidate, draft, other) || pdfSides(candidate, other, draft));
+    if (!needsPages) continue;
+    if (!candidate.text?.pages) missing.add(id(candidate));
+    if (wordFile(draft.doc) && !draft.text?.pages) missing.add(id(draft));
   }
-  for (const [candidate, drafts] of sides) {
-    const read = reads.get(candidate);
-    if (read?.doc.extension.toLowerCase() !== '.pdf') continue;
-    for (const draft of drafts) {
-      if (!wordFile(draft.doc) || draft.text?.pages) continue;
-      if (drafts.some((other) => pdfSides(read, draft, other) || pdfSides(read, other, draft))) {
-        missing.add(id(draft));
-      }
-    }
+  return missing;
+}
+
+// #2098 A page read can hold a possible PDF attachment while its clean drafts settle as usual.
+export function missingComparisonPages(checked: readonly CheckedPair[], candidates: ReadonlySet<string>) {
+  const missing = new Map<string, Set<string>>();
+  for (const [candidate, neighbors] of neighborsOf(checked)) {
+    if (!candidates.has(id(candidate)) || candidate.doc.extension.toLowerCase() !== '.pdf') continue;
+    const required = pagesNeeded(candidate, neighbors.filter((draft) => !hasMarkup(draft)));
+    if (required.size) missing.set(id(candidate), required);
   }
   return missing;
 }
@@ -461,10 +474,10 @@ export async function checkAttachments(
   const ids = new Set(proposals.flatMap(({ candidate, original, clean }) => [candidate, original, clean]));
   const pairs = component.pairs.filter(([a, b]) => ids.has(a) || ids.has(b));
   const checked = await readFamilyPairs(component.evidence, pairs, sources, new Set(pairs.flat()));
-  const failed = new Set(checked.flat().filter(({ text }) => !text).map(({ doc }) => doc.docId));
+  const failed = new Set(checked.flat().filter(({ text }) => !text?.pages).map(({ doc }) => doc.docId));
   const prior = new Map(previous.flat().map((read) => [read.doc.docId, read]));
   const available = checked.map(([left, right]) => [
-    left.text ? left : prior.get(left.doc.docId)!, right.text ? right : prior.get(right.doc.docId)!,
+    left.text?.pages ? left : prior.get(left.doc.docId)!, right.text?.pages ? right : prior.get(right.doc.docId)!,
   ] as const);
   const grouped = groupRenditions(component.evidence, available);
   const { comparisons, marked } = checkComparisons(available, grouped);
@@ -479,5 +492,5 @@ export async function checkAttachments(
     }
     return record;
   });
-  return { attachments, failed };
+  return attachments;
 }

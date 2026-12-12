@@ -196,6 +196,6 @@ export function keepFamily(docs: ReturnType<typeof pc>['docs'], dealId: string, 
   docs.appendFamily(dealId, {
     kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
     families: [cleanFamilyDecision(ids.map((id) => [id]))],
-    comparisons: [], scores: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+    comparisons: [], scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
   });
 }

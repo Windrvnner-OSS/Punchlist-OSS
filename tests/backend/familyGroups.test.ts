@@ -27,7 +27,6 @@ it.each([100, 300, 2000])('keeps dated lineage amid %i documents sharing vocabul
   docs.push(doc('b', 'Harbor/01312025/Marked.pdf', { words: ['term1'] }));
   const result = proposeGroups(docs);
   expect(result.pairs).toContainEqual(['a', 'b']);
-  expect(result.wordPostingWork).toBeLessThanOrEqual(12000);
 });
 
 it('skips ubiquitous terms before expanding postings and counts a repeated term only once', async () => {
@@ -35,10 +34,10 @@ it('skips ubiquitous terms before expanding postings and counts a repeated term 
   const docs = Array.from({ length: 20 }, (_, index) => doc(String(index), `Area${index}/${index}.pdf`, {
     words: index < 2 ? ['agreement', 'obligations', 'zircon', 'zircon'] : ['agreement', 'obligations'],
   }));
-  expect(proposeGroups(docs)).toMatchObject({ pairs: [['0', '1']], wordPostingWork: 1 });
+  expect(proposeGroups(docs).pairs).toEqual([['0', '1']]);
 });
 
-it('ranks overlap, breaks ties by IDs, caps both endpoints and preserves independent edges', async () => {
+it('preserves all nominated word and structural edges in ID order', async () => {
   const proposeGroups = await propose();
   const docs = [
     doc('a', 'A/a.pdf', { words: ['zircon', 'copper'] }),
@@ -48,7 +47,7 @@ it('ranks overlap, breaks ties by IDs, caps both endpoints and preserves indepen
     doc('e', 'E/a.docx'),
     ...Array.from({ length: 16 }, (_, index) => doc(`other${index}`)),
   ];
-  const pairs = [['a', 'b'], ['a', 'c'], ['a', 'e'], ['b', 'c']];
+  const pairs = [['a', 'b'], ['a', 'c'], ['a', 'd'], ['a', 'e'], ['b', 'c'], ['b', 'd'], ['c', 'd']];
   expect(proposeGroups(docs).pairs).toEqual(pairs);
   expect(proposeGroups([...docs].reverse()).pairs).toEqual(pairs);
 });
@@ -134,31 +133,15 @@ it('requires a nominated rendition pair for each edge between collapsed versions
   expect(revisionGroups(pairs, versions)).toEqual([['a', 'b'], ['b', 'c'], ['c', 'd']]);
 });
 
-it('keeps an over-bound word component separate among 2,000 documents', async () => {
+it('keeps dense word and separate structural nominations among 2,000 documents', async () => {
   const proposeGroups = await propose();
   const docs = Array.from({ length: 1998 }, (_, index) => doc(String(index), `Area${index}/${index}.pdf`, {
     words: index < 200 ? ['dense', 'denseagain'] : undefined,
   }));
   docs.push(doc('a', 'Quiet.pdf'), doc('b', 'Quiet.docx'));
   const start = performance.now();
-  expect(proposeGroups(docs)).toMatchObject({ pairs: [['a', 'b']], groups: [['a', 'b']] });
-  expect(performance.now() - start).toBeLessThan(PROVISIONAL_FIXTURE_MS);
-});
-
-it('discards partial clique results when a 2,000-document component exceeds search work', async () => {
-  const { revisionGroups } = await import('../../src/backend/familyGroups');
-  const pairs: [string, string][] = [['alone-a', 'alone-b']];
-  // Complete multipartite core has exponentially many maximal cliques.
-  for (let left = 0; left < 36; left++) {
-    for (let right = left + 1; right < 36; right++) {
-      if (Math.floor(left / 3) !== Math.floor(right / 3)) pairs.push([String(left), String(right)]);
-    }
-  }
-  const versions = Array.from({ length: 1998 }, (_, index) => [String(index)]);
-  for (const [leaf] of versions.slice(36)) pairs.push(['0', leaf]);
-  versions.push(['alone-a'], ['alone-b']);
-  const start = performance.now();
-  expect(revisionGroups(pairs, versions)).toEqual([['alone-a', 'alone-b']]);
+  const { groups } = proposeGroups(docs);
+  expect(groups.map((group) => group.length)).toEqual([200, 2]);
   expect(performance.now() - start).toBeLessThan(PROVISIONAL_FIXTURE_MS);
 });
 
@@ -173,4 +156,29 @@ it('retains both candidate comparison sides and the direction of a smaller conta
   expect(proposeGroups(docs).comparisonPairs).toEqual([
     ['excerpt', 'a'], ['excerpt', 'b'], ['excerpt', 'full'], ['full', 'a'], ['full', 'b'],
   ]);
+});
+
+it('nominates all four word-only revisions', async () => {
+  const nominate = await propose();
+  const drafts = Array.from({ length: 4 }, (_, index) => doc('rev' + index, 'Draft' + index + '.pdf', {
+    words: ['repayment'],
+  }));
+  const room = [...drafts, ...Array.from({ length: 17 }, (_, index) => doc('other' + index))];
+  expect(nominate(room).groups).toContainEqual(['rev0', 'rev1', 'rev2', 'rev3']);
+});
+
+it('nominates word-only pairs in a ten-document room', async () => {
+  const nominate = await propose();
+  const docs = Array.from({ length: 10 }, (_, index) => doc(String(index), undefined, {
+    words: index < 3 ? ['repayment'] : [],
+  }));
+  expect(nominate(docs).pairs).toEqual([['0', '1'], ['0', '2'], ['1', '2']]);
+});
+
+it.each([109, 2000])('nominates all %i same-name revisions across folders', async (count) => {
+  const nominate = await propose();
+  const docs = Array.from({ length: count }, (_, index) => doc(String(index), index + '/Agreement.pdf'));
+  const { groups, pairs } = nominate(docs);
+  expect(groups.map((group) => group.length)).toEqual([count]);
+  expect(pairs).toHaveLength(count * (count - 1) / 2);
 });

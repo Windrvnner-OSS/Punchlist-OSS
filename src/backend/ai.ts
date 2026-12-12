@@ -1567,16 +1567,16 @@ export function nodeAi(o: AiOptions) {
     const { familyJournal, familyView, appendFamily, wholeDocumentText, familyMarkup } = o.docs;
     if (!familyJournal || !appendFamily || !wholeDocumentText || !familyMarkup
       || halted() || o.docs.indexing?.(dealId) || familyRuns.has(dealId)) return;
-    const run = descriptionWork(dealId, async () => {
-      await familyRound({
+    // #2098 Family presence probes wait for the active checklist to finish confirming its own sources.
+    const run = descriptionWork(dealId, () => inLane(dealId, () =>
+      familyRound({
         read: () => familyJournal(dealId),
-        retries: documentReads.familyRetries(dealId),
         append: (line) => appendFamily(dealId, line),
-        visible: async (ids) => {
-          const live = ids.filter((id) => !o.docs.goneRecords(dealId).some(({ docId }) => docId === id));
-          if (o.docs.closedFamilyDrafts?.(dealId, live).size) return false;
+        available: async (ids) => {
+          const closed = o.docs.closedFamilyDrafts?.(dealId, ids);
+          const live = ids.filter((id) => !closed?.has(id));
           const present = await o.docs.confirmPresent?.(dealId, live);
-          return !present || present.present.length === live.length;
+          return new Set(present?.present ?? live);
         },
         sources: {
           text: (id, comparisonPages) => wholeDocumentText(dealId, id, comparisonPages),
@@ -1596,8 +1596,7 @@ export function nodeAi(o: AiOptions) {
               keptFailure('family slice', dealId, new Error(`Unknown family handle ${handle}`)),
           };
         },
-      }, (journal) => familyView(dealId, journal));
-    }).finally(() => {
+      }, (journal) => familyView(dealId, journal)))).finally(() => {
       familyRuns.delete(dealId);
       documentReads.request(dealId);
     });

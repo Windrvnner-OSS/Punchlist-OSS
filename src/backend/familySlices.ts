@@ -10,9 +10,7 @@ import { retrier, type RetryOptions } from './retry';
 
 type Scope = 'full' | 'partial';
 export type ComparisonProposal = { candidate: string; scope: Scope; original: string | null; clean: string | null };
-type WorkLimit = { component: number; deal: number };
 type UnclearGroups = {
-  onWorkLimit?(ids: string[]): void;
   groups: readonly (readonly string[])[];
   evidence: readonly (Evidence | null)[];
   pairs: readonly Pair[];
@@ -28,12 +26,8 @@ export type FamilySlice = {
   handles: ReadonlyMap<string, string>;
   pairs: readonly Pair[];
   comparisonPairs: readonly Pair[];
-  outputBytes: number;
   knownHandles: ReadonlySet<string>;
 };
-
-// Task 8 measures packing work and the components deferred at each provisional limit.
-const PROVISIONAL_PACKING_WORK: WorkLimit = { component: 12_000, deal: 100_000 };
 
 const promptStart = [
   'Identify revisions of the same document. Keep unclear cases separate.',
@@ -109,14 +103,14 @@ function prepareComponent(
 
 type Prepared = ReturnType<typeof prepareComponent>;
 
-function makeSlice(parts: Prepared[], outputBytes: number, knownHandles: Set<string>): FamilySlice {
+function makeSlice(parts: Prepared[], knownHandles: Set<string>): FamilySlice {
   const handles = new Map(parts.flatMap(({ byId }) => [...byId].map(([id, handle]) => [handle, id] as const)));
   for (const handle of handles.keys()) knownHandles.add(handle);
   const primary = new Map(parts.flatMap(({ component, byId }) =>
     component.primary.map((id) => [byId.get(id)!, id] as const)));
   return {
     prompt: promptStart + parts.map(({ text }) => text).join(',') + ']',
-    handles, primary, outputBytes, knownHandles,
+    handles, primary, knownHandles,
     pairs: parts.flatMap(({ component }) => component.pairs),
     comparisonPairs: parts.flatMap(({ component }) => component.comparisons),
   };
@@ -124,7 +118,7 @@ function makeSlice(parts: Prepared[], outputBytes: number, knownHandles: Set<str
 
 /** Byte budgets conservatively estimate token usage and include the schema and comparison sides. */
 export function packSlices(
-  unclearGroups: UnclearGroups, inputLimit: number, outputLimit: number, workLimit = PROVISIONAL_PACKING_WORK,
+  unclearGroups: UnclearGroups, inputLimit: number, outputLimit: number,
 ): FamilySlice[] {
   const evidence = new Map(unclearGroups.evidence.flatMap((doc) => doc ? [[doc.docId, doc] as const] : []));
   const knownHandles = new Set<string>();
@@ -133,20 +127,12 @@ export function packSlices(
   let parts: Prepared[] = [];
   let inputBytes = inputEnvelope;
   let outputBytes = replyEnvelope;
-  let dealWork = workLimit.deal;
   let nextHandle = 1;
   for (const component of componentsOf(unclearGroups, (id) => evidence.has(id))) {
-    const work = component.ids.size ** 2 + component.pairs.length + component.comparisons.length;
-    if (work > dealWork || work > workLimit.component) {
-      dealWork = Math.max(0, dealWork - work);
-      unclearGroups.onWorkLimit?.([...component.ids]);
-      continue;
-    }
-    dealWork -= work;
     const part = prepareComponent(component, evidence, nextHandle, unclearGroups.scores);
     if (inputEnvelope + part.inputBytes > inputLimit || replyEnvelope + part.outputBytes > outputLimit) continue;
     if (inputBytes + part.inputBytes > inputLimit || outputBytes + part.outputBytes > outputLimit) {
-      slices.push(makeSlice(parts, outputBytes, knownHandles));
+      slices.push(makeSlice(parts, knownHandles));
       parts = [];
       inputBytes = inputEnvelope;
       outputBytes = replyEnvelope;
@@ -156,7 +142,7 @@ export function packSlices(
     outputBytes += part.outputBytes;
     nextHandle += part.byId.size;
   }
-  if (parts.length) slices.push(makeSlice(parts, outputBytes, knownHandles));
+  if (parts.length) slices.push(makeSlice(parts, knownHandles));
   return slices;
 }
 
@@ -176,10 +162,9 @@ function objectWith(value: unknown, keys: string[]): value is Record<string, unk
     && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 }
 
-function parseReply(reply: Reply, outputBytes: number) {
+function parseReply(reply: Reply) {
   if (reply.interrupted) throw new Error(reply.reason ?? 'Interrupted family slice reply');
   const text = reply.text.trim();
-  if (bytes(text) > outputBytes) throw new Error('Family slice reply exceeds its budget');
   const fence = /^```(?:json)?\r?\n([\s\S]*)\r?\n```$/.exec(text);
   let value: unknown;
   try {
@@ -256,7 +241,7 @@ function separateOverlaps(families: ReturnType<typeof checkFamily>[]) {
 }
 
 async function validateReply(context: SliceCheck, reply: Reply) {
-  const proposed = parseReply(reply, context.slice.outputBytes);
+  const proposed = parseReply(reply);
   const shown = new Set(context.slice.pairs.map(candidatePairKey));
   const shownComparisons = new Set(context.slice.comparisonPairs.map((pair) => JSON.stringify(pair)));
   const comparisons = proposed.comparisons.map((record) => checkComparison(context, record, shownComparisons));

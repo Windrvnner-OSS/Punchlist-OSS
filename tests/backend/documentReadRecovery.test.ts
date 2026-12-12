@@ -72,7 +72,7 @@ it('rebuilds a waiting non-PDF description on startup and retries it without a r
   }
 });
 
-it('retries a family read on the deal deadline before the next watcher tick', async () => {
+it('retries an unsettled family read on the next watcher round', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(start);
   const clock = () => new Date().toISOString();
@@ -96,13 +96,13 @@ it('retries a family read on the deal deadline before the next watcher tick', as
   });
   try {
     await deal(fixture.repo);
-    fixture.ai.describeSoon('d1', []);
+    fixture.ai.watchDeals();
     await fixture.ai.settled();
     expect(wholeDocumentText).toHaveBeenCalledTimes(2);
     expect(view(journal.read('d1')).outcomes).toEqual([]);
 
     readable = true;
-    await vi.advanceTimersByTimeAsync(control.timings.describeRest - 1);
+    await vi.advanceTimersByTimeAsync(control.timings.describeRest * 2 - 1);
     expect(wholeDocumentText).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1);
     await fixture.ai.settled();

@@ -105,7 +105,7 @@ function seedFamilyOutcomes(root: string, installId: string, dealId: string) {
     const families = [cleanFamilyDecision(component.input.map((id) => [id]))];
     journal.appendFamily(dealId, {
       kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
-      families, comparisons: [], scores: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+      families, comparisons: [], scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
     });
   }
 }

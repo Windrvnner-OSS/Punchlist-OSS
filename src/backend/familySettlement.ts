@@ -74,8 +74,12 @@ export async function readFamilyDocument(doc: Evidence, sources: Sources, includ
   const markup = await readEvidence(() => sources.markup(doc.docId), 'reading markup for family evidence');
   const comparisonPages = includePages || !!markup?.complete && markup.passages.some(({ changes }) =>
     changes.some(({ kind }) => kind === 'delete' || kind === 'insert'));
-  const text = markup === undefined ? null
+  let text = markup === undefined ? null
     : await readEvidence(() => sources.text(doc.docId, comparisonPages), 'reading text for family evidence') ?? null;
+  // #2098 A failed page conversion does not erase the native Word text used to compare clean revisions.
+  if (!text && comparisonPages && wordFile(doc) && !doc.tracked && !markup?.tracked && markup !== undefined) {
+    text = await readEvidence(() => sources.text(doc.docId, false), 'reading text for family evidence') ?? null;
+  }
   const extracted = tokens(text?.text ?? '');
   return {
     doc, text, markup: markup?.complete ? markup : null,
@@ -200,10 +204,16 @@ function comparisonCandidate(candidate: Read, draft: Read, coverage: number, dra
     (draftCoverage >= PROVISIONAL_RENDITION_AGREEMENT && coverage < PROVISIONAL_RENDITION_AGREEMENT);
 }
 
+function sameRenditionText(left: Read, right: Read) {
+  const text = (read: Read) => read.text?.text.trim().replace(/\s+/gu, ' ');
+  return text(left) === text(right);
+}
+
 function cleanPair([left, right]: CheckedPair, agreement: ReturnType<typeof textAgreement>, confirmed: boolean) {
   const a = left.doc;
   const b = right.doc;
-  if (!renditionFormats(a, b) || !nearTotal(agreement)) return false;
+  // #2098 Pagination may differ, but different terms cannot be the same version.
+  if (!renditionFormats(a, b) || !nearTotal(agreement) || !sameRenditionText(left, right)) return false;
   if (hasMarkup(left) || hasMarkup(right)) return false;
   if (adversePages(left, right) || adversePages(right, left) || excessWords(left, right) || excessWords(right, left)
     || changedPageSubset(left, right) || changedPageSubset(right, left)) return false;
@@ -250,7 +260,7 @@ export function groupRenditions(
       compared.add(side[0]);
     }
     if (sides.length) continue;
-    if (renditionFormats(pair[0].doc, pair[1].doc) && nearTotal(agreement)
+    if (renditionFormats(pair[0].doc, pair[1].doc) && nearTotal(agreement) && sameRenditionText(...pair)
       && !strongOrders(pair[0].doc, pair[1].doc).length) pending.push(ids);
   }
 
@@ -267,25 +277,32 @@ export function groupRenditions(
   }
   const versions = [...distinctDocuments(evidence).keys()].filter((id) => !compared.has(id))
     .map((id) => merged.get(id) ?? [id]);
-  const trackedSides = checked.flatMap(([left, right]) =>
-    [readableSide(left, right), readableSide(right, left)].filter((side) => side !== undefined),
-  );
-  return { versions: [...new Set(versions)], comparisonPairs: [...comparisons.values()], pending, trackedSides };
+  return { versions: [...new Set(versions)], comparisonPairs: [...comparisons.values()], pending };
+}
+
+function revisionWordAgreement([left, right]: CheckedPair) {
+  return distinctWordOverlap(left.words, right.words) / Math.max(1, left.words.size, right.words.size);
+}
+
+function revisionTextAgrees([left, right]: CheckedPair) {
+  if (!left.phrases.size || !right.phrases.size) return false;
+  // A shared template can dominate both the top words and the best meaning passage.
+  const agreement = textAgreement(left, right);
+  return Math.min(agreement.left, agreement.right) >= PROVISIONAL_REVISION_TEXT_AGREEMENT;
+}
+
+export function canScoreRevision(pair: CheckedPair) {
+  return !pair.some(hasMarkup) && revisionWordAgreement(pair) >= PROVISIONAL_WORDS_WITH_MEANING
+    && revisionTextAgrees(pair);
 }
 
 function revisionEvidence(
   pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>, mutual: ReadonlySet<string>,
 ) {
-  const [left, right] = pair;
-  if (!left.phrases.size || !right.phrases.size) return false;
-  const words = distinctWordOverlap(left.words, right.words) / Math.max(1, left.words.size, right.words.size);
-  if (scores.has(key) ? (!mutual.has(key) || scores.get(key)! < PROVISIONAL_MEANING_AGREEMENT
-    || words < PROVISIONAL_WORDS_WITH_MEANING) : words < PROVISIONAL_WORDS_ONLY) {
-    return false;
-  }
-  // A shared template can dominate both the top words and the best meaning passage.
-  const agreement = textAgreement(left, right);
-  return Math.min(agreement.left, agreement.right) >= PROVISIONAL_REVISION_TEXT_AGREEMENT;
+  const score = scores.get(key);
+  if (score !== undefined && score < PROVISIONAL_MEANING_AGREEMENT) return false;
+  const words = score !== undefined && mutual.has(key) ? PROVISIONAL_WORDS_WITH_MEANING : PROVISIONAL_WORDS_ONLY;
+  return revisionWordAgreement(pair) >= words && revisionTextAgrees(pair);
 }
 
 type Group = {
@@ -336,7 +353,8 @@ function settleGroup(
 }
 
 // #2098 A failed read cannot join a revision clique or change its mutual meaning neighbors.
-export const readablePairs = (pairs: readonly CheckedPair[]) => pairs.filter((pair) => pair.every(({ text }) => text));
+export const readablePairs = (pairs: readonly CheckedPair[]) =>
+  pairs.filter((pair) => pair.every(({ phrases }) => phrases.size));
 
 export function settleFamilies(
   evidence: readonly Evidence[], pairs: readonly CheckedPair[], scores: ReadonlyMap<string, number>,
@@ -363,10 +381,13 @@ export function settleFamilies(
     edges.set(versionKey, witnesses);
     if (!pending.has(key) && revisionEvidence(pair, key, scores, mutual)) positive.add(key);
   }
-  const groups = revisionGroups(nominated, grouped.versions).map(
-    (ids) => settleGroup(ids, versions, edges, byId, positive),
-  );
-  const decisionsForGroups = groups.filter(({ status }) => status === 'family')
+  const checkGroup = (ids: string[]) => settleGroup(ids, versions, edges, byId, positive);
+  const groups = revisionGroups(nominated, grouped.versions).map(checkGroup);
+  // #2098 An unchecked or rejected neighbor cannot undo a revision edge with independent evidence.
+  const verified = groups.every(({ status }) => status === 'family') ? groups
+    : revisionGroups(nominated.filter((pair) => positive.has(candidatePairKey(pair))), grouped.versions)
+      .map(checkGroup);
+  const decisionsForGroups = verified.filter(({ status }) => status === 'family')
     .map(({ versions, latest }) => cleanFamilyDecision(versions, latest));
   const groupedIds = new Set(decisionsForGroups.flatMap(({ versions }) => versions.map(({ id }) => id)));
   const renditionDecisions = grouped.versions.filter((ids) => ids.length > 1 && !groupedIds.has(ids[0]))
