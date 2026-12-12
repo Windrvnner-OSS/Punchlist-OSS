@@ -8,6 +8,7 @@
 export { stopAnswer } from './chatResearch';
 export { answerText } from './threads';
 export { convKey, type Scope } from './conversationScope';
-import { docKey } from '../domain/model';
+import { sourcePlaceKey } from '../domain/cite';
 
-export const pageKeyFor = (dealId: string, ref: { doc: string; docId: string; loc: string }) => `${dealId}|${docKey(ref)}|${ref.loc}`;
+export const pageKeyFor = (dealId: string, ref: { doc: string; docId: string; loc: string }) =>
+  sourcePlaceKey({ dealId, docId: ref.docId, loc: ref.loc });

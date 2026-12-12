@@ -135,3 +135,14 @@ it('caches the complete read failure without calling the document missing', asyn
   await ReadCitedPage.run(store, input);
   expect(store.get().pages[key]).toEqual({ kind: 'missing', message: 'Document missing' });
 });
+
+it('reuses a cached cell across equivalent worksheet citations (#2253)', async () => {
+  const { store, dealId, opts } = await dealWithCitation();
+  const doc = 'Capex.xlsx';
+  const ref = { dealId, doc, docId: mockDocId(dealId, doc), reuse: true };
+  const first = await ReadCitedPage.run(store, { ...ref, loc: 'Capex!B27' });
+  expect(first).toMatchObject({ ok: true, value: { kind: 'sheet', cell: 'B27' } });
+  opts.failures = new Set(['pageMissing']);
+  expect(await ReadCitedPage.run(store, { ...ref, loc: "'capex'!$B$27" })).toEqual(first);
+  expect(await ReadCitedPage.run(store, { ...ref, loc: 'Capex$!B27' })).toMatchObject({ ok: false });
+});

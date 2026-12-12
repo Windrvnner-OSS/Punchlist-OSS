@@ -1,14 +1,10 @@
-import { localYmd, type Question } from '../domain/model';
-import { cellValue, holds, readLogCells, unreadLogRow, type LogWrite, type UnreadLogCell } from '../domain/logWrite';
+import type { Question } from '../domain/model';
+import { cellValue, holds, unreadLogRow, type LogWrite, type UnreadLogCell } from '../domain/logWrite';
 import { ok } from '../domain/result';
 import type { ImportField } from '../domain/importExport';
 import { TakeFromQaLog } from './commands/qaLogs';
 import type { WrittenTable } from './qaLogFile';
 import type { Store } from './store';
-
-/** a question's cells as the log writes them, in the app's terms (readLogCells), dated by the app's clock */
-export const readCells = (store: Store, question: Question, cells: Record<string, string>) =>
-  readLogCells(question, cells, localYmd(store.services.clock.now()));
 
 type TakeTracking = Record<'held' | 'now' | 'changed', LogWrite['sent']>;
 
@@ -23,12 +19,9 @@ export async function takeLogEdits(
   dealRev: number,
   tracking: TakeTracking,
 ) {
-  const { taken, displaced, rowOf, unread } = plan;
+  const { taken, set, displaced, rowOf, unread } = plan;
   if (!Object.keys(taken).length) return ok(undefined);
   const before = questions.filter((question) => taken[question.id]);
-  const set = Object.fromEntries(before.map((question) => [
-    question.id, readCells(store, question, taken[question.id]),
-  ]));
   const source = { questions: Object.fromEntries(before
     .filter(({ id }) => store.get().questions[id])
     .map(({ id, rev }) => [id, rev])) };
@@ -62,8 +55,8 @@ function trackLogTake(
     }
     if (field === 'status' || field === 'priority' || field === 'response') cells.push({ field, value });
     // Do not mutate the write plan's cells. A deleted question can still be restored later.
-    const prior = held[id]?.[field];
     now[id] = { ...now[id] };
+    const prior = held[id]?.[field];
     if (prior === undefined) delete now[id][field];
     else now[id][field] = prior;
   }

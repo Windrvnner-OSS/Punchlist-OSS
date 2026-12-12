@@ -1,5 +1,6 @@
 import { LAYER_NAMES, LAYERS, type Item, type ItemFrom } from '../domain/checklist';
 import type { ChecklistRow } from '../ports';
+import { openFindingsByItem } from './itemStanding';
 import { itemStanding, type ItemKind, type State } from './state';
 
 const layerOrder: ItemFrom['layer'][] = [...LAYERS, 'deal'];
@@ -70,10 +71,12 @@ export function checklistRowsOf(state: State, dealId: string, checked: State['ch
     all: active.length + offRows.length, finding: 0, gone: 0, gap: 0, open: 0, person: 0, satisfied: 0,
     off: offRows.length,
   };
-  const kinds = new Map(active.map((row) => [row.id, itemStanding(state, dealId, row).kind]));
+  const flags = openFindingsByItem(state, dealId);
+  const standings = new Map(active.map((row) => [row.id, itemStanding(state, dealId, row, flags)]));
+  const kinds = new Map(active.map((row) => [row.id, standings.get(row.id)!.kind]));
   for (const row of active) counts[kinds.get(row.id)!]++;
   const itemOrder = new Map(own.map((item, index) => [item.id, index]));
-  return { active, offRows, counts, kinds, itemOrder };
+  return { active, offRows, counts, kinds, standings, itemOrder };
 }
 
 /** The rows in the Checklist's order: the deal's own items in their order, with none, by standing. */

@@ -39,6 +39,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
   const documents = inlineDocuments(o.convert);
   const transport = {
     upload: documents.upload,
+    prepareWorkbook: documents.prepareWorkbook,
     list: documents.list,
     remove: documents.remove,
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),

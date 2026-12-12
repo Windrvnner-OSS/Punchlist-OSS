@@ -17,7 +17,7 @@ import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
 import { qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
-import { foundAt, withPlaces } from './agentRun';
+import { foundAt, withEarlierCoverage, withPlaces } from './agentRun';
 import type { ChatDocumentRanking, Cited, DealDoc } from './agentKit';
 import { findAsk, noun, quoted, shorten } from './agentPrompts';
 import { oneLine } from '../domain/whitespace';
@@ -200,7 +200,11 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
     { withDeal: true, keepInvalid: true },
   );
   // what the helper opened was read by a model: it may be cited
-  for (const s of sent) run.open(s.dealId, s.rec);
+  const openedDocs = sent.map(({ dealId, rec, workbook }) => {
+    const opened = run.open(dealId, rec);
+    opened.workbook = withEarlierCoverage(opened.workbook, workbook);
+    return opened;
+  });
   const ids = run.idsOf(sources);
   const lines = sources.map((s, i) => {
     const note = s.dealId ? run.familyNote({ dealId: s.dealId, rec: s }) : '';
@@ -208,7 +212,7 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
     return `${ids[i]} ${s.loc}${quote}${note}`;
   });
   for (const s of sources) report.found.push(foundAt(s));
-  const opens = sent.map((s) => run.idOf(run.open(s.dealId, s.rec)));
+  const opens = openedDocs.map((doc) => run.idOf(doc));
   const says = text ? ` It says:\n${asData(withPlaces(text, ids, sources))}` : ' They say nothing about it.';
   const passages = lines.length ? `\nPassages:\n${asData(lines.join('\n'))}` : '';
   const page = pageLine('documents', asked, shown);

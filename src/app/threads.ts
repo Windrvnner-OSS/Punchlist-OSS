@@ -192,8 +192,13 @@ export function carriedThread(prior: readonly Pick<KeptMessage, 'role' | 'state'
   if (!last) return undefined;
   // The shared conversation log can supply a thread that bypassed the local schema.
   const { listedHandles, ...thread } = last;
+  const opened = Thread.shape.opened.safeParse(thread.opened);
+  if (!opened.success) {
+    noted(opened.error, 'reading stored model conversation documents');
+    return undefined;
+  }
   const handles = ListedHandles.parse(listedHandles);
-  return handles ? { ...thread, listedHandles: handles } : thread;
+  return { ...thread, opened: opened.data, ...(handles && { listedHandles: handles }) };
 }
 /** the action offered under an answer (#1054), as it is kept with the answer */
 const Offer = z.discriminatedUnion('kind', [

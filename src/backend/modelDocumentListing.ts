@@ -1,8 +1,12 @@
+import { failureText } from '../domain/result';
+import { isModelSheet, isStorableWorkbook } from './modelDocuments';
+import { wholeWorkbookPage, workbookRemainders } from './modelWorkbook';
 import { checklistRun } from './checklistRunState';
 import { excludedSources } from './checklistLosses';
 import { chatAttachments } from './chatAttachments';
 import { noted } from '../ports/errorNotes';
-import type { DealDoc, Sent } from './agentKit';
+import type { DealDoc, Sent, WorkbookProjection } from './agentKit';
+import type { WorkbookPage } from './modelWorkbook';
 import type { DocRecord } from './documents';
 import type { ChangeShare } from './limits';
 import type { Family } from './families';
@@ -20,11 +24,13 @@ interface Kinds {
   candidates: ReadonlyMap<string, Family[]>;
 }
 
+type ListingDoc = DocRecord & { workbook?: WorkbookPage };
 type RetryPath = (doc: DealDoc) => string;
 interface ListingPort {
   confirm?: ConfirmPresent;
+  projectWorkbook?: WorkbookProjection;
   missing: MissingSource;
-  load(dealId: string, docs: DocRecord[], model: string, mode: 'model', missing: MissingSource):
+  load(dealId: string, docs: ListingDoc[], model: string, mode: 'model', missing: MissingSource):
     Promise<Record<string, string>>;
   describe(dealId: string, ids: string[]): void;
   records(dealId: string): DocRecord[];
@@ -61,6 +67,7 @@ interface DealListing {
   retryPath: RetryPath;
   share: ChangeShare;
   chatEvidence: boolean;
+  workbookRanges: boolean;
 }
 
 function byDeal(sent: Sent[]): Map<string, Sent[]> {
@@ -75,7 +82,7 @@ function byDeal(sent: Sent[]): Map<string, Sent[]> {
 
 export function modelDocumentListing(port: ListingPort) {
   return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath, model: string,
-    chatEvidence = false) => {
+    chatEvidence = false, projectWorkbook?: WorkbookProjection) => {
     const comparisonNotices: string[] = [];
     const out: Listing = {
       files: [], lines: [], got: [], handles: new Set(), sources: [], parts: [], unavailable: new Map(),
@@ -83,7 +90,10 @@ export function modelDocumentListing(port: ListingPort) {
     // The passages this request lists are counted afresh (#1381).
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
-      await listDeal(port, { id, mine, model, chatEvidence, spansDeals, retryPath, share }, out, comparisonNotices);
+      const ready = await projectWorkbooks(mine, out, port.missing, projectWorkbook ?? port.projectWorkbook);
+      await listDeal(port, {
+        id, mine: ready, model, chatEvidence, spansDeals, retryPath, share, workbookRanges: !!projectWorkbook,
+      }, out, comparisonNotices);
     }
     const listing = [...out.lines, ...comparisonNotices].join('\n');
     const losses = checklistRun.getStore()?.losses;
@@ -94,17 +104,39 @@ export function modelDocumentListing(port: ListingPort) {
   };
 }
 
+async function projectWorkbooks(docs: Sent[], out: Listing, missing: MissingSource, project?: WorkbookProjection) {
+  if (!project) return docs;
+  const ready: Sent[] = [];
+  for (const doc of docs) {
+    if (doc.workbook || !isStorableWorkbook(doc.rec.name)) {
+      ready.push(doc);
+      continue;
+    }
+    const workbook = await project(doc);
+    if (workbook.ok) {
+      ready.push({ ...doc, workbook: workbook.value });
+    } else {
+      out.sources.push(doc);
+      const reason = failureText(workbook.error);
+      out.unavailable.set(sourceKey(doc.dealId, doc.rec.docId), reason);
+      missing(doc, reason);
+    }
+  }
+  return ready;
+}
+
 async function listDeal(
   port: ListingPort,
   input: {
     id: string; mine: Sent[]; model: string; chatEvidence: boolean;
-    spansDeals: boolean; retryPath: RetryPath; share: ChangeShare;
+    spansDeals: boolean; retryPath: RetryPath; share: ChangeShare; workbookRanges: boolean;
   },
   out: Listing,
   comparisonNotices: string[],
 ) {
   const { id, mine, model, chatEvidence, spansDeals, retryPath, share } = input;
-  const ids = await port.load(id, mine.map(({ rec }) => rec), model, 'model', (source, reason) => {
+  const docs = mine.map(({ rec, workbook }) => workbook ? { ...rec, workbook } : rec);
+  const ids = await port.load(id, docs, model, 'model', (source, reason) => {
     out.unavailable.set(sourceKey(source.dealId, source.rec.docId), reason);
   });
   // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
@@ -119,6 +151,7 @@ async function listDeal(
   if (!attached.length) return;
   const deal: DealListing = {
     id, ids, attached, records, kinds, hidden: kinds.candidates.size ? port.shut(id) : new Set(),
+    workbookRanges: input.workbookRanges,
     families: new Set(), handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
     retryPath, share, chatEvidence,
   };
@@ -147,12 +180,17 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
       + 'so its wording is proposed, not agreed.');
   }
   lines.push(...annotations);
+  if (deal.workbookRanges && doc.workbook?.remaining.length) {
+    lines.push(`Rectangles not shown for ${id}:`, ...workbookRemainders(id, doc.workbook));
+  }
   if (deal.kinds.pairs.has(rec.docId)) lines.push(listBlackline(port, deal, doc, out));
   const text = lines.join('\n');
   out.lines.push(text);
   out.files.push(file);
-  out.got.push(doc);
-  out.sources.push({ ...doc, file, listing: text, requires: cleanDependency(deal, rec) });
+  // Unprojected spreadsheet uploads carry the full grid (or the original CSV text).
+  const sent = !doc.workbook && isModelSheet(rec.name) ? { ...doc, workbook: wholeWorkbookPage() } : doc;
+  out.got.push(sent);
+  out.sources.push({ ...sent, file, listing: text, requires: cleanDependency(deal, rec) });
 }
 
 function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSource['requires'] {

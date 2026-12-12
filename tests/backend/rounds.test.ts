@@ -383,11 +383,11 @@ it('keeps both description failures in input order and drains the final group of
     claimedElsewhere: async () => new Map(),
     claim: async () => {},
     release: async () => { events.push('release'); },
-    send: async (_deal, id) => {
-      if (id === last) started.resolve();
-      return pending.get(id)?.promise ?? id;
+    review: async (_deal, { docId }) => {
+      if (docId === last) started.resolve();
+      await pending.get(docId)?.promise;
+      return { summary: 'read', keywords: [] };
     },
-    review: async () => ({ summary: 'read', keywords: [] }),
     describe: (_deal, id) => { events.push(id); },
     missed: () => { throw new Error('Unexpected missed description'); },
     unreachable: () => true,
