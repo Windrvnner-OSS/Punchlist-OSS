@@ -1588,6 +1588,20 @@ describe('a deal folder that is somewhere else on this PC', () => {
     // a different folder is refused; a partial copy is left to the person; the real one is taken
     const other = path.join(root, 'something else'); put(other, 'Unrelated.pdf', pdf('unrelated'));
     const wrong = await home.docs.mapFolder('d1', vdr, other); expect(!wrong.ok && wrong.error).toEqual({ kind: 'rejected', message: `None of the 5 documents checked are in ${other}. It is not the same folder.` });
+    // a candidate file that cannot be read is said so, not taken for "not the same folder"
+    const locked = path.join(root, 'locked'); put(locked, '01 Legal/Credit Agreement.pdf', FA);
+    const stat = fs.statSync.bind(fs);
+    const spy = vi.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+      if (String(target).startsWith(locked) && String(target).endsWith('.pdf')) throw Object.assign(new Error('file is locked'), { code: 'EBUSY' });
+      return (stat as (...a: unknown[]) => unknown)(target, ...rest);
+    }) as typeof fs.statSync);
+    try {
+      const refused = await home.docs.mapFolder('d1', vdr, locked).catch((error: unknown) => error);
+      expect((refused as Error).message).toContain('could not be checked');
+      expect(String((refused as Error).cause)).toContain('file is locked');
+    } finally {
+      spy.mockRestore();
+    }
     const part = path.join(root, 'partial'); put(part, '01 Legal/Credit Agreement.pdf', FA); put(part, '02 Technical/Energy Yield Report.pdf', EYR);
     expect(val(await home.docs.mapFolder('d1', vdr, part))).toEqual({ folder: vdr, matched: 2, checked: 5, saved: false });
     expect(await home.docs.matchFolder('d1', here)).toEqual([{ folder: vdr, matched: 5, checked: 5 }]);

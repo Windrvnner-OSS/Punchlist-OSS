@@ -84,7 +84,7 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, needsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
+import { chained, isKind, whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -766,7 +766,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       const at = insideRoot(candidate, d.rel);
       try {
         if (at !== null && fs.statSync(at).size === d.size && hashOf(at) === d.hash) matched++;
-      } catch (error) { noted(error, 'checking a document is still on disk'); /* not there */ }
+      } catch (error) {
+        // a file that is not there is a nonmatch; a file that cannot be read says so, not "not the same folder"
+        if (!isKind(error, 'ENOENT', 'ENOTDIR')) throw chained(`A document in ${candidate} could not be checked`, error);
+      }
     }
     saveHashes(true); return { folder, matched, checked: sample.length };
   }
