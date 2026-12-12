@@ -338,7 +338,7 @@ function resolutionPlace(source: NonNullable<ItemStanding['source']>): string {
 }
 
 /** A question eligible for close-out and the source of its item's settlement. */
-export interface Settled { q: Question; item: string; where: string }
+interface Settled { q: Question; item: string; where: string }
 /** Open questions whose active items are settled by evidence or a person's decision (#2). */
 export function settledQuestions(
   s: UnresolvedState, dealId: string,
