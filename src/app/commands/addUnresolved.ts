@@ -11,7 +11,7 @@ import { Question, DealId, QuestionId, FindingId } from '../../domain/model';
 import { numbering } from './questions';
 import { ok, fail, notFound, rejected, type Failure } from '../../domain/result';
 import {
-  dealQuestions, findingWorkstreamItemId, nextQuestionNumber, itemStanding, unresolvedTargets, type State,
+  dealQuestions, findingItem, findingWorkstreamItemId, nextQuestionNumber, itemStanding, unresolvedTargets, type State,
 } from '../state';
 import { canLinkUnresolved, isApprovedLink } from '../unresolvedLinks';
 import { openFindingsByItem } from '../itemStanding';
@@ -139,6 +139,10 @@ export const AddUnresolved = define<z.output<typeof AddUnresolvedInput>, z.input
     const name = (l: { linkedItem?: string; linkedFinding?: string }) => (l.linkedFinding ? `“${state.findings[l.linkedFinding]?.title ?? 'a finding'}”` : `“${(Array.isArray(state.checklists[d.id]) ? (state.checklists[d.id] as { id: string; text: string }[]).find((r) => r.id === l.linkedItem)?.text : state.items[l.linkedItem!]?.text) ?? 'an item'}”`);
     for (const l of [...input.add, ...input.link]) {
       if (l.linkedFinding && (state.findings[l.linkedFinding]?.dealId !== d.id || state.findings[l.linkedFinding].status !== 'open')) return fail(rejected(`${name(l)} is no longer an open finding on this deal`));
+      // #2280: The finding may name its item through a check row.
+      if (l.linkedFinding && findingItem(state, state.findings[l.linkedFinding])?.off) {
+        return fail(rejected('Its checklist item is turned off'));
+      }
       if (l.linkedItem && !onChecklist(state, d.id, l.linkedItem)) return fail(notFound('An item is no longer on this deal’s checklist', l.linkedItem));
     }
     // one question per point: a new question and a link, or two of either, for the same item or finding would ask it twice

@@ -795,8 +795,9 @@ export function nodeDocuments(o: DocumentsOptions) {
     try {
       const look = await pdfLook(fs.readFileSync(pdf), Infinity);
       const converted = pdf !== file ? info : undefined;
-      const units = look.texts && converted?.commentText ? [...look.texts, converted.commentText] : look.texts;
-      return { pages: look.pages, words: lookWords(dealId, doc.docId, units, index), converted, units };
+      const comments = converted?.commentText ? [converted.commentText] : [];
+      const words = lookWords(dealId, doc.docId, look.texts?.concat(comments), index);
+      return { pages: look.pages, words, converted, units: look.lineTexts?.concat(comments) };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
   const familySourceVisible = (dealId: string, docId: string) => !closedFamilyDrafts(dealId, [docId]).has(docId);
