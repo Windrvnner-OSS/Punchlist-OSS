@@ -148,6 +148,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A Q&A log update archives the file it replaces in the log folder's `01. Archive` subfolder,
   creating it if needed (#282).
 - A Q&A log update first archives the file it replaces and never deletes anything else.
+- A Q&A log update first archives the file it replaces and preserves its original at a recoverable name until the
+  archive is verified and publication is attempted. A successful save moves only its own verified redundant aside
+  into Moved workbooks, preserving open handles. Dated copies and failed partial copies are retained.
+  On a share without hard links, an interrupted publish can leave a partial workbook at the live name. The complete
+  staged copy is kept and named in the error. Receipt recovery never moves an occupied live name (#278).
+  Only the publisher retires its settled metadata and confirmed redundant stage. An unconfirmed stage stays until
+  someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).

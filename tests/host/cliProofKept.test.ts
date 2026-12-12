@@ -3,11 +3,12 @@
 // the next update; a row that reads like two others is placed by choice.
 import { processDeadlines } from '../setup/processDeadlines';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { RETAINED_EDIT_AGE } from '../../src/backend/qaLogFolder';
 import { windowsPath } from '../../src/domain/sheets';
+import { datedWorkbookNames } from '../backend/qaLogWorkingFiles';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { processTimeout } from './hostLifecycleHarness';
@@ -68,7 +69,9 @@ test('a kept edit on a row that reads like two others is placed where the person
   done(await pc.json('answer', 'questions', first.id, 'Done', '--deal', '1'));
   done(await pc.json('log', '--retry', '--deal', '1'));
   const archive = path.join(folder, '01. Archive');
-  const [entry] = readdirSync(archive);
+  const snapshots = datedWorkbookNames(archive).filter((name) => path.extname(name) === '.csv');
+  expect(snapshots).toHaveLength(1);
+  const [entry] = snapshots;
   const base = readFileSync(path.join(archive, entry));
 
   // someone's save, made from that archived version, was set aside by an update that raced it

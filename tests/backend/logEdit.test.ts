@@ -382,7 +382,7 @@ describe('which way a log is written', () => {
 describe.skipIf(!has)('updating a log where it is', () => {
   const setup = () => { const folder = tmp(); fs.mkdirSync(path.join(folder, 'Old versions')); fs.copyFileSync(counterpartyLog({ table: true }), path.join(folder, 'Lender A Q&A.xlsx')); return { folder, logs: nodeQaLogs({ convert: lo, now: () => new Date(2026, 10, 15, 16, 12) }) }; };
   const steps = [{ kind: 'cell' as const, row: 4, col: 2, value: 'Fabrikam' }];
-  it('updates a log in place and archives the original bytes without using Old versions', async () => {
+  it('updates a log in place and archives the original bytes in Old versions', async () => {
     const { folder, logs } = setup();
     const at = { folder, file: 'Lender A Q&A.xlsx' };
     const logPath = path.join(folder, at.file);
@@ -398,9 +398,16 @@ describe.skipIf(!has)('updating a log where it is', () => {
     expect(await logs.save(request)).toEqual({ ok: true, value: {
       status: 'written', archive: archiveName, stamp: sha256(fs.readFileSync(logPath)),
     } });
-    expect(fs.readdirSync(path.join(folder, 'Old versions'))).toEqual([]);
-    expect(fs.readdirSync(folder).sort()).toEqual(['01. Archive', at.file, 'Old versions']);
-    expect(fs.readFileSync(path.join(folder, '01. Archive', archiveName))).toEqual(originalBytes);
+    const versions = path.join(folder, 'Old versions');
+    const recovery = path.join(versions, 'Moved workbooks');
+    // An editor can still be writing through an open handle to the displaced workbook.
+    const asides = fs.readdirSync(recovery, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.old'));
+    expect(asides).toHaveLength(1);
+    const [aside] = asides;
+    expect(fs.readdirSync(folder).sort()).toEqual([at.file, 'Old versions'].sort());
+    expect(fs.readFileSync(path.join(aside.parentPath, aside.name))).toEqual(originalBytes);
+    expect(fs.readFileSync(path.join(versions, archiveName))).toEqual(originalBytes);
     const [log] = await lo.sheets!(logPath);
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);
     expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later' } });
