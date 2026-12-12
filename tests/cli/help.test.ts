@@ -7,7 +7,7 @@ import type { TypedRow } from '../../src/cli/resolve';
 const rows: TypedRow[] = [
   { name: 'questions', aliases: ['question'], entries: ['ListQuestions', 'GetQuestion'] },
   { name: 'deals', aliases: ['deal'], entries: ['ListDeals'] },
-  { name: 'planned things', aliases: [], entries: ['Later'], planned: true },
+  { name: 'local only', aliases: [], entries: [] },
 ];
 const described = (name: string, description: string, properties: object): EntryDescription => ({
   name, description, inputSchema: { type: 'object', properties },
@@ -26,11 +26,11 @@ const descriptions = [
 const positionals = { GetQuestion: ['question'] };
 const help = (row: TypedRow) => commandHelp(row, descriptions, positionals, 25);
 
-test('the top lists each typed command once, with its singular alias, and skips planned ones', () => {
+test('the top lists each typed command once, with its singular alias, and skips a row with no entry', () => {
   const text = topHelp(rows, descriptions);
   expect(text).toContain('questions (question)');
   expect(text.match(/^ +questions/gm)).toHaveLength(1);
-  expect(text).not.toContain('planned things');
+  expect(text).not.toContain('local only');
   expect(text).toContain('--format <text|json>');
 });
 

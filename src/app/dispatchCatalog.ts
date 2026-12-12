@@ -43,7 +43,7 @@ export type CatalogRequest = {
   includeActionPaths?: true;
 };
 export type ActionOutcome =
-  | ({ kind: 'command'; navigate?: string; workstream?: string } & CommandReceipt)
+  | ({ kind: 'command'; workstream?: string } & CommandReceipt)
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | ConfirmationPreview;
