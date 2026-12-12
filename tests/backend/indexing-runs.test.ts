@@ -76,7 +76,20 @@ function val<T>(result: Result<T>): T {
   expectOk(result);
   return result.value;
 }
-const watch = (m: any, d: string) => { const seen: string[] = []; const off = m.store.subscribe((s: any) => { const dd = s.deals[d]; if (!dd) return; const line = liveFolders(s, dd).map((f: any) => `${f.label}:${f.indexed}/${f.files}`).join(' ') + (s.ui.indexStalled.includes(d) ? ' STALLED' : '') + (s.ui.indexWaiting[d] ? ' wait=' + s.ui.indexWaiting[d] : '') + ' stage=' + dd.stage + (s.indexing[d] ? ' [live]' : ''); if (seen[seen.length - 1] !== line) seen.push(line); }); return { seen, off }; };
+const watch = (m: ReturnType<typeof make>, dealId: string) => {
+  const seen: string[] = [];
+  const off = m.store.subscribe((state) => {
+    const deal = state.deals[dealId];
+    if (!deal) return;
+    const folders = liveFolders(state, deal).map((folder) => `${folder.label}:${folder.indexed}/${folder.files}`);
+    const stalled = state.activity.indexStalled.includes(dealId) ? ' STALLED' : '';
+    const waiting = state.activity.indexWaiting[dealId];
+    const progress = state.indexing[dealId] ? ' [live]' : '';
+    const line = folders.join(' ') + stalled + (waiting ? ' wait=' + waiting : '') + ' stage=' + deal.stage + progress;
+    if (seen.at(-1) !== line) seen.push(line);
+  });
+  return { seen, off };
+};
 const until = async (ok: () => boolean, ms = 6000) => { for (let i = 0; i < ms / 20 && !ok(); i++) await sleep(20); return ok(); };
 
 describe('a run that loses the data room or the disk is a broken run, not a finished one', () => {
@@ -152,7 +165,7 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     try {
       breakAt = 5;                                              // the fifth record cannot be written: the run breaks in B
       await startIndexing(m.store, d, m.store.get().deals[d].folders);
-      expect(await until(() => !!m.store.get().ui.indexWaiting[d])).toBe(true);
+      expect(await until(() => !!m.store.get().activity.indexWaiting[d])).toBe(true);
       const at = liveFolders(m.store.get(), m.store.get().deals[d]).map((f: any) => `${f.label}:${f.indexed}/${f.files}`).join(' ');
       expect(at).toBe('A:3/3 B:2/4');                                                                       // where it stopped
       breakAt = Infinity;
@@ -177,7 +190,9 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
       await startIndexing(m.store, d, m.store.get().deals[d].folders.slice(-1));
       await sleep(900);
       const s = m.store.get();
-      expect(s.deals[d].stage).toBe('indexing'); expect(s.ui.indexWaiting[d]).toBe('away'); expect(s.ui.indexStalled).toContain(d);
+      expect(s.deals[d].stage).toBe('indexing');
+      expect(s.activity.indexWaiting[d]).toBe('away');
+      expect(s.activity.indexStalled).toContain(d);
       expect(liveFolders(s, s.deals[d]).map((f: any) => [f.label, f.indexed, f.files])).toEqual([['A', 3, 3], ['B', 0, 4]]);
       // the folder arrives: it is indexed without anyone pressing anything, and only then is the deal ready
       for (let i = 0; i < 4; i++) put(B, `b${i}.pdf`, pdf('beta ' + i));
@@ -383,7 +398,7 @@ describe('a folder taken off the deal part-way through its indexing', () => {
     try {
       breakAt = 1;                                                                          // the run breaks in A
       await startIndexing(m.store, d, m.store.get().deals[d].folders);
-      expect(await until(() => !!m.store.get().ui.indexWaiting[d])).toBe(true);
+      expect(await until(() => !!m.store.get().activity.indexWaiting[d])).toBe(true);
       breakAt = Infinity;
       on.splice(0, 1); await m.store.dispatch(RemoveFolder, { dealId: d, path: A });
       expect(await until(() => m.store.get().deals[d].stage === 'ready', 5000)).toBe(true);

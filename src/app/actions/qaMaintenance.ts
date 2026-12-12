@@ -7,7 +7,7 @@ import { CloseSettledQuestions } from '../commands/closeSettled';
 import { UndoImportId, UndoLastImport, undoLastImportPlan } from '../commands/importQuestions';
 import { undoChangeMessage } from '../commands/undo';
 import { operationChanged, readJournalOperation } from '../operationControls';
-import { settledChecklistAvailable, settledPreview, unreadChecklist } from '../settledView';
+import { settledChecklistAvailable, unreadChecklist } from '../settledView';
 import { settledQuestions, type State } from '../state';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -103,18 +103,14 @@ export async function prepareHostedUndoLastImport(
   });
 }
 
-function settledRows(state: State, dealId: string) {
+function settlementReview(state: State, dealId: string) {
   if (!settledChecklistAvailable(state, dealId)) return fail(rejected(unreadChecklist(state, dealId)));
-  const { close } = settledQuestions(state, dealId);
-  return ok(close.map(({ q, item, where }) => ({ questionId: q.id, n: q.n, text: q.text, item, where })));
+  const { close, left } = settledQuestions(state, dealId);
+  const rows = close.map(({ q, item, where }) => ({ questionId: q.id, n: q.n, text: q.text, item, where }));
+  return ok({ rows, left });
 }
 
-/** The settled-looking questions the close leaves out and why: reported by the Close Settled preview (#1739). */
-function leftOutRows(state: State, dealId: string) {
-  return settledPreview(state, dealId, new Set()).out.map(({ q, why }) => ({
-    questionId: q.id, n: q.n, text: q.text, why,
-  }));
-}
+type SettlementRows = Extract<ReturnType<typeof settlementReview>, { ok: true }>['value']['rows'];
 
 async function checklistReady(store: Store, { dealId }: Pick<PreviewInput, 'dealId'>) {
   const ready = await loadedDeal(store, dealId);
@@ -131,9 +127,11 @@ export const PreviewCloseSettledQuestions = defineAction({
   async run(store, input) {
     const ready = await checklistReady(store, input);
     if (!ready.ok) return ready;
-    const rows = settledRows(store.get(), input.dealId);
-    if (!rows.ok) return rows;
-    return ok({ ...paged(rows.value, input.page), out: paged(leftOutRows(store.get(), input.dealId), input.page) });
+    const reviewed = settlementReview(store.get(), input.dealId);
+    if (!reviewed.ok) return reviewed;
+    const { rows, left } = reviewed.value;
+    const out = left.map(({ q, why }) => ({ questionId: q.id, n: q.n, text: q.text, why }));
+    return ok({ ...paged(rows, input.page), out: paged(out, input.page) });
   },
 });
 
@@ -147,18 +145,15 @@ export async function prepareHostedCloseSettled(
     command: CloseSettledQuestions, input, submissionId,
     shouldConfirm: () => true,
     observe(state) {
-      const rows = settledRows(state, input.dealId);
-      if (!rows.ok) return rows;
-      const selected = rows.value.filter(({ questionId }) => picked.has(questionId));
+      const reviewed = settlementReview(state, input.dealId);
+      if (!reviewed.ok) return reviewed;
+      const selected = reviewed.value.rows.filter(({ questionId }) => picked.has(questionId));
       const affected = selected.map(({ questionId, text }) => ({
         kind: 'question' as const, id: questionId, label: text, rev: state.questions[questionId].rev,
       }));
       return ok({ affected, impact: selected, expects: settlementDependencies(state, input.dealId, picked) });
     },
-    impact: () => {
-      const rows = settledRows(store.get(), input.dealId);
-      return paged(rows.ok ? rows.value.filter(({ questionId }) => picked.has(questionId)) : [], 1);
-    },
+    impact: (_plan, observed) => paged(observed.impact as SettlementRows, 1),
   });
 }
 

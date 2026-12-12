@@ -16,7 +16,7 @@ import { AuditHistory } from './auditHistory';
 import {
   applyTarget, itemDealsTouched, prepareTargetReceipt, type TargetReceipt,
 } from './applyTarget';
-import { activityKeys, type HostActivity } from './hostActivity';
+import type { HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
 import { ActionKeys, commandBusy } from './actionKeys';
@@ -303,16 +303,13 @@ export class Store {
   }
 
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
-    this.ui(typeof patch === 'function' ? patch(this.state.activity) : patch);
+    const update = typeof patch === 'function' ? patch(this.state.activity) : patch;
+    this.set({ ...this.state, activity: { ...this.state.activity, ...update } });
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
-    const activityPatch = Object.fromEntries(activityKeys.flatMap((key) =>
-      Object.hasOwn(p, key) ? [[key, p[key]]] : []));
-    const activity = Object.keys(activityPatch).length ? { ...this.state.activity, ...activityPatch }
-      : this.state.activity;
-    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p } });
+    this.set({ ...this.state, ui: { ...this.state.ui, ...p } });
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;

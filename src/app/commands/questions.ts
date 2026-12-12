@@ -1,13 +1,13 @@
 import { citedFromModel } from '../../domain/cite';
 import { CitedValue, plainCited, sameCited } from '../../domain/citedValue';
 import { z } from 'zod';
-import { define, type Plan } from '../command';
+import { define, type Plan, type PlanCtx } from '../command';
 import {
-  Question, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, type Finding,
+  Question, QuestionField, QuestionId, DealId, FindingId, QuestionStatus, Priority, Tombstone, Source, type Finding,
 } from '../../domain/model';
 import { isRealDate } from '../../domain/dates';
 import {
-  editQuestionField, setQuestionStatus, setResponse, typedResponseEdit, checkQuestion, type QuestionField,
+  editQuestionField, setQuestionStatus, setResponse, typedResponseEdit, checkQuestion,
 } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { nextQuestionNumber, sharedNumbers, type State } from '../state';
@@ -18,8 +18,6 @@ import { changedElsewhere } from '../changedElsewhere';
 import { repeatedId } from '../repeatedIds';
 import { dealIdOf, scopeOfKey } from '../conversationScope';
 
-const Field = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'])
-  .describe('Which field of the question to change');
 const YMDorBlank = z.string().refine((v) => v === '' || isRealDate(v), 'Enter a real date as YYYY-MM-DD');
 
 /**
@@ -112,7 +110,7 @@ export const EditQuestionField = define({
   input: z.object({
     dealId: DealId,
     questionId: QuestionId,
-    field: Field,
+    field: QuestionField.describe('Which field of the question to change'),
     value: z.string().describe('The new value; dates are YYYY-MM-DD and priority is High, Medium, Low or blank'),
   }),
   targets: (_s, i) => [i.questionId],
@@ -121,7 +119,7 @@ export const EditQuestionField = define({
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     if ((input.field === 'received' || input.field === 'responded') && !YMDorBlank.safeParse(input.value).success) return fail(rejected('Enter a real date'));
     if (input.field === 'priority' && !Priority.safeParse(input.value).success) return fail(rejected('Priority is High, Medium or Low'));
-    const r = editQuestionField(q, input.field as QuestionField, input.value, { at: ctx.at, actor: ctx.actor });
+    const r = editQuestionField(q, input.field, input.value, { at: ctx.at, actor: ctx.actor });
     if (!r.ok) return r;
     if (!r.value.audit.length) return ok({ upserts: [], audit: [] });
     const chk = checkQuestion(r.value.record); if (!chk.ok) return chk;
@@ -162,6 +160,16 @@ export const RenumberQuestion = define({
   },
 });
 
+function questionStatusChange(question: Question, status: QuestionStatus, ctx: PlanCtx) {
+  const changed = setQuestionStatus(question, status, ctx);
+  if (!changed.ok) return changed;
+  const { record, audit } = changed.value;
+  return ok({
+    upsert: { kind: 'question' as const, record, expectedRev: question.rev },
+    audit: audit.map((entry) => ({ ...entry, recordId: question.id, dealId: question.dealId })),
+  });
+}
+
 export const SetQuestionStatus = define({
   name: 'SetQuestionStatus',
   description: 'Set a question to open, answered or closed',
@@ -175,13 +183,13 @@ export const SetQuestionStatus = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];
     if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-    const r = setQuestionStatus(q, input.status, { at: ctx.at, actor: ctx.actor });
+    const r = questionStatusChange(q, input.status, ctx);
     if (!r.ok) return r;
     if (!r.value.audit.length) return ok({ upserts: [], audit: [] });
     return ok({
       dealId: q.dealId,
-      upserts: [{ kind: 'question', record: r.value.record, expectedRev: q.rev }],
-      audit: r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: q.id, dealId: q.dealId })),
+      upserts: [r.value.upsert],
+      audit: r.value.audit,
       inverse: { command: 'SetQuestionStatus', input: { ...input, status: q.status } },
       message: `Q${q.n} marked ${input.status}`,
     });
@@ -217,16 +225,18 @@ export const SetQuestionsStatus = define({
   plan(state, input, ctx) {
     const repeated = repeatedQuestionRefusal(state, input.set.map(({ questionId }) => questionId));
     if (repeated) return fail(repeated);
-    const upserts = []; const audit = []; const back = [];
+    const upserts = [];
+    const audit = [];
+    const back = [];
     for (const { questionId, status } of input.set) {
       const q = state.questions[questionId];
       if (!q || q.dealId !== input.dealId) return fail(notFound('A question is no longer here', questionId));
-      const r = setQuestionStatus(q, status, { at: ctx.at, actor: ctx.actor });
+      const r = questionStatusChange(q, status, ctx);
       // biome-ignore lint/plugin: render-error allowance, area PR 14
       if (!r.ok) return fail(rejected(`Q${q.n}: ${r.error.message}`, q.id));
       if (!r.value.audit.length) continue;
-      upserts.push({ kind: 'question' as const, record: r.value.record, expectedRev: q.rev });
-      audit.push(...r.value.audit.map((a) => ({ ...a, kind: a.kind as any, recordId: q.id, dealId: q.dealId })));
+      upserts.push(r.value.upsert);
+      audit.push(...r.value.audit);
       back.push({ questionId, status: q.status });
     }
     if (!upserts.length) return ok({ upserts: [], audit: [] });
