@@ -235,9 +235,9 @@ function recordLogDisplacement(
   const applied = Object.entries(set).some(([field, value]) => displaced?.[field] !== undefined
     && holds(next, field, value));
   if (!applied) return;
-  const aside = keepDisplacedQuestion(question, next, actor, tombstones);
-  changes.upserts.push(...aside.upserts);
-  changes.entries.push(...aside.ids);
+  const writes = keepDisplacedQuestion(question, next, actor, tombstones);
+  changes.upserts.push(...writes);
+  changes.entries.push(...writes.map(({ record }) => record.id));
 }
 
 function logDisplacementEntries(entries: string[]) {
