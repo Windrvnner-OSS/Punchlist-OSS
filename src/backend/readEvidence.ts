@@ -129,7 +129,9 @@ type ReadFollowUp = {
   extra: (dealId: string) => Promise<DocRecord[]>;
 };
 
-export async function followUpEvidence({ deals, width, sent, must, extra }: ReadFollowUp) {
+export async function followUpEvidence({
+  deals, width, sent, must, extra,
+}: ReadFollowUp) {
   const half = Math.ceil(width / 2);
   const room = Math.max(1, Math.ceil(half / deals.length));
   const selected = new Set(sent.map(({ rec }) => rec.docId));

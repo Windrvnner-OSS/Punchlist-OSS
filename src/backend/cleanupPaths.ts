@@ -50,15 +50,22 @@ export function cleanupPaths(at: string): string[] {
 
 /** #2156: A recursive removal affects both its root and all descendants. */
 export function overlapsCleanup(at: string, protectedPaths: readonly string[]): boolean {
-  return protectedPaths.length > 0 && cleanupPaths(at).some((candidate) =>
+  return protectedPaths.length > 0 && cleanupSpellingsOverlap(cleanupPaths(at), protectedPaths);
+}
+
+function cleanupSpellingsOverlap(candidates: readonly string[], protectedPaths: readonly string[]): boolean {
+  return candidates.some((candidate) =>
     protectedPaths.some((root) => atOrInside(candidate, root) || atOrInside(root, candidate)));
 }
 
 /** Compare the path as selected and through its aliases against each protected root. */
 export function checkedFolderOverlap(label: string, folder: string, roots: readonly string[]): string | null {
+  let candidates: string[] | undefined;
   for (const root of roots) {
     try {
-      if (overlapsCleanup(folder, cleanupPaths(root))) {
+      const protectedPaths = cleanupPaths(root);
+      candidates ??= cleanupPaths(folder);
+      if (cleanupSpellingsOverlap(candidates, protectedPaths)) {
         return `${label} "${folder}" overlaps Punchlist storage "${root}".`;
       }
     } catch (error) {

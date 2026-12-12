@@ -3,7 +3,7 @@
  * Recent reads are kept so repeated citations share the same text. A failed read is tried again.
  */
 import fs from 'node:fs';
-import { pageOf } from '../domain/cite';
+import { pageSpanOf } from '../domain/cite';
 import { cellPlace, cellText, CSV_SHEET, sameSheetName, type Sheet } from '../domain/sheets';
 import { control } from '../control';
 import { pdfPageTexts } from './pdfText';
@@ -83,12 +83,13 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
     if (!from.paged(doc.name)) {
       return cellText(await keptRead(sheetsKept, doc.docId, () => from.sheetsOf(at, doc)), loc);
     }
-    const page = pageOf(loc);
-    if (page === null) return null;
+    const span = pageSpanOf(loc);
+    if (span === null) return null;
     if (usesWordQuoteText(doc.name)) {
       const read = (file: string) => readWordText(file, doc.name, from.wordTextOf);
       return await keptRead(wordsKept, docId, () => from.withVerifiedFile?.(doc, at, read) ?? read(at));
     }
-    return (await pagesOf(dealId, doc, at))[page - 1] ?? null;
+    const pages = (await pagesOf(dealId, doc, at)).slice(span.from - 1, span.to);
+    return pages.length ? pages.join('\n') : null;
   };
 }

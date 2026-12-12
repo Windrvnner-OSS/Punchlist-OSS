@@ -100,12 +100,14 @@ it('keeps the reported standings until the checklist rows arrive, including afte
   expect(checklistStandingCounts(state, dealId)).toMatchObject({ all: 2160, gap: 1, open: 21 });
 });
 
-it('shows a completed checklist with new active items even when progress is missing or reports zero', () => {
+it('counts open findings on new active items even when progress is missing or reports zero', () => {
   const state = checklistDeal();
   for (const item of Object.values(state.items)) item.off = false;
   state.checklists[dealId] = [];
-  const expected = { all: 2160, open: 2160, off: 0, toResolve: 0, settled: 0 };
-  expect(checklistRows(state, dealId).counts).toMatchObject({ all: 2160, open: 2160, off: 0 });
+  // #2278: Of 120 findings naming items, one was closed and one deleted.
+  const counts = { all: 2160, open: 2042, finding: 118, off: 0 };
+  const expected = { ...counts, toResolve: 118, settled: 0 };
+  expect(checklistRows(state, dealId).counts).toMatchObject(counts);
   delete state.progress[dealId];
   expect(checklistStandingCounts(state, dealId)).toMatchObject(expected);
   state.progress[dealId] = { folders: [], checklist: { items: 0, findings: 0, gaps: 0, unsettled: 0, satisfied: 0 } };

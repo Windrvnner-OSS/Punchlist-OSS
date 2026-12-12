@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { chained, whenSettled } from '../domain/errors';
 import { errorText } from '../domain/result';
-import { parseCsvPaced, type Sheet, type SheetEdit } from '../domain/sheets';
+import { hasCompoundHeader, hasZipHeader, parseCsvPaced, type Sheet, type SheetEdit } from '../domain/sheets';
 import type { ChangeList, Converter, ConvertInfo } from './convert';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import { editJob, MACRO, readChangeList } from './officeMacro';
@@ -53,12 +53,12 @@ function looksRight(file: string): boolean {
   } catch (error) {
     throw chained('Reading the file head', error);
   }
-  const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
+  const bytes = head.subarray(0, n);
   if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.ppsm', '.pptm', '.odt', '.odp'].includes(ext)) {
-    return starts(0x50, 0x4b, 0x03, 0x04);
+    return hasZipHeader(bytes);
   }
-  if (['.doc', '.dot', '.ppt', '.pps'].includes(ext)) return starts(0xd0, 0xcf, 0x11, 0xe0);
-  if (ext === '.rtf') return starts(0x7b, 0x5c, 0x72, 0x74, 0x66);
+  if (['.doc', '.dot', '.ppt', '.pps'].includes(ext)) return hasCompoundHeader(bytes);
+  if (ext === '.rtf') return bytes.toString('latin1', 0, 5) === '{\\rtf';
   return true;
 }
 
