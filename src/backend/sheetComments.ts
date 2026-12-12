@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { isSheetName } from '../domain/sheets';
+import { isWorkbookName } from '../domain/sheets';
 import type { Converter } from './convert';
 import { decodeCellText } from '../domain/cellText';
 import { chained } from '../domain/errors';
@@ -17,7 +17,7 @@ export async function workbookComments(
   file: string, previewWorkbook: Converter['previewWorkbook'], bytes?: Uint8Array,
 ): Promise<CellComment[]> {
   if (COMMENT_WORKBOOK.test(file)) return sheetComments(bytes ?? fs.readFileSync(file));
-  if (!isSheetName(file) || /\.csv$/i.test(file)) return [];
+  if (!isWorkbookName(file)) return [];
   if (!previewWorkbook) throw new Error('No workbook converter is available to read cell notes');
   return sheetComments(await previewWorkbook(file));
 }

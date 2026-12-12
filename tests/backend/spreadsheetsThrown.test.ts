@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { libreOfficeConverter } from '../../src/backend/libreOfficeConverter';
 import type { Converter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { logLayoutChanged } from '../../src/domain/qaLogLayout';
-import { libreOfficeSheets } from '../../src/backend/spreadsheets';
+import { directXlsx, libreOfficeSheets } from '../../src/backend/spreadsheets';
 
 const ZIP = new Uint8Array([0x50, 0x4b, 3, 4]);
 const boom = async () => { throw new Error('boom'); };
@@ -76,4 +77,46 @@ describe('explicit spreadsheet tabs', () => {
       fs.rmSync(folder, { recursive: true, force: true });
     }
   });
+});
+
+it.each([
+  ['list.docx', 'PK,Question'],
+  ['list.doc', '\xd0\xcf ordinary text'],
+])('rejects a checklist named %s with only a partial package signature', async (name, text) => {
+  const bytes = Buffer.from(text, 'latin1');
+  expect(refusal(await codec().text!(bytes, name))).toEqual({
+    kind: 'invalid', message: 'That file could not be read',
+  });
+});
+
+it('refuses a workbook with only a partial package signature', async () => {
+  expect(refusal(await codec().read(Buffer.from('PK,Question'), 'log.xlsx'))).toEqual({
+    kind: 'invalid', message: 'That file could not be read as a spreadsheet',
+  });
+});
+
+it('does not send a PK text file to the direct Excel editor', () => {
+  expect(directXlsx('.xlsx', Buffer.from('PK,Question'))).toBe(false);
+});
+
+it.each([
+  'tests/fixtures/excel-1900.xlsx',
+  'tests/backend/fixtures/SheetFormatting.xls',
+])('refuses a genuine workbook with a CSV name (%s)', async (fixture) => {
+  const bytes = fs.readFileSync(fixture);
+  expect(refusal(await codec().read(bytes, 'log.csv'))).toMatchObject({
+    kind: 'invalid', message: expect.stringContaining('workbook saved with a .csv name'),
+  });
+});
+
+it('refuses a legacy Word file with only the first half of its compound signature', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-signature-'));
+  const file = path.join(dir, 'list.doc');
+  try {
+    fs.writeFileSync(file, Uint8Array.of(0xd0, 0xcf, 0x11, 0xe0));
+    const converter = libreOfficeConverter({ soffice: path.join(dir, 'unused'), profile: path.join(dir, 'profile') });
+    await expect(converter.changes!(file)).rejects.toThrow('the file is not what its name says');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

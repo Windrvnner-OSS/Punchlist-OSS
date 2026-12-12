@@ -5,6 +5,7 @@ import path from 'node:path';
 import { control, SERVICE } from '../control';
 import type { Converter } from './convert';
 import { workbookComments } from './sheetComments';
+import { isSheetName, isWorkbookName } from '../domain/sheets';
 import { expected } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { convertedOnce } from './convertedOnce';
@@ -24,9 +25,9 @@ type DocumentFile = { name: string; bytes: Uint8Array };
 const NATIVE_WORKBOOK = /\.xls[xm]$/i;
 
 /** Workbook names that storable reads as a grid. CSV is already text. */
-export const isStorableWorkbook = (name: string): boolean => /\.(xlsx|xlsm|xlsb|xls|ods)$/i.test(name);
+export const isStorableWorkbook = isWorkbookName;
 
-export const isModelSheet = (name: string): boolean => isStorableWorkbook(name) || /\.csv$/i.test(name);
+export const isModelSheet = isSheetName;
 
 function sourceOrder(sheets: Sheet[], bytes: Uint8Array): Sheet[] {
   const zip = readZip(bytes);
