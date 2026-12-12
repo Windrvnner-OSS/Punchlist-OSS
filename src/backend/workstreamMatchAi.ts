@@ -12,7 +12,7 @@ import { isCutOff } from './limits';
 import { inParts } from './parts';
 
 /** an item as the model is shown it: its wording and the headings it sits under */
-export interface WorkstreamItem { text: string; section?: string; subsection?: string }
+interface WorkstreamItem { text: string; section?: string; subsection?: string }
 
 const handleOf = (n: number): string => `W${n}`;
 const headingOf = ({ section, subsection }: WorkstreamItem): string =>
@@ -34,7 +34,7 @@ function shownItems(part: WorkstreamItem[]): string {
   return lines.join('\n');
 }
 
-export function workstreamPrompt(part: WorkstreamItem[], workstreams: readonly string[]): string {
+function workstreamPrompt(part: WorkstreamItem[], workstreams: readonly string[]): string {
   return [
     'These are items of a due diligence checklist for project-finance deals, each under the heading it sits in.',
     'Each item starts with its handle in square brackets, such as [W12]; the handle is not part of the item.',
@@ -50,7 +50,7 @@ export function workstreamPrompt(part: WorkstreamItem[], workstreams: readonly s
  * The answers as places in the part, in the list's own spelling. An unknown handle or a name off the list is dropped,
  * and a handle answered twice with different names is unresolved, so it is left out.
  */
-export function workstreamReply(
+function workstreamReply(
   reply: { items?: unknown }, count: number, workstreams: readonly string[],
 ): Map<number, string> {
   const got = new Map<number, string>();
@@ -99,7 +99,7 @@ export async function matchPart(
 }
 
 /** What `matchWorkstreams` needs from its service: the model's limits and its JSON reply for a prompt. */
-export interface MatchService {
+interface MatchService {
   size: (items: WorkstreamItem[]) => number;
   ask: (prompt: string) => Promise<Reply>;
 }

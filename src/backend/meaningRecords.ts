@@ -7,7 +7,7 @@ import { orderMeaning } from './meaningRanking';
 import { serialQueue, type MeaningSearch } from './meaningSearch';
 
 export type RecordKind = 'qa' | 'findings' | 'asked';
-export type MeaningRecord = { id: string; text: string };
+type MeaningRecord = { id: string; text: string };
 export type RecordScores = ReadonlyMap<string, number>;
 type Scope = { queue: ReturnType<typeof serialQueue>; indexed?: ReadonlySet<string> };
 
