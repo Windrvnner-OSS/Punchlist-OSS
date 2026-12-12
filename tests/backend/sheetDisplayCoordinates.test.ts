@@ -7,6 +7,10 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { partText, readZip } from '../../src/backend/zipParts';
+import { inlineDocuments } from '../../src/backend/inlineDocuments';
+import { directWorkbookReader } from '../../src/backend/modelDocuments';
+import { modelService } from '../../src/backend/model';
+import { tokenHolder } from '../../src/backend/signInToken';
 import { colName } from '../../src/domain/sheets';
 import { coordinateWorkbook, pagingWorkbook, worksheetPart } from './fixtures/sheetDisplayWorkbook';
 import { hasOffice, soffice } from './officePrerequisites';
@@ -71,9 +75,55 @@ it.skipIf(!hasOffice)('keeps display CSV on source coordinates', async () => {
     expect(grid.slice(0, 2).flat().filter((text) => text !== '')).toEqual([]);
     expect(grid.flatMap((row) => row.slice(0, 2)).filter((text) => text !== '')).toEqual([]);
     expect(grid[4]?.[4]).toBe(expected.E5);
+    const inline = inlineDocuments(converter);
+    const id = await inline.upload({ name: 'SheetDisplayCoordinates.xlsx', bytes });
+    const [text] = inline.parts([id], (file) => file.data);
+    expect(text).toContain('3: \t\tBefore hidden column\tIn hidden column');
+    expect(text).toContain('5: \t\t\t\tMerge anchor');
     for (const [row, column] of [[4, 5], [5, 4], [5, 5]]) {
       expect(grid[row]?.[column] ?? '', `${colName(column)}${row + 1}`).toBe('');
     }
+  });
+}, processTimeout);
+
+it.skipIf(!hasOffice)('numbers direct workbook rows at source coordinates and preserves North text', async () => {
+  const file = { name: 'Numbered.xlsx', bytes: coordinateWorkbook(true) };
+  await withWorkbook(file.name, file.bytes, async (source, converter) => {
+    const direct = await directWorkbookReader(converter)(file);
+    expect(direct).toMatchObject({ ok: true });
+    if (!direct.ok) throw new Error(JSON.stringify(direct.error));
+    const rows = direct.value.text.split(/\r?\n/).slice(4);
+    expect(rows.map((row) => row.replace(/\t+$/, ''))).toEqual([
+      '1: ',
+      '2: ',
+      '3: \t\tBefore hidden column\tIn hidden column',
+      '4: \t\tIn hidden row',
+      '5: \t\t\t\tMerge anchor',
+      '6: \t\tFirst line',
+      'Second line',
+      '7: \t\t\t\t\t\t1,234.50',
+    ]);
+
+    const uploads: string[] = [];
+    const { service } = modelService({
+      service: 'north',
+      address: 'https://north.example.test',
+      token: tokenHolder({ token: 'test-token' }),
+      convert: converter,
+      fetch: async (_input, request) => {
+        const body = request?.body;
+        if (!(body instanceof FormData)) throw new Error('Expected a multipart upload');
+        const upload = body.get('file');
+        if (!(upload instanceof File)) throw new Error('Expected a file in the upload');
+        uploads.push(await upload.text());
+        return Response.json({ id: 'file', status: 'processed' });
+      },
+    });
+    await service.upload(file);
+    // Before direct workbook numbering, North received the display CSV grid as tab-separated text.
+    const [display] = await converter.sheets!(source, true);
+    const legacyRows = display.grid.map((row) => row.join('\t'));
+    expect(uploads).toEqual([['Sheet "Display"', ...legacyRows].join('\n')]);
   });
 }, processTimeout);
 

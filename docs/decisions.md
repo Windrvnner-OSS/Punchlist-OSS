@@ -147,7 +147,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
-- A Q&A log update first archives the file it replaces and never deletes anything else.
+- A Q&A log update first archives the file it replaces and preserves its original at a recoverable name until the
+  archive is verified and publication is attempted. A successful save moves only its own verified redundant aside
+  into Moved workbooks, preserving open handles. Dated copies and failed partial copies are retained.
+  On a share without hard links, an interrupted publish can leave a partial workbook at the live name. The complete
+  staged copy is kept and named in the error. Receipt recovery never moves an occupied live name (#278).
+  Only the publisher retires its settled metadata and confirmed redundant stage. An unconfirmed stage stays until
+  someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
@@ -540,9 +546,22 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   next rounds, even when the model asks for nothing more.
 - Decision: A request refused as too long never drops a document: the part set aside is read in a later round, or the
   read fails with the provider's error and the names of the unread documents.
+- Decision: Direct workbook reads show a sheet outline and worksheet row numbers. A workbook within
+  `limits.workbookCells` (default 2,000) goes whole. A larger workbook starts with the first page and names
+  unshown rectangles (#2248).
+- Decision: An agent read, draft, memo, reassessment, key-information lookup, folder batch, checklist check,
+  finding verification, document description, or report classification can request cells by document handle, sheet,
+  rows, and columns.
+  The read continues until the model requests nothing new (#2248).
+- Decision: Issues-list imports and report reads request every remaining workbook rectangle and join the results.
+  Places must be in the grid sent for their round. Upload-and-index routes retain the full grid and comments (#2248).
+- Decision: Very large issues lists (around 100,000 rows) get no special handling; they read through the same range
+  method as every other workbook. This is a known limit (#2248).
+- Decision: Spreadsheets are read by the outline, a first range and ranges the model names. There is no code
+  sandbox for spreadsheets and no full-text send of a large workbook (#2248).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
-  at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
+  at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
@@ -1000,7 +1019,8 @@ These decisions are built and wait to be confirmed:
   a reporting label.
   Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
   The sweep considers each period's current report (#432).
-- An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
+- Issues lists and advisor reports are read in full, joining every workbook range for direct reads (#1026, #2248).
+  Each issues-list point retains its exact words, spacing and line breaks (#1059). Each report issue cites its place.
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
 - Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides
