@@ -2,7 +2,7 @@ import { readUnits, renderUnits, UNIT_SHAPE } from './citationUnits';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { checkPassageCitations, completePassages } from './quoteCheck';
-import { markerPieces } from '../domain/cite';
+import { markerPieces, sourcePlaceKey } from '../domain/cite';
 import { control } from '../control';
 import { PARAGRAPH_SEAM } from './lenient';
 import { fitCountedEntries } from './countedPresentation';
@@ -266,9 +266,8 @@ export class FolderPass {
     }
     const ids = this.run.idsOf(sources);
     const handles = cited.map((doc) => this.run.idOf(doc)).join(', ');
-    const places = [...new Set(sources.map((source, index) => `${ids[index]} ${source.loc}`))];
+    const { places, unmarked } = folderPlaces(text, ids, sources);
     const excerpt = withPlaces(text, ids, sources);
-    const unmarked = places.filter((place) => !excerpt.includes(`[${place}]`));
     const otherPlaces = unmarked.length ? `\nPassages at ${unmarked.join(', ')}.` : '';
     this.findings.push({
       full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}`,
@@ -382,4 +381,18 @@ export function readCoverage(read: number, requested: number): string {
 /** a step done, with its result */
 function finish(step: ResearchStep, result: string): void {
   Object.assign(step, { result, done: true });
+}
+
+/** List each cell once, even when a marker uses another spelling of the same address (#2253). */
+function folderPlaces(text: string, ids: string[], sources: Source[]) {
+  const labels = new Map<string, string>();
+  sources.forEach((source, index) => {
+    const key = sourcePlaceKey(source);
+    if (!labels.has(key)) labels.set(key, `${ids[index]} ${source.loc}`);
+  });
+  const places = [...labels.values()];
+  for (const { ref } of markerPieces(text, sources.length)) {
+    if (ref !== undefined) labels.delete(sourcePlaceKey(sources[ref - 1]));
+  }
+  return { places, unmarked: [...labels.values()] };
 }
