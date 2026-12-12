@@ -13,11 +13,6 @@ export interface HostActivity {
   missingFolders: FolderSearch | null;
 }
 
-export const activityKeys = [
-  'researching', 'suggestionChecks', 'reassessing', 'indexStalled', 'indexWaiting', 'indexWhy',
-  'batch', 'memoBusy', 'missingFolders',
-] as const satisfies readonly (keyof HostActivity)[];
-
 export const initialHostActivity = (): HostActivity => ({
   researching: {},
   suggestionChecks: {},

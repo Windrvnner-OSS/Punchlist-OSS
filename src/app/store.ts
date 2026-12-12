@@ -16,7 +16,7 @@ import { AuditHistory } from './auditHistory';
 import {
   applyTarget, itemDealsTouched, prepareTargetReceipt, type TargetReceipt,
 } from './applyTarget';
-import { activityKeys, type HostActivity } from './hostActivity';
+import type { HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
 import { ActionKeys, commandBusy } from './actionKeys';
@@ -75,7 +75,7 @@ import {
 import { keepUnseen } from './recovered';
 import { Undo, changedSince, undoWriteRefusal } from './commands/undo';
 import { COMMANDS } from './commands/all';
-import { lastImport } from './commands/importQuestions';
+import { protectedImports } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
 import { draftWaits } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
@@ -303,16 +303,13 @@ export class Store {
   }
 
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
-    this.ui(typeof patch === 'function' ? patch(this.state.activity) : patch);
+    const update = typeof patch === 'function' ? patch(this.state.activity) : patch;
+    this.set({ ...this.state, activity: { ...this.state.activity, ...update } });
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
-    const activityPatch = Object.fromEntries(activityKeys.flatMap((key) =>
-      Object.hasOwn(p, key) ? [[key, p[key]]] : []));
-    const activity = Object.keys(activityPatch).length ? { ...this.state.activity, ...activityPatch }
-      : this.state.activity;
-    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p } });
+    this.set({ ...this.state, ui: { ...this.state.ui, ...p } });
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;
@@ -483,7 +480,8 @@ export class Store {
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
     // #1739: Keep the original repository open from journal receipt through target write.
     this.track(run);
-    for (const t of targets) this.queues.set(t, whenSettled(run));
+    const settled = whenSettled(run);
+    for (const target of targets) this.queues.set(target, settled);
     try {
       const r = await run;
       if (r.ok) {
@@ -491,6 +489,9 @@ export class Store {
       }
       return r;
     } finally {
+      for (const target of targets) {
+        if (this.queues.get(target) === settled) this.queues.delete(target);
+      }
       if (sent.watch) this.fieldWaits.delete(sent.watch);
     }
   }
@@ -790,8 +791,7 @@ export class Store {
     try {
       // each deal's last import stays, however old, for "Undo last import", while the deal does; also while a newer
       // one is still being written, which may yet fail and leave it the last
-      const done = { ops: Object.fromEntries(all.filter((o) => o.state !== 'pending').map((o) => [o.id, o])) };
-      const lasts = new Set(Object.keys(this.state.deals).flatMap((d) => [lastImport(this.state, d)?.id, lastImport(done, d)?.id].filter((x): x is string => !!x)));
+      const lasts = protectedImports(all, this.state.deals);
       const kept = new Set([...this.stoppedReplies.values()].flatMap((w) => w.entries));   // a stopped reply's entry is pending in the journal, for the next start
       const settled = all.filter((operation) => this.canPrune(operation, kept, lasts))
         .sort((left, right) => left.startedAt.localeCompare(right.startedAt) || left.id.localeCompare(right.id));

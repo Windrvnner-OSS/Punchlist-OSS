@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { expectOk } from '../expectOk';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   CreateFinding
 } from '../../src/app/commands/findings';
-import { ImportIssuesList, RemoveIssuesList } from '../../src/app/commands/issuesList';
+import { ImportIssuesList, RemoveIssuesList, removable } from '../../src/app/commands/issuesList';
 import { deletedIssuesLists as listsOf } from '../../src/app/deletedView';
 import { syncAll } from './pcs';
 import { PC, LIST, twoPcs, findingsOf, DOC } from './issuesListTwoPcsKit';
@@ -132,4 +132,49 @@ describe('a revised list under the same name, at deal scale', () => {
       expect(rows[0].when).not.toBe(rows[1].when);
     }
   });
+});
+
+it('enumerates questions and findings once for all removable lists', async () => {
+  const { a, dealId } = await twoPcs();
+  for (const doc of ['original', 'revision', 'next']) {
+    expectOk(await a.store.dispatch(ImportIssuesList, {
+      dealId, doc, list: LIST, points: [{ n: '1', text: `Point from ${doc}`, title: doc, workstream: 'Legal' }],
+    }));
+  }
+  const state = a.store.get();
+  const point = Object.values(state.findings)[0];
+  const findings = {
+    ...state.findings,
+    ...Object.fromEntries(Array.from({ length: 2000 }, (_, index) => {
+      const id = `other-${index}`;
+      return [id, { ...point, id, onLists: [] }];
+    })),
+  };
+  const questions = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [
+    `question-${index}`, { linkedFinding: `other-${index}` },
+  ])) as typeof state.questions;
+  const scans = { questions: 0, findings: 0 };
+  const counted = <T extends object>(records: T, kind: keyof typeof scans) => new Proxy(records, {
+    ownKeys(target) {
+      scans[kind]++;
+      return Reflect.ownKeys(target);
+    },
+  });
+  const clockReads = vi.spyOn(Date.prototype, 'toLocaleString');
+  let lists: ReturnType<typeof listsOf>;
+  let dateFormats: number;
+  try {
+    lists = listsOf({
+      ...state, findings: counted(findings, 'findings'), questions: counted(questions, 'questions'),
+    }, dealId);
+    dateFormats = clockReads.mock.calls.length;
+  } finally {
+    clockReads.mockRestore();
+  }
+  expect(lists).toHaveLength(3);
+  expect(scans).toEqual({ questions: 1, findings: 1 });
+  expect(dateFormats).toBe(6);
+  for (const entry of lists) {
+    expect(entry).toMatchObject(removable({ ...state, findings, questions }, dealId, entry.doc));
+  }
 });

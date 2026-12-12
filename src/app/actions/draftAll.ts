@@ -28,8 +28,31 @@ const SIGN_IN_POLL_MS = 500;
  * A draft that found nothing (`none`) is asked again by every Draft all, as the documents may have changed since:
  * Decision: new documents reopen every no-answer question. A found draft is kept until its question changes.
  */
-export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !plainCited(q.response).trim()
-  && (!q.draft || q.draft.status === 'failed' || q.draft.status === 'none' || isDraftStale(q));
+export type SkipReason = 'notOpen' | 'blank' | 'answered' | 'draftKept';
+
+/** Why Draft all passes a question over, or nothing when it drafts it (#295). */
+export function skipReason(q: Question): SkipReason | undefined {
+  if (!canRequestDraft(q)) return q.status === 'open' ? 'blank' : 'notOpen';
+  if (plainCited(q.response).trim()) return 'answered';
+  const asksAgain = !q.draft || q.draft.status === 'failed' || q.draft.status === 'none' || isDraftStale(q);
+  return asksAgain ? undefined : 'draftKept';
+}
+
+export const eligibleForDraft = (q: Question) => skipReason(q) === undefined;
+
+/** What the Draft all preview adds to its list: the open questions it leaves out, by id, and why (#295). */
+export function draftAllImpact(questions: Question[]) {
+  const leftOut: Record<'blank' | 'answered' | 'draftKept', string[]> = { blank: [], answered: [], draftKept: [] };
+  let open = 0;
+  for (const question of questions) {
+    if (question.status !== 'open') continue;
+    open += 1;
+    const reason = skipReason(question);
+    if (reason && reason !== 'notOpen') leftOut[reason].push(question.id);
+  }
+  const skipped = leftOut.blank.length + leftOut.answered.length + leftOut.draftKept.length;
+  return { open, drafting: open - skipped, leftOut };
+}
 
 const stopsOf = storeMap<boolean>();
 

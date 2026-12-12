@@ -153,12 +153,12 @@ it('keeps busy state during generation and refuses a second memo for the deal', 
   });
   const first = MakeDealMemo.run(store, { dealId, to: '/memo.pdf' });
   await Promise.race([entered.promise, first]);
-  expect(store.get().ui.memoBusy).toContain(dealId);
+  expect(store.get().activity.memoBusy).toContain(dealId);
   expect(await MakeDealMemo.run(store, { dealId, to: '/other.docx' }))
     .toMatchObject({ ok: false, error: { message: MEMO_RUNNING } });
   response.resolve(ok(summary));
   expectOk(await first);
-  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  expect(store.get().activity.memoBusy).not.toContain(dealId);
 });
 
 it('does not write after a summary failure or a deletion during the summary', async () => {
@@ -196,7 +196,7 @@ it('stops a memo whose model call never settles when the connection closes, and 
   await entered.promise;
   connection.abort();
   expect(await first).toMatchObject({ ok: false, error: { kind: 'rejected', message: MEMO_STOPPED } });
-  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  expect(store.get().activity.memoBusy).not.toContain(dealId);
   memo.mockImplementationOnce(async () => ok(summary));
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' })).toMatchObject({ ok: true });
 });
@@ -254,7 +254,7 @@ it('stops a memo whose destination check never settles, and leaves the retry rec
   await vi.waitFor(() => expect(checkPath).toHaveBeenCalled());
   connection.abort();
   expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
-  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  expect(store.get().activity.memoBusy).not.toContain(dealId);
   expect(memo).not.toHaveBeenCalled();
 });
 
@@ -294,7 +294,7 @@ it('lets a write in flight finish before freeing the deal, then stops before the
   slow.resolve(ok({ path: '/memo.docx' }));
   expect(await first).toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
   expect(writePath).toHaveBeenCalledTimes(1);
-  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  expect(store.get().activity.memoBusy).not.toContain(dealId);
   writePath.mockClear();
   // the retained bytes finish the job with no new model work
   expect(await MakeDealMemo.run(store, input)).toMatchObject({ ok: true });
@@ -311,7 +311,7 @@ it('stops a memo whose connection closes during the first destination check', as
   });
   expect(await MakeDealMemo.run(store, { dealId, to: '/memo.pdf' }, 'hosted', connection.signal))
     .toMatchObject({ ok: false, error: { message: MEMO_STOPPED } });
-  expect(store.get().ui.memoBusy).not.toContain(dealId);
+  expect(store.get().activity.memoBusy).not.toContain(dealId);
 });
 
 it('hands the stop to the model calls it makes, so a call in flight ends with the memo', async () => {

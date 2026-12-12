@@ -166,3 +166,17 @@ describe('the import lookup on 2,400 varied questions', () => {
     }
   });
 });
+
+it('does not visit every live question for each unmatched suggestion row', () => {
+  let reads = 0;
+  const live = Array.from({ length: 2000 }, (_, index) => ({
+    ...q(String(index), index + 1, `Existing ${index}`),
+    get id() {
+      reads++;
+      return String(index);
+    },
+  }));
+  const rows = Array.from({ length: 2000 }, (_, index) => row(null, `Incoming ${index}`));
+  expect(suggestMatches(rows, live, new Map(), 'sheet').size).toBe(0);
+  expect(reads).toBeLessThanOrEqual(2000);
+});

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { chained, isKind } from '../domain/errors';
 import { maxOf } from '../domain/extrema';
 import type { MeaningModel } from '../domain/meaningSearch';
-import { MEANING_PRECISION, MEANING_TOKEN_LIMIT, meaningModelSpec } from './meaningModels';
+import { MEANING_BATCH_TOKENS, MEANING_PRECISION, MEANING_TOKEN_LIMIT, meaningModelSpec } from './meaningModels';
 import type { MeaningEncoder } from './meaningSearch';
 
 type Runtime = typeof import('@huggingface/transformers');
@@ -55,6 +55,21 @@ function* tokenSlices(tokenizer: Tokenizer, prefix: string, texts: readonly stri
     for (let start = head.length; start < end; start += capacity) {
       yield [...head, ...ids.slice(start, Math.min(start + capacity, end)), ids[end]];
     }
+  }
+}
+
+/**
+ * Group row indexes for inference, longest rows first, so a batch pads little. A batch holds rows until
+ * its row count times its longest row passes the token budget. Rows never pass the 512 token limit, so a batch
+ * always holds at least two rows.
+ */
+function* lengthBatches(rows: readonly number[][]): Generator<number[]> {
+  const order = rows.map((_, index) => index).sort((a, b) => rows[b].length - rows[a].length || a - b);
+  for (let start = 0; start < order.length;) {
+    const longest = rows[order[start]].length;
+    const count = Math.floor(MEANING_BATCH_TOKENS / longest);
+    yield order.slice(start, start + count);
+    start += count;
   }
 }
 
@@ -128,11 +143,14 @@ export function localMeaningEncoder(modelPath: string): MeaningEncoder {
       const { dimensions, pooling, queryPrefix, passagePrefix } = meaningModelSpec(size);
       const rows = [...tokenSlices(tokenizer, kind === 'query' ? queryPrefix : passagePrefix, texts)];
       const vectors = new Float32Array(rows.length * dimensions);
-      // Slicing may expand a batch. Keep inference at the incoming batch width.
-      for (let start = 0; start < rows.length; start += texts.length) {
-        const batch = rows.slice(start, start + texts.length);
+      // Each batch is sorted by length. Its vectors go back to their input rows.
+      for (const indexes of lengthBatches(rows)) {
+        const batch = indexes.map((index) => rows[index]);
         const hidden = await infer(model, modelInputs(Tensor, batch, tokenizer.pad_token_id));
-        vectors.set(pooled(hidden, batch, dimensions, pooling), start * dimensions);
+        const batchVectors = pooled(hidden, batch, dimensions, pooling);
+        for (const [position, index] of indexes.entries()) {
+          vectors.set(batchVectors.subarray(position * dimensions, (position + 1) * dimensions), index * dimensions);
+        }
       }
       return vectors;
     },

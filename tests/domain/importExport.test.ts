@@ -345,3 +345,25 @@ it('reports both past date readings as unresolved even when one is much nearer i
   expect(result.rows[0].received).toBe('');
   expect(result.unread).toEqual(['Row 2 Received: 11/02/2026']);
 });
+
+it('reads date neighbors without copying the date column for each ambiguous row', () => {
+  const table = [
+    ['First', '2026-11-01'],
+    ...Array.from({ length: 2000 }, (_, index) => [`Question ${index}`, '11/02/2026']),
+    ['Last', '2026-11-03'],
+  ];
+  const originalSlice = Array.prototype.slice;
+  let copies = 0;
+  const slice = vi.spyOn(Array.prototype, 'slice').mockImplementation(function (this: unknown[], start, end) {
+    if (this.length === table.length) copies++;
+    return originalSlice.call(this, start, end);
+  });
+  let imported: ReturnType<typeof prepareImport>;
+  try {
+    imported = prepareImport(table, dateMapping, undefined, { today: '2026-12-31' });
+  } finally {
+    slice.mockRestore();
+  }
+  expect(imported.rows.slice(1, -1).every((entry) => entry.received === '2026-11-02')).toBe(true);
+  expect(copies).toBe(0);
+});

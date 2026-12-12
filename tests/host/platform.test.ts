@@ -79,8 +79,18 @@ it('dedupes OneDrive folder candidates by case even without Windows registry dis
 
 it('reads the Windows machine id and user SID, and gives nothing rather than fail', () => {
   const run = (file: string) => file === 'reg' ? '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    1b2c-33\r\n' : '"pc\\jdoe","S-1-5-21-1-2-3-1001"\r\n';
-  expect(machineIdentity('win32', run)).toBe('1b2c-33:S-1-5-21-1-2-3-1001');
-  expect(machineIdentity('win32', () => { throw new Error('no reg'); })).toBe('');
+  expect(machineIdentity('win32', run)).toEqual({ id: '1b2c-33', owner: '1b2c-33:S-1-5-21-1-2-3-1001' });
+  expect(machineIdentity('win32', () => { throw new Error('no reg'); })).toEqual({ id: '', owner: '' });
+});
+
+it('keeps the Windows machine id when the Windows user cannot be read', () => {
+  const run = (file: string, args: string[]) => {
+    if (file === 'reg' && args.join(' ') === 'query HKLM\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid') {
+      return '    MachineGuid    REG_SZ    1b2c-33\r\n';
+    }
+    throw new Error('Cannot read user');
+  };
+  expect(machineIdentity('win32', run)).toEqual({ id: '1b2c-33', owner: '' });
 });
 
 it('is in touch only while the shared folder is there and OneDrive runs, and asks again after 30 seconds', () => {

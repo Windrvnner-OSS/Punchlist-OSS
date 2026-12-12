@@ -171,7 +171,7 @@ interface BackendStart {
   soffice: string;
   setupMode: boolean;
   real: boolean;
-  machine: string;
+  machine: ReturnType<typeof machineIdentity>;
   holder: ReturnType<typeof hostModelAccess>['holder'];
   signin: ReturnType<typeof hostModelAccess>['signin'];
 }
@@ -189,7 +189,8 @@ async function startBackend(o: BackendStart) {
         sharedPath, localPath, workPath, person,
         label: real ? os.hostname() : 'Test host',
         user: () => real ? os.userInfo().username : 'Test user',
-        ...(machine ? { machine: () => machine } : {}),
+        ...(real ? { machineId: machine.id } : {}),
+        ...(machine.owner ? { machine: () => machine.owner } : {}),
         ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
         ...hostModelOptions(holder, convert),
         meaning: hostMeaning(localPath),

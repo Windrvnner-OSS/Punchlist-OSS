@@ -1,9 +1,13 @@
 # Punchlist
 
-Punchlist is a command-line program for deal due diligence. It checks data room documents against your firm's master
-checklist, cites the source for each finding, and manages the deal's Q&A log.
+Punchlist is a command-line program for deal due diligence. Point it at a deal's data room folders and bring in a
+master checklist (from a file or pasted text) and the deal's Q&A log (from a spreadsheet). Punchlist indexes the
+documents, checks them against the checklist, records findings with their sources, and drafts responses to the Q&A
+log's questions from the documents. For checklist items no document settles, it proposes new questions, which you
+review before they are added. You can also ask questions about the data room in a saved chat, keep deal memory such
+as the parties, and export the Q&A log, a checklist or a deal memo.
 
-A graphical interface is in development.
+The command line is the app. The graphical interface in development is a wrapper over these same commands.
 
 ## Get started
 
@@ -66,16 +70,24 @@ punchlist status --deal 1                         # indexing, last check, findin
 punchlist check                                   # check the deal's documents against the checklist again
 punchlist findings                                # list findings (see also: items, gaps, docs)
 punchlist import questions --preview -f QA.xlsx   # see what an import would change
+punchlist gaps                                    # checklist items no document settles
+punchlist add unresolved --preview                # preview questions for each unresolved gap and finding
+punchlist add unresolved --points '<JSON from the preview>'   # add the questions you accept
 punchlist draft all                               # draft a response to every open question without one
 punchlist export questions --to /data/QA.xlsx    # write the Q&A log to a spreadsheet (full path)
 ```
 
-`draft all` proposes responses. Your team approves each one.
+`draft all` saves a draft for each open question without a response. `use drafts` makes a draft the response.
 
 More commands:
 
 - `import items` and `export items` move one checklist list in and out of Excel. See [Checklists](#checklists).
 - `ask` searches and reads the data room. `chats` lists saved conversations.
+- `search` searches a deal's findings, checklist, Q&A and cited documents. `look up` finds the deal's key
+  information. `brief` writes a short brief on its findings.
+- `memory` reads the deal's memory topics, such as its parties. `add parties`, `edit parties` and `remove parties`
+  change them.
+- `log` shows the linked Q&A log, its unread rows and any edits still to place. `place edits` places those edits.
 - `read files`, `read pages` and `read sheets` show the source behind a citation.
 - `memo` writes the deal memo as a Word file and a PDF.
 - `conflicts` lists records that two PCs edited differently. Punchlist keeps both versions until you choose one.
@@ -111,7 +123,7 @@ punchlist import items -f Retail.xlsx --layer sector --name Retail --preview    
 punchlist import items --preview-handle "<preview handle>"                        # bring the reviewed list in
 punchlist export items --layer sector --name Retail --to /data/Retail.xlsx        # write one list to Excel
 punchlist edit deals --product "Share purchase" --sector Retail                   # choose a deal's lists
-punchlist status                                                                  # list every list the firm holds
+punchlist status                                                                  # list every checklist list
 ```
 
 Replace `<preview handle>` with the handle the preview printed. Names match without regard to capitals or accents.
@@ -122,7 +134,7 @@ Punchlist does not include default lists yet. You bring in your own.
 
 ## Terms
 
-- **Master checklist:** all of the firm's standing lists of diligence items. Each list belongs to one of four layers:
+- **Master checklist:** all the standing lists of diligence items. Each list belongs to one of four layers:
   general, structure, sector or technology. A deal's checklist is built from the lists that match it.
 - **Finding:** an issue Punchlist records for a deal, with a title, workstream, detail and the documents that support
   it. Close it manually, or let a linked answer settle it and record the response in its closure note.

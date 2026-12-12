@@ -5,7 +5,7 @@
  */
 import { carryCites } from './citedEdits';
 import { type Cited, findingPiecesFitSources, piecesFitSources, plainCited, sameCited } from './citedValue';
-import type { AuditEntry, Question, QuestionStatus, Finding, FindingStatus, Provenance } from './model';
+import type { AuditEntry, Question, QuestionStatus, Finding, FindingStatus, Provenance, QuestionField } from './model';
 import { wordingHash } from './model';
 import { namesMatch } from './names';
 import { sameWords } from './importExport';
@@ -38,9 +38,6 @@ export function setQuestionStatus(q: Question, to: QuestionStatus, ctx: Ctx): Re
   if (refusal) return fail(rejected(refusal));
   return ok({ record: { ...q, status: to, updatedAt: ctx.at }, audit: [{ kind: 'status', field: 'status', from: q.status, to }] });
 }
-
-/** Editable fields a person may set directly. Status has its own transition. */
-export type QuestionField = 'text' | 'askedBy' | 'received' | 'workstream' | 'priority' | 'respondedBy' | 'responded';
 
 export function editQuestionField(q: Question, field: QuestionField, value: string, ctx: Ctx): Result<Changed<Question>> {
   if ((q as any)[field] === value) return ok({ record: q, audit: [] });

@@ -39,7 +39,7 @@ describe('the host keeps diagnostics when it rejects or falls back', () => {
 
   it('records a failed machine id read and falls back to an empty identity', () => {
     const run = () => { throw new Error('whoami: not found'); };
-    expect(machineIdentity('win32', run)).toBe('');
+    expect(machineIdentity('win32', run)).toEqual({ id: '', owner: '' });
     expect(whats()).toEqual(['reading the machine identity']);
   });
 

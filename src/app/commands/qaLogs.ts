@@ -5,19 +5,18 @@
 import { z } from 'zod';
 import type { State } from '../state';
 import { define, type AuditDraft, type Plan, type PlanCtx, type Upsert } from '../command';
-import { DealId, QaLog, Question, QuestionId, QuestionStatus, Priority, Finding, type Deal } from '../../domain/model';
 import {
-  setWorkbookResponse, workbookResponseAudit, editQuestionField, checkQuestion,
+  DealId, QaLog, Question, QuestionField, QuestionId, QuestionStatus, Priority, Finding, type Deal,
+} from '../../domain/model';
+import {
+  setWorkbookResponse, workbookResponseAudit, editQuestionField, checkQuestion, setQuestionStatus,
 } from '../../domain/transitions';
 import { ok, fail, failedAs, notFound, rejected, type Result } from '../../domain/result';
 import { keepDisplacedQuestion } from './keptVersions';
 import { canTakeLogResponse, holds } from '../../domain/logWrite';
-import { isWritableLogName, windowsPath, writableLogFormats } from '../../domain/sheets';
+import { isWritableLogName, writableLogFormats } from '../../domain/sheets';
 import { noted } from '../../ports/errorNotes';
-import { qaLogFolderKey } from '../../domain/qaLogPath';
-
-/** the fields a version may set besides Response and Status (as EditQuestionField takes them) */
-const QuestionFieldName = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded']);
+import { sameLogFile } from '../../domain/qaLogPath';
 
 const withLogs = (d: Deal, logs: QaLog[], at: string): Deal => ({ ...d, qaLogs: logs, updatedAt: at });
 
@@ -58,11 +57,6 @@ export const KeepQaLog = define({
     });
   },
 });
-
-function sameLogFile(first: Pick<QaLog, 'folder' | 'file'>, second: Pick<QaLog, 'folder' | 'file'>) {
-  return qaLogFolderKey(first.folder) === qaLogFolderKey(second.folder) &&
-    windowsPath(first.file) === windowsPath(second.file);
-}
 
 /**
  * Two deals may share a name, and so may their logs' files: one file is one deal's log, or each would write the other's
@@ -169,17 +163,19 @@ function applyLogField(
 ): Result<Question> {
   // #1932: Unusable team wording stays in the workbook without rejecting the other cells.
   if (field === 'priority' && !Priority.safeParse(value).success) return ok(question);
-  const name = QuestionFieldName.safeParse(field);
+  const name = QuestionField.safeParse(field);
   if (!name.success) return fail(rejected(`${field} cannot be set here`));
   const edited = editQuestionField(question, name.data, value, ctx);
   return edited.ok ? ok(edited.value.record) : edited;
 }
 
 /** #1932: Leave a status the question cannot hold in the workbook, without dropping its other edits. */
-function applyLogStatus(question: Question, value: string | undefined, at: string): Question {
+function applyLogStatus(question: Question, value: string | undefined, ctx: { at: string; actor: string }): Question {
   const status = QuestionStatus.safeParse(value);
   if (!status.success || status.data === question.status) return question;
-  const next = { ...question, status: status.data, updatedAt: at };
+  const changed = setQuestionStatus(question, status.data, ctx);
+  if (!changed.ok) return question;
+  const next = changed.value.record;
   return checkQuestion(next).ok ? next : question;
 }
 
@@ -205,7 +201,7 @@ function applyLogCells(
     if (!edited.ok) return edited;
     next = edited.value;
   }
-  next = applyLogStatus(next, set.status, ctx.at);
+  next = applyLogStatus(next, set.status, ctx);
   const parsed = Question.safeParse(next);
   if (!parsed.success) return failedAs('rejected', `Q${question.n}: the log’s changes cannot be used`, parsed.error);
   const checked = checkQuestion(next); if (!checked.ok) return checked;

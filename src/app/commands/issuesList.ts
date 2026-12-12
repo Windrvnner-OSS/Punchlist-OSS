@@ -408,17 +408,46 @@ const madeBy = (finding: Finding) => {
 const asMade = (f: Finding) => f.updatedAt === f.createdAt && f.aiTitle === true && f.aiWorkstream === true
   && f.status === 'open' && !f.reviewed && !f.updated && !f.ownWords && !f.note && !f.sources.length
   && f.body.length === 1 && f.body[0] === f.onLists![0].text && f.onLists!.every((m) => m.doc === f.onLists![0].doc);
-export function removable(state: { findings: Record<string, Finding>; questions: Record<string, { linkedFinding?: string }>; threads?: Record<string, unknown[]> }, dealId: string, doc: string) {
+type RemovalState = {
+  findings: Record<string, Finding>;
+  questions: Record<string, { linkedFinding?: string }>;
+  threads?: Record<string, unknown[]>;
+};
+
+function emptyRemoval() {
+  return { made: [] as Finding[], joined: [] as Finding[], kept: 0, raised: 0, at: '' };
+}
+
+export function removableByDocument(state: RemovalState, dealId: string, doc?: string) {
+  const lists = new Map<string, ReturnType<typeof emptyRemoval> & { list: string }>();
   const linked = new Set(Object.values(state.questions).flatMap((q) => (q.linkedFinding ? [q.linkedFinding] : [])));
-  const made: Finding[] = [], joined: Finding[] = []; let kept = 0, marks = 0, at = '';
-  for (const f of Object.values(state.findings)) {
-    if (f.dealId !== dealId || !(f.onLists ?? []).some((m) => m.doc === doc)) continue;
-    marks += f.onLists!.filter((x) => x.doc === doc).length; const m = f.onLists![0];
-    const own = m.doc === doc && madeBy(f);
-    for (const x of f.onLists!) if (x.doc === doc && x.at && (!at || x.at < at)) at = x.at;
-    if (!own) joined.push(f);
-    else if (asMade(f) && !linked.has(f.id) && !state.threads?.[`f:${dealId}:${f.id}`]?.length) made.push(f);
-    else kept++;
+  for (const finding of Object.values(state.findings)) {
+    if (finding.dealId !== dealId) continue;
+    const seen = new Set<string>();
+    for (const mark of finding.onLists ?? []) {
+      if (doc !== undefined && mark.doc !== doc) continue;
+      const entry = lists.get(mark.doc) ?? { list: mark.list, ...emptyRemoval() };
+      lists.set(mark.doc, entry);
+      entry.raised++;
+      if (mark.at && (!entry.at || mark.at < entry.at)) entry.at = mark.at;
+      if (seen.has(mark.doc)) continue;
+      seen.add(mark.doc);
+      const own = finding.onLists![0].doc === mark.doc && madeBy(finding);
+      if (!own) entry.joined.push(finding);
+      else {
+        entry.raised--;
+        if (asMade(finding) && !linked.has(finding.id) && !state.threads?.[`f:${dealId}:${finding.id}`]?.length) {
+          entry.made.push(finding);
+        } else entry.kept++;
+      }
+    }
   }
-  return { made, joined, kept, raised: marks - made.length - kept, at };
+  return lists;
+}
+
+export function removable(state: RemovalState, dealId: string, doc: string) {
+  const entry = removableByDocument(state, dealId, doc).get(doc);
+  if (!entry) return emptyRemoval();
+  const { list: _list, ...parts } = entry;
+  return parts;
 }

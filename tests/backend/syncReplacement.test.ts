@@ -66,9 +66,9 @@ it('replays an equal-size check file replacement on disk on the next read', asyn
   const [first, second] = broad.map(({ id, text }) =>
     JSON.stringify({ v: 1, at: clock(), pc: 'peer', item: id, text, result: 'gap' }) + '\n');
   shared.write(name, first);
-  expect(val(await ai.gaps('d1'))).toEqual([{ title: 'One' }]);
+  expect(val(await ai.gaps('d1'))).toEqual([{ id: 'a', title: 'One' }]);
   replace(shared, name, second);
-  expect(val(await ai.gaps('d1'))).toEqual([{ title: 'Two' }]);
+  expect(val(await ai.gaps('d1'))).toEqual([{ id: 'b', title: 'Two' }]);
   shared.append(name, first);
   expect(val(await ai.gaps('d1'))).toHaveLength(2);
 });

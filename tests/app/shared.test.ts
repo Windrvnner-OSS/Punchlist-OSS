@@ -285,7 +285,13 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       const d = await deal(m, 'Proseware', [{ path: 'C:/vdr/reports', label: 'Reports', files: 40, size: '0.1 GB' }]);
       calls.length = 0; when.length = 0; const rev = m.store.get().deals[d].rev; const toasts = m.store.get().ui.toasts.length;
       const said = new Set<string>(); const shown = new Set<number>(); const whys = new Set<string>();
-      const off = m.store.subscribe((x) => { whys.add(`${x.indexing[d]?.folders[0]?.indexed}:${x.ui.indexWhy[d] ?? ''}`); const w = x.ui.indexWaiting[d]; if (w) said.add(`${w}:${x.ui.indexStalled.includes(d) ? 'stopped' : 'running'}`); const n = x.indexing[d]?.folders[0]?.indexed; if (n !== undefined) shown.add(n); });
+      const off = m.store.subscribe((state) => {
+        const indexed = state.indexing[d]?.folders[0]?.indexed;
+        whys.add(`${indexed}:${state.activity.indexWhy[d] ?? ''}`);
+        const waiting = state.activity.indexWaiting[d];
+        if (waiting) said.add(`${waiting}:${state.activity.indexStalled.includes(d) ? 'stopped' : 'running'}`);
+        if (indexed !== undefined) shown.add(indexed);
+      });
       await watchIndexing(m.store, d); off();
       expect(calls).toEqual(['C:/vdr/reports:17', 'C:/vdr/reports:17', 'C:/vdr/reports:17', 'C:/vdr/reports:25']);   // each time on the folder that had not finished, from where it had got to
       // the tries are spaced: at once, then after the first wait, then after twice that (a wait cannot be shorter than asked; 2 ms are allowed for the clock)
@@ -294,7 +300,9 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       expect([...shown]).toEqual(expect.arrayContaining([17, 25, 35]));     // where it stopped is shown, with the deal's own label kept
       const end = m.store.get();
       expect(whys.has('25:The data room stopped answering.')).toBe(true); expect([...whys].filter((x) => !x.startsWith('25:')).every((x) => x.endsWith(':'))).toBe(true);   // what stopped it is passed to the page while it is stopped there, and at no other time
-      expect(end.ui.indexWaiting[d]).toBeUndefined(); expect(end.ui.indexStalled).not.toContain(d); expect(end.ui.indexWhy[d]).toBeUndefined();
+      expect(end.activity.indexWaiting[d]).toBeUndefined();
+      expect(end.activity.indexStalled).not.toContain(d);
+      expect(end.activity.indexWhy[d]).toBeUndefined();
       expect(end.deals[d].stage).toBe('ready'); expect(end.deals[d].folders[0]).toMatchObject({ label: 'Reports', indexed: 40 }); expect(end.deals[d].rev).toBe(rev + 1);   // written once, at the end
       expect(end.ui.toasts.length).toBe(toasts);                            // nobody pressed anything, so nothing is announced
 
@@ -303,7 +311,9 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       const docs2: DocumentService = { ...mockDocuments({ latency: [0, 0] }), index: async () => { asked++; return { ok: true as const, value: undefined }; }, poll: async () => ({ ok: true as const, value: { folders: [], log: [], done: true } }) };
       const m2 = make(disk(), docs2); const d2 = await deal(m2, 'Wingtip', [{ path: 'C:/vdr/reports', label: 'Reports', files: 40, size: '0.1 GB' }]);
       asked = 0; await watchIndexing(m2.store, d2);
-      expect(asked).toBe(0); expect(m2.store.get().ui.indexStalled).toContain(d2); expect(m2.store.get().ui.indexWaiting[d2]).toBeUndefined();
+      expect(asked).toBe(0);
+      expect(m2.store.get().activity.indexStalled).toContain(d2);
+      expect(m2.store.get().activity.indexWaiting[d2]).toBeUndefined();
 
       // a person starts indexing and the start is refused: they are told once, and it is tried again without being asked until it runs
       let n = 0; let go = false; let polls = 0;
@@ -311,7 +321,12 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
         index: async () => { n++; if (n < 4) return { ok: false as const, error: { kind: 'failed' as const, message: 'Indexing could not be started.' } }; go = true; return { ok: true as const, value: undefined }; },
         poll: async () => (!go ? { ok: true as const, value: { folders: [], log: [], done: true } } : polls++ === 0 ? running(20) : { ok: true as const, value: { folders: [f(40)], log: ['Indexed 40 files'], done: true } }) };
       const m3 = make(disk(), docs3); const d3 = await deal(m3, 'Trey', [{ path: 'C:/vdr/reports', label: 'Reports', files: 40, size: '0.1 GB' }]);
-      n = 0; const t3 = m3.store.get().ui.toasts.length; let retrying = false; const off3 = m3.store.subscribe((x) => { if (x.ui.indexWaiting[d3] === 'retry') retrying = true; });
+      n = 0;
+      const t3 = m3.store.get().ui.toasts.length;
+      let retrying = false;
+      const off3 = m3.store.subscribe((state) => {
+        if (state.activity.indexWaiting[d3] === 'retry') retrying = true;
+      });
       await startIndexing(m3.store, d3, m3.store.get().deals[d3].folders);
       expect(n).toBe(1); expect(m3.store.get().ui.toasts.slice(t3).map((t) => t.text)).toEqual(['Couldn’t start indexing']);
       for (let i = 0; i < 400 && m3.store.get().deals[d3].stage !== 'ready'; i++) await new Promise((r) => setTimeout(r, 10));
@@ -339,15 +354,19 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
         poll: async () => { polls++; return { ok: true as const, value: { folders: [f(12)], log: [], done: false, stopped: true } }; } };
       const m = make(disk(), docs); const d = await deal(m, 'Proseware', [{ path: 'C:/vdr/reports', label: 'Reports', files: 40, size: '0.1 GB' }]);
       stop = followDeals(m.store); void watchIndexing(m.store, d);
-      for (let i = 0; i < 100 && !m.store.get().ui.indexStalled.includes(d); i++) await settle();
-      expect(m.store.get().indexing[d]?.folders[0].indexed).toBe(12); expect(m.store.get().ui.indexStalled).toContain(d);
+      for (let i = 0; i < 100 && !m.store.get().activity.indexStalled.includes(d); i++) await settle();
+      expect(m.store.get().indexing[d]?.folders[0].indexed).toBe(12);
+      expect(m.store.get().activity.indexStalled).toContain(d);
       // the other PC finishes and records the deal as indexed; here it arrives as a change to the deal
       expectOk(await m.store.dispatch(RecordIndexingProgress, { dealId: d, folders: [f(40)], log: [], done: true },
         { quiet: true }));
       const polled = polls; await new Promise((r) => setTimeout(r, 300));      // several retry waits run out meanwhile
       expect(polls).toBeGreaterThan(polled);                                     // the loop did come round again
       const s = m.store.get();
-      expect(s.deals[d].stage).toBe('ready'); expect(s.indexing[d]).toBeUndefined(); expect(s.ui.indexStalled).not.toContain(d); expect(s.ui.indexWaiting[d]).toBeUndefined();
+      expect(s.deals[d].stage).toBe('ready');
+      expect(s.indexing[d]).toBeUndefined();
+      expect(s.activity.indexStalled).not.toContain(d);
+      expect(s.activity.indexWaiting[d]).toBeUndefined();
       expect(liveFolders(s, s.deals[d])[0].indexed).toBe(40);
     } finally { stop(); Object.assign(RETRY, was); }
   });

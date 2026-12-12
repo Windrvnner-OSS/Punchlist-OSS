@@ -72,3 +72,73 @@ describe('GetFinding', () => {
     expect(refusal(await get(made, dealId, 'f_missing'))?.kind).toBe('notFound');
   });
 });
+
+it('orders 2000 findings once and reads checklist links only once for a page', async () => {
+  const made = make();
+  const dealId = await largeDeal(made);
+  const state = made.store.get();
+  const sample = dealFindings(state, dealId)[0];
+  let reads = 0;
+  let scans = 0;
+  const findings = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => {
+    const id = `finding-${index}`;
+    return [id, { ...sample, id, itemId: undefined, onLists: [] }];
+  }));
+  const rows = Array.from({ length: 2000 }, (_, index) => ({
+    id: `item-${index}`, text: 'Provide a permit', result: 'gap' as const, docs: [],
+    get findingId() {
+      reads++;
+      return undefined;
+    },
+  }));
+  const snapshot = {
+    ...state,
+    findings: new Proxy(findings, {
+      ownKeys(target) {
+        scans++;
+        return Reflect.ownKeys(target);
+      },
+    }),
+    checklists: { ...state.checklists, [dealId]: rows },
+  };
+  const load = vi.spyOn(made.store, 'loadDeal').mockResolvedValue(undefined);
+  const get = vi.spyOn(made.store, 'get').mockReturnValue(snapshot);
+  try {
+    const result = await list(made, dealId);
+    expect(result.ok && result.value.items).toHaveLength(25);
+    expect({ scans, reads }).toEqual({ scans: 1, reads: 2000 });
+  } finally {
+    load.mockRestore();
+    get.mockRestore();
+  }
+});
+
+it('fetches a finding by ID without enumerating the 2000 findings in the deal', async () => {
+  const made = make();
+  const dealId = await largeDeal(made);
+  const state = made.store.get();
+  const target = dealFindings(state, dealId)[0];
+  const findings = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => {
+    const id = index ? `finding-${index}` : target.id;
+    return [id, { ...target, id }];
+  }));
+  let scans = 0;
+  const load = vi.spyOn(made.store, 'loadDeal').mockResolvedValue(undefined);
+  const getState = vi.spyOn(made.store, 'get').mockReturnValue({
+    ...state,
+    findings: new Proxy(findings, {
+      ownKeys(records) {
+        scans++;
+        return Reflect.ownKeys(records);
+      },
+    }),
+  });
+  try {
+    const result = await get(made, dealId, target.id);
+    expect(result.ok && result.value.id).toBe(target.id);
+    expect(scans).toBe(0);
+  } finally {
+    load.mockRestore();
+    getState.mockRestore();
+  }
+});

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  findingListed, groupedFindings, initialState, listedFindings, workstreamHead, type State,
+  findingListed, groupedFindings, initialState, workstreamHead, type State,
 } from '../../src/app/state';
 import type { Finding } from '../../src/domain/model';
 
@@ -11,6 +11,7 @@ const f = (n: number, patch: Partial<Finding> = {}): Finding => ({
     updatedWhy: '', ...patch,
 } as unknown as Finding);
 const state = (list: Finding[]): State => ({ ...initialState(), findings: Object.fromEntries(list.map((x) => [x.id, x])) });
+const listedFindings = (s: State, dealId: string) => groupedFindings(s, dealId).findings;
 const FF = (patch: Partial<State['ui']['findingFilter']> = {}) => ({
   status: 'all' as const, workstream: '', reviewed: '' as const, ...patch,
 });

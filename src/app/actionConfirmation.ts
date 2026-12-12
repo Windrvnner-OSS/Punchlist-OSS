@@ -134,7 +134,7 @@ type GuardedRequest<I> = {
   input: I;
   observe(state: State): Result<Observation>;
   shouldConfirm(observed: Observation, plan: Plan): boolean;
-  impact?(plan: Plan): unknown;
+  impact?(plan: Plan, observation: Observation): unknown;
   affected?(observation: Observation, plan: Plan): AffectedRecord[];
   submissionId?: string;
   hostedRequest?: unknown;
@@ -268,7 +268,7 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
   const retryApproved = confirms && request.options?.retryApproved;
   return ok({
     affected: request.affected?.(observed, preview.value) ?? observed.affected,
-    impact: request.impact?.(preview.value) ?? observed.impact,
+    impact: request.impact?.(preview.value, observed) ?? observed.impact,
     confirms,
     validate: () => guarded.plan(store.get(), input, context),
     async run(): Promise<Result<ActionOutcome>> {

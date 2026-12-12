@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { AcceptedMatch } from '../../domain/qaMatch';
 import { sha256 } from '../../domain/sha256';
 import { ImportedColumn, type Operation } from '../../domain/model';
-import type { State } from '../state';
 import { importOutcomeRows } from '../transfer';
 import { ImportQuestionsInput, type ImportInput, type ImportPlan } from '../commands/importQuestions';
 
@@ -57,10 +56,10 @@ const appliedRow = row.extend({ rowHandle: z.string(), questionId: z.string(), r
 const skippedOutcome = skippedRow.merge(rowIdentity).extend({ outcome: z.literal('skipped') });
 
 export function appliedRows(
-  state: State, input: Pick<ImportInput, 'dealId' | 'rows' | 'skippedRows'>, plan: ImportPlan,
+  input: Pick<ImportInput, 'rows' | 'skippedRows'>, plan: ImportPlan,
   results: Operation['results'],
 ): (z.infer<typeof appliedRow> | z.infer<typeof skippedOutcome>)[] {
-  const rows = importOutcomeRows(state, input, plan).map((row, index): z.infer<typeof appliedRow> => {
+  const rows = importOutcomeRows(input, plan).map((row, index): z.infer<typeof appliedRow> => {
     const { id, rev } = plan.rowSteps[index].after;
     return {
       ...row,

@@ -232,7 +232,7 @@ describe('the draft all action', () => {
     }
     const answeredIds = new Set(answered.map((question) => question.id));
     expect(entries.some((entry) => answeredIds.has(entry.questionId))).toBe(false);
-    expect(store.get().ui.batch).toBeNull();
+    expect(store.get().activity.batch).toBeNull();
   });
 
   it('orders the eligible questions once per batch', async () => {
@@ -258,7 +258,7 @@ describe('the draft all action', () => {
     const again = await DraftAll.run(store, { dealId });
     const left = again.ok ? again.value.filter((entry) => !unanswered.has(entry.questionId)) : [];
     expect(left).toEqual([]);
-    expect(store.get().ui.batch).toBeNull();
+    expect(store.get().activity.batch).toBeNull();
   });
 
   it('asks again exactly the questions that found nothing or failed, and carries why a draft failed', async () => {
@@ -320,7 +320,7 @@ describe('the draft all action', () => {
       expect(outcome).toBe(started.has(questionId) ? 'drafted' : 'skipped');
     }
     expect(started.size).toBeLessThan(QUESTIONS);
-    expect(store.get().ui.batch).toBeNull();
+    expect(store.get().activity.batch).toBeNull();
   });
 
   it('marks a question answered while the batch ran as skipped, and never replaces its response', async () => {
@@ -368,14 +368,14 @@ describe('the draft all action', () => {
     const result = await DraftAll.run(store, { dealId });
     const entries = result.ok ? result.value : [];
     expect(entries.every((entry) => entry.outcome === 'failed')).toBe(true);
-    expect(store.get().ui.batch).toBeNull();
+    expect(store.get().activity.batch).toBeNull();
   });
   it('shows no batch afterwards when the run itself throws', async () => {
     const store = make();
     const dealId = await largeDeal(store, 40);
     vi.spyOn(store, 'dispatch').mockRejectedValue(new Error('boom'));
     expect(await DraftAll.run(store, { dealId })).toEqual({ ok: false, error: { kind: 'failed', message: 'boom' } });
-    expect(store.get().ui.batch).toBeNull();
+    expect(store.get().activity.batch).toBeNull();
   });
 
   it('refuses another batch until workers finish after a sibling throws', async () => {
@@ -395,7 +395,7 @@ describe('the draft all action', () => {
     releaseWorkers();
     expect(refusal(await first)).toEqual({ kind: 'failed', message: 'boom' });
     expect(refusal(await second)).toMatchObject({ kind: 'rejected' });
-    expect(store.get().ui.batch).toBeNull();
+    expect(store.get().activity.batch).toBeNull();
   });
 
   it('lets a batch run after a stop pressed while none was running', async () => {

@@ -56,6 +56,8 @@ export interface BackendOptions {
   user: () => string;
   /** the machine and Windows user this install belongs to (the shell gives MachineGuid and the user's SID): a copied folder is then a new install */
   machine?: () => string;
+  /** the OS machine ID: a PC's install ID derives from it, so a clone of the same PC is the same PC */
+  machineId?: string;
   /** the model service: the provider the control file picks (models.service) */
   service: ModelService;
   /** turns a page-shaped file into a PDF; without one only PDFs and spreadsheets are indexed */
@@ -139,7 +141,8 @@ export function composeBackend(o: BackendOptions): Backend {
   catch (error) { noted(error, 'resolving the Punchlist folder'); /* not there yet: as given */ }
   const place = hostPathCaseKey(real, process.platform);
   const repo = new LogRepository({
-    shared, local, journal: local, label: o.label, user: o.user, clock, machine: o.machine, place, inTouch: o.inTouch,
+    shared, local, journal: local, label: o.label, user: o.user, clock,
+    machine: o.machine, machineId: o.machineId, place, inTouch: o.inTouch,
   });
   const installId = repo.id;
   const keeper = new StoreKeeper(o.service, local, { clock });

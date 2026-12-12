@@ -43,7 +43,7 @@ it('a deal deleted while its indexing waits to be tried again gets no retry or l
     scheduled.resolve();
     return retry.promise;
   };
-  const away = whenStore(store, (state) => state.ui.indexWaiting[dealId] === 'away');
+  const away = whenStore(store, (state) => state.activity.indexWaiting[dealId] === 'away');
   await startIndexing(store, dealId, store.get().deals[dealId].folders);
   const watching = watchIndexing(store, dealId);
   try {
@@ -52,7 +52,8 @@ it('a deal deleted while its indexing waits to be tried again gets no retry or l
     expect(delays).toEqual([RETRY.first]);
     expect(attempts).toEqual([`start:${dealId}`, `poll:${dealId}`]);
     const notice = store.get().ui.toasts.find(({ text }) => text === 'Couldn’t start indexing')!;
-    const cleaned = whenStore(store, ({ ui }) => !ui.indexWaiting[dealId] && !ui.indexStalled.includes(dealId));
+    const cleaned = whenStore(store, ({ activity }) =>
+      !activity.indexWaiting[dealId] && !activity.indexStalled.includes(dealId));
     const removed = resultValue(await store.dispatch(DeleteDeal, { dealId, typedName: 'Project Proseware' }));
     await store.settled(removed.opId);
     await cleaned;
@@ -66,7 +67,7 @@ it('a deal deleted while its indexing waits to be tried again gets no retry or l
     expect(store.get().ui.toasts).toEqual(baseline.map((toast) =>
       toast.id === notice.id ? { ...toast, action: undefined } : toast));
     expect(store.get().indexing[dealId]).toBeUndefined();
-    expect(store.get().ui.indexWhy[dealId]).toBeUndefined();
+    expect(store.get().activity.indexWhy[dealId]).toBeUndefined();
     expect(baseline.some((toast) => toast.text === 'Project Proseware deleted' && !toast.action)).toBe(true);
   } finally {
     retry.resolve();

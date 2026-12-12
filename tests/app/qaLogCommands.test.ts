@@ -1,12 +1,20 @@
 // @vitest-environment node
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { expectOk } from '../expectOk';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { keepImportedLog, logOf, updateQaLog } from '../../src/app/qaLog';
+import { keepImportedLog, logChoice, logOf, updateQaLog } from '../../src/app/qaLog';
 import { entriesOf } from '../../src/app/commands/keptVersions';
-import { TakeFromQaLog } from '../../src/app/commands/qaLogs';
-import { SetResponse } from '../../src/app/commands/questions';
+import { KeepQaLog, TakeFromQaLog } from '../../src/app/commands/qaLogs';
+import {
+  CreateQuestion, EditQuestionField, SetQuestionStatus, SetQuestionsStatus, SetResponse,
+} from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
-import { ok } from '../../src/domain/result';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import * as model from '../../src/domain/model';
+import * as logPaths from '../../src/domain/qaLogPath';
+import * as transitions from '../../src/domain/transitions';
+import { ok, resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from './dealKit';
 import { files, importedLog, PATH } from './qaLogFixture';
 
@@ -197,4 +205,78 @@ it('identifies the deal when its Q&A log is missing', async () => {
   expect(await call('QaLogStatus', { deal: dealId })).toMatchObject({
     ok: false, error: { kind: 'notFound', recordId: dealId },
   });
+});
+
+
+it('uses one linked-file identity rule for import choice and the keep command', async () => {
+  const { dealId, link, store } = await fixture();
+  await link();
+  const path = 'x:/deals/Proseware/./Q&A/lender a q&a.xlsx';
+  const place = logPaths.qaLogPlace(path)!;
+  const linked = logOf(store, dealId)!;
+  const sameFile = vi.spyOn(logPaths, 'sameLogFile');
+  try {
+    expect(logChoice(store, dealId, path)).toBe('same');
+    const plan = KeepQaLog.plan(store.get(), { dealId, log: { ...linked, ...place } }, store.planContext('test'));
+    expectOk(plan);
+    expect(sameFile).toHaveBeenCalledTimes(2);
+  } finally {
+    sameFile.mockRestore();
+  }
+});
+
+it('uses the question status transition for single, bulk and workbook changes', async () => {
+  const { dealId, store } = await fixture();
+  const created = resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Provide the agreement' }));
+  const questionId = created.created!.id;
+  const state = store.get();
+  const ctx = store.planContext('test');
+  const transition = vi.spyOn(transitions, 'setQuestionStatus');
+  try {
+    const status = 'closed' as const;
+    const single = resultValue(SetQuestionStatus.plan(state, { dealId, questionId, status }, ctx));
+    const bulk = resultValue(SetQuestionsStatus.plan(state, { dealId, set: [{ questionId, status }] }, ctx));
+    const log = resultValue(TakeFromQaLog.plan(state, {
+      dealId, set: { [questionId]: { status } }, displaced: {},
+    }, ctx));
+    expect(single.upserts).toEqual(bulk.upserts);
+    expect(single.upserts).toEqual(log.upserts);
+    expect(single.audit).toEqual(bulk.audit);
+    expect(transition).toHaveBeenCalledTimes(3);
+  } finally {
+    transition.mockRestore();
+  }
+});
+
+
+it('uses the same editable question fields for typed edits and workbook changes', async () => {
+  const { dealId, store } = await fixture();
+  const created = resultValue(await store.dispatch(CreateQuestion, {
+    dealId, text: '  Updated question  ', askedBy: '  Lender  ',
+  }));
+  const questionId = created.created!.id;
+  const state = store.get();
+  const ctx = store.planContext('test');
+  const schema = EditQuestionField.input;
+  if (!(schema instanceof z.ZodObject)) throw new Error('Expected a question edit object');
+  const fields = model.QuestionField.options;
+  const row = {
+    n: 1, text: '  Updated question  ', askedBy: '  Lender  ', received: '2024-02-29',
+    workstream: 'Legal', priority: 'Medium', response: '', respondedBy: '  Team  ', responded: '2024-03-01',
+    status: '',
+  } as const;
+  const imported = resultValue(ImportQuestions.plan(state, {
+    dealId, rows: [row], answerResponded: false, accepted: [],
+  }, ctx));
+  const written = imported.upserts.find(({ kind, record }) => kind === 'question' && record.id === questionId);
+  expect(written?.record).toMatchObject(Object.fromEntries(fields.map((field) => [field, row[field]])));
+  for (const field of fields) {
+    const value = field === 'text' || field === 'askedBy' ? `  New ${field}  ` : row[field];
+    const input = { dealId, questionId, field, value };
+    const typed = resultValue(EditQuestionField.plan(state, input, ctx));
+    const log = resultValue(TakeFromQaLog.plan(state, {
+      dealId, set: { [questionId]: { [field]: value } }, displaced: {},
+    }, ctx));
+    expect(typed.upserts).toEqual(log.upserts);
+  }
 });

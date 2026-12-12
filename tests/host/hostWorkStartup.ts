@@ -95,7 +95,7 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     // The waits allow 40 + 10 + 10 + 40 = 100 s, leaving 20 s of the 120 s test for other work.
     await vi.waitFor(() => {
       expect(runtime.store.get().deals[known.id].stage).toBe('ready');
-      expect(runtime.store.get().ui.indexStalled).toContain(newDeal.id);
+      expect(runtime.store.get().activity.indexStalled).toContain(newDeal.id);
       expect(readFileSync(path.join(local, 'folders.json'), 'utf8')).toContain(JSON.stringify(moved));
     }, { timeout: 40_000, message: 'Waiting for initial indexing and folder discovery' });
     await waitForStep(lookupStarted.promise, 'key information lookup to start', 10_000);

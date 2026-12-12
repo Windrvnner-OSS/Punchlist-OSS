@@ -292,11 +292,13 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   return { kind: asked ? 'help' : 'run', command };
 }
 
+async function readDealPage(client: CatalogClient, page: number): Promise<Result<Page<DealRow>>> {
+  const result = await client.dispatch({ name: 'ListDeals', input: { page } });
+  return result.ok ? ok((result.value as { data: Page<DealRow> }).data) : result;
+}
+
 async function loadDeals(client: CatalogClient, home: string): Promise<Result<NumberedDeal[]>> {
-  const listed = await allDeals(async (page) => {
-    const result = await client.dispatch({ name: 'ListDeals', input: { page } });
-    return result.ok ? ok((result.value as unknown as { data: Page<DealRow> }).data) : result;
-  });
+  const listed = await allDeals((page) => readDealPage(client, page));
   return listed.ok ? stableNumbers(home, listed.value) : listed;
 }
 
@@ -365,12 +367,25 @@ async function finish(context: Context, outcome: Result<ActionOutcome>): Promise
   return confirmHere(context.client, outcome.value, context.deps.io.stdin, prompt);
 }
 
-/** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */
-function numbered(outcome: Result<ActionOutcome>, deals: readonly NumberedDeal[]): Result<ActionOutcome> {
-  if (!outcome.ok || outcome.value.kind !== 'action') return outcome;
-  const data = outcome.value.data as Page<DealRow>;
-  const items = data.items.map((row) => ({ number: deals.find((deal) => deal.id === row.id)?.number, ...row }));
-  return ok({ kind: 'action', data: { ...data, items } });
+/** Reuse the requested host page from the same walk that assigns stable deal numbers. */
+async function showDeals(context: Context, page: number): Promise<number> {
+  const { client, deps, report, row } = context;
+  let shown: Page<DealRow> = { items: [], page, pages: 0, total: 0 };
+  const listed = await allDeals(async (current) => {
+    const result = await readDealPage(client, current);
+    if (result.ok) {
+      const data = result.value;
+      if (current === page) shown = data;
+      else if (current < page) shown = { ...data, page, items: [] };
+    }
+    return result;
+  });
+  if (!listed.ok) return report.show(row.name, null, listed);
+  const stable = stableNumbers(deps.home, listed.value);
+  if (!stable.ok) return report.show(row.name, null, stable);
+  const numbers = new Map(stable.value.map(({ id, number }) => [id, number]));
+  const items = shown.items.map((deal) => ({ number: numbers.get(deal.id), ...deal }));
+  return report.show(row.name, null, ok({ kind: 'action', data: { ...shown, items } }));
 }
 
 async function runEntry(context: Context, picked: readonly string[]): Promise<number> {
@@ -380,14 +395,15 @@ async function runEntry(context: Context, picked: readonly string[]): Promise<nu
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
   const needsDeal = entries.every(({ inputSchema }) => dealRequired(inputSchema));
-  const needsDeals = scoped || dealWord || row.name === 'deals';
+  // An explicit all-deals question must not pick up the opened deal.
+  const useOpened = scoped && !dealWord && !allDealsByDefault(row.name) && !args.booleans.has('all-deals');
+  const hasDealWord = dealWord && (args.words.length > 0 || flaggedIds(row, args, deps.positionals).length > 0);
+  const needsDeals = hasDealWord || useOpened || (scoped && context.deal !== undefined);
   const deals = needsDeals ? await loadDeals(client, deps.home) : ok<NumberedDeal[]>([]);
   if (!deals.ok) return report.show(row.name, null, deals);
   if (context.deal !== undefined && !scoped && !dealWord) {
     return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
   }
-  // an explicit all-deals question must not pick up the opened deal
-  const useOpened = scoped && !dealWord && !allDealsByDefault(row.name) && !args.booleans.has('all-deals');
   const chosen = chosenDeal(context, deals.value, useOpened);
   if (!chosen.ok) return report.show(row.name, null, chosen);
   if (needsDeal && !dealWord && chosen.value.id === undefined) {
@@ -406,13 +422,13 @@ async function runEntry(context: Context, picked: readonly string[]): Promise<nu
     input[word] = resolved.value.id;
     shown = resolved.value.label;
   }
-  return sendRequest(context, { name, input }, shown, deals.value);
+  return sendRequest(context, { name, input }, shown);
 }
 
 /** The last step: refuse a terminal-only action with no terminal, send, and print with deal numbers (#1739). */
 async function sendRequest(
   context: Context, { name, input }: { name: string; input: Record<string, unknown> },
-  shown: DealLabel | null, deals: readonly NumberedDeal[],
+  shown: DealLabel | null,
 ): Promise<number> {
   const { client, report, row, deps } = context;
   if (TERMINAL_ONLY.includes(name) && !terminalPrompt(context)) {
@@ -430,13 +446,16 @@ async function sendRequest(
   if (context.base !== undefined) request.base = context.base;
   const withFile = await attachFile(context, request);
   if (typeof withFile === 'number') return withFile;
+  const page = Number(input.page ?? 1);
+  if (name === 'ListDeals' && request.base === undefined && Number.isInteger(page) && page > 0) {
+    return showDeals(context, page);
+  }
   const prepared = await prepareFindingEdit(client, withFile, report, row.name, shown);
   if (typeof prepared === 'number') return prepared;
   const dispatched = autoUnresolved(row.name, context.args)
     ? await dispatchUnresolved(client, prepared) : await client.dispatch(prepared);
   const sent = await finish(context, dispatched);
-  const outcome = name === 'ListDeals' ? numbered(sent, deals) : sent;
-  return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
+  return report.show(row.name, shown, sent, { undoable: !TERMINAL_ONLY.includes(name) });
 }
 
 /**

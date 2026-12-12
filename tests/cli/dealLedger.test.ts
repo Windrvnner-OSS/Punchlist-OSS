@@ -118,3 +118,29 @@ test('a folder holding 300,000 ledger files still finds the newest one', () => {
   expect(numbers(numberDeals(folder, [row('a'), row('b')]))).toEqual({ a: 1, b: 2 });
   expect(published).toEqual(['ledger-00300001.json']);
 });
+
+test('numbering 2000 deals does not scan the ledger for each deal', () => {
+  const folder = folderIn();
+  const listed = Array.from({ length: 2000 }, (_, index) => row(`ledger-deal-${index}`));
+  numberDeals(folder, listed);
+  let scans = 0;
+  const originalIncludes = Array.prototype.includes;
+  const originalIndexOf = Array.prototype.indexOf;
+  const includes = vi.spyOn(Array.prototype, 'includes').mockImplementation(function (this: unknown[], id, from) {
+    if (this[0] === 'ledger-deal-0') scans++;
+    return originalIncludes.call(this, id, from);
+  });
+  const indexOf = vi.spyOn(Array.prototype, 'indexOf').mockImplementation(function (this: unknown[], id, from) {
+    if (this[0] === 'ledger-deal-0') scans++;
+    return originalIndexOf.call(this, id, from);
+  });
+  let numbered: ReturnType<typeof numberDeals>;
+  try {
+    numbered = numberDeals(folder, listed);
+  } finally {
+    includes.mockRestore();
+    indexOf.mockRestore();
+  }
+  expect(numbered.ok && numbered.value.at(-1)?.number).toBe(2000);
+  expect(scans).toBe(0);
+});

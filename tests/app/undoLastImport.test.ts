@@ -3,7 +3,7 @@
 import { diligenceQuestions } from '../backend/dealList';
 import { scaleQuestionText } from '../fixtures/qaScale';
 import { expectOk } from '../expectOk';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
@@ -18,8 +18,10 @@ import {
   SetQuestionStatus,
 } from '../../src/app/commands/questions';
 import { CreateFinding, EditFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
-import { ImportQuestions, UndoLastImport, lastImport } from '../../src/app/commands/importQuestions';
+import { ImportQuestions, UndoLastImport, lastImport, type ImportPlan } from '../../src/app/commands/importQuestions';
 import { dealQuestions, dealFindings } from '../../src/app/state';
+import { importPreviewOf } from '../../src/app/transfer';
+import { appliedRows } from '../../src/app/actions/qaImportOutput';
 import { visibleDeletedNotes as deletedOf } from '../../src/app/deletedView';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0) + (t++) * 1000).toISOString() };
@@ -274,4 +276,87 @@ describe('Undo last import', () => {
     for (let i = 0; i < 300; i++) await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, 1 + (i % 50)).id, field: 'workstream', value: i % 2 ? 'Tax' : 'Legal' });
     expect(store.get().ops[imp]).toBeDefined();
   });
+});
+
+it('shares one queue settlement across 2000 import targets and releases them when done', async () => {
+  const { store, dealId } = await deal2000();
+  const changes = rows(2000, () => 'Updated response');
+  const queued = store['queues'];
+  const set = vi.spyOn(queued, 'set');
+  try {
+    await run(store, ImportQuestions, { dealId, rows: changes });
+    const settlements = new Set(set.mock.calls.map(([, promise]) => promise));
+    expect(set.mock.calls).toHaveLength(2001);
+    expect({ settlements: settlements.size, remaining: queued.size }).toEqual({ settlements: 1, remaining: 0 });
+  } finally {
+    set.mockRestore();
+  }
+});
+
+it('scans the operation journal once to protect last imports while pruning', async () => {
+  const { store, dealId } = await deal2000();
+  const sample = Object.values(store.get().ops).find(({ command }) => command === 'ImportQuestions')!;
+  const records = Object.fromEntries(Array.from({ length: 2500 }, (_, index) => {
+    const id = `operation-${String(index).padStart(4, '0')}`;
+    return [id, { ...sample, id, state: 'pending' as const, input: { dealId } }];
+  }));
+  let scans = 0;
+  const ops = new Proxy(records, {
+    ownKeys(target) {
+      scans++;
+      return Reflect.ownKeys(target);
+    },
+  });
+  const state = store['state'];
+  store['state'] = { ...state, ops };
+  try {
+    await store['pruneJournal']();
+    expect(scans).toBe(1);
+  } finally {
+    store['state'] = state;
+  }
+});
+
+it('restores 2000 matched tombstones without searching the deleted list for each row', async () => {
+  const { store, dealId } = await deal2000();
+  const state = store.get();
+  let reads = 0;
+  const tombstones = Object.fromEntries(dealQuestions(state, dealId).map((question) => [question.id, {
+    kind: 'question' as const, dealId, at: question.updatedAt, actor: 'Import',
+    title: question.text, snapshot: question,
+    get id() {
+      reads++;
+      return question.id;
+    },
+  }]));
+  const input = ImportQuestions.input.parse({ dealId, rows: rows(2000) });
+  const planned = ImportQuestions.plan({ ...state, questions: {}, tombstones }, input, {
+    at: clock.now(), actor: 'Import', firm: '', opId: ids.next('op'), ids, commands: new Map(),
+  });
+  expect(planned.ok && (planned.value as ImportPlan).rowSteps.filter(({ restored }) => restored)).toHaveLength(2000);
+  expect(reads).toBe(6000);
+});
+
+it.each(['preview', 'applied rows'] as const)('orders the 2000 live questions once for %s', async (view) => {
+  const { store, dealId } = await deal2000();
+  const input = ImportQuestions.input.parse({ dealId, rows: rows(2000) });
+  let sorts = 0;
+  const originalSort = Array.prototype.sort;
+  const sort = vi.spyOn(Array.prototype, 'sort').mockImplementation(function (this: unknown[], compare) {
+    if (this.length === 2000 && (this[0] as { dealId?: string })?.dealId === dealId) sorts++;
+    return originalSort.call(this, compare);
+  });
+  try {
+    const plan = ImportQuestions.plan(store.get(), input, {
+      at: clock.now(), actor: 'Import', firm: '', opId: ids.next('op'), ids, commands: new Map(),
+    });
+    expectOk(plan);
+    const prepared = plan.value as ImportPlan;
+    const outcomes = view === 'preview' ? importPreviewOf(store.get(), input, prepared).rows
+      : appliedRows(input, prepared, undefined);
+    expect(outcomes).toHaveLength(2000);
+  } finally {
+    sort.mockRestore();
+  }
+  expect(sorts).toBe(1);
 });

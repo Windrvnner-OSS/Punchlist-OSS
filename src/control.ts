@@ -304,7 +304,7 @@ const SPEC = {
   limits: {
     meaningCacheBytes: count(384 * 1024 * 1024, 'Total bytes of document vectors kept warm for meaning search.', 0),
     meaningCacheDocumentBytes: count(8 * 1024 * 1024, 'Vector bytes kept warm per document.', 0),
-    meaningIngestBatch: count(32, 'Meaning search windows sent before waiting for an acknowledgment.', 1),
+    meaningIngestBatch: count(256, 'Meaning search windows sent before waiting for an acknowledgment.', 1),
     convertedWorkbooksKept: count(2, 'Workbook conversions kept for repeat import and spreadsheet reads.', 1),
     searchMemoMax: count(50, 'Deal search memos allowed before trimming to limits.searchMemoKept.', 1),
     searchMemoKept: count(25, 'Deal search memos kept after trimming.', 1),

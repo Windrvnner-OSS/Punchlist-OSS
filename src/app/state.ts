@@ -1,6 +1,6 @@
 /** Application state and selectors for deal records and the local interface. */
-import { plainCited } from '../domain/citedValue';
 import { maxOf } from '../domain/extrema';
+import { plainCited } from '../domain/citedValue';
 import type { ShownNote } from './commands/keptVersions';
 import { modelLeftWorkstreamBlank } from '../domain/workstreams';
 import { workstreamFor } from './checklistWorkstream';
@@ -110,7 +110,7 @@ export interface Toast {
   glyph: 'done' | 'warn';
 }
 
-interface UiState extends HostActivity {
+interface UiState {
   /** `changed`: only questions with unseen changes taken from the Q&A log */
   qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
@@ -147,7 +147,7 @@ export interface State {
   members: Record<string, Member>;
   ops: Record<string, Operation>;
   audit: Record<string, AuditEntry[]>;
-  gaps: Record<string, { title: string }[]>;
+  gaps: Record<string, { id: string; title: string }[]>;
   /** per deal: when everything was last checked, the offer of a deeper check if the last one earned it, and a check that is running now */
   /** `at`: the last check that reached everything. `left`: what the latest check could not reach, and when it ran. `failedAt`: when the latest check stopped without finishing. Both are cleared by the next check that completes. */
   checks: Record<string, { at: string | null; offerDeep: { size: number; overturned: number } | null; busy?: 'quick' | 'deep'; left?: { items: number; findings: number; at: string; /** the documents have changed since that check, so only a check of everything will do */ changed?: boolean } | null; failedAt?: string | null; /** who else is in the check this PC is working, and how it is going (see checkingSays) */ checking?: CheckState['checking'] }>;
@@ -175,9 +175,6 @@ export interface State {
 
 export { myDeals } from './dealUi';
 
-/** No checklist read yet, and no failed read to say why (#1645). */
-const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
-
 export const initialState = (can = capabilities()): State => ({
   activity: initialHostActivity(),
   can,
@@ -202,7 +199,8 @@ export const initialState = (can = capabilities()): State => ({
   gaps: {},
   checks: {},
   progress: {},
-  ...NO_CHECKLIST_READS,
+  checklists: {},
+  checklistFailures: {},
   threads: {},
   suggested: {},
   prefs: DEFAULT_PREFS,
@@ -212,14 +210,18 @@ export const initialState = (can = capabilities()): State => ({
   sync: null,
   indexing: {},
   ui: {
-    ...initialHostActivity(),
     ...freshDealUi(),
     toasts: [],
   },
 });
 
+export const byQuestionNumber = (first: Question, second: Question) => first.n - second.n;
+
+export const byFindingDate = (first: Finding, second: Finding) =>
+  second.raisedAt.localeCompare(first.raisedAt) || first.id.localeCompare(second.id);
+
 export const dealQuestions = (s: State, dealId: string): Question[] =>
-  Object.values(s.questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
+  Object.values(s.questions).filter((q) => q.dealId === dealId).sort(byQuestionNumber);
 
 function snapshotNumber({ snapshot }: { snapshot: unknown }): number {
   return Number((snapshot as { n?: number } | undefined)?.n) || 0;
@@ -236,7 +238,7 @@ export function nextQuestionNumber(s: State, dealId: string): number {
 }
 
 export const dealFindings = (s: State, dealId: string) =>
-  Object.values(s.findings).filter((f) => f.dealId === dealId).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt) || a.id.localeCompare(b.id));
+  Object.values(s.findings).filter((f) => f.dealId === dealId).sort(byFindingDate);
 
 /** Why a deal cannot be deleted just now, or null: changes to it from another PC are still held back, and deleting it
  * would lose them. */
@@ -315,7 +317,10 @@ export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabe
  * "10 of 12" in the queue is the tenth row of the list.
  */
 export function groupedFindings(s: State, dealId: string) {
-  const findings = dealFindings(s, dealId);
+  return groupFindings(dealFindings(s, dealId));
+}
+
+export function groupFindings(findings: Finding[]) {
   const label = workstreamGrouper(findings.map(workstreamHead));
   const head = (finding: Finding) => label(workstreamHead(finding));
   const rank = (finding: Finding) => Number(finding.updated && finding.status === 'open');
@@ -325,7 +330,6 @@ export function groupedFindings(s: State, dealId: string) {
   return { findings: sorted, head };
 }
 
-export const listedFindings = (s: State, dealId: string): Finding[] => groupedFindings(s, dealId).findings;
 
 function resolutionPlace(source: NonNullable<ItemStanding['source']>): string {
   if (source.kind === 'note') return source.text;

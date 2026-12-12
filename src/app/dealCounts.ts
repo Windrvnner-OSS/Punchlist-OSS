@@ -1,5 +1,5 @@
 import { firmOf } from '../domain/checklist';
-import type { Deal } from '../domain/model';
+import type { Deal, Finding } from '../domain/model';
 import { checkingSays } from './checking';
 import { checklistRows } from './checklistView';
 import { folderIndexCounts, liveFolders } from './indexing';
@@ -32,9 +32,12 @@ export function checklistStandingCounts(state: State, dealId: string) {
 
 /** Standings reflect the saved finding status, regardless of which rows the Findings filters show. */
 export function findingCounts(state: Pick<State, 'findings'>, dealId: string) {
+  return tallyFindings(Object.values(state.findings).filter((finding) => finding.dealId === dealId));
+}
+
+export function tallyFindings(findings: Finding[]) {
   const counts = { total: 0, open: 0, reassess: 0, closed: 0 };
-  for (const finding of Object.values(state.findings)) {
-    if (finding.dealId !== dealId) continue;
+  for (const finding of findings) {
     counts.total++;
     counts[finding.status]++;
     if (finding.status === 'open' && finding.updated) counts.reassess++;

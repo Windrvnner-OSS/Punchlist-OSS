@@ -30,6 +30,22 @@ function delaying(repo: Repository, pick: (n: number) => number): Repository {
 describe('Store', () => {
   beforeEach(resetIds);
 
+  it('publishes host activity once and keeps checklist maps local to each Store', () => {
+    const first = makeStore().store;
+    const second = makeStore().store;
+    const published = vi.fn();
+    first.subscribe(published);
+
+    first.activity({ indexStalled: ['deal'] });
+
+    expect(published).toHaveBeenCalledTimes(1);
+    expect(published.mock.calls[0][0].activity.indexStalled).toEqual(['deal']);
+    expect(first.get().ui).not.toHaveProperty('indexStalled');
+    expect(second.get().activity.indexStalled).toEqual([]);
+    expect(first.get().checklists).not.toBe(second.get().checklists);
+    expect(first.get().checklistFailures).not.toBe(second.get().checklistFailures);
+  });
+
   it('boots, creates a deal and a question, edits, persists, reloads', async () => {
     const { store, kv } = makeStore();
     await store.boot();

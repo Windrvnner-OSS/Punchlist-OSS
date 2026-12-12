@@ -107,7 +107,7 @@ export interface AiService {
   /** Two short paragraphs on a deal's findings. A phrase may be marked {phrase|findingId} to link it. */
   dealBrief(dealId: string): Promise<Result<{ paragraphs: string[] }>>;
   /** Checklist items with no document behind them. */
-  gaps(dealId: string): Promise<Result<{ title: string }[]>>;
+  gaps(dealId: string): Promise<Result<{ id: string; title: string }[]>>;
   /**
    * Optional. The deal memo's model-written parts: a short summary of facts (a memo without one fails), and a rating
    * of each open finding, by id, against the control file's definitions. A rating holds until the finding's words

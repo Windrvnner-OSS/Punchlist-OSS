@@ -56,7 +56,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
       ? { tool: 'folder', folder: 'Attachments' }
       : turn === 2 && call.prompt.includes(mention) ? reply : { text: 'Finished.', sources: [] }, {
       // Fit the excerpt, its fence and its citation, but leave out the longer path for the unavailable file.
-      compactAt: home ? 2435 : 2550,
+      compactAt: home ? 2435 : 2590,
       reads: (_call, turn) => home && turn === 1
         ? { ...reply, text: reply.text.replace(handle, wrong) }
         : reply,

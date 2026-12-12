@@ -101,3 +101,33 @@ describe('omitted lines of a worksheet file read by the model', () => {
     expect(brought.omissions).toEqual([{ line: noteRow, text: 'Note for counsel only', included: true }]);
   });
 });
+
+
+it('reads each mapped request once for classification and once for the written worksheet', async () => {
+  const { store } = recoveryApp();
+  await store.boot();
+  let reads = 0;
+  const mapped = Array.from({ length: 2_100 }, (_, at) => {
+    const row = [at % 20 === 0 ? '' : `Request ${at + 1}`];
+    const value = row[0];
+    Object.defineProperty(row, 0, { get: () => {
+      reads++;
+      return value;
+    } });
+    return row;
+  });
+  try {
+    const result = resultValue(await ReviewChecklistImport.runParsed(store, {
+      layer: 'broad', askSame: false, askReword: false,
+      reading: { source: {
+        kind: 'file', file: 'Checklist.xlsx', columns: ['Request'], rows: mapped, headerRow: 1,
+        mapping: { item: 0, section: null },
+      } },
+    }));
+    expect(result.skipped).toBe(105);
+    expect(result.left[0]).toEqual({ line: 2, text: '' });
+    expect(reads).toBe(4_200);
+  } finally {
+    store.dispose();
+  }
+});

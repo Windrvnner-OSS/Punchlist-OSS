@@ -135,7 +135,7 @@ describe('the look for new documents action', () => {
     const result = await LookForNewDocuments.run(store, { dealId });
     expect(result).toEqual(ok({ outcome: 'deferred' }));
     expect(store.get().deals[dealId]).toMatchObject({ stage: 'ready', folders, log });
-    expect(store.get().ui.indexStalled ?? []).not.toContain(dealId);
+    expect(store.get().activity.indexStalled ?? []).not.toContain(dealId);
   });
 
   it('gives stopped when a poll says the data room stopped answering', async () => {

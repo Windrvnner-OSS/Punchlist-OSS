@@ -1,12 +1,16 @@
 // @vitest-environment node
 // A sign-in or renewal that fails keeps what the identity provider or the network said (Decision: No error is thrown
 // away), with the secrets the request sent removed.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { control, SERVICE } from '../../src/control';
 import { errorText, ok } from '../../src/domain/result';
 import { accountHost, RefreshUnavailable, type AccountFlow } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
+import { chatgptSignIn } from '../../src/host/chatgptSignIn';
+import { northSignIn } from '../../src/host/northSignIn';
+import * as oauth from '../../src/host/oauth';
+import { ISSUED, ISSUER, memoryStore } from './chatgptStandIn';
 import { parsedReply, refusedRequest } from '../../src/host/oauth';
 
 it('names the provider, the status and the provider’s own error fields for a refused request', () => {
@@ -103,4 +107,27 @@ describe('a sign-in refusal keeps credentials out of every field', () => {
     expect(error).toMatchObject({ message: expect.stringContaining('not JSON') });
     expect(errorText(error)).not.toContain(secret);
   });
+});
+
+it('both sign-in adapters decode the same refusal once and keep its nested code and message', async () => {
+  const raw = '{"error":{"code":"invalid_client","message":"Registration was refused"}}';
+  const fetch: typeof globalThis.fetch = async () => new Response(raw, { status: 401 });
+  const io = { signal: new AbortController().signal, openBrowser: vi.fn() };
+  const { store } = memoryStore({ hostId: 'urn:uuid:test', clientId: ISSUED, refreshToken: 'saved-refresh' });
+  const authorize = vi.spyOn(oauth, 'authorize').mockResolvedValue({
+    code: 'code', redirectUri: 'http://127.0.0.1:8765/callback', clientId: null,
+  });
+  const parse = vi.spyOn(JSON, 'parse');
+  try {
+    const detail = 'HTTP 401, invalid_client: Registration was refused';
+    await expect(chatgptSignIn({ issuer: ISSUER, fetch, store }, io)).rejects.toThrow(detail);
+    const chatgptReads = parse.mock.calls.filter(([text]) => text === raw).length;
+    parse.mockClear();
+    const north = northSignIn({ origin: ISSUER, clientId: ISSUED, fetch });
+    await expect(north.signIn(io)).rejects.toThrow(detail);
+    expect([chatgptReads, parse.mock.calls.filter(([text]) => text === raw).length]).toEqual([1, 1]);
+  } finally {
+    parse.mockRestore();
+    authorize.mockRestore();
+  }
 });
