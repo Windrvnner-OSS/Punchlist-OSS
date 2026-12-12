@@ -14,11 +14,11 @@ import type { Credential } from '../backend/signInToken';
 import { retrier } from '../backend/retry';
 import { readTextKeepingRefusal, unreadBody } from '../backend/requestRetry';
 import { control } from '../control';
-import { expected } from '../domain/errors';
 import { accessToken, accountAccessError } from './accessToken';
 import { RefreshUnavailable } from './accountHost';
 import {
-  authorize, exchange, nonce, parsedReply, refusalCode, refusedRequest, SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
+  authorize, exchange, jsonOrText, nonce, parsedReply, refusalCode, refusedReply, refusedRequest,
+  SIGN_IN_WAIT_MS, takeTurn, type BrowserSignIn,
 } from './oauth';
 import { verifyIdToken } from './idToken';
 import type { ChatgptSession, SessionStore } from './chatgptSession';
@@ -143,12 +143,13 @@ async function refresh(
   });
   if (!reply.ok) {
     stopped();
-    const code = refusalCode(readRefusal(body));
+    const read = jsonOrText(body);
+    const code = refusalCode(read);
     if (reply.status >= 400 && reply.status < 500 && code && TERMINAL.has(code)) {
       deps.store.write({ hostId: session.hostId, clientId: session.clientId });
       return undefined;
     }
-    throw refusedRequest('The account sign-in could not be renewed', reply.status, body, [session.refreshToken!]);
+    throw refusedReply('The account sign-in could not be renewed', reply.status, read, [session.refreshToken!]);
   }
   const tokens = parsedReply<Tokens>(body, 'The account sign-in', [session.refreshToken]);
   // The old refresh token is spent. Save its replacement even if this attempt has been cancelled.
@@ -182,16 +183,6 @@ async function refreshExchange(
     return { reply, body };
   } finally {
     clearTimeout(timer);
-  }
-}
-
-function readRefusal(body: string): unknown {
-  try {
-    return JSON.parse(body) as unknown;
-  } catch (error) {
-    // a refusal that is not JSON has no code; its text is kept in the error
-    expected(error, SyntaxError);
-    return undefined;
   }
 }
 
