@@ -447,8 +447,9 @@ function saveMovedLog(log: MovedLog, fileArchive: (displaced: boolean) => Create
       return result;
     });
   } finally {
-    // #2247: Check the aside after the guard has had a chance to restore the workbook.
-    if (archive && fs.existsSync(aside)) rememberArchive(aside, archive.name);
+    // #2247: Check the aside after the guard has had a chance to restore the workbook. With no live workbook the
+    // aside is the only copy, so it is not marked archived and restoreAside can still bring it back.
+    if (archive && fs.existsSync(at) && fs.existsSync(aside)) rememberArchive(aside, archive.name);
   }
 }
 

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { trackPaths } from './openedPaths';
-import { saveLog, keptEdits, sha256 } from '../../src/backend/qaLogFolder';
+import { saveLog, keptEdits, restoreAside, sha256 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { asideName, workingId } from '../../src/backend/qaLogPublication';
 import { datedWorkbookNames } from './qaLogWorkingFiles';
@@ -88,6 +88,28 @@ describe('archiving around workbook publication', () => {
     });
   }
 
+  it('restores the missing workbook after a linkless share accepts receipt renames again', () => {
+    const folder = withLog();
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw Object.assign(new Error('No hard links'), { code: 'ENOTSUP' });
+    });
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(to).endsWith('.pending')) {
+        throw Object.assign(new Error('Receipt rename refused'), { code: 'EACCES' });
+      }
+      rename(from, to);
+    });
+    expect(() => save(folder, 'Updated log')).toThrow(AggregateError);
+    expect(fs.existsSync(path.join(folder, FILE))).toBe(false);
+    expect(asides(folder)).toEqual(['theirs']);
+    expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
+    vi.restoreAllMocks();
+    later();
+    expect(restoreAside(folder, FILE)).toBe(true);
+    expect(read(folder)).toBe('theirs');
+  });
+
   it('merges an edit through the original handle after a busy linkless publication', async () => {
     const folder = withLog();
     const file = 'Q&A.csv';
@@ -146,7 +168,7 @@ describe('archiving around workbook publication', () => {
     expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
     expect(list(folder).filter((name) => name.endsWith('.old')).map((name) => read(folder, name))).toEqual(['theirs']);
   });
-  it('records the archive only for an aside still present after a thrown save', () => {
+  it('leaves no archive record after a thrown save if the live workbook or aside is missing', () => {
     for (const restoreFails of [false, true]) {
       const folder = withLog();
       const live = path.join(folder, FILE);
@@ -164,17 +186,13 @@ describe('archiving around workbook publication', () => {
 
       expect(() => save(folder, 'Updated log')).toThrow('Publication refused');
       vi.restoreAllMocks();
-      const records = list(folder).filter((name) => name.endsWith('.archive'));
+      expect(list(folder).filter((name) => name.endsWith('.archive'))).toEqual([]);
       if (restoreFails) {
         expect(fs.existsSync(live)).toBe(false);
         expect(asides(folder)).toEqual(['theirs']);
-        const aside = list(folder).find((name) => name.endsWith('.old'))!;
-        expect(records).toEqual([aside.replace(/\.old$/, '.archive')]);
-        expect(read(folder, records[0])).toBe('Lender A Q&A 2026-11-15 1612.xlsx');
       } else {
         expect(read(folder)).toBe('theirs');
         expect(asides(folder)).toEqual([]);
-        expect(records).toEqual([]);
       }
     }
   });
