@@ -28,3 +28,12 @@ it('uses the readable original rendition for context without changing the backed
     kind: 'comparisonBackedLatest', versionId: 'marked', scope: 'full', originalDocId: 'pdf',
   });
 });
+
+it.each([false, true])('keeps a verified pairing another outcome leaves unresolved (unresolved first: %s)', (first) => {
+  const verified = storedOutcome([]);
+  verified.comparisons = [{ candidate: 'marked', clean: 'draft', scope: 'full', original: null }];
+  const unresolved = storedOutcome([]);
+  unresolved.unresolvedComparisons = ['marked'];
+  const outcomes = first ? [unresolved, verified] : [verified, unresolved];
+  expect(cleanDrafts([], outcomes).get('marked')).toBe('draft');
+});

@@ -65,8 +65,10 @@ export function comparisonReads(
   const alternatives = new Map<string, string[]>();
   const available = { loaded, readable: live, alternatives };
   for (const outcome of outcomes) {
-    for (const candidate of outcome.unresolvedComparisons ?? []) pairs.set(candidate, null);
-    for (const [candidate] of outcome.comparisonCandidates) pairs.set(candidate, null);
+    // A nomination another PC left unresolved never erases a pairing this or another PC verified.
+    const nominate = (candidate: string) => { if (!pairs.has(candidate)) pairs.set(candidate, null); };
+    for (const candidate of outcome.unresolvedComparisons ?? []) nominate(candidate);
+    for (const [candidate] of outcome.comparisonCandidates) nominate(candidate);
     const copies = new Map(outcome.families.flatMap(({ versions }) =>
       versions.map(({ id, renditions }) => [id, renditions] as const)));
     const side = (id: string | null) => id ? copies.get(id) ?? [id] : [];
