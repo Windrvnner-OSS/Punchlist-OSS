@@ -1,7 +1,8 @@
 // @vitest-environment node
 // When documents arrive, the fast model sees the new documents, the open findings and the settled checklist items by
 // their permanent ids, never by per-prompt labels; a reply naming an id it was not shown is asked again (#1162).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as projections from '../../src/backend/aiRecordProjections';
 import { asRecord } from '../../src/backend/documentData';
 import { tokensOf } from '../../src/backend/limits';
 import { affectedResponses } from '../../src/backend/presentChecks';
@@ -178,6 +179,25 @@ describe('the fast model names the findings a response affects by their ids (#11
     expect(s.hearCalls[0].prompt).toContain(`\n${both}\n`);
     expect(s.hearCalls[0].prompt).not.toMatch(/^F\d+: /m);
     expect(s.hearCalls[0].prompt).toContain('Reply as JSON: {"affected": ["<finding id> <question id>"]}');
+  });
+
+  it('fingerprints each answered question once in a 2,000-question deal (#2275)', async () => {
+    const s = setup(() => ({}), {}, { hears: () => ({ affected: [] }) });
+    await deal(s.repo);
+    for (let index = 0; index < 500; index++) {
+      await finding(s.repo, findingId(index), `Finding ${index}`);
+    }
+    for (let number = 1; number <= 2000; number++) {
+      await question(s.repo, `q_${number}`, number, `Question ${number}`, number <= 50 ? `Answer ${number}` : '');
+    }
+    const fingerprint = vi.spyOn(projections, 'saidOf');
+    try {
+      expect(val(await s.ai.responses('d1')).heard).toHaveLength(50);
+      expect(s.hearCalls).toHaveLength(1);
+      expect(fingerprint).toHaveBeenCalledTimes(50);
+    } finally {
+      fingerprint.mockRestore();
+    }
   });
 
   it('maps a finding and its question back by their ids', async () => {
