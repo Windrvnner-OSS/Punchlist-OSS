@@ -164,6 +164,8 @@ export class ReportRead {
   private acceptFindingLink(finding: Known | undefined, sources: Source[]): boolean {
     const renditions = versionRenditions(this.k, this.rec.docId);
     if (renditions.length < 2 || !finding?.report || !renditions.includes(finding.report)) return true;
+    // #2098 a finding this document raised itself keeps the further evidence its own read cites for it
+    if (finding.report === this.rec.docId) return true;
     if (finding.evidence && sharesConfirmedQuote(finding.evidence.sources, sources)) return true;
     this.unplaced++;
     return false;
