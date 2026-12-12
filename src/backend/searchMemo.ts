@@ -1,3 +1,5 @@
+import { cleanIdOf, type ComparisonPairs } from './blacklines';
+import type { FamilyDecision } from './families';
 import { control } from '../control';
 import { FamilyLink } from '../domain/familyLink';
 import type { Source } from '../domain/model';
@@ -6,17 +8,27 @@ import { fold, searchTerms, tokens } from '../domain/words';
 import type { Sent } from './agent';
 import type { DocRecord } from './documents';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
-import { automaticFamilies, type Draft } from './families';
-import { ATTACHED, roomPath, shownPath } from './roomPath';
-import { shortNamesIn } from './shortNames';
+import { draftOf } from './families';
+import { ATTACHED, shownPath } from './roomPath';
 
 type PathInputs = Pick<DocRecord, 'docId' | 'folder' | 'rel' | 'name'>;
 type Place = Pick<PathInputs, 'folder' | 'rel'>;
-type Snapshot = (PathInputs & { copies: Place[] })[];
+type Snapshot = (PathInputs & { copies: Place[]; evidence: string })[];
+
+// Journal records and their nested evidence can change in place.
+function familyEvidence(record: DocRecord): string {
+  const { stated, properties, times, copies, summary, undescribed } = record;
+  return JSON.stringify([
+    stated, properties, times, copies?.map((copy) => copy.times),
+    summary !== undefined, undescribed,
+  ]);
+}
 
 export function snapshotOf(records: DocRecord[]): Snapshot {
-  return records.map(({ docId, folder, rel, name, copies }) => ({
-    docId, folder, rel, name, copies: (copies ?? []).map(({ folder, rel }) => ({ folder, rel })),
+  return records.map((record) => ({
+    docId: record.docId, folder: record.folder, rel: record.rel, name: record.name,
+    copies: (record.copies ?? []).map(({ folder, rel }) => ({ folder, rel })),
+    evidence: familyEvidence(record),
   }));
 }
 
@@ -30,7 +42,8 @@ export function sameSnapshot(previous: Snapshot, records: DocRecord[]): boolean 
     const copies = record.copies;
     return saved.docId === record.docId && saved.name === record.name && samePlace(saved, record)
       && saved.copies.length === (copies?.length ?? 0)
-      && saved.copies.every((copy, position) => samePlace(copy, copies![position]));
+      && saved.copies.every((copy, position) => samePlace(copy, copies![position]))
+      && saved.evidence === familyEvidence(record);
   });
 }
 
@@ -52,19 +65,18 @@ export function pathMemo(derive = shownPath) {
 
 // The fallback slot uses the record alone when no local word index is available (#1889).
 type Slot = 'named' | 'told' | 'fallback';
-type ShortNames = ReadonlyMap<string, string[]> | undefined;
-type Tokenize = (text: string, shorts: ShortNames) => Set<string>;
+type Tokenize = (text: string, expandSynonyms: boolean) => Set<string>;
 
-type SavedWords = { parts: string[]; shorts: ShortNames; value: Set<string> };
+type SavedWords = { parts: string[]; expandSynonyms: boolean; value: Set<string> };
 
 export function wordsMemo(derive: Tokenize) {
   const slots = new Map<Slot, Map<string, SavedWords>>();
-  return (slot: Slot, docId: string, parts: string[], shorts: ShortNames) => {
+  return (slot: Slot, docId: string, parts: string[], expandSynonyms: boolean) => {
     const entries = slots.get(slot) ?? new Map<string, SavedWords>();
     const saved = entries.get(docId);
-    if (saved && saved.shorts === shorts && sameParts(saved.parts, parts)) return saved.value;
-    const value = derive(parts.join(' '), shorts);
-    entries.set(docId, { parts: [...parts], shorts, value });
+    if (saved && saved.expandSynonyms === expandSynonyms && sameParts(saved.parts, parts)) return saved.value;
+    const value = derive(parts.join(' '), expandSynonyms);
+    entries.set(docId, { parts: [...parts], expandSynonyms, value });
     slots.set(slot, entries);
     return value;
   };
@@ -76,81 +88,64 @@ export function wordsMemo(derive: Tokenize) {
  */
 export function describedWords(
   records: DocRecord[], indexed: (docId: string) => boolean,
-  memo: ReturnType<typeof wordsMemo>, shorts: ShortNames,
+  memo: ReturnType<typeof wordsMemo>, expandSynonyms: boolean,
 ): { docId: string; named: Set<string> }[] {
   return records.flatMap((rec) => {
     const read = indexed(rec.docId);
     if (read && !rec.summary && !rec.keywords?.length) return [];
     const parts = [rec.summary ?? '', ...(rec.keywords ?? []), ...(read ? [] : rec.words ?? [])];
-    return [{ docId: rec.docId, named: memo('told', rec.docId, parts, shorts) }];
+    return [{ docId: rec.docId, named: memo('told', rec.docId, parts, expandSynonyms) }];
   });
 }
 
-type KindLink = { id: string; rev: number; inConflict: boolean; read?: LinkRead };
-type DraftLink = KindLink & Pick<LinkRead['link'], 'docId' | 'mode' | 'family' | 'current'>;
+type KindLink = LinkRead['link'] & { inConflict: boolean; read?: LinkRead };
 
 export function kindLinks(reads: LinkRead[]): KindLink[] {
-  return reads.map(kindLink);
-}
-
-function kindLink(read: LinkRead): KindLink {
-  const { link, inConflict } = read;
-  const frozen = Object.isFrozen(read) && Object.isFrozen(link);
-  return { id: link.id, rev: link.rev, inConflict, read: frozen ? read : undefined };
-}
-
-function sameKindLink(saved: KindLink, read: LinkRead): boolean {
-  if (saved.read === read) return true;
-  const { link, inConflict } = read;
-  return saved.id === link.id && saved.rev === link.rev && saved.inConflict === inConflict;
+  return reads.map((read) => {
+    const { link, inConflict } = read;
+    const frozen = Object.isFrozen(read) && Object.isFrozen(link);
+    return { ...link, inConflict, read: frozen ? read : undefined };
+  });
 }
 
 export function sameKindLinks(saved: KindLink[], links: LinkRead[]): boolean {
-  return saved.length === links.length && saved.every((entry, index) => sameKindLink(entry, links[index]));
-}
-
-function sameDraftLinks(saved: DraftLink[], links: LinkRead[]): boolean {
   return saved.length === links.length && saved.every((entry, index) => {
     const read = links[index];
     if (entry.read === read) return true;
-    const { docId, mode, family, current } = read.link;
-    return sameKindLink(entry, read) && entry.docId === docId && entry.mode === mode
-      && entry.family === family && entry.current === current;
+    const { id, rev, docId, mode, family, current } = read.link;
+    return entry.id === id && entry.rev === rev && entry.inConflict === read.inConflict
+      && entry.docId === docId && entry.mode === mode && entry.family === family && entry.current === current;
   });
 }
 
-type GoneDraft = Pick<Draft, 'docId' | 'path'>;
-
-function draftPath(record: DocRecord): GoneDraft {
-  return { docId: record.docId, path: roomPath(record) };
-}
-
-function sameGone(saved: GoneDraft[], gone: DocRecord[]): boolean {
-  return saved.length === gone.length && saved.every(({ docId, path }, index) => {
-    const record = gone[index];
-    return docId === record.docId && path === roomPath(record);
-  });
-}
-
-// Grouping reads the live snapshot (docId, folder, rel, name), gone docId and path,
-// and the links' docId, mode, family, current, id, rev and inConflict.
 function draftsMemo() {
   type Entry = {
-    snapshot: Snapshot; gone: GoneDraft[]; links: DraftLink[]; value: ReturnType<typeof applyFamilyLinks>;
+    snapshot: Snapshot;
+    gone: Snapshot;
+    links: KindLink[];
+    decisions?: readonly FamilyDecision[];
+    value: ReturnType<typeof applyFamilyLinks>;
   };
   // Search passes the deal's full snapshot (kept by identity). A tree lists only the documents this PC has sighted,
   // plus gone drafts, so it keeps its own entry and compares its records by value; neither evicts the other.
   const entries = new Map<'search' | 'tree', Entry>();
-  return (snapshot: Snapshot | undefined, records: DocRecord[], links: LinkRead[], gone: DocRecord[]) => {
+  return (
+    snapshot: Snapshot | undefined, records: DocRecord[], links: LinkRead[], gone: DocRecord[],
+    decisions?: readonly FamilyDecision[],
+  ) => {
     const slot = snapshot ? 'search' : 'tree';
     const saved = entries.get(slot);
     const sameRecords = saved && (snapshot ? saved.snapshot === snapshot : sameSnapshot(saved.snapshot, records));
-    if (sameRecords && sameGone(saved.gone, gone) && sameDraftLinks(saved.links, links)) return saved.value;
-    const gonePaths = gone.map(draftPath);
-    const drafts = [...records.map(draftPath), ...gonePaths.map((draft) => ({ ...draft, gone: true }))];
-    const value = applyFamilyLinks(automaticFamilies(drafts), drafts, links);
-    const inputs = links.map((read) => ({ ...read.link, ...kindLink(read) }));
-    entries.set(slot, { snapshot: snapshot ?? snapshotOf(records), gone: gonePaths, links: inputs, value });
+    if (sameRecords && saved.decisions === decisions
+      && sameSnapshot(saved.gone, gone) && sameKindLinks(saved.links, links)) return saved.value;
+    const drafts = [
+      ...records.map((record) => draftOf(record)),
+      ...gone.map((record) => draftOf(record, undefined, true)),
+    ];
+    const value = applyFamilyLinks(drafts, links, decisions);
+    entries.set(slot, {
+      snapshot: snapshot ?? snapshotOf(records), gone: snapshotOf(gone), links: kindLinks(links), decisions, value,
+    });
     return value;
   };
 }
@@ -187,13 +182,13 @@ export function familyLinksReader(peek: (dealId: string) => Loaded[] | null) {
   };
 }
 
-type CleanPairs = ReadonlyMap<string, string | false | null>;
+type CleanPairs = ComparisonPairs;
 
 function cleanRecords(pairs: CleanPairs, records: DocRecord[]): Map<string, DocRecord> {
   const byId = new Map(records.map((record) => [record.docId, record]));
   const cleans = new Map<string, DocRecord>();
   for (const [id, cleanId] of pairs) {
-    const clean = cleanId ? byId.get(cleanId) : undefined;
+    const clean = byId.get(cleanIdOf(cleanId) ?? '');
     if (clean) cleans.set(id, clean);
   }
   return cleans;
@@ -258,17 +253,21 @@ export function rememberDeal<Value>(
 
 /** #1587: Library abbreviations expand to the first long name in their synonym group. */
 const abbreviation = /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/;
-const libraryShort: Record<string, string> = Object.fromEntries(control.lists.synonyms.flatMap((group) => {
+const libraryShort = new Map(control.lists.synonyms.flatMap((group) => {
   const long = group.find((name) => /\s/.test(name) || !abbreviation.test(name));
-  return long ? group.filter((name) => name !== long && abbreviation.test(name)).map((name) => [name, long]) : [];
+  if (!long) return [];
+  const expanded = searchTerms(long);
+  return group.filter((name) => name !== long && abbreviation.test(name))
+    .map((name) => [fold(tokens(name).join('')), expanded] as const);
 }));
-const shortKey = (key: string) => fold(tokens(key).join(''));
 
-function expandWords(text: string, shorts: ShortNames): Set<string> {
-  const out = new Set<string>();
-  for (const word of searchTerms(text)) {
-    out.add(word);
-    for (const long of shorts?.get(word) ?? []) out.add(long);
+function expandWords(text: string, expandSynonyms: boolean): Set<string> {
+  const terms = searchTerms(text);
+  const out = new Set(terms);
+  if (expandSynonyms) {
+    for (const word of terms) {
+      for (const long of libraryShort.get(word) ?? []) out.add(long);
+    }
   }
   return out;
 }
@@ -303,24 +302,14 @@ export function searchMemo() {
       return memo?.ids.has(record.docId) ? memo.path(record, shownRoom) : shownPath(record, shownRoom);
     };
   }
-  const shorts = new Map<string, { paths: string[]; map: Map<string, string[]> }>();
-  const shortMap = (dealId?: string) => dealId ? shorts.get(dealId)?.map : undefined;
-  const words = (text: string, dealId?: string) => expandWords(text, shortMap(dealId));
+  const words = (text: string) => expandWords(text, control.search.builtInSynonyms);
 
-  function shortNamesFor(dealId: string, records: () => DocRecord[], path: (record: DocRecord) => string): void {
-    if (!control.search.builtInSynonyms) return;
-    const paths = records().map(path);
-    const cached = shorts.get(dealId);
-    if (cached && sameParts(cached.paths, paths)) return;
-    const entries = Object.entries({ ...shortNamesIn(paths), ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
-    shorts.set(dealId, { paths, map });
-  }
   /** `snapshot` is the deal's full one (`fullSnapshot`) for search; a tree leaves it out and is compared by value. */
   function groupedFamilies(
     dealId: string, records: DocRecord[], links: LinkRead[], gone: DocRecord[] = [], snapshot?: Snapshot,
+    decisions?: readonly FamilyDecision[],
   ) {
-    return get(dealId).drafts(snapshot, records, links, gone);
+    return get(dealId).drafts(snapshot, records, links, gone, decisions);
   }
-  return { get, fullSnapshot, groupedFamilies, whereIn, shortNamesFor, shortMap, words };
+  return { get, fullSnapshot, groupedFamilies, whereIn, words };
 }

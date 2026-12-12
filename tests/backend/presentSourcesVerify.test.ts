@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst, storedOutcome } from './comparisonFixture';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ const reply = (stands: boolean) => JSON.stringify({ stands, reason: stands ? 'Th
 async function verifyRoom(
   room: ReturnType<typeof roomAtScale>, count: number,
   answer: (prompt: string, names: string[]) => string = () => reply(false),
-  sources = room.records.slice(0, count),
+  sources = room.records.slice(0, count), outcome?: ReturnType<typeof storedOutcome>,
 ) {
   const calls: string[][] = [];
   const failures: FailureLine[] = [];
@@ -38,6 +39,10 @@ async function verifyRoom(
   });
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper, shared } = pc(room.root, 'office', svc);
+  if (outcome) {
+    const view = docs.familyView;
+    docs.familyView = (id, journal) => ({ ...view(id, journal), projected: [outcome] });
+  }
   const repo = memRepo();
   await deal(repo);
   await finding(repo, 'f_1', 'Contract terms differ', {
@@ -147,11 +152,14 @@ it.each(['paired', 'unreadable', 'departed'])('keeps a comparison with its %s cl
   const [comparison, clean, permit] = room.records;
   const adjusted = mode === 'unreadable'
     ? { ...clean, pages: undefined, words: undefined, readError: 'The draft could not be read' } : clean;
+  const marked = { ...comparison, ...markedAgainst(clean) };
   keepLines(room.root, [comparison, adjusted, permit, ...room.records.slice(3), ...(mode === 'departed' ? [{
     v: 1, pc: 'office', at: '2026-11-01T01:00:00.000Z', docId: clean.docId,
     left: { folder: room.room, rel: clean.rel },
   }] : [])]);
-  const { calls, failures, result } = await verifyRoom(room, 2, () => reply(true), [comparison, permit]);
+  const outcome = storedOutcome([marked, adjusted]);
+  const verified = await verifyRoom(room, 2, () => reply(true), [comparison, permit], outcome);
+  const { calls, failures, result } = verified;
   if (mode === 'unreadable') {
     expect(calls).toEqual([]);
     expect(result.unchecked?.findings).toBe(1);

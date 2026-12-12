@@ -1,3 +1,4 @@
+import { ordinaryDocumentReply } from '../backend/documentReplies';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { callHosted } from './hostedCatalogCall';
 import { describe, expect, test, vi } from 'vitest';
@@ -470,6 +471,8 @@ test.each([
     const { questionId, ref } = input;
     const doc = `Attachments/${ref.doc}`;
     service.script = ({ prompt }) => {
+      const document = ordinaryDocumentReply(prompt);
+      if (document) return JSON.stringify(document);
       if (prompt.includes('Draft a response to this question')) {
         return JSON.stringify({ status: 'found', text, sources: [{ doc, page: 1 }] });
       }

@@ -3,7 +3,7 @@
 // the next update; a row that reads like two others is placed by choice.
 import { processDeadlines } from '../setup/processDeadlines';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { RETAINED_EDIT_AGE } from '../../src/backend/qaLogFolder';
@@ -68,7 +68,7 @@ test('a kept edit on a row that reads like two others is placed where the person
   const [first] = done(await pc.json('questions', '--deal', '1')).items;
   done(await pc.json('answer', 'questions', first.id, 'Done', '--deal', '1'));
   done(await pc.json('log', '--retry', '--deal', '1'));
-  const archive = path.join(folder, readdirSync(folder).find((name) => /archive/i.test(name)) as string);
+  const archive = path.join(folder, '01. Archive');
   const snapshots = datedWorkbookNames(archive).filter((name) => path.extname(name) === '.csv');
   expect(snapshots).toHaveLength(1);
   const [entry] = snapshots;

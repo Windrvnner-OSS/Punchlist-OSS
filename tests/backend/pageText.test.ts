@@ -4,7 +4,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
-import { FA, MODEL, NOTES, folder, idOf, pc, put, standInConverter, tmp, val } from './docsKit';
+import { FA, MODEL, NOTES, folder, idOf, pc, pdfObjects, put, standInConverter, tmp, val } from './docsKit';
 import { control } from '../../src/control';
 import { confirmQuotes } from '../../src/backend/quoteCheck';
 import { pageTextReader } from '../../src/backend/pageText';
@@ -354,3 +354,83 @@ it('keeps a page read longer after a cache hit', async () => {
   const nextLoad = String(loads + 1);
   expect(await read('deal', 'workbook-1', 'Terms!A1')).toBe(nextLoad);
 });
+it('shares whole PDF and citation reads by ID, retaining a blank page position', async () => {
+  const stream = 'BT /F1 12 Tf 72 720 Td (Third) Tj ET';
+  const bytes = pdfObjects([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+  ]);
+  const indexedPdfBytes = vi.fn(async () => bytes);
+  const read = pageTextReader({
+    record: (_deal, docId) => ({ docId, name: 'Report.pdf' }),
+    locate: async () => 'report.pdf',
+    paged: () => true,
+    pdfOf: async (_deal, _doc, at) => at,
+    indexedPdfBytes,
+    discard: () => {},
+    sheetsOf: async () => [],
+  });
+  expect(await read.wholeDocumentText('deal', 'pdf')).toEqual({ text: '\n\nThird', pages: ['', '', 'Third'] });
+  expect(await read('deal', 'pdf', 'p. 3')).toBe('Third');
+  expect(await read('deal', 'pdf', 'p. 2')).toBe('');
+  expect(await read('deal', 'other', 'p. 3')).toBe('Third');
+  expect(indexedPdfBytes).toHaveBeenCalledTimes(2);
+});
+
+it('shares unpaginated Word text with citation reads and supplies no synthetic coverage', async () => {
+  const file = put(tmp(), 'Notes.docx', NOTES);
+  const withVerifiedFile = vi.fn(async (_doc, at, read) => read(at));
+  const reader = pageTextReader({
+    record: (_deal, docId) => docId === 'word' ? { docId, name: 'Notes.docx' } : undefined,
+    locate: async () => file,
+    paged: () => true,
+    pdfOf: async () => { throw new Error('unexpected conversion'); },
+    withVerifiedFile,
+    discard: () => {},
+    sheetsOf: async () => [],
+  });
+  expect(await reader.wholeDocumentText('deal', 'word')).toEqual({
+    text: expect.stringContaining('Page three.'), pages: null,
+  });
+  expect(await reader('deal', 'word', 'p. 2')).toContain('Page three.');
+  expect(await reader.wholeDocumentText('deal', 'missing')).toBeNull();
+  expect(withVerifiedFile).toHaveBeenCalledTimes(1);
+});
+
+it.each(['pdf', 'no converter', 'incomplete', 'failed', 'empty complete'])(
+  'reads family markup with %s', async (kind) => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const isPdf = kind === 'pdf';
+    const bytes = isPdf ? pdfObjects([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>',
+    ]) : NOTES;
+    put(vdr, isPdf ? 'Notes.pdf' : 'Notes.docx', bytes);
+    const { convert } = standInConverter();
+    if (kind !== 'no converter') {
+      convert.changes = async () => {
+        if (kind === 'failed') throw new Error('converter busy');
+        return { complete: kind !== 'incomplete', tracked: 0, passages: [] };
+      };
+    }
+    const { docs } = pc(root, 'office', undefined, { convert });
+    val(await docs.index('d1', [folder(vdr)]));
+    await docs.settled('d1');
+    const result = docs.familyMarkup('d1', idOf(bytes));
+    if (kind === 'failed') {
+      await expect(result).rejects.toThrow('converter busy');
+      expect(await docs.changes('d1', idOf(bytes))).toMatchObject({
+        ok: false, error: { message: expect.stringContaining('converter busy') },
+      });
+    } else {
+      const markup = kind === 'empty complete' ? { complete: true, tracked: 0, passages: [] } : null;
+      await expect(result).resolves.toEqual(markup);
+    }
+  },
+);

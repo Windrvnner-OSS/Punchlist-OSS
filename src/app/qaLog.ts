@@ -29,9 +29,9 @@ import { errorText, ok, fail, rejected, type Failure, type Result } from '../dom
 import { logHeaders } from '../domain/qaLogLayout';
 import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
-/** a log's name: its file's name without the extension, and without " - vCurrent" */
+/** a log's name: its file's name without the extension */
 export const logName = (file: string) => {
-  const name = file.replace(/\.[^.]+$/, '').replace(/\s+-\s+vCurrent$/i, '');
+  const name = file.replace(/\.[^.]+$/, '');
   return name.trim() ? name : 'Q&A log';
 };
 

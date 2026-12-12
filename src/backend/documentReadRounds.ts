@@ -36,6 +36,7 @@ type ReadRounds<T extends EarlierRead> = {
   page: boolean;
   refusedPageUnit?: (error: Error) => void;
   required: boolean;
+  unreadName?: (doc: Sent) => string;
 };
 
 /** A later projection carries the earlier ranges as well as the newly shown rows. */
@@ -69,16 +70,20 @@ async function startReading<T extends EarlierRead>(input: ReadRounds<T>) {
   }
 }
 
-function unreadNames(batch: Batch, pending: Batch[] = []): string {
+function unreadNames(
+  batch: Batch, pending: Batch[] = [], name = ({ rec }: Sent) => rec.name,
+): string {
   const unread: Sent[] = [];
   for (const unreadBatch of [batch, ...pending]) addReadSources(unread, unreadBatch.recs);
-  return unread.map(({ rec }) => rec.name).join(', ');
+  return unread.map(name).join(', ');
 }
 
-function failedRound(error: Failure, state: ReadState, batch: Batch, notes: string[] = []): Result<never> {
+function failedRound(
+  error: Failure, state: ReadState, batch: Batch, notes: string[] = [], name?: (doc: Sent) => string,
+): Result<never> {
   // #450: A spend cap is a service outage, not a refusal of the documents.
   if (error.kind === 'unreachable' && error.reason === 'quota') return fail(error);
-  const unread = unreadNames(batch, state.pending);
+  const unread = unreadNames(batch, state.pending, name);
   const names = [...notes, ...(unread ? [`Unread documents: ${unread}`] : [])].join('\n');
   if (!names) return fail(error);
   switch (error.kind) {
@@ -98,11 +103,11 @@ function narrowOrFail<T extends EarlierRead>(
 ): Result<Batch | null> {
   const tooLong = isTooLong(error);
   if ((input.required && tooLong) || (input.page && isStopCut(error))) {
-    throw chained(unreadNames(batch, state.pending), error);
+    throw chained(unreadNames(batch, state.pending, input.unreadName), error);
   }
   if (!tooLong) {
     const failed = failure(error, 'The documents could not be read');
-    return failed.ok ? failed : failedRound(failed.error, state, batch);
+    return failed.ok ? failed : failedRound(failed.error, state, batch, [], input.unreadName);
   }
   const [first, rest] = splitBatch(batch);
   if (!first || !rest || first.recs.length >= batch.recs.length) {
@@ -119,10 +124,11 @@ function unreadUnit<T extends EarlierRead>(
   input: ReadRounds<T>, state: ReadState, batch: Batch, error: unknown,
 ): Result<null> {
   if (input.page && input.refusedPageUnit && (state.pending.length || state.read.length)) {
-    input.refusedPageUnit(chained(unreadNames(batch), error));
+    input.refusedPageUnit(chained(unreadNames(batch, [], input.unreadName), error));
     return ok(null);
   }
-  return failure(chained(unreadNames(batch, state.pending), error), 'The documents could not be read');
+  const unread = unreadNames(batch, state.pending, input.unreadName);
+  return failure(chained(unread, error), 'The documents could not be read');
 }
 
 async function readTurn<T extends EarlierRead>(
@@ -153,7 +159,7 @@ async function askReadBatch<T extends EarlierRead>(
 ): Promise<Result<Reply>> {
   const sent = batch.recs.map((doc) => withRangeCoverage(doc, state.read));
   const asked = await input.ask(sent, round, earlier);
-  if (!asked.ok) return failedRound(asked.error, state, batch, earlier?.notes);
+  if (!asked.ok) return failedRound(asked.error, state, batch, earlier?.notes, input.unreadName);
   if (!asked.value) return unusableRound(input, state, batch, earlier?.notes);
   if (!state.continued) state.read.length = 0;
   addReadSources(state.read, sent);
@@ -168,7 +174,7 @@ function refusedRangeRound(batch: Batch, earlier: EarlierRead | undefined, error
 
 function unusableRound<T extends EarlierRead>(input: ReadRounds<T>, state: ReadState, batch: Batch, notes?: string[]) {
   const unusable = input.unusable();
-  return unusable.ok ? unusable : failedRound(unusable.error, state, batch, notes);
+  return unusable.ok ? unusable : failedRound(unusable.error, state, batch, notes, input.unreadName);
 }
 
 async function extendReading<T extends EarlierRead>(

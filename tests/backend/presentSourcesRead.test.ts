@@ -105,7 +105,9 @@ it.each(['unreadable', 'departed'])('names a %s cited document in reassessment',
   await finding(repo, 'f_1', 'Contract terms differ', {
     sources: [agreement, amendment].map(({ name, docId }) => ({ doc: name, docId, loc: 'p. 1' })),
   });
-  const ai = nodeAi({ docs, keeper, service: svc, repo, retry: { sleep: async () => {} } });
+  const ai = nodeAi({
+    docs: { ...docs, describe: undefined }, keeper, service: svc, repo, retry: { sleep: async () => {} },
+  });
   try {
     const reassessed = await ai.reassess({ dealId: 'd1', findingId: 'f_1' });
     if (mode === 'departed') {

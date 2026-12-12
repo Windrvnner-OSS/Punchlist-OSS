@@ -1,3 +1,4 @@
+import { keepFamily } from './docsKit';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
@@ -1093,7 +1094,10 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
       // gives the same errors): that is taken as the data room not answering too.
       for (const [dirs, code] of [[/05 Section$/, 'EIO'], [/[\\/]vdr$/, 'EACCES'], [/[\\/]vdr[\\/]\d\d Section$/, 'EPERM']] as const) {
         spy = closing(dirs, code); later(31); val(await office.docs.index('d1', [folder(vdr)])); await office.docs.settled('d1');
-        expect(val(await office.docs.poll('d1'))).toMatchObject({ done: false, stopped: true, why: 'The data room stopped answering.' }); expect(count(office)).toBe(N + 1);
+        expect(val(await office.docs.poll('d1'))).toMatchObject({
+          done: false, stopped: true, why: expect.stringContaining(code),
+        });
+        expect(count(office)).toBe(N + 1);
         spy.mockRestore();
       }
     } finally { opened(); }
@@ -1220,24 +1224,40 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(libreOfficeConverter({ soffice }).id).toBe('libreoffice');
   });
 
-  it("says every draft's date and folder without choosing a current draft", async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr'); const old = pdf('old draft'), mid = pdf('middle draft'), now = pdf('newest draft');
-    put(vdr, 'Drafts/2026-03-01/SPA.pdf', old); put(vdr, 'Drafts/03-20-2026/SPA.pdf', mid); put(vdr, 'Drafts/2026-04-15/SPA.pdf', now); put(vdr, 'Other.pdf', FA);
-    const a = pc(root, 'office'); await indexAll(a, vdr);
-    const drafts = val(await a.docs.drafts('d1', idOf(old)));
+  it("says every draft's folder and clues without inferring dates or choosing a current draft", async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    const versions = [
+      { file: pdf('initial terms'), folder: 'Drafts/2026-03-01' },
+      { file: pdf('revised terms'), folder: 'Drafts/03-20-2026' },
+      { file: pdf('further revisions'), folder: 'Drafts/2026-04-15' },
+    ];
+    for (const { file, folder } of versions) put(vdr, `${folder}/Agreement.pdf`, file);
+    put(vdr, 'Other.pdf', FA);
+    const reader = pc(root, 'office');
+    await indexAll(reader, vdr);
+    const ids = versions.map(({ file }) => idOf(file));
+    for (const docId of ids) {
+      reader.docs.describe('d1', docId, { summary: 'Draft of the supply agreement', keywords: [] });
+
+    }
+    keepFamily(reader.docs, 'd1', ids);
+    const drafts = val(await reader.docs.drafts('d1', ids[0]));
     expect(drafts).toHaveLength(3);
-    expect(drafts).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01', current: false,
-      }),
-      expect.objectContaining({
-        docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026', current: false,
-      }),
-      expect.objectContaining({
-        docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15', current: false,
-      }),
-    ]));
-    expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
+    for (const { file, folder } of versions) {
+      const roomFolder = `vdr/${folder}`;
+      const draft = drafts.find(({ docId }) => docId === idOf(file));
+      expect(draft).toMatchObject({
+        folder: roomFolder,
+        date: null,
+        current: false,
+        clues: expect.arrayContaining([
+          { kind: 'File name', text: 'Agreement.pdf' },
+          { kind: 'Folder', text: roomFolder },
+        ]),
+      });
+    }
+    expect(val(await reader.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });
   it('opens monthly reporting periods without a draft family in reading mode (#432)', async () => {
     const root = tmp();

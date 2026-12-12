@@ -89,6 +89,7 @@ export class StoreKeeper {
   private lookedAt = -Infinity;                              // when the store itself was last looked at
   private recheckMs: number;
   private queue: Promise<unknown> = Promise.resolve();
+  private dirty = false;
   private limit: number;
   private clock: () => string;
   /** `recheckMs`: how long what this PC remembers of the store is trusted before the store is asked again (another PC may have changed it) */
@@ -105,7 +106,7 @@ export class StoreKeeper {
       noted(error, 'reading the kept store files'); /* rebuilt from the store itself on the first check */
     }
   }
-  private save(requireWrite = false) {
+  private save(requireWrite: boolean) {
     try {
       this.local.write('store.json', this.snapshot());
     } catch (error) {
@@ -132,8 +133,21 @@ export class StoreKeeper {
   }
 
   /** one thing at a time: two answers running together must not both count the same free place */
-  private serial<T>(run: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(run, run);
+  private serial<T>(run: () => Promise<T>, requireWrite = false): Promise<T> {
+    const persist = async () => {
+      let finished = false;
+      try {
+        const result = await run();
+        finished = true;
+        return result;
+      } finally {
+        if (this.dirty) {
+          this.save(requireWrite && finished);
+          this.dirty = false;
+        }
+      }
+    };
+    const next = this.queue.then(persist, persist);
     this.queue = whenSettled(next);
     return next;
   }
@@ -161,7 +175,9 @@ export class StoreKeeper {
   private async look(model?: string) {
     const listed = await this.providerCall(() => this.svc.list(), model);
     const there = new Map(listed.map((f) => [f.id, f.name]));
-    for (const [docId, k] of this.kept) if (!there.has(k.fileId)) this.kept.delete(docId);
+    for (const [docId, k] of this.kept) {
+      if (!there.has(k.fileId) && this.kept.delete(docId)) this.dirty = true;
+    }
     const known = new Set([...this.kept.values()].map((k) => k.fileId));
     for (const f of listed) {
       if (known.has(f.id)) continue;
@@ -172,17 +188,19 @@ export class StoreKeeper {
       if (!have) {
         // Another PC uploaded this file. Its last use is unknown here, so it goes first.
         this.kept.set(key, { fileId: f.id, usedAt: '' });
+        this.dirty = true;
         known.add(f.id);
         continue;
       }
       // two copies of one document (two PCs uploaded it at once): every PC keeps the same one, so they do not undo each other
       const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
+      if (have.fileId !== stay) this.dirty = true;
       have.fileId = stay;
       known.add(stay);
       await this.providerCall(() => this.svc.remove(go), model)
         .catch((error) => noted(error, 'removing a surplus store file'));
     }
-    this.lookedAt = Date.now(); this.save();
+    this.lookedAt = Date.now();
   }
   /** Take out the documents used longest ago until `room` more will fit. Returns how many were taken out. */
   private async free(room: number, keep: Set<string>, model?: string): Promise<number> {
@@ -192,9 +210,9 @@ export class StoreKeeper {
       if (this.kept.size + room <= this.limit) break;
       await this.providerCall(() => this.svc.remove(k.fileId), model);
       this.kept.delete(docId);
+      this.dirty = true;
       out++;
     }
-    if (out) this.save();
     return out;
   }
 
@@ -231,10 +249,10 @@ export class StoreKeeper {
         onFailure(doc, result.error);
         continue;
       }
-      doc.sent?.({ ok: true });
       uploaded.add(doc.docId);
       this.kept.set(this.key(doc), { fileId: result.fileId, usedAt: this.clock() });
-      this.save(!!onFailure);
+      this.dirty = true;
+      doc.sent?.({ ok: true });
     }
     return uploaded;
   }
@@ -273,7 +291,7 @@ export class StoreKeeper {
       const pending = await presentWanted(short(), (doc) => !checkedForUpload.has(doc.docId), missing);
       const uploaded = await this.uploadAll(pending, onFailure, model, missing);
       return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0, missing), uploaded);
-    });
+    }, !!onFailure);
   }
   /** An await for another upload must not authorize stale reuse of an already-uploaded copy. */
   private async readyToUse(
@@ -294,10 +312,10 @@ export class StoreKeeper {
       const kept = this.kept.get(this.key(doc));
       if (!kept) continue;
       if (!uploaded.has(doc.docId)) doc.sent?.({ ok: true, reused: true });
+      if (kept.usedAt !== now) this.dirty = true;
       kept.usedAt = now;
       ids[doc.docId] = kept.fileId;
     }
-    this.save();
     return ids;
   }
 
@@ -311,7 +329,7 @@ export class StoreKeeper {
         if (!goneIds?.has(originalId(key))) continue;
         await this.svc.remove(file.fileId);
         this.kept.delete(key);
-        this.save();
+        this.dirty = true;
         removed++;
       }
       return removed + await this.free(0, new Set());

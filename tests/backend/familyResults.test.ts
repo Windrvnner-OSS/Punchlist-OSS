@@ -1,0 +1,57 @@
+import { expect, it } from 'vitest';
+import type { FamilyOutcome } from '../../src/backend/familyJournal';
+import { evidenceOf } from '../../src/backend/familyEvidence';
+import { familyFingerprint, projectOutcomes } from '../../src/backend/familyResults';
+
+const pairsOf = (ids: string[]) => ids.flatMap((left, index) =>
+  ids.slice(index + 1).map((right): [string, string] => [left, right]));
+const revisions = [{
+  versions: [{ id: 'a', renditions: ['a'], completeness: 'complete' as const },
+    { id: 'b', renditions: ['b'], completeness: 'complete' as const }],
+  latestVersionId: 'b', lastCompleteVersionId: 'b',
+}];
+const attached = (candidate: string) => ({ candidate, scope: 'full' as const, original: 'a', clean: 'b' });
+
+function outcome(input: string[], comparisons: ReturnType<typeof attached>[] = []): FamilyOutcome {
+  return {
+    kind: 'family', input, fingerprint: input.join(), families: revisions, comparisons,
+    checkedPairs: pairsOf(input), checkedMeaning: [], comparisonCandidates: [], gone: [], scores: [],
+  } as unknown as FamilyOutcome;
+}
+
+it('keeps one family when two PCs verified the same clean drafts with different comparisons', () => {
+  const projected = projectOutcomes([
+    outcome(['a', 'b', 'c1'], [attached('c1')]), outcome(['a', 'b', 'c2'], [attached('c2')]),
+  ]);
+  expect(projected.flatMap(({ families }) => families)).toEqual(revisions);
+  expect(projected.flatMap(({ comparisons }) => comparisons.map(({ candidate }) => candidate)).sort())
+    .toEqual(['c1', 'c2']);
+});
+
+it('keeps a narrower outcome whose verified comparison the wider outcome does not retain', () => {
+  const projected = projectOutcomes([outcome(['a', 'b', 'c'], [attached('c')]), outcome(['a', 'b', 'c', 'd'])]);
+  expect(projected.flatMap(({ comparisons }) => comparisons.map(({ candidate }) => candidate))).toEqual(['c']);
+  expect(projected.flatMap(({ families }) => families)).toEqual(revisions);
+});
+
+const stamped = (docId: string, times: Record<string, { modified?: number; created?: number }>) =>
+  evidenceOf({ docId, name: 'Agreement.pdf', hash: docId, folder: 'room', rel: 'Agreement.pdf', size: 1, times },
+    { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!;
+
+it('changes the family fingerprint when file times change which draft is older, and only then', () => {
+  const day = 86_400_000;
+  const fingerprint = (a: number, b: number, home?: [number, number]) => familyFingerprint({
+    evidence: [
+      stamped('a', { office: { modified: a }, ...home ? { home: { modified: home[0] } } : {} }),
+      stamped('b', { office: { modified: b }, ...home ? { home: { modified: home[1] } } : {} }),
+    ],
+  }, []);
+  const settled = fingerprint(10 * day, 20 * day);
+  expect(fingerprint(30 * day, 40 * day)).toBe(settled);
+  expect(fingerprint(20 * day, 10 * day)).not.toBe(settled);
+  // Another PC's times for both drafts can order them, so they count; one draft's time alone orders nothing.
+  expect(fingerprint(10 * day, 20 * day, [5 * day, 6 * day])).not.toBe(settled);
+  const oneSighting = familyFingerprint({ evidence: [stamped('a', { office: { modified: 10 * day } }),
+    stamped('b', { office: { modified: 20 * day }, home: { modified: day } })] }, []);
+  expect(oneSighting).toBe(settled);
+});

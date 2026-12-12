@@ -7,7 +7,7 @@ import { withFewerChanges } from './limits';
 import type { createListedSend } from './listedSend';
 import type { ListedDispatch } from './rangeDispatch';
 import { presentDocs } from './workbookDispatch';
-import { preparedHandles, sourceKey, unopenedSources, type Preparation } from './presentSources';
+import { preparedHandles, sourceKey, unopenedSources, type Preparation, type PreparedSource } from './presentSources';
 import {
   previousRangeListing, rangeRevision, rangesPrompt, workbookReply, withoutRangeRequests, type RangeReply,
 } from './rangeRequests';
@@ -61,7 +61,7 @@ export async function readRound(
       requirePreparedEvidence(preparation, asking.required);
     }
     const notesOnly = !sent.length && !!prior?.notes?.length;
-    if (!got.length && !notesOnly) return unopenedRound(sent, preparation, comparisonNotices);
+    if (!got.length && !notesOnly) return unopenedRound(asking.kind, sent, preparation, comparisonNotices);
     sent.splice(0, sent.length, ...got);
     const contract = workbookReply(asking, [...sent, ...(prior?.sent ?? [])], asking.ranges);
     const unusable = (text: string) => {
@@ -79,8 +79,11 @@ export async function readRound(
     return got.length ? acceptedRead(asking, sent, preparation, reply) : ok(reply);
   });
 }
-function unopenedRound(sent: Sent[], preparation: Preparation, notices: string[]) {
-  const error = unopenedSources(sent, preparation.missing.size ? preparation.missing.values() : undefined);
+function unopenedRound(kind: string, sent: Sent[], preparation: Preparation, notices: string[]) {
+  const keyOf = ({ dealId, rec }: Pick<PreparedSource, 'dealId' | 'rec'>) => sourceKey(dealId, rec.docId);
+  const visible = new Set(preparation.sources.map(keyOf));
+  const unread = kind === 'search' ? sent.filter((doc) => visible.has(keyOf(doc))) : sent;
+  const error = unopenedSources(unread, preparation.missing.size ? preparation.missing.values() : undefined);
   return fail(notices.length ? { ...error, message: notices.join('\n') } : error);
 }
 

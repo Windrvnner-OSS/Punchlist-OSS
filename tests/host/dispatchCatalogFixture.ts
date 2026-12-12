@@ -1,6 +1,7 @@
 import { expect, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
+import type { nodeDocuments } from '../../src/backend/documents';
 import { StandInService } from '../../src/backend/service';
 import type { Repository } from '../../src/ports';
 import { Deal, firstMember, type Operation } from '../../src/domain/model';
@@ -8,6 +9,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices, type StoreServices } from '../../src/host/runtime';
 import { FA } from '../backend/docsKit';
+import { documentDescription } from '../backend/documentReplies';
 import { base, fixture, seed } from './hostLifecycleHarness';
 import { seedPortfolio } from './hostLifecyclePortfolio';
 
@@ -92,7 +94,9 @@ export async function seedWithDocument(options: ReturnType<typeof fixture>) {
   const backend = composeBackend(options.backendOptions(options.folder));
   try {
     const ref = resultValue(await backend.docs.attach(input.dealId, { name: 'Credit.pdf', bytes: FA }));
-    // These tests isolate cold catalog calls on a deal whose initial lookup already finished.
+    // Cold catalog intake is tested on a deal whose initial lookup and document reads are already complete.
+    const docs = backend.docs as ReturnType<typeof nodeDocuments>;
+    docs.describe(input.dealId, ref.docId, documentDescription('This is Credit.pdf.'));
     const deal = resultValue(await backend.repo.get('deal', input.dealId))!;
     resultValue(await backend.repo.transaction({
       writes: [{

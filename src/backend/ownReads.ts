@@ -1,3 +1,4 @@
+import { isDocumentAccessFailure } from './documentAccess';
 import type { ActualReads, ChecklistAttemptPolicy, ChosenRecords } from './checklistReadPolicy';
 // Group checklist evidence into model calls and combine the replies from those calls.
 import { noted } from '../ports/errorNotes';
@@ -428,7 +429,7 @@ async function readChecklistPart(
   for (const [item, seen] of completedOnStop) done.got.set(todo.indexOf(item), seen);
   const stop = checklistRefusal();
   // A concurrent outage is still recorded below, but recovery must not reschedule a terminally refused share.
-  if (!stop && unreachable(done.stopped)) throw done.stopped;
+  if ((!stop && unreachable(done.stopped)) || isDocumentAccessFailure(done.stopped)) throw done.stopped;
   if (done.size < size) room.items = done.size;
   // D3: Keep completed replies, but don't start isolation calls once the ask has been refused.
   if (stop && done.stopped && done.stopped !== stop) noted(done.stopped, 'in-flight checklist part');

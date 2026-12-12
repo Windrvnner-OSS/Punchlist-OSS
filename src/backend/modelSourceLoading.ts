@@ -135,3 +135,10 @@ async function sendIssuesListPage(
   const preparation = preview ? undefined : prepareSources([{ ...doc, file }]);
   return { files: [file], preparation, sent: [doc] };
 }
+
+export function sightedRecords(
+  docs: Pick<AiOptions['docs'], 'records' | 'sightedForModel'>, dealId: string, records = docs.records(dealId),
+) {
+  const sighted = docs.sightedForModel?.(dealId, records.map(({ docId }) => docId));
+  return sighted ? records.filter(({ docId }) => sighted.has(docId)) : records;
+}

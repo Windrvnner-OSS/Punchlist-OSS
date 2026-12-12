@@ -109,7 +109,7 @@ function archiveCopies(archive: string, ext: string): ArchiveCopy[] {
   try {
     entries = fs.readdirSync(archive);
   } catch (error) {
-    noted(error, 'listing the archive');
+    notedUnless(error, 'listing the archive', 'ENOENT');
     return copies;   // an archive that vanished holds no copies
   }
   for (const entry of entries) {
@@ -259,7 +259,7 @@ export function keptEdits(
       noted(error, 'reading a kept edit'); // Held or gone meanwhile. The next update looks again.
     }
   }
-  return out.sort((x, y) => x.t - y.t).map(({ t: _, ...k }) => k);
+  return out.sort((left, right) => left.t - right.t).map(({ t: _time, ...edit }) => edit);
 }
 
 type KeptRead = {

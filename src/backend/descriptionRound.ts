@@ -4,7 +4,9 @@
  * once every one has settled. What it needs from the AI backend comes in as a `DescriptionPort`.
  */
 import { control } from '../control';
+import type { ReadAttempt } from './documentReadRetry';
 import type { DocRecord, Review } from './documents';
+import { isStopCut } from './stopped';
 import { noted } from '../ports/errorNotes';
 import { noteSecondary } from '../ports/secondaryErrors';
 
@@ -17,16 +19,19 @@ export interface DescriptionPort {
   records(dealId: string): DocRecord[];
   /** whether PCs share the deal's check log, so a document is claimed before it is described */
   shared(): boolean;
+  attempt(dealId: string, record: DocRecord): ReadAttempt | undefined;
+  ready(dealId: string, record: DocRecord): boolean;
+  missing(error: unknown): boolean;
   /** the claims another PC holds among these keys */
   claimedElsewhere(dealId: string, keys: string[]): Promise<Map<string, string>>;
   claim(dealId: string, keys: string[]): Promise<void>;
   release(dealId: string, keys: string[]): Promise<void>;
   /** Sends the document and asks the model what it is. */
-  review(dealId: string, rec: DocRecord): Promise<Review | null>;
+  review(dealId: string, rec: DocRecord, current: () => boolean): Promise<Review | null | undefined>;
   /** keeps a document's description */
   describe(dealId: string, docId: string, review: Review): void;
   /** counts one more failed try to describe a document */
-  missed(dealId: string, docId: string, was?: DocRecord): void;
+  missed(dealId: string, record: DocRecord): void;
   /** whether a failure is the model service not being reached */
   unreachable(e: unknown): boolean;
   /** keeps a failure in the failure log */
@@ -39,20 +44,21 @@ export interface DescriptionPort {
  * settled with it.
  */
 export async function describeQueue(
-  port: DescriptionPort, dealId: string, ids: string[], settled: (id: string) => void,
+  port: DescriptionPort, dealId: string, ids: string[], settled: (ids: string[]) => void,
 ) {
   while (ids.length) {
     const group = ids.splice(0, control.limits.describeAtOnce);
     try {
       await describeGroup(port, dealId, group);
-      for (const id of group) settled(id);
+      settled(group);
     } catch (error) {
       noted(error, 'describing a group of documents');
       // the service cannot be reached, or a description could not be kept: stop here
-      for (const id of [...group, ...ids.splice(0)]) settled(id);
-      break;
+      settled([...group, ...ids.splice(0)]);
+      return false;
     }
   }
+  return true;
 }
 
 /**
@@ -86,26 +92,76 @@ async function describeGroup(port: DescriptionPort, dealId: string, group: strin
 }
 
 /**
- * Describes one document of a round and keeps what was said. A document that cannot be sent or read is a failed
- * try for it alone; a service that cannot be reached throws, as it stops the round.
+ * Describes one document of a round and keeps what was said. An unreadable reply counts as a failed try.
+ * An unavailable source stays queued for a PC that can read it. A service failure stops the round.
  */
 async function describeOne(port: DescriptionPort, dealId: string, rec: DocRecord) {
   const id = rec.docId;
-  // could not be sent: a failed try for this one, and no other
-  const r = await triedForDescription(port, id, () => port.review(dealId, rec));
-  if (r) port.describe(dealId, id, r);
-  else port.missed(dealId, id, rec);
+  const attempt = port.attempt(dealId, rec);
+  const current = () => {
+    const record = port.records(dealId).find(({ docId }) => docId === id);
+    if (!record || record.hash !== rec.hash || record.summary !== undefined || !port.ready(dealId, record)) {
+      return false;
+    }
+    const latest = port.attempt(dealId, record);
+    return latest?.tries === attempt?.tries && latest?.at === attempt?.at;
+  };
+  if (!current()) return;
+  let review: Review | null | undefined;
+  try {
+    review = await port.review(dealId, rec, current);
+  } catch (error) {
+    if (port.unreachable(error) || isStopCut(error)) throw error;
+    if (port.missing(error)) return;
+    port.keptFailure('description', id, error);
+    review = null;
+  }
+  if (review === undefined || !current()) return;
+  if (review) port.describe(dealId, id, review);
+  else port.missed(dealId, rec);
 }
 
-/** One step of describing a document: its failure is kept as a failed try, unless the service cannot be reached. */
-async function triedForDescription<T>(
-  port: DescriptionPort, id: string, step: () => Promise<T>,
-): Promise<T | undefined> {
-  try {
-    return await step();
-  } catch (e) {
-    if (port.unreachable(e)) throw e;
-    port.keptFailure('description', id, e);
-    return undefined;
+interface SchedulePort {
+  hold(dealId: string, id: string): void;
+  unhold(dealId: string, id: string): void;
+  next(dealId: string): void;
+  start(dealId: string, work: () => Promise<void>): Promise<void>;
+  stopped(): boolean;
+}
+
+type Queued = { ids: string[]; run?: Promise<void> };
+
+export function descriptionSchedule(describing: DescriptionPort, port: SchedulePort) {
+  const waiting = new Map<string, Queued>();
+
+  function release(dealId: string, ids: string[]) {
+    for (const id of ids) port.unhold(dealId, id);
   }
+
+  async function work(dealId: string, queue: Queued) {
+    await null;
+    try {
+      while (queue.ids.length && !port.stopped()) {
+        const complete = await describeQueue(describing, dealId, queue.ids, (ids) => {
+          release(dealId, ids);
+          port.next(dealId);
+        });
+        if (!complete || port.stopped()) break;
+      }
+    } finally {
+      release(dealId, queue.ids);
+      waiting.delete(dealId);
+      port.next(dealId);
+    }
+  }
+
+  function enqueue(dealId: string, descriptions: string[]) {
+    const queue: Queued = waiting.get(dealId) ?? { ids: [] };
+    waiting.set(dealId, queue);
+    for (const id of descriptions) port.hold(dealId, id);
+    queue.ids.push(...descriptions);
+    queue.run ??= port.start(dealId, () => work(dealId, queue));
+  }
+
+  return { enqueue, running: (dealId: string) => waiting.get(dealId)?.run };
 }

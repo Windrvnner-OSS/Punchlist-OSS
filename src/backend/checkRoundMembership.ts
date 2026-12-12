@@ -1,6 +1,6 @@
 import type { quotaFailure } from './aiFailure';
 
-export type ShareFault = 'service' | 'storage' | 'other';
+export type ShareFault = 'service' | 'storage' | 'access' | 'other';
 
 /** what this PC is doing in a deal's round */
 export interface Mine {

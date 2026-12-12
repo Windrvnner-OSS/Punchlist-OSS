@@ -1,6 +1,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { fenced } from './fence';
+import { markedAgainst } from './comparisonFixture';
 import { deal, doc, FA, sentNames, setup, TS, val, type Call, quoted, tag, finding } from './aiKit';
 import { describe, it, expect, vi } from 'vitest';
 import { SERVICE } from '../../src/control';
@@ -73,7 +74,9 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     'not shown to be against this deal’s draft is not offered';
 
   it(title, async () => {
-    const BLU = doc(88, 'Credit Agreement (blackline).pdf', { summary: 'Lock-up ratio changes.' });
+    const BLU = doc(88, 'Credit Agreement (blackline).pdf', {
+      summary: 'Lock-up ratio changes.', ...markedAgainst(FA),
+    });
     const only = setup(
       (c) => ({
         status: 'found', text: [[{ sentence: 'It is 1.10x.', cites: [1] }]],

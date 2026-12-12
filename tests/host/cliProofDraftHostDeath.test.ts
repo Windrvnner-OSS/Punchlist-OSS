@@ -10,6 +10,7 @@ import {
 } from './cliProofDraftResumeKit';
 import { killHost, liveHostPids, privateJournal, killCli, startCli } from './cliProofStopKit';
 import { processDeadlines } from '../setup/processDeadlines';
+import { draftProofTimeout } from '../deadlines';
 import { hasHostOffice } from './hostWorkData';
 
 const fixture = stopProof('draft-host-death', QUESTIONS);
@@ -97,7 +98,7 @@ test.skipIf(!hasHostOffice)('built CLI resumes Draft All after journal-writing h
   const duplicate = await allPages(client, (page) => page.items, 'import', 'questions', '--preview', '-f', file,
     '--deal', '1');
   expect(duplicate.rows.map(({ outcome }) => outcome)).toEqual(Array.from({ length: QUESTIONS }, () => 'unchanged'));
-}, 120_000);
+}, draftProofTimeout);
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

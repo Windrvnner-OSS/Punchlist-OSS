@@ -23,6 +23,7 @@ export function documentPresence({
   both, records, goneRecords, matchingSharedCopy, locate, wantedAt, installId, foldersNow, shut,
 }: Locations) {
   const inDeal = (dealId: string) => onDealPlaces(foldersNow?.(dealId));
+  const placesOnDeal = (dealId: string) => placesMatching(inDeal(dealId));
   const keptPlaceOf = (dealId: string) => keptDocumentPlace(inDeal(dealId));
   const onDeal = (dealId: string) => {
     const kept = keptPlaceOf(dealId);
@@ -38,9 +39,10 @@ export function documentPresence({
     const journal = both(dealId);
     const walks = new Map<string, Promise<Listed[]>>();
     const kept = inDeal(dealId);
+    const places = placesMatching(kept);
     return confirmDocumentPresence(journal, docIds, async (doc) => {
       if (isGone(journal.sight, doc.docId)) return null;
-      const [first, ...copies] = [doc, ...(doc.copies ?? [])].filter(kept);
+      const [first, ...copies] = places(doc);
       if (!first) return null;
       const retained = { ...doc, ...first, copies };
       const at = hasLocalSighting(journal, doc.docId, installId)
@@ -52,7 +54,7 @@ export function documentPresence({
   const wanted = wantedDocuments({ both, records, goneRecords, locate, wantedAt, onDeal }, checkLocations);
 
   return {
-    keptPlaceOf, onDeal, confirmPresent, wanted,
+    keptPlaceOf, onDeal, placesOnDeal, confirmPresent, wanted,
     sightedForModel: (dealId: string, docIds: readonly string[]) => sightedForModel(both(dealId), docIds, installId),
   };
 }
@@ -118,10 +120,14 @@ function wantedInventory(
   };
 }
 
-function onDealPlaces(folders: string[] | null | undefined): (place: DocPlace) => boolean {
+export function onDealPlaces(folders: string[] | null | undefined): (place: DocPlace) => boolean {
   if (!folders) return () => true;
   const have = new Set(folders.map(windowsPath));
   return (place) => place.folder === ATTACHED || have.has(windowsPath(place.folder));
+}
+
+export function placesMatching(kept: (place: DocPlace) => boolean) {
+  return (doc: DocRecord): DocPlace[] => [doc, ...(doc.copies ?? [])].filter(kept);
 }
 
 /** Removed folders stop feeding new work but the known documents can still be opened from existing findings. */

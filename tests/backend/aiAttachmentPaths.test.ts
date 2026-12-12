@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
+import { markedAgainst } from './comparisonFixture';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import { ask, deal, doc, FA, IM, LOCKUP_FLAG, MODEL, searchFor, setup, tag, TS, TWELVE, twelve, val } from './aiKit';
@@ -10,6 +12,78 @@ import { absentReply, quotedPage } from './citedReplyKit';
 import { itemsIn, sentNames } from './reviewKit';
 
 describe('answers', () => {
+  const states = ['gone', 'closed', 'unsighted', 'unavailable', 'Word fails', 'closed and PDF fails', 'original'];
+  it.each(states)('resolves comparison sides with two renditions (%s)', async (state) => {
+    const word = doc(220, 'a.docx');
+    const pdf = doc(221, 'b.pdf');
+    const clean = doc(222, 'c.pdf');
+    const comparison = doc(223, 'd.pdf');
+    const original = state === 'original';
+    const failed = state === 'closed and PDF fails';
+    const gone = original || state === 'gone';
+    const versions = [[word.docId, pdf.docId]];
+    if (original) versions.push([clean.docId]);
+    Object.assign(comparison, original ? markedAgainst(clean, word) : markedAgainst(word));
+    Object.assign(pdf, { decision: cleanFamilyDecision(versions, original ? clean.docId : word.docId) });
+    const available = original ? [comparison, clean, pdf] : [comparison, pdf];
+    const records = gone ? available : [...available, word];
+    const session = setup(() => absentReply('Finished.'), { d1: records }, {
+      docs: withEvidenceDocs({
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        goneRecords: () => gone ? [word] : [],
+        shut: (_deal, ids) => (failed || state === 'closed') && ids.includes(word.docId)
+          ? new Map([[word.docId, 'room']]) : new Map(),
+        sightedForModel: (_deal, ids) => new Set(ids.filter((id) => state !== 'unsighted' || id !== word.docId)),
+        wanted: async (_deal, ids) => available.filter((rec) => ids.includes(rec.docId) && !(failed && rec === pdf))
+          .map(({ docId, name }) => ({ docId, name, read: () => new Uint8Array() })),
+      }),
+      turn: () => absentReply('Finished.'),
+    });
+    const named = original || state === 'unavailable' ? available : [comparison];
+    const result = await session.ai.answer(ask('Read the changes', {
+      attachments: named.map(({ name, docId }) => ({ doc: name, docId })),
+    }));
+    expectOk(result);
+    const { prompt, files } = session.turns[0];
+    if (failed) {
+      expect(prompt).toContain('Comparison not read:');
+      expect(prompt.split('Unavailable clean draft:')[1]).toContain('vdr/b.pdf');
+      expect(prompt).not.toContain('vdr/a.docx');
+      return;
+    }
+    expect(prompt).not.toContain('Comparison not read:');
+    expect(prompt).toContain('Full comparison');
+    expect(prompt).toContain('its clean draft is ' + (original ? clean : pdf).docId);
+    const listing = prompt.split('Given to you whole with this message:')[1];
+    const order = original ? ['vdr/b.pdf', 'vdr/c.pdf', 'vdr/d.pdf'] : ['vdr/b.pdf', 'vdr/d.pdf'];
+    expect(listing.match(/vdr\/\w\.pdf/g)?.slice(0, order.length)).toEqual(order);
+    expect(files).toHaveLength(order.length);
+  });
+
+  it('loads the other original rendition for comparison-backed context', async () => {
+    const word = doc(220, 'a.docx');
+    const pdf = doc(221, 'b.pdf');
+    const marked = doc(223, 'd.pdf');
+    const decision = cleanFamilyDecision([[word.docId, pdf.docId], [marked.docId]], marked.docId);
+    Object.assign(decision.versions[1], { backing: { scope: 'full', original: word.docId } });
+    Object.assign(marked, { decision }, markedAgainst(undefined, word));
+    const records = [word, pdf, marked];
+    const session = setup(() => absentReply('Finished.'), { d1: records }, {
+      docs: withEvidenceDocs({
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        wanted: async (_deal, ids) => [pdf, marked].filter((rec) => ids.includes(rec.docId))
+          .map(({ docId, name }) => ({ docId, name, read: () => new Uint8Array() })),
+      }),
+      turn: () => absentReply('Finished.'),
+    });
+    expectOk(await session.ai.answer(ask('Read the changes', {
+      attachments: [{ doc: marked.name, docId: marked.docId }],
+    })));
+    expect(session.turns[0].prompt).toContain('Original context: ' + pdf.docId);
+  });
+
   it.each([
     { readClean: true, action: 'read' },
     { readClean: false, action: 'mention' },
@@ -18,6 +92,7 @@ describe('answers', () => {
       doc(id, name, { folder: ATTACHED, rel: `d1/${install}/file-${id}.pdf` });
     const blackline = attachment(220, 'SPA (blackline).pdf', 'office');
     const clean = attachment(221, 'SPA.pdf', 'office');
+    Object.assign(blackline, markedAgainst(clean));
     const recs = [blackline, clean, attachment(222, 'SPA.pdf', 'laptop')];
     let available = false;
     const missing = `The clean draft ${clean.docId} is unavailable.`;
@@ -144,6 +219,7 @@ describe('draft answers', () => {
   ])('$outcome an unavailable clean draft with a shown handle', async ({ citeClean }) => {
     const marked = doc(220, 'SPA (blackline).pdf', { folder: ATTACHED, rel: 'd1/office/marked.pdf' });
     const clean = doc(221, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/office/clean.pdf' });
+    Object.assign(marked, markedAgainst(clean));
     const other = doc(222, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/laptop/other.pdf' });
     const source = doc(223, 'Execution notice.pdf');
     const permits = Array.from({ length: 2_000 }, (_, index) => doc(300 + index, `Local permit ${index + 1}.pdf`));
@@ -178,6 +254,7 @@ describe('direct checklist reads', () => {
   it('names the unavailable clean draft and withholds the dependent standard check', async () => {
     const marked = doc(220, 'SPA (blackline).pdf', { folder: ATTACHED, rel: 'd1/office/marked.pdf' });
     const clean = doc(221, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/office/clean.pdf' });
+    Object.assign(marked, markedAgainst(clean));
     const copy = doc(222, 'SPA.pdf', { folder: ATTACHED, rel: 'd1/laptop/copy.pdf' });
     const notice = doc(223, 'Execution notice.pdf');
     const records = [marked, clean, copy, notice];
@@ -224,6 +301,7 @@ describe('when something changes', () => {
     });
     await deal(s.repo);
     val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
     const rec = doc(52, 'Side letter.pdf', { folder: ATTACHED, rel: 'd1/arrivals-install/letter.pdf' });
     recs.d1.push(rec);
     val(await s.ai.firstPass('d1'));

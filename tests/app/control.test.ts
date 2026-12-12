@@ -35,6 +35,11 @@ describe('the control file', () => {
     expect(control.search.builtInSynonyms).toBe(true);
   });
 
+  it('does not tell users that search learns initials from file names', () => {
+    expect(notes['search.builtInSynonyms']).toMatch(/synonym/i);
+    expect(notes['search.builtInSynonyms']).not.toMatch(/initials|file names|paths/i);
+  });
+
   it('rejects a non-boolean built-in search synonyms setting', () => {
     const invalid = edited((values) => {
       values.search.builtInSynonyms = 'yes';

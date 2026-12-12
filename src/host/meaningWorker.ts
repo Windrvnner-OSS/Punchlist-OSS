@@ -34,6 +34,7 @@ async function handle(search: MeaningSearch, request: MeaningRequest): Promise<u
     }
     case 'cover': return search.cover(request.dealId, request.coverage);
     case 'rank': return search.rank(request.dealId, request.query, request.docIds);
+    case 'scoreCandidatePairs': return search.scoreCandidatePairs(request.dealId, request.pairs, request.known);
     case 'endIngestion': return search.endIngestion();
     case 'close': return search.close();
   }

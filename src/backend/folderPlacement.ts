@@ -1,14 +1,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
-import { isKind } from '../domain/errors';
+import path from 'node:path';
 import { fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
 import { candidates, deeper, key, profileCandidate, rewrite, ruleFrom, topsOf } from '../domain/relink';
 import type { DealFolder, Rule } from '../domain/relink';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { FolderPlace, FolderSearch } from '../ports';
+import { needsNativeParentTraversal } from './insideRoot';
 import type { Folder } from './logRepository';
 import { localDataPath, readLocalDataFile, retainLocalData, writeLocalDataFile } from './localDataFile';
 import { noted, notedUnless } from '../ports/errorNotes';
+import { expected, isKind } from '../domain/errors';
+import { readDocumentAccess } from './documentAccess';
 
 interface FolderPlacementSource {
   folders(dealId: string): Promise<string[]>;
@@ -32,6 +35,73 @@ export function isDir(file: string | null): boolean {
     notedUnless(error, 'checking a folder', 'ENOENT', 'ENOTDIR');
     return false;
   }
+}
+
+/** An absent folder is distinct from a failed inventory access probe. */
+export function folderExistsForRead(folder: string): boolean {
+  return readDocumentAccess(`Checking ${folder}`, () => {
+    try {
+      return fs.statSync(folder).isDirectory();
+    } catch (error) {
+      expected(error, 'ENOENT', 'ENOTDIR');
+      return false;
+    }
+  });
+}
+
+/** Errors that say this folder may not be opened, without putting the rest of the data room at fault. */
+export const NO_ENTRY = ['EACCES', 'EPERM'];
+
+function closedFolderLists() {
+  const lists = new Map<string, string[] | 'shut' | null>();
+  return (root: string, dir: string) => {
+    if (!lists.has(dir)) lists.set(dir, readDocumentAccess('Listing a document parent folder', () => {
+      try {
+        return fs.readdirSync(dir);
+      } catch (error) {
+        if (dir !== root && isKind(error, ...NO_ENTRY)) {
+          expected(error, ...NO_ENTRY);
+          return 'shut';
+        }
+        expected(error, 'ENOENT', 'ENOTDIR');
+        return null;
+      }
+    }));
+    return lists.get(dir) ?? null;
+  };
+}
+
+function closedParent(root: string, rel: string, names: ReturnType<typeof closedFolderLists>): string | null {
+  let dir = root;
+  const on: string[] = [];
+  for (const part of rel.split('/').slice(0, -1)) {
+    const listed = names(root, dir);
+    if (listed === 'shut') return on.join('/');
+    if (listed === null || !listed.includes(part)) return null;
+    dir = path.join(dir, part);
+    on.push(part);
+  }
+  return names(root, dir) === 'shut' ? on.join('/') : null;
+}
+
+function resolveDocumentRoot(folder: string): string | null {
+  try {
+    return fs.realpathSync.native(folder);
+  } catch (error) {
+    expected(error, 'ENOENT', 'ENOTDIR');
+    return null;
+  }
+}
+
+/** Reuse directory listings while checking several places for closed parents. */
+export function closedFolderReader() {
+  const names = closedFolderLists();
+  return (folder: string, rel: string) => {
+    const root = needsNativeParentTraversal(folder)
+      ? readDocumentAccess('Resolving the document root', () => resolveDocumentRoot(folder))
+      : folder;
+    return root === null ? null : closedParent(root, rel, names);
+  };
 }
 
 /** Check the supplied local root before the broader rule it teaches. */
@@ -144,13 +214,8 @@ function placementFiles(local: PlacementOptions['local']) {
   const loadRules = () => readLocalDataFile(local, RULES, decodeRules, warn);
 
   function localOf(dealId: string, folder: string): string {
-    try {
-      return mappedPlace(places ??= readPlaces().next, dealId, folder);
-    } catch (error) {
-      if (isKind(error, 'LOCAL_DATA_RECOVERY_PENDING')) throw error;
-      noted(error, `reading ${PLACES}`);
-      return folder;
-    }
+    return mappedPlace(places ??= readDocumentAccess('Reading saved folder placements', readPlaces).next,
+      dealId, folder);
   }
 
   function editPlaces() {

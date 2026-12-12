@@ -80,64 +80,70 @@ describe('looking at an indexed deal’s folders again', () => {
     }
   }, processTimeout);
 
-  it('continues checking folders when the write for an unchanged folder is refused (#33)', async () => {
+  it('keeps a failed folder registry read when looking for a moved source', async () => {
     const root = tmp();
-    const stable = path.join(root, 'vdr');
-    const changing = path.join(root, 'copy');
-    put(stable, 'Reserve schedule.csv', csv('Monthly reserve schedule'));
-    put(changing, 'Forecast.csv', csv('Original liquidity forecast'));
-    const office = pc(root, { folders: () => [stable, changing] });
-    val(await office.docs.index('d1', [folder(stable), folder(changing)]));
-    await office.docs.settled('d1');
-    const stableReads = () => (office.shared.read('docs-A-d1.jsonl') ?? '').trimEnd().split('\n')
-      .filter((line) => JSON.parse(line).read === stable).length;
-    const append = office.shared.append;
-    try {
-      setSkew(86_400_001);
-      put(changing, 'Receivables.csv', csv('Receivables aging'));
-      office.shared.append = (name, line) => {
-        if (JSON.parse(line).read === stable) {
-          throw Object.assign(new Error('Temporarily locked'), { code: 'EBUSY' });
-        }
-        append(name, line);
-      };
-      expect(val(await office.docs.freshen!('d1'))).toBe('running');
-      await office.docs.settled('d1');
-      expect(names(office.docs)).toContain('Receivables.csv');
-      expect(stableReads()).toBe(1);
+    const vdr = path.join(root, 'vdr');
+    const source = put(vdr, 'source.csv', csv('source'));
+    put(vdr, 'another.csv', csv('another'));
+    let fail = false;
+    const x = pc(root, { folders: () => {
+      if (fail) throw new Error('The deal folder registry is locked');
+      return [vdr];
+    } });
+    val(await x.docs.index('d1', [folder(vdr)]));
+    await x.docs.settled('d1');
+    const record = x.docs.records('d1').find(({ name }) => name === 'source.csv')!;
+    fs.renameSync(source, path.join(vdr, 'moved.csv'));
+    fail = true;
+    const result = await x.docs.readSheet('d1', { docId: record.docId, doc: record.name }, {});
+    expect(result).toMatchObject({
+      ok: false, error: { message: expect.stringContaining('The deal folder registry is locked') },
+    });
+  });
 
-      office.shared.append = append;
-      expect(val(await office.docs.freshen!('d1'))).toBe('same');
-      expect(stableReads()).toBe(2);
-      expect(val(await office.docs.freshen!('d1'))).toBe('same');
-      expect(stableReads()).toBe(2);
+  it('does not report an unchanged room when checking the root failed', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'source.csv', csv('source'));
+    const x = pc(root);
+    val(await x.docs.index('d1', [folder(vdr)]));
+    await x.docs.settled('d1');
+    const stat = fs.statSync;
+    const fault = vi.spyOn(fs, 'statSync').mockImplementation((file, options) => {
+      if (file === vdr) throw Object.assign(new Error('The room root did not answer'), { code: 'EIO' });
+      return stat(file, options);
+    });
+    try {
+      expect(await x.docs.freshen!('d1')).toMatchObject({
+        ok: false, error: { message: expect.stringContaining('The room root did not answer') },
+      });
+      expect(fault.mock.calls.filter(([file]) => file === vdr).length).toBeGreaterThan(1);
     } finally {
-      office.shared.append = append;
-      setSkew(0);
+      fault.mockRestore();
     }
   });
 
-  it('a data room that cannot be reached, or only in part, starts nothing and takes nothing away; once it is back, what changed meanwhile is read', async () => {
-    const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 200; i++) put(vdr, `${i % 4}/f${i}.csv`, csv(i));
-    const x = pc(root); val(await x.docs.index('d1', [folder(vdr)])); await x.docs.settled('d1');
-    const lines = () => x.shared.read('docs-A-d1.jsonl') ?? ''; const before = lines();
-    // the drive drops: the folder is not there
-    fs.renameSync(vdr, `${vdr}-away`);
-    expect(val(await x.docs.freshen!('d1'))).toBe('same'); expect(lines()).toBe(before); expect(names(x.docs)).toHaveLength(200);
-    fs.renameSync(`${vdr}-away`, vdr);
-    // a subfolder cannot be listed: the listing is not the whole folder, so nothing starts
-    put(vdr, '2/new.csv', csv('new'));
-    const real = fs.promises.readdir; (fs.promises as any).readdir = (d: any, ...a: any[]) => (String(d) === path.join(vdr, '1') ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' })) : (real as any)(d, ...a));
-    try { expect(val(await x.docs.freshen!('d1'))).toBe('same'); } finally { (fs.promises as any).readdir = real; }
-    expect(lines()).toBe(before); expect(x.indexed).toEqual(['d1']);
-    // an empty folder (a drive that answers with nothing) is not taken as emptied
-    const away = `${vdr}-full`; fs.renameSync(vdr, away); fs.mkdirSync(vdr);
-    expect(val(await x.docs.freshen!('d1'))).toBe('same'); expect(lines()).toBe(before);
-    fs.rmdirSync(vdr); fs.renameSync(away, vdr);
-    // back whole: the file added meanwhile is read, and nothing else changes
-    expect(val(await x.docs.freshen!('d1'))).toBe('running'); await x.docs.settled('d1');
-    expect(names(x.docs)).toHaveLength(201); expect(names(x.docs)).toContain('2/new.csv');
-  }, 60000);
+  it('does not accept a folder placement when its presence probe fails', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    put(vdr, 'source.csv', csv('source'));
+    const x = pc(root);
+    val(await x.docs.index('d1', [folder(vdr)]));
+    await x.docs.settled('d1');
+    const openDir = fs.opendirSync;
+    const probe = vi.spyOn(fs, 'opendirSync').mockImplementation((file, options) => {
+      if (file === vdr) throw new Error('The room presence probe failed');
+      return openDir(file, options);
+    });
+    try {
+      expect(await x.docs.findFolders!(['d1'])).toMatchObject({
+        ok: false, error: { message: expect.stringContaining('The room presence probe failed') },
+      });
+      expect(probe.mock.calls.filter(([file]) => file === vdr).length).toBeGreaterThan(1);
+    } finally {
+      probe.mockRestore();
+    }
+  });
 
   it('a run that broke part-way is finished by the next look; a folder taken off the deal is not read again; looks asked for at once are one look', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'), other = path.join(root, 'other');
@@ -365,7 +371,7 @@ describe('looking at an indexed deal’s folders again', () => {
       }
       who = 'office'; expect(laptop.docs.unread!('d1')).toEqual([]); expect(office.docs.unread!('d1')).toEqual([]);
     } finally { undo(); setSkew(0); }
-  }, 120000);
+  }, processTimeout);
   for (const how of ['renamed', 'removed'] as const) it(`a closed folder named only by a PC no longer used does not hold checks back once it is ${how}`, async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); fs.mkdirSync(clean);
@@ -385,7 +391,7 @@ describe('looking at an indexed deal’s folders again', () => {
         expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual(day < 30 ? [clean] : []);
       }
     } finally { undo(); setSkew(0); }
-  }, 120000);
+  }, processTimeout);
 
   it('a PC whose copy no longer holds an empty folder another PC may not open stops speaking for it at its next look', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
@@ -401,7 +407,7 @@ describe('looking at an indexed deal’s folders again', () => {
       expect(laptop.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
       expect(val(await office.docs.freshen!('d1'))).toBe('same');
     } finally { undo(); }
-  }, 120000);
+  }, processTimeout);
   it('a PC in use that may not open a folder keeps counting it as closed while nothing changes for over 30 days', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));
     const clean = path.join(vdr, '30 Clean team'); for (let i = 0; i < 50; i++) put(vdr, `30 Clean team/C${i}.csv`, csv(`c${i}`));
@@ -414,7 +420,7 @@ describe('looking at an indexed deal’s folders again', () => {
         expect(x.docs.unread!('d1').map((entry) => entry.path)).toEqual([path.join(vdr, '30 Clean team')]);
       }
     } finally { undo(); setSkew(0); }
-  }, 120000);
+  }, processTimeout);
   it('the listing is in a fixed order and holds every file but the housekeeping ones', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr');
     for (const rel of ['b/2.csv', 'b/10.csv', 'a.csv', 'B/x.csv', 'c/d/e.csv', '.hidden', '~$lock.docx', 'Thumbs.db', 'z/empty.csv']) put(vdr, rel, rel.endsWith('empty.csv') ? '' : csv(rel));

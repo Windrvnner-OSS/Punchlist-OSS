@@ -247,9 +247,9 @@ test.each([true, false])('launch entry and admission through colored Vitest (iso
       vi.setConfig(processDeadlines('testTimeout'));
       test('a measured credit authorizes its exact process budget', () => {
         const entry = currentProcessEntry();
-        expect(entry?.timeout).toBe(120_000);
+        expect(entry?.timeout).toBe(240_000);
         expect(admitChild('credited launch').outerBy).toBe(entry?.outerBy);
-      }, 120_000);
+      }, 240_000);
     `);
     const gate = path.join(root, 'out/gate/probe');
     mkdirSync(gate, { recursive: true });

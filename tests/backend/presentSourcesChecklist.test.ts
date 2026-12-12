@@ -195,7 +195,7 @@ it.each([
   const repo = memRepo();
   await deal(repo);
   const ai = nodeAi({
-    docs, keeper, shared, service: svc, repo, installId: 'pc', width: 1,
+    docs: { ...docs, describe: undefined }, keeper, shared, service: svc, repo, installId: 'pc', width: 1,
     checklist: () => ({ broad: [item], sector: [], product: [] }),
     retry: { sleep: async () => {} },
   });
@@ -244,7 +244,7 @@ it.each(['departed', 'unshown'] as const)('rejects later checklist citations to 
   const repo = memRepo();
   await deal(repo);
   const ai = nodeAi({
-    docs, keeper, shared, service: svc, repo, installId: 'pc', width: 1,
+    docs: { ...docs, describe: undefined }, keeper, shared, service: svc, repo, installId: 'pc', width: 1,
     checklist: () => ({ broad: [item], sector: [], product: [] }),
     retry: { sleep: async () => {} },
   });

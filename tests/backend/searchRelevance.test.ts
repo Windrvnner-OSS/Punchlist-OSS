@@ -32,14 +32,15 @@ it('ranks Power Purchase Agreement first for PPA through the built-in expansion'
 it.each([
   ['Export License Terms', 'Equipment Lease Transfer'],
   ['Equipment Lease Transfer', 'Export License Terms'],
-])('ranks the ELT definition first and also finds %s', async (title, rival) => {
+])('finds literal and described ELT, without inferring initials for %s', async (title, rival) => {
   const { rankFor } = searchArm([
     { id: 'definition', name: `ELT - ${title}.pdf`, pages: ['Introduction'] },
     { id: 'expansion', name: `${title}.pdf`, pages: [title] },
+    { id: 'described', name: 'Reference.pdf', pages: ['Introduction'], keywords: ['ELT'] },
     { id: 'rival', name: `${rival}.pdf`, pages: [rival] },
   ]);
 
-  expect(await rankFor('ELT')).toEqual(['definition', 'expansion']);
+  expect(await rankFor('ELT')).toEqual(['definition', 'described']);
 });
 
 async function measure(

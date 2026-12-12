@@ -13,6 +13,9 @@ test('a missing meaning model gives the same indexed keyword order for 1,000 doc
     missingModel: true,
   });
   const meaning: MeaningSearch = {
+    async scoreCandidatePairs() {
+      throw new Error('Unexpected meaning pair scoring');
+    },
     rank,
     needs: async () => false,
     put: async () => undefined,

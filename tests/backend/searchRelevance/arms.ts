@@ -1,11 +1,14 @@
 import type { DocRecord } from '../../../src/backend/documents';
 import { resultValue } from '../../../src/domain/result';
 import type { RoomDoc } from '../pageRankingRoom';
+import { documentDescription } from '../documentReplies';
 import { RANKING_DEAL, RANKING_ROOM, rankingKit } from '../rankingKit';
 
-export function searchArm(documents: RoomDoc[]): { rankFor(question: string): Promise<string[]> } {
+type SearchDocument = RoomDoc & { keywords?: string[] };
+
+export function searchArm(documents: SearchDocument[]): { rankFor(question: string): Promise<string[]> } {
   const { ai, add } = rankingKit();
-  for (const { id, name, pages } of documents) {
+  for (const { id, name, pages, keywords } of documents) {
     const record: DocRecord = {
       docId: id,
       name,
@@ -14,6 +17,7 @@ export function searchArm(documents: RoomDoc[]): { rankFor(question: string): Pr
       hash: id,
       size: 1,
       pages: pages.length,
+      ...(keywords ? documentDescription('Reference document', keywords) : {}),
     };
     add(record, pages);
   }

@@ -333,3 +333,20 @@ it.each(['still', 'covered', 'not a report'])('joins report decisions across she
   if (notReport) expect(line).toBe('not');
   else expect(line).toMatchObject({ issues: [decision === 'covered' ? issue : prior], dropped: [] });
 });
+
+it('drops a prior issue only when the partial comparison covers its entire cited page range', async () => {
+  const original = doc(201, 'Engineer Report.pdf');
+  const report = doc(202, 'Engineer Report Comparison.pdf');
+  const prior = { title: 'Missing permit', finding: 'f_permit' };
+  const { k, findings } = kit([original, report], { answer: () => ({ issues: [], dropped: ['E1'] }) });
+  findings.set(prior.finding, {
+    id: prior.finding, title: prior.title,
+    evidence: { body: [], sources: [{ doc: original.name, docId: original.docId, loc: 'p. 2-3' }] },
+  });
+  k.family = () => ({
+    text: '', selected: report.docId, handles: [], currentRenditions: [report.docId],
+    latestBacking: { scope: 'partial', original: original.docId, originalPages: [2] },
+  });
+  const before = [{ doc: original.docId, advisor: 'Engineer', issues: [prior] }];
+  expect(await read(k, report, before, true)).toMatchObject({ dropped: [] });
+});

@@ -24,8 +24,8 @@ it('carries a closed folder and a separately missing file from store preparation
   const { load } = modelSourceLoading({ docs, keeper }, () => {});
   const send = modelDocumentListing({
     load, records: docs.records, confirm: docs.confirmPresent, describe: () => {}, missing: () => {},
-    path: () => (rec) => rec.name, room: () => '', shut: () => new Set(), annotations: async () => [],
-    blackline: () => '', kinds: () => ({ pairs: new Map(), against: new Map(), candidates: new Map() }),
+    path: () => (rec) => rec.name, shut: () => new Map(), annotations: async () => [],
+    pipeline: 'A', kinds: () => ({ pairs: new Map(), against: new Map(), candidates: new Map() }),
   });
   const reopen = close();
   try {
@@ -138,8 +138,8 @@ it('keeps the omission when annotations could not be read but the folder reopene
   const send = modelDocumentListing({
     load: async () => ({ [annotated.docId]: 'agreement-file', [survivor.docId]: 'permit-file' }),
     records: () => [annotated, survivor], confirm, describe: () => {}, missing: () => {},
-    path: () => (rec) => rec.name, room: () => '', shut: () => new Set(), annotations: async () => [],
-    blackline: () => '', kinds: () => ({ pairs: new Map(), against: new Map(), candidates: new Map() }),
+    path: () => (rec) => rec.name, shut: () => new Map(), annotations: async () => [],
+    pipeline: 'A', kinds: () => ({ pairs: new Map(), against: new Map(), candidates: new Map() }),
   });
   const selected = [annotated, survivor].map((rec) => ({ dealId: 'd1', rec }));
   const { preparation, files, listing } = await send(selected, false, { listed: 0, halvings: 0 }, () => '', 'standard');

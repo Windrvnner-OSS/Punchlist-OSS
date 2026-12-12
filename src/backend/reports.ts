@@ -162,12 +162,13 @@ const look = (k: ReportKit, rec: DocRecord) => withFewerChanges((share) => lookO
 async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promise<boolean | null> {
   const s = await k.send(rec, share, 'fast');
   if (!s) return null;
-  const answer = await workbookRangeRounds(await askReportType(k, s), {
+  const answer = await workbookRangeRounds(await askReportType(k, rec, s), {
     prepare: k.prepareWorkbook,
     revise: async (prior) => {
-      const page = prior.page ? withRangeCoverage(prior.page, prior.sent) : prior.sent[0];
+      const target = prior.sent.find((doc) => doc.rec.docId === rec.docId);
+      const page = prior.page ? withRangeCoverage(prior.page, prior.sent) : target;
       const next = await k.send(rec, share, 'fast', page);
-      return next ? askReportType(k, next, prior) : { sent: [], reply: null };
+      return next ? askReportType(k, rec, next, prior) : { sent: [], reply: null };
     },
   });
   const { reply } = answer;
@@ -176,13 +177,13 @@ async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promi
   return reply.report === false || ['false', 'no'].includes(word(reply.report)) ? false : null;
 }
 
-async function askReportType(k: ReportKit, s: SentDoc, prior?: RangeRevision) {
+async function askReportType(k: ReportKit, rec: DocRecord, s: SentDoc, prior?: RangeRevision) {
   const question = SORT_ASK.replace('Which of them are', 'Is it one of the');
   const shape = '{"report": true}';
   const contract = workbookReply({ shape, keys: ['report', 'ranges'] }, s.sent, !!k.prepareWorkbook);
   const body = [
     `Documents:\n${s.listing}\n`,
-    `Read the first pages of ${s.sent[0].rec.docId}. ${question}`,
+    `Read the first pages of ${rec.docId}. ${question}`,
     `Reply as JSON: ${contract.shape} or {"report": false}.`,
   ].join('\n');
   const prompt = rangeDispatchPrompt(body, s.sent, contract, prior);
@@ -261,7 +262,11 @@ async function readDone(
   }
   const current = got.current && k.docs.find((draft) => draft.docId === got.current);
   const currentName = current ? current.name : rec.name;
-  for (const finding of got.dropped ?? []) await k.mark(finding, `No longer raised in ${currentName}`);
+  const currentRenditions = k.family?.(rec.docId)?.currentRenditions ?? [];
+  const pendingSibling = currentRenditions.some((id) => id !== rec.docId && !before.some(({ doc }) => doc === id));
+  if (!pendingSibling) {
+    for (const finding of got.dropped ?? []) await k.mark(finding, `No longer raised in ${currentName}`);
+  }
   await k.say({ read: got });
   const isNew = (finding?: string) =>
     finding && !before.some((draft) => draft.issues.some((issue) => issue.finding === finding));
@@ -272,7 +277,9 @@ async function readDone(
 
 /** Read one report, under its claim. True when the model was asked and answered. */
 async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<boolean> {
-  const held = await k.claim([`reports:read:${rec.docId}`]);
+  const version = k.family?.(rec.docId)?.versions?.find(({ renditions }) => renditions.includes(rec.docId));
+  const claimId = version ? `version:${version.id}` : rec.docId;
+  const held = await k.claim([`reports:read:${claimId}`]);
   if (!held.length) return false;
   // a read can outlast the claim's lease, so it is renewed while the read runs, as other long work renews its claim
   // one renewal at a time; it is waited for when the read ends, so it cannot land after the release and hold the

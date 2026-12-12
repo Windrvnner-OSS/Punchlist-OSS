@@ -30,8 +30,8 @@ async function knownDrafts(store: Store, dealId: string, family: DraftFamily) {
   return ok([]);
 }
 
-/** Each draft of the families with its date (read from its folder's name, if any) and its folder in the data room. */
-async function datedFamilies(store: Store, dealId: string, families: DraftFamily[]) {
+/** Each draft of the families with its stated date, when available and its folder in the data room. */
+async function familiesWithDates(store: Store, dealId: string, families: DraftFamily[]) {
   const dated = [];
   for (const family of families) {
     const known = await knownDrafts(store, dealId, family);
@@ -62,10 +62,11 @@ export const ListFamilies = defineAction({
     const listed = await docs.families(deal.value.id);
     if (!listed.ok) return listed;
     const wanted = listed.value.families.filter((family) => (
-      !input.document || family.drafts.some(({ docId }) => docId === input.document)
+      !input.document || family.drafts.some(({ docId, renditionIds }) =>
+        (renditionIds ?? [docId]).includes(input.document!))
     ));
     const { items: shown, ...page } = paged(wanted, input.page);
-    const dated = await datedFamilies(store, deal.value.id, shown);
+    const dated = await familiesWithDates(store, deal.value.id, shown);
     if (!dated.ok) return dated;
     const families = dated.value;
     const live = families.flatMap(({ drafts }) => drafts.filter(({ gone }) => !gone).map(({ docId }) => docId));

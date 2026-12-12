@@ -14,10 +14,36 @@ import { curable } from './retry';
 import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
-import type { ToolSpec } from './service';
+import type { ModelService, ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
-import { withDataRule } from './documentData';
+import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
+
+export function conversationTools(
+  service: Partial<Pick<ModelService, 'converse' | 'upload' | 'remove'>>,
+  talk: AgentKit['talk'], stepped: Map<string, ToolMode>, doubted: Set<string>,
+  retries: AgentKit['retries'], configured?: ToolMode,
+): Partial<AgentKit> {
+  if (!service.converse) return {};
+  return {
+    talk,
+    toolMode: (model) => stepped.get(model) ?? configured ?? control.models.toolCalls,
+    // An uncertain refusal holds for the run only when it happens twice without tool results between them.
+    steppedDown: (model, to, sure = true) => {
+      const key = `${model}\n${to}`;
+      if (sure || doubted.has(key)) stepped.set(model, to);
+      else doubted.add(key);
+    },
+    retries,
+    // A compacted transcript is a separate file that store upkeep does not touch.
+    ...(service.upload ? { keepTranscript: (text: string) => service.upload!({
+      name: `${TRANSCRIPT_PREFIX}${Date.now().toString(36)}.txt`,
+      bytes: new TextEncoder().encode(text),
+      transcript: true,
+    }) } : {}),
+    ...(service.remove ? { drop: (fileId: string) => service.remove!(fileId) } : {}),
+  };
+}
 
 /** one turn of the main session, as the agent's loop puts it together */
 export interface Turn {

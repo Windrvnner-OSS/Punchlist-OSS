@@ -1,5 +1,6 @@
-import { processDeadlines } from '../setup/processDeadlines';
+import { keepFamily } from './docsKit';
 import { describe, it, expect, vi } from 'vitest';
+import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
 import fs from 'node:fs';
 import {
@@ -148,9 +149,16 @@ describe('the folder shown for an attached place (#1678)', () => {
     const { root } = room();
     const a = pc(root, 'office');
     const first = val(await a.docs.attach('d1', { name: 'SPA v1.pdf', bytes: pdf('spa march') }));
-    val(await a.docs.attach('d1', { name: 'SPA v2.pdf', bytes: pdf('spa april') }));
+    const second = val(await a.docs.attach('d1', { name: 'SPA v2.pdf', bytes: pdf('spa april') }));
+    a.docs.describe('d1', first.docId, {
+      summary: 'First revision', keywords: [], stated: { version: { page: 1, quote: 'Edition 1' } },
+    });
+    a.docs.describe('d1', second.docId, {
+      summary: 'Second revision', keywords: [], stated: { version: { page: 1, quote: 'Edition 2' } },
+    });
+    keepFamily(a.docs, 'd1', [first.docId, second.docId]);
     const drafts = val(await a.docs.drafts('d1', first.docId));
-    expect(drafts.length).toBeGreaterThan(0);
+    expect(drafts.map((draft) => draft.docId).sort()).toEqual([first.docId, second.docId].sort());
     for (const d of drafts) expect(d.folder).toBe(ATTACHED_ROOM);
   });
 
@@ -217,7 +225,7 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
     const root = room().root;
     const line = (docId: string, name: string, place: { folder: string; rel: string }) => ({
       v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId, hash: `h${docId}`, name, size: 100,
-      words: ['alpha'], ...place,
+      words: [docId === 'doc_1' ? 'unrelated' : 'alpha'], ...place,
     });
     keepLines(root, [
       line('doc_1', 'Credit.pdf', { folder: path.join(root, dataRoomName), rel: 'Legal/Credit.pdf' }),
@@ -229,6 +237,13 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
 
   it('tells the data-room folder and the attached one apart in places, list and drafts', async () => {
     const a = await clashing('Attachments');
+    a.docs.describe('d1', 'doc_2', {
+      summary: 'First revision', keywords: [], stated: { version: { page: 1, quote: 'Edition 1' } },
+    });
+    a.docs.describe('d1', 'doc_3', {
+      summary: 'Second revision', keywords: [], stated: { version: { page: 1, quote: 'Edition 2' } },
+    });
+    keepFamily(a.docs, 'd1', ['doc_2', 'doc_3']);
     expect(val(await a.docs.places('d1', 'doc_1')).map((p) => p.folder)).toEqual(['Attachments/Legal']);
     expect(val(await a.docs.places('d1', 'doc_2')).map((p) => p.folder)).toEqual([IN_APP]);
     const listed = val(await a.docs.list!('d1'));

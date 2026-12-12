@@ -2,7 +2,10 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { type DocLine, nodeDocuments, type DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
+import { familyFingerprint } from '../../src/backend/familyRound';
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 import { automaticFamilies } from '../../src/backend/families';
+import { familyDraftRefs } from '../../src/backend/familyClues';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { Mem } from '../adapters/memRepo';
@@ -17,8 +20,10 @@ beforeEach(() => {
 });
 
 const folder = '/Room';
-const first = { docId: 'one', folder, name: 'SPA v1.pdf', rel: 'SPA v1.pdf', hash: 'first', size: 1 };
-const second = { docId: 'two', folder, name: 'SPA v2.pdf', rel: 'SPA v2.pdf', hash: 'second', size: 1 };
+const first = {
+  docId: 'one', folder, name: 'SPA 2024-01-01.pdf', rel: 'SPA 2024-01-01.pdf', hash: 'first', size: 1,
+};
+const second = { docId: 'two', folder, name: 'SPA 2024-02-01.pdf', rel: 'SPA 2024-02-01.pdf', hash: 'second', size: 1 };
 
 function fixture(linksNow?: (dealId: string) => LinkRead[] | null) {
   const shared = new Mem();
@@ -38,9 +43,22 @@ function fixture(linksNow?: (dealId: string) => LinkRead[] | null) {
   for (const dealId of ['d1', 'd2']) {
     append(dealId, first);
     append(dealId, second);
-    append(dealId, { ...second, docId: 'outside', folder: '/Other' });
+    append(dealId, {
+      ...second, docId: 'outside', hash: 'outside', name: 'Other.pdf', rel: 'Other.pdf', folder: '/Other',
+    });
+    settle(service(), dealId);
   }
   return { append, service };
+}
+
+function settle(docs: ReturnType<typeof nodeDocuments>, dealId: string, latest = first.docId) {
+  const component = docs.familyView(dealId).components[0];
+  docs.appendFamily(dealId, {
+    kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
+    families: [cleanFamilyDecision([[first.docId], [second.docId]], latest)],
+    comparisons: [], scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [],
+    gone: component.evidence.filter(({ gone }) => gone).map(({ docId }) => docId),
+  });
 }
 
 async function read(docs: ReturnType<typeof nodeDocuments>, dealId: string) {
@@ -131,7 +149,8 @@ it('regroups when an attached document is renamed', () => {
   const attached = (docId: string, name: string) =>
     ({ docId, folder: ATTACHED, name, rel: `${docId}.pdf` }) as DocRecord;
   const records = [attached('a1', 'Side Letter v1.pdf'), attached('a2', 'Side Letter v2.pdf')];
-  const paths = (list: DocRecord[]) => grouping.groupedFamilies('d1', list, [], []).families
+  const decisions = [cleanFamilyDecision([['a1'], ['a2']])];
+  const paths = (list: DocRecord[]) => grouping.groupedFamilies('d1', list, [], [], undefined, decisions).families
     .flatMap(({ drafts }) => drafts.map(({ path }) => path));
   const before = paths(records);
   expect(before).toHaveLength(2);
@@ -145,9 +164,31 @@ it('regroups when a gone document keeps its name but its recorded place changes'
   const { append, service } = fixture();
   const docs = service();
   append('d1', { docId: second.docId, left: { folder, rel: second.rel } });
+  settle(docs, 'd1');
   const before = await read(docs, 'd1');
   expect(before.drafts[1]).toMatchObject({ docId: second.docId, gone: true });
   append('d1', { ...second, rel: 'Moved/SPA v2.pdf', left: { folder, rel: 'Moved/SPA v2.pdf' } });
   const after = await read(docs, 'd1');
+  expect(after.drafts).toEqual([]);
   expect(after).toEqual(await read(service(), 'd1'));
+});
+
+it('refreshes the listed latest version when only a peer outcome changes', async () => {
+  const { service } = fixture();
+  const docs = service();
+  const before = await read(docs, 'd1');
+  expect(before.drafts.find(({ current }) => current)?.docId).toBe(first.docId);
+  settle(service(), 'd1', second.docId);
+  const after = await read(docs, 'd1');
+  expect(after.drafts.find(({ current }) => current)?.docId).toBe(second.docId);
+});
+
+it('omits a closed draft’s stated date', () => {
+  const firstRecord = { ...first, stated: { date: { page: 1, quote: 'Restricted date' } } };
+  const records = [firstRecord, second];
+  const decisions = [cleanFamilyDecision([['one'], ['two']])];
+  const grouped = searchMemo().groupedFamilies('deal', records, [], [], undefined, decisions);
+  const byId = new Map(records.map((record) => [record.docId, record]));
+  const closed = new Map([['one', 'Restricted']]);
+  expect(familyDraftRefs(grouped.families[0], byId, { closed, room: 'Attachments' })[0].date).toBeNull();
 });

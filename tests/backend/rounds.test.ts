@@ -380,6 +380,9 @@ it('keeps both description failures in input order and drains the final group of
   const port: DescriptionPort = {
     records: () => records,
     shared: () => true,
+    attempt: () => undefined,
+    ready: () => true,
+    missing: () => false,
     claimedElsewhere: async () => new Map(),
     claim: async () => {},
     release: async () => { events.push('release'); },
@@ -395,9 +398,9 @@ it('keeps both description failures in input order and drains the final group of
   };
   installErrorNotes((note) => notes.push(note));
   try {
-    const run = describeQueue(port, 'd1', [...ids], (id) => {
-      settled.push(id);
-      if (group.includes(id)) events.push(`settled ${id}`);
+    const run = describeQueue(port, 'd1', [...ids], (finished) => {
+      settled.push(...finished);
+      for (const id of finished.filter((id) => group.includes(id))) events.push(`settled ${id}`);
     });
     await started.promise;
     pending.get(second)!.reject(new Error('later input failed first'));

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import {
-  saveLog, createLog, sha256, restoreAside, whoHasOpen, keptEdits, settleKept,
+  archiveOf, saveLog, createLog, sha256, restoreAside, whoHasOpen, keptEdits, settleKept,
 } from '../../src/backend/qaLogFolder';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { datedWorkbookNames, asideFixtureName } from './qaLogWorkingFiles';
@@ -12,10 +12,42 @@ import {
   folder, bytes, at, list, FILE, withLog, read, asides, archiveHashes, later, refuseLiveClaim, save,
 } from './qaLogFolderFixture';
 
+describe('the archive folder', () => {
+  it('creates 01. Archive when it is missing', () => {
+    const dir = folder();
+    expect(archiveOf(dir)).toBe(path.join(dir, '01. Archive'));
+    expect(list(dir)).toEqual(['01. Archive']);
+  });
+
+  it('reuses an existing 01. Archive', () => {
+    const dir = folder('01. Archive', 'Old', '02. Archive');
+    fs.writeFileSync(path.join(dir, '01. Archive', 'existing.csv'), 'original');
+    expect(archiveOf(dir)).toBe(path.join(dir, '01. Archive'));
+    expect(list(path.join(dir, '01. Archive'))).toEqual(['existing.csv']);
+  });
+
+  it('reuses 01. Archive when another writer creates it just before mkdir', () => {
+    const dir = folder();
+    const archive = path.join(dir, '01. Archive');
+    const mkdir = fs.mkdirSync;
+    const race = vi.spyOn(fs, 'mkdirSync').mockImplementationOnce((name, options) => {
+      mkdir(archive);
+      return mkdir(name, options);
+    });
+    try {
+      expect(archiveOf(dir)).toBe(archive);
+      expect(list(dir)).toEqual(['01. Archive']);
+    } finally {
+      race.mockRestore();
+    }
+  });
+});
+
 describe('saving the log', () => {
   afterEach(() => vi.restoreAllMocks());
   it('puts the version it replaces in the archive, dated, then saves over the log in place', () => {
-    const d = withLog('theirs', 'Archive'); const r = save(d, 'theirs + ours');
+    const d = withLog('theirs', 'Archive');
+    const r = save(d, 'theirs + ours');
     expect(r).toEqual({ status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx' });
     expect(read(d)).toBe('theirs + ours');
     expect(read(path.join(d, 'Archive'), 'Lender A Q&A 2026-11-15 1612.xlsx')).toBe('theirs');
@@ -23,7 +55,9 @@ describe('saving the log', () => {
   });
   it('never writes over an archive file: a second save in the same minute gets " (2)"', () => {
     const d = withLog('one'); save(d, 'two'); expect(save(d, 'three')).toMatchObject({ status: 'written', archive: 'Lender A Q&A 2026-11-15 1612 (2).xlsx' });
-    const arc = (f: string) => fs.readFileSync(path.join(d, '01. Archive', f), 'utf8'); expect([arc('Lender A Q&A 2026-11-15 1612.xlsx'), arc('Lender A Q&A 2026-11-15 1612 (2).xlsx')]).toEqual(['one', 'two']);
+    const archive = path.join(d, '01. Archive');
+    const replaced = ['Lender A Q&A 2026-11-15 1612.xlsx', 'Lender A Q&A 2026-11-15 1612 (2).xlsx'];
+    expect(replaced.map((file) => read(archive, file))).toEqual(['one', 'two']);
   });
   it('writes nothing while the log is open in Excel or LibreOffice', () => {
     for (const lock of [`~$${FILE}`, `.~lock.${FILE}#`]) { const d = withLog(); fs.writeFileSync(path.join(d, lock), ''); expect(save(d, 'ours')).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs'); }
@@ -102,8 +136,10 @@ describe('saving the log', () => {
     expect(fs.readFileSync(aside, 'utf8')).toBe('theirs');
   });
   it('never takes away an aside file of another log of the same name: another extension, or a long name cut short alike', () => {
-    const d = folder(); fs.writeFileSync(path.join(d, 'X Q&A log.xlsx'), 'xlsx v1'); fs.mkdirSync(path.join(d, '01. Archive'));
-    fs.writeFileSync(path.join(d, '01. Archive', 'X Q&A log 2026-11-15 1600.csv'), 'csv: the only copy here');   // archived, under its own extension
+    const d = folder();
+    fs.writeFileSync(path.join(d, 'X Q&A log.xlsx'), 'xlsx v1');
+    fs.mkdirSync(path.join(d, '01. Archive'));
+    fs.writeFileSync(path.join(d, '01. Archive', 'X Q&A log 2026-11-15 1600.csv'), 'csv: the only copy here');
     const csvAside = asideFixtureName('X Q&A log.csv');
     fs.writeFileSync(path.join(d, csvAside), 'csv: the only copy here');
     const pre = 'P'.repeat(200);
@@ -147,12 +183,16 @@ describe('saving the log', () => {
     expect(restoreAside(d, FILE)).toBe(false);
     expect(list(d)).toEqual([aside]);
     // another PC archives the log and moves it aside while this one lists the folder to tidy up
-    const e = withLog('v0', 'Archive');
+    const e = withLog('v0', '01. Archive');
     const theirs = path.join(e, aside);
     const rd = fs.readdirSync;
     let done = false;
     vi.spyOn(fs, 'readdirSync').mockImplementation(((p: fs.PathLike, o?: never) => {
-      if (!done && !o && String(p) === e) { done = true; fs.writeFileSync(path.join(e, 'Archive', 'Lender A Q&A 2026-11-17 1000.xlsx'), 'v0'); fs.renameSync(path.join(e, FILE), theirs); }
+      if (!done && !o && String(p) === e) {
+        done = true;
+        fs.writeFileSync(path.join(e, '01. Archive', 'Lender A Q&A 2026-11-17 1000.xlsx'), 'v0');
+        fs.renameSync(path.join(e, FILE), theirs);
+      }
       return rd(p, o);
     }) as typeof fs.readdirSync);
     try { saveLog({ folder: e, file: FILE, bytes: bytes('ours'), was: sha256(bytes('v0')), at }); }

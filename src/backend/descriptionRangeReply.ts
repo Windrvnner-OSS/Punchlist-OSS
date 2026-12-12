@@ -1,4 +1,6 @@
 import { codeOf, type Ask } from './agentKit';
+import { isDocumentAccessFailure } from './documentAccess';
+import { isStopCut } from './stopped';
 import { unreachable } from './aiFailure';
 import type { DocRecord } from './documents';
 import { COMBINED_SHAPE } from './fencedPrompts';
@@ -23,7 +25,8 @@ type KeepFailure = (what: string, id: string, error: unknown) => void;
 
 /** documents attached to an affects question so the same reply describes them (#1442) */
 export type Attached = ListedDispatch & {
-  dealId: string; docs: DocRecord[]; replied: boolean;
+  dealId: string; docs: DocRecord[];
+  replied?: { model: string; text?: string; open: ReadonlySet<string> };
   ranges?: boolean;
   /** what the impact named without being shown, for the call that asks for it again without the files */
   refused?: string;
@@ -57,7 +60,7 @@ export async function askCombinedRanges(
         },
       };
       const result = await askCombined(kit, input, attached, contract, keptFailure);
-      last = result && { ...result, preparation: text.preparation };
+      last = result && codeOf(why.error) !== SOURCE_GONE ? { ...result, preparation: text.preparation } : undefined;
       present = presentCombinedSources(attached, part, text.preparation, why);
       const sent = presentDocs(dispatch.got, text.preparation);
       return { sent, reply: result?.cut ? null : result?.reply ?? null };
@@ -83,10 +86,9 @@ async function askCombined(
 ): Promise<{ reply: Combined | null; cut: boolean; text?: string } | undefined> {
   try {
     const reply = await kit.askJson(input, contract.keys, contract.ranges ? contract.shape : undefined);
-    if (codeOf(input.why?.error) !== SOURCE_GONE) attached.replied = true;
     return { reply, cut: false };
   } catch (e) {
-    if (unreachable(e) || (contract.ranges && isTooLong(e))) throw e;
+    if (unreachable(e) || isStopCut(e) || isDocumentAccessFailure(e) || (contract.ranges && isTooLong(e))) throw e;
     if (!isCutOff(e)) {
       keptFailure('reading arrival descriptions', attached.dealId, e);
       return undefined;

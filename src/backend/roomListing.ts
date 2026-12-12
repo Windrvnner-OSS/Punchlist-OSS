@@ -2,7 +2,10 @@ import { sha256 } from '../domain/sha256';
 import fs from 'node:fs';
 import path from 'node:path';
 import { notedUnless } from '../ports/errorNotes';
-import { isDir } from './folderPlacement';
+import { isKind } from '../domain/errors';
+import { isStopCut } from './stopCut';
+import { readDocumentAccessAsync } from './documentAccess';
+import { isDir, NO_ENTRY } from './folderPlacement';
 import { insideRoot, needsNativeParentTraversal } from './insideRoot';
 import { statKey, type FileStat } from './statKey';
 
@@ -58,18 +61,23 @@ export interface Listed extends FileStat {
  * of files over a network drive. `failed`, when given, is filled with the folders that could not be listed, and the
  * code of the error each gave: the listing is then not the whole of what is there.
  */
-export async function walk(dir: string, failed?: { dir: string; code: string }[]): Promise<Listed[]> {
+export type ListingFailure = { dir: string; code: string; error: unknown };
+
+export async function walk(dir: string, failed?: ListingFailure[]): Promise<Listed[]> {
   const out: Listed[] = [];
   const into = async (folder: string, rel: string) => {
     let entries: fs.Dirent[] = [];
     let onDisk = folder;
     try {
-      if (!rel && needsNativeParentTraversal(folder)) onDisk = await fs.promises.realpath(folder);
-      entries = await fs.promises.readdir(onDisk, { withFileTypes: true });
+      entries = await readDocumentAccessAsync(`Listing ${folder}`, async () => {
+        if (!rel && needsNativeParentTraversal(folder)) onDisk = await fs.promises.realpath(folder);
+        return fs.promises.readdir(onDisk, { withFileTypes: true });
+      }, (error) => !(failed && rel && isKind(error, ...NO_ENTRY)));
     } catch (error) {
+      if (!failed || isStopCut(error)) throw error;
       notedUnless(error, 'listing a room folder', 'ENOENT');
       // Callers classify errors against the selected root, not its physical spelling.
-      failed?.push({ dir: rel ? path.join(dir, rel) : dir, code: (error as { code?: string })?.code ?? '' });
+      failed.push({ dir: rel ? path.join(dir, rel) : dir, code: (error as { code?: string })?.code ?? '', error });
       return;
     }
     const kept = entries.filter((entry) => !SKIP.test(entry.name))

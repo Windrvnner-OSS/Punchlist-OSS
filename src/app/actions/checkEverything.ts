@@ -2,7 +2,7 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
-import { fail, ok, unavailable, type Result } from '../../domain/result';
+import { fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
 import { checkOutcome } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
@@ -21,15 +21,21 @@ const checkIsRunning = (state: State, dealId: string): boolean => !!state.checks
  * The deal's folders are listed first, and anything added, changed or removed since they were read is indexed before
  * the check. It waits at most `checkWait`: a large upload goes on being read, and a first pass checks it later.
  */
-async function waitForFolders(store: Store, dealId: string): Promise<void> {
+async function waitForFolders(store: Store, dealId: string): Promise<Failure | undefined> {
   let waited: ReturnType<typeof setTimeout> | undefined;
   // a run that ends in time leaves its new documents to this check, which reads everything
   const by = Date.now() + FOLDER_CHECK.checkWait;
   const timeout = new Promise<void>((resolve) => { waited = setTimeout(resolve, FOLDER_CHECK.checkWait); });
   // #2009: a stop ends the wait; the look goes on for whoever else joined it
   const looked = Promise.race([freshen(store, dealId, { forCheckBy: by }), timeout]);
-  await untilStopped(looked, currentStopSignal(), () => undefined);
-  clearTimeout(waited);
+  try {
+    const outcome = await untilStopped(looked, currentStopSignal(), () => undefined);
+    if (outcome && typeof outcome === 'object') return outcome.failed;
+    if (outcome === 'stopped') return { kind: 'failed', message: 'The indexing run stopped.' };
+    return undefined;
+  } finally {
+    clearTimeout(waited);
+  }
 }
 
 type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean; items?: string[] };
@@ -50,9 +56,10 @@ export function runCheck(
   if (input.items) store.markItemsCheckRunning(input.dealId);
   else store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
   return ok(settled(async () => {
-    await waitForFolders(store, input.dealId);
+    const failed = await waitForFolders(store, input.dealId);
     const stopped = stoppedNow();
     if (stopped) return stopped;
+    if (failed) return fail({ ...failed, message: `Not complete: ${failed.message}` });
     // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
     const only = input.onlyLeft ? { only: 'left' as const } : {};
     if (input.items) return check({ dealId: input.dealId, items: input.items });

@@ -8,6 +8,11 @@ import { clearTimeout, setTimeout } from 'node:timers';
 // for a test that takes 1.4 to 6 s in other runs, and another 8 s for one that takes under 1.2 s.
 export const processTimeout = 60_000;
 
+// The Draft All proofs run dozens of CLI commands, each flushing the shared folder. On Windows CI the interrupted proof
+// took 100.7 s in run 48972698764 and 119 s with the family records of #2098 (about 6% more folder reads and
+// listings), against a 120 s deadline. Twice the slowest measured run leaves room for the next such records.
+export const draftProofTimeout = 240_000;
+
 /** Keep a derived wait within its budget and never give a child process an unlimited zero timeout. */
 export const wholeWaitMs = (milliseconds: number) => Math.max(1, Math.floor(milliseconds));
 
