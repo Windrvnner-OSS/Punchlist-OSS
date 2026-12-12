@@ -115,8 +115,12 @@ import { explicitChatDocuments } from './chatEvidence';
 import {
   followUpEvidence, memoEvidenceAvailable, memoSummaryReadFailure, readWithEvidence,
 } from './readEvidence';
-import { addReadSources, readDocumentRounds } from './documentReadRounds';
-import { createWorkbookProjection, projectsWorkbook, readNeedPrompt, unshownWorkbooks } from './workbookReads';
+import { addReadSources, readDocumentRounds, type EarlierRead } from './documentReadRounds';
+import { createWorkbookProjection, projectsWorkbook } from './workbookReads';
+import {
+  isRangeReply, previousRangeListing, rangeRevision, rangedWorkbookProjection, rangesPrompt, workbookReply,
+  withoutRangeRequests, type RangeReply,
+} from './rangeRequests';
 import { issuesListFile, modelSourceLoading, workbookSource } from './modelSourceLoading';
 import { modelDocumentListing } from './modelDocumentListing';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
@@ -2113,13 +2117,15 @@ export function nodeAi(o: AiOptions) {
     return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
   const workbookProjection = createWorkbookProjection(agentKit);
+  const searchWorkbookProjection = createWorkbookProjection(agentKit, true);
+  const rangeProjection = rangedWorkbookProjection(agentKit.prepareWorkbook);
 
   /** What an answer's read asks with, and the model it is on. */
   type ReadAsking = {
-    kind: string; ask: string; workbookQuery: string; shape: string; keys: string[]; deals: string[];
+    kind: string; ask: string; shape: string; keys: string[]; deals: string[];
     again?: ReadAgain; shared?: string;
     shown?: string[]; using: string; canRetry: boolean; why: Why; comparisonNotices?: string[];
-    required?: ReadonlySet<string>;
+    required?: ReadonlySet<string>; ranges?: boolean;
   };
   /**
    * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
@@ -2127,11 +2133,12 @@ export function nodeAi(o: AiOptions) {
    * is taken out of `sent`, since it was not read and cannot be cited.
    */
   async function readRound(
-    sent: Sent[], round: number, asking: ReadAsking, prior?: { sent: Sent[]; reply: Record<string, unknown> },
+    sent: Sent[], round: number, asking: ReadAsking, prior?: EarlierRead,
   ): Promise<Result<Record<string, unknown> | null>> {
     const earlier = [...(asking.again?.earlier ?? []), ...(prior?.sent ?? [])];
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
-    const project = workbookProjection(asking.kind === 'search' ? undefined : asking.workbookQuery, prior?.sent);
+    const project = asking.kind === 'search' ? searchWorkbookProjection
+      : asking.ranges ? rangeProjection : workbookProjection;
     return withFewerChanges(async (share) => {
       const spansDeals = asking.deals.length > 1;
       const { files, preparation, listing, got, listedHandles, comparisonNotices } = await sendForDeals(
@@ -2142,19 +2149,22 @@ export function nodeAi(o: AiOptions) {
         requireDispatchedEvidence(asking.required, sent, got, preparation);
         requirePreparedEvidence(preparation, asking.required);
       }
-      if (!got.length) return unopenedRound(sent, preparation, comparisonNotices);
+      const notesOnly = !sent.length && !!prior?.notes?.length;
+      if (!got.length && !notesOnly) return unopenedRound(sent, preparation, comparisonNotices);
       sent.splice(0, sent.length, ...got);
+      const contract = workbookReply(asking, [...sent, ...(prior?.sent ?? [])], asking.ranges);
       const unusable = (text: string) => {
         const present = sent.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
         const handles = preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, spansDeals));
-        return readReplyCheck(asking.kind,
-          docsUnusable(present, spansDeals, asking.keys, where, asking.shown, gone, handles))(text);
+        const check = readReplyCheck(asking.kind,
+          docsUnusable(present, spansDeals, contract.keys, where, asking.shown, gone, handles));
+        return check(contract.ranges ? withoutRangeRequests(text, contract.keys) : text);
       };
-      const prompt = readPrompt(listing, sent, round, asking, prior?.reply);
+      const prompt = readPrompt(listing, sent, round, asking, contract, prior);
       const citedSources = [...earlier];
       addReadSources(citedSources, sent);
-      const reply = await askRead(asking, { files, preparation }, prompt, unusable, citedSources);
-      return acceptedRead(asking, sent, preparation, reply);
+      const reply = await askRead(asking, { files, preparation }, prompt, unusable, citedSources, contract);
+      return got.length ? acceptedRead(asking, sent, preparation, reply) : ok(reply);
     });
   }
   function unopenedRound(sent: Sent[], preparation: Preparation, notices: string[]) {
@@ -2182,30 +2192,31 @@ export function nodeAi(o: AiOptions) {
 
   /** the prompt of an answer's read: in the first round the model may say what else it needs */
   function readPrompt(
-    listing: string, sent: Sent[], round: number, asking: ReadAsking, prior?: Record<string, unknown>,
+    listing: string, sent: Sent[], round: number, asking: ReadAsking, contract: RangeReply, prior?: EarlierRead,
   ): string {
     const inAll = asking.deals.reduce((sum, d) => sum + o.docs.records(d).length, 0);
     const room = asking.deals.length > 1 ? 'these data rooms' : 'the data room';
-    const need = round === 1 ? readNeedPrompt(asking.kind === 'search' ? [] : sent) : '';
-    // Like readEvidenceBatches, pass the earlier reply as fenced data for the next batch.
-    const carried = prior
-      ? '\n\nRevise the full earlier answer using this additional evidence. Earlier answer:\n'
-        + asData(JSON.stringify(prior))
-      : '';
-    return `Documents:\n${listing}\n\nThese are ${sent.length} of the ${inAll} documents in ${room}: `
+    const need = round === 1 ? ' If a document you were not given is needed to answer, '
+      + 'add "need": ["a few words describing it"].' : '';
+    const workbooks = prior?.sent ?? [];
+    const ranges = contract.ranges ? rangesPrompt([...sent, ...workbooks]) : '';
+    const previousRanges = contract.ranges ? previousRangeListing(sent, workbooks, asking.deals.length > 1) : '';
+    const carried = prior ? rangeRevision(prior.reply, prior.notes) : '';
+    return `Documents:\n${listing}${previousRanges}\n\nThese are ${sent.length} of the ${inAll} documents in ${room}: `
       + 'the ones chosen as likeliest to bear on this. You have not seen the others, so do not say '
       + 'what the data room as a whole does or does not contain; say what these documents show.'
       + `\n\n${asking.ask}${carried}`
-      + `\n\nReply as JSON: ${asking.shape}${need}`;
+      + `\n\nReply as JSON: ${contract.shape}${need}${ranges}`;
   }
   /**
    * Ask an answer's read: a reply that cannot be used is sent back once to the same model, and only if that fails too
    * the question goes once to the `escalate` model.
    */
   async function askRead(
-    asking: ReadAsking, source: Pick<Ask, 'files' | 'preparation'>, prompt: string, unusable: Unusable, sent: Sent[],
+    asking: ReadAsking, source: Pick<Ask, 'files' | 'preparation'>, prompt: string, unusable: Unusable,
+    sent: Sent[], { keys, shape, ranges }: RangeReply,
   ): Promise<Record<string, unknown> | null> {
-    const { kind, again, keys, shape, shared } = asking;
+    const { kind, again, shared } = asking;
     const system = readSystem(kind, RULES, ADVISOR_RULE, again?.cited);
     const input = { kind, model: asking.using, system,
       ...source, prompt, unusable,
@@ -2215,7 +2226,9 @@ export function nodeAi(o: AiOptions) {
       return askSentBack(input, keys, () => true, '', shape, citations, complete);
     }
     const reply = await askJson(input, keys, shape);
-    if (codeOf(asking.why?.error) === SOURCE_GONE || !again || !asking.canRetry) return reply;
+    if (isRangeReply(reply, ranges) || codeOf(asking.why?.error) === SOURCE_GONE || !again || !asking.canRetry) {
+      return reply;
+    }
     const problem = again.cited && readCitationProblem(fitConfirmed, again.cited, sent, { once: kind !== 'draft' });
     const usable = reply && await again.usable(reply);
     const quoteProblem = reply && usable && problem ? await problem(reply) : null;
@@ -2231,6 +2244,7 @@ export function nodeAi(o: AiOptions) {
       && supportsCitationCorrection(kind, candidate, sent, earlier);
     const usableCorrection = async (candidate: Record<string, unknown>) =>
       quoteProblem ? keepsReadable(reply, candidate) : await again.usable(candidate);
+    if (isRangeReply(corrected, ranges)) return corrected;
     const correctedUsable = corrected && await usableCorrection(corrected);
     if (corrected && correctedUsable && (!problem || !(await problem(corrected)))) return corrected;
     if (!canEscalate) return correctedUsable ? corrected : reply;
@@ -2239,7 +2253,7 @@ export function nodeAi(o: AiOptions) {
     const final = await askJson({ ...input, model: asking.using }, keys, shape, false)
       .catch((error) => readCorrectionLimit(error, quoteProblem ?? (correctedUsable ? 'correction' : null)));
     const readable = quoteProblem ? reply : correctedUsable ? corrected : null;
-    if (final && readable && !await keepsReadable(readable, final)) return readable;
+    if (final && readable && !isRangeReply(final, ranges) && !await keepsReadable(readable, final)) return readable;
     return final ?? (correctedUsable ? corrected : quoteProblem ? reply : null);
   }
 
@@ -2281,16 +2295,19 @@ export function nodeAi(o: AiOptions) {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
     } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: MemoOriginal }>> {
+    const prepare = agentKit.prepareWorkbook;
+    const ranges = !!prepare && ['draft', 'memoSummary', 'memoRisk', 'reassess'].includes(kind);
     const keys = readReplyKeys(kind, shape, again?.cited);
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
-      kind, ask, shape, keys, deals, again, shown, shared, comparisonNotices, required, using: model,
-      workbookQuery: lookFor || ask,
+      kind, ask, shape, keys, deals, again, shown, shared,
+      comparisonNotices, required, using: model, ranges,
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     return readDocumentRounds({
       first: () => firstRead(deals, lookFor, must, page), cleanDrafts: cleanDraftsOf, width,
       page: !!page, required: !!required?.size,
+      ranges: ranges ? { prepare, spansDeals: deals.length > 1 } : undefined,
       refusedPageUnit: (error) => {
         keptFailure('document search', deals.join(', '), error);
         comparisonNotices?.push(asData(causeOf(error)));
@@ -2298,11 +2315,9 @@ export function nodeAi(o: AiOptions) {
       ask: (sent, round, earlier) => readRound(sent, round, asking, earlier),
       accept: documentReply, unusable: () => unusableFailure(asking.why.error),
       followUp: async (sent, leftOver, need) => {
-        asking.workbookQuery = [lookFor || ask, ...need].join('\n');
-        const workbooks = unshownWorkbooks(sent);
-        if (page) return { added: kind === 'search' ? [] : workbooks, kept: [] };
+        if (page) return { added: [], kept: [] };
         return followUpEvidence({
-          deals, width, sent, must, workbookRows: workbooks, extra: async (dealId) => {
+          deals, width, sent, must, extra: async (dealId) => {
             const found = await findFor(dealId, remainingEvidencePrompt(lookFor, need)).catch(sameUnlessUnreachable);
             return evidence(dealId, [], [...found, ...(leftOver.get(dealId) ?? [])]).records;
           },
@@ -2581,7 +2596,7 @@ export function nodeAi(o: AiOptions) {
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ): Promise<Checked> {
     const { model, share, quick, redo, fix, shared, scope, cacheDocuments, earlier, earlierSent, attempt } = how;
-    const project = workbookProjection(items.map(({ text }) => text).join('\n'));
+    const project = workbookProjection;
     const { files, preparation, listing, got, listedHandles } = await sendForDeals(
       sent, false, share, model, undefined, false, project,
     );
@@ -3402,7 +3417,7 @@ export function nodeAi(o: AiOptions) {
   async function verifyAsk(sent: Sent[], required: Set<string>, model: string, ask: string, why?: Why) {
     return withFewerChanges(async (share) => {
       const { files, preparation, listing, got } = await sendForDeals(
-        sent, false, share, model, undefined, false, workbookProjection(ask),
+        sent, false, share, model, undefined, false, workbookProjection,
       );
       requireDispatchedEvidence(required, sent, got, preparation);
       if (!got.length) return undefined;

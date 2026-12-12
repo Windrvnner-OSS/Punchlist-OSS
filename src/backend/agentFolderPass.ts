@@ -1,10 +1,8 @@
-import { readUnits, renderUnits, UNIT_SHAPE } from './citationUnits';
+import { readUnits, renderUnits } from './citationUnits';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
-import { checkPassageCitations, completePassages } from './quoteCheck';
 import { markerPieces } from '../domain/cite';
 import { control } from '../control';
-import { PARAGRAPH_SEAM } from './lenient';
 import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import { cites, dealDocKey, foundAt, withEarlierCoverage, withPlaces, type AgentRun } from './agentRun';
@@ -15,13 +13,11 @@ import { codeOf, type Cited, type DealDoc, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, quoted } from './agentPrompts';
-import { docsUnusable, promptIdsIn } from './recordIds';
+import { readFolderRounds } from './agentFolderRounds';
+import { rangedWorkbookProjection, withUnshownRanges } from './rangeRequests';
 import { withFewerChanges, type ChangeShare } from './limits';
-import { createWorkbookProjection, hasUnshownWorkbookRows } from './workbookReads';
-import { preparedHandles, preparedPresent, SOURCE_GONE, sourceKey } from './presentSources';
-
-/** The fields a batch's reply is read for. */
-const BATCH_KEYS = ['text', 'sources'];
+import { hasUnshownWorkbookRows } from './workbookReads';
+import { preparedPresent, sourceKey } from './presentSources';
 
 type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
 /** the records one request sent, and the ones of them that could be opened on this PC */
@@ -181,50 +177,25 @@ export class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit, question } = this.run;
     const { label, lookFor, toRead } = this.folder;
-    // The workbook projection query combines the look-for words and the question.
-    const projectWorkbook = createWorkbookProjection(kit)(`${lookFor} ${question.message}`);
+    const projectWorkbook = rangedWorkbookProjection(kit.prepareWorkbook);
     delete reading.attempt;
-    const { files, preparation, listing, got, listedHandles = [], comparisonNotices } = await kit.send(
-      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
-      this.fast, true, projectWorkbook,
-    );
-    if (comparisonNotices?.length) reading.outcome.failures.push(...comparisonNotices);
+    const send = async (docs: Sent[]) => {
+      const dispatch = await kit.send(docs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+        this.fast, true, projectWorkbook);
+      reading.outcome.failures.push(...(dispatch.comparisonNotices ?? []));
+      return dispatch;
+    };
+    const initial = await send(reading.batch.recs);
+    const { preparation, got } = initial;
     const present = ({ dealId, rec }: Sent) => preparedPresent(preparation, dealId, rec.docId);
-    const available = got.filter(present);
-    const attached = new Set(available.map(dealDocKey));
+    const attached = new Set(got.filter(present).map(dealDocKey));
     reading.attempt = { recs: reading.batch.recs, attached };
-    if (!available.length) {
-      return null;
-    }
+    if (!attached.size) return null;
     const { first, last } = reading.batch;
-    const body = batchAsk({ first, last, count: toRead, label }, lookFor, question.message);
-    const prompt = `Documents:\n${listing}\n\n${body}`;
-    // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
-    // given its documents and what its prompt says, which carries what the main model looked for
-    const shown = promptIdsIn(body);
-    const listed = [...this.run.handlesInListing(listing), ...listedHandles];
-    const unusable = (text: string) => {
-      const handles = preparedHandles(listed, preparation, (doc) => this.run.idOf(doc));
-      const opened = available.filter(present);
-      const check = docsUnusable(opened, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], handles);
-      return check(text);
-    };
-    const why: { error?: Error } = {};
-    const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
-    const fitted = (reply: Record<string, unknown>) => {
-      const text = renderUnits(readUnits(reply.text).units, PARAGRAPH_SEAM);
-      return kit.fit(text, reply.sources as Cited[], available, { withDeal: true });
-    };
-    const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
-    const complete = completePassages(fitted);
+    const body = (shape: string) => batchAsk({ first, last, count: toRead, label }, lookFor, question.message, shape);
     try {
-      const shape = `{"text": ${UNIT_SHAPE}, "sources": […]}`;
-      const reply = await kit.askJson(ask, BATCH_KEYS, shape, citations, complete);
-      const stillPresent = got.filter(present);
-      const reason = why.error && codeOf(why.error) === SOURCE_GONE
-        // biome-ignore lint/plugin: render-error allowance, area PR 17
-        ? why.error.message : undefined;
-      return { got: stillPresent, reply, why: reason };
+      const reportFailure = (reason: string) => reading.outcome.failures.push(reason);
+      return await readFolderRounds({ run: this.run, model: this.fast, body, send, reportFailure }, initial);
     } finally {
       for (const doc of got) {
         const reason = preparation?.missing.get(sourceKey(doc.dealId, doc.rec.docId));
@@ -266,8 +237,11 @@ export class FolderPass {
       const alreadyOpened = this.run.opened.some((sent) => sameDoc(sent, doc));
       const sent = this.run.open(doc.dealId, doc.rec, named);
       // A restored whole read has no workbook page (#2248).
-      if (!alreadyOpened || sent.workbook) sent.workbook = withEarlierCoverage(sent.workbook, doc.workbook);
-      if (doc.workbook) remainders.push(continuation(this.run, doc, doc.workbook, ' '));
+      if (!alreadyOpened || sent.workbook) {
+        const workbook = withEarlierCoverage(sent.workbook, doc.workbook);
+        sent.workbook = workbook && withUnshownRanges(workbook);
+      }
+      if (sent.workbook) remainders.push(continuation(this.run, doc, sent.workbook, ' '));
       if (named) cited.push(sent);
     }
     const unshown = remainders.join('');

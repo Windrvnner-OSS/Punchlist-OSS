@@ -538,15 +538,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   next rounds, even when the model asks for nothing more.
 - Decision: A request refused as too long never drops a document: the part set aside is read in a later round, or the
   read fails with the provider's error and the names of the unread documents.
-- Decision: A workbook sent to a model directly opens with an outline of every sheet (name, used rows and columns,
-  first row as shown, comment count) and numbers each row with its worksheet row. Upload-and-index routes keep their
-  text. A workbook of at most `limits.workbookCells` cells (default 2,000, at least 1) is sent whole. A larger one is
-  sent as its outline and rows, and every unshown range is named. The agents' `read` takes a sheet, rows and columns
-  for the rest. A read with no question (a description, report or search read) sends the outline and the first
-  page. An issues list is read in one call with no range tools, so a workbook goes to it whole. A draft, memo or
-  recheck reads the rows that best match the question, found with the document search's word rules and synonyms,
-  each with the row above and below. The model's `need` can ask for more rows. A
-  checklist check reads one pass, and an item it misses becomes a gap that is searched again.
+- Decision: Direct workbook reads show a sheet outline and worksheet row numbers. A workbook within
+  `limits.workbookCells` (default 2,000) goes whole. A larger workbook starts with the first page and names
+  unshown rectangles (#2248).
+- Decision: An agent read, draft, memo, reassessment, or folder batch can request more cells by document handle,
+  sheet, rows, and columns. The read continues until the model asks for nothing new (#2248).
+- Decision: An issues-list workbook is read whole. Upload-and-index routes retain the full grid and comments (#2248).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,

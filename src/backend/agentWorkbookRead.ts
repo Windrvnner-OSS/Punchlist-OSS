@@ -41,7 +41,7 @@ export function readToolSpec(
   };
 }
 
-function rangeOptions(reply: Record<string, unknown>): SheetPreviewOptions | undefined {
+export function rangeOptions(reply: Record<string, unknown>): SheetPreviewOptions | undefined {
   const { sheet, rows, columns } = reply;
   if (sheet === undefined && rows === undefined && columns === undefined) return undefined;
   // Inline tool calls are untyped. The sheet reader validates the coordinates as supplied.

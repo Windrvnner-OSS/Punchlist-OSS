@@ -84,9 +84,10 @@ export const UNIT_SCHEMA = {
 
 /** Nested unit keys are not top-level reply fields. Other document reads keep their own shapes. */
 export function readReplyKeys(kind: string, shape: string, key?: string): string[] {
-  if (kind === 'draft') return ['status', 'text', 'sources', 'reused', 'need'];
-  if (key || kind === 'search') return [key ?? 'text', 'sources', 'need'];
-  return [...shape.matchAll(/"([a-z]+)":/g)].map((match) => match[1]).concat('need');
+  if (kind === 'draft') return ['status', 'text', 'sources', 'reused', 'need', 'ranges'];
+  if (kind === 'search') return ['text', 'sources', 'need'];
+  if (key) return [key, 'sources', 'need', 'ranges'];
+  return [...shape.matchAll(/"([a-z]+)":/g)].map((match) => match[1]).concat('need', 'ranges');
 }
 
 /** Only these prose fields can hold paragraphs of sentence units (#2246). */

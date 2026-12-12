@@ -204,12 +204,12 @@ export function findAsk(whose: string, about: string, question: string): string 
 }
 
 /** what one batch of a folder read asks of the fast model; `first` and `last` are the batch's places in the folder */
+export const BATCH_SHAPE = `{"text": ${UNIT_SHAPE}, `
+  + '"sources": [{"doc": "its id", "page": 2, "quote": "a few words from that page"}]}';
+
 export function batchAsk(at: { first: number; last: number; count: number; label: string },
-  lookFor: string, question: string): string {
-  return `These are documents ${at.first} to ${at.last} of the ${at.count} in `
+  lookFor: string, question: string, shape = BATCH_SHAPE): string {
+  return `These are documents ${at.first} to ${at.last} of ${at.count} in `
     + `${at.label}, which is being read a batch at a time, the most important first. `
-    + `${findAsk('they', lookFor, question)}\n`
-    + `Reply as JSON: {"text": ${UNIT_SHAPE}, `
-    + '"sources": [{"doc": "its id", "page": 2, "quote": "a '
-    + 'few words from that page"}]}';
+    + `${findAsk('they', lookFor, question)}\nReply as JSON: ${shape}`;
 }

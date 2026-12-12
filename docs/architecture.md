@@ -686,17 +686,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 - **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
   directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
   Model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
-  Direct model attachments start with an outline of the tabs and show the original row numbers. In the chat and
-  check agents, the read tool sends a whole workbook if it fits `limits.workbookCells`. Otherwise it sends the
-  outline and a bounded range, then names the remaining rectangles as read arguments with inclusive, one-based
-  coordinates. The store keeps each range under its own attachment key, and citations use the workbook's ID.
-  One-shot reads of a large workbook send the outline and rows ranked against the read query, with one neighboring
-  row on each side where available within the cell budget. With no match, they send the first bounded range. Reads with no question, such as descriptions, reports and
-  searches, also send the outline and the first bounded range.
-  The prompt names the unshown rectangles. A draft or memo read can use `need` to request more rows from the
-  same workbook by naming a sheet and possible row labels. The checklist check and verify get one pass per read.
-  An unmatched checklist item becomes a gap, and the gap re-search can open more ranges with the agent's
-  ranged `read`. The upload-and-index route receives the full grid and comment text.
+- Decision: Direct workbook reads send the sheet outline and the first page, or the whole workbook if it fits
+  `limits.workbookCells`. Unshown rectangles use inclusive, one-based row and column coordinates (#2248).
+- Decision: Chat and check agents name the workbook and range in the `read` tool. Drafts, memos, finding
+  reassessments, and folder batches use the `ranges` reply field with the same arguments. The read ends when
+  the model requests no new range.
+  Attachments have separate keys for each page, and citations use the workbook ID and all cells shown (#2248).
+- Decision: Issues-list imports read the whole workbook. The upload-and-index route receives the full grid
+  and comments (#2248).
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
   settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is

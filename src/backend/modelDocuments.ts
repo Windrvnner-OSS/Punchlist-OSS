@@ -9,7 +9,7 @@ import { expected } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { convertedOnce } from './convertedOnce';
 import {
-  pageWorkbook, selectWorkbookRows, withWorkbookComments, type WorkbookPage, type WorkbookQuery,
+  pageWorkbook, wholeWorkbook, withWorkbookComments, type WorkbookPage,
 } from './modelWorkbook';
 import { failedWith, ok, resultError, unavailable } from '../domain/result';
 import { WORKBOOK_PART } from './ooxmlPackage';
@@ -62,12 +62,12 @@ async function readWorkbook(convert: Converter, file: DocumentFile, direct: bool
 
 export function directWorkbookReader(convert?: Converter) {
   const once = convertedOnce<Awaited<ReturnType<typeof readWorkbook>>>(control.limits.convertedWorkbooksKept);
-  return async (file: DocumentFile, options?: SheetPreviewOptions, query?: WorkbookQuery) => {
+  return async (file: DocumentFile, options?: SheetPreviewOptions, whole?: true) => {
     if (!convert?.sheets) return unavailable('Spreadsheet display conversion is unavailable.');
     try {
       const extension = path.extname(file.name).toLowerCase();
       const workbook = await once(file.bytes, extension, () => readWorkbook(convert, file, true));
-      if (query) return ok(selectWorkbookRows(workbook, control.limits.workbookCells, query));
+      if (whole) return ok({ text: wholeWorkbook(workbook), remaining: [], partial: false });
       if (!options) return pageWorkbook(workbook, control.limits.workbookCells);
       const sheet = openWorkbookSheet(workbook.native!, options);
       if (!sheet.ok) return sheet;

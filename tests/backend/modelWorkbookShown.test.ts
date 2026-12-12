@@ -7,7 +7,7 @@ import type { ModelThread } from '../../src/ports/modelThread';
 import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit, Sent } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
-import type { WorkbookPage, WorkbookQuery } from '../../src/backend/modelWorkbook';
+import type { WorkbookPage } from '../../src/backend/modelWorkbook';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { cellPlace, type Sheet } from '../../src/domain/sheets';
@@ -16,7 +16,7 @@ import { expectOk } from '../expectOk';
 import { ask, deal, doc, isFirstTurn, isTurn, searchFor, setup, val } from './aiKit';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
-async function firstWorkbookPage(query?: WorkbookQuery) {
+async function firstWorkbookPage() {
   const grid = Array.from({ length: 2001 }, (_, index) => [`Row ${index + 1}`]);
   const sheets: Sheet[] = [
     { name: 'Inputs', grid },
@@ -24,7 +24,7 @@ async function firstWorkbookPage(query?: WorkbookQuery) {
   ];
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const read = directWorkbookReader(convert);
-  const page = await read({ name: 'Model.xlsx', bytes: modelWorkbookFixture(sheets) } as never, undefined, query);
+  const page = await read({ name: 'Model.xlsx', bytes: modelWorkbookFixture(sheets) });
   expectOk(page);
   return page.value;
 }
@@ -77,8 +77,8 @@ it('opens a workbook from search with only the cells on the uploaded first page 
   expect(new Set(reads)).toEqual(new Set([new TextDecoder().decode(firstPage.bytes)]));
 });
 
-it('accepts a citation to a sheet shown only in the outline of a ranked workbook read', async () => {
-  const workbook = await firstWorkbookPage({ words: new Set(['row']) });
+it('accepts a citation to a sheet shown only in the outline of a first-page workbook read', async () => {
+  const workbook = await firstWorkbookPage();
   expect(workbook.text).toContain('Enterprise value $12m');
   expect(workbook.text).not.toContain('Sheet "Summary"');
   expect(projectedCellWasShown({ workbook } as Sent, 'Summary!A1')).toBe(true);

@@ -1,11 +1,17 @@
 import { expect, it } from 'vitest';
 import { Mem } from '../adapters/memRepo';
+import { tooLong } from '../../src/backend/limits';
+import { inlineDocuments } from '../../src/backend/inlineDocuments';
+import { openAiService } from '../../src/backend/openai';
 import { directWorkbookReader, storable } from '../../src/backend/modelDocuments';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { fail } from '../../src/domain/result';
 import { cellPlace, type Sheet } from '../../src/domain/sheets';
 import { ask, deal, doc, finding, isFirstTurn, isTurn, searchFor, setup, val, type Call } from './aiKit';
+import { fakeApi } from './claudeStandIn';
+import { claudeTestService } from './claudeTestService';
+import { fakeServer } from './openaiStandIn';
 import { agentReads, isAgentAsk } from './reviewKit';
 import { financialWorkbook } from './fixtures/financialWorkbook';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
@@ -15,23 +21,23 @@ const records = { d1: [record] };
 
 type DraftOptions = {
   withComment?: boolean;
-  need?: string;
   answer?: (round: number) => object;
   prepareWorkbook?: ReturnType<typeof directWorkbookReader>;
+  prompt?: string;
 };
 
 function workbookDraft(sheets: Sheet[], options: DraftOptions = {}) {
-  const { withComment = false, need, answer, prepareWorkbook } = options;
+  const { withComment = false, answer, prepareWorkbook, prompt = 'Draft a response to this question' } = options;
   const bytes = modelWorkbookFixture(sheets, withComment);
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const calls: Call[] = [];
   const agent = agentReads(records);
   const svc = new StandInService((call) => {
     if (isAgentAsk(call)) return JSON.stringify(agent(call));
-    if (!call.prompt.includes('Draft a response to this question')) return '{}';
+    if (!call.prompt.includes(prompt)) return '{}';
     calls.push(call);
     return JSON.stringify({
-      status: 'none', ...answer?.(calls.length), need: calls.length === 1 && need ? [need] : [],
+      ...(answer ? answer(calls.length) : { status: 'none' }),
     });
   });
   const rawUpload = svc.upload.bind(svc);
@@ -55,87 +61,186 @@ function workbookDraft(sheets: Sheet[], options: DraftOptions = {}) {
     await (created ??= deal(repo));
     return ai.draft({ dealId: 'd1', questionId: 'q_new', questionText });
   }
-  return { calls, draft, run: async (questionText: string) => val(await draft(questionText)) };
+  return { ai, repo, calls, draft, run: async (questionText: string) => val(await draft(questionText)) };
 }
 
-type Range = { sheet: string; rows: { first: number; last: number }; columns: { first: number; last: number } };
-function ranges(call: Call, earlier: Range[] = []): Range[] {
-  const shown = [...call.files[0].text.matchAll(/^Sheet "(.*)" \(rows (\d+)–(\d+), columns (\d+)–(\d+)\)$/gm)]
-    .map(([, sheet, firstRow, lastRow, firstColumn, lastColumn]) => ({
-      sheet, rows: { first: Number(firstRow), last: Number(lastRow) },
-      columns: { first: Number(firstColumn), last: Number(lastColumn) },
-    }));
-  const cells = shown.reduce((count, { rows, columns }) =>
-    count + (rows.last - rows.first + 1) * (columns.last - columns.first + 1), 0);
-  expect(cells).toBeLessThanOrEqual(2000);
-  const pending = call.prompt.split('\n').filter((line) => line.startsWith('{"docs":')).map((line) => JSON.parse(line));
-  expect(pending.length).toBeGreaterThan(0);
-  for (const { docs } of pending) expect(docs).toEqual([record.docId]);
-  for (let sheet = 1; sheet <= 20; sheet++) {
-    const parts = [...earlier, ...shown, ...pending].filter((part) => part.sheet === `Schedule ${sheet}`)
-      .sort((a, b) => a.rows.first - b.rows.first);
-    let next = 1;
-    for (const { rows, columns } of parts) {
-      expect(rows.first).toBe(next);
-      expect(columns).toEqual({ first: 1, last: 3 });
-      next = rows.last + 1;
-    }
-    expect(next).toBe(5001);
-  }
-  return shown;
+function request(sheet: string, first: number, last: number, left = 1, right = 3) {
+  return { docs: [record.docId], sheet, rows: { first, last }, columns: { first: left, last: right } };
 }
 
-it('projects late matching rows, neighbors, and exact remaining rectangles at deal scale', async () => {
+it('opens at the first page even when the question matches a late row at deal scale', async () => {
   const sheets = financialWorkbook();
   sheets[19].grid[4599][0] = 'Mezzanine coupon';
   const { run, calls } = workbookDraft(sheets);
   await run('Mezzanine coupon');
   const [call] = calls;
-  expect(call.files[0].text.length).toBeLessThan(20_000);
-  expect(call.files[0].text).toContain('4600: Mezzanine coupon\t109599\tBudget');
-  expect(ranges(call)).toEqual([{
-    sheet: 'Schedule 20', rows: { first: 4599, last: 4601 }, columns: { first: 1, last: 3 },
-  }]);
+  expect(call.files[0].text).toContain('Sheet "Schedule 1" (rows 1–666, columns 1–3)');
+  expect(call.files[0].text).not.toContain('Mezzanine coupon');
+  expect(call.prompt).toContain(JSON.stringify(request('Schedule 20', 2, 5000)));
 });
 
-it('ranks a comment-only match and uses need to send different rows of the same workbook', async () => {
-  const sheets = financialWorkbook();
-  sheets[19].grid[4799][0] = 'Convertible debenture';
-  const { run, calls } = workbookDraft(sheets, { withComment: true, need: 'Convertible debenture' });
+it('reads ranges in successive draft rounds, carries the answer, and skips the same request twice', async () => {
+  const first = request('Schedule 12', 4600, 4650);
+  const second = request('Schedule 20', 4999, 4999);
+  const { run, calls } = workbookDraft(financialWorkbook(), {
+    withComment: true,
+    answer: (round) => round === 1 ? { status: 'none', text: 'Working answer.', ranges: [first] }
+      : round === 2 ? { ranges: [second] } : { status: 'none', ranges: [second] },
+  });
   await run('Legacy1');
+  expect(calls).toHaveLength(3);
+  expect(calls[1].prompt).toContain('Working answer.');
+  expect(calls[1].files[0].text).toContain('Sheet "Schedule 12" (rows 4600–4650, columns 1–3)');
+  expect(calls[1].files[0].text).toMatch(/^4600:/m);
+  expect(calls[1].prompt).toContain(JSON.stringify(request('Schedule 12', 4651, 5000)));
+  expect(calls[2].files[0].text).toContain('Schedule 20!C4999 by Reviewer & Co: Legacy1');
+});
+
+it('reassesses a finding using a citation from a requested workbook range', async () => {
+  const sheets = financialWorkbook();
+  const quote = sheets[11].grid[4599][0];
+  const { ai, repo, calls } = workbookDraft(sheets, {
+    prompt: 'Reassess this finding against the documents',
+    answer: (round) => round === 1 ? { ranges: [request('Schedule 12', 4600, 4600)] } : {
+      body: [[{ sentence: 'The updated schedule supports the finding.', cites: [1] }]],
+      sources: [{ doc: record.docId, sheet: 'Schedule 12', cell: 'A4600', quote }],
+    },
+  });
+  await deal(repo);
+  await finding(repo, 'f_1', 'Schedule evidence', {
+    sources: [{ doc: record.name, docId: record.docId, loc: 'Schedule 12!A1' }],
+  });
+  const result = val(await ai.reassess({ dealId: 'd1', findingId: 'f_1' }));
+  expect(result.sources).toMatchObject([{ docId: record.docId, loc: 'Schedule 12!A4600' }]);
   expect(calls).toHaveLength(2);
-  expect(calls[0].prompt).toContain('rows of a workbook are needed');
-  expect(calls[0].files[0].text).toContain('Schedule 20!C4999 by Reviewer & Co: Legacy1 & first\tnext\nline');
-  const first = ranges(calls[0]);
-  expect(first[0].rows).toEqual({ first: 4998, last: 5000 });
-  expect(ranges(calls[1], first)).toEqual([{
-    sheet: 'Schedule 20', rows: { first: 4799, last: 4801 }, columns: { first: 1, last: 3 },
-  }]);
-  expect(calls[1].files[0].text).toContain('4800: Convertible debenture');
-  expect(calls[1].files[0].text).not.toMatch(/^499[89]:|^5000:/m);
-  expect(calls[1].files[0].id).not.toBe(calls[0].files[0].id);
-  expect(calls[1].prompt).toContain('"rows":{"first":4802,"last":4997}');
+  expect(calls[1].files[0].text).toContain(`4600: ${quote}`);
 });
 
-it('uses the existing first page when there is no row match', async () => {
-  const { run, calls } = workbookDraft(financialWorkbook());
-  await run('Zirconium');
-  expect(ranges(calls[0])).toEqual([{
-    sheet: 'Schedule 1', rows: { first: 1, last: 666 }, columns: { first: 1, last: 3 },
-  }]);
+it('revises a memo summary after a range-only reply', async () => {
+  const { ai, repo, calls } = workbookDraft(financialWorkbook(), {
+    prompt: 'Write the summary of a deal memo',
+    answer: (round) => round === 1 ? { ranges: [request('Schedule 12', 4600, 4600)] }
+      : { paragraphs: ['The updated schedule sets out the financing terms.'] },
+  });
+  await deal(repo);
+  expect(val(await ai.memo!('d1')).summary).toEqual(['The updated schedule sets out the financing terms.']);
+  expect(calls).toHaveLength(2);
+  expect(calls[1].files[0].text).toMatch(/^4600:/m);
 });
 
-it('pages the first range that fits when no workbook rows match', async () => {
-  const sheets = [
-    { name: 'Wide', grid: [Array.from({ length: 2001 }, () => 'Value')] },
-    { name: 'Narrow', grid: [['Amount']] },
-  ];
-  const { run, calls } = workbookDraft(sheets);
-  await run('Zirconium');
-  expect(calls[0].files[0].text).toContain('Sheet "Narrow" (rows 1–1, columns 1–1)\n1: Amount');
-  const wide = { docs: [record.docId], sheet: 'Wide', rows: { first: 1, last: 1 },
-    columns: { first: 1, last: 2001 } };
-  expect(calls[0].prompt.split('\n').filter((line) => line.startsWith('{"docs":'))).toEqual([JSON.stringify(wide)]);
+it('preserves a newly shown range when an older queued range arrives later', async () => {
+  const sheets = financialWorkbook();
+  const first = request('Schedule 1', 4600, 4600);
+  const second = request('Schedule 1', 4700, 4700);
+  const nested = request('Schedule 1', 4800, 4800);
+  const { run, calls } = workbookDraft(sheets, {
+    answer: (round) => {
+      if (round === 1) return { ranges: [first, second] };
+      if (round === 2) return { ranges: [nested] };
+      if (round === 3) return { status: 'none' };
+      return {
+        status: 'found',
+        text: [[{ sentence: 'The later schedule supports the answer.', cites: [1] }]],
+        sources: [{ doc: record.docId, sheet: 'Schedule 1', cell: 'A4800', quote: sheets[0].grid[4799][0] }],
+      };
+    },
+  });
+  expect((await run('Read the schedule')).sources).toMatchObject([{ loc: 'Schedule 1!A4800' }]);
+  expect(calls).toHaveLength(4);
+});
+
+it('continues an oversized request past its already shown first page', async () => {
+  const allRows = request('Schedule 1', 1, 5000);
+  const { run, calls } = workbookDraft(financialWorkbook(), {
+    answer: (round) => round === 1 ? { ranges: [allRows] } : { status: 'none' },
+  });
+  await run('Read the full schedule');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].files[0].text).toContain('Sheet "Schedule 1" (rows 667–1332, columns 1–3)');
+  expect(calls[1].prompt).toContain(JSON.stringify(request('Schedule 1', 1333, 5000)));
+});
+
+it('reads two column slices from a 2,001-column sheet', async () => {
+  const sheets = financialWorkbook();
+  sheets.push({ name: 'Wide', grid: [['Header'], Array.from({ length: 2001 }, (_, index) => `Value ${index + 1}`)] });
+  const { run, calls } = workbookDraft(sheets, {
+    answer: (round) => ({ ranges: round === 1 ? [request('Wide', 2, 2, 1, 2000)]
+      : [request('Wide', 2, 2, 2001, 2001)] }),
+  });
+  await run('Read the wide schedule');
+  expect(calls).toHaveLength(3);
+  expect(calls[1].files[0].text).toContain('Sheet "Wide" (rows 2–2, columns 1–2000)');
+  expect(calls[1].files[0].text).not.toContain('Value 2001');
+  expect(calls[2].files[0].text).toContain('2: Value 2001');
+});
+
+const validRange = request('Schedule 12', 4600, 4650);
+
+it('returns a single range object as invalid input without reading it', async () => {
+  const { run, calls } = workbookDraft(financialWorkbook(), { answer: () => ({ ranges: validRange }) });
+  await run('Read the schedule');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].files).toHaveLength(0);
+  expect(calls[1].prompt).toContain(`Invalid workbook range request: ${JSON.stringify(validRange)}`);
+});
+it.each([
+  ['an unknown document', { ...validRange, docs: [doc(2, 'Unlisted.xlsx').docId] }, doc(2, 'Unlisted.xlsx').docId],
+  ['a missing sheet', request('Missing sheet', 4600, 4650), 'Missing sheet'],
+  ['an invalid range entry', 'Schedule 12!A4600:C4650', 'Schedule 12!A4600:C4650'],
+  ['an invalid nested range', { text: { misplaced: 'A1:ZZ5' } }, 'A1:ZZ5'],
+])('returns the error for %s to the model once', async (_label, range, message) => {
+  const { run, calls } = workbookDraft(financialWorkbook(), { answer: () => ({ ranges: [range] }) });
+  await run('Read the schedule');
+  expect(calls).toHaveLength(2);
+  expect(calls[1].prompt).toContain('Workbook range read errors');
+  expect(calls[1].prompt).toContain(message);
+  expect(calls[1].files).toHaveLength(0);
+});
+
+it('returns a provider refusal for a requested page and lets the model continue', async () => {
+  const { run, calls } = workbookDraft(financialWorkbook(), {
+    answer: (round) => {
+      if (round === 1) return { status: 'none', ranges: [validRange] };
+      if (round === 2) throw tooLong('The provider refused this worksheet page.');
+      return { status: 'none' };
+    },
+  });
+  await run('Read the schedule');
+  expect(calls).toHaveLength(3);
+  expect(calls[2].files).toHaveLength(0);
+  expect(calls[2].prompt).toContain('The provider refused this worksheet page.');
+  expect(calls[2].prompt).toContain('Model.xlsx');
+  expect(calls[2].prompt).toContain('"sheet":"Schedule 12","rows":{"first":4600,"last":4650}');
+});
+
+it('keeps both provider errors if a draft recovery prompt is also refused', async () => {
+  const { draft, calls } = workbookDraft(financialWorkbook(), {
+    answer: (round) => {
+      if (round === 1) return { status: 'none', ranges: [validRange] };
+      if (round === 2) throw tooLong('The provider refused this worksheet page.');
+      throw tooLong('The provider refused the recovery prompt.');
+    },
+  });
+  const result = await draft('Read the schedule');
+  expect(calls).toHaveLength(3);
+  expect(result).toMatchObject({ ok: false });
+  if (result.ok) return;
+  const error = JSON.stringify(result.error);
+  expect(error).toContain('The provider refused this worksheet page.');
+  expect(error).toContain('The provider refused the recovery prompt.');
+});
+
+it('lets the model correct an invalid coordinate after seeing the reader error', async () => {
+  const outside = request('Schedule 12', 5001, 5001);
+  const { run, calls } = workbookDraft(financialWorkbook(), {
+    answer: (round) => round === 1 ? { ranges: [outside] }
+      : round === 2 ? { ranges: [validRange] } : { status: 'none' },
+  });
+  await run('Read the schedule');
+  expect(calls).toHaveLength(3);
+  expect(calls[1].prompt).toContain('Workbook range read errors');
+  expect(calls[1].prompt).toContain(JSON.stringify(request('Schedule 12', 2, 5000)));
+  expect(calls[2].files[0].text).toContain('Sheet "Schedule 12" (rows 4600–4650, columns 1–3)');
 });
 
 function unprojectedWorkbook(sheets: Sheet[], kind: 'description' | 'report' | 'search') {
@@ -196,6 +301,33 @@ it.each(['description', 'report', 'search'] as const)('bounds a large workbook o
   expect(text.split('\nRectangles not shown:\n')[1]?.split('\n')).toEqual(ranges);
 });
 
+it.each(['inline', 'OpenAI', 'Claude'])('sends the outline and first page through %s uploads', async (route) => {
+  const sheets = financialWorkbook();
+  const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
+  const file = { name: 'Model.xlsx', bytes: modelWorkbookFixture(sheets) };
+  const read = async () => {
+    if (route === 'inline') {
+      const service = inlineDocuments(convert);
+      return service.parts([await service.upload(file)], ({ data }) => data)[0];
+    }
+    if (route === 'OpenAI') {
+      const api = fakeServer();
+      const models = { fast: 'small', standard: 'medium', thorough: 'large' };
+      const service = openAiService({
+        base: 'https://models.example/v1/', key: 'test', fetch: api.fetch, convert, models,
+      });
+      return api.files.get(await service.upload(file))?.text;
+    }
+    const api = fakeApi();
+    return api.files.get(await claudeTestService(api, { convert }).upload(file))?.text;
+  };
+  const text = await read();
+  expect(text).toContain('Workbook outline');
+  expect(text).toContain('"Schedule 20": 5000 rows x 3 columns');
+  expect(text).toContain('Sheet "Schedule 1" (rows 1–666, columns 1–3)');
+  expect(text).not.toMatch(/^667:/m);
+});
+
 it('sends a whole unprojected workbook at exactly 2,000 cells', async () => {
   const grid = Array.from({ length: 2000 }, (_, index) => [`Balance ${index + 1}`]);
   const { ai, repo, calls } = unprojectedWorkbook([{ name: 'Cash', grid }], 'description');
@@ -208,16 +340,6 @@ it('sends a whole unprojected workbook at exactly 2,000 cells', async () => {
   ].join('\n'));
 });
 
-it('expands an existing document-search synonym in a row query', async () => {
-  const sheets = financialWorkbook();
-  sheets[19].grid[4499][0] = 'Commercial operation date';
-  const { run, calls } = workbookDraft(sheets);
-  await run('COD');
-  expect(calls[0].files[0].text).toContain('4500: Commercial operation date');
-  expect(ranges(calls[0]).some(({ sheet, rows }) =>
-    sheet === 'Schedule 20' && rows.first <= 4500 && rows.last >= 4500)).toBe(true);
-});
-
 it.each([1999, 2000])('sends the original whole-workbook text at %i cells', async (size) => {
   const sheets = [{ name: 'Cash', grid: Array.from({ length: size }, (_, row) => [`Cash ${row + 1}`]) }];
   const { run, calls } = workbookDraft(sheets);
@@ -228,40 +350,33 @@ it.each([1999, 2000])('sends the original whole-workbook text at %i cells', asyn
   );
 });
 
-it.each([2000, 2001])('invites alternate row labels only when workbook ranges are unshown (%i cells)', async (size) => {
+it.each([2000, 2001])('invites named ranges only when workbook ranges are unshown (%i cells)', async (size) => {
   const sheets = [{ name: 'Inputs', grid: Array.from({ length: size }, () => ['Value']) }];
   const { run, calls } = workbookDraft(sheets);
   await run('Value');
   const prompt = calls[0].prompt;
   expect(prompt.includes('Rectangles not shown')).toBe(size > 2000);
-  expect(/add to "need" the sheet and (?:the )?words or other wordings/.test(prompt)).toBe(size > 2000);
+  expect(prompt.includes('add "ranges"')).toBe(size > 2000);
 });
 
-it.each([2100, 2200, 2300])('fits a second-round citation to row %i only if it was sent', async (row) => {
-  const grid = Array.from({ length: 2300 }, () => ['Entry']);
-  grid[2099] = ['Initial match'];
-  grid[2199] = ['Unshown entry'];
-  grid[2299] = ['Followup match'];
-  const { run, calls } = workbookDraft([{ name: 'Inputs', grid }], {
-    need: 'Followup',
-    answer: (round) => {
-      const cited = round === 1 ? 2100 : row;
-      return {
-        status: 'found',
-        text: [[{ sentence: round === 1 ? 'Initial answer.' : 'Revised answer.', cites: [1] }]],
-        sources: [{ doc: record.docId, sheet: 'Inputs', cell: `A${cited}`, quote: grid[cited - 1][0] }],
-      };
-    },
+it.each([5, 4600, 4700])('fits a revision citation to row %i only if it was sent', async (row) => {
+  const sheets = financialWorkbook();
+  const { run, calls } = workbookDraft(sheets, {
+    answer: (round) => ({
+      status: 'found',
+      text: [[{ sentence: 'Revised answer.', cites: [1] }]],
+      sources: [{ doc: record.docId, sheet: 'Schedule 1', cell: `A${row}`, quote: sheets[0].grid[row - 1][0] }],
+      ranges: round === 1 ? [request('Schedule 1', 4600, 4600)] : [],
+    }),
   });
-  const draft = await run('Initial');
-  expect(calls[0].files[0].text).toContain('2100: Initial match');
-  expect(calls[1].files[0].text).toContain('2300: Followup match');
-  expect(calls[1].files[0].text).not.toMatch(/^(2100|2200):/m);
-  if (row === 2200) {
+  const draft = await run('Read the schedule');
+  expect(calls).toHaveLength(row === 4700 ? 4 : 2);
+  expect(calls[1].files[0].text).toMatch(/^4600:/m);
+  expect(calls[1].files[0].text).not.toMatch(/^(5|4700):/m);
+  if (row === 4700) {
     expect(draft).toMatchObject({ status: 'none', sources: [] });
   } else {
-    expect(draft.sources).toMatchObject([{ docId: record.docId, loc: `Inputs!A${row}` }]);
-    expect(draft.text).toContain('Revised answer.');
+    expect(draft.sources).toMatchObject([{ docId: record.docId, loc: `Schedule 1!A${row}` }]);
   }
 });
 
@@ -312,10 +427,11 @@ it('verifies findings using projected workbook uploads only', async () => {
 });
 
 it('keeps the North workbook serialization and CSV bytes', async () => {
-  const sheets = [{ name: 'Cash', grid: [['Balance', '100'], ['Escrow', '25']] }];
+  const sheets = financialWorkbook();
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const workbook = await storable({ name: record.name, bytes: modelWorkbookFixture(sheets) }, convert);
-  expect(workbook.bytes).toEqual(new TextEncoder().encode('Sheet "Cash"\nBalance\t100\nEscrow\t25'));
+  const expected = sheets.map(({ name, grid }) => `Sheet "${name}"\n${grid.map((row) => row.join('\t')).join('\n')}`);
+  expect(Buffer.from(workbook.bytes).equals(Buffer.from(expected.join('\n\n')))).toBe(true);
 
   const bytes = new TextEncoder().encode('\uFEFF"Balance",100\r\n"Escrow",25\r\n');
   const file = { name: 'Cash.csv', bytes };

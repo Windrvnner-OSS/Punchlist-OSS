@@ -12,7 +12,7 @@ import type { CitationCheck } from './quoteCheck';
 import type { meaningRecords } from './meaningRecords';
 import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
-import type { WorkbookPage, WorkbookQuery } from './modelWorkbook';
+import type { WorkbookPage } from './modelWorkbook';
 import type { SheetPreviewOptions } from '../ports/sheetRead';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
@@ -128,7 +128,7 @@ export interface AgentKit {
    * The listing also names possible clean drafts of ambiguous blacklines by their handles (#1805).
    */
   prepareWorkbook?(
-    doc: DealDoc, options?: SheetPreviewOptions, query?: WorkbookQuery,
+    doc: DealDoc, options?: SheetPreviewOptions,
   ): Promise<Result<WorkbookPage>>;
   send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,

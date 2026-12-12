@@ -31,14 +31,14 @@ export function workbookSource(
   docs: Pick<AiOptions['docs'], 'wanted'>, prepare?: ModelService['prepareWorkbook'],
 ): AgentKit['prepareWorkbook'] {
   if (!prepare) return undefined;
-  return async ({ dealId, rec }, options, query) => {
+  return async ({ dealId, rec }, options) => {
     const [wanted] = await docs.wanted(dealId, [rec.docId], 'model');
     if (!wanted) return fail({ kind: 'notFound', message: unavailableSource(rec.name) });
     const presence = await wanted.confirm?.([rec.docId]);
     const missing = presence?.missing.find(({ docId }) => docId === rec.docId);
     if (missing) return fail({ kind: 'notFound', message: missing.reason });
     try {
-      return await prepare({ name: wanted.name, bytes: await wanted.read() }, options, query);
+      return await prepare({ name: wanted.name, bytes: await wanted.read() }, options);
     } catch (error) {
       if (!(error instanceof MissingSourceRead)) throw error;
       return fail({ kind: 'notFound', message: errorText(error) });
@@ -91,7 +91,7 @@ export function modelSourceLoading(
 /** An issues list is read in one call with no range tools, so a workbook goes whole, never paged (#2248). */
 async function wholeWorkbookSource(doc: WantedDoc, prepare?: ModelService['prepareWorkbook']): Promise<WantedDoc> {
   if (!prepare || !isStorableWorkbook(doc.name)) return doc;
-  const page = await prepare({ name: doc.name, bytes: await doc.read() }, undefined, { words: new Set(), whole: true });
+  const page = await prepare({ name: doc.name, bytes: await doc.read() }, undefined, true);
   if (!page.ok) throw resultError(page.error);
   const bytes = new TextEncoder().encode(page.value.text);
   return { ...doc, variant: sha256(bytes), uploadName: `${doc.name}.txt`, read: () => bytes };

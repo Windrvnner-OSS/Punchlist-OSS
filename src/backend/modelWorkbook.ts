@@ -4,15 +4,14 @@ import type { SheetLayout, SheetPreviewOptions, SheetRectangle } from '../ports/
 import { commentLine } from './commentLines';
 import type { workbookComments } from './sheetComments';
 import { sheetRectangle } from './sheetRead';
-import { rankRecords } from './recordSearch';
 
 type Comments = Awaited<ReturnType<typeof workbookComments>>;
 type Workbook = { sheets: Sheet[]; comments: Comments };
-type NamedRectangle = { sheet: string } & SheetRectangle;
-/** `whole` asks for every row, for a read that has no range tools to ask again (#2248). */
-export type WorkbookQuery = { words: Set<string>; remaining?: NamedRectangle[]; whole?: boolean };
+export type NamedRectangle = { sheet: string } & SheetRectangle;
 export type WorkbookPage = {
   text: string; remaining: NamedRectangle[]; partial: boolean;
+  /** The grid rectangle in this attachment when the model requested a range. */
+  range?: NamedRectangle;
   /** Ranges sent by a partial one-shot projection, including earlier rounds when carried forward. */
   shown?: NamedRectangle[];
 };
@@ -66,7 +65,7 @@ function describeSheets(workbook: Workbook) {
 
 type DescribedSheet = ReturnType<typeof describeSheets>[number];
 
-function wholeWorkbook(workbook: Workbook): string {
+export function wholeWorkbook(workbook: Workbook): string {
   const sheets = describeSheets(workbook);
   const grids = sheets.map(({ name, grid }) => {
     const rows = grid.map((row, index) => `${index + 1}: ${row.join('\t')}`);
@@ -135,7 +134,7 @@ function fullRectangles(sheets: DescribedSheet[]): NamedRectangle[] {
 
 function renderRange(sheets: DescribedSheet[], page: NamedRectangle) {
   const { sheet, rows, columns } = page;
-  const { grid, comments } = sheets.find(({ name }) => name === sheet)!;
+  const { grid } = sheets.find(({ name }) => name === sheet)!;
   const lines = [
     `${sheetTitle(sheet)} (rows ${rows.first}–${rows.last}, columns ${columns.first}–${columns.last})`,
   ];
@@ -143,17 +142,18 @@ function renderRange(sheets: DescribedSheet[], page: NamedRectangle) {
     const cells = Array.from({ length: span(columns) }, (_, index) => grid[row - 1]?.[columns.first + index - 1] ?? '');
     lines.push(`${row}: ${cells.join('\t')}`);
   }
-  const notes = comments.filter(({ cell }) => {
-    const { row, column } = commentPlace(cell);
-    return row >= rows.first && row <= rows.last && column >= columns.first && column <= columns.last;
-  });
-  return { grid: lines.join('\n'), notes };
+  return lines.join('\n');
 }
 
-function renderRanges(sheets: DescribedSheet[], pages: NamedRectangle[]): string {
-  const ranges = pages.map((page) => renderRange(sheets, page));
-  return withWorkbookComments(renderWorkbook(sheets, ranges.map(({ grid }) => grid)),
-    ranges.flatMap(({ notes }) => notes));
+function shownComments(sheets: DescribedSheet[], shown: NamedRectangle[]): Comments {
+  return sheets.flatMap(({ name, comments }) => {
+    const ranges = shown.filter(({ sheet }) => sheet === name);
+    return comments.filter(({ cell }) => {
+      const { row, column } = commentPlace(cell);
+      return ranges.some(({ rows, columns }) =>
+        row >= rows.first && row <= rows.last && column >= columns.first && column <= columns.last);
+    });
+  });
 }
 
 function fitsWorkbook(rectangles: NamedRectangle[], limit: number) {
@@ -179,96 +179,16 @@ export function pageWorkbook(
   }
   const { page, remaining } = target ? firstPage(target, limit, !!selection) : { page: null, remaining: [] };
   const pages = page ? [page] : [];
+  const shown = [...outlineRectangles(sheets), ...pages];
+  const grids = !page && selection
+    ? [sheetTitle(selection.layout.sheet)] : pages.map((box) => renderRange(sheets, box));
   return ok({
-    text: !page && selection ? renderWorkbook(sheets, [sheetTitle(selection.layout.sheet)])
-      : renderRanges(sheets, pages),
+    text: withWorkbookComments(renderWorkbook(sheets, grids), shownComments(sheets, shown)),
     remaining: selection ? remaining : [...remaining, ...later],
     partial: true,
-    shown: [...outlineRectangles(sheets), ...pages],
+    ...(selection && page && { range: page }),
+    shown,
   });
-}
-
-function rowsForRanking(sheets: DescribedSheet[], remaining: NamedRectangle[]) {
-  return remaining.flatMap((range) => {
-    const sheet = sheets.find(({ name }) => name === range.sheet)!;
-    const notes = new Map<number, string[]>();
-    for (const comment of sheet.comments) {
-      const { row, column } = commentPlace(comment.cell);
-      if (column < range.columns.first || column > range.columns.last) continue;
-      const texts = notes.get(row) ?? [];
-      texts.push(comment.text);
-      notes.set(row, texts);
-    }
-    return Array.from({ length: span(range.rows) }, (_, index) => {
-      const row = range.rows.first + index;
-      const cells = sheet.grid[row - 1]?.slice(range.columns.first - 1, range.columns.last) ?? [];
-      return { range, row, text: [...cells, ...(notes.get(row) ?? [])].join('\n') };
-    });
-  });
-}
-
-function selectRows(ranked: ReturnType<typeof rowsForRanking>, limit: number) {
-  const selected = new Map<NamedRectangle, Set<number>>();
-  for (const { range, row } of ranked) {
-    const width = span(range.columns);
-    if (width > limit) continue;
-    const rows = selected.get(range) ?? new Set<number>();
-    selected.set(range, rows);
-    for (const neighbor of [row, row - 1, row + 1]) {
-      if (neighbor < range.rows.first || neighbor > range.rows.last || rows.has(neighbor)) continue;
-      if (width > limit) break;
-      rows.add(neighbor);
-      limit -= width;
-    }
-  }
-  return selected;
-}
-
-function partitionRows(ranges: NamedRectangle[], selected: Map<NamedRectangle, Set<number>>) {
-  const shown: NamedRectangle[] = [];
-  const remaining: NamedRectangle[] = [];
-  for (const range of ranges) {
-    const rows = selected.get(range);
-    if (!rows) {
-      remaining.push(range);
-      continue;
-    }
-    let first = range.rows.first;
-    for (let row = first + 1; row <= range.rows.last + 1; row++) {
-      if (row <= range.rows.last && rows.has(row) === rows.has(first)) continue;
-      const target = rows.has(first) ? shown : remaining;
-      target.push({ ...range, rows: { first, last: row - 1 } });
-      first = row;
-    }
-  }
-  return { shown, remaining };
-}
-
-/** Stage 3c: Rank only the rows that this one-shot read has yet to send. */
-export function selectWorkbookRows(workbook: Workbook, limit: number, query: WorkbookQuery): WorkbookPage {
-  const sheets = describeSheets(workbook);
-  const ranges = query.remaining ?? fullRectangles(sheets);
-  if (!query.remaining && (query.whole || fitsWorkbook(ranges, limit))) {
-    return { text: wholeWorkbook(workbook), remaining: [], partial: false };
-  }
-  const ranked = rankRecords(rowsForRanking(sheets, ranges), query.words, ({ text }) => text);
-  const selected = selectRows(ranked, limit);
-  if (!selected.size) return firstFittingPage(sheets, ranges, limit);
-  const { shown, remaining } = partitionRows(ranges, selected);
-  return {
-    text: renderRanges(sheets, shown), remaining, partial: true, shown: [...outlineRectangles(sheets), ...shown],
-  };
-}
-
-/** The ranked read starts with the first range that can show at least one full row. */
-function firstFittingPage(sheets: DescribedSheet[], ranges: NamedRectangle[], limit: number): WorkbookPage {
-  const first = ranges.findIndex(({ columns }) => span(columns) <= limit);
-  const outline = outlineRectangles(sheets);
-  if (first < 0) return { text: renderRanges(sheets, []), remaining: ranges, partial: true, shown: outline };
-  const { page, remaining } = firstPage(ranges[first], limit, false);
-  const shown = page ? [page] : [];
-  const unshown = [...ranges.slice(0, first), ...remaining, ...ranges.slice(first + 1)];
-  return { text: renderRanges(sheets, shown), remaining: unshown, partial: true, shown: [...outline, ...shown] };
 }
 
 export function workbookRemainders(id: string, { remaining }: WorkbookPage): string[] {
