@@ -1,14 +1,15 @@
 import type { Ask, Unusable } from './agentKit';
-import { json, list } from './lenient';
+import { readJson, list } from './lenient';
 import { unusableSaid, unusableTextLists } from './retryReason';
 
 type KeepRejection = (what: string, kind: string, model: string, reply: string, said: boolean | string) => void;
 
 /** Read the selected JSON only if the caller and the text-list checks can use it (#1105). */
-export async function usableJson<T>(text: string, keys: string[], { kind, unusable }: Pick<Ask, 'kind' | 'unusable'>) {
-  const said = await unusableSaid(unusable, text, keys, { kind });
+export async function usableJson(text: string, keys: string[], { kind, unusable }: Pick<Ask, 'kind' | 'unusable'>) {
+  const reply = readJson(text, keys);
+  const said = await unusableSaid(unusable, text, keys, { kind, reply });
   if (said) return { got: null, unusable: said };
-  return { got: json<T>(text, ...keys), unusable: false as const };
+  return { got: reply, unusable: false as const };
 }
 
 /**
@@ -37,7 +38,7 @@ export async function affectedBeforeCut(reply: { affected?: unknown }, cut: bool
   const pairs = list(reply.affected);
   const whole = { affected: cut ? pairs.slice(0, -1) : pairs };
   const prefix = JSON.stringify(whole);
-  const said = cut && (unusableTextLists(whole) || await unusable(prefix));
+  const said = cut && (unusableTextLists(whole) || await unusable(prefix, whole));
   return { whole, prefix, said };
 }
 
