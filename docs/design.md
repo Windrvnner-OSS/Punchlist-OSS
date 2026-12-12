@@ -39,6 +39,8 @@ A terminal and a script use the same command names, inputs and defaults.
   itself had already run.
 - A flag is `--name`, `--name=value` or, for the few short ones, one letter (`-f`). A single dash before several
   letters (`-format`) is refused. `--version` works beside any other words.
+- A command with conflicting flags or selectors exits with a usage error naming the conflicting choices before
+  it runs.
 - `conflicts` without a selected deal lists firm checklist conflicts. With a deal, it lists that deal's conflicts
   too.
 - Finding reads and `items --standing` show linked questions in `asked`, with their IDs, numbers and statuses.
@@ -77,7 +79,8 @@ The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a st
 `questions <number-or-id>` shows the earlier ready draft under “Earlier draft” when a question is redrafted.
 The section includes the full text and its own sources. JSON puts it in `draft.earlier` and keeps the citation
 pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
-cells omit attached citations and retain literal brackets.
+cells omit attached citations and retain literal brackets. A written CSV row keeps its original text outside the
+changed cells, including the quoting of empty fields.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
@@ -95,6 +98,8 @@ action in place. The standard refusal starts with “Not undone,” names the ac
 and counts the rest. It does not say who changed them.
 
 `status` shows pending work. `retry` and `discard` take its operation identifier.
+Deal status in JSON lists failed and interrupted retryable operations in `interrupted`, with each operation's
+`state` and `error`.
 
 Records and operations are saved before a command reports success. `add deals`, `add questions` and `add findings`
 also return the new record's permanent `id`. `add questions` returns its assigned `number`.

@@ -106,6 +106,7 @@ export const dealPage = (page: number) => action({
 
 export interface Options {
   cwd?: string;
+  onConnect?: () => void;
   pathStyle?: 'win32' | 'posix';
   rows?: readonly TypedRow[];
   descriptions?: readonly EntryDescription[];
@@ -157,7 +158,11 @@ export function setup(options: Options = {}) {
     argv, home, cwd: options.cwd, pathStyle: options.pathStyle, pageSize: 25,
     rows: options.rows ?? rows, descriptions: options.descriptions ?? descriptions,
     positionals: options.positionals ?? positionals,
-    io: { stdin, stdout, stderr }, connect: async () => ok(client),
+    io: { stdin, stdout, stderr },
+    connect: async () => {
+      options.onConnect?.();
+      return ok(client);
+    },
   });
   const wrote = (name: string) => calls.filter((call) => call.name === name);
   return { go, calls, confirms, out, err, home, wrote, staged, stdin };

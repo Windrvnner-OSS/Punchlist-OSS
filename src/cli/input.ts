@@ -167,6 +167,15 @@ function fillPositionals(
   return ok(value);
 }
 
+/** #2308: Detect a named input that the positional words already supply. */
+export function duplicatePositionalFlag(
+  schema: object, parsed: Parsed, positionals: readonly string[],
+): string | undefined {
+  const words = fillPositionals(parsed.words, positionals, propertiesOf(schema));
+  if (!words.ok) return undefined;
+  return Object.keys(words.value).map(kebab).find((name) => parsed.flags.has(name) || parsed.booleans.has(name));
+}
+
 /** A typed word for a number property is a number, as a number flag's value is (#1739). */
 function numberWords(
   words: Record<string, unknown>, properties: Record<string, Property>,

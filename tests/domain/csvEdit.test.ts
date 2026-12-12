@@ -76,3 +76,27 @@ it('adds 1,100,000 independent rows in order', () => {
   ]);
   expect(text).toBe('Question,Response\n,first\n' + ',\n'.repeat(1_099_998) + 'last,\n');
 });
+
+it('keeps quoted and unquoted empty fields in a mixed row with quoted ends', () => {
+  const text = '"No.","Question","Blank","Other","Response"\r\n"1","Two\r\nlines",,"",""';
+  const steps = [{ kind: 'cell' as const, row: 1, col: 1, value: 'New question' }];
+  expect(editCsv(text, steps)).toBe(
+    '"No.","Question","Blank","Other","Response"\r\n"1",New question,,"",""',
+  );
+});
+
+it('keeps the original spelling when a write supplies the existing cell value', () => {
+  const text = 'No.,Question,Response\n1,"Already quoted",""\n';
+  expect(editCsv(text, [
+    { kind: 'cell', row: 1, col: 1, value: 'Already quoted' },
+    { kind: 'cell', row: 1, col: 2, value: '' },
+  ])).toBe(text);
+});
+
+it('keeps empty field quoting and line endings when filling a blank tail row', () => {
+  const text = 'No.,Question,Response\r\n"","",""\n';
+  expect(editCsv(text, [
+    { kind: 'rows', after: 0, count: 1 },
+    { kind: 'cell', row: 1, col: 1, value: 'Tax equity?' },
+  ])).toBe('No.,Question,Response\r\n"",Tax equity?,""\n');
+});

@@ -10,6 +10,7 @@ import { resolveQuestionInput } from './questionReferences';
 import { flagWord, hasScope, parseArgv, scopeFlag, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
+import { choiceRefusal } from './conflictingChoices';
 import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
 import {
   allDeals, openedDeal, reportSelectionRecovery, resolveDealArg, saveCliSelection,
@@ -63,6 +64,7 @@ const TERMINAL_ONLY = ['DeleteDeal'];
 
 export interface Command {
   row: TypedRow;
+  spelling: string;
   args: Parsed;
   preset: Record<string, string>;
   deal?: string;
@@ -129,19 +131,19 @@ function readBase(text: string | undefined): Result<number | undefined> {
 }
 
 /** Identifiers typed as flags (`--question 12`) count as the words that would fill them, picking a get (#1739). */
-function flaggedIds(row: TypedRow, args: Parsed, positionals: Deps['positionals']): number {
+function flaggedIds(row: TypedRow, args: Parsed, positionals: Deps['positionals']): string[] {
   const names = new Set(row.entries.flatMap((entry) => (positionals[entry] ?? []).map(kebab)));
   // a flag the table itself uses to pick an entry (`--query`) is that pick, not an identifier
   for (const pick of row.by ?? []) names.delete(pick.when?.flag ?? '');
-  return [...args.flags.keys()].filter((name) => names.has(name)).length;
+  return [...args.flags.keys()].filter((name) => names.has(name));
 }
 
 /** The entries a call may run: the table's pick for what was typed, or all of a row that has no picks (#1739). */
-function pickedEntries(context: Context): readonly string[] | string {
+function pickedEntries(context: Command & { deps: Deps }): readonly string[] | string {
   const { row, args, deal } = context;
   if (autoUnresolved(row.name, args)) return ['PreviewUnresolved'];
   if (!row.by) return row.entries;
-  const count = args.words.length + flaggedIds(row, args, context.deps.positionals);
+  const count = args.words.length + flaggedIds(row, args, context.deps.positionals).length;
   // `--deal` is a global flag, yet it is also what picks a deal's status over the app's
   const flags = [...args.flags.keys(), ...args.booleans, ...(deal === undefined ? [] : ['deal'])];
   const use: Use = { ids: count === 0 ? 'none' : count === 1 ? 'one' : 'many', flags };
@@ -232,8 +234,8 @@ function withoutCommand(
 }
 
 /** A selector flag given as false (`--preview=false`) is not given: it must not pick an entry. */
-function withoutOffSelectors(deps: Deps, parsed: Parsed): Parsed {
-  const selectors = selectorFlags(deps, deps.rows);
+function withoutOffSelectors(deps: Deps, row: TypedRow, parsed: Parsed): Parsed {
+  const selectors = selectorFlags(deps, [row]);
   const off = ([name, values]: [string, string[]]) => selectors.has(name) && values.at(-1) === 'false';
   const flags = new Map([...parsed.flags].filter((entry) => !off(entry)));
   return { ...parsed, flags };
@@ -251,33 +253,34 @@ function understand(deps: Deps, report: Reporter): Understood | number {
     const named = read.error.kind === 'invalid' ? read.error.fields?.command : undefined;
     return report.usage(named ?? '', read.error);
   }
-  const parsed = { ok: true as const, value: withoutOffSelectors(deps, read.value) };
-  const given = flag(parsed.value, 'format');
+  const parsed = read.value;
+  const given = flag(parsed, 'format');
   if (given !== undefined && given !== 'text' && given !== 'json') {
     return report.usage('', `--format is text or json, not "${given}"`);
   }
-  const words = parsed.value.words[0] === 'help' ? parsed.value.words.slice(1) : parsed.value.words;
-  const asked = parsed.value.words[0] === 'help' || parsed.value.booleans.has('help');
-  const bare = withoutCommand(parsed.value, words, asked, report);
+  const words = parsed.words[0] === 'help' ? parsed.words.slice(1) : parsed.words;
+  const asked = parsed.words[0] === 'help' || parsed.booleans.has('help');
+  const bare = withoutCommand(parsed, words, asked, report);
   if (bare !== undefined) return bare;
   const resolved = resolveWords(indexRows(deps.rows), words);
   if (!resolved.ok) return report.usage(words[0], resolved.error);
   const { row, rest, preset } = resolved.value;
-  const stray = unknownFlag(deps, row, parsed.value);
-  if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed.value, stray));
+  const stray = unknownFlag(deps, row, parsed);
+  if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed, stray));
   // An entry with its own `base` input takes `--base` as that input, not as a revision.
   const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');
   const global = GLOBAL_FLAGS.filter((name) => !(ownsBase && name === 'base'));
+  const value = withoutOffSelectors(deps, row, parsed);
   const args: Parsed = {
     words: rest,
-    flags: new Map([...parsed.value.flags].filter(([name]) => !global.includes(name))),
-    booleans: new Set([...parsed.value.booleans].filter((name) => name !== 'help')),
+    flags: new Map([...value.flags].filter(([name]) => !global.includes(name))),
+    booleans: new Set([...value.booleans].filter((name) => name !== 'help')),
   };
-  const { value } = parsed;
   const base = readBase(ownsBase ? undefined : flag(value, 'base'));
   if (!base.ok) return report.usage(row.name, base.error);
   const command = {
     row,
+    spelling: words.slice(0, words.length - rest.length).join(' '),
     args,
     preset,
     deal: flag(value, 'deal'),
@@ -370,10 +373,8 @@ function numbered(outcome: Result<ActionOutcome>, deals: readonly NumberedDeal[]
   return ok({ kind: 'action', data: { ...data, items } });
 }
 
-async function runEntry(context: Context): Promise<number> {
+async function runEntry(context: Context, picked: readonly string[]): Promise<number> {
   const { deps, client, report, row, args } = context;
-  const picked = pickedEntries(context);
-  if (typeof picked === 'string') return report.usage(row.name, picked);
   const entries = picked.map((name) => ({ name, inputSchema: findingEditCliSchema(name, schemaOf(deps, name)) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
@@ -448,7 +449,6 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
     const chat = await chatWithFiles(client, request, context.files);
     return chat.ok ? chat.value : report.show(row.name, null, chat);
   }
-  if (context.files.length > 1) return report.usage(row.name, `${row.name} reads one file: give one --file`);
   const input = request.input as Record<string, unknown>;
   const typedPath = typeof input.path === 'string' ? input.path : undefined;
   const conflict = fileConflict(typedFile, typedPath);
@@ -473,13 +473,21 @@ function withoutSelectors(deps: Deps, row: TypedRow, args: Parsed): Parsed {
 }
 
 async function execute(deps: Deps, command: Command, report: Reporter): Promise<number> {
+  const picked = pickedEntries({ ...command, deps });
+  if (typeof picked === 'string') return report.usage(command.row.name, picked);
+  const { row, args } = command;
+  const ids = [...args.words, ...flaggedIds(row, args, deps.positionals).map((name) => flagWord(command, name))];
+  const booleans = booleanFlagNames(row.entries.map((name) => schemaOf(deps, name)));
+  const entry = picked.length === 1 ? picked[0] : '';
+  const schema = findingEditCliSchema(entry, schemaOf(deps, entry));
+  const conflict = choiceRefusal(command, ids, booleans, entry, schema, deps.positionals[entry] ?? []);
+  if (conflict) return report.usage(command.row.name, conflict);
   if (command.row.entries.includes(StopHost.name)) {
     return runStopHost(command, report, schemaOf(deps, StopHost.name), deps.stopHost);
   }
   const connected = await deps.connect(report.signInWait);
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
-  const { args } = command;
   const given = hasScope(command);
   const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status', 'logout'].includes(name));
   if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
@@ -487,7 +495,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   }
   if (command.row.name === 'login') return login(context);
   if (command.row.name === 'open') return openDeal(context);
-  return runEntry(context);
+  return runEntry(context, picked);
 }
 
 /** The program: words and flags in, one catalog request out, the result printed with its exit code (#1739). */
