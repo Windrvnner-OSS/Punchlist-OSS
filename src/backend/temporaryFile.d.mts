@@ -1,4 +1,3 @@
-export const PRIVATE_FOLDER_MODE: number;
 export const PRIVATE_FILE_MODE: number;
 export function makePrivateFolder(folder: string): void;
 export function cutToBytes(text: string, bytes: number): string;

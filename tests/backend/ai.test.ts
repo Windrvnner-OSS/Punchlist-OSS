@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { processDeadlines } from '../setup/processDeadlines';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 // @vitest-environment node
 import { ordinaryDocumentReply } from './documentReplies';
 import { markedAgainst } from './comparisonFixture';
@@ -588,6 +589,33 @@ describe('the chat agent', () => {
     expect(none.turns[1].prompt).toContain('The catch-up on the open findings:\nno open findings.');
   });
 
+  it('a catch-up keeps the failure behind a brief it could not write or read', async () => {
+    const isBrief = (c: Call) => c.prompt.includes('These are the open findings on a deal');
+    const catchUp = (_c: Call, n: number) => (n === 1 ? { tool: 'brief' } : { text: 'Done.', sources: [] });
+    const refused = setup((c) => {
+      if (!isBrief(c)) return citedSearchReply(c);
+      throw new Error('quota exceeded for this account');
+    }, { d1: [FA] }, { turn: catchUp });
+    await deal(refused.repo);
+    await finding(refused.repo, 'f_1', lockUpFindingTitle);
+    await refused.ai.answer(ask('Catch me up'));
+    expect(refused.turns[1].prompt).toContain('quota exceeded for this account');
+    const repo = memRepo(clock);
+    const list = repo.list.bind(repo);
+    repo.list = async (kind, dealId) => (kind === 'finding'
+      ? { ok: false as const, error: { kind: 'unreachable' as const, message: 'The Punchlist folder cannot be read' } }
+      : list(kind, dealId));
+    const away = setup(citedSearchReply, { d1: [FA] }, { repo, turn: catchUp });
+    await deal(away.repo);
+    const notes: string[] = [];
+    installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
+    try {
+      await away.ai.answer(ask('Catch me up'));
+    } finally {
+      installErrorNotes(undefined);
+    }
+    expect(notes.join('\n')).toContain('The Punchlist folder cannot be read');
+  });
   it('a catch-up names each deal, says when it failed, and never takes unreadable findings for none', async () => {
     const isBrief = (c: Call) => c.prompt.includes('These are the open findings on a deal');
     const catchUp = (_c: Call, n: number) => (n === 1 ? { tool: 'brief' } : { text: 'Done.', sources: [] });
@@ -620,7 +648,7 @@ describe('the chat agent', () => {
     await finding(unread.repo, 'f_1', lockUpFindingTitle);
     const failed = val(await unread.ai.answer(ask('Catch me up')));
     expect(unread.turns[1].prompt).toContain(
-      `the catch-up could not be written: ${SERVICE}’s reply could not be read.`,
+      `the catch-up could not be written: ${SERVICE}’s reply could not be read (`,
     );
     expect(failed.text).toBe('Done.');
     expect(failed.research!.steps[0].result).toBe('could not be written');

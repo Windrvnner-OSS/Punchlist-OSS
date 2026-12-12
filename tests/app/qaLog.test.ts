@@ -401,6 +401,13 @@ describe('a deal\'s Q&A log', () => {
     expect(result.ok ? '' : result.error.message).toBe('boom');
     expect(made).toEqual([]);
   });
+  it('keeps the error behind a failed update as its cause', async () => {
+    const { f } = files();
+    const cause = new Error('log file locked');
+    const { store, dealId } = await make({ ...f, read: async (): Promise<never> => { throw cause; } });
+    const result = await updateQaLog(store, dealId);
+    expect(result).toMatchObject({ kind: 'failed', error: { kind: 'failed', cause } });
+  });
   it('returns the service error when log creation fails', async () => {
     const { f } = files();
     const created = { ...f, create: async (): Promise<never> => { throw new Error('create gone'); } };

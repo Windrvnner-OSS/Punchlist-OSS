@@ -60,7 +60,7 @@ function earlierKit(kit: AgentKit, questions: readonly QuestionRecord[], gap: bo
 }
 
 /** keeps a refused answer: what it was for, the record, and the refusal as an error that names the model */
-export type KeepRefusal = (what: string, id: string, refused: Error) => void;
+type KeepRefusal = (what: string, id: string, refused: Error) => void;
 
 export function earlierQuestionSearch(
   kit: AgentKit, options: AgentOptions, retry: ReturnType<typeof retrier>, keep: KeepRefusal,

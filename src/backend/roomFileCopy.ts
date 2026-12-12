@@ -20,7 +20,7 @@ import { retryWhenBusy } from './nodeFolder';
 import { makePrivateFolder, PRIVATE_FILE_MODE, temporaryFileName } from './temporaryFile.mjs';
 
 /** What a file of a run came to: its fingerprint and local copy, or why it was left out or broke the run. */
-export interface RoomBytes {
+interface RoomBytes {
   hash: string | null;
   local: string | null;
   size: number;

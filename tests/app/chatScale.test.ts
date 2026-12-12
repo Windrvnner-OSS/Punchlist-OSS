@@ -16,12 +16,14 @@ test('pages 150 saved chats and reads every turn in a deal with more than 2,000 
   } as const));
   expect(await store.dispatch(ImportQuestions, { dealId, rows })).toMatchObject({ ok: true });
   expect(Object.keys(store.get().questions)).toHaveLength(2_001);
+  let firstKey = '';
   for (let index = 1; index <= 150; index++) {
     const chat = await session.dispatch({ name: 'Chat', input: { dealId, message: `Read the terms ${index}.` } });
     expect(chat).toMatchObject({ ok: true, value: { data: { chat: { number: index }, state: 'done' } } });
+    if (index === 1 && chat.ok) firstKey = (chat.value as { data: { chat: { key: string } } }).data.chat.key;
   }
   for (let turn = 2; turn <= 40; turn++) {
-    const input = { dealId, chat: '1', message: `Check turn ${turn}.` };
+    const input = { dealId, chat: firstKey, message: `Check turn ${turn}.` };
     const asked = await session.dispatch({ name: 'Chat', input });
     expect(asked).toMatchObject({ ok: true, value: { data: { state: 'done' } } });
   }
