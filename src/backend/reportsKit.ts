@@ -59,18 +59,27 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
   return [...live, ...gone];
 }
 
+/** The fields shared by checklist findings and advisor report findings. */
+export function aiFindingData(
+  dealId: string, id: string, now: string, finding: Pick<Issue, 'title' | 'workstream' | 'body' | 'sources'>,
+) {
+  return {
+    id, dealId, rev: 0, createdAt: now, updatedAt: now,
+    title: finding.title, workstream: finding.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
+    body: citedParagraphsFromModel(finding.body, finding.sources.length), sources: finding.sources,
+    origin: 'ai', note: '', reviewed: null, updated: false,
+  };
+}
+
 /**
  * Write a new finding for an advisor's issue under its own id, which records the report that raised it. True when it
  * is written. A finding a person deleted stays deleted: the read lists it as known, so an issue it covers is given as
  * covered (reportRead.ts).
  */
 export async function raiseFinding(w: FindingWrites, dealId: string, id: string, f: Issue): Promise<boolean> {
-  const now = w.clock();
   const data = {
-    id, dealId, rev: 0, createdAt: now, updatedAt: now,
-    title: f.title, workstream: f.workstream, aiWorkstream: true, status: 'open', raisedAt: now,
-    body: citedParagraphsFromModel(f.body, f.sources.length), sources: f.sources, report: f.report,
-    origin: 'ai', note: '', reviewed: null, updated: false,
+    ...aiFindingData(dealId, id, w.clock(), f),
+    report: f.report,
     ...(f.earlier ? { earlier: f.earlier } : {}),
   };
   const index = { dealId, add: [{ kind: 'finding' as const, id }] };
