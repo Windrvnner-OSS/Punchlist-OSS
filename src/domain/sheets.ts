@@ -77,10 +77,10 @@ export async function parseCsvPaced(
 }
 
 /** a sheet's used rows, and the sheet row number of the first of them (rows above are blank) */
-function used(grid: string[][]): { table: string[][]; first: number } | null {
+function used(grid: string[][], hasValue: (value: string) => boolean) {
   let a = 0, b = grid.length;
   while (a < b && grid[a].every((x) => !x.trim())) a++;
-  while (b > a && grid[b - 1].every((x) => !x.trim())) b--;
+  while (b > a && !grid[b - 1].some(hasValue)) b--;
   return a < b ? { table: grid.slice(a, b), first: a + 1 } : null;
 }
 
@@ -117,7 +117,8 @@ export function readSheetTable(all: Sheet[], opts?: SheetReadOptions): Result<Re
   const requested = opts?.sheet;
   const selected = requested === undefined ? undefined : findSheet(all, requested, ({ name }) => name);
   if (requested !== undefined && selected === undefined) return fail(notFound('The requested sheet does not exist.'));
-  const grids = new Map(all.map((sheet) => [sheet.name, used(sheet.grid)] as const));
+  const hasValue = (value: string) => opts?.preserveWhitespace ? value !== '' : value.trim() !== '';
+  const grids = new Map(all.map((sheet) => [sheet.name, used(sheet.grid, hasValue)] as const));
   const sheets = all.map(({ name }) => name).filter((name) => grids.get(name));
   const sheet = selected?.name ?? sheets.find((name) => {
     const { table } = grids.get(name)!;
@@ -130,8 +131,9 @@ export function readSheetTable(all: Sheet[], opts?: SheetReadOptions): Result<Re
   const square = table.map((row) => [...row, ...Array(width - row.length).fill('')]);
   const h = opts?.headerRow != null ? Math.max(0, Math.min(square.length - 1, Math.round(opts.headerRow) - first)) : findHeaderRow(square);
   const header = square[h];
-  const kept = square.slice(h + 1).map((r, i) => ({ r, line: first + h + 1 + i })).filter((x) => x.r.some((c) => c.trim()));
-  const hasValue = (value: string) => opts?.preserveWhitespace ? value !== '' : value.trim() !== '';
+  // #2260: A row can contain just a question made of spaces.
+  const kept = square.slice(h + 1).map((r, i) => ({ r, line: first + h + 1 + i }))
+    .filter(({ r }) => r.some(hasValue));
   const keep = header.map((label, column) => !!label.trim() || kept.some(({ r }) => hasValue(r[column])));
   const cut = (r: string[]) => r.filter((_, ci) => keep[ci]);
   return ok({
@@ -365,15 +367,39 @@ function cp1252(text: string): number[] {
   });
 }
 
-/** a workbook is a ZIP (.xlsx, .xlsm, .xlsb, .ods) or an OLE container (.xls), whatever it is called */
-export function isWorkbook(b: Uint8Array): boolean {
-  const zip = b[0] === 0x50 && b[1] === 0x4b;
-  return zip || (b[0] === 0xd0 && b[1] === 0xcf && b[2] === 0x11 && b[3] === 0xe0);
-}
+const ZIP_HEADER = [0x50, 0x4b, 0x03, 0x04];
+const COMPOUND_HEADER = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
+
+export const hasZipHeader = (bytes: Uint8Array): boolean =>
+  ZIP_HEADER.every((byte, index) => bytes[index] === byte);
+
+export const hasCompoundHeader = (bytes: Uint8Array): boolean =>
+  COMPOUND_HEADER.every((byte, index) => bytes[index] === byte);
+
+/** A workbook is a ZIP or a compound file, whatever it is called. */
+export const isWorkbook = (bytes: Uint8Array): boolean => hasZipHeader(bytes) || hasCompoundHeader(bytes);
 
 export const CSV_SHEET = 'Sheet1';
-/** a spreadsheet by its file name: read as cells, never as pages */
-export const isSheetName = (name: string) => /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i.test(name);
+const spreadsheetFormats = {
+  xlsx: { workbook: true, writable: true },
+  xlsm: { workbook: true, writable: true },
+  xls: { workbook: true, writable: true },
+  ods: { workbook: true, writable: true },
+  csv: { workbook: false, writable: true },
+  xlsb: { workbook: true, writable: false },
+} as const;
+
+function sheetFormat(name: string) {
+  const extension = name.match(/\.([^./\\]+)$/)?.[1].toLowerCase();
+  if (!extension || !Object.hasOwn(spreadsheetFormats, extension)) return undefined;
+  return spreadsheetFormats[extension as keyof typeof spreadsheetFormats];
+}
+
+export const isSheetName = (name: string): boolean => sheetFormat(name) !== undefined;
+export const isWorkbookName = (name: string): boolean => sheetFormat(name)?.workbook === true;
+export const isWritableLogName = (name: string): boolean => sheetFormat(name)?.writable === true;
+export const writableLogFormats = Object.entries(spreadsheetFormats)
+  .filter(([, format]) => format.writable).map(([extension]) => `.${extension}`);
 
 /** A .csv read as text: raw strings, no number or date guessing. One sheet. */
 export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {

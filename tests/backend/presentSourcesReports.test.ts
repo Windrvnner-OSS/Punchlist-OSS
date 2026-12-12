@@ -37,7 +37,7 @@ it('passes the sent report preparation with the report read request', async () =
     return ask(input, keys, back);
   };
   k.send = async (rec, share) => {
-    const sent = await send(rec, share, k.models.standard);
+    const sent = await send(rec, share, 'standard');
     if (!sent) return null;
     return { ...sent, preparation: prepareSources([
       { dealId: 'd1', rec, file: sent.files[0] },

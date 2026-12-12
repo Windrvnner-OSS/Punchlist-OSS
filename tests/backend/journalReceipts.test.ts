@@ -87,6 +87,22 @@ test.each([
   },
 );
 
+test.each(['EditQuestionField', 'Undo'])('confirmation leaves a future %s receipt read-only', async (command) => {
+  const { file, folder, journal, open } = fixture();
+  const pending = { state: 'pending', command, input: { opId: 'original', originalRevision: 1 }, extra: 'kept' };
+  const inverse = put('receipt', 1, pending);
+  inverse.put.env.schema = 999;
+  const bytes = encodeJournalFrame([put('original', 1, succeeded), inverse]);
+  folder.append(name, bytes);
+
+  journal.landed(['receipt']);
+  const restarted = open();
+  restarted.landed(['receipt']);
+  expect.soft(resultValue(await restarted.get('receipt'))?.envelope).toEqual(inverse.put.env);
+  expect.soft(resultValue(await restarted.get('original'))?.envelope).toEqual(put('original', 1, succeeded).put.env);
+  expect(fs.readFileSync(file)).toEqual(Buffer.from(bytes));
+});
+
 async function oweUndo(journal: Journal) {
   const inverse = { state: 'pending', command: 'Undo', input: { opId: 'original', originalRevision: 1 } };
   resultValue(await journal.transaction({ writes: [write('original', succeeded), write('inverse', inverse)] }));

@@ -15,12 +15,12 @@ const savedTab = 'Q&A log';
 const currentTab = 'Q&A LOG';
 const columns = ['No.', 'Question', 'Response'];
 const encode = (name: string, response: string) =>
-  Buffer.from('PK' + JSON.stringify({ name, grid: [columns, ['1', 'Is funding confirmed?', response]] }));
+  Buffer.from('PK\x03\x04' + JSON.stringify({ name, grid: [columns, ['1', 'Is funding confirmed?', response]] }));
 
 function workbookReader(formula?: Sheet) {
   const sheets = async (file: string, _display?: boolean, formulas?: boolean): Promise<Sheet[]> => {
     if (formulas && formula && path.basename(file) === 'log.ods') return [formula];
-    return [JSON.parse(fs.readFileSync(file, 'utf8').slice(2)) as Sheet];
+    return [JSON.parse(fs.readFileSync(file, 'utf8').slice(4)) as Sheet];
   };
   const edit = async (file: string, sheet: string) => {
     const [current] = await sheets(file);

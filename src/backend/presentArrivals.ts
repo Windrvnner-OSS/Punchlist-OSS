@@ -6,7 +6,7 @@ import {
 } from './presentSources';
 
 type Line = { id: string; text: string };
-type AttachedSources = { listing: string; files: string[]; preparation: Preparation };
+type AttachedSources = { listing: string; files: string[]; preparation: Preparation; ranges?: boolean };
 
 export function preparedImpact(
   dealId: string, docs: DocRecord[], lines: Line[], findings: Line[], hasClosed: boolean, items: Line[],
@@ -22,7 +22,7 @@ export function preparedImpact(
     files: attached?.files ?? [], preparation,
     ...documentImpactPrompt(
       parts.map(({ text }) => text).join('\n'), findings, hasClosed, items,
-      attached && { listing: attached.listing, descriptionFields },
+      attached && { listing: attached.listing, descriptionFields, ranges: attached.ranges },
     ),
   };
 }
