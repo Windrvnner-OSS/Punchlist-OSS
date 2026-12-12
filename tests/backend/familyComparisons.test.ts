@@ -9,45 +9,73 @@ const before = 'repayment eighteen months';
 const after = 'repayment twenty months';
 const pages = ['definitions and interpretation', common.join(' '), 'execution and signatures'];
 const texts: Record<string, string[]> = {
+  A: [...pages, 'repayment twelve months'], B: [...pages, before],
   E: [...pages, before], C: [...pages, after], W: [...pages, after], F: [...pages, before + ' ' + after],
   D: [...pages, after], P: [after], S: [after], Q: [before + ' ' + after],
 };
 
-async function run(ids: string[], options: {
+type Options = {
   reply?: (prompt: string) => unknown[];
   incomplete?: boolean;
   fail?: string;
   unknownOrder?: boolean;
   changed?: boolean;
   excerpt?: boolean;
-} = {}) {
-  const shared = new Mem();
-  const journal = documentJournal({
-    shared, local: new Mem(), installId: 'office', clock: () => '2026-12-09T00:00:00Z',
-  });
-  for (const id of ids) {
+  preloaded?: boolean;
+  missingPages?: boolean;
+  ambiguous?: boolean;
+};
+
+function addDocuments(journal: ReturnType<typeof documentJournal>, ids: string[], options: Options) {
+  const threeDrafts = ids.includes('A');
+  const editions: Record<string, number> = { A: 1, B: 2, D: 3, F: 3 };
+  // #2098: Pair reads sort by document ID. Assign IDs in room order to exercise both read directions.
+  const files = new Map(ids.map((id, index) => [threeDrafts ? String(index + 1) : id, id]));
+  const contents = new Map<string, string[]>();
+  for (const [docId, id] of files) {
     const name = fileNames[id];
-    const quote = id === 'E' && !options.unknownOrder ? 'Edition 1' : 'Edition 2';
+    const source = options.ambiguous && id === 'A' ? 'B' : id;
+    const content = options.ambiguous ? [...pages, ...texts[source]] : texts[source];
+    contents.set(docId, content);
+    const quote = threeDrafts ? 'Edition ' + editions[id]
+      : id === 'E' && !options.unknownOrder ? 'Edition 1' : 'Edition 2';
+    const words = ['P', 'Q', 'S'].includes(id) ? ['repayment'] : [...common, 'repayment'];
+    if (options.ambiguous && id === 'A') words.push('eighteen', 'months');
+    if (threeDrafts && id === 'F') words.push('eighteen', 'twenty', 'months');
     journal.append('deal', {
-      docId: id, hash: id, name, folder: 'Room', rel: name,
-      words: ['P', 'Q', 'S'].includes(id) ? ['repayment'] : [...common, 'repayment'],
-      pages: texts[id].length, properties: { Title: 'Facility', Author: 'Counsel' },
+      docId, hash: id, name, folder: 'Room', rel: name,
+      words,
+      pages: content.length, properties: { Title: 'Facility', Author: 'Counsel' },
       summary: 'Facility agreement', stated: { version: { quote, page: 1 } },
       tracked: ['W', 'P'].includes(id) ? 2 : undefined,
     });
   }
+  return { files, contents };
+}
+
+async function run(ids: string[], options: Options = {}) {
+  const shared = new Mem();
+  const journal = documentJournal({
+    shared, local: new Mem(), installId: 'office', clock: () => '2026-12-09T00:00:00Z',
+  });
+  const { files, contents } = addDocuments(journal, ids, options);
   const view = familyViews();
   const reads: string[] = [];
+  const pageReads: string[] = [];
   await familyRound({
     read: () => journal.read('deal'), append: (line) => journal.appendFamily('deal', line),
     claim: async (keys) => keys, release: async () => {}, visible: async () => true, stopped: () => false,
     sources: {
-      text: async (id, comparisonPages) => {
+      text: async (docId, comparisonPages) => {
+        const id = files.get(docId)!;
         reads.push(id);
+        if (comparisonPages) pageReads.push(id);
         if (id === options.fail) throw new Error('text unavailable');
         if (options.excerpt && id === 'S') return { text: pages[0], pages: [pages[0]] };
-        const content = options.changed && id === 'S' && reads.length > ids.length ? [before] : texts[id];
-        return { text: content.join(' '), pages: id === 'D' && !comparisonPages ? null : content };
+        const content = options.changed && id === 'S' && reads.length > ids.length ? [before] : contents.get(docId)!;
+        const deferred = ['A', 'B', 'D'].includes(id) && !options.preloaded && !comparisonPages;
+        const unavailable = options.missingPages && id === 'A';
+        return { text: content.join(' '), pages: deferred || unavailable ? null : content };
       },
       markup: async (id) => ['W', 'P'].includes(id) ? {
         tracked: 2, complete: !options.incomplete, passages: [{
@@ -68,7 +96,7 @@ async function run(ids: string[], options: {
   const other = documentJournal({
     shared, local: new Mem(), installId: 'home', clock: () => '2026-12-09T00:00:00Z',
   });
-  return { result: view(journal.read('deal')), peer: view(other.read('deal')), reads };
+  return { result: view(journal.read('deal')), peer: view(other.read('deal')), reads, pageReads };
 }
 
 it.each([
@@ -160,6 +188,7 @@ it.each(['full', 'partial'] as const)('retains a verified %s latest without its 
 });
 
 const fileNames: Record<string, string> = {
+  A: 'first.docx', B: 'second.docx',
   E: 't.pdf', C: 'k.pdf', D: 'aa.docx', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf', S: 's.pdf',
 };
 const subsets = Array.from({ length: 64 }, (_, mask) => ['D', 'C', 'W', 'F', 'P', 'Q']
@@ -300,6 +329,36 @@ it('skips the slice when incomplete markup leaves no checkable attachment or rev
     return [];
   } });
   expect(prompts).toHaveLength(0);
+});
+
+it.each([
+  { ids: ['A', 'B', 'D', 'F'], candidate: '4', original: '2', clean: '3', other: '1' },
+  { ids: ['F', 'D', 'B', 'A'], candidate: '1', original: '3', clean: '2', other: '4' },
+])('checks a full PDF against three Word revisions in room order $ids', async (room) => {
+  const { ids, candidate, original, clean, other } = room;
+  const expected = [{ candidate, scope: 'full', original, clean }];
+  const control = await run(ids, { preloaded: true });
+  expect(control.result.outcomes[0].comparisons).toEqual(expected);
+  const { result, peer, reads, pageReads } = await run(ids);
+  const outcome = result.outcomes[0];
+  expect(reads.slice(0, ids.length)).toEqual(ids);
+  expect(outcome.comparisonCandidates).toEqual([other, original, clean].sort().map((side) => [candidate, side]));
+  expect(pageReads.sort()).toEqual(['A', 'B', 'D']);
+  expect(outcome.comparisons).toEqual(expected);
+  expect(peer.outcomes[0].comparisons).toEqual(expected);
+});
+
+it('leaves the round pending when a competing Word original still lacks pages', async () => {
+  const { result, peer } = await run(['A', 'B', 'D', 'F'], { missingPages: true });
+  expect(result.outcomes).toEqual([]);
+  expect(peer.outcomes).toEqual([]);
+});
+
+it('keeps the PDF unresolved when two original drafts match the changed pages', async () => {
+  const { result } = await run(['A', 'B', 'D', 'F'], { ambiguous: true });
+  expect(result.outcomes[0].comparisons).toEqual([]);
+  expect(result.outcomes[0].comparisonCandidates).toHaveLength(3);
+  expect(cleanDrafts(result.decisions, result.outcomes).get('4')).toBeNull();
 });
 
 it('rechecks both shown sides of a full PDF against the converted Word pages', async () => {

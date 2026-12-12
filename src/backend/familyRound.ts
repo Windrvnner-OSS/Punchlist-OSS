@@ -273,10 +273,22 @@ async function prepare(
     const full = pages.get(side);
     return !!count && !!full && count < full;
   }).flat());
-  const checked = await readFamilyPairs(component.evidence, component.pairs, port.sources, pageEvidence);
-  // A failed evidence read leaves the entire component pending.
-  if (checked.some((pair) => pair.some(({ text }) => !text))) return;
-  const renditions = groupRenditions(component.evidence, checked);
+  async function read() {
+    const checked = await readFamilyPairs(component.evidence, component.pairs, port.sources, pageEvidence);
+    if (checked.some((pair) => pair.some(({ text }) => !text))) return;
+    return { checked, renditions: groupRenditions(component.evidence, checked) };
+  }
+  let evidence = await read();
+  if (!evidence) return;
+  // #2098: Check all plausible Word sides before an unchanged outcome can suppress further reads.
+  const nominated = new Set(evidence.renditions.comparisonPairs.map(([id]) => id));
+  const neighbors = unresolvedComparisonPairs(component, nominated);
+  if (needsComparisonPages(evidence.checked, neighbors)) {
+    for (const [, side] of neighbors) pageEvidence.add(side);
+    evidence = await read();
+    if (!evidence || needsComparisonPages(evidence.checked, neighbors)) return;
+  }
+  const { checked, renditions } = evidence;
   const { comparisons, marked } = checkComparisons(checked, renditions);
   const excluded = new Set([...marked, ...comparisons.map(({ read }) => read.doc.docId)]);
   const result = settleFamilies(component.evidence, checked, scores, { excluded });
@@ -287,34 +299,27 @@ async function prepare(
   const unclear = [...result.pending, ...result.groups.map(({ versions }) => versions.flat())]
     .map((ids) => ids.filter((id) => !settledIds.has(id) && !comparisonCandidates.has(id)))
     .filter((ids) => ids.length > 1);
-  const candidates = unresolvedComparisonPairs(component, result.comparisonPairs, excluded);
+  const unresolved = new Set([...excluded, ...comparisonCandidates]);
+  const candidates = unresolvedComparisonPairs(component, unresolved);
   const open = candidates.filter(([id]) => !excluded.has(id));
-  const canAttach = needsComparisonPages(checked, open) || partialAttachments(checked, renditions)
+  const canAttach = partialAttachments(checked, renditions)
     .some(({ read, clean }) => open.some(([id, side]) => id === read.doc.docId && side === clean));
   return {
     component, checked, scores, snapshot, families, unclear, comparisons, canAttach,
     checkedMeaning: checkedGuards(component, checked),
-    unresolvedComparisons: [...new Set([...excluded, ...comparisonCandidates])],
+    unresolvedComparisons: [...unresolved],
     comparisonCandidates: candidates,
   };
 }
 
-function unresolvedComparisonPairs(
-  component: Component, pairs: readonly Pair[], excluded: ReadonlySet<string>,
-): FamilyOutcome['comparisonCandidates'] {
-  const registered = new Map<string, Set<string>>();
-  for (const [candidate, side] of [...pairs, ...component.pairs.flatMap(([left, right]): Pair[] => {
-    const directed: Pair[] = [];
-    if (excluded.has(left)) directed.push([left, right]);
-    if (excluded.has(right)) directed.push([right, left]);
-    return directed;
-  })]) {
-    const sides = registered.get(candidate) ?? new Set();
-    sides.add(side);
-    registered.set(candidate, sides);
+// #2098: One pair nominates the comparison. Check every neighbor that fromPdf can use as a side.
+function unresolvedComparisonPairs(component: Component, candidates: ReadonlySet<string>) {
+  const pairs: FamilyOutcome['comparisonCandidates'] = [];
+  for (const [left, right] of component.pairs) {
+    if (candidates.has(left)) pairs.push([left, right]);
+    if (candidates.has(right)) pairs.push([right, left]);
   }
-  return [...registered].flatMap(([candidate, sides]) =>
-    sides.size <= 2 ? [...sides].map((side): [string, string] => [candidate, side]) : []);
+  return pairs;
 }
 
 function mergeDecisions(proven: FamilyOutcome['families'], proposed: FamilyOutcome['families']) {

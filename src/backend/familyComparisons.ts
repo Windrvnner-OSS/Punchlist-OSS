@@ -255,10 +255,11 @@ export function needsComparisonPages(checked: readonly CheckedPair[], candidates
   }
   for (const [candidate, drafts] of sides) {
     const read = reads.get(candidate);
-    if (read?.doc.extension.toLowerCase() !== '.pdf' || drafts.length !== 2) continue;
-    if (!drafts.some((draft) => wordFile(draft.doc) && !draft.text?.pages)) continue;
-    const [first, second] = drafts;
-    if (pdfSides(read, first, second) || pdfSides(read, second, first)) return true;
+    if (read?.doc.extension.toLowerCase() !== '.pdf') continue;
+    for (const draft of drafts) {
+      if (!wordFile(draft.doc) || draft.text?.pages) continue;
+      if (drafts.some((other) => pdfSides(read, draft, other) || pdfSides(read, other, draft))) return true;
+    }
   }
   return false;
 }
