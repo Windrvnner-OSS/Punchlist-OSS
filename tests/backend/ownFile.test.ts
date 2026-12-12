@@ -79,11 +79,11 @@ describe('own files', () => {
     const make = (installId: string, loc?: Mem) => nodeAi({ service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0 }), repo, shared, local: loc, installId, checklist: () => ({ broad: [{ id: 'b1', text: 'The model is audited' }], product: [], sector: [] }) });
     const office = make('office', local);
     expectOk(await office.firstPass('d1'));
-    expect((await office.gaps('d1') as any).value).toEqual([{ title: 'The model is audited' }]);
+    expect((await office.gaps('d1') as any).value).toEqual([{ id: 'b1', title: 'The model is audited' }]);
     shared.files.set('checks-office-d1.jsonl', '');                                     // the sync client lost every line
     expect((await make('home').gaps('d1') as any).value).toEqual([]);                  // a PC reading now sees nothing yet
-    expect((await office.gaps('d1') as any).value).toEqual([{ title: 'The model is audited' }]);   // the office reads its file again: put back
-    expect((await make('home').gaps('d1') as any).value).toEqual([{ title: 'The model is audited' }]);
+    expect((await office.gaps('d1') as any).value).toEqual([{ id: 'b1', title: 'The model is audited' }]);   // the office reads its file again: put back
+    expect((await make('home').gaps('d1') as any).value).toEqual([{ id: 'b1', title: 'The model is audited' }]);
   });
 
   it('a local append that fails part way is cut off, so a later line is kept whole and put back whole (#126)', () => {

@@ -210,7 +210,7 @@ describe('documents and runners together, on a real folder', () => {
           kind: 'pdf',
           page: Number(src.loc.slice(3)),
         });
-      expect(val(await ai.gaps('d1'))).toEqual([{ title: 'The model has been audited' }]);
+      expect(val(await ai.gaps('d1'))).toEqual([{ id: 's1', title: 'The model has been audited' }]);
       expect(fs.readdirSync(path.join(root, 'shared')).filter((n) => n.startsWith('checks-'))).toEqual([
         'checks-office-d1.jsonl',
       ]); // beside the deal's other shared files, and a second window on the same folder reads it
@@ -225,7 +225,7 @@ describe('documents and runners together, on a real folder', () => {
             installId: 'home',
           }).gaps('d1'),
         ),
-      ).toEqual([{ title: 'The model has been audited' }]);
+      ).toEqual([{ id: 's1', title: 'The model has been audited' }]);
       await ai.described('d1');
       // two documents read, two descriptions, once each
       expect(svc.calls.filter((c) => c.prompt.startsWith('Describe')).length).toBe(2);
