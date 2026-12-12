@@ -5,7 +5,8 @@ import { DealId, QuestionId } from '../../domain/model';
 import { fail, notFound, ok, rejected } from '../../domain/result';
 import { sameContent } from '../../domain/versions';
 import { define, type Plan } from '../command';
-import { itemStanding, type State } from '../state';
+import type { State } from '../state';
+import { itemStanding, openFindingsByItem } from '../itemStanding';
 import { unreadChecklist } from '../settledView';
 
 export function resolutionItem(state: State, dealId: string, itemId: string) {
@@ -28,10 +29,8 @@ export function resolutionQuestion(state: State, dealId: string, questionId: str
 export function isFlagged(state: State, dealId: string, itemId: string) {
   const rows = state.checklists[dealId];
   const row = Array.isArray(rows) ? rows.find(({ id }) => id === itemId) : undefined;
-  return (row && itemStanding(state, dealId, row).kind === 'finding')
-    || Object.values(state.findings).some((finding) =>
-      finding.dealId === dealId && finding.itemId === itemId
-      && (finding.status !== 'closed' || !!state.conflicts[finding.id]));
+  if (row) return itemStanding(state, dealId, row).kind === 'finding';
+  return openFindingsByItem(state, dealId).has(itemId);
 }
 
 const selectionInput = z.object({
