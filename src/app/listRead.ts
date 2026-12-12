@@ -10,9 +10,7 @@ import { decodeText } from '../domain/textEncoding';
 import type { AiService } from '../ports';
 import {
   cellText, fillUnplaced, unplaced, textLines, tableLines, tableRowsAsWritten, tieOut, readingOf, type ListReading,
-  type TiedOut,
 } from '../domain/listRead';
-import { prepareChecklist, type ChecklistMapping } from '../domain/checklistImport';
 import type { ImportTable } from './transfer';
 import type { Store } from './store';
 import { settled } from './settled';
@@ -51,18 +49,6 @@ function pastedCells(line: string): string[] | null {
   const cells = line.split('\t');
   return cells.length > 1 && cells.some((cell) => cell.trim()) ? cells : null;
 }
-
-/**
- * Pasted text as lines. Text copied from a spreadsheet comes with its cells split by tabs: those are written " | ", as
- * a table's rows are given to the model, so a paste from Excel reads as the table it is. A line with no tab stays as
- * written.
- */
-export const pastedLines = (text: string): string[] =>
-  textLines(text).map((line) => pastedCells(line)?.map(cellText).join(' | ') ?? line);
-
-/** the numbers (from 1) of the pasted lines built from cells */
-const pastedCellRows = (text: string): number[] =>
-  textLines(text).flatMap((line, i) => (pastedCells(line) ? [i + 1] : []));
 
 /** The lines of a chosen document or text file, for the model. */
 export async function loadChecklistSource(store: Store, file: ImportSource): Promise<Result<ChecklistText>> {
@@ -109,8 +95,15 @@ interface ChecklistText {
 }
 export function checklistPaste(paste: string): ChecklistText | null {
   if (!paste.trim()) return null;
-  return { name: '', raw: paste, lines: pastedLines(paste), written: textLines(paste),
-    cellRows: pastedCellRows(paste) };
+  const written = textLines(paste);
+  const cellRows: number[] = [];
+  const lines = written.map((line, index) => {
+    const cells = pastedCells(line);
+    if (!cells) return line;
+    cellRows.push(index + 1);
+    return cells.map(cellText).join(' | ');
+  });
+  return { name: '', raw: paste, lines, written, cellRows };
 }
 
 export function checklistSourceLines(
@@ -143,16 +136,4 @@ export function tieChecklistLines(
   lines: string[] | null, reading: ListReading | null, bringIn?: Set<number>, written?: string[] | null,
 ) {
   return lines && reading ? tieOut(lines, reading, bringIn, written ?? lines) : null;
-}
-
-export function checklistItemsAsRead(
-  byColumns: boolean, table: Pick<ImportTable, 'rows'> | null, mapping: ChecklistMapping, tied: TiedOut | null,
-) {
-  if (byColumns) {
-    if (!table) return null;
-    const result = prepareChecklist(table.rows, mapping);
-    return { ...result, count: result.items.length };
-  }
-  if (!tied) return null;
-  return { items: tied.items.map(({ lines: _, ...item }) => item), skipped: 0, count: tied.count.items };
 }

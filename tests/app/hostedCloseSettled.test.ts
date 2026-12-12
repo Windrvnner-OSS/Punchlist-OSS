@@ -3,6 +3,7 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
+import * as appState from '../../src/app/state';
 import { itemId } from '../../src/domain/checklist';
 import { actionData } from './hostedChecklistFixture';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
@@ -48,6 +49,16 @@ test('a hosted receipt closes only selected settled questions and keeps Undo', a
       return original(...args);
     });
     const catalog = createCatalogSession(store);
+    const resolve = vi.spyOn(appState, 'settledQuestions');
+    try {
+      const data = actionData<{ items: { questionId: string }[] }>(await catalog.dispatch({
+        name: 'PreviewCloseSettledQuestions', input: { dealId },
+      }));
+      expect(data.items.map(({ questionId }) => questionId)).toEqual(selected.map(({ id }) => id));
+      expect(resolve).toHaveBeenCalledTimes(1);
+    } finally {
+      resolve.mockRestore();
+    }
     const all = selected.map(({ id }) => id);
     for (const questionIds of [[all[0]], all]) {
       refresh.mockClear();
@@ -55,7 +66,14 @@ test('a hosted receipt closes only selected settled questions and keeps Undo', a
       closing = [...questionIds];
       const before = store.get().questions;
       const request = { name: 'CloseSettledQuestions', input: { dealId, questionIds } };
-      const reviewed = await preview(catalog, request);
+      const resolveReceipt = vi.spyOn(appState, 'settledQuestions');
+      let reviewed: Awaited<ReturnType<typeof preview>>;
+      try {
+        reviewed = await preview(catalog, request);
+        expect(resolveReceipt).toHaveBeenCalledTimes(2);
+      } finally {
+        resolveReceipt.mockRestore();
+      }
       expect(reviewed.affected.map(({ id }) => id)).toEqual(questionIds);
       expect(store.get().questions).toEqual(before);
       const result = resultValue(await catalog.confirm(reviewed.receipt, { kind: 'approve' }));

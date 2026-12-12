@@ -18,6 +18,7 @@
  * The rules that settle which versions are current live in changeLogHeads.ts, and the folding of a question's draft in
  * changeLogDrafts.ts.
  */
+import { waitingFor, type HeldLine, type Waiting } from './changeLogWaiting';
 import { appendAll } from '../domain/appendAll';
 import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
@@ -58,7 +59,6 @@ function addTo<K, V>(map: Map<K, Set<V>>, key: K, value: V) {
   map.set(key, set);
 }
 
-type HeldLine = { line: Line; missing: Set<string> };
 type AuditKept = { e: AuditEntry; stamp: string; n: number };
 
 export class Combined {
@@ -77,6 +77,7 @@ export class Combined {
   readonly pcs = new Map<string, { label: string; by: string; lastChangeAt: string; stamp: string }>();
   /** lines held back until every version they name has been taken in, with the versions each still waits for */
   private held = new Map<string, HeldLine>();
+  private waits?: Waiting;
   /** a version not taken in yet → the held lines waiting for it */
   private waitedOn = new Map<string, Set<string>>();
   /** the lines taken in, by PC, by their numbers */
@@ -105,6 +106,7 @@ export class Combined {
     this.seen.add(identity);
     const missing = own ? [] : this.missingOf(line);
     if (!missing.length) return this.takeIn([line]);
+    this.waits = undefined;
     this.held.set(identity, { line, missing: new Set(missing) });
     for (const ver of missing) addTo(this.waitedOn, ver, identity);
     return [];
@@ -121,6 +123,7 @@ export class Combined {
     const go: Line[] = [];
     for (const [identity, held] of this.held) {
       if (!pick(held.line)) continue;
+      this.waits = undefined;
       this.held.delete(identity);
       go.push(held.line);
       for (const ver of held.missing) {
@@ -153,6 +156,7 @@ export class Combined {
   private arrived(ver: string): Line[] {
     const identities = this.waitedOn.get(ver);
     if (!identities) return [];
+    this.waits = undefined;
     this.waitedOn.delete(ver);
     const free: Line[] = [];
     for (const identity of identities) {
@@ -194,22 +198,8 @@ export class Combined {
    * that are themselves held (C's change waits on B's, which waits on D's: C waits for D). `pc` is the install that
    * wrote each.
    */
-  waiting(): { line: Line; missing: string[] }[] {
-    const holder = new Map<string, string>();
-    for (const [identity, { line }] of this.held) for (const r of line.recs) holder.set(r.ver, identity);
-    const roots = (identity: string, seen: Set<string>): string[] => {
-      seen.add(identity);
-      return [...(this.held.get(identity)?.missing ?? [])].flatMap((ver) => {
-        const heldBy = holder.get(ver);
-        if (heldBy === undefined) return [ver];
-        return seen.has(heldBy) ? [] : roots(heldBy, seen);
-      });
-    };
-    return [...this.held].map(([identity, { line, missing }]) => {
-      const rootVersions = [...new Set(roots(identity, new Set()))];
-      // a loop of held lines (two copies writing the same ids) still names what it waits for
-      return { line, missing: rootVersions.length ? rootVersions : [...missing] };
-    });
+  waiting(): Waiting {
+    return this.waits ??= waitingFor(this.held, this.waitedOn);
   }
 
   private apply(line: Line): string[] {

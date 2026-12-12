@@ -10,7 +10,7 @@ import { mappedQaColumns, qaPathRefusal } from './qaImportPath';
 
 export const KeepImportedLog = defineAction({
   name: 'KeepImportedLog',
-  description: 'Adopt a spreadsheet as the deal’s Q&A log. For example, log --adopt C:\\Deal\\Questions.xlsx.',
+  description: 'Adopt a spreadsheet as the deal’s Q&A log. For example, log --adopt --path C:\\Deal\\Questions.xlsx.',
   confirms: false,
   output: z.object({ path: ImportPath }),
   input: z.object({
@@ -26,7 +26,7 @@ export const KeepImportedLog = defineAction({
     if (!logChoice(store, dealId, path)) {
       return fail(rejected('This file cannot be kept as the deal’s Q&A log'));
     }
-    const read = await readImportFile(store, intakeSource(input));
+    const read = await readImportFile(store, intakeSource(input), { preserveWhitespace: true });
     if (!read.ok) return read;
     const settledRead = await settleLayout(store, read.value);
     if (!settledRead.ok) return settledRead;

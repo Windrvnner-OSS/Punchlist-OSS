@@ -136,3 +136,34 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     for (const query of ['a', 'the', 'le', 'for']) warm(query);
   });
 });
+
+it('enumerates the question and finding maps once in cross-deal search', async () => {
+  const work = pc('PC A', 'adoe');
+  await work.store.boot();
+  const dealIds = await Promise.all(['One', 'Two', 'Three'].map((name) => deal(work, name)));
+  const state = work.store.get();
+  const scans = { questions: 0, findings: 0 };
+  const counted = <T extends object>(records: T, key: keyof typeof scans) => new Proxy(records, {
+    ownKeys(target) {
+      scans[key]++;
+      return Reflect.ownKeys(target);
+    },
+  });
+  const questions: typeof state.questions = {};
+  const findings: typeof state.findings = {};
+  for (const dealId of dealIds) {
+    for (let index = 0; index < 2000; index++) {
+      const id = `${dealId}-${index}`;
+      questions[id] = { id, dealId, n: 2000 - index, text: 'Lease question', response: '' } as typeof questions[string];
+      findings[id] = {
+        id, dealId, title: 'Lease finding', detail: '', raisedAt: '', sources: [],
+      } as unknown as typeof findings[string];
+    }
+  }
+  const hits = allHits({
+    ...state, questions: counted(questions, 'questions'), findings: counted(findings, 'findings'),
+  }, 'lease');
+  expect(hits.filter((hit) => hit.kind === 'question')).toHaveLength(6000);
+  expect(hits.filter((hit) => hit.kind === 'finding')).toHaveLength(6000);
+  expect(scans).toEqual({ questions: 1, findings: 1 });
+});

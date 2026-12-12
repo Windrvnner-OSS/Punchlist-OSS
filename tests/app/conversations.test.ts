@@ -63,9 +63,12 @@ describe('conversations', () => {
     onTestFinished(() => { vi.useRealTimers(); });
     const p = ask(store, scope, 'lock-up'); await vi.advanceTimersByTimeAsync(800);
     const pending = store.get().threads[convKey(scope)][1]; expect(pending.state).toBe('pending');
-    expect(asked[0]).toBe(pending.id); expect(store.get().ui.researching[pending.id]).toEqual(steps);   // asked by the pending message's id, and shown
+    expect(asked[0]).toBe(pending.id);
+    expect(store.get().activity.researching[pending.id]).toEqual(steps);
     release(); await p;
-    const done = store.get().threads[convKey(scope)][1]; expect(done.research?.steps[0]).toMatchObject({ done: true, result: '3 listed · 1 opened · 0 passages' }); expect(store.get().ui.researching).toEqual({});
+    const done = store.get().threads[convKey(scope)][1];
+    expect(done.research?.steps[0]).toMatchObject({ done: true, result: '3 listed · 1 opened · 0 passages' });
+    expect(store.get().activity.researching).toEqual({});
     // and no longer asked once answered
     const n = asked.length; await vi.advanceTimersByTimeAsync(800); expect(asked.length).toBe(n);
     // the restart runs on real time

@@ -153,10 +153,12 @@ export function int(x: unknown): number | null {
   if (typeof x === 'number') return Number.isInteger(x) ? x : null;
   const m = typeof x === 'string' ? /^\s*(\d{1,9})\s*\*?\s*$/.exec(x) : null; return m ? +m[1] : null;
 }
-/** a page number: 12, "12", "p. 12", "page 12", or the first page of "12-14". A clause or section number is not a page. */
-export function pageOf(x: unknown): number | null {
-  if (typeof x === 'number') return Number.isInteger(x) ? x : null;
-  const m = typeof x === 'string' ? /^\s*(?:pp?\.?|pages?)?\s*(\d{1,6})(?:\s*[-–—]\s*\d{1,6})?\s*$/i.exec(x) : null; return m ? +m[1] : null;
+/** The pages a reply names: 12, "12", "p. 12", "page 12" or a range "12-14". A clause number is not a page. */
+export function pageSpanOf(x: unknown): { from: number; to: number } | null {
+  if (typeof x === 'number') return Number.isInteger(x) ? { from: x, to: x } : null;
+  const m = typeof x === 'string'
+    ? /^\s*(?:pp?\.?|pages?)?\s*(\d{1,6})(?:\s*[-–—]\s*(\d{1,6}))?\s*$/i.exec(x) : null;
+  return m ? { from: +m[1], to: +(m[2] ?? m[1]) } : null;
 }
 /** a word chosen from a few, however it was capitalized or spaced */
 export const word = (x: unknown): string => (typeof x === 'string' ? x.trim().toLowerCase() : '');

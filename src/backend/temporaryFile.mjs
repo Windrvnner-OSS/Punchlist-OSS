@@ -15,7 +15,7 @@ export function makePrivateFolder(folder) {
 const NAME_LIMIT = 255;
 
 /** `text` cut to at most `bytes` bytes of UTF-8, never inside a character. */
-function cutToBytes(text, bytes) {
+export function cutToBytes(text, bytes) {
   let kept = '';
   for (const character of text) {
     if (Buffer.byteLength(kept + character) > bytes) break;

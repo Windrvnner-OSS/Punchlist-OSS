@@ -70,8 +70,8 @@ export function previousVersion<A extends { kind: string; from?: unknown; to?: u
 }
 
 export async function reassess(store: Store, dealId: string, findingId: string) {
-  if (store.get().ui.reassessing.includes(findingId)) return;
-  store.activity((ui) => ({ reassessing: [...ui.reassessing, findingId] }));
+  if (store.get().activity.reassessing.includes(findingId)) return;
+  store.activity((activity) => ({ reassessing: [...activity.reassessing, findingId] }));
   try {
     const r = await store.dispatch(Reassess, { dealId, findingId }, { idempotencyKey: 'reassess-' + findingId });
     if (r.ok) await store.settled(r.value.opId);

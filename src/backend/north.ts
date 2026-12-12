@@ -34,7 +34,7 @@ import { noted } from '../ports/errorNotes';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  busy, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  busy, confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
   requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying, shouldRetry,
   unreachableError, unreadBody,
@@ -205,7 +205,10 @@ export function northService(o: NorthOptions): NorthService {
         }
         throw ended;
       }
-      if (raw !== undefined) return { kind: 'done', value: readJsonBody<T>(raw, [token]) };
+      if (raw !== undefined) {
+        const value = readJsonBody<T>(raw, [token], method === 'DELETE' ? reply : undefined);
+        return { kind: 'done', value };
+      }
       if (credentialRefused(reply.status)) {
         o.token.refused(token);
         const error = refusedCredential(reply, [token], init.signal);
@@ -304,7 +307,13 @@ export function northService(o: NorthOptions): NorthService {
       return uploaded.id;
     },
     async remove(fileId) {
-      try { await call('DELETE', `/v1/files/${encodeURIComponent(fileId)}`); } catch (e) { if (!(e instanceof NorthError && e.status === 404)) throw e; }
+      const path = `/v1/files/${encodeURIComponent(fileId)}`;
+      const remove = () => call('DELETE', path);
+      await confirmFileDeletion(fileId, remove, () => call('GET', path),
+        (error) => error instanceof NorthError && error.status === 404, {
+          provider: 'north', tries: (o.busyTries ?? control.limits.busyTries) - 1,
+          firstMs: retryFirstMs(), wait: o.sleep,
+        });
     },
     /**
      * the names of North's own tools that the person's agents use (GET /v1/agents, the reference's List Agents page),

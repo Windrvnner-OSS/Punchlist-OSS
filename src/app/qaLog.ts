@@ -1,7 +1,7 @@
 /**
  * A deal's Q&A log: one consolidated log per deal, every party's questions in it, "Submitted by"
  * saying whose each is. The log is the team's own file on their NAS or drive, which people edit with or without the app;
- * the app records its location and mapped headers. The first spreadsheet imported into a deal is its log. A later
+ * the app records its location and mapped headers. The first writable spreadsheet can become the deal’s log. A later
  * lender's list only adds and updates questions. An update reads the log as it is now and writes into it what the app
  * holds (logWrite) and archives the version it replaces. The host watches linked logs for updates. Replying to one
  * party exports the questions filtered by Submitted by and does not write into their file.
@@ -22,8 +22,8 @@ import { logHolds } from '../domain/logWrite';
 import {
   KeepQaLog, RecordQaLogExport, fileTaken,
 } from './commands/qaLogs';
-import { CSV_SHEET, windowsPath } from '../domain/sheets';
-import { qaLogFolderKey, qaLogPath, qaLogPlace } from '../domain/qaLogPath';
+import { CSV_SHEET, isWritableLogName } from '../domain/sheets';
+import { qaLogFolderKey, qaLogPath, qaLogPlace, sameLogFile } from '../domain/qaLogPath';
 import { questionsSheet, suggestMapping, type Mapping } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
@@ -38,19 +38,24 @@ export const logName = (file: string) => {
 /** the deal's log, if it has one */
 export const logOf = (store: Store, dealId: string): QaLog | undefined => store.get().deals[dealId]?.qaLogs[0];
 
-/** Mark this question’s current log update seen and forget marks from older updates. */
-export function markQaLogSeen(store: Store, questionId: string): Result<void> {
+/** Mark the selected questions’ current log updates seen and forget marks from older updates. */
+export function markQaLogSeen(store: Store, questionIds: readonly string[]): Result<void> {
   const state = store.get();
   const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.version;
-  const version = updateOf(questionId);
-  const question = state.questions[questionId];
-  if (version === undefined || !question || !qaChanged(state, question).length) return ok(undefined);
+  const marks = new Map<string, string>();
+  for (const id of questionIds) {
+    const question = state.questions[id];
+    const version = updateOf(id);
+    if (version !== undefined && question && qaChanged(state, question).length) marks.set(id, version);
+  }
+  if (!marks.size) return ok(undefined);
   const stale = Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) !== when);
   return savePreferenceChange(store, ({ qaSeen }) => {
-    const next = { ...qaSeen, [questionId]: version };
+    const next = { ...qaSeen };
     for (const [id, when] of stale) {
-      if (next[id] === when && id !== questionId) delete next[id];
+      if (next[id] === when) delete next[id];
     }
+    for (const [id, version] of marks) next[id] = version;
     return { qaSeen: next };
   });
 }
@@ -62,13 +67,10 @@ export function markQaLogSeen(store: Store, questionId: string): Result<void> {
  */
 export function logChoice(store: Store, dealId: string, path: string | null): 'same' | 'new' | null {
   const at = path ? qaLogPlace(path) : null;
-  if (!store.services.qaLogs || !at) return null;
+  if (!store.services.qaLogs || !at || !isWritableLogName(at.file)) return null;
   const folder = qaLogFolderKey(at.folder);
   const had = logOf(store, dealId);
-  if (had) {
-    const same = qaLogFolderKey(had.folder) === folder && windowsPath(had.file) === windowsPath(at.file);
-    return same ? 'same' : null;
-  }
+  if (had) return sameLogFile(had, at) ? 'same' : null;
   const inside = ({ path }: { path: string }) => {
     const parent = qaLogFolderKey(path);
     return folder === parent || folder.startsWith(parent + '\\');

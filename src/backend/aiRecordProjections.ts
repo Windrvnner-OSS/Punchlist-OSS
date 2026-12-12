@@ -82,7 +82,7 @@ type Highlight = Parameters<typeof highlightsPrompt>[0][number] & Pick<Finding, 
 
 /** Read the open findings and their revisions for the deal brief. */
 export function openHighlights(rows: Loaded[]) {
-  return rows.map(({ rev, envelope }) => ({ rev, ...(envelope.data as Highlight) }))
+  return rows.map(({ rev, envelope }) => ({ ...(envelope.data as Highlight), rev }))
     .filter((finding) => finding.status === 'open');
 }
 
@@ -105,7 +105,7 @@ export function findingsForSweep(rows: Loaded[]) {
 
 /** Project the open findings eligible to be checked against question responses. */
 export function openFindingsForResponses(rows: Loaded[], only?: string[]): Raised[] {
-  return rows.map((row) => ({ rev: row.rev, ...(row.envelope.data as FindingData) }))
+  return rows.map((row) => ({ ...(row.envelope.data as FindingData), rev: row.rev }))
     .filter((finding) => (finding.status ?? 'open') === 'open' && (!only || only.includes(finding.id)))
     .map((finding) => raisedFinding(finding, finding.rev));
 }

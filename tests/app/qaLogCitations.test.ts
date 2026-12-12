@@ -129,14 +129,23 @@ it.each(['import', 'linked log'] as const)('preserves all evidence on a spacing 
   });
 });
 
+function expectDelegation(source: string, rule: string) {
+  expect(source.match(/\b(?:typedResponseEdit|setWorkbookResponse)\(/g)).toEqual([`${rule}(`]);
+  expect(source).not.toMatch(/\b(?:sameWords|carryCites)\(|origin:\s*['"]human['"]/);
+}
 
 it.each([
-  'commands/questions.ts',
-  'commands/importQuestions.ts',
-  'commands/qaLogs.ts',
-  'confirmationPolicy.ts',
-])('%s delegates typed response provenance to the shared rule', (path) => {
+  ['commands/questions.ts', 'typedResponseEdit'],
+  ['commands/importQuestions.ts', 'setWorkbookResponse'],
+  ['commands/qaLogs.ts', 'setWorkbookResponse'],
+  ['confirmationPolicy.ts', 'typedResponseEdit'],
+])('%s delegates typed response provenance to the shared rule', (path, rule) => {
   const source = readFileSync(new URL(`../../src/app/${path}`, import.meta.url), 'utf8');
-  expect(source.match(/\btypedResponseEdit\(/g)).toHaveLength(1);
-  expect(source).not.toMatch(/\b(?:sameWords|carryCites)\(|origin:\s*['"]human['"]/);
+  expectDelegation(source, rule);
+});
+
+it('the workbook transition delegates provenance to the typed response rule', () => {
+  const source = readFileSync(new URL('../../src/domain/transitions.ts', import.meta.url), 'utf8');
+  const body = source.split('export function setWorkbookResponse(')[1].split('\n}')[0];
+  expectDelegation(body, 'typedResponseEdit');
 });

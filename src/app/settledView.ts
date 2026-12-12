@@ -11,11 +11,3 @@ export const unreadChecklist = (state: Pick<State, 'checklistFailures'>, dealId:
 
 export const settledQuestionIds = (state: State, dealId: string) =>
   new Set(settledQuestions(state, dealId).close.map(({ q }) => q.id));
-
-/** The close list, the questions left out with their reasons, and the checked ones: all the public preview returns. */
-export function settledPreview(state: State, dealId: string, unchecked: ReadonlySet<string>) {
-  const { close, left } = settledQuestions(state, dealId);
-  const out = [...left].sort((first, second) => first.q.n - second.q.n);
-  const pickedIds = close.map(({ q }) => q.id).filter((id) => !unchecked.has(id));
-  return { close, out, pickedIds };
-}

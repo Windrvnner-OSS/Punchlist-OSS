@@ -44,6 +44,16 @@ it('keeps quoted comments as written while putting tracked text on one line', ()
   expect(prompt).toContain('was: "Café A" / now: "Café B" (comment "\tRead\u00a0it  ")');
 });
 
+it('gives each tracked change its whole timestamp, time included', () => {
+  const prompt = trackedChangesPrompt('d_example', [{
+    before: '1.15x',
+    after: '1.20x',
+    changes: [{ kind: 'insert', text: '1.20x', by: 'reviewer', at: '2026-10-01T10:15:30' }],
+  }], 1, true);
+
+  expect(prompt).toContain('(insert "1.20x" by reviewer on 2026-10-01T10:15:30)');
+});
+
 it('puts every row of a long sheet, with its row number, in the layout prompt', () => {
   const rows = Array.from({ length: 400 }, (_, i) => [`cell ${i + 1}`, 'x'.repeat(300)]);
   const prompt = spreadsheetLayoutPrompt('log.xlsx', [{ name: 'Log', first: 1, rows }], ['text']);

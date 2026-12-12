@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { findingRows } from '../../src/app/findingRows';
+import { findingPage } from '../../src/app/findingRows';
 import { checklistRows } from '../../src/app/checklistView';
 import { memoItems } from '../../src/app/memo';
 import {
@@ -100,12 +100,14 @@ it('keeps the reported standings until the checklist rows arrive, including afte
   expect(checklistStandingCounts(state, dealId)).toMatchObject({ all: 2160, gap: 1, open: 21 });
 });
 
-it('shows a completed checklist with new active items even when progress is missing or reports zero', () => {
+it('counts open findings on new active items even when progress is missing or reports zero', () => {
   const state = checklistDeal();
   for (const item of Object.values(state.items)) item.off = false;
   state.checklists[dealId] = [];
-  const expected = { all: 2160, open: 2160, off: 0, toResolve: 0, settled: 0 };
-  expect(checklistRows(state, dealId).counts).toMatchObject({ all: 2160, open: 2160, off: 0 });
+  // #2278: Of 120 findings naming items, one was closed and one deleted.
+  const counts = { all: 2160, open: 2042, finding: 118, off: 0 };
+  const expected = { ...counts, toResolve: 118, settled: 0 };
+  expect(checklistRows(state, dealId).counts).toMatchObject(counts);
   delete state.progress[dealId];
   expect(checklistStandingCounts(state, dealId)).toMatchObject(expected);
   state.progress[dealId] = { folders: [], checklist: { items: 0, findings: 0, gaps: 0, unsettled: 0, satisfied: 0 } };
@@ -149,16 +151,19 @@ it('shares the deal’s finding counts while keeping conflicts visible in the fi
 
   const expected = { total: 119, open: 90, reassess: 47, closed: 29 };
   expect(findingCounts(state, dealId)).toEqual(expected);
-  const view = findingRows(state, dealId, { status: 'reassess' });
+  const ordered = Object.values(state.findings).filter((finding) => finding.dealId === dealId);
+  const view = findingPage(state, dealId, ordered, { status: 'reassess' });
+  const rows = Array.from({ length: view.pages }, (_, index) =>
+    findingPage(state, dealId, ordered, { status: 'reassess' }, index + 1).items).flat();
   expect(view.counts).toEqual({ all: 119, open: 90, reassess: 47, closed: 29 });
-  expect(view.rows).toHaveLength(119);
-  expect(view.rows.filter(({ marks }) => marks.versions === 2)).toHaveLength(100);
-  expect(view.rows.find(({ id }) => id === findings[0].id)?.marks.versions).toBe(0);
+  expect(view.total).toBe(119);
+  expect(rows.filter(({ marks }) => marks.versions === 2)).toHaveLength(100);
+  expect(rows.find(({ id }) => id === findings[0].id)?.marks.versions).toBe(0);
 
   state.conflicts = {};
-  const filtered = findingRows(state, dealId, { status: 'reassess' });
+  const filtered = findingPage(state, dealId, ordered, { status: 'reassess' });
   expect(filtered.counts).toEqual(view.counts);
-  expect(filtered.rows).toHaveLength(47);
+  expect(filtered.total).toBe(47);
 });
 
 it('counts each live question by saved status in a deal-scale Q&A log', () => {

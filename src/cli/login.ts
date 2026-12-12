@@ -13,9 +13,6 @@ export async function login(context: Context): Promise<number> {
   const callback = args.booleans.has('callback');
   const status = args.booleans.has('status');
   const logout = args.booleans.has('logout');
-  if ([sso, callback, status, logout].filter(Boolean).length > 1) {
-    return report.usage(row.name, 'Use one of --sso, --callback, --status or --logout.');
-  }
   if (logout) {
     const result = await client.dispatch({ name: row.entries[0], input: { logout: true } });
     return report.show(row.name, null, result);

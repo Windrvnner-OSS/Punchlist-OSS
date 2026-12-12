@@ -1,7 +1,9 @@
 /** The Findings list as data: the rows a filter lists in finding order, their marks, and the status counts. */
 import type { Finding } from '../domain/model';
 import { askedLinks, type AskedQuestion } from './asking';
-import { findingItem, findingListed, listedFindings, type State } from './state';
+import { findingItem, findingListed, groupFindings, type State } from './state';
+import { tallyFindings } from './dealCounts';
+import { paged } from './actions/reads';
 
 type FindingFilterState = State['ui']['findingFilter'];
 
@@ -19,34 +21,31 @@ export function findingWithAsked(state: State, finding: Finding, asked = askedLi
   return { ...finding, asked: asked(itemId, finding.id) };
 }
 
-interface FindingStatusCounts {
-  all: number;
-  open: number;
-  reassess: number;
-  closed: number;
-}
-
-function statusCounts(findings: Finding[]): FindingStatusCounts {
-  const counts = { all: findings.length, open: 0, reassess: 0, closed: 0 };
-  for (const finding of findings) {
-    counts[finding.status]++;
-    if (finding.status === 'open' && finding.updated) counts.reassess++;
+/** The first check row naming a finding supplies the reverse link. */
+function reverseLinks(rows: State['checklists'][string]) {
+  const links = new Map<string, string>();
+  if (Array.isArray(rows)) {
+    for (const row of rows) {
+      const { findingId } = row;
+      if (findingId && !links.has(findingId)) links.set(findingId, row.id);
+    }
   }
-  return counts;
+  return links;
 }
 
-/** Filtered findings by workstream, with updates first, and the deal's status counts. */
-export function findingRows(state: State, dealId: string, filter: FindingFilter) {
+/** Filter the ordered list, then add links and marks to the requested page. */
+export function findingPage(state: State, dealId: string, findings: Finding[], filter: FindingFilter, page?: number) {
   const { workstream = '', reviewed = '', status = 'all' } = filter;
-  const apart = listedFindings(state, dealId).filter((finding) => (
-    findingListed(state, finding, { status: 'all', workstream, reviewed })
-  ));
+  const ordered = groupFindings(findings).findings;
+  const matching = ordered.filter((finding) => findingListed(state, finding, { status, workstream, reviewed }));
+  const shown = paged(matching, page);
+  const { total: all, ...counts } = tallyFindings(findings);
+  const links = reverseLinks(state.checklists[dealId]);
   const asked = askedLinks(state, dealId);
-  const rows = apart
-    .filter((finding) => findingListed(state, finding, { status, workstream: '', reviewed: '' }))
-    .map((finding): FindingRow => ({
-      ...findingWithAsked(state, finding, asked),
-      marks: { versions: state.conflicts[finding.id]?.versions.length ?? 0 },
-    }));
-  return { rows, counts: statusCounts(listedFindings(state, dealId)) };
+  const items = shown.items.map((finding): FindingRow => ({
+    ...finding,
+    asked: asked(finding.itemId ?? links.get(finding.id), finding.id),
+    marks: { versions: state.conflicts[finding.id]?.versions.length ?? 0 },
+  }));
+  return { ...shown, items, counts: { all, ...counts } };
 }

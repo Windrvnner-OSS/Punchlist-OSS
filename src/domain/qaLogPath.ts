@@ -27,7 +27,14 @@ export function qaLogFolderKey(folder: string): string {
   return prefix + resolved.join('\\');
 }
 
-export function qaLogPath(log: { folder: string; file: string }): string {
+type LogPlace = { folder: string; file: string };
+
+export function sameLogFile(first: LogPlace, second: LogPlace): boolean {
+  return qaLogFolderKey(first.folder) === qaLogFolderKey(second.folder) &&
+    windowsPath(first.file) === windowsPath(second.file);
+}
+
+export function qaLogPath(log: LogPlace): string {
   const { folder, file } = log;
   if (folder.endsWith('/') || folder.endsWith('\\')) return folder + file;
   return folder + (folder.startsWith('/') ? '/' : '\\') + file;

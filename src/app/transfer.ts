@@ -12,7 +12,7 @@ import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { describeCellChange } from '../domain/importedCells';
 import { IMPORT_FIELDS } from '../domain/importExport';
-import { type State, dealQuestions } from './state';
+import type { State } from './state';
 import type { Question } from '../domain/model';
 import {
   questionsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
@@ -21,7 +21,7 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { sameSheetName } from '../domain/sheets';
+import { findSheet, isSheetName, sameSheetName, type SheetReadOptions } from '../domain/sheets';
 import { ok, fail, failureText, rejected, type Result } from '../domain/result';
 
 type Destination = { to: string };
@@ -75,10 +75,8 @@ export interface ImportTable {
   unplaced?: string;
 }
 
-type ImportLocation = { sheet?: string; headerRow?: number };
-
 /** Check only explicit choices, preserving the reader's own failure and the source table unchanged. */
-export function validateImportLocation(read: Result<ImportTable>, requested: ImportLocation): Result<ImportTable> {
+export function validateImportLocation(read: Result<ImportTable>, requested: SheetReadOptions): Result<ImportTable> {
   if (!read.ok) return read;
   const { sheet, headerRow } = requested;
   const otherSheet = sheet !== undefined && !sameSheetName(sheet, read.value.sheet);
@@ -90,7 +88,7 @@ export function validateImportLocation(read: Result<ImportTable>, requested: Imp
 
 /** Read (or re-read) a file's bytes with the person's choice of sheet and heading row. */
 export async function readImportBytes(
-  store: Store, name: string, bytes: Uint8Array, opts?: ImportLocation,
+  store: Store, name: string, bytes: Uint8Array, opts?: SheetReadOptions,
 ): Promise<Result<ImportTable>> {
   const table = await settled(() => store.services.sheets.read(bytes, name, opts));
   if (!table.ok) return table;
@@ -103,13 +101,13 @@ export async function readImportBytes(
   });
 }
 
-export const isImportTableFile = (name: string) => /\.(xlsx|xlsm|xls|xlsb|ods|csv)$/i.test(name);
+export const isImportTableFile = isSheetName;
 
 /** Read a chosen file into a table of strings with a suggested column mapping. Nothing is changed. */
 export async function readImportFile(
   store: Store,
   file: ImportSource,
-  options?: ImportLocation,
+  options?: SheetReadOptions,
 ): Promise<Result<ImportTable>> {
   if (!isImportTableFile(importSourceName(file))) {
     return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
@@ -180,7 +178,7 @@ export function previewImport(
 }
 
 export function importPreviewOf(state: State, input: ImportInput, plan: ImportPlan): ImportPreview {
-  const rows = importOutcomeRows(state, input, plan);
+  const rows = importOutcomeRows(input, plan);
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
   const cellChanges = retainedCellChanges(state, plan);
   return {
@@ -220,10 +218,9 @@ export function importFieldChanges(rows: ImportPreviewRow[], includeRestored = f
 }
 
 export function importOutcomeRows(
-  state: State, input: Pick<ImportInput, 'dealId' | 'rows'>, plan: ImportPlan,
+  input: Pick<ImportInput, 'rows'>, plan: ImportPlan,
 ): ImportPreviewRow[] {
-  const live = dealQuestions(state, input.dealId);
-  const suggestions = suggestMatches(input.rows, live, plan.matches, plan.rowDigest);
+  const suggestions = suggestMatches(input.rows, plan.live, plan.matches, plan.rowDigest);
   return plan.rowSteps.map((step, index) =>
     importOutcomeRow(input.rows[index], lineOf(input.rows[index], index), step, suggestions.get(index)));
 }
@@ -267,11 +264,11 @@ const DATE_FIELDS = ['received', 'responded'] as const;
 export async function settleDateColumns(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
   const layout = store.services.ai.layout;
   if (!layout) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
-  const shown = table.previews.filter((preview) => preview.name === table.sheet);
+  const shown = table.previews.filter((preview) => sameSheetName(preview.name, table.sheet));
   const r = await layout({ fileName: table.name, bytes: table.bytes, sheets: shown, fields: [...DATE_FIELDS] });
   if (!r.ok) return r;
   // an answer about another table of the sheet says nothing about this one
-  if (r.value.sheet !== table.sheet || r.value.headerRow !== table.headerRow) return ok(table);
+  if (!sameSheetName(r.value.sheet, table.sheet) || r.value.headerRow !== table.headerRow) return ok(table);
   const bare = bareDateColumns(table.columns);
   const mapping = { ...table.mapping };
   const [receivedSaid, respondedSaid] = DATE_FIELDS.map((field) => r.value.fields?.[field]);
@@ -329,8 +326,12 @@ export async function proposeLayout(store: Store, table: ImportTable): Promise<R
   if (!layout) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
   const r = await layout({ fileName: table.name, bytes: table.bytes, sheets: table.previews, fields: IMPORT_FIELDS.map(([k]) => k) });
   if (!r.ok) return r;
-  if (!table.sheets.includes(r.value.sheet) || !Number.isInteger(r.value.headerRow)) return fail({ kind: 'invalid', message: 'The proposal did not fit the file' });
-  const again = await readImportBytes(store, table.name, table.bytes, { sheet: r.value.sheet, headerRow: r.value.headerRow });
+  const { sheet: proposed, headerRow } = r.value;
+  const sheet = findSheet(table.sheets, proposed, (name) => name);
+  if (sheet === undefined || !Number.isInteger(headerRow)) {
+    return fail({ kind: 'invalid', message: 'The proposal did not fit the file' });
+  }
+  const again = await readImportBytes(store, table.name, table.bytes, { sheet, headerRow, preserveWhitespace: true });
   if (!again.ok) return again;
   const norm = (x: string) => x.trim().toLowerCase(); const mapping = { ...again.value.mapping };
   for (const [k] of IMPORT_FIELDS) {

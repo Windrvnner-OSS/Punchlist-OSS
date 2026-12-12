@@ -429,5 +429,5 @@ export function savedFolder(localPath: string): string | null {
   } catch (error) {
     notedUnless(error, 'reading the saved folder settings', 'ENOENT');
   }
-  return typeof chosen === 'string' && chosen.trim() ? chosen.trim() : null;
+  return typeof chosen === 'string' && chosen ? chosen : null;
 }
