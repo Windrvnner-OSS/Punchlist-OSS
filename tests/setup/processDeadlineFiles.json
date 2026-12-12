@@ -148,6 +148,7 @@
   "tests/backend/documentsProperties.test.ts",
   "tests/backend/documentsUnzipGuard.test.ts",
   "tests/backend/draft-reuse.test.ts",
+  "tests/backend/duplicateListingFreshness.test.ts",
   "tests/backend/evidenceSelection.test.ts",
   "tests/backend/folderLook.test.ts",
   "tests/backend/folderLookPermissions.test.ts",
