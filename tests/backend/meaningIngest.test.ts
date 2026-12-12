@@ -11,11 +11,41 @@ import * as conversion from '../../src/backend/convert';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { wordIndex } from '../../src/backend/wordIndex';
 import { StandInService } from '../../src/backend/service';
-import { folder, idOf, pdf, put, standInConverter, val } from './docsKit';
+import { folder, idOf, pdf, pdfObjects, put, standInConverter, val } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import * as office from '../../src/backend/officeText';
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
+
+function multilinePdf(): Uint8Array {
+  const first = 'BT /F1 12 Tf 16 TL 72 720 Td (Terms) Tj T* (Debt) Tj T* (Cash) Tj T* (Rates) Tj T* (End) Tj ET';
+  const second = 'BT /F1 12 Tf 72 720 Td (Collateral) Tj ET';
+  return pdfObjects([
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>',
+    `<< /Length ${first.length} >>\nstream\n${first}\nendstream`,
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R >>',
+    `<< /Length ${second.length} >>\nstream\n${second}\nendstream`,
+  ]);
+}
+
+it.each(['room', 'attachment'])('keeps PDF meaning windows within each page (%s)', async (source) => {
+  const fixture = setup();
+  const bytes = multilinePdf();
+  const name = 'Credit.pdf';
+  if (source === 'room') {
+    put(fixture.room, name, bytes);
+    await fixture.index();
+  } else {
+    val(await fixture.docs.attach(dealId, { name, bytes }));
+  }
+
+  expect(fixture.docs.records(dealId)[0]?.words).toEqual(
+    expect.arrayContaining(['term', 'debt', 'cash', 'rate', 'end', 'collateral']),
+  );
+  expect(fixture.windows()).toEqual(['Terms Debt Cash', 'Cash Rates End', 'End', 'Collateral']);
+});
 
 it('shares one full PDF extraction and keeps the final page and conversion annotations', async () => {
   const standIn = standInConverter();
