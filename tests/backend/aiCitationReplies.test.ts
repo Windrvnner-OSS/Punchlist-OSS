@@ -117,7 +117,7 @@ describe('the first pass', () => {
       const r = val(await s.ai.answer(ask('What is the lock-up ratio, and the capacity?')));
       expect(r.sources.map((x) => [x.doc, x.loc])).toEqual([
         ['Credit Agreement.pdf', 'p. 14'],
-        ['Term sheet (signed).pdf', 'p. 3'],
+        ['Term sheet (signed).pdf', 'p. 3-4'],
         ['Model v12.xlsx', 'Debt!B20'],
         ['Information memorandum.pdf', 'p. 7'],
       ]);

@@ -109,3 +109,17 @@ describe.each([['whole', 3], ['paged', 2]] as const)('%s workbook citations', (_
     expect(draft.sources.map(({ loc }) => loc)).toEqual(['Rates!A2']);
   });
 });
+
+describe('a cited page range', () => {
+  const paged = { dealId: 'd1', rec: doc(2, 'Agreement.pdf', { pages: 5 }) };
+  const cite = (page: string) => [{ doc: paged.rec.docId, page, quote: 'Fixed' }];
+
+  it('is kept as the range, not reduced to its first page', () => {
+    expect(fitSources('Rate [^1]', cite('pp. 2-4'), [paged]).sources.map(({ loc }) => loc)).toEqual(['p. 2-4']);
+  });
+
+  it('is dropped when it runs past the last page or backwards', () => {
+    expect(fitSources('Rate [^1]', cite('4-6'), [paged]).sources).toEqual([]);
+    expect(fitSources('Rate [^1]', cite('4-2'), [paged]).sources).toEqual([]);
+  });
+});
