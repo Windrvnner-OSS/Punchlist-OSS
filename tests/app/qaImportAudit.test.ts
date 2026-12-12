@@ -7,7 +7,9 @@ import { DeleteDeal } from '../../src/app/commands/deals';
 import { RevertImport, UndoLastImport } from '../../src/app/commands/importQuestions';
 import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
-import { entriesOf, RestoreVersion } from '../../src/app/commands/keptVersions';
+import { TakeFromQaLog } from '../../src/app/commands/qaLogs';
+import { Tombstone } from '../../src/domain/model';
+import { entriesOf, entryId, RestoreVersion } from '../../src/app/commands/keptVersions';
 import { dealQuestions } from '../../src/app/state';
 import { ok, resultValue } from '../../src/domain/result';
 import { createFileGrants } from '../../src/host/fileGrants';
@@ -251,3 +253,40 @@ test('a revert identifies the deleted question separately from its number', asyn
     ok: false, error: { recordId: snapshot.id, message: `Q${snapshot.n} was deleted since the import` },
   });
 });
+
+test.each(['linked log take', 'file import'] as const)(
+  'preserves the original Deleted entry through a %s and its Undo',
+  async (source) => {
+    const { store, repo } = make();
+    const dealId = await deal(store);
+    const [row] = sheet(headings, [['1', 'Is the waiver signed?', 'Yes', 'Open', 'High']]);
+    resultValue(await ApplyQaImport.run(store, { dealId, rows: [row] }));
+    const [question] = dealQuestions(store.get(), dealId);
+    const id = entryId(question.id, question);
+    const note = Tombstone.parse({
+      id, kind: 'question', dealId, of: question.id, at: question.updatedAt,
+      actor: 'Analyst', from: 'Other PC', snapshot: question, edited: true,
+    });
+    resultValue(await repo.transaction({
+      writes: [{ kind: 'tombstone', id, data: note, expectedRev: null }],
+      index: { dealId, add: [{ kind: 'tombstone', id }] },
+    }));
+    const loaded = await freshStore(store, dealId);
+    await loaded.loadDeal(dealId);
+    const before = entriesOf(loaded.get(), question.id);
+    expect(before).toMatchObject([note]);
+
+    const opId = source === 'file import'
+      ? resultValue(await ApplyQaImport.run(loaded, { dealId, rows: [{ ...row, response: 'No' }] })).opId
+      : resultValue(await loaded.dispatch(TakeFromQaLog, {
+        dealId, set: { [question.id]: { response: 'No' } }, displaced: { [question.id]: { response: 'Yes' } },
+      })).opId;
+    expect(loaded.get().questions[question.id].response).toBe('No');
+    const afterTake = entriesOf(loaded.get(), question.id);
+    resultValue(await loaded.dispatch(Undo, { opId: opId! }));
+    expect(loaded.get().questions[question.id].response).toBe('Yes');
+    expect({ afterTake, afterUndo: entriesOf(loaded.get(), question.id) }).toEqual({
+      afterTake: before, afterUndo: before,
+    });
+  },
+);
