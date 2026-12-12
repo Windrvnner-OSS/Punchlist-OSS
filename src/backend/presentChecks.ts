@@ -11,6 +11,7 @@ import { SOURCE_GONE } from './presentSources';
 import type { VerifyLook } from './verifyEvidence';
 import { causeOf, unreachable } from './aiFailure';
 import type { RLine } from './rounds';
+import { inParts } from './parts';
 
 export async function recordVerdict(
   say: (dealId: string, line: Pick<RLine, 'verified'>) => Promise<unknown>,
@@ -68,19 +69,40 @@ export async function affectedResponses<Question extends Identified, Finding ext
   ask: (responses: Question[], findings: Finding[]) => Promise<{ affected?: unknown } | null>,
 ) {
   const bearsOn = new Map<string, Question[]>();
-  const size = control.limits.heardBatch;
-  for (let start = 0; start < fresh.length; start += size) {
-    const group = fresh.slice(start, start + size);
-    const listed = findings.filter((finding) => group.some((response) => todo(response).includes(finding)));
-    const reply = await ask(group, listed);
-    if (!reply || !('affected' in reply)) return null;
-    for (const row of modelStrings(reply, 'affected')) {
-      const [id, ...asked] = row.split(' ');
-      const finding = listed.find((candidate) => candidate.id === id);
-      if (finding) attachResponses(bearsOn, finding, group, asked, todo);
-    }
-  }
-  return bearsOn;
+  const checked = new Map<Question, Set<Finding>>();
+  const remaining = (response: Question) =>
+    todo(response).filter((finding) => !checked.get(response)?.has(finding));
+  const done = await inParts(fresh, control.limits.heardBatch, async (group) => {
+    const pending = new Set(group.flatMap(remaining));
+    const listed = findings.filter((finding) => pending.has(finding));
+    const parts = await inParts(listed, listed.length, async (part) => {
+      const shown = new Set(part);
+      const responses = group.filter((response) => remaining(response).some((finding) => shown.has(finding)));
+      const reply = await ask(responses, part);
+      if (!reply || !('affected' in reply)) throw new Error('The responses could not be looked at');
+      for (const row of modelStrings(reply, 'affected')) {
+        const [id, ...asked] = row.split(' ');
+        const finding = part.find((candidate) => candidate.id === id);
+        if (finding) attachResponses(bearsOn, finding, responses, asked, remaining);
+      }
+      for (const response of responses) {
+        const completed = checked.get(response) ?? new Set<Finding>();
+        for (const finding of remaining(response)) {
+          if (shown.has(finding)) completed.add(finding);
+        }
+        checked.set(response, completed);
+      }
+      return completedPart(part);
+    });
+    // If a single finding still does not fit, inParts can shrink the response group instead (#2282).
+    if (parts.stopped !== undefined) throw parts.stopped;
+    return completedPart(group);
+  });
+  return { bearsOn, checked, stopped: done.stopped };
+}
+
+function completedPart(items: readonly unknown[]) {
+  return { got: new Map(items.map((_, index) => [index, true])) };
 }
 
 function attachResponses<Question extends Identified, Finding extends Identified>(

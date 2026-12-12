@@ -72,7 +72,8 @@ test('--file and --path naming different files are refused, and a false selector
   writeFileSync(file, 'a');
   expect(await go('add', 'docs', '--deal', '1', '--file', file, '--path', 'other.txt')).toBe(2);
   expect(staged).toHaveLength(0);
-  expect(await go('questions', '--deal', '1', '--preview=false')).toBe(0);
+  expect(await go('questions', '--deal', '1', '--preview=false')).toBe(2);
+  expect(await go('questions', 'by', '--deal', '1', '--preview=false')).toBe(0);
 });
 
 test('login and open take no stray arguments, and --deal is refused where no deal applies', async () => {
