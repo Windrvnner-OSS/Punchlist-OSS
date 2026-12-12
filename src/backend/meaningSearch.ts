@@ -28,6 +28,8 @@ export interface MeaningEncoder {
 
 export type MeaningCandidatePair = readonly [string, string];
 
+export type KnownMeaningScores = ReadonlyMap<string, ReadonlyMap<string, number>>;
+
 export interface MeaningPairScores {
   model: MeaningModel;
   scores: Map<string, number>;
@@ -72,7 +74,9 @@ export interface MeaningSearch {
   put(dealId: string, docId: string, batches: AsyncIterable<readonly string[]>): Promise<void>;
   cover(dealId: string, coverage: MeaningCoverage): Promise<void>;
   rank(dealId: string, query: string, docIds: readonly string[]): Promise<MeaningRanking>;
-  scoreCandidatePairs(dealId: string, pairs: readonly MeaningCandidatePair[]): Promise<MeaningPairScores>;
+  scoreCandidatePairs(
+    dealId: string, pairs: readonly MeaningCandidatePair[], known?: KnownMeaningScores,
+  ): Promise<MeaningPairScores>;
   endIngestion(): Promise<void>;
   close(): Promise<void>;
 }

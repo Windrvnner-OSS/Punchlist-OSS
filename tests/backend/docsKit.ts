@@ -1,3 +1,5 @@
+import { familyFingerprint } from '../../src/backend/familyRound';
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 /** Helpers shared by the documents backend tests: a temp folder, small real PDFs, a stand-in converter, a PC. */
 import { expectOk } from '../expectOk';
 import type { Result } from '../../src/domain/result';
@@ -185,3 +187,15 @@ export const olderLine = (vdr: string, bytes: Uint8Array, rel: string, words: st
   v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
   name: path.basename(rel), folder: vdr, rel, size: bytes.length, ...(pages !== undefined ? { pages } : {}), words,
 });
+
+/** Seed an already checked decision for tests of draft presentation. */
+export function keepFamily(docs: ReturnType<typeof pc>['docs'], dealId: string, ids: string[]) {
+  const component = docs.familyView(dealId).components.find(({ input }) =>
+    input.length === ids.length && ids.every((id) => input.includes(id)));
+  if (!component) throw new Error('Checked family fixture has no matching proposal component');
+  docs.appendFamily(dealId, {
+    kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
+    families: [cleanFamilyDecision(ids.map((id) => [id]))],
+    comparisons: [], scores: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+  });
+}

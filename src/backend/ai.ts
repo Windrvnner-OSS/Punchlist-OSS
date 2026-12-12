@@ -1,3 +1,7 @@
+import type { WholeDocumentText } from './pageText';
+import { familyRound, type familyViews } from './familyRound';
+import type { FamilyObservation } from './familyJournal';
+import type { Journal } from './documentJournal';
 /**
  * The AI runners: the app's AiService, the first pass, and what follows from new documents and new responses.
  *
@@ -171,7 +175,9 @@ import {
   snapshotOf, withCleanRecords,
 } from './searchMemo';
 import type { FamilyDecision } from './families';
-import { cleanDrafts, againstOf, pendingRelations, type Against, type ReportPairs } from './blacklines';
+import {
+  cleanDrafts, againstOf, pendingRelations, type Against, type ComparisonPairs, type ReportPairs,
+} from './blacklines';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
   ReportSweeps, knownFindings, raiseFinding, citePresentFinding, reportCandidates, reportFamilyPresence,
@@ -290,6 +296,12 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 /** what the runners need of the document service */
 export interface AiDocs extends EvidenceDocuments {
   rejectedJournalLines?(dealId: string): number;
+  wholeDocumentText?(dealId: string, docId: string): Promise<WholeDocumentText | null>;
+  familyMarkup?(dealId: string, docId: string): Promise<ChangeList | null>;
+  familyJournal?(dealId: string): Journal;
+  appendFamily?(dealId: string, line: FamilyObservation): void;
+  familyView?(dealId: string, journal: Journal): ReturnType<ReturnType<typeof familyViews>>;
+  closedFamilyDrafts?(dealId: string, ids: string[]): ReadonlyMap<string, string>;
   familyDecisions?(dealId: string): readonly FamilyDecision[] | undefined;
   reportPairings?(dealId: string): ReportPairs;
   placesOnDeal?(dealId: string): (record: DocRecord) => DocPlace[];
@@ -838,7 +850,7 @@ export function nodeAi(o: AiOptions) {
     { kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input }: Ask,
     keys: string[] = [], replyKind = kind,
   ): Promise<string> => {
-    const b = kind === 'describe' || kind === 'relation' ? undefined : budget.getStore();
+    const b = kind === 'describe' || kind === 'relation' || kind === 'family' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
     const tries = reasonedTries(first);
@@ -1559,7 +1571,44 @@ export function nodeAi(o: AiOptions) {
       reportsSoon(id);
     },
   });
-  const describeSoon = (dealId: string, ids: string[]) => documentReads.admit(dealId, ids, ids, true);
+  const familyRuns = new Map<string, Promise<void>>();
+  function familiesSoon(dealId: string) {
+    const { familyJournal, familyView, appendFamily, wholeDocumentText, familyMarkup } = o.docs;
+    if (!familyJournal || !familyView || !appendFamily || !wholeDocumentText || !familyMarkup
+      || halted() || o.docs.indexing?.(dealId) || familyRuns.has(dealId)) return;
+    const run = descriptionWork(dealId, async () => {
+      await familyRound({
+        read: () => familyJournal(dealId),
+        append: (line) => appendFamily(dealId, line),
+        visible: async (ids) => {
+          const live = ids.filter((id) => !o.docs.goneRecords(dealId).some(({ docId }) => docId === id));
+          if (o.docs.closedFamilyDrafts?.(dealId, live).size) return false;
+          const present = await o.docs.confirmPresent?.(dealId, live);
+          return !present || present.present.length === live.length;
+        },
+        sources: { text: (id) => wholeDocumentText(dealId, id), markup: (id) => familyMarkup(dealId, id) },
+        score: o.meaning && ((pairs, known) => o.meaning!.scoreCandidatePairs(dealId, pairs, known)),
+        preferredMeaningModel: control.search.meaningModel,
+        claim: (keys) => claimFree(dealId, keys),
+        release: (keys) => o.shared ? release(dealId, keys) : Promise.resolve(),
+        stopped: () => halted() || !!stoppedNow(),
+        model: async () => {
+          const model = (await models()).fast;
+          return {
+            input: inLimit(model), output: outLimit(model), retry: o.retry,
+            send: async (prompt) => ({ text: await complete({ kind: 'family', model, system: JSON_ONLY, prompt }) }),
+            recordInvented: (handle) =>
+              keptFailure('family slice', dealId, new Error(`Unknown family handle ${handle}`)),
+          };
+        },
+      }, (journal) => familyView(dealId, journal));
+    }).finally(() => familyRuns.delete(dealId));
+    familyRuns.set(dealId, run);
+  }
+  function describeSoon(dealId: string, ids: string[]) {
+    documentReads.admit(dealId, ids, ids, true);
+    familiesSoon(dealId);
+  }
   const relateSoon = (dealId: string, ids: string[]) => documentReads.admit(dealId, [], ids, true);
   function descriptionWork(dealId: string, work: () => Promise<void>) {
     const run = checklistRun.exit(() => withoutSignInRequest(() => withHostStop(o.stopping,
@@ -1737,13 +1786,16 @@ export function nodeAi(o: AiOptions) {
   function draftsInOrder(
     dealId: string, all: DocRecord[], order: DocRecord[], context = searchRoom(dealId, all),
   ): DocRecord[] {
-    const { snapshot, records, links } = context;
-    const found = search.groupedFamilies(dealId, records, links ?? [], [], snapshot).families;
+    const { snapshot, records, links, decisions } = context;
+    const found = search.groupedFamilies(dealId, records, links ?? [], [], snapshot, decisions).families;
     return keepFamiliesTogether(found, order);
   }
 
   function searchRoom(dealId: string, records = o.docs.records(dealId)) {
-    return { records, snapshot: search.fullSnapshot(dealId, records), links: linkReads(dealId) };
+    return {
+      records, snapshot: search.fullSnapshot(dealId, records), links: linkReads(dealId),
+      decisions: o.docs.familyDecisions?.(dealId),
+    };
   }
   /** Each blackline's clean draft id, or false when it stands alone. */
   const kindsOf = (dealId: string, records?: DocRecord[]) => kindsForRoom(dealId, searchRoom(dealId, records));
@@ -1752,7 +1804,9 @@ export function nodeAi(o: AiOptions) {
   interface Kinds {
     snapshot: ReturnType<typeof searchRoom>['snapshot'];
     links: ReturnType<typeof kindLinks>;
+    decisions?: readonly FamilyDecision[];
     pairs: Map<string, string | false>;
+    comparisonPairs: ComparisonPairs;
     against: Map<string, Against>;
     secondary: Set<string>;
     pending: Set<string>;
@@ -1762,27 +1816,31 @@ export function nodeAi(o: AiOptions) {
   }
   const kinds = new Map<string, Kinds>();
   /** Blackline provenance uses the same document snapshot as draft grouping. */
-  function kindsForRoom(dealId: string, { records, snapshot, links }: ReturnType<typeof searchRoom>) {
+  function kindsForRoom(dealId: string, room: ReturnType<typeof searchRoom>) {
+    const { records, snapshot, links, decisions } = room;
     const had = kinds.get(dealId);
     const gone = o.docs.goneRecords?.(dealId) ?? [];
     const descriptionConfigured = !!o.docs.describe;
-    if (links !== null && had?.snapshot === snapshot && sameKindLinks(had.links, links)
+    if (links !== null && had?.snapshot === snapshot && had.decisions === decisions && sameKindLinks(had.links, links)
       && had.descriptionConfigured === descriptionConfigured && sameSnapshot(had.gone, gone)) return had;
     const all = [...records, ...gone];
-    const pairs = cleanDrafts(all);
-    const against = againstOf(all, pairs, links ?? [], new Set(gone.map(({ docId }) => docId)));
+    const comparisonPairs = cleanDrafts(all, decisions);
+    const pairs = new Map([...comparisonPairs].map(([id, pair]) =>
+      [id, typeof pair === 'string' ? pair : false] as const));
+    const against = againstOf(all, pairs, links ?? [], new Set(gone.map(({ docId }) => docId)), decisions);
     const pending = pendingRelations(records, descriptionConfigured, Date.parse(clock()),
       (record) => attempts.failure(dealId, record));
     const secondary = new Set(pending);
     for (const [id, provenance] of against) if (provenance !== 'own') secondary.add(id);
     const current = {
-      snapshot, links: kindLinks(links ?? []), pairs, against, secondary, pending,
+      snapshot, decisions, links: kindLinks(links ?? []), pairs, comparisonPairs, against, secondary, pending,
       gone: snapshotOf(gone), descriptionConfigured, cleanRecords: cleanRecordsMemo(pairs),
     };
     return links === null ? current : rememberDeal(kinds, dealId, current);
   }
   const mainIn = (sent: Sent[], source: Source) => hasMainSource(sent, source, (dealId) => kindsOf(dealId).secondary);
-  const retainedPairs = (dealId: string) => retainedComparisonPairs(o.docs, dealId);
+  const retainedPairs = (dealId: string) =>
+    retainedComparisonPairs(o.docs, dealId, o.docs.familyDecisions?.(dealId));
   function cleanDraftsOf(dealId: string): Map<string, DocRecord> {
     const room = searchRoom(dealId);
     return kindsForRoom(dealId, room).cleanRecords(room.records);
@@ -1953,7 +2011,11 @@ export function nodeAi(o: AiOptions) {
   const send = modelDocumentListing({
     gone: (dealId) => o.docs.goneRecords?.(dealId) ?? [],
     load: loadModelSources, describe: describeSoon, records: (dealId) => o.docs.records(dealId),
-    path: whereIn, kinds: kindsOf, shut: o.docs.shut ? shutDocuments : undefined,
+    path: whereIn, shut: o.docs.shut ? shutDocuments : undefined,
+    kinds: (dealId, docs) => {
+      const { comparisonPairs, against } = kindsOf(dealId, docs);
+      return { pairs: comparisonPairs, against };
+    },
     annotations: annotationLines, pipeline: o.blackline ?? control.blackline.pipeline, confirm: o.docs.confirmPresent,
     missing: missingSource,
   });
@@ -2061,7 +2123,7 @@ export function nodeAi(o: AiOptions) {
         dealId, records: evidence(dealId, [], room.records.map(({ docId }) => docId)).records, gone,
         shut: shutOf(dealId, gone), clean: kindsForRoom(dealId, room).pairs, where: whereIn(dealId),
         attachedRoom: o.docs.attachedRoom(dealId),
-        describe: (ids) => describeSoon(dealId, ids), links: room.links ?? [],
+        describe: (ids) => describeSoon(dealId, ids), links: room.links ?? [], decisions: room.decisions,
         rank: (not, query) => ranked(dealId, query, not, true).list,
       }, search);
     },
@@ -3542,7 +3604,8 @@ export function nodeAi(o: AiOptions) {
         keptFailure('finding reassessment documents', f.id, error);
         return [];
       });
-      const other = evidence(dealId, [...required], found).records;
+      const prepared = selected.records.map(({ docId }) => docId);
+      const other = evidence(dealId, prepared, found).records;
       const clean = comparisonDrafts(o.docs, dealId, pairs);
       if (!other.length) {
         return fail({ kind: 'failed', message: 'None of this finding’s documents are indexed, and none were found' });
@@ -5858,6 +5921,7 @@ export function nodeAi(o: AiOptions) {
       documentReads.reconcile(ids, true, forgetReadDeal);
       if (outTooLong() || halted()) return;
       for (const dealId of ids) {
+        familiesSoon(dealId);
         // once a run of the app, each deal's reports are swept
         if (!o.docs.indexing?.(dealId) && o.docs.records(dealId).length) reportSweeps.once(dealId);
         if (mine.has(dealId)) continue;                                            // in a round already: its own watcher looks after it
@@ -6175,6 +6239,7 @@ export function nodeAi(o: AiOptions) {
       if (result.ok) {
         if (!screened.queued) relateSoon(dealId, []);
         await documentReads.checking(dealId);
+        familiesSoon(dealId);
         reportsSoon(dealId);
       }
       return result;

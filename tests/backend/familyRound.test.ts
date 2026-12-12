@@ -1,0 +1,194 @@
+import { expect, it } from 'vitest';
+import { evidenceOf } from '../../src/backend/familyEvidence';
+import {
+  admittedFamilies, familyComponents, familyFingerprint, familyRound, familyScoreTrigger, familyViews,
+} from '../../src/backend/familyRound';
+import { documentJournal } from '../../src/backend/documentJournal';
+import { families } from '../../src/backend/families';
+import { Mem } from '../adapters/memRepo';
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
+import type { FamilyOutcome } from '../../src/backend/familyJournal';
+
+function evidence(docId: string, name = 'Agreement.pdf') {
+  return evidenceOf({ docId, name, hash: docId, folder: 'room', rel: name, size: 1 },
+    { closed: new Set(), sight: new Map() }, 'mdy')!;
+}
+
+function outcome(...ids: string[]): FamilyOutcome {
+  const component = familyComponents(ids.map((id) => evidence(id)))[0];
+  return {
+    kind: 'family', input: ids, fingerprint: familyFingerprint(component, []),
+    families: [cleanFamilyDecision(ids.map((id) => [id]), ids.at(-1))], comparisons: [], scores: [],
+    checkedMeaning: [[ids[0], ids[1]]], comparisonCandidates: [], gone: [],
+  };
+}
+
+it.each([false, true])('admits the current superset regardless of obsolete subset arrival %s', (reverse) => {
+  const components = familyComponents(['a', 'b', 'c'].map((id) => evidence(id)));
+  const outcomes = [outcome('a', 'b'), outcome('a', 'b', 'c')];
+  expect(admittedFamilies(components, reverse ? outcomes.reverse() : outcomes)).toEqual([outcome('a', 'b', 'c')]);
+  expect(admittedFamilies(components, [outcome('a', 'b')])).toEqual([]);
+});
+
+it('admits the split component and expires only the outcome whose evidence changed', () => {
+  const components = familyComponents([evidence('a'), evidence('b'), evidence('c', 'Schedule.pdf')]);
+  expect(admittedFamilies(components, [outcome('a', 'b', 'c'), outcome('a', 'b')])).toEqual([outcome('a', 'b')]);
+  const changed = familyComponents([evidence('a'), { ...evidence('b'), gone: true }]);
+  expect(admittedFamilies(changed, [outcome('a', 'b')])).toEqual([]);
+});
+
+it('uses the settled score snapshot and reopens only across the provisional margin with checked guards', () => {
+  const component = familyComponents([evidence('a'), evidence('b')])[0];
+  const settled = { ...outcome('a', 'b'), families: [] };
+  const pair = '["a","b"]';
+  const scores = (score: number) => new Map([[pair, score]]);
+  expect(admittedFamilies([component], [settled])).toEqual([settled]);
+  expect(familyScoreTrigger(component, settled, scores(0.81))).toBe(false);
+  expect(familyScoreTrigger(component, { ...settled, checkedMeaning: [] }, scores(0.99))).toBe(false);
+  expect(familyScoreTrigger(component, settled, scores(0.99))).toBe(true);
+  expect(familyScoreTrigger(component, outcome('a', 'b'), scores(0.99))).toBe(false);
+  expect(familyScoreTrigger(component, outcome('a', 'b'), scores(0.5))).toBe(true);
+});
+
+it('keeps a checked rejection, defers a shut component and rechecks a contradictory shared score once', async () => {
+  const { office, home, run, view, seen } = roundFixture();
+  await run(office, false);
+  expect(seen).toEqual([]);
+  await run(office);
+  expect(seen).toEqual(['slice']);
+  const first = view(office.read('deal')).outcomes[0];
+  expect(first.families).toEqual([]);
+
+  home.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.82]] });
+  await run(home);
+  expect(view(home.read('deal')).outcomes[0].fingerprint).toBe(first.fingerprint);
+  expect(seen).toEqual(['slice']);
+
+  home.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
+  expect(view(office.read('deal')).decisions).toEqual([]);
+  await run(office);
+  await run(home);
+  expect(seen).toEqual(['slice']);
+  expect(view(office.read('deal')).decisions).toHaveLength(1);
+  expect(view(home.read('deal')).decisions).toEqual(view(office.read('deal')).decisions);
+});
+
+function roundFixture() {
+  const shared = new Mem();
+  const clock = () => '2026-12-09T00:00:00Z';
+  const office = documentJournal({ shared, local: new Mem(), installId: 'office', clock });
+  const home = documentJournal({ shared, local: new Mem(), installId: 'home', clock });
+  const words = ['one', 'two', 'three', 'four', 'five', 'six'];
+  office.append('deal', { docId: 'a', hash: 'a', name: 'Agreement.pdf', folder: 'Jan', rel: 'Agreement.pdf', words });
+  office.append('deal', {
+    docId: 'b', hash: 'b', name: 'Agreement.pdf', folder: 'Feb', rel: 'Agreement.pdf', words: [...words, 'seven'],
+  });
+  const view = familyViews();
+  const seen: string[] = [];
+  const run = (peer: typeof office, visible = true) => familyRound({
+    read: () => peer.read('deal'), append: (line) => peer.appendFamily('deal', line),
+    claim: async (keys) => keys, release: async () => {}, visible: async () => visible, stopped: () => false,
+    sources: {
+      text: async () => ({ text: 'A document with enough shared text for agreement', pages: null }),
+      markup: async () => null,
+    },
+    model: async () => ({
+      input: 100_000, output: 10_000,
+      recordInvented: (handle) => { throw new Error(handle); },
+      send: async () => {
+        seen.push('slice');
+        return { text: '{"decisions":{"families":[],"comparisons":[]}}' };
+      },
+    }),
+  }, view);
+  return { office, home, run, view, seen };
+}
+
+it('settles only the changed component and ignores time-only sightings with unchanged parsed dates', async () => {
+  const { office, run, view, seen } = roundFixture();
+  const [a, b] = ['a', 'b'].map((id) => office.read('deal').docs.get(id)!);
+  office.append('deal', { ...a, docId: 'c', hash: 'c', name: 'Schedule.pdf', rel: 'Schedule.pdf' });
+  office.append('deal', { ...b, docId: 'd', hash: 'd', name: 'Schedule.pdf', rel: 'Schedule.pdf' });
+  await run(office);
+  const outcomes = new Map(view(office.read('deal')).outcomes.map((entry) => [entry.input[0], entry]));
+  expect([...outcomes.keys()].sort()).toEqual(['a', 'c']);
+  expect(seen).toEqual(['slice']);
+
+  office.append('deal', { ...a, created: Date.parse('2024-01-01') });
+  await run(office);
+  expect(seen).toEqual(['slice']);
+  expect(view(office.read('deal')).outcomes).toEqual([...outcomes.values()]);
+
+  office.append('deal', { docId: 'a', summary: 'A new summary' });
+  await run(office);
+  expect(seen).toEqual(['slice', 'slice']);
+  const latest = new Map(view(office.read('deal')).outcomes.map((entry) => [entry.input[0], entry]));
+  expect(latest.get('a')?.fingerprint).not.toBe(outcomes.get('a')?.fingerprint);
+  expect(latest.get('c')?.fingerprint).toBe(outcomes.get('c')?.fingerprint);
+});
+
+it('keeps a valid same-key outcome when a stale race arrives last', () => {
+  const component = familyComponents([evidence('a'), evidence('b')])[0];
+  const accepted = outcome('a', 'b');
+  const rejection = { ...accepted, families: [] };
+  const stale = { ...accepted, fingerprint: 'outdated' };
+  expect(admittedFamilies([component], [accepted, rejection, stale])).toEqual([rejection]);
+  expect(admittedFamilies([component], [rejection, accepted, stale])).toEqual([accepted]);
+});
+
+it('retains the checked family when its latest version goes and rechecks the shared departure', async () => {
+  const { office, run, view } = roundFixture();
+  for (const [docId, quote] of [['a', '2025-01-01'], ['b', '2025-02-01']]) {
+    office.append('deal', { docId, summary: 'Agreement', stated: { date: { quote, page: 1 } } });
+  }
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
+  await run(office);
+  const before = view(office.read('deal')).outcomes[0];
+  expect(before.families[0].latestVersionId).toBe('b');
+  office.append('deal', { docId: 'b', left: { folder: 'Feb', rel: 'Agreement.pdf' } });
+  expect(view(office.read('deal')).outcomes).toEqual([]);
+  expect(view(office.read('deal')).decisions).toEqual(before.families);
+  await run(office);
+  const after = view(office.read('deal')).outcomes[0];
+  expect(after.families).toEqual(before.families);
+  expect(after.fingerprint).not.toBe(before.fingerprint);
+  const shown = families([
+    { docId: 'a', path: 'Jan/Agreement.pdf' }, { docId: 'b', path: 'Feb/Agreement.pdf', gone: true },
+  ], [], after.families);
+  expect(shown[0].drafts.map(({ docId }) => docId)).toEqual(['a', 'b']);
+  expect(shown[0].latestVersionId).toBeUndefined();
+});
+
+it('preserves a checked latest after all copies of that revision depart', async () => {
+  const { office, run, view } = roundFixture();
+  const b = office.read('deal').docs.get('b')!;
+  office.append('deal', { ...b, folder: 'Copy' });
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
+  await run(office);
+  const checked = view(office.read('deal')).decisions;
+  expect(checked).toHaveLength(1);
+  office.append('deal', { docId: 'b', left: { folder: 'Feb', rel: b.rel } });
+  office.append('deal', { docId: 'b', left: { folder: 'Copy', rel: b.rel } });
+  expect(view(office.read('deal')).decisions).toEqual(checked);
+  await run(office);
+  expect(view(office.read('deal')).outcomes[0]?.gone).toEqual(['b']);
+});
+
+it('does not reopen an accepted revision while another rendition still supports it', () => {
+  const component = familyComponents(['a', 'b', 'c'].map((id) => evidence(id)))[0];
+  const checked = {
+    ...outcome('a', 'b', 'c'), families: [cleanFamilyDecision([['a', 'b'], ['c']], 'c')],
+    checkedMeaning: [['a', 'c'], ['b', 'c']] as [string, string][],
+  };
+  const scores = new Map([['["a","c"]', 0.50], ['["b","c"]', 0.90]]);
+  expect(familyScoreTrigger(component, checked, scores)).toBe(false);
+});
+
+it('narrows nomination when a folder is removed from the shared deal', () => {
+  const { office, view } = roundFixture();
+  const b = office.read('deal').docs.get('b')!;
+  office.append('deal', { ...b, docId: 'c', hash: 'c', folder: 'Removed' });
+  const journal = office.read('deal');
+  expect(view(journal, ['Jan', 'Feb', 'Removed']).components[0].input).toEqual(['a', 'b', 'c']);
+  expect(view(journal, ['Jan', 'Feb']).components[0].input).toEqual(['a', 'b']);
+});

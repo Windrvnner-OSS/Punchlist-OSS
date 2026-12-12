@@ -1,3 +1,4 @@
+import { cleanIdOf, type ComparisonPairs } from './blacklines';
 import { SERVICE } from '../control';
 import { chained, expected } from '../domain/errors';
 import { fail, ok, resultError, type Failure, type Result } from '../domain/result';
@@ -27,7 +28,7 @@ type EvidenceRead<T> = {
   ask: string;
   width: number;
   clean: Map<string, DocRecord>;
-  pairs: ReadonlyMap<string, string | null | false>;
+  pairs: ComparisonPairs;
   note: MissingSource;
   notice?: (departed: string[]) => void;
   again?: ReadAgain;
@@ -41,9 +42,10 @@ export async function readWithEvidence<T>(input: EvidenceRead<T>): Promise<Resul
     const selected = selectComparisonEvidence(docs, dealId, explicit, [], pairs, width);
     const departed = requireResolvedEvidence(dealId, selected.unresolved, note, input.notice);
     const ids = selected.records.map(({ docId }) => docId);
-    const required = new Set(ids);
+    const required = selected.required;
     if (!ids.length) return fail({ kind: 'failed', message: departed.join(' ') });
-    const confirm = () => requirePresentEvidence(docs.confirmPresent, dealId, ids, note, selected.describeMissing);
+    const confirm = () =>
+      requirePresentEvidence(docs.confirmPresent, dealId, [...required], note, selected.describeMissing);
     await confirm();
     const batches = reassessmentBatches(selected.records.map((rec) => ({ dealId, rec })), clean, width);
     if (batches.length === 1) {
@@ -113,7 +115,7 @@ export async function memoEvidenceAvailable(
   const planned = new Set(ids);
   return findings.filter((finding) => {
     const required = memoSourceIds([finding]).flatMap((id) => {
-      const clean = planned.has(id) && pairs.get(id);
+      const clean = planned.has(id) && cleanIdOf(pairs.get(id));
       return clean ? [id, clean] : [id];
     });
     return !required.length || (required.some((id) => present.has(id))

@@ -6,7 +6,7 @@ import type { DealDoc, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { backingLabel } from './familyClues';
 import type { ChangeShare } from './limits';
-import type { Against, BlacklinePairs } from './blacklines';
+import { cleanIdOf, type Against, type ComparisonPairs } from './blacklines';
 import { docHandle } from './recordIds';
 import {
   prepareSources, presentSources, sourceKey,
@@ -14,7 +14,7 @@ import {
 } from './presentSources';
 
 interface Kinds {
-  pairs: BlacklinePairs;
+  pairs: ComparisonPairs;
   against: ReadonlyMap<string, Against>;
 }
 
@@ -127,7 +127,7 @@ function closedChatDocs(port: ListingPort, dealId: string, docs: Sent[]) {
   const { pairs } = port.kinds(dealId, port.records(dealId));
   const ids = new Set(docs.map(({ rec }) => rec.docId));
   for (const { rec } of docs) {
-    const clean = pairs.get(rec.docId);
+    const clean = cleanIdOf(pairs.get(rec.docId));
     if (clean) ids.add(clean);
   }
   return port.shut(dealId, [...ids]);
@@ -154,8 +154,14 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
       + 'so its wording is proposed, not agreed.');
   }
   lines.push(...annotations);
-  if (doc.reportBacking) {
-    lines.push(`  ${id}: ${backingLabel(doc.reportBacking.scope)}. Cite it as comparison-backed evidence.`);
+  const pair = deal.kinds.pairs.get(rec.docId);
+  const backing = doc.reportBacking ?? (pair && typeof pair === 'object' ? pair : undefined);
+  if (backing) {
+    lines.push(`  ${id}: ${backingLabel(backing.scope)}. Cite it as comparison-backed evidence.`);
+    const original = backing.original && deal.attached.find(({ rec }) => rec.docId === backing.original);
+    if (original && deal.ids[original.rec.docId]) {
+      lines.push(`  Original context: ${deal.handle(original.rec.docId)}.`);
+    }
   } else if (deal.kinds.pairs.has(rec.docId)) {
     lines.push(listBlackline(port, deal, doc, out));
   }
@@ -164,12 +170,12 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
   out.files.push(file);
   out.got.push(doc);
   out.handles.push(id);
-  const requires = doc.reportBacking ? undefined : cleanDependency(deal, rec);
+  const requires = backing ? undefined : cleanDependency(deal, rec);
   out.sources.push({ ...doc, file, listing: text, requires });
 }
 
 function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSource['requires'] {
-  const cleanId = deal.kinds.pairs.get(comparison.docId);
+  const cleanId = cleanIdOf(deal.kinds.pairs.get(comparison.docId));
   if (!cleanId || (!deal.chatEvidence && deal.gone.has(cleanId))) return undefined;
   const sent = deal.attached.find(({ rec }) => rec.docId === cleanId);
   const clean = deal.records.get(cleanId) ?? sent?.rec;
@@ -198,7 +204,7 @@ async function readPresentAnnotations(
 function listBlackline(port: ListingPort, deal: DealListing, doc: Sent, out: Listing): string {
   const { docId } = doc.rec;
   const { kinds } = deal;
-  const cleanId = kinds.pairs.get(docId) ?? false;
+  const cleanId = cleanIdOf(kinds.pairs.get(docId));
   const clean = cleanId ? deal.records.get(cleanId) : undefined;
   const render = (draft: DocRecord | undefined) =>
     blacklineLine(deal, doc, draft, kinds.against.get(docId) ?? 'unknown', port.pipeline);

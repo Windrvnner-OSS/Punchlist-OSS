@@ -120,13 +120,13 @@ function wantedInventory(
   };
 }
 
-function onDealPlaces(folders: string[] | null | undefined): (place: DocPlace) => boolean {
+export function onDealPlaces(folders: string[] | null | undefined): (place: DocPlace) => boolean {
   if (!folders) return () => true;
   const have = new Set(folders.map(windowsPath));
   return (place) => place.folder === ATTACHED || have.has(windowsPath(place.folder));
 }
 
-function placesMatching(kept: (place: DocPlace) => boolean) {
+export function placesMatching(kept: (place: DocPlace) => boolean) {
   return (doc: DocRecord): DocPlace[] => [doc, ...(doc.copies ?? [])].filter(kept);
 }
 

@@ -737,9 +737,12 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   attempt count. One timer per deal tracks the earliest waiting retry. The watcher rebuilds this deadline from saved
   attempts, and a deal's deletion clears it. A dispatch without progress waits for a watcher tick unless the attempt
   or stage changes. Only a later eligible relation round can probe exhaustion (#434).
-- **Drafts form families** (`families.ts`) from same-document relations, not name or folder rules. Reports from
-  distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay listed
-  with their clues, and a person's current choice is marked while its draft is present.
+- **Draft families use checked shared decisions.** Shared document metadata nominates connected components.
+  The family round checks text and markup before asking the model about unresolved groups. Per-PC
+  `families-<install>-<deal>.jsonl` files share completed outcomes and nominated-pair meaning scores. Passage
+  vectors stay on the PC. Only the outcome matching the current component and its evidence is used. A
+  contradictory score can reopen that outcome when the checked evidence allows it. A person's links override
+  automatic grouping, and each PC filters the result by its own access.
 - **Blacklines** (`blacklines.ts`) come from relation proposals and pair only with the identified clean revised
   draft. Unless both distinct clean sides are in the same effective family, the comparison is secondary. The
   [provenance rules](blackline-provenance-design.md) cover pending PDFs, missing sources and report treatment.

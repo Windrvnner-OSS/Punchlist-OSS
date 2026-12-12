@@ -1,3 +1,4 @@
+import type { FamilyDecision } from './families';
 import { control } from '../control';
 import { FamilyLink } from '../domain/familyLink';
 import type { Source } from '../domain/model';
@@ -118,23 +119,31 @@ export function sameKindLinks(saved: KindLink[], links: LinkRead[]): boolean {
 
 function draftsMemo() {
   type Entry = {
-    snapshot: Snapshot; gone: Snapshot; links: KindLink[]; value: ReturnType<typeof applyFamilyLinks>;
+    snapshot: Snapshot;
+    gone: Snapshot;
+    links: KindLink[];
+    decisions?: readonly FamilyDecision[];
+    value: ReturnType<typeof applyFamilyLinks>;
   };
   // Search passes the deal's full snapshot (kept by identity). A tree lists only the documents this PC has sighted,
   // plus gone drafts, so it keeps its own entry and compares its records by value; neither evicts the other.
   const entries = new Map<'search' | 'tree', Entry>();
-  return (snapshot: Snapshot | undefined, records: DocRecord[], links: LinkRead[], gone: DocRecord[]) => {
+  return (
+    snapshot: Snapshot | undefined, records: DocRecord[], links: LinkRead[], gone: DocRecord[],
+    decisions?: readonly FamilyDecision[],
+  ) => {
     const slot = snapshot ? 'search' : 'tree';
     const saved = entries.get(slot);
     const sameRecords = saved && (snapshot ? saved.snapshot === snapshot : sameSnapshot(saved.snapshot, records));
-    if (sameRecords && sameSnapshot(saved.gone, gone) && sameKindLinks(saved.links, links)) return saved.value;
+    if (sameRecords && saved.decisions === decisions
+      && sameSnapshot(saved.gone, gone) && sameKindLinks(saved.links, links)) return saved.value;
     const drafts = [
       ...records.map((record) => draftOf(record)),
       ...gone.map((record) => draftOf(record, undefined, true)),
     ];
-    const value = applyFamilyLinks(drafts, links);
+    const value = applyFamilyLinks(drafts, links, decisions);
     entries.set(slot, {
-      snapshot: snapshot ?? snapshotOf(records), gone: snapshotOf(gone), links: kindLinks(links), value,
+      snapshot: snapshot ?? snapshotOf(records), gone: snapshotOf(gone), links: kindLinks(links), decisions, value,
     });
     return value;
   };
@@ -297,8 +306,9 @@ export function searchMemo() {
   /** `snapshot` is the deal's full one (`fullSnapshot`) for search; a tree leaves it out and is compared by value. */
   function groupedFamilies(
     dealId: string, records: DocRecord[], links: LinkRead[], gone: DocRecord[] = [], snapshot?: Snapshot,
+    decisions?: readonly FamilyDecision[],
   ) {
-    return get(dealId).drafts(snapshot, records, links, gone);
+    return get(dealId).drafts(snapshot, records, links, gone, decisions);
   }
   return { get, fullSnapshot, groupedFamilies, whereIn, words };
 }

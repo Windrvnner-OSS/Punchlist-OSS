@@ -166,3 +166,19 @@ it('excludes a comparison from ordinary family membership and latest', async () 
   expect(result.groups).toEqual([{ status: 'family', versions: [['a'], ['b']], latest: 'b' }]);
   expect(result.comparisonPairs).toContainEqual(['c', 'b']);
 });
+
+it('retains a verified rendition when a neighbouring revision remains unclear', async () => {
+  const { readFamilyPairs, settleFamilies } = await import('../../src/backend/familySettlement');
+  const docs = [
+    doc('a', 'Report.docx', { stated: signed }),
+    doc('b', 'Report.pdf', { stated: signed }),
+    doc('c', 'Next/Report.pdf', { words: ['different'], pages: 10 }),
+  ];
+  const checked = await readFamilyPairs(docs, proposeGroups(docs).pairs, {
+    text: async () => ({ text: body, pages: null }),
+    markup: async (id) => id === 'a' ? empty : null,
+  });
+  const settled = settleFamilies(docs, checked, new Map());
+  expect(settled.groups).toMatchObject([{ status: 'unclear' }]);
+  expect(settled.decisions).toMatchObject([{ versions: [{ renditions: ['a', 'b'] }] }]);
+});

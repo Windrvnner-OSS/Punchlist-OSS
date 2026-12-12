@@ -7,6 +7,10 @@ import { CATALOG } from '../fixtures/catalogEntries';
 import { Undo } from '../../src/app/commands/undo';
 import { composeBackend } from '../../src/backend/compose';
 import { docIdFor, type DocRecord } from '../../src/backend/documents';
+import { documentJournal } from '../../src/backend/documentJournal';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { familyFingerprint, familyViews } from '../../src/backend/familyRound';
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 import { sha256 } from '../../src/domain/sha256';
 import { StandInService } from '../../src/backend/service';
 import { familyLinkId } from '../../src/domain/familyLink';
@@ -38,16 +42,13 @@ function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const hash = sha256(bytes);
   return {
     docId: docIdFor(hash), hash, folder, rel, name, size: bytes.length, pages: 1,
-    ...(indexed ? { summary: name, keywords: [], relations: { same: [], reason: 'Independent record' } } : {}),
+    ...(indexed ? { summary: 'Indexed', keywords: [], relations: { same: [], reason: 'Independent record' } } : {}),
   };
 }
 
 function fixtures(folder: string) {
   const families = Array.from({ length: 120 }, (_, index) => [1, 2].map((version) =>
-    record(folder, `Collateral/Parcel ${index}/Facility ${index} v${version}.pdf`, true))).flat();
-  for (let index = 0; index < families.length; index += 2) {
-    families[index].relations = { same: [families[index + 1].docId], reason: 'Revision' };
-  }
+    record(folder, `Collateral/Parcel ${index}/Facility ${index} 2026-01-0${version}.pdf`, true))).flat();
   const independent = Array.from({ length: 1_760 }, (_, index) =>
     record(folder, `Index/Parcel ${index}.pdf`, true));
   return {
@@ -98,6 +99,20 @@ async function setup() {
   }
 }
 
+function seedFamilyOutcomes(root: string, installId: string, dealId: string) {
+  const shared = nodeFolder(path.join(root, 'shared'));
+  const local = nodeFolder(path.join(root, 'local'));
+  const journal = documentJournal({ shared, local, installId, clock });
+  const view = familyViews()(journal.read(dealId));
+  for (const component of view.components) {
+    const families = [cleanFamilyDecision(component.input.map((id) => [id]))];
+    journal.appendFamily(dealId, {
+      kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
+      families, comparisons: [], scores: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+    });
+  }
+}
+
 async function seedRoom(runtime: FolderRuntime, root: string, folder: string, listings: string[]) {
   const { backend } = runtime;
   resultValue(await runtime.ready());
@@ -108,6 +123,7 @@ async function seedRoom(runtime: FolderRuntime, root: string, folder: string, li
   const dealId = Object.values(runtime.store.get().deals).find(({ name }) => name === dealName)!.id;
   const at = clock();
   keepLines(root, records.map((record) => ({ v: 1, at, pc: backend.installId, ...record })), dealId);
+  seedFamilyOutcomes(root, backend.installId, dealId);
   const writes = families.slice(0, 150).map(({ docId }) => {
     const id = familyLinkId(dealId, docId);
     const data = {

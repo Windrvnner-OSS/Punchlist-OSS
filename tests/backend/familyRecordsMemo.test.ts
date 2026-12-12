@@ -2,6 +2,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { type DocLine, nodeDocuments, type DocRecord } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
+import { familyFingerprint } from '../../src/backend/familyRound';
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 import { automaticFamilies } from '../../src/backend/families';
 import { familyDraftRefs, familyListing } from '../../src/backend/familyClues';
 import { StandInService } from '../../src/backend/service';
@@ -19,10 +21,10 @@ beforeEach(() => {
 
 const folder = '/Room';
 const first = {
-  docId: 'one', folder, name: 'SPA v1.pdf', rel: 'SPA v1.pdf', hash: 'first', size: 1,
+  docId: 'one', folder, name: 'SPA 2024-01-01.pdf', rel: 'SPA 2024-01-01.pdf', hash: 'first', size: 1,
   relations: { same: ['two'], reason: 'Revision' },
 };
-const second = { docId: 'two', folder, name: 'SPA v2.pdf', rel: 'SPA v2.pdf', hash: 'second', size: 1 };
+const second = { docId: 'two', folder, name: 'SPA 2024-02-01.pdf', rel: 'SPA 2024-02-01.pdf', hash: 'second', size: 1 };
 
 function fixture(linksNow?: (dealId: string) => LinkRead[] | null) {
   const shared = new Mem();
@@ -42,9 +44,22 @@ function fixture(linksNow?: (dealId: string) => LinkRead[] | null) {
   for (const dealId of ['d1', 'd2']) {
     append(dealId, first);
     append(dealId, second);
-    append(dealId, { ...second, docId: 'outside', folder: '/Other' });
+    append(dealId, {
+      ...second, docId: 'outside', hash: 'outside', name: 'Other.pdf', rel: 'Other.pdf', folder: '/Other',
+    });
+    settle(service(), dealId);
   }
   return { append, service };
+}
+
+function settle(docs: ReturnType<typeof nodeDocuments>, dealId: string, latest = first.docId) {
+  const component = docs.familyView(dealId).components[0];
+  docs.appendFamily(dealId, {
+    kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
+    families: [cleanFamilyDecision([[first.docId], [second.docId]], latest)],
+    comparisons: [], scores: [], checkedMeaning: [], comparisonCandidates: [],
+    gone: component.evidence.filter(({ gone }) => gone).map(({ docId }) => docId),
+  });
 }
 
 async function read(docs: ReturnType<typeof nodeDocuments>, dealId: string) {
@@ -150,27 +165,23 @@ it('regroups when a gone document keeps its name but its recorded place changes'
   const { append, service } = fixture();
   const docs = service();
   append('d1', { docId: second.docId, left: { folder, rel: second.rel } });
+  settle(docs, 'd1');
   const before = await read(docs, 'd1');
   expect(before.drafts[1]).toMatchObject({ docId: second.docId, gone: true });
   append('d1', { ...second, rel: 'Moved/SPA v2.pdf', left: { folder, rel: 'Moved/SPA v2.pdf' } });
   const after = await read(docs, 'd1');
+  expect(after.drafts).toEqual([]);
   expect(after).toEqual(await read(service(), 'd1'));
 });
 
-it('refreshes a listed relation reason when only the reason changes', async () => {
-  const { append, service } = fixture();
+it('refreshes the listed latest version when only a peer outcome changes', async () => {
+  const { service } = fixture();
   const docs = service();
-  const reason = (text: string) => ({ kind: 'Draft relation', text });
-  const relate = (text: string) => append('d1', {
-    docId: first.docId, relations: { same: [second.docId], reason: text },
-  });
-  relate('Same party and scope');
   const before = await read(docs, 'd1');
-  expect(before.families.families[0].drafts[0].clues).toContainEqual(reason('Same party and scope'));
-  relate('Same party, scope, and asset');
+  expect(before.drafts.find(({ current }) => current)?.docId).toBe(first.docId);
+  settle(service(), 'd1', second.docId);
   const after = await read(docs, 'd1');
-  expect(after.families.families[0].drafts[0].clues).toContainEqual(reason('Same party, scope, and asset'));
-  expect(after.families.families[0].drafts[0].clues).not.toContainEqual(reason('Same party and scope'));
+  expect(after.drafts.find(({ current }) => current)?.docId).toBe(second.docId);
 });
 
 it('withholds a rationale when a non-family candidate is closed', () => {

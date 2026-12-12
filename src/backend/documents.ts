@@ -1,3 +1,4 @@
+import { familyViews } from './familyRound';
 /**
  * The document service on real folders.
  *
@@ -63,8 +64,8 @@ import {
   DocumentMeaning, findMatchingAttachment, type MeaningReads, meaningListingChanged, noteMeaningRead,
 } from './documentMeaning';
 import type { MeaningSearch } from './meaningSearch';
-import { applyFamilyLinks, type LinkRead } from './familyLinks';
-import { draftOf, type FamilyDecision } from './families';
+import { type LinkRead } from './familyLinks';
+import { type FamilyDecision } from './families';
 import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
@@ -501,7 +502,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
   }
   // ---- the shared records
-  const { read: both, append: say, goneFromEveryScope } = documentJournal({ ...o, clock });
+  const { read: both, append: say, appendFamily, goneFromEveryScope } = documentJournal({ ...o, clock });
   /** whether a folder is one of these or inside one of them */
   const within = (shut: string[], rel: string) => shut.some((s) => s === rel || rel.startsWith(`${s}/`));
   /**
@@ -549,16 +550,18 @@ export function nodeDocuments(o: DocumentsOptions) {
     return [...docs.values()].filter((record) => record.name && isGone(sight, record.docId) && kept(record));
   }
 
+  const familyViewsOf = familyViews();
+  const familyView = (dealId: string, journal = both(dealId)) => familyViewsOf(journal, o.foldersNow?.(dealId));
+  const familyDecisions = (dealId: string) =>
+    o.familyDecisions?.(dealId) ?? familyView(dealId).decisions;
+
   // These reads include every on-deal draft, unlike the AI tree’s sighted subset.
   const grouping = searchMemo();
   function familyRecords(dealId: string) {
     const live = [...records(dealId).values()].filter(onDeal(dealId));
     const gone = goneRecords(dealId);
     const links = o.linksNow?.(dealId) ?? [];
-    const decisions = o.familyDecisions?.(dealId);
-    const applied = decisions ? applyFamilyLinks([
-      ...live.map((record) => draftOf(record)), ...gone.map((record) => draftOf(record, undefined, true)),
-    ], links, decisions) : grouping.groupedFamilies(dealId, live, links, gone);
+    const applied = grouping.groupedFamilies(dealId, live, links, gone, undefined, familyDecisions(dealId));
     const byId = new Map([...live, ...gone].map((record) => [record.docId, record]));
     return { ...applied, byId };
   }
@@ -1838,7 +1841,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   return Object.assign(service, {
-    familyDecisions: o.familyDecisions,
+    familyDecisions, familyView, familyJournal: both, appendFamily, closedFamilyDrafts,
     all, onDeal,
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
     rejectedJournalLines: (dealId: string) => both(dealId).rejectedLines,

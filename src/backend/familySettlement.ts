@@ -31,6 +31,7 @@ const PROVISIONAL_RENDITION_AGREEMENT = 0.95;
 const PROVISIONAL_RENDITION_PAGE_SHARE = 0.8;
 const PROVISIONAL_EXCESS_WORDS = 2;
 const PROVISIONAL_COMPARISON_COVERAGE = 0.8;
+export const PROVISIONAL_MEANING_AGREEMENT = 0.8;
 const PROVISIONAL_WORDS_WITH_MEANING = 0.8;
 const PROVISIONAL_WORDS_ONLY = 0.9;
 const PROVISIONAL_REVISION_TEXT_AGREEMENT = 0.8;
@@ -264,7 +265,8 @@ function revisionEvidence(
   const [left, right] = pair;
   if (!left.phrases.size || !right.phrases.size) return false;
   const words = distinctWordOverlap(left.words, right.words) / Math.max(1, left.words.size, right.words.size);
-  if (scores.has(key) ? !mutual.has(key) || words < PROVISIONAL_WORDS_WITH_MEANING : words < PROVISIONAL_WORDS_ONLY) {
+  if (scores.has(key) ? (!mutual.has(key) || scores.get(key)! < PROVISIONAL_MEANING_AGREEMENT
+    || words < PROVISIONAL_WORDS_WITH_MEANING) : words < PROVISIONAL_WORDS_ONLY) {
     return false;
   }
   // A shared template can dominate both the top words and the best meaning passage.
@@ -348,7 +350,7 @@ export function settleFamilies(
   );
   const decisionsForGroups = groups.filter(({ status }) => status === 'family')
     .map(({ versions, latest }) => cleanFamilyDecision(versions, latest));
-  const groupedIds = new Set(groups.flatMap(({ versions }) => versions.map((ids) => ids[0])));
+  const groupedIds = new Set(decisionsForGroups.flatMap(({ versions }) => versions.map(({ id }) => id)));
   const renditionDecisions = grouped.versions.filter((ids) => ids.length > 1 && !groupedIds.has(ids[0]))
     .map((ids) => cleanFamilyDecision([ids], ids[0]));
   return { ...grouped, groups, decisions: [...decisionsForGroups, ...renditionDecisions] };

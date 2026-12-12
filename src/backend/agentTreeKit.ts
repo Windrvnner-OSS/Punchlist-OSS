@@ -1,3 +1,4 @@
+import type { FamilyDecision } from './families';
 /**
  * A deal's documents as the check agent's tree tools see them (agentTree.ts): what this person may open, with each
  * document's summary and draft family. A document in a folder this person may not open is never listed or found, and a
@@ -20,6 +21,7 @@ interface TreeKitInput {
   records: DocRecord[];
   gone?: DocRecord[];
   links?: LinkRead[];
+  decisions?: readonly FamilyDecision[];
   attachedRoom?: string;
   /** the documents out of reach because a folder they are in may not be opened, each with that folder */
   shut: Map<string, string>;
@@ -71,7 +73,7 @@ export function treeKit(input: TreeKitInput, search = searchMemo()): TreeKit {
     ...(r.words ? { words: r.words } : {}),
   }));
   const { dealId, records, links = [], gone = [] } = input;
-  const { families, problems } = search.groupedFamilies(dealId, records, links, gone);
+  const { families, problems } = search.groupedFamilies(dealId, records, links, gone, undefined, input.decisions);
   const visible = families.map((family) => visibleFamily(family, hidden))
     .filter((family) => family.drafts.length > 1 && family.drafts.some((draft) => !draft.gone));
   const everythingOpen = new Set(open.map((r) => r.docId));

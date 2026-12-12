@@ -1,3 +1,4 @@
+import { keepFamily } from './docsKit';
 // @vitest-environment node
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
@@ -1238,9 +1239,9 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const ids = versions.map(({ file }) => idOf(file));
     for (const docId of ids) {
       reader.docs.describe('d1', docId, { summary: 'Draft of the supply agreement', keywords: [] });
-      const same = ids.filter((otherId) => otherId !== docId);
-      reader.docs.relate('d1', docId, { same, reason: 'Revisions of one supply agreement' });
+
     }
+    keepFamily(reader.docs, 'd1', ids);
     const drafts = val(await reader.docs.drafts('d1', ids[0]));
     expect(drafts).toHaveLength(3);
     for (const { file, folder } of versions) {

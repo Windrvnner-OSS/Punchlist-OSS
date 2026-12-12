@@ -1,3 +1,4 @@
+import { candidatePairKey, type KnownMeaningScores } from './meaningSearch';
 import path from 'node:path';
 import { isKind } from '../domain/errors';
 import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
@@ -266,13 +267,17 @@ class LocalMeaningIndex implements MeaningSearch {
     return { model, rows: file?.rows(ids) ?? [] };
   }
 
-  scoreCandidatePairs(dealId: string, pairs: readonly MeaningCandidatePair[]): Promise<MeaningPairScores> {
+  scoreCandidatePairs(
+    dealId: string, pairs: readonly MeaningCandidatePair[], known?: KnownMeaningScores,
+  ): Promise<MeaningPairScores> {
     return this.work(() => this.ranks(async () => {
       try {
         return await this.state(async () => {
           const { model, file } = await this.pin(dealId);
+          const existing = known?.get(model);
+          const missing = existing ? pairs.filter((pair) => !existing.has(candidatePairKey(pair))) : pairs;
           const scores = file
-            ? scorePassagePairs(pairs, (ids) => file.rows(ids), meaningModelSpec(model).dimensions)
+            ? scorePassagePairs(missing, (ids) => file.rows(ids), meaningModelSpec(model).dimensions)
             : new Map<string, number>();
           return { model, scores };
         });
