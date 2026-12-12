@@ -43,8 +43,11 @@ it.each([
   ['output', ample, 1, work],
   ['component work', ample, ample, { component: 1, deal: ample }],
   ['deal work', ample, ample, { component: ample, deal: 1 }],
-] as const)('keeps components over the %s limit separate', (_kind, inputLimit, outputLimit, workLimit) => {
-  expect(packSlices(input([['a', 'b']], [['a', 'b']]), inputLimit, outputLimit, workLimit)).toEqual([]);
+] as const)('keeps components over the %s limit separate', (kind, inputLimit, outputLimit, workLimit) => {
+  const onWorkLimit = vi.fn();
+  const source = { ...input([['a', 'b']], [['a', 'b']]), onWorkLimit };
+  expect(packSlices(source, inputLimit, outputLimit, workLimit)).toEqual([]);
+  if (kind.endsWith('work')) expect(onWorkLimit).toHaveBeenCalledWith(['a', 'b']);
 });
 
 it('packs 2,000 documents in bulk with exactly one primary occurrence each', () => {
@@ -67,7 +70,10 @@ async function setup(pairs: Pair[] = [['a', 'b']], comparisonPairs: Pair[] = [],
     text: async () => ({ text: terms.join(' '), pages: null }),
     markup: async () => null,
   });
-  return { slice, checked, scores: new Map<string, number>(), comparisons: [], recordInvented: vi.fn(),
+  return { slice, checked, scores: new Map<string, number>(), checkComparisons: async (proposals: unknown[]) => {
+    if (proposals.length) throw new Error('Unchecked proposal');
+    return [];
+  }, recordInvented: vi.fn(),
     retry: { retries: 1, waitMs: 0 } };
 }
 
@@ -129,14 +135,19 @@ it('keeps incompatible overlapping checked cliques separate and accepts a single
 it('rejects ordinary comparison membership and accepts only checked comparison scope and sides', async () => {
   const base = await setup([['a', 'b'], ['a', 'compare']], [['compare', 'a']], [['a', 'b', 'compare']]);
   const checked = { candidate: 'compare', scope: 'full', original: null, clean: 'a' } as const;
-  const context = { ...base, comparisons: [checked] };
+  const read = base.checked.flat().find(({ doc }) => doc.docId === 'compare')!;
+  const attachment = { ...checked, read, signature: '', mayBackLatest: false };
+  const context = { ...base, checkComparisons: async (records: unknown[]) => {
+    expect(records).toEqual([checked]);
+    return [attachment];
+  } };
   const proposal = { candidate: 'D3', scope: 'full', original: null, clean: 'D1' };
   await expect(readFamilySlice(context, async () => ({ text: payload([['D1', 'D3']]) }))).rejects.toThrow();
   await expect(readFamilySlice(base, async () => ({ text: payload([], [proposal]) }))).rejects.toThrow();
   await expect(readFamilySlice(context, async () => ({ text: payload([], [{ ...proposal, clean: 'D2' }]) })))
     .rejects.toThrow();
   await expect(readFamilySlice(context, async () => ({ text: payload([], [proposal]) })))
-    .resolves.toEqual({ families: [], comparisons: [checked] });
+    .resolves.toEqual({ families: [], comparisons: [attachment] });
 });
 
 it('retries a provider cutoff and preserves the terminal provider error without delivering an outcome', async () => {

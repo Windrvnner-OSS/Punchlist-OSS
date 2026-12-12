@@ -42,7 +42,7 @@ function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const hash = sha256(bytes);
   return {
     docId: docIdFor(hash), hash, folder, rel, name, size: bytes.length, pages: 1,
-    ...(indexed ? { summary: 'Indexed', keywords: [], relations: { same: [], reason: 'Independent record' } } : {}),
+    ...(indexed ? { summary: 'Indexed', keywords: [] } : {}),
   };
 }
 
@@ -63,9 +63,6 @@ function mockModel(listings: string[]) {
     if (isDescribeAsk(call)) {
       const reading = call.prompt.includes(changed) ? { version: { page: 1, quote: stated } } : {};
       return JSON.stringify({ summary: 'Facility terms.', keywords: ['facility'], ...reading });
-    }
-    if (call.prompt.startsWith('Judge document relations.')) {
-      return JSON.stringify({ same: [], comparison: null, reason: 'Independent agreement' });
     }
     if (!isAgentAsk(call)) return '{}';
     if (/^This is turn 1 of at most /m.test(call.prompt)) {

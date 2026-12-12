@@ -12,7 +12,7 @@ import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { ok } from '../../src/domain/result';
 import { roomAtScale } from './presenceRoom';
 import { processTimeout } from '../deadlines';
-import { markedAgainst } from './comparisonFixture';
+import { markedAgainst, storedOutcome } from './comparisonFixture';
 
 it('does not reuse a stored file deleted after preparation, but still sends the remaining file', async () => {
   const { room, office, records: [removed, kept] } = roomAtScale();
@@ -93,11 +93,12 @@ it('withholds a comparison whose revised draft is gone without substituting anot
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper } = pc(root, 'office', svc);
   docs.describe('d1', blackline.docId, { summary: 'Marked changes', keywords: [] });
-  docs.relate('d1', blackline.docId, markedAgainst(removed, kept));
+  const outcome = storedOutcome([removed, kept, { ...blackline, ...markedAgainst(removed, kept) }]);
   const records = docs.records.bind(docs);
   const ai = nodeAi({
     docs: {
-      ...docs, records: (dealId) => records(dealId).filter(({ docId }) => docId !== removed.docId),
+      ...docs, familyView: (id) => ({ ...docs.familyView(id), projected: [outcome] }),
+      records: (dealId) => records(dealId).filter(({ docId }) => docId !== removed.docId),
       goneRecords: () => [removed],
     },
     keeper, service: svc, repo: memRepo(), turns: 1,
@@ -305,11 +306,10 @@ it('does not read or cite a report removed after the report-sort call', async ()
   const { docs, keeper, shared } = pc(root, 'office', svc);
   for (const record of [removed, kept]) {
     docs.describe('d1', record.docId, { summary: 'Advisor report', keywords: [] });
-    docs.relate('d1', record.docId, { same: [], reason: 'Independent report' });
   }
   const repo = memRepo();
   await deal(repo);
-  const evidence = { ...docs, describe: undefined, relate: undefined };
+  const evidence = { ...docs, describe: undefined };
   const ai = nodeAi({
     docs: evidence, keeper, shared, service: svc, repo, retry: { sleep: async () => {} },
   });
@@ -393,7 +393,7 @@ it('settles a checklist item only on the source still present when the reply arr
   const checklist = () => ({
     broad: [{ id: 'c1', text: 'Confirm the contract is included.' }], product: [], sector: [],
   });
-  const evidence = { ...docs, describe: undefined, relate: undefined };
+  const evidence = { ...docs, describe: undefined };
   const ai = nodeAi({
     docs: evidence, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} },
   });

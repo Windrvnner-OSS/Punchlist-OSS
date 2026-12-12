@@ -1,46 +1,36 @@
-// @vitest-environment node
 import { expect, it } from 'vitest';
 import { fieldReads } from '../adapters/fieldReads';
-import { againstOf, cleanDrafts, pendingRelations, type BlacklineDoc } from '../../src/backend/blacklines';
-// What a blackline was compared against (docs/blackline-provenance-design.md), from names and paths as written
+import { againstOf, cleanDrafts } from '../../src/backend/blacklines';
+import { revisions, storedOutcome } from './comparisonFixture';
 
-function doc(docId: string, relations?: BlacklineDoc['relations']): BlacklineDoc {
-  return { docId, name: `${docId}.pdf`, folder: '/room', rel: `${docId}.pdf`, relations };
-}
-
-function compare(docId: string, revised: string, original: string | null) {
-  return doc(docId, { same: [], comparison: { revised, original }, reason: 'Markup' });
+function doc(docId: string) {
+  return { docId, name: `${docId}.pdf`, folder: '/room', rel: `${docId}.pdf` };
 }
 
 it('requires two distinct clean sides in the effective family for own provenance', () => {
-  const docs = [
-    doc('earlier', { same: ['revised'], reason: 'Revision' }), doc('revised'), doc('different'),
-    compare('own', 'revised', 'earlier'), compare('other', 'revised', 'different'),
-    compare('unknown', 'revised', null), compare('invalid', 'revised', 'missing'),
-    compare('marked', 'revised', 'own'), compare('duplicate', 'revised', 'revised'),
-  ];
-  const pairs = cleanDrafts(docs);
-  expect(Object.fromEntries(againstOf(docs, pairs))).toEqual({
-    own: 'own', other: 'unknown', unknown: 'unknown', invalid: 'unknown', marked: 'unknown', duplicate: 'unknown',
+  const docs = ['earlier', 'revised', 'different', 'own', 'other', 'unknown', 'duplicate'].map(doc);
+  const decisions = [revisions('earlier', 'revised')];
+  const outcome = storedOutcome(docs);
+  outcome.comparisons = Object.entries({
+    own: 'earlier', other: 'different', unknown: null, duplicate: 'revised',
+  }).map(([candidate, original]) => ({ candidate, original, clean: 'revised', scope: 'full' }));
+  const pairs = cleanDrafts(decisions, [outcome]);
+  const against = againstOf(docs, pairs, [], new Set(), decisions, [outcome]);
+  expect(Object.fromEntries(against)).toEqual({
+    own: 'own', other: 'unknown', unknown: 'unknown', duplicate: 'unknown',
   });
 });
 
-it('projects 150 pending PDFs and 150 comparisons in a 2,000-document room with bounded name reads', () => {
-  const drafts = Array.from({ length: 150 }, (_, index) => [
-    doc(`prior-${index}`, { same: [`next-${index}`], reason: 'Revision' }),
-    doc(`next-${index}`, { same: [], reason: 'Reviewed' }),
-    compare(`comparison-${index}`, `next-${index}`, `prior-${index}`),
-  ]).flat();
-  const pending = Array.from({ length: 150 }, (_, index) => doc(`pending-${index}`));
-  const ordinary = Array.from({ length: 1400 }, (_, index) =>
-    doc(`ordinary-${index}`, { same: [], reason: 'Independent' }));
-  const docs = [...drafts, ...pending, ...ordinary];
+it('projects 150 comparisons in a 2,000-document room with bounded name reads', () => {
+  const docs = Array.from({ length: 2000 }, (_, index) => doc(String(index)));
+  const outcome = storedOutcome(docs);
+  outcome.comparisons = Array.from({ length: 150 }, (_, index) => ({
+    candidate: String(index), original: String(index + 150), clean: String(index + 300), scope: 'full',
+  }));
+  const decisions = outcome.comparisons.map(({ original, clean }) => revisions(original!, clean!));
   const namesRead = fieldReads(docs, 'name');
-  const pairs = cleanDrafts(docs);
-  const against = againstOf(docs, pairs);
-  const waiting = pendingRelations(docs, true);
+  const pairs = cleanDrafts(decisions, [outcome]);
+  const against = againstOf(docs, pairs, [], new Set(), decisions, [outcome]);
   expect(namesRead()).toBeLessThanOrEqual(12_774);
-  expect(pairs.size).toBe(150);
   expect([...against.values()]).toEqual(Array.from({ length: 150 }, () => 'own'));
-  expect(waiting.size).toBe(150);
 });

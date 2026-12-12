@@ -56,25 +56,14 @@ qualifying citation passes that gate.
 Search ordering gives secondary sources at most two places ahead of ordinary documents. The rest follow
 without being dropped. A known clean draft is read with or before its comparison where available.
 
-## Pending PDFs and reports
-
-With descriptions configured, a PDF without a successful relation read is temporarily secondary until the active
-description or relation stage exhausts `limits.describeTries`. It is still searchable and eligible for description.
-Decision: Exhaustion lifts pending treatment. A later eligible relation round can probe each exhausted document
-once without renewing its budget. A successful relation read replaces pending treatment with the recorded result.
-An unresolved comparison retries after a failure even when visible IDs have not changed. The failure leaves the
-last successful proposal and roster intact (#434).
+## Reports
 
 The report sweep admits verified backing for the current version and records its issues with reading provenance.
 Other comparisons stay out of the sweep. Reconciliation retains older issues outside verified partial coverage.
-Pending PDFs stay in family membership and earlier-draft sets while deferred from sweep reads. A change in pending
-status or comparison recognition makes the scheduler reconsider the document and preserve findings and edits.
-The deal's document-read timer wakes the active stage after its back-off (#434).
 
 ## Verification
 
-[Blackline tests](../tests/backend/blacklines.test.ts) cover confirmed comparisons, standalone results and pending
-states. [Provenance tests](../tests/backend/blacklineAgainst.test.ts) exercise effective families and deal-scale
+[Blackline tests](../tests/backend/blacklines.test.ts) cover confirmed comparisons, standalone results and unresolved
+candidates. [Provenance tests](../tests/backend/blacklineAgainst.test.ts) exercise effective families and deal-scale
 projection. [Name-invariance tests](../tests/backend/nameRules.test.ts) guard against reviving filename rules.
-[Relation read tests](../tests/backend/relationRead.test.ts) exercise checked IDs, batching and retained failures
-with model-service stand-ins. They verify the handling of a proposal, not model accuracy.
+[Comparison tests](../tests/backend/familyComparisons.test.ts) exercise evidence checks and shared outcomes.

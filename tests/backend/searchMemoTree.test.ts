@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { revisions } from './comparisonFixture';
 import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
@@ -46,9 +47,8 @@ function deepFreeze<T>(value: T): T {
 
 function room() {
   const first = doc('one', 'SPA v1.pdf');
-  first.relations = { same: ['two'], reason: 'Revision' };
   return {
-    dealId, records: [first, doc('two', 'SPA v2.pdf')],
+    dealId, decisions: [revisions('one', 'two')], records: [first, doc('two', 'SPA v2.pdf')],
     gone: [] as DocRecord[], links: [link()], shut: new Map<string, string>(),
     clean: new Map<string, string | false>(), where: roomPath, rank: (_not: Set<string>): DocRecord[] => [],
   };
@@ -90,7 +90,7 @@ it('keeps the live-only grouping when a tree with gone drafts is built in betwee
 it('shares frozen live grouping with the tree and filters closed folders on each build', () => {
   const input = room();
   const search = searchMemo();
-  const grouped = search.groupedFamilies(dealId, input.records, input.links);
+  const grouped = search.groupedFamilies(dealId, input.records, input.links, [], undefined, input.decisions);
   deepFreeze(grouped);
   const build = vi.mocked(automaticFamilies);
   build.mockClear();
@@ -260,11 +260,10 @@ it('updates indexed link order for earlier filings and excludes deleted and purg
 
 it('builds the nodeAi tree from sighted drafts and reuses that grouping on a second build', async () => {
   const visible = reviewDoc(1, 'SPA v1.pdf', {
-    summary: 'First draft', relations: { same: [], reason: 'No earlier draft' },
+    summary: 'First draft',
   });
-  // Keep relation evidence settled so the report sweep does not change the grouping inputs between builds.
   const hidden = reviewDoc(2, 'SPA v2.pdf', {
-    summary: 'Second draft', relations: { same: [visible.docId], reason: 'Revision' },
+    summary: 'Second draft',
   });
   const shared = new Mem();
   for (const [pcId, record] of [['office', visible], ['peer', hidden]] as const) {
@@ -303,11 +302,10 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   expect(await listing(fresh)).toEqual(first);
 });
 
-it.each([false, true])('invalidates both grouping slots for in-place relation and date edits (gone: %s)', (gone) => {
+it.each([false, true])('invalidates both grouping slots for in-place time and date edits (gone: %s)', (gone) => {
   const input = room();
   const search = searchMemo();
   const record = input.records[0];
-  record.relations = { same: ['two'], reason: 'Earlier text' };
   record.stated = { date: { page: 1, quote: 'January 2026' } };
   record.times = { office: { modified: 1 } };
   if (gone) input.gone.push(input.records.shift()!);
@@ -317,12 +315,8 @@ it.each([false, true])('invalidates both grouping slots for in-place relation an
     return search.groupedFamilies(dealId, input.records, input.links, input.gone, snapshot);
   };
   const edits = [
-    () => { record.relations!.reason = 'Later text'; },
     () => { record.stated!.date!.quote = 'February 2026'; },
     () => { record.times!.office.modified = 2; },
-    () => { record.relations!.comparison = { revised: 'two', original: null }; },
-    () => { record.relations!.comparison!.original = 'another'; },
-    () => { record.relations!.same.splice(0); },
   ];
   for (const edit of edits) {
     const beforeTree = tree();

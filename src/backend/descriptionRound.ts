@@ -128,13 +128,12 @@ async function describeOne(port: DescriptionPort, dealId: string, rec: DocRecord
 interface SchedulePort {
   hold(dealId: string, id: string): void;
   unhold(dealId: string, id: string): void;
-  next(dealId: string, ids: string[]): void;
-  relate(dealId: string, ids: string[], probes: ReadonlySet<string>): Promise<void>;
+  next(dealId: string): void;
   start(dealId: string, work: () => Promise<void>): Promise<void>;
   stopped(): boolean;
 }
 
-type Queued = { ids: string[]; relations: Set<string>; probes: Set<string>; run?: Promise<void> };
+type Queued = { ids: string[]; run?: Promise<void> };
 
 export function descriptionSchedule(describing: DescriptionPort, port: SchedulePort) {
   const waiting = new Map<string, Queued>();
@@ -146,37 +145,25 @@ export function descriptionSchedule(describing: DescriptionPort, port: ScheduleP
   async function work(dealId: string, queue: Queued) {
     await null;
     try {
-      while ((queue.ids.length || queue.relations.size) && !port.stopped()) {
+      while (queue.ids.length && !port.stopped()) {
         const complete = await describeQueue(describing, dealId, queue.ids, (ids) => {
           release(dealId, ids);
-          port.next(dealId, ids);
+          port.next(dealId);
         });
         if (!complete || port.stopped()) break;
-        const ids = [...queue.relations];
-        const probes = new Set(queue.probes);
-        queue.relations.clear();
-        queue.probes.clear();
-        try {
-          await port.relate(dealId, ids, probes);
-        } finally {
-          release(dealId, ids);
-          port.next(dealId, []);
-        }
       }
     } finally {
-      release(dealId, [...queue.ids, ...queue.relations]);
+      release(dealId, queue.ids);
       waiting.delete(dealId);
-      port.next(dealId, []);
+      port.next(dealId);
     }
   }
 
-  function enqueue(dealId: string, descriptions: string[], relations: string[], probes: ReadonlySet<string>) {
-    const queue: Queued = waiting.get(dealId) ?? { ids: [], relations: new Set(), probes: new Set() };
+  function enqueue(dealId: string, descriptions: string[]) {
+    const queue: Queued = waiting.get(dealId) ?? { ids: [] };
     waiting.set(dealId, queue);
-    for (const id of [...descriptions, ...relations]) port.hold(dealId, id);
+    for (const id of descriptions) port.hold(dealId, id);
     queue.ids.push(...descriptions);
-    for (const id of relations) queue.relations.add(id);
-    for (const id of probes) queue.probes.add(id);
     queue.run ??= port.start(dealId, () => work(dealId, queue));
   }
 

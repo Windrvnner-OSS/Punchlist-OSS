@@ -1,12 +1,10 @@
-import { readRetryPolicy, retryDue, type ReadAttempt } from './documentReadRetry';
 import type { DocRecord } from './documents';
 import { draftOf, families, type Family, type FamilyDecision } from './families';
 import { comparisonEntries, type FamilyOutcome } from './familyJournal';
 import type { LinkRead } from './familyLinks';
 
 export type BlacklineDoc = Pick<DocRecord,
-  'docId' | 'name' | 'folder' | 'rel' | 'relations' | 'stated' | 'times'
-  | 'summary' | 'undescribed' | 'relationAttempt'>;
+  'docId' | 'name' | 'folder' | 'rel' | 'stated' | 'times'>;
 export type ComparisonBackedLatest = {
   kind: 'comparisonBackedLatest';
   versionId: string;
@@ -39,17 +37,11 @@ export function familyCleanDraft(
 export type Against = 'own' | 'unknown';
 
 /** Keep known dependencies even if the revised draft is unavailable on this PC (#1430). */
-export function cleanDrafts(docs: readonly BlacklineDoc[]): Map<string, string | false>;
 export function cleanDrafts(
-  docs: readonly BlacklineDoc[], decisions: readonly FamilyDecision[] | undefined,
-  outcomes?: readonly FamilyOutcome[], links?: readonly LinkRead[],
-): Map<string, ComparisonPair>;
-export function cleanDrafts(
-  docs: readonly BlacklineDoc[], decisions?: readonly FamilyDecision[],
-  outcomes?: readonly FamilyOutcome[], links: readonly LinkRead[] = [],
+  decisions: readonly FamilyDecision[] = [], outcomes: readonly FamilyOutcome[] = [], links: readonly LinkRead[] = [],
 ) {
-  const pairs = retainedRelations(docs, outcomes);
-  for (const outcome of outcomes ?? []) {
+  const pairs = new Map<string, ComparisonPair>();
+  for (const outcome of outcomes) {
     for (const candidate of outcome.unresolvedComparisons ?? []) pairs.set(candidate, null);
     for (const [candidate] of outcome.comparisonCandidates) pairs.set(candidate, null);
     for (const { candidate, clean, original } of comparisonEntries([outcome])) {
@@ -60,20 +52,7 @@ export function cleanDrafts(
         : false);
     }
   }
-  addBackingPairs(pairs, decisions ?? [], outcomes ?? [], links);
-  return pairs;
-}
-
-function retainedRelations(docs: readonly BlacklineDoc[], outcomes?: readonly FamilyOutcome[]) {
-  const checked = new Set(outcomes?.flatMap(({ input }) => input));
-  const clean = new Set(docs.filter(({ relations }) => !relations?.comparison).map(({ docId }) => docId));
-  const pairs = new Map<string, ComparisonPair>();
-  for (const { docId, relations } of docs) {
-    const comparison = relations?.comparison;
-    if (!comparison || checked.has(docId)) continue;
-    const revised = comparison.revised;
-    pairs.set(docId, revised && clean.has(revised) ? revised : false);
-  }
+  addBackingPairs(pairs, decisions, outcomes, links);
   return pairs;
 }
 
@@ -111,34 +90,15 @@ export function againstOf(
   for (const family of families(clean.map((doc) => draftOf(doc, undefined, gone.has(doc.docId))), links, decisions)) {
     for (const { docId } of family.drafts) familyOf.set(docId, family);
   }
-  for (const { docId, relations } of docs) {
+  for (const { docId } of docs) {
     if (!pairs.has(docId)) continue;
     const pair = pairs.get(docId);
     const backing = pair && typeof pair === 'object' ? pair : undefined;
     const revised = backing?.versionId ?? cleanIdOf(pair);
-    const original = backing ? backing.originalDocId
-      : originals.has(docId) ? originals.get(docId) : relations?.comparison?.original;
+    const original = backing ? backing.originalDocId : originals.get(docId);
     const family = revised ? familyOf.get(revised) : undefined;
     const own = family && original && original !== revised && familyOf.get(original) === family;
     against.set(docId, own ? 'own' : 'unknown');
   }
   return against;
-}
-
-/** PDFs are secondary until the relation succeeds or the active description/relation stage is exhausted. */
-export function relationPending(doc: BlacklineDoc, descriptionAttempt: ReadAttempt | undefined, now: number): boolean {
-  if (doc.relations || !/\.pdf$/i.test(doc.name)) return false;
-  const attempt = doc.summary === undefined ? descriptionAttempt : doc.relationAttempt;
-  return retryDue(attempt, readRetryPolicy, now, now).state !== 'exhausted';
-}
-
-export function pendingRelations<T extends BlacklineDoc>(
-  docs: readonly T[], configured: boolean, now = Date.now(),
-  descriptionAttempt: (doc: T) => ReadAttempt | undefined = (doc) => doc.undescribed,
-): Set<string> {
-  const pending = new Set<string>();
-  if (configured) {
-    for (const doc of docs) if (relationPending(doc, descriptionAttempt(doc), now)) pending.add(doc.docId);
-  }
-  return pending;
 }

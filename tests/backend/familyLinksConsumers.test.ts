@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { markedAgainst } from './comparisonFixture';
+import { markedAgainst, revisions, storedOutcome } from './comparisonFixture';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +34,7 @@ const shown = (number: number, folder: string, name: string) => doc(number, name
 const first = shown(1, 'Finance', 'Facility Agreement.pdf');
 const current = shown(2, 'Finance', 'Renegotiated Loan.pdf');
 const comparison = {
-  ...shown(3, 'Finance', 'Facility Agreement blackline.pdf'), relations: markedAgainst(current, first),
+  ...shown(3, 'Finance', 'Facility Agreement blackline.pdf'), ...markedAgainst(current, first),
 };
 const linked = (docId: string, family: string, current: boolean, rev = 1): LinkRead => ({
   inConflict: false,
@@ -74,7 +74,7 @@ it('keeps a family’s drafts together in the read order without ranking them', 
   const old = shown(4, 'Drafts/2026-02-01', name);
   const revised = shown(5, 'Drafts/2026-03-01', name);
   const newest = shown(6, 'Drafts/2026-04-01', name);
-  old.relations = { same: [revised.docId, newest.docId], reason: 'Revision' };
+  Object.assign(old, { decision: revisions(old.docId, revised.docId, newest.docId) });
   const guarantee = shown(7, 'Other', 'EPC guarantee.pdf');
   const fixture = searching(() => ({ text: 'OK', sources: [] }), 'EPC contract guarantee',
     { d1: [newest, revised, guarantee, old, ...baseRoom()] }, { width: 4, linksNow: backgroundLinks });
@@ -86,9 +86,10 @@ it('keeps a family’s drafts together in the read order without ranking them', 
 it('reads every draft of a report family and passes the other drafts’ earlier results', async () => {
   const name = 'Independent Engineer Report.pdf';
   const drafts = [1, 2, 3].map((month) => shown(9 + month, `Reports/2026-0${month}-01`, name));
-  drafts[0].relations = { same: [drafts[1].docId, drafts[2].docId], reason: 'Revision' };
+  const decision = revisions(...drafts.map(({ docId }) => docId));
   const all = [...drafts, ...baseRoom()];
-  const candidates = reportCandidates(all, { where: roomPath, shut: new Map(), blacklines: new Map() });
+  const candidates = reportCandidates(all, { where: roomPath, shut: new Map(), blacklines: new Map() },
+    [], [decision]);
   expect(candidates.docs.map(({ docId }) => docId)).toEqual(all.map(({ docId }) => docId));
   const [first, second, last] = drafts;
   const log: ReportLine[] = [
@@ -109,21 +110,36 @@ it('reads every draft of a report family and passes the other drafts’ earlier 
 
 it('keeps the blackline chain when a family is linked', () => {
   const line = shown(16, 'Finance', 'Facility Agreement Redline to Renegotiated Loan.pdf');
-  line.relations = markedAgainst(first, current);
+  Object.assign(line, markedAgainst(first, current));
   const docs = [first, current, line, ...baseRoom()];
   const links = withChoice(first.docId);
-  const pairs = blacklines.cleanDrafts(docs);
-  expect(blacklines.againstOf(docs, pairs, links).get(line.docId)).toBe('own');
+  const outcomes = [storedOutcome(docs)];
+  const pairs = blacklines.cleanDrafts([], outcomes);
+  expect(blacklines.againstOf(docs, pairs, links, new Set(), [], outcomes).get(line.docId)).toBe('own');
   const separated = linked(current.docId, '', false);
   const alone: LinkRead = { ...separated, link: { ...separated.link, mode: 'alone', family: null } };
   const remaining = links.filter(({ link }) => link.docId !== current.docId);
-  expect(blacklines.againstOf(docs, pairs, [...remaining, alone]).get(line.docId)).toBe('unknown');
+  const against = blacklines.againstOf(docs, pairs, [...remaining, alone], new Set(), [], outcomes);
+  expect(against.get(line.docId)).toBe('unknown');
   expect(pairs.get(line.docId)).toBe(first.docId);
 });
 
+function comparisonDocs() {
+  const records = [first, current, comparison, ...baseRoom()];
+  const docs = withEvidenceDocs({
+    records: () => records, attachedRoom: () => 'Attachments',
+    wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId)).map(({ docId, name }) => ({
+      docId, name, read: () => new TextEncoder().encode(name),
+    })),
+  });
+  const view = docs.familyView('d1');
+  return { ...docs, familyView: () => view };
+}
+
 async function askAboutComparison(linksNow: () => LinkRead[] | null) {
-  const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: [first, current, comparison, ...baseRoom()] }, {
+  const fixture = chat(() => ({ text: 'OK', sources: [] }), {}, {
     linksNow,
+    docs: comparisonDocs(),
     turn: () => ({ text: 'OK', sources: [] }),
   });
   const run = async () => {
@@ -147,8 +163,8 @@ it('recomputes blacklines once after a link changes, at 2,000 documents and 150 
     await fixture.run();
     await fixture.run();
     expect(pair.mock.calls.length - before).toBe(1);
-    expect(sentNames(fixture.turns.at(-1)!)).toContain(current.name);
-    expect(sentNames(fixture.turns.at(-1)!)).not.toContain(first.name);
+    expect(sentNames(fixture.turns.at(-1)!)).toContain(first.name);
+    expect(sentNames(fixture.turns.at(-1)!)).not.toContain(current.name);
   } finally {
     pair.mockRestore();
   }
@@ -223,7 +239,7 @@ it("reads another PC's link after sync", async () => {
 it('does not offer substitute drafts for a comparison with unresolved sides', async () => {
   const closed = shown(17, 'Restricted', 'Confidential Signed Facility.pdf');
   const line = shown(18, 'Legal', comparison.name);
-  line.relations = { same: [], comparison: { revised: null, original: null }, reason: 'Unresolved markup' };
+  Object.assign(line, markedAgainst());
   const records = [first, current, closed, line, ...baseRoom()];
   const links = [...backgroundLinks(), ...[first, current, closed]
     .map(({ docId }) => linked(docId, first.docId, false))];
@@ -250,13 +266,14 @@ it('keeps the comparison’s identified revised side when an earlier draft is ch
   const previous = shown(19, 'Legal', 'Facility Agreement v1.pdf');
   const selected = shown(20, 'Legal', 'Facility Agreement v2.pdf');
   const line = shown(21, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
-  line.relations = markedAgainst(selected, previous);
+  Object.assign(line, markedAgainst(selected, previous));
   const links = [...backgroundLinks(), linked(previous.docId, previous.docId, true),
     linked(selected.docId, previous.docId, false)];
   const records = [previous, selected, line, ...baseRoom()];
-  const pairs = blacklines.cleanDrafts(records);
+  const outcomes = [storedOutcome(records)];
+  const pairs = blacklines.cleanDrafts([], outcomes);
   expect(pairs.get(line.docId)).toBe(selected.docId);
-  expect(blacklines.againstOf(records, pairs, links).get(line.docId)).toBe('own');
+  expect(blacklines.againstOf(records, pairs, links, new Set(), [], outcomes).get(line.docId)).toBe('own');
 });
 
 it('keeps the link review state when the other selected draft is in a closed folder', () => {
@@ -430,12 +447,11 @@ it.each([{ copy: false }, { copy: true }])(closedDraftTest,
     }
   });
 
-it('rebuilds document kinds after an existing relation changes in place', async () => {
+it('rebuilds document kinds after a stored attachment changes', async () => {
   const previous = shown(30, 'Legal', 'Facility Agreement v1.pdf');
   const revised = shown(31, 'Legal', 'Facility Agreement v2.pdf');
   const line = shown(32, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
-  revised.relations = { same: [], reason: 'Independent' };
-  line.relations = markedAgainst();
+  Object.assign(line, markedAgainst());
   const selected = linked(revised.docId, '', true);
   const choice = { ...selected, link: { ...selected.link, mode: 'auto' as const, family: null } };
   const records = [previous, revised, line, ...baseRoom()];
@@ -447,7 +463,7 @@ it('rebuilds document kinds after an existing relation changes in place', async 
   }));
   val(await run());
   expect(sentNames(turns.at(-1)!)).not.toContain(revised.name);
-  line.relations.comparison!.revised = revised.docId;
+  Object.assign(line, markedAgainst(revised));
   val(await run());
   expect(sentNames(turns.at(-1)!)).toContain(revised.name);
 });
@@ -460,10 +476,10 @@ it.each([
 ])('keeps a comparison’s closed $side draft out of chat prompts on $route', async ({ side, route }) => {
   const closed = shown(33, 'Restricted', 'Confidential Signed Facility.pdf');
   const line = shown(34, 'Legal', 'Comparison.pdf');
-  line.relations = side === 'revised' ? markedAgainst(closed, first) : markedAgainst(first, closed);
+  Object.assign(line, side === 'revised' ? markedAgainst(closed, first) : markedAgainst(first, closed));
   const records = [first, closed, line];
   const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
-    linksNow: () => [linked(first.docId, first.docId, true), linked(closed.docId, first.docId, false)],
+    linksNow: () => [linked(first.docId, first.docId, false), linked(closed.docId, first.docId, false)],
     docs: withEvidenceDocs({
       records: () => records,
       attachedRoom: () => 'Attachments',

@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { DocLine, DocPlace, DocRecord, FileTimes, Stated } from './documents';
 import { isGone, type Journal } from './documentJournal';
-import { dateIn, writtenDates, type RoomDateOrder } from './documentDates';
+import { dateIn, withoutDates, writtenDates, type RoomDateOrder, type RoomDates } from './documentDates';
 import { ATTACHED } from './roomPath';
 import { readSmallXml, xmlChild } from './xmlStream';
 import { noted } from '../ports/errorNotes';
@@ -19,8 +19,6 @@ export const evidenceFields = {
     notes: 'used', words: 'used', summary: 'used', keywords: 'used', stated: 'used', properties: 'used',
     via: 'excluded: conversion bookkeeping', readError: 'excluded: read failure state',
     undescribed: 'excluded: description failure state', failedSends: 'excluded: send failure state',
-    relations: 'excluded: derived family proposals are circular',
-    relationAttempt: 'excluded: proposal retry state', relationRound: 'excluded: proposal retry state',
   } satisfies Record<keyof DocRecord, Disposition>,
   line: {
     folder: 'used', rel: 'used', name: 'used', created: 'used', modified: 'used', at: 'used',
@@ -32,8 +30,6 @@ export const evidenceFields = {
     tried: 'excluded: description retry state', failedSend: 'excluded: send failure state',
     sentOk: 'excluded: send failure reset', read: 'excluded: folder-read bookkeeping',
     shut: 'excluded: handled by the access boundary', opened: 'excluded: handled by the access boundary',
-    relations: 'excluded: derived family proposals are circular',
-    relationTried: 'excluded: proposal retry state', relationRound: 'excluded: proposal retry state',
   } satisfies Record<keyof DocLine, Disposition>,
   place: placeFields,
   times: { created: 'used', modified: 'used' } satisfies Record<keyof FileTimes, Disposition>,
@@ -46,7 +42,7 @@ type EvidenceRecord = Pick<DocRecord, {
 
 type EvidenceJournal = Pick<Journal, 'sight'> & { closed: { has(docId: string): boolean } };
 
-function orderingDate(value: string | undefined, order: RoomDateOrder) {
+function orderingDate(value: string | undefined, order: RoomDates) {
   if (!value) return undefined;
   const pdf = /^D:(\d{4})(\d{2})(\d{2})/.exec(value);
   const text = pdf ? `${pdf[1]}-${pdf[2]}-${pdf[3]}` : value;
@@ -89,29 +85,33 @@ function placeComponents(place: DocPlace): string[] {
 
 const placesOf = (doc: DocRecord): DocPlace[] => [doc, ...(doc.copies ?? [])];
 
-function componentEvidence(name: string, order: RoomDateOrder) {
+function componentEvidence(name: string, order: RoomDates) {
   const date = dateIn(name, order);
   return {
     name, date: date?.date,
-    withoutDate: date ? name.slice(0, date.start) + name.slice(date.end) : name,
+    withoutDate: date?.withoutDate ?? name,
   };
 }
 
 export type Evidence = NonNullable<ReturnType<typeof evidenceOf>>;
 
 /** The access check uses the existing closed-family view, including its readable attachment exception. */
-export function evidenceOf(doc: DocRecord, journal: EvidenceJournal, roomOrder: RoomDateOrder) {
+export function evidenceOf(doc: DocRecord, journal: EvidenceJournal, dates: RoomDates | RoomDateOrder) {
   if (journal.closed.has(doc.docId)) return null;
   const { docId, hash, folder, rel, name, times, copies, size, pages, tracked, comments, notes,
     words, summary, keywords, stated, properties } = doc;
   const record: EvidenceRecord = { docId, hash, folder, rel, name, times, copies, size, pages, tracked, comments,
     notes, words, summary, keywords, stated, properties };
   const metadata = metadataOf(properties);
+  const roomOrder = typeof dates === 'string' ? { order: dates, lastCompactYear: null } : dates;
+  const { lastCompactYear } = roomOrder;
   return {
     ...record,
-    places: placesOf(doc).map((place) => ({ components: placeComponents(place).map(
-      (component) => componentEvidence(component, roomOrder),
-    ) })),
+    places: placesOf(doc).map((place) => ({
+      components: placeComponents(place).map((component) => componentEvidence(component, roomOrder)),
+      stem: withoutDates(path.parse(place.name).name, lastCompactYear),
+    })),
+    versionWithoutDates: stated?.version && withoutDates(stated.version.quote, lastCompactYear),
     extension: path.extname(name),
     statedDate: orderingDate(stated?.date?.quote, roomOrder),
     metadata: { ...metadata, created: orderingDate(metadata.created, roomOrder),
@@ -137,7 +137,7 @@ function observedMonths(places: DocPlace[]): Set<string> {
   return months;
 }
 
-function dateSupport(doc: DocRecord, lastCompactYear: number | undefined) {
+function dateSupport(doc: DocRecord, lastCompactYear: number | null) {
   const support = new Map<string, DateSupport>();
   function add(text: string | undefined, months: Set<string>) {
     if (text === undefined) return;
@@ -163,15 +163,15 @@ function dateSupport(doc: DocRecord, lastCompactYear: number | undefined) {
   return support.values();
 }
 
-type DealSnapshot = Pick<Journal, 'docs'> & Partial<Pick<Journal, 'lastOrder'>>;
-const roomOrders = new WeakMap<DealSnapshot, { order: RoomDateOrder; lastOrder?: number }>();
+type DealSnapshot = Pick<Journal, 'docs' | 'lastOrder'>;
+const roomOrders = new WeakMap<DealSnapshot, { dates: RoomDates; lastOrder: number }>();
 
 /** Task 8 measures this provisional weighting and deduplication of the room's date evidence. */
-export function roomDateOrder(deal: DealSnapshot): RoomDateOrder {
+export function roomDateOrder(deal: DealSnapshot): RoomDates {
   const cached = roomOrders.get(deal);
-  if (cached && cached.lastOrder === deal.lastOrder) return cached.order;
+  if (cached && cached.lastOrder === deal.lastOrder) return cached.dates;
   // A replayed deal uses its shared observation year rather than a PC's own clock.
-  const lastCompactYear = Number.isFinite(deal.lastOrder) ? new Date(deal.lastOrder!).getUTCFullYear() + 1 : undefined;
+  const lastCompactYear = Number.isFinite(deal.lastOrder) ? new Date(deal.lastOrder).getUTCFullYear() + 1 : null;
   let written = 0;
   let corroborated = 0;
   for (const doc of deal.docs.values()) {
@@ -180,7 +180,8 @@ export function roomDateOrder(deal: DealSnapshot): RoomDateOrder {
       else if (vote.corroborated.size === 1) corroborated += vote.corroborated.has('mdy') ? 1 : -1;
     }
   }
-  const order = (written || corroborated) < 0 ? 'dmy' : 'mdy';
-  roomOrders.set(deal, { order, lastOrder: deal.lastOrder });
-  return order;
+  const order: RoomDateOrder = (written || corroborated) < 0 ? 'dmy' : 'mdy';
+  const dates = { order, lastCompactYear };
+  roomOrders.set(deal, { dates, lastOrder: deal.lastOrder });
+  return dates;
 }

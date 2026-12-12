@@ -4,7 +4,6 @@ import type { Result } from '../../src/domain/result';
 import path from 'node:path';
 import { vi } from 'vitest';
 import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
-import { control } from '../../src/control';
 import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
 import { CitationModel as StandInService } from './citationModel';
@@ -133,7 +132,6 @@ type SetupMore = Partial<AiOptions> & {
   pickFor?: Reply;
   query?: Reply;
   fill?: Reply;
-  relate?: boolean;
   describes?: boolean | 'here';
   describe?: Reply;
   wordIndex?: WordIndex;
@@ -174,7 +172,7 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
 
 function docsFor(
   recs: Record<string, DocRecord[]>,
-  { describes, relate, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
+  { describes, wordIndex, changes, notes, deckComments, pageText, wanted, clock: now }: SetupMore,
 ): AiDocs {
   const docs: AiDocs = withEvidenceDocs({
     ...(wordIndex ? { wordIndex } : {}),
@@ -196,25 +194,6 @@ function docsFor(
         if (record.docId !== id || record.summary !== undefined) return record;
         const { undescribed: _unused, ...rest } = record;
         return { ...rest, ...description };
-      });
-    };
-  }
-  if (relate) {
-    docs.relate = (dealId, id, relations, relationRound) => {
-      recs[dealId] = recs[dealId].map((record) => {
-        if (record.docId !== id) return record;
-        const { relationAttempt: _attempt, ...rest } = record;
-        return { ...rest, relations, relationRound };
-      });
-    };
-    docs.unrelated = (dealId, id) => {
-      recs[dealId] = recs[dealId].map((record) => record.docId !== id ? record : {
-        ...record,
-        relationAttempt: {
-          tries: Math.max(record.relationAttempt?.tries ?? 0,
-            Math.min(control.limits.describeTries, (record.relationAttempt?.tries ?? 0) + 1)),
-          at: (now ?? clock)(),
-        },
       });
     };
   }
@@ -261,7 +240,6 @@ export function setup(
     verify = () => ({ stands: true }),
     hears = () => ({ affected: [] }),
     describes = false,
-    relate,
     describe = (c: Call) => ({
       summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)![1]}.`,
       keywords: ['described'],
@@ -291,7 +269,7 @@ export function setup(
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = docsFor(recs, {
-    describes, relate, wordIndex, changes, notes, deckComments, pageText, wanted: more.wanted, clock: more.clock,
+    describes, wordIndex, changes, notes, deckComments, pageText, wanted: more.wanted, clock: more.clock,
   });
   const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
   return {

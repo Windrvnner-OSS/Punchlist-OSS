@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { comparisonKey } from '../domain/names';
-import { connectedRoots, familyNameStem } from './familyGroups';
+import { familyNameStem } from './familyGroups';
 import type { DocRecord } from './documents';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { roomPath } from './roomPath';
@@ -12,7 +12,6 @@ export interface Draft {
   path: string;
   name?: string;
   gone?: boolean;
-  relations?: DocRecord['relations'];
   stated?: DocRecord['stated'];
   times?: DocRecord['times'];
 }
@@ -25,12 +24,6 @@ export interface FamilyDraft {
   date: string | null;
   gone: boolean;
   current: boolean;
-}
-
-interface FamilyEdge {
-  from: string;
-  to: string;
-  reason: string;
 }
 
 export interface ComparisonBacking {
@@ -64,16 +57,15 @@ export interface Family {
   chosen: boolean;
   /** The explicit link key, not the display label. */
   key?: string;
-  edges?: FamilyEdge[];
   /** The explicitly selected id, even when that draft is gone. */
   selectedDocId: string | null;
 }
 
-type DraftRecord = Pick<DocRecord, 'docId' | 'name' | 'folder' | 'rel' | 'relations' | 'stated' | 'times'>;
+type DraftRecord = Pick<DocRecord, 'docId' | 'name' | 'folder' | 'rel' | 'stated' | 'times'>;
 
 export function draftOf(record: DraftRecord, path = roomPath(record), gone = false): Draft {
-  const { docId, name, relations, stated, times } = record;
-  return { docId, path, name, gone, relations, stated, times };
+  const { docId, name, stated, times } = record;
+  return { docId, path, name, gone, stated, times };
 }
 
 export function familyDraft(doc: Draft): FamilyDraft {
@@ -89,18 +81,6 @@ export function familyName(drafts: readonly FamilyDraft[]): string {
   return drafts.find(({ current }) => current)?.name ?? drafts.map(({ name }) => name).join(' / ');
 }
 
-function acceptedEdges(docs: readonly Draft[]): FamilyEdge[] {
-  const ids = new Set(docs.map(({ docId }) => docId));
-  const edges: FamilyEdge[] = [];
-  for (const { docId, relations } of docs) {
-    if (!relations) continue;
-    for (const to of relations.same) {
-      if (to !== docId && ids.has(to)) edges.push({ from: docId, to, reason: relations.reason });
-    }
-  }
-  return edges;
-}
-
 function automaticFamilyName(drafts: readonly FamilyDraft[]): string {
   const names = drafts.map(({ name }) => familyNameStem(name));
   const shared = names[0];
@@ -111,28 +91,9 @@ function automaticFamilyName(drafts: readonly FamilyDraft[]): string {
   return sameExtension ? shared + extension : shared;
 }
 
-/** Comparisons are not clean drafts, regardless of which direction proposed a same-draft edge. */
-function relationFamilies(docs: readonly Draft[]): Family[] {
-  const clean = docs.filter(({ relations }) => !relations?.comparison);
-  const edges = acceptedEdges(clean);
-  const root = connectedRoots(edges.map(({ from, to }) => [from, to]));
-  const groups = new Map<string, { drafts: FamilyDraft[]; edges: FamilyEdge[] }>();
-  for (const edge of edges) {
-    const key = root(edge.from);
-    const group = groups.get(key) ?? { drafts: [], edges: [] };
-    group.edges.push(edge);
-    groups.set(key, group);
-  }
-  for (const doc of clean) groups.get(root(doc.docId))?.drafts.push(familyDraft(doc));
-  return [...groups.values()].filter(({ drafts }) => drafts.some(({ gone }) => !gone))
-    .map(({ drafts, edges }) => ({
-      name: automaticFamilyName(drafts), drafts, edges, linked: false, chosen: false, selectedDocId: null,
-    }));
-}
-
 /** Apply validated decisions to the roster remaining after explicit links and unlinks. */
 export function automaticFamilies(docs: readonly Draft[], decisions?: readonly FamilyDecision[]): Family[] {
-  if (!decisions) return relationFamilies(docs);
+  if (!decisions) return [];
   const byId = new Map(docs.map((doc) => [doc.docId, familyDraft(doc)]));
   return decisions.flatMap((decision) => decidedFamily(decision, byId));
 }

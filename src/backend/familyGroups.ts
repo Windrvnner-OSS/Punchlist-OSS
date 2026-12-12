@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { comparisonKey } from '../domain/names';
 import { distinctWordOverlap, fold, tokens } from '../domain/words';
-import { writtenDates } from './documentDates';
+import { withoutDates } from './documentDates';
 import type { Evidence } from './familyEvidence';
 import { candidatePairKey, type MeaningCandidatePair } from './meaningSearch';
 
@@ -23,14 +23,9 @@ type Edge = { pair: Pair; structural: boolean; overlap: number };
 const lexical = (left: string, right: string) => left === right ? 0 : left < right ? -1 : 1;
 const comparePairs = (left: Pair, right: Pair) => lexical(left[0], right[0]) || lexical(left[1], right[1]);
 
-function withoutDates(text: string): string {
-  const dates = writtenDates(text).sort((left, right) => right.start - left.start);
-  for (const { start, end } of dates) text = text.slice(0, start) + text.slice(end);
-  return text.trim();
-}
-
 export function familyNameStem(name: string): string {
-  return withoutDates(path.parse(name).name);
+  // Display-only drafts have no replay timestamp to validate compact date candidates (#2098).
+  return withoutDates(path.parse(name).name, null);
 }
 
 function add(buckets: Buckets, key: string, id: string): void {
@@ -40,43 +35,54 @@ function add(buckets: Buckets, key: string, id: string): void {
 }
 
 function lineageOf(ancestors: Evidence['places'][number]['components']): string | undefined {
-  const names = ancestors.map(({ name }) => comparisonKey(withoutDates(name)));
+  const names = ancestors.map(({ withoutDate }) => comparisonKey(withoutDate.trim()));
   if (names.some(Boolean)) return JSON.stringify(names);
 }
 
-function versionLineage(quote: string | undefined): string | undefined {
-  if (!quote) return undefined;
-  const text = withoutDates(quote);
+function versionLineage(text: string | undefined): string | undefined {
+  if (!text) return undefined;
   const marks = [...text.matchAll(PROVISIONAL_VERSION_LINEAGE)];
   if (marks.length === 1 && /\p{L}/u.test(text)) {
     return comparisonKey(text.replace(PROVISIONAL_VERSION_LINEAGE, '#'));
   }
 }
 
+type Branch = { ids: Set<string>; names: Buckets };
+
+// #2098 A shared stem can cover several renditions even when a copy has another name.
+function assorted(branch: Branch): boolean {
+  return branch.ids.size > 1 && ![...branch.names.values()].some((ids) => ids.size === branch.ids.size);
+}
+
 function nonWordPostings(docs: readonly Evidence[]): Set<string>[] {
   const buckets: Buckets = new Map();
-  const branches: Buckets = new Map();
+  const branches = new Map<string, Branch>();
   const datedLineages: Buckets = new Map();
   for (const doc of docs) {
-    for (const { components } of doc.places) {
-      const name = familyNameStem(components.at(-1)!.name);
+    for (const { components, stem } of doc.places) {
       const ancestors = components.slice(0, -1);
       const branch = JSON.stringify(ancestors.map((component) => comparisonKey(component.name)));
       const lineage = lineageOf(ancestors);
       add(buckets, 'place:' + JSON.stringify(components.map((component) => comparisonKey(component.name))), doc.docId);
-      add(branches, branch, doc.docId);
-      if (name) add(buckets, 'name:' + comparisonKey(name), doc.docId);
+      const members = branches.get(branch) ?? { ids: new Set<string>(), names: new Map() };
+      members.ids.add(doc.docId);
+      branches.set(branch, members);
+      if (stem) {
+        const key = 'name:' + comparisonKey(stem);
+        add(members.names, key, doc.docId);
+        add(buckets, key, doc.docId);
+      }
       if (lineage && ancestors.some((component) => component.date)) add(datedLineages, lineage, branch);
     }
     const title = doc.metadata.title?.trim();
-    const version = versionLineage(doc.stated?.version?.quote);
+    const version = versionLineage(doc.versionWithoutDates);
     if (title) add(buckets, 'title:' + comparisonKey(title), doc.docId);
     if (version) add(buckets, 'version:' + version, doc.docId);
   }
-  // A populated lineage by itself is ambiguous when any dated branch holds assorted documents.
   for (const [lineage, paths] of datedLineages) {
-    if (paths.size < 2 || [...paths].some((branch) => branches.get(branch)!.size !== 1)) continue;
-    buckets.set('lineage:' + lineage, new Set([...paths].flatMap((branch) => [...branches.get(branch)!])));
+    const siblings = [...paths].map((path) => branches.get(path)!);
+    if (siblings.length < 2 || siblings.some(assorted)) continue;
+    buckets.set('lineage:' + lineage, new Set(siblings.flatMap(({ ids }) => [...ids])));
   }
   return [...buckets.values()];
 }
@@ -191,7 +197,7 @@ function comparisonPairs(pairs: readonly Pair[], docs: readonly Evidence[]): Pai
 }
 
 /** Propose from the shared evidence snapshot. The pair list is the input to batched meaning scoring. */
-export function proposeGroups(evidence: readonly Evidence[]) {
+export function proposeGroups(evidence: readonly Evidence[], onWorkLimit?: (ids: string[]) => void) {
   const hashes = new Set<string>();
   const docs = [...evidence].sort((left, right) => lexical(left.docId, right.docId)).filter(({ hash }) => {
     if (hashes.has(hash)) return false;
@@ -203,7 +209,10 @@ export function proposeGroups(evidence: readonly Evidence[]) {
   let wordPostingWork = 0;
   for (const component of postingComponents(postings)) {
     const work = component.reduce((sum, posting) => sum + expansionWork(posting), 0);
-    if (work > PROVISIONAL_EXPANSION_WORK) continue;
+    if (work > PROVISIONAL_EXPANSION_WORK) {
+      onWorkLimit?.([...new Set(component.flatMap(({ ids }) => ids))].sort());
+      continue;
+    }
     for (const posting of component) {
       if (posting.words) wordPostingWork += expansionWork(posting);
     }

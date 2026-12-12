@@ -2,6 +2,7 @@
 // The deal's documents as the check agent's tree tools see them (src/backend/agentTreeKit.ts): a document in a folder
 // this person may not open is never listed or found, a blackline whose clean draft is shut goes with it, and the closed
 // folders a search matched are named without listing what is in them.
+import { revisions } from './comparisonFixture';
 import { it, expect } from 'vitest';
 import { ATTACHED, shownPath } from '../../src/backend/roomPath';
 import { treeKit } from '../../src/backend/agentTreeKit';
@@ -52,8 +53,8 @@ it('groups related attachments across install directories and preserves the disp
     { ...rec(3, 'd1/office/file3.docx'), folder: ATTACHED, name: 'SPA v3.docx' },
   ];
   const records: DocRecord[] = drafts;
-  records[0].relations = { same: [records[1].docId], reason: 'Revision' };
   const tree = treeKit({
+    decisions: [revisions(records[0].docId, records[1].docId)],
     dealId: 'd1', records, shut: new Map(), clean: new Map(), rank: () => [],
     where: (record) => shownPath(record, 'Attachments'),
   });

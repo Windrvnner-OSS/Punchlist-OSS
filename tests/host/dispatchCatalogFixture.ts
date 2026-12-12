@@ -9,7 +9,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices, type StoreServices } from '../../src/host/runtime';
 import { FA } from '../backend/docsKit';
-import { documentDescription, unrelatedDocumentReply } from '../backend/documentReplies';
+import { documentDescription } from '../backend/documentReplies';
 import { base, fixture, seed } from './hostLifecycleHarness';
 import { seedPortfolio } from './hostLifecyclePortfolio';
 
@@ -97,7 +97,6 @@ export async function seedWithDocument(options: ReturnType<typeof fixture>) {
     // Cold catalog intake is tested on a deal whose initial lookup and document reads are already complete.
     const docs = backend.docs as ReturnType<typeof nodeDocuments>;
     docs.describe(input.dealId, ref.docId, documentDescription('This is Credit.pdf.'));
-    docs.relate(input.dealId, ref.docId, unrelatedDocumentReply());
     const deal = resultValue(await backend.repo.get('deal', input.dealId))!;
     resultValue(await backend.repo.transaction({
       writes: [{

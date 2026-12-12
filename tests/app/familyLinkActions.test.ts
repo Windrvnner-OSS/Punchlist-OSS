@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { revisions } from '../backend/comparisonFixture';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { CATALOG } from '../fixtures/catalogEntries';
@@ -42,17 +43,10 @@ const documents = [
   { docId: 'duplicate_a', folder: 'Diligence', name: 'Same.pdf' },
   { docId: 'duplicate_b', folder: 'Diligence', name: 'Same.pdf' },
 ];
-const drafts = documents.map(({ docId, folder, name }, index) => {
-  const draftIndex = index - 1_820;
-  const first = draftIndex - draftIndex % 3;
-  const same = Array.from({ length: 3 }, (_, offset) => first + offset)
-    .filter((other) => other !== draftIndex).map((other) => `draft_${other}`);
-  return {
-    docId, path: `${folder}/${name}`,
-    ...(draftIndex >= 0 && draftIndex < 360 ? { relations: { same, reason: 'Revision' } } : {}),
-  };
-});
-const automatic = automaticFamilies(drafts);
+const drafts = documents.map(({ docId, folder, name }) => ({ docId, path: `${folder}/${name}` }));
+const decisions = Array.from({ length: 120 }, (_, index) =>
+  revisions(...[0, 1, 2].map((offset) => `draft_${index * 3 + offset}`)));
+const automatic = automaticFamilies(drafts, decisions);
 const background = Array.from({ length: 150 }, (_, index) => alone(numbered(index)));
 
 afterEach(() => {
@@ -86,7 +80,7 @@ function familyServices(store: Store, omit?: string) {
     families: async (dealId: string) => {
       const listed = resultValue(await store.services.repo.list(kind, dealId));
       const links = listed.map((entry) => ({ link: entry.envelope.data as FamilyLink, inConflict: !!entry.conflict }));
-      const { families, problems } = applyFamilyLinks(here, links);
+      const { families, problems } = applyFamilyLinks(here, links, decisions);
       return ok({
         families: families.map(({ linked, name, drafts }) => ({
           name,

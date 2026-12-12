@@ -1,3 +1,4 @@
+import { revisions } from './comparisonFixture';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Every issue an outside advisor raises in a report is a finding (docs/decisions.md, Findings;
@@ -47,10 +48,10 @@ describe('reported periods in the findings sweep (#432)', () => {
       const name = typeof names === 'string' ? names : names[i];
       return {
         docId: String(i), hash: String(i), name, folder: 'VDR', rel: `${parent}/${folder}/${name}`, size: 1,
-        ...(related && i === 1 ? { relations: { same: ['0'], reason: 'Same report and period' } } : {}),
       };
     });
-    return reportCandidates(docs, { where, shut: new Set(), blacklines: new Map() });
+    const decisions = related ? [revisions('0', '1')] : [];
+    return reportCandidates(docs, { where, shut: new Set(), blacklines: new Map() }, [], decisions);
   }
 
   it.each([
@@ -116,7 +117,7 @@ describe('reported periods in the findings sweep (#432)', () => {
     },
   );
 
-  it('uses relations rather than the folder label to identify earlier reports', () => {
+  it('uses stored decisions to identify earlier reports', () => {
     expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reports').docs.map((d) => d.docId))
       .toEqual(['0', '1']);
     const grouped = candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting', true);
@@ -1186,7 +1187,6 @@ it('passes only related drafts to a mixed-folder report read and keeps the manua
   const names = ['January report.pdf', 'Revised operating results.pdf', 'February report.pdf', 'January report.pdf'];
   const docs = names.map((name, index) => ({
     docId: String(index), hash: String(index), name, folder: 'Room', rel: `Operations/${name}`, size: 1,
-    ...(index === 1 ? { relations: { same: ['0'], reason: 'Same party and reporting period' } } : {}),
   }));
   const choice = {
     id: 'current', rev: 1, dealId: 'deal', docId: '0', mode: 'auto' as const, family: null, current: true,
@@ -1194,7 +1194,7 @@ it('passes only related drafts to a mixed-folder report read and keeps the manua
   };
   const result = reportCandidates(docs, { where, shut: new Set(), blacklines: new Map() }, [
     { link: choice, inConflict: false },
-  ]);
+  ], [revisions('0', '1')]);
   expect(result.docs.map(({ docId }) => docId)).toEqual(['0', '1', '2', '3']);
   expect([...result.earlier]).toEqual([['0', ['1']], ['1', ['0']]]);
   expect(result.familyOf.get('1')).toMatchObject({ name: 'January report.pdf', selectedDocId: '0' });

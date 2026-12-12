@@ -10,20 +10,27 @@ const after = 'repayment twenty months';
 const pages = ['definitions and interpretation', common.join(' '), 'execution and signatures'];
 const texts: Record<string, string[]> = {
   E: [...pages, before], C: [...pages, after], W: [...pages, after], F: [...pages, before + ' ' + after],
-  P: [after], Q: [before + ' ' + after],
+  D: [...pages, after], P: [after], S: [after], Q: [before + ' ' + after],
 };
 
-async function run(ids: string[], options: { incomplete?: boolean; fail?: string; unknownOrder?: boolean } = {}) {
+async function run(ids: string[], options: {
+  reply?: (prompt: string) => unknown[];
+  incomplete?: boolean;
+  fail?: string;
+  unknownOrder?: boolean;
+  changed?: boolean;
+  excerpt?: boolean;
+} = {}) {
   const shared = new Mem();
   const journal = documentJournal({
     shared, local: new Mem(), installId: 'office', clock: () => '2026-12-09T00:00:00Z',
   });
   for (const id of ids) {
-    const name = ({ E: 't.pdf', C: 'k.pdf', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf' })[id]!;
+    const name = fileNames[id];
     const quote = id === 'E' && !options.unknownOrder ? 'Edition 1' : 'Edition 2';
     journal.append('deal', {
       docId: id, hash: id, name, folder: 'Room', rel: name,
-      words: ['P', 'Q'].includes(id) ? ['repayment'] : [...common, 'repayment'],
+      words: ['P', 'Q', 'S'].includes(id) ? ['repayment'] : [...common, 'repayment'],
       pages: texts[id].length, properties: { Title: 'Facility', Author: 'Counsel' },
       summary: 'Facility agreement', stated: { version: { quote, page: 1 } },
       tracked: ['W', 'P'].includes(id) ? 2 : undefined,
@@ -35,10 +42,12 @@ async function run(ids: string[], options: { incomplete?: boolean; fail?: string
     read: () => journal.read('deal'), append: (line) => journal.appendFamily('deal', line),
     claim: async (keys) => keys, release: async () => {}, visible: async () => true, stopped: () => false,
     sources: {
-      text: async (id) => {
+      text: async (id, comparisonPages) => {
         reads.push(id);
         if (id === options.fail) throw new Error('text unavailable');
-        return { text: texts[id].join(' '), pages: texts[id] };
+        if (options.excerpt && id === 'S') return { text: pages[0], pages: [pages[0]] };
+        const content = options.changed && id === 'S' && reads.length > ids.length ? [before] : texts[id];
+        return { text: content.join(' '), pages: id === 'D' && !comparisonPages ? null : content };
       },
       markup: async (id) => ['W', 'P'].includes(id) ? {
         tracked: 2, complete: !options.incomplete, passages: [{
@@ -50,8 +59,10 @@ async function run(ids: string[], options: { incomplete?: boolean; fail?: string
       } : null,
     },
     model: async () => ({
-      input: 100_000, output: 10_000, recordInvented: () => {},
-      send: async () => ({ text: '{"decisions":{"families":[],"comparisons":[]}}' }),
+      retry: { sleep: async () => {} }, input: 100_000, output: 10_000, recordInvented: () => {},
+      send: async (prompt) => ({
+        text: JSON.stringify({ decisions: { families: [], comparisons: options.reply?.(prompt) ?? [] } }),
+      }),
     }),
   }, view);
   const other = documentJournal({
@@ -85,7 +96,7 @@ it('retains both verified standalone scopes without making a latest version', as
 });
 
 it('projects a comparison-backed latest as a distinct pair with its original', () => {
-  expect(cleanDrafts([], [{
+  expect(cleanDrafts([{
     versions: [{ id: 'W', renditions: ['W'], completeness: 'complete', backing: { scope: 'full', original: 'E' } }],
     latestVersionId: 'W',
   }]).get('W')).toEqual({
@@ -105,7 +116,7 @@ it('pairs full and changed-pages PDF renditions through the same verified Word s
     { candidate: 'W', scope: 'full', original: 'E', clean: null, renditions: ['W', 'F'] },
     { candidate: 'P', scope: 'partial', original: 'E', clean: null, renditions: ['P', 'Q'] },
   ]);
-  const pairs = cleanDrafts([], result.decisions, result.outcomes);
+  const pairs = cleanDrafts(result.decisions, result.outcomes);
   expect(pairs.get('Q')).toEqual({
     kind: 'comparisonBackedLatest', versionId: 'W', originalDocId: 'E', scope: 'partial',
   });
@@ -122,7 +133,7 @@ it('checks both distinct clean side pages to pair an unmarked comparison PDF', a
 it.each([{ incomplete: true }, { unknownOrder: true }])('requires complete markup and order (%j)', async (opts) => {
   const { result } = await run(['E', 'P'], opts);
   expect(result.decisions).toEqual([]);
-  expect(cleanDrafts([], result.decisions, result.outcomes).get('P')).toBeNull();
+  expect(cleanDrafts(result.decisions, result.outcomes).get('P')).toBeNull();
 });
 
 it('keeps a component pending when a required text read fails', async () => {
@@ -141,7 +152,7 @@ it.each(['full', 'partial'] as const)('retains a verified %s latest without its 
     ],
     latestVersionId: 'W', lastCompleteVersionId: scope === 'full' ? 'W' : 'E',
   }];
-  const blacklines = cleanDrafts([comparison], decisions);
+  const blacklines = cleanDrafts(decisions);
   const input = { where: (doc: typeof comparison) => doc.rel, shut: new Set<string>(), blacklines };
   const reports = reportCandidates([comparison], input, [], decisions);
   expect(reports.docs).toEqual([comparison]);
@@ -149,7 +160,7 @@ it.each(['full', 'partial'] as const)('retains a verified %s latest without its 
 });
 
 const fileNames: Record<string, string> = {
-  E: 't.pdf', C: 'k.pdf', D: 'aa.docx', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf',
+  E: 't.pdf', C: 'k.pdf', D: 'aa.docx', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf', S: 's.pdf',
 };
 const subsets = Array.from({ length: 64 }, (_, mask) => ['D', 'C', 'W', 'F', 'P', 'Q']
   .filter((_, index) => mask & (1 << index)));
@@ -231,7 +242,7 @@ it('projects identical backing and provenance on both PCs and honors an explicit
     docId, name: fileNames[docId], rel: fileNames[docId], folder: 'Room',
   }));
   for (const room of [result, peer]) {
-    const pairs = cleanDrafts(records, room.decisions, room.outcomes);
+    const pairs = cleanDrafts(room.decisions, room.outcomes);
     const against = againstOf(records, pairs, [], new Set(), room.decisions, room.outcomes);
     expect([...against]).toEqual([['W', 'own'], ['P', 'own']]);
     const links = [{
@@ -241,7 +252,7 @@ it('projects identical backing and provenance on both PCs and honors an explicit
         mode: 'alone' as const, current: false, family: null,
       },
     }];
-    expect(cleanDrafts(records, room.decisions, room.outcomes, links).get('W')).toBe(false);
+    expect(cleanDrafts(room.decisions, room.outcomes, links).get('W')).toBe(false);
   }
 });
 
@@ -249,7 +260,7 @@ it('keeps backing out of clean dependency lookup and retains its actual citation
   const { cleanRecordsMemo } = await import('../../src/backend/searchMemo');
   const { fitModelCitations } = await import('../../src/backend/fitModelCitations');
   const { result } = await run(['E', 'W', 'P']);
-  const pairs = cleanDrafts([], result.decisions, result.outcomes);
+  const pairs = cleanDrafts(result.decisions, result.outcomes);
   const records = ['E', 'W', 'P'].map((docId) => ({
     docId, hash: docId, name: fileNames[docId], rel: fileNames[docId], folder: 'Room', size: 1, pages: 4,
   }));
@@ -262,4 +273,49 @@ it('keeps backing out of clean dependency lookup and retains its actual citation
   expect(resultOfFit.sources.map(({ docId, loc, reading }) => [docId, loc, reading])).toEqual([
     ['E', 'p. 1', undefined], ['W', 'p. 1', true], ['P', 'p. 1', true],
   ]);
+});
+
+const proposal = { candidate: 'D1', scope: 'partial', original: null, clean: 'D2' };
+
+it('checks a proposed changed page against the shown draft before storage', async () => {
+  const { result, peer } = await run(['S', 'C'], { reply: () => [proposal] });
+  const expected = [{ candidate: 'S', scope: 'partial', original: null, clean: 'C' }];
+  expect(result.outcomes[0].comparisons).toEqual(expected);
+  expect(peer.outcomes[0].comparisons).toEqual(expected);
+  expect((await run(['S', 'C'])).result.outcomes[0].comparisons).toEqual([]);
+});
+
+it.each([
+  ['unshown side', { clean: 'D9' }],
+  ['unsupported full scope', { scope: 'full' }],
+  ['wrong side role', { original: 'D2', clean: null }],
+] as const)('rejects a comparison with %s', async (_, change) => {
+  await expect(run(['S', 'C'], { reply: () => [{ ...proposal, ...change }] })).rejects.toThrow();
+});
+
+it('skips the slice when incomplete markup leaves no checkable attachment or revision', async () => {
+  const prompts: string[] = [];
+  await run(['E', 'P'], { incomplete: true, reply: (prompt) => {
+    prompts.push(prompt);
+    return [];
+  } });
+  expect(prompts).toHaveLength(0);
+});
+
+it('rechecks both shown sides of a full PDF against the converted Word pages', async () => {
+  const { result, reads } = await run(['E', 'D', 'F'], {
+    reply: () => [{ candidate: 'D1', scope: 'full', original: 'D3', clean: 'D2' }],
+  });
+  expect(result.outcomes[0].comparisons).toEqual([{ candidate: 'F', scope: 'full', original: 'E', clean: 'D' }]);
+  expect(reads.filter((id) => id === 'D')).toHaveLength(2);
+});
+
+it('rejects an attachment when the re-read no longer contains the proposed page', async () => {
+  await expect(run(['S', 'C'], { changed: true, reply: () => [proposal] }))
+    .rejects.toThrow('Comparison proposal lacks checked evidence');
+});
+
+it('leaves an unchanged excerpt shared by both drafts separate even when one version matches', async () => {
+  const { result } = await run(['S', 'C', 'E'], { excerpt: true, reply: () => [proposal] });
+  expect(result.outcomes[0].comparisons).toEqual([]);
 });

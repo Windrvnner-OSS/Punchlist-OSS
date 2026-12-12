@@ -1,6 +1,6 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
-import { markedAgainst } from './comparisonFixture';
+import { markedAgainst, revisions } from './comparisonFixture';
 import { citedFromModel } from '../../src/domain/cite';
 import {
   ask,
@@ -254,7 +254,7 @@ describe('the first pass', () => {
       'beside one of this deal’s own documents it may',
     async () => {
       const PRE = doc(81, 'Credit Agreement (blackline).pdf', {
-        pages: 40, summary: 'The lock-up ratio changes.', relations: markedAgainst(FA),
+        pages: 40, summary: 'The lock-up ratio changes.', ...markedAgainst(FA),
       });
       const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
       const run = async (answer: (c: Call) => object) => {
@@ -317,9 +317,9 @@ describe('the first pass', () => {
     const LT = doc(85, 'LTSA.pdf');
     const BETA = doc(86, 'Coho LTSA.pdf');
     const OTHER = doc(87, 'LTSA Redline to Coho LTSA.pdf', { pages: 30 });
-    NEW.relations = { same: [OLD.docId], reason: 'Revision' };
-    OWN.relations = markedAgainst(NEW, OLD);
-    OTHER.relations = markedAgainst(LT, BETA);
+    Object.assign(NEW, { decision: revisions(OLD.docId, NEW.docId) });
+    Object.assign(OWN, markedAgainst(NEW, OLD));
+    Object.assign(OTHER, markedAgainst(LT, BETA));
     const s = setup(
       () => ({ text: 'ok', sources: [] }),
       { d1: [OLD, NEW, OWN, LT, BETA, OTHER] },

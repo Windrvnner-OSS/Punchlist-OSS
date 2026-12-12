@@ -1,5 +1,6 @@
 import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import type { CheckedComparison } from './familyComparisons';
 import type { Evidence } from './familyEvidence';
 import { connectedRoots } from './familyGroups';
 import { cleanFamilyDecision, settleFamilies } from './familySettlement';
@@ -11,6 +12,7 @@ type Scope = 'full' | 'partial';
 export type ComparisonProposal = { candidate: string; scope: Scope; original: string | null; clean: string | null };
 type WorkLimit = { component: number; deal: number };
 type UnclearGroups = {
+  onWorkLimit?(ids: string[]): void;
   groups: readonly (readonly string[])[];
   evidence: readonly (Evidence | null)[];
   pairs: readonly Pair[];
@@ -131,9 +133,13 @@ export function packSlices(
   let nextHandle = 1;
   for (const component of componentsOf(unclearGroups)) {
     const work = component.ids.size ** 2 + component.pairs.length + component.comparisons.length;
-    if (work > dealWork) break;
+    if (work > dealWork || work > workLimit.component) {
+      dealWork = Math.max(0, dealWork - work);
+      unclearGroups.onWorkLimit?.([...component.ids]);
+      continue;
+    }
     dealWork -= work;
-    if (work > workLimit.component || [...component.ids].some((id) => !evidence.has(id))) continue;
+    if ([...component.ids].some((id) => !evidence.has(id))) continue;
     const part = prepareComponent(component, evidence, nextHandle, unclearGroups.scores);
     if (inputEnvelope + part.inputBytes > inputLimit || replyEnvelope + part.outputBytes > outputLimit) continue;
     if (inputBytes + part.inputBytes > inputLimit || outputBytes + part.outputBytes > outputLimit) {
@@ -156,8 +162,7 @@ type SliceCheck = {
   slice: FamilySlice;
   checked: CheckedPairs;
   scores: ReadonlyMap<string, number>;
-  /** Task 6b supplies independently verified comparison records. */
-  comparisons: readonly ComparisonProposal[];
+  checkComparisons(proposals: ComparisonProposal[]): Promise<CheckedComparison[]>;
   recordInvented(handle: string): void;
   retry?: RetryOptions;
 };
@@ -209,11 +214,7 @@ function checkComparison(
   if (!sides.length || original === clean || sides.some((side) => !shown.has(JSON.stringify([candidate, side])))) {
     throw new Error('Comparison sides were not shown');
   }
-  const checked = context.comparisons.find((record) =>
-    record.candidate === candidate && record.scope === value.scope
-    && record.original === original && record.clean === clean);
-  if (!checked) throw new Error('Comparison proposal lacks checked evidence');
-  return checked;
+  return { candidate, scope: value.scope, original, clean };
 }
 
 function checkFamily(
@@ -251,17 +252,16 @@ function separateOverlaps(families: ReturnType<typeof checkFamily>[]) {
   return unique.filter((family) => idsOf(family).every((id) => counts.get(id) === 1));
 }
 
-function validateReply(context: SliceCheck, reply: Reply) {
+async function validateReply(context: SliceCheck, reply: Reply) {
   const proposed = parseReply(reply, context.slice.outputBytes);
   const shown = new Set(context.slice.pairs.map(candidatePairKey));
   const shownComparisons = new Set(context.slice.comparisonPairs.map((pair) => JSON.stringify(pair)));
   const comparisons = proposed.comparisons.map((record) => checkComparison(context, record, shownComparisons));
-  const compared = new Set([...context.slice.comparisonPairs.map(([id]) => id),
-    ...context.comparisons.map(({ candidate }) => candidate)]);
+  const compared = new Set(context.slice.comparisonPairs.map(([id]) => id));
   const checked = context.checked.filter(([a, b]) => shown.has(candidatePairKey([a.doc.docId, b.doc.docId])));
   const mutual = mutualMeaningNeighbours(context.slice.pairs, context.scores);
   const families = proposed.families.map((record) => checkFamily(context, record, compared, checked, mutual));
-  return { families: separateOverlaps(families), comparisons };
+  return { families: separateOverlaps(families), comparisons: await context.checkComparisons(comparisons) };
 }
 
 /** Return an outcome only after every record is validated in the same successful attempt. */
@@ -276,7 +276,7 @@ export async function readFamilySlice(context: SliceCheck, send: (prompt: string
       noted(error, 'reading complete family slice reply');
       return { cutoff: chained('Incomplete family slice reply', error) };
     }
-    return { outcome: validateReply(context, reply) };
+    return { outcome: await validateReply(context, reply) };
   }, (result) => !!result.cutoff);
   if (attempt.cutoff) throw attempt.cutoff;
   return attempt.outcome;

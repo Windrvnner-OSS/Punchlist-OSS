@@ -2,12 +2,14 @@ import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import type { Journal } from './documentJournal';
 import { onDealPlaces, placesMatching } from './documentPresence';
-import { applyComparisons, checkComparisons } from './familyComparisons';
+import {
+  applyComparisons, checkComparisons, needsComparisonPages, partialAttachments, type CheckedComparison,
+} from './familyComparisons';
 import { evidenceOf, roomDateOrder, type Evidence } from './familyEvidence';
 import { connectedRoots, proposeGroups } from './familyGroups';
 import { familyKey, type FamilyObservation, type FamilyOutcome, type ScoreRows } from './familyJournal';
 import { groupRenditions, readFamilyPairs, settleFamilies, PROVISIONAL_MEANING_AGREEMENT } from './familySettlement';
-import { packSlices, readFamilySlice } from './familySlices';
+import { packSlices, readFamilySlice, type ComparisonProposal } from './familySlices';
 import {
   candidatePairKey, mutualMeaningNeighbours, type KnownMeaningScores, type MeaningCandidatePair as Pair,
   type MeaningPairScores,
@@ -19,7 +21,7 @@ type Component = { key: string; input: string[]; evidence: Evidence[]; pairs: Pa
 const PROVISIONAL_MEANING_MARGIN = 0.05;
 
 export function familyComponents(evidence: readonly Evidence[]): Component[] {
-  const proposals = proposeGroups(evidence);
+  const proposals = proposeGroups(evidence, noteLimit);
   const root = connectedRoots(proposals.pairs);
   const components = new Map<string, Component>();
   function component(id: string) {
@@ -36,8 +38,19 @@ export function familyComponents(evidence: readonly Evidence[]): Component[] {
     group.input.push(doc.docId);
     group.evidence.push(doc);
   }
-  for (const group of components.values()) group.key = familyKey(group.input);
+  // Clique search discards the entire connected component when its work budget runs out (#2098).
+  const grouped = new Set(proposals.groups.flat());
+  for (const [key, group] of components) {
+    if (!grouped.has(group.input[0])) {
+      noteLimit(group.input);
+      components.delete(key);
+    } else group.key = familyKey(group.input);
+  }
   return [...components.values()];
+}
+
+function noteLimit(ids: string[]) {
+  noted(new Error('Family work limit exceeded, left separate: ' + JSON.stringify(ids)), 'grouping documents');
 }
 
 function evidenceFingerprint(doc: Evidence) {
@@ -220,6 +233,7 @@ type Prepared = {
   checkedMeaning: FamilyOutcome['checkedMeaning'];
   comparisonCandidates: FamilyOutcome['comparisonCandidates'];
   unresolvedComparisons: string[];
+  canAttach: boolean;
   comparisons: ReturnType<typeof checkComparisons>['comparisons'];
 };
 
@@ -264,11 +278,15 @@ async function prepare(
   const unclear = [...result.pending, ...result.groups.map(({ versions }) => versions.flat())]
     .map((ids) => ids.filter((id) => !settledIds.has(id) && !comparisonCandidates.has(id)))
     .filter((ids) => ids.length > 1);
+  const candidates = unresolvedComparisonPairs(component, result.comparisonPairs, excluded);
+  const open = candidates.filter(([id]) => !excluded.has(id));
+  const canAttach = needsComparisonPages(checked, open) || partialAttachments(checked, renditions)
+    .some(({ read, clean }) => open.some(([id, side]) => id === read.doc.docId && side === clean));
   return {
-    component, checked, scores, snapshot, families, unclear, comparisons,
+    component, checked, scores, snapshot, families, unclear, comparisons, canAttach,
     checkedMeaning: checkedGuards(component, checked),
     unresolvedComparisons: [...new Set([...excluded, ...comparisonCandidates])],
-    comparisonCandidates: unresolvedComparisonPairs(component, result.comparisonPairs, excluded),
+    comparisonCandidates: candidates,
   };
 }
 
@@ -306,6 +324,7 @@ function mergeDecisions(proven: FamilyOutcome['families'], proposed: FamilyOutco
 
 function publish(
   port: Port, view: ReturnType<typeof familyViews>, prepared: Prepared, extra: FamilyOutcome['families'] = [],
+  attachments: CheckedComparison[] = [],
 ) {
   const { component, snapshot, families } = prepared;
   const current = view(port.read()).components.find(({ key }) => key === component.key);
@@ -313,7 +332,9 @@ function publish(
   if (port.stopped() || !current || familyFingerprint(current, snapshot) !== fingerprint) return;
   const decisions = mergeDecisions(families, extra);
   const comparisons = extra.length ? recheckComparisons(prepared, decisions) : prepared.comparisons;
-  const applied = applyComparisons(comparisons, decisions, prepared.checked);
+  const verified = new Map(comparisons.map((record) => [record.read.doc.docId, record]));
+  for (const record of attachments) verified.set(record.read.doc.docId, record);
+  const applied = applyComparisons([...verified.values()], decisions, prepared.checked);
   port.append({
     kind: 'family', input: component.input, fingerprint, ...applied, scores: snapshot,
     checkedMeaning: prepared.checkedMeaning, comparisonCandidates: prepared.comparisonCandidates,
@@ -329,6 +350,24 @@ function recheckComparisons(prepared: Prepared, decisions: FamilyOutcome['famili
   return checkComparisons(prepared.checked, renditions).comparisons;
 }
 
+async function checkAttachments(port: Port, prepared: Prepared, proposals: ComparisonProposal[]) {
+  const { component } = prepared;
+  const ids = new Set(proposals.flatMap(({ candidate, original, clean }) => [candidate, original, clean]));
+  const pairs = component.pairs.filter(([a, b]) => ids.has(a) || ids.has(b));
+  const checked = await readFamilyPairs(component.evidence, pairs, port.sources, new Set(pairs.flat()));
+  if (checked.some((pair) => pair.some(({ text }) => !text))) throw new Error('Missing comparison text');
+  const grouped = groupRenditions(component.evidence, checked);
+  const { comparisons, marked } = checkComparisons(checked, grouped);
+  const candidates = partialAttachments(checked, grouped).filter(({ read }) => !marked.has(read.doc.docId));
+  return proposals.map(({ candidate, scope, original, clean }) => {
+    const record = [...comparisons, ...candidates].find(({ read }) => read.doc.docId === candidate);
+    if (!record || record.scope !== scope || record.original !== original || record.clean !== clean) {
+      throw new Error('Comparison proposal lacks checked evidence');
+    }
+    return record;
+  });
+}
+
 async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pending: Prepared[]) {
   if (!pending.length || port.stopped()) return;
   const model = await port.model();
@@ -341,7 +380,7 @@ async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pe
       return component.pairs.filter((pair) => pair.every((id) => ids.has(id)));
     }),
     comparisonPairs: pending.flatMap(({ comparisonCandidates }) => comparisonCandidates),
-    scores: pending[0].scores,
+    scores: pending[0].scores, onWorkLimit: noteLimit,
   }, model.input, model.output);
   const checked = pending.flatMap(({ checked }) => checked);
   for (const slice of slices) {
@@ -352,14 +391,21 @@ async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pe
     if (!await port.visible(complete.flatMap(({ component }) => component.input))) continue;
     const result = await readFamilySlice({
       slice, checked, scores: pending[0].scores,
-      comparisons: complete.flatMap(({ comparisons }) => comparisons.map(({ read, scope, original, clean }) =>
-        ({ candidate: read.doc.docId, scope, original, clean }))),
+      checkComparisons: async (proposals) => {
+        const attachments: CheckedComparison[] = [];
+        for (const prepared of complete) {
+          const selected = proposals.filter(({ candidate }) => prepared.component.input.includes(candidate));
+          if (selected.length) attachments.push(...await checkAttachments(port, prepared, selected));
+        }
+        return attachments;
+      },
       recordInvented: model.recordInvented, retry: model.retry,
     }, model.send);
     for (const prepared of complete) {
       const input = new Set(prepared.component.input);
+      const attachments = result.comparisons.filter(({ read }) => input.has(read.doc.docId));
       publish(port, view, prepared, result.families.filter(({ versions }) =>
-        versions.every(({ renditions }) => renditions.every((id) => input.has(id)))));
+        versions.every(({ renditions }) => renditions.every((id) => input.has(id)))), attachments);
     }
   }
 }
@@ -423,8 +469,7 @@ export async function familyRound(port: Port, view: ReturnType<typeof familyView
       }
       const result = await prepare(port, component, latest);
       if (!result) continue;
-      const proven = new Set(result.comparisons.map(({ read }) => read.doc.docId));
-      if (result.unclear.length || result.comparisonCandidates.some(([id]) => !proven.has(id))) pending.push(result);
+      if (result.unclear.length || result.canAttach) pending.push(result);
       else publish(port, view, result);
     }
     await settleSlices(port, view, pending);

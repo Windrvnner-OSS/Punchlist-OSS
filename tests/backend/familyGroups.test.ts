@@ -7,7 +7,9 @@ const view = { sight: new Map(), closed: new Set<string>() };
 
 function doc(docId: string, rel = docId + '.pdf', fields: Partial<DocRecord> = {}) {
   const name = rel.split('/').at(-1)!;
-  return evidenceOf({ docId, hash: docId, name, folder: '', rel, size: 10, ...fields }, view, 'mdy')!;
+  return evidenceOf({ docId, hash: docId, name, folder: '', rel, size: 10, ...fields }, view, {
+    order: 'mdy', lastCompactYear: 2027,
+  })!;
 }
 
 // Provisional fixture budget. Task 8 measures the room budget.
@@ -40,6 +42,14 @@ it('ranks overlap, breaks ties by IDs, caps both endpoints and preserves indepen
 
 it.each([
   ['dated siblings', ['Harbor/01 12312024/Signed.pdf', 'Harbor/01 01312025/Marked.docx'], [['a', 'b']]],
+  ['dated siblings with renditions', [
+    'Harbor/01 12312024/Alpha.docx', 'Harbor/01 12312024/Alpha.pdf',
+    'Harbor/01 01312025/Beta.docx', 'Harbor/01 01312025/Beta.pdf',
+  ], [['a', 'b', 'c', 'd']]],
+  ['deep branches with renditions', [
+    'Bay/2024-12-31/Set/One.docx', 'Bay/2024-12-31/Set/One.pdf',
+    'Bay/2025-01-31/Set/Two.docx', 'Bay/2025-01-31/Set/Two.pdf',
+  ], [['a', 'b', 'c', 'd']]],
   ['assorted dated siblings', [
     'Grove/2024-12-31/Meridian.pdf', 'Grove/2025-01-31/Meridian.docx',
     'Grove/2024-12-31/Beacon.pdf', 'Grove/2025-01-31/Beacon.docx',
@@ -52,6 +62,30 @@ it.each([
 ] as const)('proposes groups in %s', async (_layout, paths, groups) => {
   const proposeGroups = await propose();
   expect(proposeGroups(paths.map((rel, index) => doc('abcd'[index], rel))).groups).toEqual(groups);
+});
+
+it('keeps a dated lineage when a rendition also has a differently named copy', async () => {
+  const proposeGroups = await propose();
+  const docs = [
+    doc('a', 'Harbor/2024-12-31/Alpha.docx', {
+      copies: [{ folder: '', rel: 'Harbor/2024-12-31/Archive.docx', name: 'Archive.docx' }],
+    }),
+    doc('b', 'Harbor/2024-12-31/Alpha.pdf'),
+    doc('c', 'Harbor/2025-01-31/Beta.pdf'),
+  ];
+  expect(proposeGroups([docs[0], docs[2]]).pairs).toEqual([['a', 'c']]);
+  expect(proposeGroups(docs).groups).toEqual([['a', 'b', 'c']]);
+});
+
+it('keeps assorted documents separate across dated branches with renditions', async () => {
+  const proposeGroups = await propose();
+  const docs = ['2024-12-31', '2025-01-31'].flatMap((date, index) =>
+    ['Alpha', 'Beta'].flatMap((name) => ['docx', 'pdf'].map((extension) =>
+      doc(name + index + extension, `Grove/${date}/${name}.${extension}`))));
+  expect(proposeGroups(docs).groups).toEqual([
+    ['Alpha0docx', 'Alpha0pdf', 'Alpha1docx', 'Alpha1pdf'],
+    ['Beta0docx', 'Beta0pdf', 'Beta1docx', 'Beta1pdf'],
+  ]);
 });
 
 it('uses copy paths, stated lineage and property titles while excluding equal hashes', async () => {

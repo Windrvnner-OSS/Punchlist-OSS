@@ -15,12 +15,12 @@ type PathInputs = Pick<DocRecord, 'docId' | 'folder' | 'rel' | 'name'>;
 type Place = Pick<PathInputs, 'folder' | 'rel'>;
 type Snapshot = (PathInputs & { copies: Place[]; evidence: string })[];
 
-// Journal records and their nested proposals can change in place.
+// Journal records and their nested evidence can change in place.
 function familyEvidence(record: DocRecord): string {
-  const { relations, stated, properties, times, copies, summary, undescribed, relationAttempt } = record;
+  const { stated, properties, times, copies, summary, undescribed } = record;
   return JSON.stringify([
-    relations, stated, properties, times, copies?.map((copy) => copy.times),
-    summary !== undefined, undescribed, relationAttempt,
+    stated, properties, times, copies?.map((copy) => copy.times),
+    summary !== undefined, undescribed,
   ]);
 }
 

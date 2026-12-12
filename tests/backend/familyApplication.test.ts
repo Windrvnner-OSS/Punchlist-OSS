@@ -139,14 +139,18 @@ it.each([[word, pdf], [pdf, word]])('pools validated issues across renditions %j
 });
 
 it.each([
+  'relationFamilies', 'runRelations', 'retainedRelations', 'relationRead', 'relationRound', 'documentNeighbours',
   'datedFamilies', 'markedFamilies', 'namedRelation', 'seriesWords', 'instrumentWords', 'relationWords',
   'CADENCE', 'subjectWords', 'filingNote', 'runningPeriod', 'periodCue', 'partWords', 'MARK_', 'documentRelations',
 ])('has removed the old family rule %s', async (symbol) => {
   const { readFile, readdir } = await import('node:fs/promises');
-  const paths = ['families.ts', 'documentDates.ts', '../control.ts', '../controlEntries.ts'];
+  const paths = [
+    'families.ts', 'blacklines.ts', 'ai.ts', 'documentDates.ts', 'documents.ts', 'familyEvidence.ts',
+    '../control.ts', '../controlEntries.ts',
+  ];
   const sources = await Promise.all(paths.map((path) => readFile(`src/backend/${path}`, 'utf8')));
   expect(sources.join('\n')).not.toMatch(new RegExp(`\\b${symbol}`));
-  expect(await readdir('src/backend')).not.toContain('documentRelations.ts');
+  expect(await readdir('src/backend')).not.toContain(symbol + '.ts');
 });
 
 it.each([word, pdf])('accepts drops from either current rendition', (rec) => {

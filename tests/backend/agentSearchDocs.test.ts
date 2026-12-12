@@ -14,8 +14,8 @@ import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
-import { documentDescription, sameDocument } from './documentReplies';
-import { markedAgainst } from './comparisonFixture';
+import { documentDescription } from './documentReplies';
+import { markedAgainst, revisions } from './comparisonFixture';
 import type { DocRecord } from '../../src/backend/documents';
 
 type Call = { model: string; system?: string; prompt: string };
@@ -31,7 +31,7 @@ function roomWith(revisedNumber: number): DocRecord[] {
   const comparison = {
     ...doc(31, `Turbine warranty ${two(revisedNumber)} (blackline).pdf`),
     ...documentDescription('Comparison against an unavailable original'),
-    relations: markedAgainst(revised),
+    ...markedAgainst(revised),
   };
   Object.assign(revised, documentDescription('Clean revised warranty'));
   return [...warranties, comparison, ...Array.from({ length: 30 }, (_v, i) => doc(i + 40, `Permit ${two(i + 1)}.pdf`))];
@@ -290,10 +290,10 @@ it('keeps draft families and secondary presentation within the scored segment', 
     doc(103, 'Credit Agreement (draft 3).pdf'),
   ];
   for (const draft of clean) Object.assign(draft, documentDescription('Credit agreement revision'));
-  clean[0].relations = sameDocument(clean[1].docId, clean[2].docId);
+  Object.assign(clean[0], { decision: revisions(...clean.map(({ docId }) => docId)) });
   const blacklines = [
     doc(104, 'Guarantee blackline.pdf'), doc(105, 'Lease blackline.pdf'), doc(106, 'Side letter blackline.pdf'),
-  ].map((record) => ({ ...record, ...documentDescription('Marked comparison'), relations: markedAgainst() }));
+  ].map((record) => ({ ...record, ...documentDescription('Marked comparison'), ...markedAgainst() }));
   const ties = [doc(109, 'A side memo.pdf'), doc(108, 'A side memo.pdf')];
   const ordinary = doc(107, 'Credit Summary.pdf');
   const room = [...ROOM, ...clean, ...blacklines, ...ties, ordinary];

@@ -39,7 +39,6 @@ export function visibleFamily(family: Family, hidden: { has(docId: string): bool
     latestVersionId,
     lastCompleteVersionId: versions?.find(({ id }) => id === family.lastCompleteVersionId)?.id,
     name: familyName(drafts),
-    edges: family.edges?.filter(({ from, to }) => !hidden.has(from) && !hidden.has(to)),
   };
 }
 
@@ -113,23 +112,6 @@ export function familyBlock(
   return heading.join('\n');
 }
 
-function relationReasons(
-  family: Family, byId: ReadonlyMap<string, DocRecord>, closed: ReadonlyMap<string, string>,
-): Map<string, Set<string>> {
-  const reasons = new Map<string, Set<string>>();
-  if (family.drafts.some(({ docId }) => closed.has(docId))) return reasons;
-  for (const { from, reason } of family.edges ?? []) {
-    if (!reason) continue;
-    // A free-text rationale can mention candidates the model did not propose as drafts.
-    const candidates = byId.get(from)?.relations?.candidates;
-    if (closed.size && (!candidates || candidates.some((id) => closed.has(id)))) continue;
-    const visible = reasons.get(from) ?? new Set<string>();
-    visible.add(reason);
-    reasons.set(from, visible);
-  }
-  return reasons;
-}
-
 function historyDrafts(family: Family) {
   if (!family.versions) return family.drafts.map((draft) => ({ draft }));
   const drafts = new Map(family.drafts.map((draft) => [draft.docId, draft]));
@@ -151,13 +133,11 @@ function listedFamily(
   family: Family, byId: ReadonlyMap<string, DocRecord>,
   view: { closed: ReadonlyMap<string, string>; room: string; placeOf: (record: DocRecord) => DocPlace | undefined },
 ): DraftFamily {
-  const reasons = relationReasons(family, byId, view.closed);
   return {
     name: family.name, mode: family.linked ? 'linked' : 'auto',
     drafts: historyDrafts(family).map(({ draft, ...version }) => {
       const record = byId.get(draft.docId)!;
       const clues = draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room);
-      for (const text of reasons.get(draft.docId) ?? []) clues.push({ kind: 'Draft relation', text });
       return {
         ...version, docId: draft.docId, path: shownPath(view.placeOf(record) ?? record, view.room),
         current: draft.current, gone: draft.gone, clues,

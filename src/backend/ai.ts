@@ -91,10 +91,8 @@ import { readAfterEachAnswer } from './openCheck';
 import { roundFor, workShare, type CheckRoundPort } from './checkRoundJoin';
 import { roundYield } from './checkRoundYield';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
-import { checkedRelations, documentRelationRead } from './relationRead';
 import { documentReadState } from './documentReadState';
 import { descriptionAttempts } from './descriptionAttempts';
-import { relationRounds } from './relationRound';
 import { descriptionClaim, descriptionSchedule, type DescriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
@@ -119,25 +117,24 @@ import {
 import { unavailableSource } from './presence';
 import { verifyEvidence, verifyLook } from './verifyEvidence';
 import {
-  comparisonDrafts, retainedComparisonPairs, selectComparisonEvidence,
+  comparisonDrafts, selectComparisonEvidence,
 } from './comparisonEvidence';
 import { explicitChatDocuments } from './chatEvidence';
 import {
   followUpEvidence, memoEvidenceAvailable, memoSummaryReadFailure, readWithEvidence,
 } from './readEvidence';
 import { readDocumentRounds } from './documentReadRounds';
-import { issuesListFile, modelSourceLoading } from './modelSourceLoading';
+import { issuesListFile, modelSourceLoading, sightedRecords } from './modelSourceLoading';
 import { modelDocumentListing } from './modelDocumentListing';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { findingWithText, issuesListSortPrompt } from './issuesListSortPrompt';
 import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
-import { documentNeighbours, neighbourRecords } from './documentNeighbours';
 import {
   emptyMeaningRanking, interleave, rankChatDocuments, rankMeaning, type DocumentRanking,
 } from './meaningRanking';
-import type { DocPlace, DocRecord, DocumentRelations, Review } from './documents';
+import type { DocPlace, DocRecord, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
@@ -165,7 +162,7 @@ import {
   askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare, type Compare,
 } from './sameSplit';
 import { comparisonQuota } from './comparisonQuota';
-import { distinctWordOverlap, searchTerms } from '../domain/words';
+import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE } from './agentPrompts';
 import { readReplyKeys, readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
@@ -177,7 +174,7 @@ import {
 } from './searchMemo';
 import type { FamilyDecision } from './families';
 import {
-  cleanDrafts, againstOf, pendingRelations, type Against, type ComparisonPairs,
+  cleanDrafts, againstOf, type Against, type ComparisonPairs,
 } from './blacklines';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
 import {
@@ -267,7 +264,7 @@ import { awayDocuments, awayReason, closedDocuments, closedWhy } from './checkAw
 import { isDocumentAccessFailure, readDocumentAccess } from './documentAccess';
 import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
-import { asData, asRecord, asRecords, DATA_RULE, withDataRule } from './documentData';
+import { asData, asRecord, asRecords, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
@@ -301,9 +298,8 @@ export interface AiDocs extends EvidenceDocuments {
   familyMarkup?(dealId: string, docId: string): Promise<ChangeList | null>;
   familyJournal?(dealId: string): Journal;
   appendFamily?(dealId: string, line: FamilyObservation): void;
-  familyView?(dealId: string, journal: Journal): ReturnType<ReturnType<typeof familyViews>>;
+  familyView(dealId: string, journal?: Journal): ReturnType<ReturnType<typeof familyViews>>;
   closedFamilyDrafts?(dealId: string, ids: string[]): ReadonlyMap<string, string>;
-  familyDecisions?(dealId: string): readonly FamilyDecision[] | undefined;
   placesOnDeal?(dealId: string): (record: DocRecord) => DocPlace[];
   closedPlaceOnPc?(dealId: string): (place: DocPlace) => string | null;
   confirmPresent?: ConfirmPresent;
@@ -323,8 +319,6 @@ export interface AiDocs extends EvidenceDocuments {
   describe?(dealId: string, docId: string, review: Review): void;
   /** note a failed try to describe a document, so that every PC counts it; without it the tries are counted for this run of the app only */
   undescribed?(dealId: string, docId: string): void;
-  relate?(dealId: string, docId: string, relations: DocumentRelations, round?: string[]): void;
-  unrelated?(dealId: string, docId: string): void;
   /** this PC's index of every word in each document; without it a document is found by its path, most-used words and summary */
   wordIndex?: WordIndex;
   /** whether this PC is indexing the deal's folders now; without it, never */
@@ -727,9 +721,6 @@ function unreadChecks<Args extends unknown[], Value>(read: (...args: Args) => Pr
   };
 }
 
-// Provisional default pending the deal-scale candidate recall test.
-const RELATION_NEIGHBOUR_DEFAULT = 10;
-
 export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -850,7 +841,7 @@ export function nodeAi(o: AiOptions) {
     { kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input }: Ask,
     keys: string[] = [], replyKind = kind,
   ): Promise<string> => {
-    const b = kind === 'describe' || kind === 'relation' || kind === 'family' ? undefined : budget.getStore();
+    const b = kind === 'describe' || kind === 'family' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
     const tries = reasonedTries(first);
@@ -1529,14 +1520,14 @@ export function nodeAi(o: AiOptions) {
   /** whether a document may be described now: no description, not queued, and not resting after failed tries */
   function canDescribe(dealId: string, record: DocRecord, now: number): boolean {
     if (record.summary !== undefined || asked.has(descriptionKey(dealId, record.docId))) return false;
-    return documentReads.decision(dealId, record, 'description', now).state === 'ready';
+    return documentReads.decision(dealId, record, now).state === 'ready';
   }
   /** what a description round's groups use of this backend (descriptionRound.ts) */
   const describing: DescriptionPort = {
     records: (dealId) => o.docs.records(dealId), shared: () => !!o.shared, claimedElsewhere, claim, release,
     attempt: attempts.failure,
     ready: (id, record) => documentReads.active(id) && !halted() && !stoppedNow()
-      && documentReads.decision(id, record, 'description', Date.parse(clock())).state === 'ready',
+      && documentReads.decision(id, record, Date.parse(clock())).state === 'ready',
     missing: (error) => codeOf(error) === SOURCE_GONE,
     send: async (dealId, id) => {
       const model = (await models()).fast;
@@ -1549,9 +1540,7 @@ export function nodeAi(o: AiOptions) {
   const descriptionQueue = descriptionSchedule(describing, {
     hold: (dealId, id) => asked.add(descriptionKey(dealId, id)),
     unhold: (dealId, id) => asked.delete(descriptionKey(dealId, id)),
-    relate: (dealId, ids, probes) => o.docs.familyView
-      ? Promise.resolve() : runRelations(dealId, ids, probes),
-    next: (dealId, ids) => documentReads.admit(dealId, [], ids, false),
+    next: (dealId) => documentReads.request(dealId),
     start: descriptionWork,
     stopped: () => halted() || !!stoppedNow(),
   });
@@ -1559,23 +1548,25 @@ export function nodeAi(o: AiOptions) {
     records: (id) => {
       const records = o.docs.records(id);
       attempts.prune(id, records);
-      return neighbourRecords(o.docs, id, records);
+      const closed = o.docs.closedPlaceOnPc?.(id);
+      const places = o.docs.placesOnDeal?.(id);
+      return sightedRecords(o.docs, id, records).filter((record) => {
+        const copies = record.copies?.filter(({ folder }) => folder === ATTACHED) ?? [];
+        return (places?.(record) ?? [record, ...copies]).some((place) =>
+          place.folder === ATTACHED || !closed || closed(place) === null);
+      });
     },
     now: () => Date.parse(clock()), stopped: () => halted(),
     liveDeal: async (id) => (await dealIds()).includes(id),
-    describes: () => !!o.docs.describe, relates: () => !o.docs.familyView && !!o.docs.relate, failed: attempts.failure,
+    describes: () => !!o.docs.describe, failed: attempts.failure,
     held: (dealId, id) => asked.has(descriptionKey(dealId, id)), later: (work) => later(work),
-    enqueue: (id, { descriptions, relations, probes }) => descriptionQueue.enqueue(id, descriptions, relations, probes),
+    enqueue: (id, { descriptions }) => descriptionQueue.enqueue(id, descriptions),
     deadline: (id, at) => reportSweeps.setReadDeadline(id, at),
-    changed: (id) => {
-      kinds.delete(id);
-      reportsSoon(id);
-    },
   });
   const familyRuns = new Map<string, Promise<void>>();
   function familiesSoon(dealId: string) {
     const { familyJournal, familyView, appendFamily, wholeDocumentText, familyMarkup } = o.docs;
-    if (!familyJournal || !familyView || !appendFamily || !wholeDocumentText || !familyMarkup
+    if (!familyJournal || !appendFamily || !wholeDocumentText || !familyMarkup
       || halted() || o.docs.indexing?.(dealId) || familyRuns.has(dealId)) return;
     const run = descriptionWork(dealId, async () => {
       await familyRound({
@@ -1610,10 +1601,9 @@ export function nodeAi(o: AiOptions) {
     familyRuns.set(dealId, run);
   }
   function describeSoon(dealId: string, ids: string[]) {
-    documentReads.admit(dealId, ids, ids, true);
+    documentReads.admit(dealId, ids);
     familiesSoon(dealId);
   }
-  const relateSoon = (dealId: string, ids: string[]) => documentReads.admit(dealId, [], ids, true);
   function descriptionWork(dealId: string, work: () => Promise<void>) {
     const run = checklistRun.exit(() => withoutSignInRequest(() => withHostStop(o.stopping,
       () => costs.outsideRun(() => logged('describe', dealId, work)))))
@@ -1654,15 +1644,14 @@ export function nodeAi(o: AiOptions) {
     if (!all.length) return;
     const shut = shutDocuments(dealId, all.map((r) => r.docId));
     const room = searchRoom(dealId, all);
-    const { pairs, pending } = kindsForRoom(dealId, room);
-    const { docs, deferred, earlier, familyOf } = reportCandidates(
-      all, { where: roomPath, shut, blacklines: pairs, pending }, room.links ?? [],
-      o.docs.familyDecisions?.(dealId), o.docs.goneRecords?.(dealId),
+    const { pairs } = kindsForRoom(dealId, room);
+    const { docs, earlier, familyOf } = reportCandidates(
+      all, { where: roomPath, shut, blacklines: pairs }, room.links ?? [],
+      room.decisions, o.docs.goneRecords?.(dealId),
     );
     const records = new Map(all.map((record) => [record.docId, record]));
     const familyPresence = (id: string) =>
       reportFamilyPresence(dealId, familyOf.get(id), records, () => o.docs.attachedRoom(dealId));
-    if (deferred.length) documentReads.admit(dealId, deferred, deferred, false);
     const m = await models();
     await sweepReports({
       dealId, docs, earlier,
@@ -1737,56 +1726,7 @@ export function nodeAi(o: AiOptions) {
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);
     return by;
   };
-  const neighbours = documentNeighbours({
-    records: (dealId) => neighbourRecords(o.docs, dealId),
-    pathOf: whereIn,
-    meaning: o.meaning,
-    keywordScores: (dealId, query, records) => scores(dealId, records, new Set(searchTerms(query)), false),
-  });
   const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
-
-  const relationScreened = new AsyncLocalStorage<{ queued: boolean }>();
-  const relationRecords = (dealId: string) => neighbourRecords(o.docs, dealId);
-  const runRelations = relationRounds({
-    records: relationRecords,
-    claimed: (dealId, id, run) => {
-      const key = `relate:${id}`;
-      return claimed(key, () => undefined, async () => {
-        if (!(await claimedElsewhere(dealId, [key])).has(key)) await run();
-      })(dealId);
-    },
-    read: documentRelationRead({
-      records: relationRecords,
-      candidates: (dealId, doc) => neighbours.candidatesOf(dealId, doc, RELATION_NEIGHBOUR_DEFAULT),
-      links: linkReads,
-      confirmPresent: o.docs.confirmPresent,
-      model: async () => (await models()).fast,
-      reader: relationReader,
-      stopped: () => !!stoppedNow(),
-    }),
-    relate: (dealId, id, proposal, round) => o.docs.relate?.(dealId, id, proposal, round),
-    missed: (dealId, id) => o.docs.unrelated?.(dealId, id),
-    decision: (dealId, record) => documentReads.decision(
-      dealId, record, record.relations ? 'comparison' : 'relation', Date.parse(clock()),
-    ),
-    stopped: (id) => !documentReads.active(id) || halted() || !!stoppedNow(),
-    stoppedError: isStopCut,
-    unreachable,
-    failure: (id, error) => keptFailure('document relation', id, error),
-  });
-
-  function relationReader(model: string) {
-    return {
-      input: inLimit(model), output: outLimit(model), system: `${JSON_ONLY}\n\n${DATA_RULE}`,
-      ask: async (prompt: string, shown: ReadonlySet<string>) => {
-        const keys = ['same', 'comparison', 'reason'];
-        const checked = (raw: unknown) => checkedRelations(raw, shown);
-        const unusable = (text: string) => checked(json(text, ...keys)) ? false : 'Unusable document relation reply';
-        const input = { kind: 'relation', model, prompt, system: JSON_ONLY, split: true, strict: true, unusable };
-        return checked(await askJson(input, keys, undefined, false))!;
-      },
-    };
-  }
 
   function draftsInOrder(
     dealId: string, all: DocRecord[], order: DocRecord[], context = searchRoom(dealId, all),
@@ -1797,9 +1737,10 @@ export function nodeAi(o: AiOptions) {
   }
 
   function searchRoom(dealId: string, records = o.docs.records(dealId)) {
+    const { decisions, projected } = o.docs.familyView(dealId);
     return {
       records, snapshot: search.fullSnapshot(dealId, records), links: linkReads(dealId),
-      decisions: o.docs.familyDecisions?.(dealId),
+      decisions, outcomes: projected,
     };
   }
   /** Each blackline's clean draft id, or false when it stands alone. */
@@ -1809,53 +1750,44 @@ export function nodeAi(o: AiOptions) {
   interface Kinds {
     snapshot: ReturnType<typeof searchRoom>['snapshot'];
     links: ReturnType<typeof kindLinks>;
-    decisions?: readonly FamilyDecision[];
+    decisions: readonly FamilyDecision[];
     pairs: ComparisonPairs;
-    outcomes: ReturnType<ReturnType<typeof familyViews>>['projected'] | undefined;
+    outcomes: ReturnType<ReturnType<typeof familyViews>>['projected'];
     comparisons: ReturnType<typeof comparisonEntries>;
     against: Map<string, Against>;
     secondary: Set<string>;
-    pending: Set<string>;
     gone: ReturnType<typeof snapshotOf>;
-    descriptionConfigured: boolean;
     cleanRecords: ReturnType<typeof cleanRecordsMemo>;
   }
   const kinds = new Map<string, Kinds>();
   /** Blackline provenance uses the same document snapshot as draft grouping. */
   function kindsForRoom(dealId: string, room: ReturnType<typeof searchRoom>) {
-    const { records, snapshot, links, decisions } = room;
+    const { records, snapshot, links, decisions, outcomes } = room;
     const had = kinds.get(dealId);
     const gone = o.docs.goneRecords?.(dealId) ?? [];
-    const outcomes = comparisonOutcomes(dealId);
-    const descriptionConfigured = !!o.docs.describe;
     if (links !== null && had?.snapshot === snapshot && had.decisions === decisions
       && had.outcomes === outcomes && sameKindLinks(had.links, links)
-      && had.descriptionConfigured === descriptionConfigured && sameSnapshot(had.gone, gone)) return had;
+      && sameSnapshot(had.gone, gone)) return had;
     const all = [...records, ...gone];
-    const pairs = cleanDrafts(all, decisions, outcomes, links ?? []);
+    const pairs = cleanDrafts(decisions, outcomes, links ?? []);
     const goneIds = new Set(gone.map(({ docId }) => docId));
     const against = againstOf(all, pairs, links ?? [], goneIds, decisions, outcomes);
-    const pending = pendingRelations(records, !outcomes && descriptionConfigured, Date.parse(clock()),
-      (record) => attempts.failure(dealId, record));
-    const secondary = new Set(pending);
+    const secondary = new Set<string>();
     for (const [id, provenance] of against) {
       if (provenance !== 'own' || typeof pairs.get(id) === 'object') secondary.add(id);
     }
     const current = {
-      snapshot, decisions, links: kindLinks(links ?? []), pairs, outcomes, against, secondary, pending,
+      snapshot, decisions, links: kindLinks(links ?? []), pairs, outcomes, against, secondary,
       comparisons: comparisonEntries(outcomes),
-      gone: snapshotOf(gone), descriptionConfigured, cleanRecords: cleanRecordsMemo(pairs),
+      gone: snapshotOf(gone), cleanRecords: cleanRecordsMemo(pairs),
     };
     return links === null ? current : rememberDeal(kinds, dealId, current);
   }
   const mainIn = (sent: Sent[], source: Source) => hasMainSource(sent, source, (dealId) => kindsOf(dealId).secondary);
-  function comparisonOutcomes(dealId: string) {
-    const { familyView, familyJournal } = o.docs;
-    return familyView && familyJournal ? familyView(dealId, familyJournal(dealId)).projected : undefined;
+  function retainedPairs(dealId: string) {
+    const { decisions, projected } = o.docs.familyView(dealId);
+    return cleanDrafts(decisions, projected, linkReads(dealId) ?? []);
   }
-  const retainedPairs = (dealId: string) => retainedComparisonPairs(
-    o.docs, dealId, o.docs.familyDecisions?.(dealId), comparisonOutcomes(dealId), linkReads(dealId) ?? [],
-  );
   function cleanDraftsOf(dealId: string): Map<string, DocRecord> {
     const room = searchRoom(dealId);
     return kindsForRoom(dealId, room).cleanRecords(room.records);
@@ -4396,18 +4328,6 @@ export function nodeAi(o: AiOptions) {
   async function affects(
     dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[],
   ): Promise<Affected> {
-    const result = await screenArrivals(dealId, arrived, findings, items);
-    if (arrived.length) {
-      const screened = relationScreened.getStore();
-      if (screened) screened.queued = true;
-      relateSoon(dealId, arrived.map(({ docId }) => docId));
-    }
-    return result;
-  }
-
-  async function screenArrivals(
-    dealId: string, arrived: DocRecord[], findings: Raised[], items: ChecklistItem[],
-  ): Promise<Affected> {
     const out: Affected = { findings: new Map(), items: new Map(), unsaid: new Set() };
     if (!arrived.length || (!findings.length && !items.length)) return out;
     const fast = (await models()).fast;
@@ -4750,7 +4670,7 @@ export function nodeAi(o: AiOptions) {
     const shut = shutDocuments(dealId, records.map((r) => r.docId));
     const candidates = reportCandidates(
       records, { where: roomPath, shut, blacklines: cleanOf(dealId) },
-      linkReads(dealId) ?? [], o.docs.familyDecisions?.(dealId), o.docs.goneRecords?.(dealId),
+      linkReads(dealId) ?? [], o.docs.familyView(dealId).decisions, o.docs.goneRecords?.(dealId),
     );
     const readable = new Set(candidates.docs.map((r) => r.docId));
     const wanted = due.filter((r) => readable.has(r.docId)).slice(0, width);
@@ -6254,12 +6174,9 @@ export function nodeAi(o: AiOptions) {
     // a first pass is also when a deal's reports are swept, so a deal already checked, or a sweep that never
     // finished, is taken up
     firstPass: async (dealId: string) => {
-      const screened = { queued: false };
-      const result = await settled(() => withHostStop(o.stopping, () => relationScreened.run(
-        screened, () => pass(dealId),
-      )), thrownCheckFailure);
+      const result = await settled(() => withHostStop(o.stopping, () => pass(dealId)), thrownCheckFailure);
       if (result.ok) {
-        if (!screened.queued) relateSoon(dealId, []);
+        documentReads.admit(dealId, []);
         await documentReads.checking(dealId);
         familiesSoon(dealId);
         reportsSoon(dealId);

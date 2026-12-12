@@ -40,10 +40,11 @@ test('draft versions are grouped into a family, linked, unlinked and the current
   const v2 = byName[SECOND_REVISION];
   done(await pc.json('ask', '--message', READ_REVISIONS, '--deal', '1'));
   const findFamily = async () => done(await pc.json('families', '--document', v1.docId, '--deal', '1')).families[0];
-  const family = await until('the model to relate both revisions', findFamily, (row) => row?.drafts.length === 2);
+  const family = await until('both revisions to settle', findFamily, (row) => row?.drafts.length === 2);
   const names = family.drafts.map((draft: { path: string }) => path.basename(draft.path));
   expect([...names].sort()).toEqual([FIRST_REVISION, SECOND_REVISION]);
-  expect(family.name).toBe(names.join(' / '));
+  // Task 3 of the family plan: the label is the members' shared name with the written dates removed.
+  expect(family.name).toBe('Credit Agreement.pdf');
   expect(family.drafts[0].clues.map((clue: { kind: string }) => clue.kind)).toEqual(
     expect.arrayContaining(['File name', 'Folder', 'created', 'modified']));
   done(await pc.json('set', 'current', '--doc', v1.docId, '--deal', '1'));

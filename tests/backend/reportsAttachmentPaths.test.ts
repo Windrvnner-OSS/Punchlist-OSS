@@ -13,8 +13,8 @@ function reportWithLateComparison(
   return ({ prompt }: { prompt: string }) => {
     if (!prompt.includes('is a report by an outside advisor')) {
       const picked = prompt.includes(`${report.docId}:`);
-      // The relation arrives after the sweep has picked the file.
-      if (picked) records[0] = { ...report, relations: markedAgainst(clean) };
+      // The comparison outcome arrives after the sweep has picked the file.
+      if (picked) records[0] = { ...report, ...markedAgainst(clean) };
       return { reports: picked ? [report.docId] : [], unsure: [] };
     }
     const rejected = namedUngiven(unrelated).test(prompt);

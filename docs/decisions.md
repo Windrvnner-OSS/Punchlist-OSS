@@ -510,12 +510,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   for raising or reassessing a finding. The quick-check citation rules still apply (#2098).
 - Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC and names the
   missing evidence (#1430).
-- With descriptions configured, a PDF stays secondary and out of report candidates while its relation read is
-  pending, through the active stage's retry budget. It stays searchable (#434).
-- Decision: Exhaustion lifts pending treatment. Each later eligible relation round allows one probe per exhausted
-  document without renewing its budget. A successful relation clears its attempt count (#434).
-- An unresolved relation is retried on an eligible round with new visible IDs. A failed read retries after its
-  rest and keeps the last successful proposal and roster (#434).
 - Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
   deferred for room, and does not present the evidence as complete (#417).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
@@ -544,7 +538,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document's description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
-- Decision: The earliest waiting description or relation retry wakes each deal. Recovery includes already attempted
+- Decision: The earliest waiting description retry wakes each deal. Recovery includes already attempted
   non-PDFs and attached arrivals (#434).
 - Decision: Back-off ends at the earlier of the remote and locally first-seen deadlines. A remote attempt time more
   than one rest behind first sighting is ignored (#434).

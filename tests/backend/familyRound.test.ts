@@ -192,3 +192,18 @@ it('narrows nomination when a folder is removed from the shared deal', () => {
   expect(view(journal, ['Jan', 'Feb', 'Removed']).components[0].input).toEqual(['a', 'b', 'c']);
   expect(view(journal, ['Jan', 'Feb']).components[0].input).toEqual(['a', 'b']);
 });
+
+it.each([130, 200])('notes every member when a work limit leaves %i documents separate', async (length) => {
+  const { installErrorNotes } = await import('../../src/ports/errorNotes');
+  const notes: string[] = [];
+  const docs = Array.from({ length }, (_, index) => evidence('member-' + index, index + '/Agreement.pdf'));
+  installErrorNotes(({ text }) => notes.push(text));
+  try {
+    familyComponents(docs);
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(notes).toHaveLength(1);
+  expect(notes[0]).toContain('work limit');
+  for (const { docId } of docs) expect(notes[0]).toContain('"' + docId + '"');
+});

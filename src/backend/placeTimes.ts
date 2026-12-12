@@ -11,19 +11,6 @@ export function takeDescription(record: DocRecord, line: DocLine): void {
   delete record.undescribed;
 }
 
-/** A failed relation read does not replace the last successful proposal. */
-export function takeRelations(record: DocRecord, line: DocLine): void {
-  if (line.relations) {
-    if (line.relationRound !== undefined) record.relationRound = line.relationRound;
-    record.relations = line.relations;
-    if (line.relations.comparison?.revised !== null) delete record.relationRound;
-    delete record.relationAttempt;
-  } else if (line.relationTried !== undefined && (!record.relations || record.relations.comparison?.revised === null)
-    && line.relationTried >= (record.relationAttempt?.tries ?? 0)) {
-    record.relationAttempt = { tries: line.relationTried, at: line.at };
-  }
-}
-
 /** #1661: A failed send is one more in a row; a send that went through ends the row. */
 export function takeSend(record: DocRecord, line: DocLine): void {
   if (line.sentOk) delete record.failedSends;

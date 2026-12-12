@@ -739,13 +739,6 @@
       "count": 1
     }
   ],
-  "tests/backend/relationReadScale.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 60000,
-      "count": 1
-    }
-  ],
   "tests/backend/searchRelevance.test.ts": [
     {
       "kind": "test",

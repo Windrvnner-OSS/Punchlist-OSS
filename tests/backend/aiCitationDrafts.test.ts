@@ -75,7 +75,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
 
   it(title, async () => {
     const BLU = doc(88, 'Credit Agreement (blackline).pdf', {
-      summary: 'Lock-up ratio changes.', relations: markedAgainst(FA),
+      summary: 'Lock-up ratio changes.', ...markedAgainst(FA),
     });
     const only = setup(
       (c) => ({

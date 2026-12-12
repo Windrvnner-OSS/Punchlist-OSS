@@ -634,7 +634,7 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 ## Documents and indexing
 
 The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.ts`, `officeMacro.ts`,
-`officeText.ts`, `wordIndex.ts`, `documentNeighbours.ts`, `relationRead.ts`, `relationRound.ts`, `families.ts`,
+`officeText.ts`, `wordIndex.ts`, `familyRound.ts`, `families.ts`,
 `blacklines.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
@@ -737,10 +737,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   journal files. The outcome must match the current component and its evidence. A late score can reopen an accepted
   or kept-separate outcome when it contradicts the checked evidence. A person's links override automatic grouping,
   and each PC projects the result through its own access.
-- **Document reads share a retry policy.** The active description or relation stage supplies its absolute attempt
-  count. One timer per deal tracks the earliest waiting retry. The watcher rebuilds that deadline from saved
-  attempts, and deal deletion clears it. A dispatch without progress waits for a watcher tick unless the attempt
-  or stage changes. A later eligible relation round can probe exhaustion (#434).
+- **Descriptions share a retry policy.** One timer per deal tracks the earliest waiting retry. The watcher
+  rebuilds that deadline from saved attempts, and deal deletion clears it. A dispatch without progress waits
+  for a watcher tick unless the attempt changes (#434).
 - **Comparisons keep their side roles.** `familyComparisons.ts` verifies full and changed-pages-only attachments.
   `blacklines.ts` uses the clean later draft as a reading dependency when present and records verified
   comparison-only backing separately. The [provenance rules](blackline-provenance-design.md) cover source gates,

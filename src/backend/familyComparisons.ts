@@ -14,7 +14,7 @@ const PROVISIONAL_SIDE_COVERAGE = 0.8;
 const PROVISIONAL_CHANGED_PAGE_SHARE = 0.5;
 
 type Scope = ComparisonProposal['scope'];
-type CheckedComparison = {
+export type CheckedComparison = {
   read: Read;
   signature: string;
   scope: Scope;
@@ -156,9 +156,13 @@ function changedDraftPages(original: Read, clean: Read) {
   return { removed, inserted, shared: [...before].filter((page) => after.has(page)) };
 }
 
+function pdfSides(candidate: Read, clean: Read, original: Read) {
+  return propertiesAgree(candidate, clean) && propertiesAgree(candidate, original)
+    && !conflicts(candidate, clean) && older(original, clean);
+}
+
 function pdfScope(candidate: Read, clean: Read, original: Read): Scope | undefined {
-  if (wordFile(candidate.doc) || !propertiesAgree(candidate, clean) || !propertiesAgree(candidate, original)
-    || conflicts(candidate, clean) || !older(original, clean)) return;
+  if (!pdfSides(candidate, clean, original)) return;
   const { removed, inserted, shared } = changedDraftPages(original, clean);
   if (!removed.length || !inserted.length || !candidate.text?.pages?.length) return;
   const pages = candidate.text.pages.map((page) => ' ' + tokens(page).join(' ') + ' ');
@@ -236,6 +240,49 @@ export function checkComparisons(checked: readonly CheckedPair[], grouped: Group
   }
   const verified = new Set(comparisons.map(({ read }) => id(read)));
   return { comparisons: [...comparisons, ...pdfs.filter(({ read }) => !verified.has(id(read)))], marked };
+}
+
+// #2098: Word pages are available on demand. A shown pair can still pass the covering check on re-read.
+export function needsComparisonPages(checked: readonly CheckedPair[], candidates: readonly (readonly string[])[]) {
+  const reads = new Map(checked.flat().map((read) => [id(read), read]));
+  const sides = new Map<string, Read[]>();
+  for (const [candidate, side] of candidates) {
+    const draft = reads.get(side);
+    if (!draft || hasMarkup(draft)) continue;
+    const list = sides.get(candidate) ?? [];
+    list.push(draft);
+    sides.set(candidate, list);
+  }
+  for (const [candidate, drafts] of sides) {
+    const read = reads.get(candidate);
+    if (read?.doc.extension.toLowerCase() !== '.pdf' || drafts.length !== 2) continue;
+    if (!drafts.some((draft) => wordFile(draft.doc) && !draft.text?.pages)) continue;
+    const [first, second] = drafts;
+    if (pdfSides(read, first, second) || pdfSides(read, second, first)) return true;
+  }
+  return false;
+}
+
+// #2098: A page subset may be an excerpt. Require a proposal, matching properties and one containing version.
+export function partialAttachments(checked: readonly CheckedPair[], grouped: Grouped): CheckedComparison[] {
+  const versions = new Map(grouped.versions.flatMap((ids) => ids.map((member) => [member, ids[0]] as const)));
+  const attachments: CheckedComparison[] = [];
+  for (const [read, neighbors] of neighborsOf(checked)) {
+    if (read.doc.extension.toLowerCase() !== '.pdf' || hasMarkup(read) || versions.has(id(read))) continue;
+    const containing = new Set<string>();
+    let clean: string | undefined;
+    for (const draft of neighbors) {
+      const version = versions.get(id(draft));
+      if (!version || hasMarkup(draft) || scopeAgainst(read, draft, false) !== 'partial') continue;
+      containing.add(version);
+      if (!conflicts(read, draft) && propertiesAgree(read, draft)) clean = version;
+    }
+    if (!clean || containing.size !== 1) continue;
+    attachments.push({
+      read, scope: 'partial', original: null, clean, signature: '', mayBackLatest: false,
+    });
+  }
+  return attachments;
 }
 
 function priorFamily(families: readonly FamilyDecision[], original: string) {

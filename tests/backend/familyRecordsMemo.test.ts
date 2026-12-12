@@ -5,7 +5,7 @@ import type { LinkRead } from '../../src/backend/familyLinks';
 import { familyFingerprint } from '../../src/backend/familyRound';
 import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 import { automaticFamilies } from '../../src/backend/families';
-import { familyDraftRefs, familyListing } from '../../src/backend/familyClues';
+import { familyDraftRefs } from '../../src/backend/familyClues';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { Mem } from '../adapters/memRepo';
@@ -22,7 +22,6 @@ beforeEach(() => {
 const folder = '/Room';
 const first = {
   docId: 'one', folder, name: 'SPA 2024-01-01.pdf', rel: 'SPA 2024-01-01.pdf', hash: 'first', size: 1,
-  relations: { same: ['two'], reason: 'Revision' },
 };
 const second = { docId: 'two', folder, name: 'SPA 2024-02-01.pdf', rel: 'SPA 2024-02-01.pdf', hash: 'second', size: 1 };
 
@@ -150,8 +149,8 @@ it('regroups when an attached document is renamed', () => {
   const attached = (docId: string, name: string) =>
     ({ docId, folder: ATTACHED, name, rel: `${docId}.pdf` }) as DocRecord;
   const records = [attached('a1', 'Side Letter v1.pdf'), attached('a2', 'Side Letter v2.pdf')];
-  records[0].relations = { same: ['a2'], reason: 'Revision' };
-  const paths = (list: DocRecord[]) => grouping.groupedFamilies('d1', list, [], []).families
+  const decisions = [cleanFamilyDecision([['a1'], ['a2']])];
+  const paths = (list: DocRecord[]) => grouping.groupedFamilies('d1', list, [], [], undefined, decisions).families
     .flatMap(({ drafts }) => drafts.map(({ path }) => path));
   const before = paths(records);
   expect(before).toHaveLength(2);
@@ -184,29 +183,11 @@ it('refreshes the listed latest version when only a peer outcome changes', async
   expect(after.drafts.find(({ current }) => current)?.docId).toBe(second.docId);
 });
 
-it('withholds a rationale when a non-family candidate is closed', () => {
-  const firstRecord = {
-    ...first,
-    relations: { same: ['two'], candidates: ['two', 'closed'], reason: 'The closed file supports this link' },
-  };
-  const closedRecord = { ...second, docId: 'closed', stated: { date: { page: 1, quote: 'Restricted date' } } };
-  const records = [firstRecord, second, closedRecord];
-  const grouped = searchMemo().groupedFamilies('deal', records, []);
-  const byId = new Map(records.map((record) => [record.docId, record]));
-  const reason = { kind: 'Draft relation', text: firstRecord.relations.reason };
-  const listing = (closed: ReadonlyMap<string, string>) =>
-    familyListing(grouped.families, byId, { closed, room: 'Attachments', placeOf: () => undefined });
-  const closed = new Map([['closed', 'Restricted']]);
-  expect(listing(closed)[0].drafts[0].clues).not.toContainEqual(reason);
-  expect(listing(new Map([['elsewhere', 'Other folder']]))[0].drafts[0].clues).toContainEqual(reason);
-  expect(listing(new Map([['two', 'Restricted']]))[0].drafts[0].clues).not.toContainEqual(reason);
-  expect(listing(new Map())[0].drafts[0].clues).toContainEqual(reason);
-});
-
 it('omits a closed draft’s stated date', () => {
   const firstRecord = { ...first, stated: { date: { page: 1, quote: 'Restricted date' } } };
   const records = [firstRecord, second];
-  const grouped = searchMemo().groupedFamilies('deal', records, []);
+  const decisions = [cleanFamilyDecision([['one'], ['two']])];
+  const grouped = searchMemo().groupedFamilies('deal', records, [], [], undefined, decisions);
   const byId = new Map(records.map((record) => [record.docId, record]));
   const closed = new Map([['one', 'Restricted']]);
   expect(familyDraftRefs(grouped.families[0], byId, { closed, room: 'Attachments' })[0].date).toBeNull();

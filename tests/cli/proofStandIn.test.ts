@@ -1,8 +1,13 @@
+import { indexWords } from '../../src/domain/words';
+import { evidenceOf } from '../../src/backend/familyEvidence';
+import { familyComponents } from '../../src/backend/familyRound';
+import { readFamilyPairs, settleFamilies } from '../../src/backend/familySettlement';
+import { pdfPageTexts } from '../../src/backend/pdfText';
 import { expect, test } from 'vitest';
 import { sha256 } from '../../src/domain/sha256';
 import { docIdFor } from '../../src/domain/documentId';
 import {
-  FIRST_REVISION_BYTES, FIRST_REVISION_ID, SECOND_REVISION, SECOND_REVISION_BYTES, SECOND_REVISION_ID,
+  FIRST_REVISION, SECOND_REVISION, FIRST_REVISION_BYTES, FIRST_REVISION_ID, SECOND_REVISION_BYTES, SECOND_REVISION_ID,
 } from './proof/documentScenario';
 import { standInScript } from './proof/standIn';
 import { hostModel } from '../../src/host/hostModel';
@@ -68,22 +73,6 @@ test('the proof describes only attached arrivals in the combined impact reply', 
   });
 });
 
-test('the proof relates the two fixture revisions by their shown IDs', () => {
-  const unrelated = 'doc_333333333333333333333333';
-  const evidence = (id: string, name: string) => `BEGIN DOCUMENT TEXT ${id}\n`
-    + JSON.stringify({ places: [{ name }] }) + `\nEND DOCUMENT TEXT ${id}`;
-  const subject = evidence(FIRST_REVISION_ID, 'Renamed original.pdf');
-  const other = evidence(SECOND_REVISION_ID, 'Renamed revision.pdf');
-  const side = evidence(unrelated, SECOND_REVISION);
-  const prompt = (candidates: string) =>
-    `Judge document relations.\n\nSubject:\n${subject}\n\nCandidates:\n${candidates}`;
-
-  expect(JSON.parse(standInScript({ prompt: prompt(`${side}\n${other}`) }))).toMatchObject({
-    same: [SECOND_REVISION_ID], comparison: null,
-  });
-  expect(JSON.parse(standInScript({ prompt: prompt(side) }))).toMatchObject({ same: [], comparison: null });
-});
-
 test('concurrent draft searches each read the folder they opened', async () => {
   const holder = tokenHolder({});
   holder.set('proof');
@@ -107,4 +96,19 @@ test('concurrent draft searches each read the folder they opened', async () => {
     const reply = await ask(folder, run.conversation);
     expect(JSON.parse(reply.text)).toEqual({ tool: 'read', docs: [file] });
   }
+});
+
+test('the proof PDFs settle as revisions from their paths and actual page text', async () => {
+  const pages = await Promise.all([FIRST_REVISION_BYTES, SECOND_REVISION_BYTES].map(pdfPageTexts));
+  const docs = [FIRST_REVISION, SECOND_REVISION].map((name, index) => evidenceOf({
+    docId: String(index), name, hash: String(index), folder: 'Room', rel: '02 Drafts/' + name,
+    size: 1, pages: pages[index].length, words: indexWords(pages[index].join(' ')),
+  }, { closed: new Set(), sight: new Map() }, 'mdy')!);
+  const components = familyComponents(docs);
+  expect(components).toHaveLength(1);
+  const checked = await readFamilyPairs(docs, components[0].pairs, {
+    text: async (id) => ({ text: pages[Number(id)].join(' '), pages: pages[Number(id)] }),
+    markup: async () => null,
+  });
+  expect(settleFamilies(docs, checked, new Map()).groups[0].status).toBe('family');
 });

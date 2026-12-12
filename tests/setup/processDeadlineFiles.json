@@ -211,7 +211,6 @@
   "tests/backend/qaLogKeptXlsx.test.ts",
   "tests/backend/qaLogScale.test.ts",
   "tests/backend/qaLogTransientFailure.test.ts",
-  "tests/backend/relationRead.test.ts",
   "tests/backend/reports.test.ts",
   "tests/backend/review-rest.test.ts",
   "tests/backend/roomFileCopy.test.ts",

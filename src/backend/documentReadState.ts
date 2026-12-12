@@ -1,25 +1,16 @@
 import { noted } from '../ports/errorNotes';
-import { relationPending } from './blacklines';
 import { readRetryPolicy, retryDue, type ReadAttempt } from './documentReadRetry';
 import type { DocRecord } from './documents';
-import { hasNewRelationEvidence } from './relationRound';
 
-type Stage = 'description' | 'relation' | 'comparison';
 type ReadState = {
   key: string;
-  hash: string;
   firstSeen: number;
   dispatchedAt?: number;
-  comparisonAdmitted?: true;
-  comparisonFollowup?: true;
 };
-type Selection = { descriptions: string[]; relations: string[]; probes: Set<string>; wakeAt?: number };
+type Selection = { descriptions: string[]; wakeAt?: number };
 type DealReads = {
   descriptions: Set<string>;
-  relations: Set<string>;
   reads: Map<string, ReadState>;
-  provenance: Map<string, string>;
-  independent: boolean;
   queued?: Promise<void>;
   checking?: Promise<void>;
 };
@@ -30,58 +21,20 @@ interface ReadPort {
   stopped(): boolean;
   liveDeal(dealId: string): Promise<boolean>;
   describes(): boolean;
-  relates(): boolean;
   failed(dealId: string, record: DocRecord): ReadAttempt | undefined;
   held(dealId: string, id: string): boolean;
   enqueue(dealId: string, selection: Selection): void;
   deadline(dealId: string, at: number | undefined): void;
-  changed(dealId: string): void;
   later(run: () => Promise<void>): void;
 }
 
-function stageOf(record: DocRecord): Stage | undefined {
-  if (record.summary === undefined) return 'description';
-  if (!record.relations) return 'relation';
-  if (record.relations.comparison?.revised === null) return 'comparison';
-  return undefined;
-}
-
-function observe(deal: DealReads, record: DocRecord, stage: Stage, attempt: ReadAttempt | undefined, now: number) {
-  const roster = stage === 'comparison' ? record.relationRound : undefined;
-  const key = JSON.stringify([record.hash, stage, attempt?.tries, attempt?.at, roster]);
+function observe(deal: DealReads, record: DocRecord, attempt: ReadAttempt | undefined, now: number) {
+  const key = JSON.stringify([record.hash, attempt?.tries, attempt?.at]);
   const previous = deal.reads.get(record.docId);
   if (previous?.key === key) return previous;
-  const state: ReadState = { key, hash: record.hash, firstSeen: now };
-  // A later eligible admission survives the outcome of the read that was already in flight.
-  if (stage === 'comparison' && previous?.comparisonFollowup && previous.hash === record.hash) {
-    state.comparisonAdmitted = true;
-  }
+  const state: ReadState = { key, firstSeen: now };
   deal.reads.set(record.docId, state);
   return state;
-}
-
-function updateProvenance(provenance: Map<string, string>, record: DocRecord, pending: boolean): boolean {
-  const { docId, relations } = record;
-  const next = JSON.stringify([pending, relations?.comparison, relations?.same ?? []]);
-  const previous = provenance.get(docId);
-  provenance.set(docId, next);
-  return previous !== undefined && previous !== next;
-}
-
-function comparisonAdmitted(
-  record: DocRecord, visible: ReadonlySet<string>, read: ReadState, independent: boolean, held: boolean, probe: boolean,
-): boolean {
-  if (!independent && !read.comparisonAdmitted) return false;
-  if (!hasNewRelationEvidence(record, visible)) {
-    delete read.comparisonAdmitted;
-    delete read.comparisonFollowup;
-    return false;
-  }
-  if (!probe) {
-    read.comparisonAdmitted = true;
-    if (independent && held) read.comparisonFollowup = true;
-  }
-  return true;
 }
 
 class DocumentReads {
@@ -92,63 +45,41 @@ class DocumentReads {
 
   private state(dealId: string): DealReads {
     const deal = this.deals.get(dealId) ?? {
-      descriptions: new Set<string>(), relations: new Set<string>(), reads: new Map<string, ReadState>(),
-      provenance: new Map<string, string>(), independent: false,
+      descriptions: new Set<string>(), reads: new Map<string, ReadState>(),
     };
     this.deals.set(dealId, deal);
     return deal;
   }
 
-  decision(dealId: string, record: DocRecord, stage: Stage, now: number) {
-    const attempt = stage === 'description' ? this.port.failed(dealId, record) : record.relationAttempt;
-    const read = observe(this.state(dealId), record, stage, attempt, now);
+  decision(dealId: string, record: DocRecord, now: number) {
+    const attempt = this.port.failed(dealId, record);
+    const read = observe(this.state(dealId), record, attempt, now);
     return retryDue(attempt, readRetryPolicy, now, read.firstSeen);
   }
 
-  private select(dealId: string, deal: DealReads, records: DocRecord[], visible: Set<string>, now: number) {
-    const selection: Selection = { descriptions: [], relations: [], probes: new Set() };
-    const independent = deal.independent;
-    deal.independent = false;
-    let changed = false;
+  private select(dealId: string, deal: DealReads, records: DocRecord[], now: number) {
+    const selection: Selection = { descriptions: [] };
     const { port } = this;
-    const describes = port.describes();
-    const relates = port.relates();
+    if (!port.describes()) return selection;
     for (const record of records) {
       const { docId } = record;
-      const descriptionAttempt = port.failed(dealId, record);
-      const pending = describes && relationPending(record, descriptionAttempt, now);
-      if (updateProvenance(deal.provenance, record, pending)) changed = true;
-      const stage = stageOf(record);
-      if (!stage) {
+      if (record.summary !== undefined) {
         deal.reads.delete(docId);
         deal.descriptions.delete(docId);
-        deal.relations.delete(docId);
         continue;
       }
-      const description = stage === 'description';
-      const attempt = description ? descriptionAttempt : record.relationAttempt;
-      const read = observe(deal, record, stage, attempt, now);
-      if (description ? !describes : !relates) continue;
-      if (description && !attempt && !deal.descriptions.has(docId)) continue;
-      if (stage === 'relation' && !attempt && !deal.relations.has(docId)) continue;
+      const attempt = port.failed(dealId, record);
+      if (!attempt && !deal.descriptions.has(docId)) continue;
+      const read = observe(deal, record, attempt, now);
       const due = retryDue(attempt, readRetryPolicy, now, read.firstSeen);
-      const probe = due.state === 'exhausted' && !description && independent;
-      // #434: Only successful reads mark evidence. A failure itself admits its ordinary retries.
-      const held = port.held(dealId, docId);
-      if (stage === 'comparison' && (!attempt || probe)) {
-        if (!comparisonAdmitted(record, visible, read, independent, held, probe)) continue;
-      }
       if (due.state === 'waiting') {
         selection.wakeAt = Math.min(selection.wakeAt ?? Infinity, due.wakeAt);
-      } else if ((due.state === 'ready' || probe) && !held
-        && (read.dispatchedAt === undefined || probe)) {
-        delete read.comparisonFollowup;
+      } else if (due.state === 'ready' && !port.held(dealId, docId) && read.dispatchedAt === undefined) {
         read.dispatchedAt = now;
-        (description ? selection.descriptions : selection.relations).push(docId);
-        if (probe) selection.probes.add(docId);
+        selection.descriptions.push(docId);
       }
     }
-    return { selection, changed };
+    return selection;
   }
 
   private refresh(dealId: string, deal: DealReads) {
@@ -156,13 +87,12 @@ class DocumentReads {
     const records = this.port.records(dealId);
     const visible = new Set(records.map(({ docId }) => docId));
     const now = this.port.now();
-    for (const map of [deal.reads, deal.descriptions, deal.relations, deal.provenance]) {
+    for (const map of [deal.reads, deal.descriptions]) {
       for (const id of map.keys()) if (!visible.has(id)) map.delete(id);
     }
-    const { selection, changed } = this.select(dealId, deal, records, visible, now);
+    const selection = this.select(dealId, deal, records, now);
     this.port.deadline(dealId, selection.wakeAt);
-    if (changed) this.port.changed(dealId);
-    if (selection.descriptions.length || selection.relations.length) this.port.enqueue(dealId, selection);
+    if (selection.descriptions.length) this.port.enqueue(dealId, selection);
   }
 
   request(dealId: string) {
@@ -203,12 +133,10 @@ class DocumentReads {
     return !this.live || this.live.has(dealId);
   }
 
-  admit(dealId: string, descriptions: string[], relations: string[], independent: boolean) {
+  admit(dealId: string, descriptions: string[]) {
     if (this.port.stopped()) return;
     const deal = this.state(dealId);
     for (const id of descriptions) deal.descriptions.add(id);
-    for (const id of relations) deal.relations.add(id);
-    deal.independent ||= independent;
     if (this.active(dealId)) this.request(dealId);
     else this.checkMembership(dealId, deal);
   }

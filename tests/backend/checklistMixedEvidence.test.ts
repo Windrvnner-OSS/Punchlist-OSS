@@ -50,7 +50,7 @@ it.each(['agent', 'peer', 'held peer', 'blackline agent'])(
     const fromAgent = route === 'agent' || blackline;
     const clean = doc(3, 'Credit Agreement.pdf');
     const required = blackline
-      ? doc(2, 'Credit Agreement Blackline.pdf', { relations: markedAgainst(clean) }) : attachment;
+      ? { ...doc(2, 'Credit Agreement Blackline.pdf'), ...markedAgainst(clean) } : attachment;
     const chosen = [agreement, required, ...(blackline ? [clean] : [])];
     const documents = [...chosen, ...Array.from({ length: 2000 - chosen.length }, (_, index) =>
       doc(index + 4, `Operations/File ${index + 1}.pdf`))];

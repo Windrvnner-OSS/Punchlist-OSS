@@ -1,23 +1,11 @@
 import type { DocRecord } from './documents';
 import { selectEvidence, type EvidenceDocuments } from './evidenceSelection';
-import { cleanDrafts, cleanIdOf, type ComparisonPairs } from './blacklines';
-import type { FamilyOutcome } from './familyJournal';
-import type { LinkRead } from './familyLinks';
-import type { FamilyDecision } from './families';
+import { cleanIdOf, type ComparisonPairs } from './blacklines';
 import { reassessmentBatches } from './reassessReads';
 
 type Documents = EvidenceDocuments & {
   closedFamilyDrafts?(dealId: string, ids: string[]): ReadonlyMap<string, string>;
 };
-
-/** #1430: The journal keeps the identity of a clean draft even when it cannot be read. */
-export function retainedComparisonPairs(
-  docs: EvidenceDocuments, dealId: string, decisions?: readonly FamilyDecision[],
-  outcomes?: readonly FamilyOutcome[], links?: readonly LinkRead[],
-) {
-  const inventory = [...docs.all(dealId).values()].filter(({ name }) => name);
-  return cleanDrafts(inventory, decisions, outcomes, links);
-}
 
 export function comparisonDrafts(docs: EvidenceDocuments, dealId: string, pairs: ComparisonPairs) {
   const ids = [...pairs.values()].filter((id): id is string => typeof id === 'string');

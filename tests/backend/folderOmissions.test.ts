@@ -172,7 +172,7 @@ function choseCreditDraft(clean: DocRecord): NonNullable<AiOptions['linksNow']> 
 
 function creditComparison(clean: DocRecord, stage: string, index: number) {
   const name = `Credit Agreement redline to ${stage}.pdf`;
-  return doc(index + 2, name, { rel: `Permits/${name}`, relations: markedAgainst(clean) });
+  return doc(index + 2, name, { rel: `Permits/${name}`, ...markedAgainst(clean) });
 }
 
 it('does not name a shared clean draft as unavailable after another batch reads it', async () => {

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { revisions } from './comparisonFixture';
 import { expect, it } from 'vitest';
 import { families, type Draft } from '../../src/backend/families';
 import { applyFamilyLinks, type LinkRead } from '../../src/backend/familyLinks';
@@ -7,11 +8,11 @@ import { familyLinkId, type FamilyLink } from '../../src/domain/familyLink';
 const dealId = 'd_00000000000000000000000000';
 const at = '2026-01-01T00:00:00.000Z';
 const agreement = {
-  docId: 'a', path: 'Legal/2026-01-01/SPA.pdf', relations: { same: ['b'], reason: 'Same terms' },
+  docId: 'a', path: 'Legal/2026-01-01/SPA.pdf',
 };
 const revision = { docId: 'b', path: 'Legal/2026-02-01/SPA.pdf' };
 const arrival = {
-  docId: 'c', path: 'Legal/2026-03-01/SPA.pdf', relations: { same: ['b'], reason: 'Same terms' },
+  docId: 'c', path: 'Legal/2026-03-01/SPA.pdf',
 };
 const attachment = { docId: 'x', path: 'Other/Redraft.pdf' };
 
@@ -23,23 +24,24 @@ function read(docId: string, mode: FamilyLink['mode'], family: string | null = n
 
 const roomDocs = Array.from({ length: 2000 }, (_, index) => ({
   docId: `d${index}`,
-  ...(index < 240 && index % 2 === 0 ? { relations: { same: [`d${index + 1}`], reason: 'Revision' } } : {}),
   path: index < 240
     ? `Finance/2026-0${index % 2 + 1}-01/Agreement ${Math.floor(index / 2)}.pdf`
     : `Other/Document ${index}.pdf`,
 }));
+const roomDecisions = Array.from({ length: 120 }, (_, index) => revisions(`d${index * 2}`, `d${index * 2 + 1}`));
+const decisions = [...roomDecisions, revisions('a', 'b', 'c', 'prior', 'replacement')];
 const roomLinks = Array.from({ length: 150 }, (_, index) =>
   read(`d${index + 240}`, 'linked', `link-${Math.floor(index / 2)}`, index % 2 === 0));
 
 function targetFamilies(docs: Draft[], links: LinkRead[] = []) {
   const targets = new Set(docs.map(({ docId }) => docId));
-  return families([...roomDocs, ...docs], [...roomLinks, ...links])
+  return families([...roomDocs, ...docs], [...roomLinks, ...links], decisions)
     .filter(({ drafts }) => drafts.some(({ docId }) => targets.has(docId)));
 }
 
 function roomProblems(docs: Draft[], links: LinkRead[]) {
   const all = [...roomDocs, ...docs];
-  return applyFamilyLinks(all, [...roomLinks, ...links]).problems;
+  return applyFamilyLinks(all, [...roomLinks, ...links], decisions).problems;
 }
 
 it('removes an alone document and dissolves a family of one', () => {
@@ -139,7 +141,7 @@ it('keeps the gone versions when a related family gets a replacement at the same
   expect(family.drafts.some(({ current }) => current)).toBe(false);
 });
 
-it('does not group files at the exact same path without a relation', () => {
+it('does not group files at the exact same path without a decision', () => {
   const other = { ...revision, docId: 'other' };
   const [family] = targetFamilies([agreement, other, revision]);
   expect(family.drafts.map(({ docId }) => docId).sort()).toEqual(['a', 'b']);
@@ -157,24 +159,25 @@ it('dissolves an automatic family when all its drafts are gone', () => {
 
 it('groups 2,000 documents, 120 automatic families and 150 links in under a second, the same every run', () => {
   const start = performance.now();
-  const first = families(roomDocs, roomLinks);
+  const first = families(roomDocs, roomLinks, roomDecisions);
   expect(performance.now() - start).toBeLessThan(1000);
   expect(first.filter(({ linked }) => !linked)).toHaveLength(120);
   expect(first.filter(({ linked }) => linked)).toHaveLength(75);
   expect(first.flatMap(({ drafts }) => drafts).filter(({ current }) => current)).toHaveLength(75);
-  expect(families(roomDocs, roomLinks)).toEqual(first);
+  expect(families(roomDocs, roomLinks, roomDecisions)).toEqual(first);
 });
 
 it('lists families with the same name in the same order whatever order the documents arrive in', () => {
   const same = Array.from({ length: 120 }, (_, index) => [
     {
       docId: `s${index}a`, path: `Group ${index}/2026-01-01/SPA.pdf`,
-      relations: { same: [`s${index}b`], reason: 'Revision' },
     },
     { docId: `s${index}b`, path: `Group ${index}/2026-02-01/SPA.pdf` },
   ]).flat();
-  const forward = families(same, []).map(({ drafts }) => drafts.map(({ docId }) => docId).sort());
-  const backward = families([...same].reverse(), []).map(({ drafts }) => drafts.map(({ docId }) => docId).sort());
+  const stored = Array.from({ length: 120 }, (_, index) => revisions(`s${index}a`, `s${index}b`));
+  const forward = families(same, [], stored).map(({ drafts }) => drafts.map(({ docId }) => docId).sort());
+  const backward = families([...same].reverse(), [], stored)
+    .map(({ drafts }) => drafts.map(({ docId }) => docId).sort());
   expect(forward).toHaveLength(120);
   expect(backward).toEqual(forward);
 });

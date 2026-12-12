@@ -65,7 +65,6 @@ import {
 } from './documentMeaning';
 import type { MeaningSearch } from './meaningSearch';
 import { type LinkRead } from './familyLinks';
-import { type FamilyDecision } from './families';
 import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
@@ -133,22 +132,11 @@ export interface DocRecord extends DocPlace {
   stated?: Review['stated'];
   properties?: FileProperties;
   undescribed?: { tries: number; at: string };
-  relations?: DocumentRelations;
-  relationAttempt?: { tries: number; at: string };
-  /** Visible IDs at the last attempt to resolve a comparison with no revised document. */
-  relationRound?: string[];
   /** sends the service rejected in a row, until a send goes through (#1661) */
   failedSends?: SendFailure;
 }
 /** `error` is the provider's exact text; `service` names the provider (`models.service`) */
 export interface SendFailure { tries: number; at: string; error: string; service: string }
-export interface DocumentRelations {
-  same: string[];
-  /** Include candidates shown for the rationale even if the reply did not name them. */
-  candidates?: string[];
-  comparison?: { revised: string | null; original: string | null };
-  reason: string;
-}
 export interface Stated { page: number; quote: string }
 export interface Review {
   summary: string;
@@ -157,7 +145,7 @@ export interface Review {
 }
 export interface DocLine extends Partial<Pick<DocRecord,
   'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'comments' | 'notes'
-  | 'words' | 'summary' | 'keywords' | 'stated' | 'relations' | 'relationRound'
+  | 'words' | 'summary' | 'keywords' | 'stated'
 >>, FileTimes {
   readError?: string | null;
   properties?: FileProperties;
@@ -166,7 +154,6 @@ export interface DocLine extends Partial<Pick<DocRecord,
   at: string;
   docId: string;
   tried?: number;
-  relationTried?: number;
   /** one more send of this document the service rejected, on this PC (#1661) */
   failedSend?: Pick<SendFailure, 'error' | 'service'>;
   /** this PC sent the document, so earlier failed sends no longer count (#1661) */
@@ -188,7 +175,6 @@ interface FolderMatch { folder: string; matched: number; checked: number }
 
 export interface DocumentsOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
-  familyDecisions?: (dealId: string) => readonly FamilyDecision[] | undefined;
   describeSoon?: (dealId: string, docIds: string[]) => void;
   shared: Folder; local: Folder;
   /** the shared folder's own path, for the attachments kept inside it */
@@ -552,8 +538,6 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   const familyViewsOf = familyViews();
   const familyView = (dealId: string, journal = both(dealId)) => familyViewsOf(journal, o.foldersNow?.(dealId));
-  const familyDecisions = (dealId: string) =>
-    o.familyDecisions?.(dealId) ?? familyView(dealId).decisions;
 
   // These reads include every on-deal draft, unlike the AI tree’s sighted subset.
   const grouping = searchMemo();
@@ -561,7 +545,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const live = [...records(dealId).values()].filter(onDeal(dealId));
     const gone = goneRecords(dealId);
     const links = o.linksNow?.(dealId) ?? [];
-    const applied = grouping.groupedFamilies(dealId, live, links, gone, undefined, familyDecisions(dealId));
+    const applied = grouping.groupedFamilies(dealId, live, links, gone, undefined, familyView(dealId).decisions);
     const byId = new Map([...live, ...gone].map((record) => [record.docId, record]));
     return { ...applied, byId };
   }
@@ -1841,7 +1825,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   return Object.assign(service, {
-    familyDecisions, familyView, familyJournal: both, appendFamily, closedFamilyDrafts,
+    familyView, familyJournal: both, appendFamily, closedFamilyDrafts,
     all, onDeal,
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
     rejectedJournalLines: (dealId: string) => both(dealId).rejectedLines,
@@ -1867,18 +1851,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     describe(dealId: string, docId: string, review: Review) {
       const record = known(dealId, docId);
       if (record && record.summary === undefined) say(dealId, { docId, ...review });
-    },
-    relate(dealId: string, docId: string, relations: DocumentRelations, relationRound?: string[]) {
-      const record = records(dealId).get(docId);
-      if (record?.summary !== undefined && onDeal(dealId)(record)) say(dealId, { docId, relations, relationRound });
-    },
-    unrelated(dealId: string, docId: string) {
-      const record = records(dealId).get(docId);
-      if (record?.summary !== undefined && onDeal(dealId)(record)) {
-        const tries = record.relationAttempt?.tries ?? 0;
-        const relationTried = tries >= control.limits.describeTries ? tries : tries + 1;
-        say(dealId, { docId, relationTried });
-      }
     },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */
     undescribed: (dealId: string, docId: string) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, tried: (d.undescribed?.tries ?? 0) + 1 }); },

@@ -76,7 +76,7 @@ describe('answers', () => {
     'reads a blackline with its clean draft, says which is which, and marks what is ' +
       "cited from the blackline as the model's reading",
     async () => {
-      const BL = doc(71, 'Credit Agreement (blackline).pdf', { pages: 30, relations: markedAgainst(FA) });
+      const BL = doc(71, 'Credit Agreement (blackline).pdf', { pages: 30, ...markedAgainst(FA) });
       const s = setup(
         () => ({ text: 'ok', sources: [] }),
         { d1: [FA, BL] },

@@ -1,3 +1,4 @@
+import { revisions } from './comparisonFixture';
 import { stripMarkers } from '../../src/domain/cite';
 import { citedFixtureReply } from './citationModel';
 // What the advisor-report tests share: the Relecloud room as the document service lists it, the issues a stand-in
@@ -255,7 +256,7 @@ export const recs = () => {
   const second = extra(2, '06 Reports/IE/2025-03-02/Independent Engineer Report.pdf');
   return [
     ...base,
-    { ...first, relations: { same: [second.docId], reason: 'Revision' } },
+    { ...first, decision: revisions(first.docId, second.docId) },
     second,
     extra(3, '06 Reports/IE/2025-03-02/Independent Engineer Report (blackline).pdf'),
     extra(4, '05 Financing/Precedents/Project Coho Independent Engineer Report.pdf'),

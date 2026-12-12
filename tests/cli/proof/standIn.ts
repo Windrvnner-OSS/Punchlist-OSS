@@ -3,7 +3,7 @@
 // file named by PUNCHLIST_PROOF_UNHANDLED (test runs only), so a gap in this script shows in the run.
 import { appendFileSync } from 'node:fs';
 import { documentDescription, ordinaryDocumentReply } from '../../backend/documentReplies';
-import { proofRelations, READ_REVISIONS } from './documentScenario';
+import { FIRST_REVISION, READ_REVISIONS, SECOND_REVISION } from './documentScenario';
 
 type Call = { system?: string; prompt: string; conversation?: string };
 const DOC = String.raw`(?:\w+/)?doc_[0-9a-f]{24}`;
@@ -147,9 +147,21 @@ const cited = (c: Call) => {
   return first ? [quotedPage(first, 1, 'lock-up')] : [];
 };
 
+// The undated credit agreement shares the slice with the two drafts (#2098).
+function revisionFamilies({ prompt }: Call) {
+  type Component = { docs: { name: string; handle: string }[] };
+  const components: Component[] = JSON.parse(prompt.split('\nComponents:\n')[1]);
+  const families = components.flatMap(({ docs }) => {
+    const first = docs.find((doc) => doc.name === FIRST_REVISION);
+    const second = docs.find((doc) => doc.name === SECOND_REVISION);
+    return first && second ? [[first.handle, second.handle]] : [];
+  });
+  return { decisions: { families, comparisons: [] } };
+}
+
 /** What the model answers, by what it was asked: the first row whose test fits the ask gives the reply. */
 const REPLIES: Reply[] = [
-  // The ordinary room documents become eligible for report sorting after their relation reads (#434).
+  [has('Identify revisions of the same document.'), revisionFamilies],
   [has('These are files in the data room of a project-finance deal, each by its id and path:'),
     () => ({ reports: [], unsure: [] })],
   // a checklist's quick looks: no item needs rewording and no two ask for the same thing
@@ -207,7 +219,7 @@ const REPLIES: Reply[] = [
 
 /** the model's reply to one ask, as text (a JSON string for every structured ask) */
 export function standInScript(c: Call): string {
-  const document = ordinaryDocumentReply(c.prompt, ['lock-up'], undefined, proofRelations);
+  const document = ordinaryDocumentReply(c.prompt, ['lock-up']);
   if (document) return JSON.stringify(document);
   const row = REPLIES.find(([matches]) => matches(c));
   if (row) return JSON.stringify(row[1](c));

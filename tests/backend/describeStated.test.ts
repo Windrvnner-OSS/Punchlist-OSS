@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { revisions } from './comparisonFixture';
 import { expect, it } from 'vitest';
 import { isFirstTurn } from './aiKit';
 import { clock, keepLines, pc, tmp } from './docsKit';
@@ -17,11 +18,10 @@ const settled = (call: Parameters<typeof itemsIn>[0]) => ({
   items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })),
 });
 
-function room(unreadDrafts = 1) {
+function room() {
   const families = Array.from({ length: 120 }, (_, index) => [1, 2].map((draft) => {
     const name = `Credit Agreement ${index} v${draft}.pdf`;
-    const relations = 2 * index + draft > unreadDrafts ? { same: [], reason: 'Already checked' } : undefined;
-    return doc(2 * index + draft, name, { rel: `Finance/Facility ${index}/${name}`, relations });
+    return doc(2 * index + draft, name, { rel: `Finance/Facility ${index}/${name}` });
   }));
   const unrelated = Array.from({ length: 1_760 }, (_, index) =>
     doc(1_000 + index, `Customer contract territory ${index}.pdf`, { summary: 'Customer contract.' }));
@@ -109,14 +109,14 @@ it.each(['Execution Version', 'Final'])(
 );
 
 it('queues the unread drafts of a listed family', async () => {
-  const recs = room(2);
+  const recs = room();
   const listed = 'vdr/Finance/Facility 0/2026-01-14';
   const paths = ['2026-01-14', '2026-02-14'];
   const name = 'Credit Agreement.pdf';
   for (const [index, folder] of paths.entries()) {
     recs.d1[index] = { ...recs.d1[index], name, rel: `Finance/Facility 0/${folder}/${name}` };
-    if (index > 0) recs.d1[index].relations = { same: [recs.d1[0].docId], reason: 'Same agreement' };
   }
+  Object.assign(recs.d1[0], { decision: revisions(recs.d1[0].docId, recs.d1[1].docId) });
   const readFile = `${listed}/${name}`;
   const fixture = setup(settled, recs, {
     checklist, describes: true,

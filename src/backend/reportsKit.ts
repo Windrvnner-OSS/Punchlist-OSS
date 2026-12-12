@@ -256,7 +256,6 @@ interface Candidates {
   shut: { has: (docId: string) => boolean };
   /** blacklines: a comparison of two drafts */
   blacklines: ComparisonPairs;
-  pending?: ReadonlySet<string>;
 }
 
 function reportSource(record: DocRecord, pairs: ComparisonPairs, backingIds: ReadonlySet<string>, family?: Family) {
@@ -281,12 +280,10 @@ export function reportCandidates(
     links, decisions);
   const membership = new Map(grouped.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
   const docs: DocRecord[] = [];
-  const deferred: string[] = [];
   for (const record of all) {
     const id = record.docId;
     if (c.shut.has(id) || !reportSource(record, c.blacklines, backingIds, membership.get(id))) continue;
-    if (c.pending?.has(id)) deferred.push(id);
-    else docs.push(record);
+    docs.push(record);
   }
   const readable = new Set(docs.map(({ docId }) => docId));
   const familyOf = new Map<string, Family>();
@@ -300,7 +297,7 @@ export function reportCandidates(
       earlier.set(id, ids.filter((other) => other !== id));
     }
   }
-  return { docs, deferred, earlier, familyOf };
+  return { docs, earlier, familyOf };
 }
 
 /** what running sweeps in the background needs */

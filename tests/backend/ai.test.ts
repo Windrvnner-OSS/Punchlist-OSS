@@ -313,10 +313,10 @@ describe('answers', () => {
   });
   it('pairs the identified draft and reads an unresolved comparison as secondary evidence', async () => {
     const PAIRED = doc(72, 'Side letter blackline.pdf', {
-      summary: 'Side letter step-in changes.', relations: markedAgainst(SIDE),
+      summary: 'Side letter step-in changes.', ...markedAgainst(SIDE),
     });
     const UNCLEAR = doc(73, 'Lease redline.pdf', {
-      summary: 'Lease step-in changes.', relations: markedAgainst(),
+      summary: 'Lease step-in changes.', ...markedAgainst(),
     });
     const L1 = doc(76, 'Lease.pdf');
     const L2 = doc(77, 'Lease.docx');
@@ -330,7 +330,7 @@ describe('answers', () => {
   });
   it('reads a standalone blackline on its own without treating it as the clean draft', async () => {
     const comparison = doc(78, 'Lease redline.pdf', {
-      summary: 'Lease step-in changes.', relations: markedAgainst(),
+      summary: 'Lease step-in changes.', ...markedAgainst(),
     });
     const s = searching(() => ({ text: 'No confirmed changes.', sources: [] }), 'lease redline step-in',
       { d1: [comparison] });
@@ -342,10 +342,10 @@ describe('answers', () => {
 
   it('names missing evidence when the paired clean draft is unavailable to a document search', async () => {
     const comparison = doc(78, 'Lease redline.pdf', {
-      summary: 'Lease step-in changes.', relations: markedAgainst(),
+      summary: 'Lease step-in changes.', ...markedAgainst(),
     });
     const clean = doc(79, 'Lease.pdf');
-    comparison.relations = markedAgainst(clean);
+    Object.assign(comparison, markedAgainst(clean));
     const records = { d1: [comparison, clean] };
     const wanted: AiDocs['wanted'] = async (_deal, ids) => ids.includes(comparison.docId)
       ? [{ docId: comparison.docId, name: comparison.name, read: () => new Uint8Array() }] : [];
@@ -1263,10 +1263,10 @@ describe('what a document is', () => {
   it.each(['check', 'chat search'] as const)('describes only documents read in a %s', async (workflow) => {
     const target = bare(FA, 'subordination');
     const room = () => ({
-      d1: [{ ...target }, ...[
+      d1: [{ ...target },
         ...Array.from({ length: 119 }, (_, index) => doc(1000 + index, `Credit Agreement ${index + 1}.pdf`)),
         ...searchRoomFiller(480),
-      ].map((record) => ({ ...record, relations: { same: [], reason: 'Already checked' } }))],
+      ],
     });
     const reply = () => ({ text: 'ok', sources: [] });
     let descriptionsBeforeRead: number | undefined;
@@ -1490,7 +1490,7 @@ describe('the first pass', () => {
 
   it('an item a blackline alone supports is never settled; with its clean draft cited too, it is', async () => {
     const BL = doc(74, 'Credit Agreement (blackline).pdf', {
-      pages: 30, summary: 'The lock-up ratio agreed, as changed.', relations: markedAgainst(FA),
+      pages: 30, summary: 'The lock-up ratio agreed, as changed.', ...markedAgainst(FA),
     });
     const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
     const run = async (cite: (c: Call) => object[]) => { const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(c.prompt.includes('Add "where"') ? { result: 'ok', where: cite(c) } : { result: 'ok' }) })) }), { d1: [FA, BL] }, { checklist: () => one }); await deal(s.repo); return { r: val(await s.ai.firstPass('d1')), s }; };
@@ -1502,7 +1502,7 @@ describe('the first pass', () => {
   it('more than two sources that are never a main one wait behind this deal’s own documents in a ranking', async () => {
     const pres = [1, 2, 3, 4].map((n) =>
       doc(90 + n, `Lock-up Memo ${n} blackline.pdf`, {
-        summary: 'Lock-up lock-up lock-up ratio.', relations: markedAgainst(),
+        summary: 'Lock-up lock-up lock-up ratio.', ...markedAgainst(),
       }),
     );
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lock-up ratio', { d1: [...pres, FA] }, {
@@ -2362,7 +2362,7 @@ it('stops a search helper in flight and answers from the earlier evidence', asyn
 });
 
 it.each(['search', 'read'])('withholds a comparison with unavailable clean evidence in chat %s', async (tool) => {
-  const comparison = doc(71, 'Credit Agreement blackline.pdf', { relations: markedAgainst(FA) });
+  const comparison = { ...doc(71, 'Credit Agreement blackline.pdf'), ...markedAgainst(FA) };
   const available = [comparison, ...Array.from({ length: 1_998 }, (_, index) => doc(index + 100, `File ${index}.pdf`))];
   const wanted: AiDocs['wanted'] = async (_dealId, ids) => available.filter(({ docId }) => ids.includes(docId))
     .map(({ docId, name }) => ({ docId, name, read: () => new TextEncoder().encode(name) }));

@@ -128,7 +128,7 @@ describe('a check while a folder may not be opened by this person', () => {
       OPEN(2, 'PPA blackline to PPA v1.pdf'), OPEN(3, 'Datum.pdf'),
       ...drafts, ...room,
     ];
-    DOCS[2].relations = markedAgainst(current);
+    Object.assign(DOCS[2], markedAgainst(current));
     const wants = (t: string) => (t.startsWith('PPA') ? ['PPA blackline to PPA v1.pdf'] : named(t));
     const links = [storedChoice(current.docId, true), ...drafts.slice(0, 150).map((r) => storedChoice(r.docId, false))];
     const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], wants, { links });

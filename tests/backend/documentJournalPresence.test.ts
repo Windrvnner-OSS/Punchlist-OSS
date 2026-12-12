@@ -77,41 +77,6 @@ it('throws on a shared refusal without keeping the observation locally', () => {
   expect(office.read('deal').docs.size).toBe(0);
 });
 
-function relationActors() {
-  const shared = nodeFolder(path.join(tmp(), 'shared'));
-  const first = '2026-12-09T00:00:00Z';
-  const later = '2026-12-09T01:00:00Z';
-  const office = journalAt(shared, 'office', first);
-  const home = journalAt(shared, 'home', later);
-  office.append('deal', { docId: 'agreement', folder: '/deal', rel: 'Agreement.pdf', summary: 'Agreement' });
-  return { office, home, first, later };
-}
-
-it('two PCs writing the same next relation try replay as one try', () => {
-  const { office, home, later } = relationActors();
-  office.append('deal', { docId: 'agreement', relationTried: 1 });
-  home.append('deal', { docId: 'agreement', relationTried: 1 });
-  expect(office.read('deal').docs.get('agreement')?.relationAttempt).toEqual({ tries: 1, at: later });
-});
-
-it('a lower count does not move the winning relation attempt', () => {
-  const { office, home, first } = relationActors();
-  office.append('deal', { docId: 'agreement', relationTried: 2 });
-  home.append('deal', { docId: 'agreement', relationTried: 1 });
-  expect(office.read('deal').docs.get('agreement')?.relationAttempt).toEqual({ tries: 2, at: first });
-});
-
-it('successful relation clears failure and ignores a later-sorted miss for the resolved stage', () => {
-  const { office, home } = relationActors();
-  office.append('deal', { docId: 'agreement', relationTried: 1 });
-  const relations = { same: [], reason: 'Independent' };
-  office.append('deal', { docId: 'agreement', relations });
-  home.append('deal', { docId: 'agreement', relationTried: 2 });
-  const record = office.read('deal').docs.get('agreement');
-  expect(record?.relations).toEqual(relations);
-  expect(record?.relationAttempt).toBeUndefined();
-});
-
 it('Rejected document journal lines stay reachable', () => {
   const shared = nodeFolder(path.join(tmp(), 'shared'));
   const name = 'docs-home-deal.jsonl';
