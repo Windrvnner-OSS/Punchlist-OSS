@@ -47,6 +47,7 @@ export interface Journal {
   shuts: Shuts;
   lastOrder: number;
   lastFamilyOrder: number;
+  familyReadFailures: Map<string, boolean>;
   familyOutcomes: Map<string, Map<string, FamilyOutcome>>;
   familyScores: Map<string, SharedFamilyScore>;
   familyScoreModels: Map<string, Map<string, number>>;
@@ -273,7 +274,7 @@ function replay(
   const journal: Journal = {
     docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
     rejectedLines: current.size, lastFamilyOrder: -Infinity,
-    familyOutcomes: new Map(), familyScores: new Map(), familyScoreModels: new Map(),
+    familyReadFailures: new Map(), familyOutcomes: new Map(), familyScores: new Map(), familyScoreModels: new Map(),
   };
   for (const entry of lines) applyReplayLine(journal, entry);
   return { journal, rejected: current, own };
@@ -290,12 +291,12 @@ function applyReplayLine(journal: Journal, entry: ReplayLine) {
   if (line.kind === 'family') {
     const key = familyKey(line.input);
     const outcomes = journal.familyOutcomes.get(key) ?? new Map<string, FamilyOutcome>();
-    // #2098 A late partial read cannot replace a complete check of the same evidence.
-    const prior = outcomes.get(line.fingerprint);
-    if (line.pending && prior && !prior.pending) return;
     outcomes.delete(line.fingerprint);
     outcomes.set(line.fingerprint, line);
     journal.familyOutcomes.set(key, outcomes);
+  } else if (line.kind === 'familyReadFailure') {
+    if (line.needsPages === null) journal.familyReadFailures.delete(line.fingerprint);
+    else journal.familyReadFailures.set(line.fingerprint, line.needsPages);
   } else {
     const model = journal.familyScoreModels.get(line.model) ?? new Map<string, number>();
     for (const [left, right, score] of line.scores) {

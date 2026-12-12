@@ -90,20 +90,27 @@ function roundFixture() {
   const reads: string[] = [];
   let now = Date.parse(clock());
   const retries = new Map([office, home].map((peer) => [peer, familyReadRetries(() => now)]));
-  const advanceRetry = () => { now += readRetryPolicy.baseDelayMs; };
-  const run = (peer: typeof office, visible: boolean | string = true, failed?: string) => familyRound({
+  const advanceRetry = (attempt = 1) => { now += readRetryPolicy.baseDelayMs * 5 ** (attempt - 1); };
+  const restart = (peer: typeof office) => retries.set(peer, familyReadRetries(() => now));
+  type Visibility = boolean | string | ((ids: string[]) => boolean);
+  const run = (peer: typeof office, visible: Visibility = true, failed?: string, failure?: string) => familyRound({
     read: () => peer.read('deal'), retries: retries.get(peer)!, append: (line) => {
       lines.push(line);
       peer.appendFamily('deal', line);
     },
     claim: async (keys) => keys, release: async () => {}, stopped: () => false,
-    visible: async (ids) => visible !== false && (visible === true || !ids.includes(visible)),
+    visible: async (ids) => typeof visible === 'function' ? visible(ids)
+      : visible !== false && (visible === true || !ids.includes(visible)),
     sources: {
       text: async (id) => {
         reads.push(id);
+        if (id === failed && failure === 'text') throw new Error('PDF text read failed');
         return id === failed ? null : { text: 'A document with enough shared text for agreement', pages: null };
       },
-      markup: async () => null,
+      markup: async (id) => {
+        if (id === failed && failure === 'markup') throw new Error('Word markup conversion failed');
+        return null;
+      },
     },
     model: async () => ({
       input: 100_000, output: 10_000,
@@ -114,13 +121,69 @@ function roundFixture() {
       },
     }),
   }, view);
-  return { office, home, run, view, seen, lines, reads, advanceRetry };
+  return { office, home, run, view, seen, lines, reads, advanceRetry, restart };
 }
 
-function addMarch(office: ReturnType<typeof documentJournal>) {
+function addMarch(office: ReturnType<typeof documentJournal>, name = 'Agreement.pdf') {
   const b = office.read('deal').docs.get('b')!;
-  office.append('deal', { ...b, docId: 'c', hash: 'c', folder: 'Mar' });
+  office.append('deal', { ...b, docId: 'c', hash: 'c', folder: 'Mar', name, rel: name });
 }
+
+it('settles the paged drafts when a non-paged file shares their words', async () => {
+  const { office, run, lines, reads } = roundFixture();
+  addMarch(office, 'Agreement.xlsx');
+  await run(office, 'c', 'c');
+  expect(reads).toEqual(['a', 'b']);
+  expect(lines).toMatchObject([{ kind: 'family', input: ['a', 'b'] }]);
+});
+
+it.each(['text', 'markup', 'null'])('shares exhausted %s evidence and retries it on restart', async (failure) => {
+  const { office, home, run, view, lines, seen, advanceRetry, restart } = roundFixture();
+  addMarch(office, failure === 'markup' ? 'Agreement.docx' : 'Agreement.pdf');
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
+  await run(home, 'a');
+  const beforeExhaustion = () => lines.every(({ kind }) => kind !== 'familyReadFailure');
+  for (let attempt = 1; attempt <= readRetryPolicy.maxAttempts; attempt++) {
+    expect(lines).toEqual([]);
+    expect(seen).toEqual([]);
+    await run(office, beforeExhaustion, 'c', failure);
+    advanceRetry(attempt);
+  }
+  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure']);
+  for (let round = 0; round < 5; round++) {
+    await run(round % 2 ? office : home, round % 2 ? true : 'c', 'c', failure);
+  }
+  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure', 'family']);
+  expect(seen).toEqual([]);
+  const [settled] = view(office.read('deal')).outcomes;
+  expect(settled.families).toHaveLength(1);
+  expect(settled.families[0].versions.map(({ id }) => id)).toEqual(['a', 'b']);
+  expect(view(home.read('deal')).outcomes).toEqual([settled]);
+
+  restart(home);
+  await run(home, true, 'c', failure);
+  expect(view(home.read('deal')).outcomes).toEqual([settled]);
+  expect(lines).toHaveLength(2);
+  restart(home);
+  await run(home);
+  expect(lines.filter(({ kind }) => kind === 'family')).toHaveLength(2);
+  expect(view(office.read('deal')).outcomes).not.toEqual([settled]);
+});
+
+it('reads changed shared evidence after the previous fingerprint exhausted its attempts', async () => {
+  const { office, home, run, lines, reads, advanceRetry } = roundFixture();
+  addMarch(office);
+  for (let attempt = 1; attempt <= readRetryPolicy.maxAttempts; attempt++) {
+    await run(office, true, 'c', 'text');
+    advanceRetry(attempt);
+  }
+  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure', 'family']);
+  const before = reads.filter((id) => id === 'c').length;
+  home.append('deal', { docId: 'c', summary: 'Reindexed agreement' });
+  await run(office);
+  expect(reads.filter((id) => id === 'c')).toHaveLength(before + 1);
+  expect(lines.map(({ kind }) => kind)).toEqual(['familyReadFailure', 'family', 'family']);
+});
 
 it.each(['hidden', 'transient', 'shared'])('settles unchanged %s evidence at most once', async (kind) => {
   const { office, home, run, seen, lines, reads } = roundFixture();
@@ -315,23 +378,4 @@ it('notes each oversized term once and retains structural and affordable word pa
   for (const term of ['dense', 'frequent']) {
     expect(notes.some((note) => note.includes(term) && note.includes('160'))).toBe(true);
   }
-});
-
-it('keeps a complete outcome when another PC replays a partial read of the same evidence', () => {
-  const { office, home } = roundFixture();
-  const verified = outcome('a', 'b');
-  office.appendFamily('deal', verified);
-  home.appendFamily('deal', { ...verified, pending: true, families: [] });
-  const stored = [...office.read('deal').familyOutcomes.values()][0].get(verified.fingerprint);
-  expect(stored?.families).toEqual(verified.families);
-});
-
-it('keeps a complete check over a partial one with a different score snapshot', () => {
-  const components = familyComponents([evidence('a'), evidence('b')]);
-  const verified = outcome('a', 'b');
-  const scores: FamilyOutcome['scores'] = [['a', 'b', 0.9]];
-  const partial = {
-    ...verified, scores, families: [], pending: true as const, fingerprint: familyFingerprint(components[0], scores),
-  };
-  expect(admittedFamilies(components, [verified, partial])).toEqual([verified]);
 });

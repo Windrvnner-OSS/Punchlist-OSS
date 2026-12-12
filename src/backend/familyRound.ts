@@ -2,16 +2,20 @@ import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import type { Journal } from './documentJournal';
 import { onDealPlaces, placesMatching } from './documentPresence';
-import type { familyReadRetries } from './documentReadRetry';
+import { paged } from './documentVerifiedReads';
 import {
-  applyComparisons, checkAttachments, checkComparisons, missingComparisonPages, partialAttachments,
+  applyComparisons, checkAttachments, checkComparisons, partialAttachments,
   unresolvedComparisonPairs, type CheckedComparison,
 } from './familyComparisons';
 import { evidenceOf, roomDateOrder, type Evidence } from './familyEvidence';
 import { connectedRoots, proposeGroups } from './familyGroups';
-import { familyKey, type FamilyObservation, type FamilyOutcome, type ScoreRows } from './familyJournal';
+import { familyKey, type FamilyOutcome, type ScoreRows } from './familyJournal';
 import {
-  groupRenditions, mergeDecisions, readFamilyPairs, removeOverlaps, settleFamilies,
+  deferRead, evidenceFingerprint, memberMark, readComponent, readFingerprint, retryExhausted, sharedReadFailures,
+  type Checked, type Component, type FamilyEvidence, type MissingReads, type ReadPort,
+} from './familyReads';
+import {
+  groupRenditions, mergeDecisions, removeOverlaps, settleFamilies,
   PROVISIONAL_MEANING_AGREEMENT,
 } from './familySettlement';
 import { packSlices, readFamilySlice } from './familySlices';
@@ -20,13 +24,12 @@ import {
   type MeaningPairScores,
 } from './meaningSearch';
 
-type Component = { key: string; input: string[]; evidence: Evidence[]; pairs: Pair[]; comparisons: Pair[] };
-
 // Task 8 measures the margin against false reopenings of checked outcomes.
 const PROVISIONAL_MEANING_MARGIN = 0.05;
 
 export function familyComponents(evidence: readonly Evidence[]): Component[] {
-  const proposals = proposeGroups(evidence, noteLimit);
+  const eligible = evidence.filter(({ name }) => paged(name));
+  const proposals = proposeGroups(eligible, noteLimit);
   const root = connectedRoots(proposals.pairs);
   const components = new Map<string, Component>();
   function component(id: string) {
@@ -37,7 +40,7 @@ export function familyComponents(evidence: readonly Evidence[]): Component[] {
   }
   for (const pair of proposals.pairs) component(pair[0]).pairs.push(pair);
   for (const pair of proposals.comparisonPairs) component(pair[0]).comparisons.push(pair);
-  for (const doc of [...evidence].sort((a, b) => a.docId < b.docId ? -1 : 1)) {
+  for (const doc of eligible.sort((a, b) => a.docId < b.docId ? -1 : 1)) {
     const group = components.get(root(doc.docId));
     if (!group) continue;
     group.input.push(doc.docId);
@@ -67,12 +70,6 @@ function noteLimit(ids: string[], term?: string) {
   noted(new Error('Family work limit exceeded, ' + detail), 'grouping documents');
 }
 
-function evidenceFingerprint(doc: Evidence) {
-  const { times: _times, firstSeen: _firstSeen, copies, properties, ...shared } = doc;
-  const places = copies?.map(({ folder, rel, name }) => [folder, rel, name]);
-  return [shared, places, properties && Object.entries(properties).sort(([a], [b]) => a < b ? -1 : 1)] as const;
-}
-
 export function familyFingerprint(component: Component, scores: ScoreRows, gone?: ReadonlySet<string>) {
   const { evidence, pairs, comparisons } = component;
   const inputs = evidence.map((doc) => evidenceFingerprint(gone ? { ...doc, gone: gone.has(doc.docId) } : doc));
@@ -91,8 +88,6 @@ export function admittedFamilies(
   for (const outcome of outcomes) {
     const key = familyKey(outcome.input);
     const component = byKey.get(key);
-    const prior = admitted.get(key);
-    if (outcome.pending && prior && !prior.pending) continue;
     if (component && match(component, outcome)) admitted.set(key, outcome);
   }
   return [...admitted.values()];
@@ -106,8 +101,6 @@ function departureContent(doc: Evidence) {
 
 const placeMark = ({ folder, rel, name }: Pick<Evidence, 'folder' | 'rel' | 'name'>) =>
   sha256(JSON.stringify([folder, rel, name]));
-const memberMark = (doc: Evidence) => sha256(JSON.stringify(evidenceFingerprint(doc)));
-
 function departureProof(component: Component) {
   return component.evidence.map((doc) => ({
     docId: doc.docId, evidence: memberMark(doc), content: departureContent(doc),
@@ -148,17 +141,20 @@ function journalComponents(journal: Journal, folders?: string[] | null) {
 
 /** Rebuild membership from shared evidence before projecting it through any PC's visibility. */
 export function familyViews() {
-  const cache = new WeakMap<Journal, {
+  type View = {
     order: number; familyOrder: number; scope: string; components: Component[]; outcomes: FamilyOutcome[];
     departures: Map<string, FamilyOutcome>; projected: FamilyOutcome[];
     decisions: FamilyOutcome['families'];
-  }>();
+  };
+  const cache = new WeakMap<Journal, { view: View; nominated: Component[] }>();
   return (journal: Journal, folders?: string[] | null) => {
     const scope = JSON.stringify(folders ? [...folders].sort() : null);
-    const saved = cache.get(journal);
+    const cached = cache.get(journal);
+    const saved = cached?.view;
     const sameDocs = saved?.scope === scope && saved.order === journal.lastOrder;
     if (sameDocs && saved.familyOrder === journal.lastFamilyOrder) return saved;
-    const components = sameDocs ? saved.components : journalComponents(journal, folders);
+    const nominated = sameDocs ? cached!.nominated : journalComponents(journal, folders);
+    const components = sharedReadFailures(nominated, journal.familyReadFailures);
     const records = [...journal.familyOutcomes.values()].flatMap((outcomes) => [...outcomes.values()]);
     const outcomes = admittedFamilies(components, records);
     const settled = byComponent(outcomes);
@@ -173,7 +169,7 @@ export function familyViews() {
       order: journal.lastOrder, familyOrder: journal.lastFamilyOrder, scope,
       components, outcomes, departures, projected, decisions,
     };
-    cache.set(journal, view);
+    cache.set(journal, { view, nominated });
     return view;
   };
 }
@@ -227,13 +223,7 @@ function scoreRows(pairs: readonly Pair[], scores: ReadonlyMap<string, number>):
   });
 }
 
-type Sources = Parameters<typeof readFamilyPairs>[2];
-type Port = {
-  read(): Journal;
-  append(line: FamilyObservation): void;
-  visible(ids: string[]): Promise<boolean>;
-  sources: Sources;
-  retries: ReturnType<typeof familyReadRetries>;
+type Port = ReadPort & {
   score?(pairs: readonly Pair[], known: KnownMeaningScores): Promise<MeaningPairScores>;
   preferredMeaningModel?: string;
   claim(keys: string[]): Promise<string[]>;
@@ -242,9 +232,8 @@ type Port = {
     input: number; output: number; send: Parameters<typeof readFamilySlice>[1];
     recordInvented(handle: string): void; retry?: Parameters<typeof readFamilySlice>[0]['retry'];
   }>;
-  stopped(): boolean;
 };
-type Checked = Awaited<ReturnType<typeof readFamilyPairs>>;
+
 type Prepared = {
   whole: Component; component: Component;
   checked: Checked; scores: Map<string, number>; snapshot: ScoreRows;
@@ -266,7 +255,7 @@ function checkedGuards(component: Component, checked: Checked) {
     .map(([left, right]): [string, string] => [left, right]);
 }
 
-const sharedUnavailable = ({ readFailed, gone }: Evidence) => readFailed || gone;
+const sharedUnavailable = ({ readFailed, gone, exhausted }: FamilyEvidence) => readFailed || gone || exhausted;
 
 // #2098 Shared read failures leave those files separate and every other pair eligible.
 // Missing PC-local evidence defers the whole component and leaves its previous outcome untouched.
@@ -282,31 +271,12 @@ function requiredEvidence(component: Component): Component {
 }
 
 async function prepare(
-  port: Port, whole: Component, component: Component, scores: Map<string, number>,
+  port: Port, whole: Component, component: Component, scores: Map<string, number>, missing: MissingReads,
 ): Promise<Prepared | undefined> {
   const snapshot = scoreRows(component.pairs, scores);
-  const pages = new Map(component.evidence.map(({ docId, pages }) => [docId, pages]));
-  const pageEvidence = new Set(component.comparisons.filter(([candidate, side]) => {
-    const count = pages.get(candidate);
-    const full = pages.get(side);
-    return !!count && !!full && count < full;
-  }).flat());
-  async function read() {
-    const reads = await readFamilyPairs(component.evidence, component.pairs, port.sources, pageEvidence);
-    if (reads.some((pair) => pair.some(({ text }) => !text))) return;
-    return { checked: reads, renditions: groupRenditions(component.evidence, reads) };
-  }
-  let evidence = await read();
+  const evidence = await readComponent(port, component, missing);
   if (!evidence) return;
-  const nominated = new Set(evidence.renditions.comparisonPairs.map(([id]) => id));
-  const neighbors = unresolvedComparisonPairs(component.pairs, nominated);
-  if (missingComparisonPages(evidence.checked, neighbors).size) {
-    for (const [, side] of neighbors) pageEvidence.add(side);
-    evidence = await read();
-    if (!evidence) return;
-  }
   const { checked, renditions } = evidence;
-  if (missingComparisonPages(checked, neighbors).size) return;
   const { comparisons, marked } = checkComparisons(checked, renditions);
   const excluded = new Set([...marked, ...comparisons.map(({ read }) => read.doc.docId)]);
   const result = settleFamilies(component.evidence, checked, scores, { excluded });
@@ -351,6 +321,7 @@ async function publish(
     unresolvedComparisons: prepared.unresolvedComparisons, gone: goneIds(component),
     departureProof: departureProof(component),
   });
+  for (const doc of prepared.component.evidence) port.retries.readOk(readFingerprint(doc));
   port.retries.clear(component.key);
 }
 
@@ -395,12 +366,14 @@ async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pe
         for (const prepared of complete) {
           const selected = proposals.filter(({ candidate }) => prepared.component.input.includes(candidate));
           if (!selected.length) continue;
-          const checked = await checkAttachments(port.sources, prepared.component, prepared.checked, selected);
-          if (checked.length < selected.length) {
+          const result = await checkAttachments(port.sources, prepared.component, prepared.checked, selected);
+          if (result.attachments.length < selected.length) {
             deferred.add(prepared);
-            port.retries.defer(prepared.whole.key, familyFingerprint(prepared.whole, prepared.snapshot), true);
+            const missing = new Map([...result.failed].map((id) => [id, false]));
+            const fingerprint = familyFingerprint(prepared.whole, prepared.snapshot);
+            await deferRead(port, prepared.component, fingerprint, missing);
           }
-          attachments.push(...checked);
+          attachments.push(...result.attachments);
         }
         return attachments;
       },
@@ -438,8 +411,55 @@ async function readyComponent(port: Port, whole: Component, scores: Map<string, 
   return visible && port.retries.ready(whole.key, fingerprint, true) ? component : undefined;
 }
 
+async function prepareCurrent(
+  port: Port, view: ReturnType<typeof familyViews>, whole: Component, scores: Map<string, number>,
+) {
+  while (!port.stopped()) {
+    const required = await readyComponent(port, whole, scores);
+    if (!required) return;
+    const missing: MissingReads = new Map();
+    const result = await prepare(port, whole, required, scores, missing);
+    if (result) return result;
+    const snapshot = scoreRows(required.pairs, scores);
+    const exhausted = await deferRead(port, required, familyFingerprint(whole, snapshot), missing);
+    if (!exhausted) return;
+    const current = view(port.read()).components.find(({ key }) => key === whole.key);
+    if (!current || familyFingerprint(current, snapshot) === familyFingerprint(whole, snapshot)) return;
+    whole = current;
+  }
+}
+
+async function settleClaimed(port: Port, view: ReturnType<typeof familyViews>, held: ReadonlySet<string>) {
+  const journal = port.read();
+  const latest = sharedScores(journal);
+  const currentView = view(journal);
+  const currentOutcomes = byComponent(currentView.outcomes);
+  const pending: Prepared[] = [];
+  for (const component of currentView.components) {
+    if (port.stopped()) return;
+    if (!held.has('family:' + component.key)) continue;
+    const current = currentOutcomes.get(component.key);
+    if (current && !familyScoreTrigger(component, current, latest)) continue;
+    const departure = currentView.departures.get(component.key);
+    if (departure && await readyComponent(port, component, latest)) {
+      port.append({
+        ...departure, fingerprint: familyFingerprint(component, departure.scores),
+        gone: goneIds(component), departureProof: departureProof(component),
+      });
+      port.retries.clear(component.key);
+      continue;
+    }
+    const result = await prepareCurrent(port, view, component, latest);
+    if (!result) continue;
+    if (result.unclear.length || result.canAttach) pending.push(result);
+    else await publish(port, view, result);
+  }
+  await settleSlices(port, view, pending);
+}
+
 export async function familyRound(port: Port, view: ReturnType<typeof familyViews>) {
   const initial = port.read();
+  const restartReads = port.retries.restartReads(initial.familyReadFailures);
   const scores = sharedScores(initial);
   const preferred = port.preferredMeaningModel;
   const known = preferred ? initial.familyScoreModels.get(preferred) ?? new Set<string>() : scores;
@@ -448,7 +468,8 @@ export async function familyRound(port: Port, view: ReturnType<typeof familyView
   const outcomes = byComponent(first.outcomes);
   const candidates = first.components.filter((component) => {
     const settled = outcomes.get(component.key);
-    return !settled || familyScoreTrigger(component, settled, scores)
+    return component.evidence.some((doc) => doc.exhausted && restartReads.has(readFingerprint(doc)))
+      || !settled || familyScoreTrigger(component, settled, scores)
       || (!!port.score && requiredEvidence(component).pairs.some(needsScore));
   });
   const available: Component[] = [];
@@ -470,36 +491,10 @@ export async function familyRound(port: Port, view: ReturnType<typeof familyView
       const rows = scoreRows(pairs.filter((pair) => !existing?.has(candidatePairKey(pair))), scored.scores);
       if (rows.length && !port.stopped()) port.append({ kind: 'familyScores', model: scored.model, scores: rows });
     }
-    const journal = port.read();
-    const latest = sharedScores(journal);
-    const currentView = view(journal);
-    const currentOutcomes = byComponent(currentView.outcomes);
-    const pending: Prepared[] = [];
-    for (const component of currentView.components) {
-      if (port.stopped()) return;
-      if (!held.has('family:' + component.key)) continue;
-      const current = currentOutcomes.get(component.key);
-      if (current && !familyScoreTrigger(component, current, latest)) continue;
-      const required = await readyComponent(port, component, latest);
-      if (!required) continue;
-      const departure = currentView.departures.get(component.key);
-      if (departure) {
-        port.append({
-          ...departure, fingerprint: familyFingerprint(component, departure.scores),
-          gone: goneIds(component), departureProof: departureProof(component),
-        });
-        port.retries.clear(component.key);
-        continue;
-      }
-      const result = await prepare(port, component, required, latest);
-      if (!result) {
-        port.retries.defer(component.key, familyFingerprint(component, scoreRows(required.pairs, latest)), true);
-        continue;
-      }
-      if (result.unclear.length || result.canAttach) pending.push(result);
-      else await publish(port, view, result);
+    for (const component of candidates) {
+      if (held.has('family:' + component.key)) await retryExhausted(port, component, restartReads);
     }
-    await settleSlices(port, view, pending);
+    await settleClaimed(port, view, held);
   } finally {
     if (claims.length) await port.release(claims).catch((error) => noted(error, 'releasing family claims'));
   }

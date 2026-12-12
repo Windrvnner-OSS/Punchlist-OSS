@@ -281,8 +281,7 @@ export function missingComparisonPages(checked: readonly CheckedPair[], candidat
     for (const draft of drafts) {
       if (!wordFile(draft.doc) || draft.text?.pages) continue;
       if (drafts.some((other) => pdfSides(read, draft, other) || pdfSides(read, other, draft))) {
-        missing.add(candidate);
-        break;
+        missing.add(id(draft));
       }
     }
   }
@@ -470,7 +469,7 @@ export async function checkAttachments(
   const grouped = groupRenditions(component.evidence, available);
   const { comparisons, marked } = checkComparisons(available, grouped);
   const candidates = partialAttachments(available, grouped).filter(({ read }) => !marked.has(read.doc.docId));
-  return proposals.flatMap(({ candidate, scope, original, clean }) => {
+  const attachments = proposals.flatMap(({ candidate, scope, original, clean }) => {
     if ([candidate, original, clean].some((id) => id && failed.has(id))) {
       return [];
     }
@@ -480,4 +479,5 @@ export async function checkAttachments(
     }
     return record;
   });
+  return { attachments, failed };
 }

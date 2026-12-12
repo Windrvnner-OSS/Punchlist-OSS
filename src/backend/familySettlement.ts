@@ -70,6 +70,19 @@ function distinctDocuments(evidence: readonly Evidence[]) {
   }));
 }
 
+export async function readFamilyDocument(doc: Evidence, sources: Sources, includePages: boolean): Promise<Read> {
+  const markup = await readEvidence(() => sources.markup(doc.docId), 'reading markup for family evidence');
+  const comparisonPages = includePages || !!markup?.complete && markup.passages.some(({ changes }) =>
+    changes.some(({ kind }) => kind === 'delete' || kind === 'insert'));
+  const text = markup === undefined ? null
+    : await readEvidence(() => sources.text(doc.docId, comparisonPages), 'reading text for family evidence') ?? null;
+  const extracted = tokens(text?.text ?? '');
+  return {
+    doc, text, markup: markup?.complete ? markup : null,
+    phrases: phrasesOf(extracted), searchable: ' ' + extracted.join(' ') + ' ', words: new Set(doc.words),
+  };
+}
+
 /** Only open nominated endpoints retained in the visible evidence snapshot, once per document for the batch. */
 export async function readFamilyPairs(
   evidence: readonly Evidence[], pairs: readonly Pair[], sources: Sources,
@@ -77,19 +90,10 @@ export async function readFamilyPairs(
 ): Promise<CheckedPair[]> {
   const byId = distinctDocuments(evidence);
   const reads = new Map<string, Read>();
-  async function read(doc: Evidence): Promise<Read> {
+  async function read(doc: Evidence) {
     const existing = reads.get(doc.docId);
     if (existing) return existing;
-    const markup = await readEvidence(() => sources.markup(doc.docId), 'reading markup for family evidence');
-    const comparisonPages = pageEvidence.has(doc.docId) || !!markup?.complete && markup.passages.some(({ changes }) =>
-      changes.some(({ kind }) => kind === 'delete' || kind === 'insert'));
-    const text = markup === undefined ? null
-      : await readEvidence(() => sources.text(doc.docId, comparisonPages), 'reading text for family evidence') ?? null;
-    const extracted = tokens(text?.text ?? '');
-    const result = {
-      doc, text, markup: markup?.complete ? markup : null,
-      phrases: phrasesOf(extracted), searchable: ' ' + extracted.join(' ') + ' ', words: new Set(doc.words),
-    };
+    const result = await readFamilyDocument(doc, sources, pageEvidence.has(doc.docId));
     reads.set(doc.docId, result);
     return result;
   }

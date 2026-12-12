@@ -27,7 +27,7 @@ const comparison = z.object({
   renditions: ids.min(2).max(2).optional(), bundle: id.optional(),
 });
 const outcome = z.object({
-  kind: z.literal('family'), input: ids.min(2), fingerprint: id, pending: z.literal(true).optional(),
+  kind: z.literal('family'), input: ids.min(2), fingerprint: id,
   families: z.array(family), comparisons: z.array(comparison), scores,
   checkedMeaning: z.array(pair), comparisonCandidates: z.array(pair), unresolvedComparisons: ids.optional(), gone: ids,
   departureProof: z.array(z.object({ docId: id, evidence: id, content: id, places: ids })).optional(),
@@ -35,6 +35,10 @@ const outcome = z.object({
 const batch = z.object({
   kind: z.literal('familyScores'), model: id, scores: scores.refine((rows) => rows.length > 0),
 });
+const readFailure = z.object({
+  kind: z.literal('familyReadFailure'), fingerprint: id, needsPages: z.boolean().nullable(),
+});
+
 const header = {
   v: z.literal(1), pc: id, at: id.refine((at) => Number.isFinite(Date.parse(at))),
   order: z.number().int().safe().optional(),
@@ -51,7 +55,7 @@ export function comparisonEntries(outcomes: readonly FamilyOutcome[] = []) {
 }
 
 export type ScoreRows = z.infer<typeof scores>;
-export type FamilyObservation = FamilyOutcome | z.infer<typeof batch>;
+export type FamilyObservation = FamilyOutcome | z.infer<typeof batch> | z.infer<typeof readFailure>;
 export type FamilyLine = FamilyObservation & { v: 1; pc: string; at: string; order?: number };
 export type SharedFamilyScore = { model: string; score: number };
 
@@ -96,7 +100,9 @@ function validOutcome(line: z.infer<typeof outcome>): boolean {
       left !== right && input.has(left) && input.has(right));
 }
 
-const familyLine = z.discriminatedUnion('kind', [outcome.extend(header), batch.extend(header)])
+const familyLine = z.discriminatedUnion('kind', [
+  outcome.extend(header), batch.extend(header), readFailure.extend(header),
+])
   .refine((line) => line.kind !== 'family' || validOutcome(line), 'Invalid family outcome membership');
 
 export function parseFamilyLine(value: unknown): FamilyLine {
