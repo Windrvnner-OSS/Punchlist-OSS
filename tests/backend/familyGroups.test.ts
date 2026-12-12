@@ -17,6 +17,19 @@ const PROVISIONAL_FIXTURE_MS = 2000;
 
 const propose = async () => (await import('../../src/backend/familyGroups')).proposeGroups;
 
+it.each([100, 300, 2000])('keeps dated lineage amid %i documents sharing vocabulary', async (length) => {
+  const proposeGroups = await propose();
+  // Each term occurs in 15% of the unrelated documents, below the room share cut.
+  const docs = Array.from({ length }, (_, index) => doc('other' + index, `Area${index}/File${index}.pdf`, {
+    words: Array.from({ length: 30 }, (_, offset) => 'term' + ((index * 30 + offset) % 200)),
+  }));
+  docs.push(doc('a', 'Harbor/12312024/Signed.pdf', { words: ['term0'] }));
+  docs.push(doc('b', 'Harbor/01312025/Marked.pdf', { words: ['term1'] }));
+  const result = proposeGroups(docs);
+  expect(result.pairs).toContainEqual(['a', 'b']);
+  expect(result.wordPostingWork).toBeLessThanOrEqual(12000);
+});
+
 it('skips ubiquitous terms before expanding postings and counts a repeated term only once', async () => {
   const proposeGroups = await propose();
   const docs = Array.from({ length: 20 }, (_, index) => doc(String(index), `Area${index}/${index}.pdf`, {

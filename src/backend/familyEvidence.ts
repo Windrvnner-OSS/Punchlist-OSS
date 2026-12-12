@@ -96,14 +96,13 @@ function componentEvidence(name: string, order: RoomDates) {
 export type Evidence = NonNullable<ReturnType<typeof evidenceOf>>;
 
 /** The access check uses the existing closed-family view, including its readable attachment exception. */
-export function evidenceOf(doc: DocRecord, journal: EvidenceJournal, dates: RoomDates | RoomDateOrder) {
+export function evidenceOf(doc: DocRecord, journal: EvidenceJournal, roomOrder: RoomDates) {
   if (journal.closed.has(doc.docId)) return null;
   const { docId, hash, folder, rel, name, times, copies, size, pages, tracked, comments, notes,
     words, summary, keywords, stated, properties } = doc;
   const record: EvidenceRecord = { docId, hash, folder, rel, name, times, copies, size, pages, tracked, comments,
     notes, words, summary, keywords, stated, properties };
   const metadata = metadataOf(properties);
-  const roomOrder = typeof dates === 'string' ? { order: dates, lastCompactYear: null } : dates;
   const { lastCompactYear } = roomOrder;
   return {
     ...record,

@@ -103,7 +103,7 @@ test('the proof PDFs settle as revisions from their paths and actual page text',
   const docs = [FIRST_REVISION, SECOND_REVISION].map((name, index) => evidenceOf({
     docId: String(index), name, hash: String(index), folder: 'Room', rel: '02 Drafts/' + name,
     size: 1, pages: pages[index].length, words: indexWords(pages[index].join(' ')),
-  }, { closed: new Set(), sight: new Map() }, 'mdy')!);
+  }, { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!);
   const components = familyComponents(docs);
   expect(components).toHaveLength(1);
   const checked = await readFamilyPairs(docs, components[0].pairs, {

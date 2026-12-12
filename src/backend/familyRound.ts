@@ -49,8 +49,17 @@ export function familyComponents(evidence: readonly Evidence[]): Component[] {
   return [...components.values()];
 }
 
-function noteLimit(ids: string[]) {
-  noted(new Error('Family work limit exceeded, left separate: ' + JSON.stringify(ids)), 'grouping documents');
+// #2098 Rebuilding the same family view must not repeat a failure log entry.
+const notedLimits = new Set<string>();
+
+function noteLimit(ids: string[], term?: string) {
+  const key = sha256(JSON.stringify([term, ids]));
+  if (notedLimits.has(key)) return;
+  notedLimits.add(key);
+  const detail = term === undefined
+    ? 'left separate: ' + JSON.stringify(ids)
+    : 'skipped word ' + JSON.stringify(term) + ' in ' + ids.length + ' documents';
+  noted(new Error('Family work limit exceeded, ' + detail), 'grouping documents');
 }
 
 function evidenceFingerprint(doc: Evidence) {

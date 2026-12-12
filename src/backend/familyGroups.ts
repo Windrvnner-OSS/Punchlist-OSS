@@ -17,7 +17,8 @@ const PROVISIONAL_VERSION_LINEAGE = /\p{N}+(?:\.\p{N}+)*/gu;
 
 type Pair = MeaningCandidatePair;
 type Buckets = Map<string, Set<string>>;
-type Posting = { ids: string[]; words: boolean };
+type Posting = { ids: string[]; term?: string };
+type WorkLimit = (ids: string[], term?: string) => void;
 type Edge = { pair: Pair; structural: boolean; overlap: number };
 
 const lexical = (left: string, right: string) => left === right ? 0 : left < right ? -1 : 1;
@@ -54,7 +55,7 @@ function assorted(branch: Branch): boolean {
   return branch.ids.size > 1 && ![...branch.names.values()].some((ids) => ids.size === branch.ids.size);
 }
 
-function nonWordPostings(docs: readonly Evidence[]): Set<string>[] {
+function nonWordPostings(docs: readonly Evidence[]): Posting[] {
   const buckets: Buckets = new Map();
   const branches = new Map<string, Branch>();
   const datedLineages: Buckets = new Map();
@@ -84,20 +85,18 @@ function nonWordPostings(docs: readonly Evidence[]): Set<string>[] {
     if (siblings.length < 2 || siblings.some(assorted)) continue;
     buckets.set('lineage:' + lineage, new Set(siblings.flatMap(({ ids }) => [...ids])));
   }
-  return [...buckets.values()];
+  return [...buckets.values()].filter((ids) => ids.size > 1).map((ids) => ({ ids: [...ids] }));
 }
 
-function wordPostings(docs: readonly Evidence[]): Set<string>[] {
+function wordPostings(docs: readonly Evidence[]): Posting[] {
   const buckets: Buckets = new Map();
   for (const { docId, words, summary, keywords } of docs) {
     const description = [summary ?? '', ...keywords ?? []].flatMap(tokens).map(fold);
     for (const word of new Set([...(words ?? []), ...description])) add(buckets, word, docId);
   }
-  return [...buckets.values()].filter((ids) => ids.size < docs.length * PROVISIONAL_WORD_SHARE);
-}
-
-function postingsOf(buckets: Set<string>[], words: boolean): Posting[] {
-  return buckets.filter((ids) => ids.size > 1).map((ids) => ({ ids: [...ids], words }));
+  return [...buckets].filter(([, ids]) => ids.size > 1 && ids.size < docs.length * PROVISIONAL_WORD_SHARE)
+    .map(([term, ids]) => ({ ids: [...ids], term }))
+    .sort((left, right) => left.ids.length - right.ids.length || lexical(left.term, right.term));
 }
 
 /** Join buckets by their first member before expanding any posting pairs. */
@@ -140,13 +139,13 @@ function expansionWork({ ids }: Posting): number {
 
 function expand(postings: readonly Posting[]): Edge[] {
   const edges = new Map<string, Edge>();
-  for (const { ids, words } of postings) {
+  for (const { ids, term } of postings) {
     for (let left = 0; left < ids.length; left++) {
       for (let right = left + 1; right < ids.length; right++) {
         const pair: Pair = [ids[left], ids[right]];
         const key = candidatePairKey(pair);
         const edge = edges.get(key) ?? { pair, structural: false, overlap: 0 };
-        if (words) edge.overlap++;
+        if (term !== undefined) edge.overlap++;
         else edge.structural = true;
         edges.set(key, edge);
       }
@@ -196,28 +195,45 @@ function comparisonPairs(pairs: readonly Pair[], docs: readonly Evidence[]): Pai
   }).sort(comparePairs);
 }
 
+// #2098 Word postings must never join or exhaust structural components before nomination.
+function structuralCandidates(docs: readonly Evidence[], onWorkLimit?: WorkLimit): Posting[] {
+  const postings: Posting[] = [];
+  for (const component of postingComponents(nonWordPostings(docs))) {
+    const work = component.reduce((sum, posting) => sum + expansionWork(posting), 0);
+    if (work > PROVISIONAL_EXPANSION_WORK) {
+      onWorkLimit?.([...new Set(component.flatMap(({ ids }) => ids))].sort());
+      continue;
+    }
+    postings.push(...component);
+  }
+  return postings;
+}
+
 /** Propose from the shared evidence snapshot. The pair list is the input to batched meaning scoring. */
-export function proposeGroups(evidence: readonly Evidence[], onWorkLimit?: (ids: string[]) => void) {
+export function proposeGroups(evidence: readonly Evidence[], onWorkLimit?: WorkLimit) {
   const hashes = new Set<string>();
   const docs = [...evidence].sort((left, right) => lexical(left.docId, right.docId)).filter(({ hash }) => {
     if (hashes.has(hash)) return false;
     hashes.add(hash);
     return true;
   });
-  const postings = [...postingsOf(nonWordPostings(docs), false), ...postingsOf(wordPostings(docs), true)];
-  const pairs: Pair[] = [];
+  const postings = structuralCandidates(docs, onWorkLimit);
   let wordPostingWork = 0;
-  for (const component of postingComponents(postings)) {
-    const work = component.reduce((sum, posting) => sum + expansionWork(posting), 0);
-    if (work > PROVISIONAL_EXPANSION_WORK) {
-      onWorkLimit?.([...new Set(component.flatMap(({ ids }) => ids))].sort());
-      continue;
-    }
+  // #2098 Charge rarer terms first within each word component, independently of structural work.
+  for (const component of postingComponents(wordPostings(docs))) {
+    let remaining = PROVISIONAL_EXPANSION_WORK;
     for (const posting of component) {
-      if (posting.words) wordPostingWork += expansionWork(posting);
+      const work = expansionWork(posting);
+      if (work > remaining) {
+        onWorkLimit?.(posting.ids, posting.term);
+        continue;
+      }
+      remaining -= work;
+      wordPostingWork += work;
+      postings.push(posting);
     }
-    pairs.push(...admitEdges(expand(component)));
   }
+  const pairs = admitEdges(expand(postings));
   pairs.sort(comparePairs);
   return { pairs, groups: revisionGroups(pairs), comparisonPairs: comparisonPairs(pairs, docs), wordPostingWork };
 }

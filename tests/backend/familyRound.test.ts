@@ -11,7 +11,7 @@ import type { FamilyOutcome } from '../../src/backend/familyJournal';
 
 function evidence(docId: string, name = 'Agreement.pdf') {
   return evidenceOf({ docId, name, hash: docId, folder: 'room', rel: name, size: 1 },
-    { closed: new Set(), sight: new Map() }, 'mdy')!;
+    { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!;
 }
 
 function outcome(...ids: string[]): FamilyOutcome {
@@ -200,10 +200,34 @@ it.each([130, 200])('notes every member when a work limit leaves %i documents se
   installErrorNotes(({ text }) => notes.push(text));
   try {
     familyComponents(docs);
+    familyComponents([...docs].reverse());
   } finally {
     installErrorNotes(undefined);
   }
   expect(notes).toHaveLength(1);
   expect(notes[0]).toContain('work limit');
   for (const { docId } of docs) expect(notes[0]).toContain('"' + docId + '"');
+});
+
+it('notes each oversized term once and retains structural and affordable word pairs', async () => {
+  const { installErrorNotes } = await import('../../src/ports/errorNotes');
+  const notes: string[] = [];
+  const docs = Array.from({ length: 1000 }, (_, index) => ({
+    ...evidence(String(index), index < 2 ? 'Shared.pdf' : `File${index}.pdf`),
+    words: index < 160 ? ['dense', 'frequent'] : [],
+  }));
+  docs[1].words.push('rare');
+  docs[2].words.push('rare');
+  installErrorNotes(({ text }) => notes.push(text));
+  try {
+    const groups = familyComponents(docs);
+    familyComponents([...docs].reverse());
+    expect(groups.map(({ pairs }) => pairs)).toEqual([[['0', '1'], ['1', '2']]]);
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(notes).toHaveLength(2);
+  for (const term of ['dense', 'frequent']) {
+    expect(notes.some((note) => note.includes(term) && note.includes('160'))).toBe(true);
+  }
 });

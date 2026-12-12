@@ -176,7 +176,7 @@ async function checkedSubset(earlier: boolean, selected: string[]) {
     const quote = docId === 'E' ? 'Edition 1' : 'Edition 2';
     return evidenceOf({
       docId, name, rel: name, hash: docId, folder: 'Room', size: 1, stated: { version: { page: 1, quote } },
-    }, { closed: new Set(), sight: new Map() }, 'mdy')!;
+    }, { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!;
   });
   const pairs = ids.flatMap((left, index) => ids.slice(index + 1).map((right) => [left, right] as const));
   const checked = await readFamilyPairs(evidence, pairs, {

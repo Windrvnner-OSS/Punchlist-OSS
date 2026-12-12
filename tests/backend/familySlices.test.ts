@@ -14,7 +14,7 @@ function document(id: string, shut = false, tracked?: number) {
   const name = id + '.pdf';
   return evidenceOf({
     docId: id, name, folder: 'Materials', rel: '2025-01-02/' + name, hash: id, size: 10, words: terms, tracked,
-  }, { sight: new Map(), closed: new Set(shut ? [id] : []) }, 'mdy');
+  }, { sight: new Map(), closed: new Set(shut ? [id] : []) }, { order: 'mdy', lastCompactYear: null });
 }
 
 function input(groups: string[][], pairs: Pair[], comparisonPairs: Pair[] = [], hidden = '') {

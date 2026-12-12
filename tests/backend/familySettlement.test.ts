@@ -22,7 +22,7 @@ const signed = { version: { page: 1, quote: 'Edition 1' }, date: { page: 1, quot
 function doc(docId: string, rel: string, fields: Partial<DocRecord> = {}) {
   return evidenceOf({
     docId, rel, name: rel.split('/').at(-1)!, hash: docId, folder: '', size: 10, words: terms, ...fields,
-  }, { sight: new Map(), closed: new Set() }, 'mdy')!;
+  }, { sight: new Map(), closed: new Set() }, { order: 'mdy', lastCompactYear: null })!;
 }
 
 async function renditions(options: {

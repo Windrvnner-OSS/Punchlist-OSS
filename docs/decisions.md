@@ -517,6 +517,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app never deletes documents.
 - Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
+- A dated folder without a common name stem nominates no cross-date lineage pair. Its documents stay separate
+  unless word, title or text evidence nominates them (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
 - Decision: A complete slice reply uses `{"decisions":{"families":Handle[][],"comparisons":ComparisonProposal[]}}`.
