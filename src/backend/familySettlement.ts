@@ -22,6 +22,7 @@ type Read = {
 type CheckedPair = readonly [Read, Read];
 type Decisions = {
   confirmed?: ReadonlySet<string>;
+  mutualMeaning?: ReadonlySet<string>;
 };
 
 // Fixture values. Task 8 measures false merges, false blocks and template-series agreement.
@@ -256,7 +257,9 @@ export function groupRenditions(
   return { versions: [...new Set(versions)], comparisonPairs: [...comparisons.values()], pending, trackedSides };
 }
 
-function revisionEvidence(pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>, mutual: Set<string>) {
+function revisionEvidence(
+  pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>, mutual: ReadonlySet<string>,
+) {
   const [left, right] = pair;
   if (!left.phrases.size || !right.phrases.size) return false;
   const words = distinctWordOverlap(left.words, right.words) / Math.max(1, left.words.size, right.words.size);
@@ -317,7 +320,7 @@ export function settleFamilies(
   const versionOf = new Map(grouped.versions.flatMap((ids) => ids.map((id) => [id, ids[0]] as const)));
   const versions = new Map(grouped.versions.map((ids) => [ids[0], ids]));
   const nominated = checked.map(idPair);
-  const mutual = mutualMeaningNeighbours(nominated, scores);
+  const mutual = decisions?.mutualMeaning ?? mutualMeaningNeighbours(nominated, scores);
   const pending = new Set(grouped.pending.map(candidatePairKey));
   const positive = new Set<string>();
   const edges = new Map<string, CheckedPair[]>();
