@@ -20,8 +20,11 @@ test('keeps Home attachments across restart and sends them again on retry', asyn
     () => ok({ name: attachment.doc, arrayBuffer: async () => bytes.buffer })))
     .toEqual(ok({ kind: 'action', data: attachment }));
   expect(attach).toHaveBeenCalledWith(own, { name: attachment.doc, bytes }, { requireReadable: true });
-  expect(await dispatch({ name: 'Chat', input: { ...scope, message: 'Read the terms.', attachments: [attachment] } }))
-    .toMatchObject({ ok: true, value: { data: { state: 'failed' } } });
+  const failed = await dispatch({
+    name: 'Chat', input: { ...scope, message: 'Read the terms.', attachments: [attachment] },
+  });
+  expect(failed).toMatchObject({ ok: true, value: { data: { state: 'failed' } } });
+  const key = failed.ok ? (failed.value as { data: { chat: { key: string } } }).data.chat.key : '';
   expect(unsendable).toHaveBeenCalledWith(own, [attachment.docId]);
   const answer = vi.fn(async () => ok({ text: 'Recovered.', sources: [] }));
   const { store } = make({ kv: first.kv, local: first.local, docs: { unsendable }, ai: { answer } });
@@ -29,7 +32,7 @@ test('keeps Home attachments across restart and sends them again on retry', asyn
   const restarted = createCatalogSession(store);
   expect(await restarted.dispatch({ name: 'Chats', input: { chat: '1' } }))
     .toMatchObject({ ok: true, value: { data: { messages: [{ attached: [attachment] }, { state: 'failed' }] } } });
-  expect(await restarted.dispatch({ name: 'Chat', input: { ...scope, chat: '1', retry: true } }))
+  expect(await restarted.dispatch({ name: 'Chat', input: { ...scope, chat: key, retry: true } }))
     .toMatchObject({ ok: true, value: { data: { state: 'done' } } });
   expect(answer).toHaveBeenCalledWith(expect.objectContaining({ attachments: [attachment] }));
 });

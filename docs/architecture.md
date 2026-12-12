@@ -1197,10 +1197,11 @@ research and carries `waitingForSignIn` while signed out. Host activity records 
 answer version, and question. A check shows `asking` until it ends, or `failed` until retried. Its verdict lives in the
 log.
 
-`Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
-finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which
-is false if the finding is gone or already has the file. The private `Ask` action only calls the model for the
-worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
+`Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. `Chat`
+writes (a message, `stop`, `retry`) name their chat by key only, because a number can point at another chat after
+chats sync from another PC. A finding or question has one unnumbered chat. On a finding chat, sent attachments carry
+`canAddToSources`, which is false if the finding is gone or already has the file. The private `Ask` action only calls
+the model for the worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open

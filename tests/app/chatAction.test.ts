@@ -5,22 +5,24 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
 
-test('starts and continues saved deal chats by latest or by stable number', async () => {
+test('starts and continues saved deal chats by latest or by stable key', async () => {
   const answer = vi.fn().mockResolvedValue(ok({ text: 'Ten years.', sources: [] }));
   const { store, kv, local } = make({ ai: { answer } });
   const dealId = await deal(store);
   const { dispatch } = createCatalogSession(store);
   const ask = (input: object) => dispatch({ name: 'Chat', input: { dealId, ...input } });
-  expect(await ask({ message: 'Read the lease.', continue: true, model: 'fast' })).toMatchObject({
+  const lease = await ask({ message: 'Read the lease.', continue: true, model: 'fast' });
+  expect(lease).toMatchObject({
     ok: true, value: { data: { chat: { number: 1 }, model: 'fast', state: 'done', text: 'Ten years.' } },
   });
+  const leaseKey = lease.ok ? (lease.value as { data: { chat: { key: string } } }).data.chat.key : '';
   expect(await ask({ message: 'Read the loan.' })).toMatchObject({
     ok: true, value: { data: { chat: { number: 2 }, state: 'done' } },
   });
   expect(await ask({ message: 'Check the term again.', continue: true })).toMatchObject({
     ok: true, value: { data: { chat: { number: 2 } } },
   });
-  expect(await ask({ message: 'Check the lease again.', chat: '1' })).toMatchObject({
+  expect(await ask({ message: 'Check the lease again.', chat: leaseKey })).toMatchObject({
     ok: true, value: { data: { chat: { number: 1 } } },
   });
   expect(await ask({ message: ' ' })).toMatchObject({ ok: false });
@@ -81,8 +83,10 @@ test('serializes answers in one chat and includes the first reply in the next re
   const follow = createCatalogSession(store);
   try {
     const first = { name: 'Chat', input: { allDeals: true, message: 'First question.', wait: false } };
-    expect(await start.dispatch(first)).toMatchObject({ ok: true, value: { data: { state: 'answering' } } });
-    const second = { name: 'Chat', input: { allDeals: true, chat: '1', message: 'Second question.', wait: false } };
+    const started = await start.dispatch(first);
+    expect(started).toMatchObject({ ok: true, value: { data: { state: 'answering' } } });
+    const key = started.ok ? (started.value as { data: { chat: { key: string } } }).data.chat.key : '';
+    const second = { name: 'Chat', input: { allDeals: true, chat: key, message: 'Second question.', wait: false } };
     expect(await follow.dispatch(second)).toMatchObject({ ok: true, value: { data: { state: 'answering' } } });
     expect(answer).toHaveBeenCalledTimes(1);
     release();
@@ -110,7 +114,8 @@ test('retries a failed reply without waiting when requested', async () => {
   try {
     const failed = await dispatch({ name: 'Chat', input: { allDeals: true, message: 'Read the terms.' } });
     expect(failed).toMatchObject({ ok: true, value: { data: { state: 'failed' } } });
-    const retry = dispatch({ name: 'Chat', input: { allDeals: true, chat: '1', retry: true, wait: false } });
+    const key = failed.ok ? (failed.value as { data: { chat: { key: string } } }).data.chat.key : '';
+    const retry = dispatch({ name: 'Chat', input: { allDeals: true, chat: key, retry: true, wait: false } });
     const quick = await Promise.race([retry, new Promise((resolve) => setTimeout(() => resolve('waiting'), 200))]);
     expect(quick).toMatchObject({ ok: true, value: { data: { state: 'answering' } } });
   } finally {

@@ -33,7 +33,7 @@ const input = chatScopeInput.extend({
   message: z.string().optional().describe('The question to ask'),
   attachments: z.array(chatAttachment).optional().describe('Files from AttachChatFile, one call per file'),
   continue: z.boolean().optional().describe('Continue the latest chat in this scope'),
-  chat: z.string().min(1).optional().describe('Continue a chat number from chats'),
+  chat: z.string().min(1).optional().describe('Continue the chat with this key from chats'),
   model: z.string().min(1).optional().describe('The model that answers; the result names it'),
   stop: z.boolean().optional().describe('Stop an answer and keep what it found'),
   retry: z.boolean().optional().describe('Retry the failed reply'),
@@ -105,13 +105,15 @@ function numberedScope(store: Store, input: ChatInput): Result<Scope> {
   return ok({ ...base, conv: newConv() });
 }
 
+/** A write names its chat by the permanent key; a display number can point at another chat. */
 function selectedScope(state: State, dealId: string | undefined, chat: string): Result<Scope> {
+  if (/^\d+$/.test(chat)) return fail(rejected('Pass the chat key from chats; a number can change when chats sync'));
   const resolved = resolveChat(state, dealId ? { dealId } : 'home', chat);
   if (!resolved.ok) return resolved;
   const scope = scopeOfKey(resolved.value);
   if (scope?.kind === 'all' && !dealId) return ok(scope);
   if (scope?.kind === 'deal' && scope.dealId === dealId) return ok(scope);
-  return fail(rejected('Pass a chat number in this scope from chats'));
+  return fail(rejected('Pass a chat key in this scope from chats'));
 }
 
 function replyResult(store: Store, scope: Scope, { target, snapshot }: ReplySelection) {
@@ -135,7 +137,7 @@ function replyResult(store: Store, scope: Scope, { target, snapshot }: ReplySele
 
 function noControlTarget(scope: Scope, input: ChatInput, message: string) {
   const numbered = scope.kind === 'all' || scope.kind === 'deal';
-  const hint = numbered && !input.chat ? '. Use -s with a chat number from chats.' : '';
+  const hint = numbered && !input.chat ? '. Use -s with a chat key from chats.' : '';
   return fail(rejected(message + hint));
 }
 
