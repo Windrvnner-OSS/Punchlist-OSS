@@ -1,7 +1,8 @@
 // @vitest-environment node
 // The fast model's match of checklist items to the firm's workstreams as a checklist is brought in: items go under
 // their headings once, numbered per prompt, and only a name from the list comes back as a place in the whole list.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { StandInService } from '../../src/backend/service';
 import { cutOff } from '../../src/backend/limits';
 import { matchPart } from '../../src/backend/workstreamMatchAi';
 import { Mem, setup, val, type Call } from './reviewKit';
@@ -59,6 +60,58 @@ describe('matching checklist items to workstreams', () => {
     expect(matches.map((row) => row.at)).toEqual(Array.from({ length: 2400 }, (_, at) => at));
     expect(missed).toBeUndefined();
     expect(s.calls.filter(isMatch).length).toBeGreaterThan(1);
+  });
+
+  it('parses each successful workstream reply once across 2,400 items', async () => {
+    const raw = '{"items":[]}';
+    const s = setup(() => raw, {}, options);
+    s.svc.complete = StandInService.prototype.complete.bind(s.svc);
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      expect(val(await s.ai.matchWorkstreams!({ items: items(2400), workstreams: WS }))).toEqual({ matches: [] });
+      const parts = s.calls.filter(isMatch).length;
+      expect(parts).toBeGreaterThan(1);
+      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(parts);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it('parses each successful answer verdict once across 2,000 questions', async () => {
+    const raw = '{"verdict":"yes","why":["The answer gives the date."]}';
+    const s = setup(() => raw, {}, options);
+    s.svc.complete = StandInService.prototype.complete.bind(s.svc);
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      for (let index = 0; index < 2000; index++) {
+        const result = await s.ai.addresses!({
+          dealId: 'd1', question: `What is the date for item ${index}?`, answer: 'January 3',
+        });
+        expect(val(result)).toEqual({ verdict: 'yes', why: 'The answer gives the date.' });
+      }
+      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(2000);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it('parses each repaired answer verdict once across 2,000 questions', async () => {
+    const raw = '{"verdict":"yes","why":"The date is given."}';
+    const s = setup(() => 'The date is given.', {}, { ...options, fix: () => raw });
+    s.svc.complete = StandInService.prototype.complete.bind(s.svc);
+    const parse = vi.spyOn(JSON, 'parse');
+    try {
+      for (let index = 0; index < 2000; index++) {
+        const result = await s.ai.addresses!({
+          dealId: 'd1', question: `What is the date for item ${index}?`, answer: 'January 3',
+        });
+        expect(val(result)).toEqual({ verdict: 'yes', why: 'The date is given.' });
+      }
+      expect(s.fixCalls).toHaveLength(2000);
+      expect(parse.mock.calls.filter(([text]) => text === raw)).toHaveLength(2000);
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it('keeps the matches of the parts that answered and lists the items of the part that failed', async () => {
