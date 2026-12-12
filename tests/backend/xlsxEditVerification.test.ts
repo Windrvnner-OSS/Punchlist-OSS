@@ -64,3 +64,44 @@ it('validates the serialized workbook before returning an edit', () => {
     writer.mockRestore();
   }
 });
+
+const dimensioned = (prefix: string, ref: string, rows: number) => {
+  const tag = prefix ? `${prefix}:` : '';
+  const xmlns = prefix ? `xmlns:${prefix}` : 'xmlns';
+  const data = Array.from({ length: rows }, (_, index) => {
+    const n = index + 1;
+    return `<${tag}row r="${n}"><${tag}c r="A${n}" t="inlineStr"><${tag}is><${tag}t>row ${n}</${tag}t></${tag}is>` +
+      `</${tag}c></${tag}row>`;
+  }).join('');
+  return `<${tag}worksheet ${xmlns}="http://schemas.openxmlformats.org/spreadsheetml/2006/main">` +
+    `<${tag}dimension ref="${ref}"/><${tag}sheetData>${data}</${tag}sheetData></${tag}worksheet>`;
+};
+
+const dimensionAfterEdit = (prefix: string, ref: string, rows: number, added: number, column = 0) => {
+  const source = readZip(workbook());
+  setPart(source, sheet, dimensioned(prefix, ref, rows));
+  const edited = editXlsx(writeZip(source), 'Log', [
+    { kind: 'rows', after: rows - 1, count: added },
+    { kind: 'cell', row: rows, col: column, value: 'new' },
+  ]);
+  const tag = prefix ? `${prefix}:` : '';
+  const text = zipParts.partText(readZip(edited), sheet) ?? '';
+  return new RegExp(`<${tag}dimension ref="([^"]*)"`).exec(text)?.[1];
+};
+
+it.each([
+  ['a single cell', '', 'A1', 1, 0, 'A1:A3'],
+  ['a single cell in a prefixed sheet', 'x', 'A1', 1, 0, 'A1:A3'],
+  ['a single cell outside column A', '', 'C5', 5, 0, 'C5:C7'],
+  ['a one-cell range', '', 'A1:A1', 1, 0, 'A1:A3'],
+  ['a range', '', 'A1:C2', 2, 0, 'A1:C4'],
+  ['a range that already holds the new rows', '', 'A1:C9', 2, 0, 'A1:C9'],
+  ['a single cell when the new cell is in a later column', '', 'A1', 1, 2, 'A1:C3'],
+  ['a range narrower than the new cell', '', 'A1:A2', 2, 2, 'A1:C4'],
+])('grows the dimension of %s to the last row and column written', (_, prefix, ref, rows, column, grown) => {
+  expect(dimensionAfterEdit(prefix, ref, rows, 2, column)).toBe(grown);
+});
+
+it('grows the dimension to the last row of a sheet with 3000 rows', () => {
+  expect(dimensionAfterEdit('', 'A1:A3000', 3000, 40)).toBe('A1:A3040');
+});
