@@ -248,7 +248,7 @@ it.each([2100, 2200, 2300])('fits a second-round citation to row %i only if it w
       const cited = round === 1 ? 2100 : row;
       return {
         status: 'found',
-        text: round === 1 ? 'Initial answer. [^1]' : 'Revised answer. [^1]',
+        text: [[{ sentence: round === 1 ? 'Initial answer.' : 'Revised answer.', cites: [1] }]],
         sources: [{ doc: record.docId, sheet: 'Inputs', cell: `A${cited}`, quote: grid[cited - 1][0] }],
       };
     },

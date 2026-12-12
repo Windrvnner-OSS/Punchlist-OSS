@@ -8,7 +8,9 @@ import { workbookComments } from './sheetComments';
 import { expected } from '../domain/errors';
 import { makeStagingFolder } from './temporaryFile.mjs';
 import { convertedOnce } from './convertedOnce';
-import { pageWorkbook, selectWorkbookRows, withWorkbookComments, type WorkbookQuery } from './modelWorkbook';
+import {
+  pageWorkbook, selectWorkbookRows, withWorkbookComments, type WorkbookPage, type WorkbookQuery,
+} from './modelWorkbook';
 import { failedWith, ok, resultError, unavailable } from '../domain/result';
 import { WORKBOOK_PART } from './ooxmlPackage';
 import { sheetNames } from './xlsxParts';
@@ -76,14 +78,17 @@ export function directWorkbookReader(convert?: Converter) {
   };
 }
 
+export function workbookPageText({ text, remaining }: WorkbookPage): string {
+  if (!remaining.length) return text;
+  return [text, '', 'Rectangles not shown:', ...remaining.map((range) => JSON.stringify(range))].join('\n');
+}
+
 async function sheetText(convert: Converter, file: DocumentFile, direct: boolean): Promise<string> {
   const workbook = await readWorkbook(convert, file, direct);
   if (direct) {
     const page = pageWorkbook(workbook, control.limits.workbookCells);
     if (!page.ok) throw resultError(page.error);
-    const { text, remaining } = page.value;
-    if (!remaining.length) return text;
-    return [text, '', 'Rectangles not shown:', ...remaining.map((range) => JSON.stringify(range))].join('\n');
+    return workbookPageText(page.value);
   }
   const grid = workbook.sheets.map((sheet) =>
     `Sheet "${sheet.name}"\n${sheet.grid.map((row) => row.join('\t')).join('\n')}`).join('\n\n');

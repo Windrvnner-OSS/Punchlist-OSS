@@ -1,13 +1,14 @@
 import { cellPlace } from '../domain/sheets';
 import type { AgentKit, Sent, WorkbookProjection } from './agentKit';
-import { isStorableWorkbook } from './modelDocuments';
+import { isStorableWorkbook, workbookPageText } from './modelDocuments';
 import { sourceKey } from './presentSources';
 
 type WorkbookReader = Pick<AgentKit, 'prepareWorkbook' | 'words'>;
 
 export function createWorkbookProjection({ prepareWorkbook, words }: WorkbookReader) {
-  return (query: string, earlier: Sent[] = []): WorkbookProjection | undefined => {
+  return (query?: string, earlier: Sent[] = []): WorkbookProjection | undefined => {
     if (!prepareWorkbook) return undefined;
+    if (query === undefined) return firstWorkbookProjection(prepareWorkbook);
     const coverage = new Map(earlier.map((doc) => [sourceKey(doc.dealId, doc.rec.docId), doc.workbook]));
     return async ({ dealId, rec }) => {
       const previous = coverage.get(sourceKey(dealId, rec.docId));
@@ -17,6 +18,15 @@ export function createWorkbookProjection({ prepareWorkbook, words }: WorkbookRea
       if (!page.ok || !page.value.shown || !previous?.shown) return page;
       return { ok: true, value: { ...page.value, shown: [...previous.shown, ...page.value.shown] } };
     };
+  };
+}
+
+/** Search reads send the same first-page text as a direct workbook upload (#2248). */
+function firstWorkbookProjection(prepareWorkbook: NonNullable<WorkbookReader['prepareWorkbook']>): WorkbookProjection {
+  return async (doc) => {
+    const page = await prepareWorkbook(doc);
+    if (!page.ok) return page;
+    return { ok: true, value: { ...page.value, text: workbookPageText(page.value) } };
   };
 }
 

@@ -2131,7 +2131,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<Result<Record<string, unknown> | null>> {
     const earlier = [...(asking.again?.earlier ?? []), ...(prior?.sent ?? [])];
     const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
-    const project = asking.kind === 'search' ? undefined : workbookProjection(asking.workbookQuery, prior?.sent);
+    const project = workbookProjection(asking.kind === 'search' ? undefined : asking.workbookQuery, prior?.sent);
     return withFewerChanges(async (share) => {
       const spansDeals = asking.deals.length > 1;
       const { files, preparation, listing, got, listedHandles, comparisonNotices } = await sendForDeals(
@@ -2186,7 +2186,7 @@ export function nodeAi(o: AiOptions) {
   ): string {
     const inAll = asking.deals.reduce((sum, d) => sum + o.docs.records(d).length, 0);
     const room = asking.deals.length > 1 ? 'these data rooms' : 'the data room';
-    const need = round === 1 ? readNeedPrompt(sent) : '';
+    const need = round === 1 ? readNeedPrompt(asking.kind === 'search' ? [] : sent) : '';
     // Like readEvidenceBatches, pass the earlier reply as fenced data for the next batch.
     const carried = prior
       ? '\n\nRevise the full earlier answer using this additional evidence. Earlier answer:\n'
@@ -2300,7 +2300,7 @@ export function nodeAi(o: AiOptions) {
       followUp: async (sent, leftOver, need) => {
         asking.workbookQuery = [lookFor || ask, ...need].join('\n');
         const workbooks = unshownWorkbooks(sent);
-        if (page) return { added: workbooks, kept: [] };
+        if (page) return { added: kind === 'search' ? [] : workbooks, kept: [] };
         return followUpEvidence({
           deals, width, sent, must, workbookRows: workbooks, extra: async (dealId) => {
             const found = await findFor(dealId, remainingEvidencePrompt(lookFor, need)).catch(sameUnlessUnreachable);

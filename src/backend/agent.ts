@@ -282,7 +282,8 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n${kit.rules}`,
+      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n`
+        + kit.rules,
       native: nativeTools(adding, kit.requireSearchAnswer),
       specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,

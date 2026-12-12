@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { carriedThread } from '../../src/app/threads';
-import { directWorkbookReader } from '../../src/backend/modelDocuments';
+import { directWorkbookReader, storable } from '../../src/backend/modelDocuments';
 import { projectedCellWasShown } from '../../src/backend/workbookReads';
 import { KeptConversation } from '../../src/backend/agentTalk';
 import type { ModelThread } from '../../src/ports/modelThread';
@@ -8,8 +8,12 @@ import { AgentRun } from '../../src/backend/agentRun';
 import type { AgentKit, Sent } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
 import type { WorkbookPage, WorkbookQuery } from '../../src/backend/modelWorkbook';
-import type { Sheet } from '../../src/domain/sheets';
+import { StandInService } from '../../src/backend/service';
+import { StoreKeeper } from '../../src/backend/storeKeeper';
+import { cellPlace, type Sheet } from '../../src/domain/sheets';
+import { Mem } from '../adapters/memRepo';
 import { expectOk } from '../expectOk';
+import { ask, deal, doc, isFirstTurn, isTurn, searchFor, setup, val } from './aiKit';
 import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
 async function firstWorkbookPage(query?: WorkbookQuery) {
@@ -31,6 +35,46 @@ it('rejects a citation to a row past the first page of a paged workbook', async 
   expect(projectedCellWasShown(sent, 'Inputs!A2000')).toBe(true);
   expect(projectedCellWasShown(sent, 'Inputs!A2001')).toBe(false);
   expect(projectedCellWasShown(sent, 'Summary!A1')).toBe(true);
+});
+
+it('opens a workbook from search with only the cells on the uploaded first page citable', async () => {
+  const record = doc(1, 'Model.xlsx', { summary: 'A workbook' });
+  const grid = Array.from({ length: 2001 }, (_, index) => [`Row ${index + 1}`]);
+  const sheets = [{ name: 'Inputs', grid }];
+  const bytes = modelWorkbookFixture(sheets);
+  const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
+  const firstPage = await storable({ name: record.name, bytes }, convert, true);
+  const reads: string[] = [];
+  const service = new StandInService((call) => {
+    if (isTurn(call)) {
+      return JSON.stringify(isFirstTurn(call) ? searchFor('Model') : {
+        text: [[{ sentence: 'First value.', cites: [1] }, { sentence: 'Last value.', cites: [2] }]],
+        sources: [5, 2001].map((row) => ({
+          doc: record.docId, sheet: 'Inputs', cell: `A${row}`, quote: grid[row - 1][0],
+        })),
+      });
+    }
+    if (call.prompt.startsWith('Documents:\n')) reads.push(...call.files.map(({ text }) => text));
+    return JSON.stringify({ text: [[{ sentence: 'Read.', absent: true }]], sources: [] });
+  });
+  const upload = service.upload.bind(service);
+  const direct = Object.assign(service, {
+    converse: undefined,
+    prepareWorkbook: directWorkbookReader(convert),
+    async upload(file: Parameters<typeof upload>[0]) {
+      return upload({ ...file, ...(await storable(file, convert, true)) });
+    },
+  });
+  const { ai, repo } = setup(() => ({}), { d1: [record] }, {
+    service: direct, keeper: new StoreKeeper(direct, new Mem(), { recheckMs: 0 }),
+    wanted: async (_dealId, ids) => ids.includes(record.docId)
+      ? [{ docId: record.docId, name: record.name, read: () => bytes }] : [],
+    pageText: async (_dealId, _docId, loc) => grid[cellPlace(loc)?.row ?? -1]?.[0] ?? null,
+  });
+  await deal(repo);
+  const answer = val(await ai.answer(ask('Find the model.')));
+  expect(answer.sources.map(({ loc }) => loc)).toEqual(['Inputs!A5']);
+  expect(new Set(reads)).toEqual(new Set([new TextDecoder().decode(firstPage.bytes)]));
 });
 
 it('accepts a citation to a sheet shown only in the outline of a ranked workbook read', async () => {
