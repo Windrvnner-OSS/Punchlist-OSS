@@ -8,9 +8,9 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 MAN=${2:-$HERE/test-room-manifest.tsv}
 UA=${SEC_USER_AGENT:-"Punchlist research tool noreply@example.com"}
 COMMIT=88864e665c5afe29f07e0a300a3757eca3a0480b
-REPO=$(git -C "$HERE" rev-parse --show-toplevel)
+REPO=$(cd "$(git -C "$HERE" rev-parse --show-toplevel)" && pwd -P)
 mkdir -p "$OUT"
-OUT=$(cd "$OUT" && pwd)
+OUT=$(cd "$OUT" && pwd -P)
 case "$OUT/" in "$REPO"/*) echo "output dir must be outside the repo" >&2; exit 2;; esac
 mkdir -p "$OUT/room" "$OUT/src"
 # 1. Harvey LAB "media-recap" data room (MIT), one sparse clone at a pinned commit.
@@ -44,7 +44,7 @@ for row in csv.DictReader(open(man), delimiter='\t'):
         dest = os.path.join(out, 'room', os.path.dirname(path))
         os.makedirs(dest, exist_ok=True)
         subprocess.run(['soffice', '--headless', '--convert-to', 'docx:MS Word 2007 XML', '--outdir', dest, html],
-                       check=True, capture_output=True)
+                       check=True)  # soffice output stays on the terminal
         os.replace(os.path.join(dest, os.path.basename(html)[:-4] + '.docx'), os.path.join(out, 'room', path))
     if hashlib.sha256(data).hexdigest() != sha:
         bad += 1
@@ -56,7 +56,7 @@ for fam in key['families']:
         if 'rendition' in v:
             p = os.path.join(out, 'room', v['path'])
             subprocess.run(['soffice', '--headless', '--convert-to', 'pdf', '--outdir', os.path.dirname(p), p],
-                           check=True, capture_output=True)
+                           check=True)  # soffice output stays on the terminal
 print('files:', sum(len(f) for _, _, f in os.walk(os.path.join(out, 'room'))), 'hash mismatches:', bad)
 sys.exit(1 if bad else 0)
 PY
