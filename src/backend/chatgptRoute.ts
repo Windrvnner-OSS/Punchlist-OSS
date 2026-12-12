@@ -5,7 +5,7 @@
  * with its completed event.
  */
 import { SERVICE } from '../control';
-import { classify, errorEnvelope, quotaFailure } from './modelError';
+import { classify, errorEnvelope, ModelError } from './modelError';
 import {
   busy, credentialRefused, dropBody, readDiagnosticText, readTextKeepingDenial, requestAborted, shouldRetry, unreadBody,
 } from './requestRetry';
@@ -36,7 +36,8 @@ function planRequest(payload: Record<string, unknown>): Record<string, unknown> 
 }
 
 type PlanAttempt =
-  | { kind: 'reply'; reply: { ok: boolean; status: number; text: string; diagnostic?: string } }
+  | { kind: 'reply'; reply: { ok: true; status: number; text: string } }
+  | { kind: 'reply'; reply: { ok: false; status: number; failure: ModelError } }
   | { kind: 'retry'; problem: string; cause?: string };
 
 /**
@@ -52,7 +53,7 @@ export async function planAttempt(
   if (!streamed) return undefined;
   // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
   const { text: stream, diagnostic } = await planBody(response, signal);
-  const final = finalResponse(stream);
+  const final = finalResponse(stream, token);
   if (!final) {
     // Decision (#1739): an ending with no answer was still paid for, so its token counts are reported before the retry.
     // With no counts on it, it is reported as an attempt that has none.
@@ -85,18 +86,23 @@ async function planFailure(
     : await planBody(copy, signal);
   const failure = errorEnvelope(body);
   const code = failure?.code ?? undefined;
-  const quota = quotaFailure('chatgpt', response.status, code, withoutSecrets(failure?.message ?? body, [token]));
-  if (quota) throw quota;
-  // Sign-in and busy failures stay with the connector. Other 4xx failures keep only neutral details.
-  const { status } = response;
+  const diagnostic = withoutSecrets(failure?.message ?? unread ?? body, [token]);
+  const { status, headers } = response;
+  const classified = classify({ provider: 'chatgpt', status, headers, providerCode: code, text: diagnostic });
+  if (classified?.reason === 'quota') throw classified;
+  // Sign-in and busy failures stay with the connector. Other 4xx failures use neutral wording.
   if (status < 400 || status >= 500 || credentialRefused(status) || busy(status)) return undefined;
   const stop = code && STOPS[code];
-  if (!stop && shouldRetry(status, response.headers)) return undefined;
+  if (!stop && classified?.code !== 'toolong' && shouldRetry(status, headers)) return undefined;
   dropBody(response);
-  const message = stop || 'this request was refused';
-  const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });
-  const diagnostic = withoutSecrets(failure?.message ?? unread ?? body, [token]);
-  return { kind: 'reply', reply: { ok: false, status: response.status, text, diagnostic } };
+  const message = `${SERVICE} said ${status}: ${stop || 'this request was refused'}`;
+  const refusal = classified?.code === 'unreachable' || !classified
+    ? new ModelError(message, diagnostic, { status, providerCode: code })
+    : classified;
+  refusal.message = message;
+  Object.assign(refusal, { param: failure?.param && /^[\w.[\]-]{1,100}$/.test(failure.param)
+    ? failure.param : undefined });
+  return { kind: 'reply', reply: { ok: false, status, failure: refusal } };
 }
 
 function readPlanRetryText(response: Response, signal: AbortSignal): Promise<string> {
@@ -104,14 +110,6 @@ function readPlanRetryText(response: Response, signal: AbortSignal): Promise<str
     if (!signal.aborted && requestAborted(error)) throw error;
     return unreadBody(error);
   });
-}
-
-/** the request field a refusal names, when it is a plain field name */
-function fieldOf(body: string): string | undefined {
-  try {
-    const param = (JSON.parse(body) as { error?: { param?: unknown } }).error?.param;
-    return typeof param === 'string' && /^[\w.[\]-]{1,100}$/.test(param) ? param : undefined;
-  } catch (error) { expected(error, SyntaxError); return undefined; }
 }
 
 type StreamUsage = {
@@ -137,11 +135,11 @@ function endingUsage(stream: string): TokenUse | undefined {
 
 /**
  * The response a finished stream ends with, as JSON text, if it has one. Failed and incomplete endings keep their
- * status; a failed one keeps only a plain error code, never the service's own text. A completed ending that carries no
+ * status; a failed one keeps a plain error code and a redacted diagnostic. A completed ending that carries no
  * output takes the items the stream finished along the way, and with none at all counts as no ending (the call is
  * made again), so an empty answer is never taken for an answer.
  */
-function finalResponse(stream: string): string | undefined {
+function finalResponse(stream: string, token: string): string | undefined {
   const endings: Record<string, string> = {
     'response.completed': 'completed', 'response.failed': 'failed', 'response.incomplete': 'incomplete',
   };
@@ -152,17 +150,20 @@ function finalResponse(stream: string): string | undefined {
       const event = JSON.parse(line.slice(5)) as { type?: string; item?: unknown; response?: Record<string, unknown> };
       if (event.type === 'response.output_item.done' && event.item) finished.push(event.item);
       const status = event.type && endings[event.type];
-      if (status && event.response) return ending(event.response, status, finished);
+      if (status && event.response) return ending(event.response, status, finished, token);
     } catch (error) { expected(error, SyntaxError); /* a line cut short is not an ending */ }
   }
   return undefined;
 }
 
-function ending(response: Record<string, unknown>, status: string, finished: unknown[]): string | undefined {
+function ending(
+  response: Record<string, unknown>, status: string, finished: unknown[], token: string,
+): string | undefined {
   if (status === 'failed') {
-    const code = (response.error as { code?: unknown } | null)?.code;
+    const { code, message } = (response.error as { code?: unknown; message?: unknown } | null) ?? {};
     const plain = typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
-    return JSON.stringify({ ...response, status, error: plain ? { code: plain } : null });
+    const diagnostic = typeof message === 'string' ? withoutSecrets(message, [token]) : undefined;
+    return JSON.stringify({ ...response, status, error: { code: plain, diagnostic } });
   }
   const output = Array.isArray(response.output) && response.output.length ? response.output : finished;
   if (status === 'completed' && !output.length) return undefined;
@@ -182,12 +183,17 @@ export function replyBody(route: string | undefined, payload: Record<string, unk
 }
 
 /** A reply that failed for length is told apart from other failures, so the app can send less (#1739). */
-export function rejectTooLong(route: string | undefined, reply: { status?: string; error?: { code?: string } | null }) {
-  if (route === 'chatgpt' && reply.status === 'failed' && reply.error?.code === 'context_length_exceeded') {
-    throw classify({
-      provider: 'chatgpt', providerCode: reply.error.code, text: `${SERVICE} said the request is too long`,
-    });
-  }
+export function rejectTooLong(
+  route: string | undefined, reply: { status?: string; error?: { code?: string; diagnostic?: string } | null },
+) {
+  if (route !== 'chatgpt' || reply.status !== 'failed') return;
+  const text = `${SERVICE} said the request is too long`;
+  const refusal = classify({
+    provider: 'chatgpt', providerCode: reply.error?.code, text: reply.error?.diagnostic ?? text,
+  });
+  if (refusal?.code !== 'toolong') return;
+  refusal.message = text;
+  throw refusal;
 }
 
 /** Stops with a plain message when the account is not offered a model the app is set to use (#1739). */

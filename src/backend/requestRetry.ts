@@ -187,12 +187,51 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
 }
 
 /** A successful proxy page is a failed call, not an unreachable service. */
-export function readJsonBody<T>(text: string, secrets: string[] = []): T {
+export function readJsonBody<T>(
+  text: string, secrets: string[] = [], receipt?: Pick<Response, 'status' | 'statusText'>,
+): T {
   try {
     return JSON.parse(text) as T;
   } catch (error) {
     expected(error, SyntaxError);
   }
   const said = withoutSecrets(text, secrets);
-  throw new ModelError(said, said);
+  if (!receipt) throw new ModelError(said, said);
+  const { status, statusText } = receipt;
+  const http = statusText ? `HTTP ${status} ${statusText}` : `HTTP ${status}`;
+  throw new ModelError(`${http}: ${said || 'empty delete reply'}`, said, { status });
+}
+
+async function fileIsMissing(lookup: () => Promise<unknown>, missing: (error: unknown) => boolean): Promise<boolean> {
+  try {
+    await lookup();
+    return false;
+  } catch (error) {
+    noted(error, 'checking the file after an unreadable delete receipt');
+    return missing(error);
+  }
+}
+
+/** An unreadable delete receipt can be confirmed by looking up the exact file (#2291). */
+export async function confirmFileDeletion(
+  fileId: string, remove: () => Promise<unknown>, lookup: () => Promise<unknown>, missing: (error: unknown) => boolean,
+  retries: Pick<RequestRetries, 'provider' | 'tries' | 'firstMs' | 'wait'>,
+): Promise<void> {
+  return retrying<void>(async () => {
+    try {
+      await remove();
+    } catch (error) {
+      if (missing(error)) {
+        noted(error, 'removing a file that is already gone');
+      } else {
+        if (!(error instanceof ModelError) || error.code !== undefined ||
+          error.status === undefined || error.status < 200 || error.status >= 300) throw error;
+        const failure = new ModelError(`Could not delete file "${fileId}": ${error.message}`, error);
+        const diagnostic = Object.assign(failure, { provider: retries.provider });
+        if (!await fileIsMissing(lookup, missing)) return { kind: 'drop', error: diagnostic };
+        noted(diagnostic, 'reading a receipt for a confirmed file deletion');
+      }
+    }
+    return { kind: 'done', value: undefined };
+  }, { ...retries, method: 'DELETE' });
 }
