@@ -25,7 +25,7 @@ import {
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { noteRequestRetry } from './requestDiagnostics';
-import { storable } from './modelDocuments';
+import { directWorkbookReader, storable } from './modelDocuments';
 
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
@@ -49,7 +49,7 @@ interface ClaudeOptions {
     messages(input: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message>;
     parts(ids: string[] | undefined): (Anthropic.DocumentBlockParam | Anthropic.TextBlockParam)[];
     checkSignIn(): Promise<void>;
-  } & Pick<ModelService, 'upload' | 'remove' | 'list'>;
+  } & Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook'>;
 }
 
 // Decision: a refused credential waits for replacement, without losing the provider diagnostic if the wait ends.
@@ -328,6 +328,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
+    prepareWorkbook: o.transport?.prepareWorkbook ?? directWorkbookReader(o.convert),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
       try {
@@ -402,7 +403,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async upload(file) {
       if (o.transport) return o.transport.upload(file);
-      const { bytes, type } = await storable(file, o.convert);
+      const { bytes, type } = await storable(file, o.convert, true);
       let id: string;
       // the store keeps only the last part of a name, and the document id at its front must survive
       try { const named = await toFile(bytes, file.name.replace(/[\\/]/g, '_'), { type }); id = (await call((c) => c.files.upload({ file: named }))).id; } catch (e) { return failed(e, true); }
