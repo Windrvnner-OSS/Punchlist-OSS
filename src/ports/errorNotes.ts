@@ -2,7 +2,7 @@
  * Where an error that is ignored on purpose is recorded (Decision: No error is thrown away). The runtime installs the
  * failure log; with none installed a note is one line on stderr.
  */
-import { errorText } from '../domain/result';
+import { errorText, resultError, type Result } from '../domain/result';
 import { isKind, type ErrorKind } from '../domain/errors';
 
 export interface ErrorNote {
@@ -48,6 +48,12 @@ function textOf(error: unknown): string {
 /** An error ignored on purpose when it is one of the usual `kinds` (say, a missing file), and noted when it is not. */
 export function notedUnless(error: unknown, what: string, ...kinds: ErrorKind[]): void {
   if (!isKind(error, ...kinds)) noted(error, what);
+}
+
+/** A failed result the caller reports as "cannot be read": its failure is noted, and the result is returned as is. */
+export function notedFailure<T>(result: Result<T>, what: string): Result<T> {
+  if (!result.ok) noted(resultError(result.error), what);
+  return result;
 }
 
 /** An error ignored on purpose. It is recorded, never thrown away, and recording it never throws. */

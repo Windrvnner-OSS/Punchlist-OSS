@@ -197,7 +197,7 @@ async function writeQaLogSettled(
   try {
     return await writeQaLog(store, dealId, place, linked);
   } catch (error) {
-    return fail({ kind: 'failed', message: errorText(error) });
+    return fail({ kind: 'failed', message: errorText(error), cause: error });
   }
 }
 
@@ -234,7 +234,7 @@ async function writeLogFile(
   const saved = savedLogWrite(written.value, held, prior);
   const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, saved)
     .catch((error: unknown): WriteResult & { retryTake?: true } =>
-      ({ ...fail({ kind: 'failed', message: errorText(error) }), stamp: saved.stamp }));
+      ({ ...fail({ kind: 'failed', message: errorText(error), cause: error }), stamp: saved.stamp }));
   if (!finished.ok && finished.retryTake && tries > 1 && current() && !store.quiescing) {
     return writeLogFile(store, dealId, place, files, log, tries - 1, saved.archive ? saved : undefined);
   }

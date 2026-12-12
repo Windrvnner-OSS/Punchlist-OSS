@@ -12,7 +12,6 @@ test('every flag in a usage line has a row in the Flags table of that command he
   const descriptions = describeCatalog();
   const disagreements: string[] = [];
   for (const row of TYPED_NAMES) {
-    if (row.planned) continue;
     const lines = commandHelp(row, descriptions, POSITIONALS, 25).split('\n');
     const table = lines.slice(lines.indexOf('Flags:') + 1).map((line) => line.trim().split(/\s/)[0]);
     const usage = lines.filter((line) => /^(Usage|\s+): punchlist/.test(line));

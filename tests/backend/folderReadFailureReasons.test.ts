@@ -30,10 +30,26 @@ it('Folder result keeps fitting not-read reasons', async () => {
   const first = full.match(/Not read: ([^;]+)/)?.[1];
   expect(first).toBeDefined();
   expect(full).not.toContain('more reasons not shown');
-  const partial = await reasons(180);
+  const partial = await reasons(300);
   expect.soft(partial).toContain(first);
   expect.soft(partial).toMatch(/\d+ more reasons not shown/);
   const counted = await reasons(120);
   expect(counted).toContain('100 more reasons not shown');
   expect(counted).not.toContain(first);
+});
+
+it('Folder result keeps the failure text the batch read raised', async () => {
+  const docs = [{ dealId: 'd1', rec: doc('Permits/one.pdf') }];
+  const batches = [{ first: 1, last: 1, recs: docs, units: [] }];
+  const kit = {
+    models: async () => ({ fast: 'fast' }),
+    send: async () => {
+      throw new Error('Provider refused the batch');
+    },
+  };
+  const run = new AgentRun(kit as never, { message: 'Check permits' } as never, { steps: [] } as never,
+    { width: 4, searchPage: 25, chars: 10000, limit: 20000 });
+  const pass = new FolderPass(run, { label: 'Permits', lookFor: 'permits', toRead: 1 }, batches, 4);
+  await pass.readAll();
+  expect(pass.result('Permits')).toContain('Provider refused the batch');
 });
