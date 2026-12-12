@@ -70,25 +70,23 @@ it('only caches paths for documents in the latest full snapshot', () => {
 it('words memo returns the same value for equal inputs without recomputing', () => {
   const derive = vi.fn((text: string) => new Set(searchTerms(text)));
   const words = wordsMemo(derive);
-  const shorts = new Map<string, string[]>();
-  const saved = words('named', 'doc', ['VDR', 'Agreement'], shorts);
+  const saved = words('named', 'doc', ['VDR', 'Agreement'], false);
   expect(saved).toEqual(new Set(['vdr', 'agreement']));
-  expect(words('named', 'doc', ['VDR', 'Agreement'], shorts)).toBe(saved);
+  expect(words('named', 'doc', ['VDR', 'Agreement'], false)).toBe(saved);
   expect(derive).toHaveBeenCalledTimes(1);
 });
 
 it('words memo recomputes when any input changes', () => {
   const derive = vi.fn((text: string) => new Set(searchTerms(text)));
   const words = wordsMemo(derive);
-  const shorts = new Map<string, string[]>();
   const parts = ['VDR', 'Agreement'];
-  words('named', 'doc', parts, shorts);
+  words('named', 'doc', parts, false);
   parts[0] = 'Archive';
-  expect(words('named', 'doc', parts, shorts)).toEqual(new Set(['archive', 'agreement']));
-  words('named', 'doc', [...parts, 'Appendix'], shorts);
-  words('named', 'doc', [...parts, 'Appendix'], new Map());
-  words('told', 'doc', parts, shorts);
-  words('named', 'other-doc', parts, shorts);
+  expect(words('named', 'doc', parts, false)).toEqual(new Set(['archive', 'agreement']));
+  words('named', 'doc', [...parts, 'Appendix'], false);
+  words('named', 'doc', [...parts, 'Appendix'], true);
+  words('told', 'doc', parts, false);
+  words('named', 'other-doc', parts, false);
   expect(derive).toHaveBeenCalledTimes(6);
 });
 

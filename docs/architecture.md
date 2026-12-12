@@ -636,8 +636,8 @@ Some things are left out on purpose: a coordinator, edit leases, host handover, 
 ## Documents and indexing
 
 The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.ts`, `officeMacro.ts`,
-`officeText.ts`, `wordIndex.ts`, `families.ts`, `blacklines.ts`,
-`shortNames.ts`, and `storeKeeper.ts`.
+`officeText.ts`, `wordIndex.ts`, `familyRound.ts`, `families.ts`,
+`blacklines.ts`, and `storeKeeper.ts`.
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
@@ -685,7 +685,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   at most `timings.modelCall` for it without canceling that replacement. Each replayable request has its own restart
   budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
   next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
-  and prevents any replacement from starting.
+  and prevents any replacement from starting. The replayable `scoreCandidatePairs` worker request scores nominated
+  pairs missing for the serving model and returns model-tagged scores. Extracted text and vectors stay on the PC.
 - **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
   directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
   Model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
@@ -737,15 +738,30 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
     scope.
   - `docs` and `status --deal` use the document read state independently of the latest check.
-- **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
-  Reports from distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay
-  listed with their clues, and a person's current choice is marked while its draft is present.
-- **Blacklines** (`blacklines.ts`) pair with an exact clean draft or a family's chosen current. When several drafts
-  in a family fit without a choice, the blackline is read on its own with their clues. An independent same-name file
-  makes a family-based fallback unclear. Blackline citations are marked as the model's reading.
-- **Search covers all indexed documents.** Unless `search.builtInSynonyms` is switched off (it is on by default),
-  searches expand abbreviations from the control file's synonym library and those learned from document paths
-  (`shortNames.ts`).
+- **Families nominate candidates and check evidence.** `familyEvidence.ts` collects the shared signals and
+  `familyGroups.ts` uses them (word sets through the banded MinHash in `familyBands.ts`) to nominate connected
+  components across folder layouts. `familySettlement.ts` checks
+  rendition and revision evidence from nominated text and markup. `familyOrder.ts` establishes order from version
+  and date evidence. A family records verified latest and last complete versions separately when established.
+- **Only unclear evidence goes to a bulk slice.** `familySlices.ts` packs candidates and their sides within the
+  model's input and reply limits. When a revision group exceeds those limits, the round batches its candidate pairs.
+  It checks the complete reply, handles and evidence before saving the result.
+- **Families replay checked pairs and settled groups.** The document journal accepts family outcomes and model-tagged
+  scores from `families-<install>-<deal>.jsonl` files. Each outcome covers the pairs it checked. Its fingerprint uses
+  only its members' evidence and saved score snapshot. A file this PC cannot read stays out of the current round and
+  is retried next round or after restart. Other readable pairs settle normally. A missing page read holds only the
+  comparison that needs those pages. Formats without family text are never nominated. Each PC applies its own access
+  when showing verified results, and explicit family links and unlinks take precedence.
+- **Descriptions share a retry policy.** One timer per deal tracks the earliest waiting retry. The watcher
+  rebuilds that deadline from saved attempts, and deal deletion clears it. A dispatch without progress waits
+  for a watcher tick unless the attempt changes (#434).
+- **Comparisons keep their side roles.** `familyComparisons.ts` verifies full and changed-pages-only attachments.
+  `blacklines.ts` uses the clean later draft as a reading dependency when present and records verified
+  comparison-only backing separately. The [provenance rules](blackline-provenance-design.md) cover source gates,
+  pending PDFs, missing sources and report treatment.
+- **Search covers indexed documents.** Search uses the document's description keywords as evidence, including
+  any defined abbreviations and their long forms. The built-in synonym library expands queries unless
+  `search.builtInSynonyms` is off. Names and paths are searchable but do not supply new synonyms.
 - **Descriptions are queued when documents are read or their family is listed.** The existing description
   stores the model's exact quotes and pages for the version and date written inside the document when present.
   A check or search can continue while descriptions run in the background (#1799).
@@ -807,9 +823,9 @@ recorded for a later command.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
 - **The check agent** (`src/backend/agentCheckLoop.ts`, tools in `agentCheckTools.ts`) is the chat agent's loop turned to a few checklist items at a time (`limits.checkBatch`, 4) on the fast model, with `open_folder` (one folder's direct contents), `find` (the whole tree by names, paths and summaries) and `read` (documents attached whole). It picks nothing beforehand. Each item comes out satisfied, a finding or a gap with its search trail, and its answer is the item's look. A failed run leaves its items not settled, never gaps, and calls to the service that fail are retried by the same machinery as every other call.
   Each item is listed with its section and subsection headings in square brackets (`checkLine`).
-  Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
-  the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
-  model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
+  Folder listings and searches show family clues for each draft, including its name, folder and stated version and
+  date, with file dates and properties as supporting evidence. Family order identifies verified latest and last
+  complete versions when established. A read of a different draft names the person's chosen current when present.
 - **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
   memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
   each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one

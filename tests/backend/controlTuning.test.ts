@@ -131,6 +131,7 @@ it('sends all windows across configured acknowledgments', async () => {
     },
     cover: unused,
     rank: unused,
+    scoreCandidatePairs: unused,
     endIngestion: unused,
     close: unused,
   };

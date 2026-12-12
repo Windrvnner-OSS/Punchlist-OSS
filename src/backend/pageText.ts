@@ -5,15 +5,17 @@
 import fs from 'node:fs';
 import { pageSpanOf } from '../domain/cite';
 import { cellPlace, cellText, CSV_SHEET, sameSheetName, type Sheet } from '../domain/sheets';
+import { noted } from '../ports/errorNotes';
 import { control } from '../control';
 import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
-import { officeText, usesWordQuoteText, WORD_OLD } from './officeText';
+import { officeText, usesWordQuoteText, WORD_OLD, WORD_XML } from './officeText';
 import { evictRejected } from './evictRejected';
 
 /** what the reader needs of the document service: where a document is, and how to read it */
 interface PageTextSource<Doc extends { docId: string; name: string }> {
   record(dealId: string, docId: string): Doc | undefined;
+  wholeDocumentVisible?(dealId: string, docId: string): boolean;
   /** where the document's file is on this PC now, or null */
   locate(dealId: string, doc: Doc): Promise<string | null>;
   /** whether the document is read in pages (a PDF, or converted to one) rather than in cells */
@@ -27,6 +29,11 @@ interface PageTextSource<Doc extends { docId: string; name: string }> {
   withVerifiedFile?<T>(doc: Doc, at: string, read: (file: string) => Promise<T>): Promise<T>;
   /** the converter's text export of a .doc or .rtf file */
   wordTextOf?(at: string): Promise<string>;
+}
+
+export interface WholeDocumentText {
+  text: string;
+  pages: readonly string[] | null;
 }
 
 /**
@@ -74,22 +81,47 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
       if (pdf !== at) from.discard(doc.docId);
     }
   });
-  return async (dealId: string, docId: string, loc: string): Promise<string | null> => {
+  const wordOf = (doc: Doc, at: string) => {
+    const read = (file: string) => readWordText(file, doc.name, from.wordTextOf);
+    return keptRead(wordsKept, doc.docId, () => from.withVerifiedFile?.(doc, at, read) ?? read(at));
+  };
+  async function source(dealId: string, docId: string) {
     const doc = from.record(dealId, docId);
-    // null means there is no such place to read; a read that fails throws, so the caller can tell the two apart
     const at = doc ? await from.locate(dealId, doc) : null;
-    if (!doc || !at) return null;
+    return doc && at ? { doc, at } : null;
+  }
+  async function wholeDocumentText(
+    dealId: string, docId: string, comparisonPages = false,
+  ): Promise<WholeDocumentText | null> {
+    if (from.wholeDocumentVisible?.(dealId, docId) === false) return null;
+    const found = await source(dealId, docId);
+    if (!found || !from.paged(found.doc.name)) return null;
+    const { doc, at } = found;
+    if (WORD_XML.test(doc.name) || (WORD_OLD.test(doc.name) && from.wordTextOf)) {
+      const text = await wordOf(doc, at);
+      if (text === null) return null;
+      const pages = comparisonPages ? await pagesOf(dealId, doc, at).catch((error: unknown) => {
+        noted(error, 'reading Word comparison page coverage');
+        return null;
+      }) : null;
+      return { text, pages };
+    }
+    const pages = await pagesOf(dealId, doc, at);
+    return { text: pages.join('\n'), pages };
+  }
+  async function textAt(dealId: string, docId: string, loc: string): Promise<string | null> {
+    const found = await source(dealId, docId);
+    if (!found) return null;
+    const { doc, at } = found;
     if (/\.csv$/i.test(at)) return csvCell(at, loc);
     if (!from.paged(doc.name)) {
       return cellText(await keptRead(sheetsKept, doc.docId, () => from.sheetsOf(at, doc)), loc);
     }
     const span = pageSpanOf(loc);
     if (span === null) return null;
-    if (usesWordQuoteText(doc.name)) {
-      const read = (file: string) => readWordText(file, doc.name, from.wordTextOf);
-      return await keptRead(wordsKept, docId, () => from.withVerifiedFile?.(doc, at, read) ?? read(at));
-    }
+    if (usesWordQuoteText(doc.name)) return wordOf(doc, at);
     const pages = (await pagesOf(dealId, doc, at)).slice(span.from - 1, span.to);
     return pages.length ? pages.join('\n') : null;
-  };
+  }
+  return Object.assign(textAt, { wholeDocumentText });
 }

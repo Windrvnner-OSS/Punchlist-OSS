@@ -11,7 +11,6 @@ import { tmp, put, pdf, carry, pcApp, newDeal, until, untilIndexed, StandInServi
 import {
   isAgentAsk,
   agentWalks,
-  isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,
   isHearAsk,
@@ -20,6 +19,7 @@ import {
   escapeRegExp,
   recordsIn,
 } from '../backend/reviewKit';
+import { ordinaryDocumentReply } from '../backend/documentReplies';
 import { CreateQuestion, SetResponse, EditQuestionField } from '../../src/app/commands/questions';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { Undo } from '../../src/app/commands/undo';
@@ -39,7 +39,8 @@ function model() {
   return new StandInService((c) => {
     const ref = (name: string) =>
       new RegExp(`^(doc_[0-9a-f]{24}): (?:.*/)?${escapeRegExp(name)}`, 'm').exec(c.prompt)?.[1];
-    if (isDescribeAsk(c as any)) { const name = /Describe the document (.*)\.\n/.exec(c.prompt)?.[1] ?? 'it'; return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] }); }
+    const document = ordinaryDocumentReply(c.prompt, ['lock-up']);
+    if (document) return JSON.stringify(document);
     if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     const items = itemsIn(c as any);
     if (items.length) return JSON.stringify({ items: items.map((it) =>

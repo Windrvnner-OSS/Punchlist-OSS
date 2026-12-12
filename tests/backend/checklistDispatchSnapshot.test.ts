@@ -53,7 +53,7 @@ it('keeps the evidence snapshot through JSON repair', async () => {
     route({ ...input, planned: new Map([[item.id, new Set([survivor.docId])]]) }));
   const repo = memRepo();
   const ai = nodeAi({
-    docs, keeper, shared, service, repo, installId: 'pc', width: 2,
+    docs: { ...docs, describe: undefined }, keeper, shared, service, repo, installId: 'pc', width: 2,
     checklist: () => ({ broad: [item], sector: [], product: [] }),
   });
   try {

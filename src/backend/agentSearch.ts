@@ -65,7 +65,7 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   const onPage = page > 1 ? ` · page ${page}` : '';
   const step = run.step({ kind: 'search', text: `Searched ${LABEL[what]} for ${quoted(query)}${onPage}` });
   const report = emptyReport();
-  const asked: Asked = { what, page, query, words: queryWords(run, query), shown: 0 };
+  const asked: Asked = { what, page, query, words: run.kit.words(query), shown: 0 };
   await searchKinds(run, asked, report).catch((error: unknown) => {
     if (!stoppedBy(run, error)) throw error;
     noted(error, 'stopping search research');
@@ -124,13 +124,6 @@ async function searchAll(run: AgentRun, asked: Asked, report: Report): Promise<v
 
 function unreachableRead(error: Extract<Failure, { kind: 'unreachable' }>): Error {
   return Object.assign(resultError(error), { stopCut: error.reason === 'stopped' });
-}
-
-/** the query's words as each deal's documents are searched by them: its short names given their long form too */
-function queryWords(run: AgentRun, query: string): Set<string> {
-  const out = new Set<string>();
-  for (const dealId of run.question.deals) for (const w of run.kit.words(query, dealId)) out.add(w);
-  return out;
 }
 
 function documentReadError(report: Report, error: Failure): void {

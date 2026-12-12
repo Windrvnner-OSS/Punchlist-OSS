@@ -21,6 +21,7 @@ const serialFiles = [
   'tests/backend/checklistGapQuestions.test.ts',
   'tests/backend/checklistGapReplies.test.ts',
   'tests/backend/cut-off.test.ts',
+  'tests/backend/meaningIngest.test.ts', // ingests a 100,000-window CSV and checks a 1,000-document room
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/host/localSocket.test.ts',
   // The proof-stop Windows job hit simultaneous pipe-restriction timeouts during host startup.

@@ -1,3 +1,5 @@
+import type { ComparisonPairs } from './blacklines';
+import type { FamilyDecision } from './families';
 /**
  * A deal's documents as the check agent's tree tools see them (agentTree.ts): what this person may open, with each
  * document's summary and draft family. A document in a folder this person may not open is never listed or found, and a
@@ -20,11 +22,12 @@ interface TreeKitInput {
   records: DocRecord[];
   gone?: DocRecord[];
   links?: LinkRead[];
+  decisions?: readonly FamilyDecision[];
   attachedRoom?: string;
   /** the documents out of reach because a folder they are in may not be opened, each with that folder */
   shut: Map<string, string>;
-  /** each blackline's clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
-  clean: Map<string, string | null | false>;
+  /** each blackline's clean draft's id; false when it stands alone (blacklines.ts) */
+  clean: ComparisonPairs;
   /** a document's path from the data room's own folder, name last */
   where(rec: DocRecord): string;
   describe?(docIds: string[]): void;
@@ -49,7 +52,9 @@ export interface TreeKit {
 /** the ids a person cannot reach: documents in a closed folder, and blacklines whose clean draft is in one */
 function hiddenIds(input: TreeKitInput): Set<string> {
   const hidden = new Set(input.shut.keys());
-  for (const [id, clean] of input.clean) if (typeof clean === 'string' && input.shut.has(clean)) hidden.add(id);
+  for (const [id, clean] of input.clean) {
+    if (clean === null || (typeof clean === 'string' && input.shut.has(clean))) hidden.add(id);
+  }
   return hidden;
 }
 
@@ -71,7 +76,7 @@ export function treeKit(input: TreeKitInput, search = searchMemo()): TreeKit {
     ...(r.words ? { words: r.words } : {}),
   }));
   const { dealId, records, links = [], gone = [] } = input;
-  const { families, problems } = search.groupedFamilies(dealId, records, links, gone);
+  const { families, problems } = search.groupedFamilies(dealId, records, links, gone, undefined, input.decisions);
   const visible = families.map((family) => visibleFamily(family, hidden))
     .filter((family) => family.drafts.length > 1 && family.drafts.some((draft) => !draft.gone));
   const everythingOpen = new Set(open.map((r) => r.docId));

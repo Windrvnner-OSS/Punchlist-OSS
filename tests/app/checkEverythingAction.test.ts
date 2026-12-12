@@ -81,6 +81,36 @@ async function largeDeal(made: ReturnType<typeof make>) {
   return dealId;
 }
 
+it('does not start the check after the folder look failed', async () => {
+  let checks = 0;
+  const made = make({ checkAll: async () => {
+    checks++;
+    return { ok: true, value: SUMMARY };
+  } });
+  const dealId = await largeDeal(made);
+  const error = { kind: 'failed', message: 'The server would not list the room', cause: 'EIO listing Legal' } as const;
+  made.store.services.docs.freshen = async () => ({ ok: false, error });
+  const result = await CheckEverything.run(made.store, { dealId });
+  expect(result).toMatchObject({ ok: false, error: { cause: expect.stringContaining('EIO listing Legal') } });
+  expect(checks).toBe(0);
+});
+
+it('keeps the indexing diagnostic when the folder look started a run that stopped', async () => {
+  let checks = 0;
+  const made = make({ checkAll: async () => {
+    checks++;
+    return { ok: true, value: SUMMARY };
+  } });
+  const dealId = await largeDeal(made);
+  made.store.services.docs.freshen = async () => ({ ok: true, value: 'running' });
+  made.store.services.docs.poll = async () => ({
+    ok: true, value: { folders: [], log: [], done: false, stopped: true, why: 'EIO while listing Legal' },
+  });
+  const result = await CheckEverything.run(made.store, { dealId });
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('EIO while listing Legal') } });
+  expect(checks).toBe(0);
+});
+
 const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
 const SUMMARY: CheckSummary = {
   at: '2026-11-09T16:00:00.000Z',

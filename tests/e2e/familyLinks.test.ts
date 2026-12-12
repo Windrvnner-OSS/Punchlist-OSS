@@ -7,6 +7,10 @@ import { CATALOG } from '../fixtures/catalogEntries';
 import { Undo } from '../../src/app/commands/undo';
 import { composeBackend } from '../../src/backend/compose';
 import { docIdFor, type DocRecord } from '../../src/backend/documents';
+import { documentJournal } from '../../src/backend/documentJournal';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { familyFingerprint, familyViews } from '../../src/backend/familyRound';
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 import { sha256 } from '../../src/domain/sha256';
 import { StandInService } from '../../src/backend/service';
 import { familyLinkId } from '../../src/domain/familyLink';
@@ -31,6 +35,12 @@ function catalog(runtime: FolderRuntime, name: string, input: object) {
     : runtime.store.dispatch(entry, input))));
 }
 
+// Each room document reads differently, as real ones do; versions of one document read alike.
+function describedAs(rel: string) {
+  const stem = rel.replace(/\d{4}-\d{2}-\d{2}/, '').replace(/\W/g, '');
+  return Array.from({ length: 8 }, (_, word) => `${stem}x${word}`).join(' ');
+}
+
 function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const name = path.posix.basename(rel);
   const bytes = pdf(name === changed ? stated : rel);
@@ -38,13 +48,13 @@ function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const hash = sha256(bytes);
   return {
     docId: docIdFor(hash), hash, folder, rel, name, size: bytes.length, pages: 1,
-    ...(indexed ? { summary: name, keywords: [] } : {}),
+    ...(indexed ? { summary: describedAs(rel), keywords: [] } : {}),
   };
 }
 
 function fixtures(folder: string) {
   const families = Array.from({ length: 120 }, (_, index) => [1, 2].map((version) =>
-    record(folder, `Collateral/Parcel ${index}/Facility ${index} v${version}.pdf`, true))).flat();
+    record(folder, `Collateral/Parcel ${index}/Facility ${index} 2026-01-0${version}.pdf`, true))).flat();
   const independent = Array.from({ length: 1_760 }, (_, index) =>
     record(folder, `Index/Parcel ${index}.pdf`, true));
   return {
@@ -92,6 +102,20 @@ async function setup() {
   }
 }
 
+function seedFamilyOutcomes(root: string, installId: string, dealId: string) {
+  const shared = nodeFolder(path.join(root, 'shared'));
+  const local = nodeFolder(path.join(root, 'local'));
+  const journal = documentJournal({ shared, local, installId, clock });
+  const view = familyViews()(journal.read(dealId));
+  for (const component of view.components) {
+    const families = [cleanFamilyDecision(component.input.map((id) => [id]))];
+    journal.appendFamily(dealId, {
+      kind: 'family', input: component.input, fingerprint: familyFingerprint(component, []),
+      families, comparisons: [], scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+    });
+  }
+}
+
 async function seedRoom(runtime: FolderRuntime, root: string, folder: string, listings: string[]) {
   const { backend } = runtime;
   resultValue(await runtime.ready());
@@ -102,6 +126,7 @@ async function seedRoom(runtime: FolderRuntime, root: string, folder: string, li
   const dealId = Object.values(runtime.store.get().deals).find(({ name }) => name === dealName)!.id;
   const at = clock();
   keepLines(root, records.map((record) => ({ v: 1, at, pc: backend.installId, ...record })), dealId);
+  seedFamilyOutcomes(root, backend.installId, dealId);
   const writes = families.slice(0, 150).map(({ docId }) => {
     const id = familyLinkId(dealId, docId);
     const data = {
@@ -140,7 +165,10 @@ it(task, async () => {
     const linked = await link();
     const page = await run('ListFamilies', {});
     expect(page.total).toBe(121);
-    expect(page.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
+    // Families are sorted by name. The 120 numbered Facility families sort before the linked Facility Draft.
+    expect(page.families.every(({ mode }: { mode: string }) => mode === 'auto')).toBe(true);
+    const linkedPage = await run('ListFamilies', { document: second.docId });
+    expect(linkedPage.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
     // Opening Focus queues these drafts even if they were not on the ListFamilies page.
     expect(focused(await listing())).toHaveLength(2);
     await until('the focused draft to be described', async () => {
@@ -150,6 +178,8 @@ it(task, async () => {
     const unchosen = await listing();
     expect(focused(unchosen)).toHaveLength(2);
     expect(unchosen).toContain(`Stated version (model reading, p. 1): ${stated}`);
+    const lastPage = await run('ListFamilies', { page: page.pages });
+    expect(lastPage.families).toContainEqual(expect.objectContaining({ mode: 'linked' }));
     await undo(linked.opId);
     expect(focused(await listing())).toEqual([]);
 

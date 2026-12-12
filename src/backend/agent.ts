@@ -11,8 +11,9 @@
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
  * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
  */
-import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
+import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
+import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
 import { noted } from '../ports/errorNotes';
@@ -179,6 +180,7 @@ class Answering {
       }
       return notRead('The conversation ended without an answer.');      // not reached: the last turn always ends above
     } catch (e) {
+      if (isDocumentAccessFailure(e)) return failure(e, this.kit.gapSearch);
       return this.answerBeforeCorrection?.finish() ?? failure(e, this.kit.gapSearch);
     }
   }

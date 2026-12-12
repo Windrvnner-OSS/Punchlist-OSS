@@ -2,6 +2,7 @@
 // The deal's documents as the check agent's tree tools see them (src/backend/agentTreeKit.ts): a document in a folder
 // this person may not open is never listed or found, a blackline whose clean draft is shut goes with it, and the closed
 // folders a search matched are named without listing what is in them.
+import { revisions } from './comparisonFixture';
 import { it, expect } from 'vitest';
 import { ATTACHED, shownPath } from '../../src/backend/roomPath';
 import { treeKit } from '../../src/backend/agentTreeKit';
@@ -19,7 +20,7 @@ const records = [
 /** a search that finds a record whose path or summary has the query, minus `not` */
 const rank = (not: Set<string>, query: string) =>
   records.filter((r) => !not.has(r.docId) && `${where(r)} ${r.summary ?? ''}`.includes(query));
-const kit = (shut: Record<string, string>, clean: [string, string | null | false][] = []) =>
+const kit = (shut: Record<string, string>, clean: [string, string | false][] = []) =>
   treeKit({ dealId: 'd1', records, shut: new Map(Object.entries(shut)), clean: new Map(clean), where, rank });
 
 it('lists every document with its summary when nothing is closed', () => {
@@ -45,14 +46,16 @@ it('finds with the deal\'s own ranking, each hit with its deal', () => {
   expect(found).toEqual([{ dealId: 'd1', rec: records[0] }]);
 });
 
-it('only groups drafts from the same attachment directory and preserves the displayed paths', () => {
+it('groups related attachments across install directories and preserves the displayed paths', () => {
   const drafts = [
     { ...rec(1, 'd1/office/file1.docx'), folder: ATTACHED, name: 'SPA v1.docx' },
-    { ...rec(2, 'd1/office/file2.docx'), folder: ATTACHED, name: 'SPA v2.docx' },
-    { ...rec(3, 'd1/laptop/file3.docx'), folder: ATTACHED, name: 'SPA v3.docx' },
+    { ...rec(2, 'd1/laptop/file2.docx'), folder: ATTACHED, name: 'SPA v2.docx' },
+    { ...rec(3, 'd1/office/file3.docx'), folder: ATTACHED, name: 'SPA v3.docx' },
   ];
+  const records: DocRecord[] = drafts;
   const tree = treeKit({
-    dealId: 'd1', records: drafts, shut: new Map(), clean: new Map(), rank: () => [],
+    decisions: [revisions(records[0].docId, records[1].docId)],
+    dealId: 'd1', records, shut: new Map(), clean: new Map(), rank: () => [],
     where: (record) => shownPath(record, 'Attachments'),
   });
   expect(tree.docs[0].family).toMatchObject({ drafts: 2, chosen: false });

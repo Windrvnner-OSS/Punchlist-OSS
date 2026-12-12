@@ -1,6 +1,9 @@
 import type { FamilyLink } from '../domain/familyLink';
 import type { FamilyLinkProblem } from '../ports';
-import { type Draft, type Family, familyDraft, type FamilyDraft } from './families';
+import {
+  automaticFamilies, familyDraft, familyName, type Draft, type Family,
+  type FamilyDecision, type FamilyDraft, type FamilyVersion,
+} from './families';
 
 export interface LinkRead { link: FamilyLink; inConflict: boolean }
 export type LinkProblem = FamilyLinkProblem;
@@ -22,10 +25,18 @@ function isFamily(drafts: readonly FamilyDraft[]): boolean {
 /** #1801: Keep the selection when a draft is gone, and mark only a live selection as current. */
 function chooseCurrent(family: Family, selectedDocId: string | null): Family {
   if (selectedDocId === null) return family;
+  const version = family.versions?.find(({ renditions }) => renditions.includes(selectedDocId));
+  const selected = family.drafts.find(({ docId }) => docId === selectedDocId);
   const drafts = family.drafts.map((draft) => ({
-    ...draft, current: draft.docId === selectedDocId && !draft.gone,
+    ...draft, current: !draft.gone && !selected?.gone
+      && (version?.renditions.includes(draft.docId) ?? draft.docId === selectedDocId),
   }));
-  return { ...family, drafts, selectedDocId, chosen: drafts.some(({ current }) => current) };
+  return {
+    ...family, name: selected?.gone ? familyName(drafts) : selected?.name ?? familyName(drafts),
+    drafts, selectedDocId, chosen: !selected?.gone,
+    latestVersionId: selected?.gone ? undefined : version?.id,
+    lastCompleteVersionId: version?.completeness === 'complete' ? version.id : family.lastCompleteVersionId,
+  };
 }
 
 function selectedDrafts(
@@ -46,30 +57,43 @@ function competingSelections(selected: string[], problems: LinkProblem[]): boole
 
 /** #1801: Valid explicit families take their members from the automatic groups. */
 function linkedFamilies(
-  docs: readonly Draft[], autoDrafts: ReadonlyMap<string, FamilyDraft>,
-  links: ReadonlyMap<string, FamilyLink>, problems: LinkProblem[],
+  docs: readonly Draft[],
+  links: ReadonlyMap<string, FamilyLink>, problems: LinkProblem[], decisions?: readonly FamilyDecision[],
 ): Family[] {
   const groups = new Map<string, FamilyDraft[]>();
   for (const doc of docs) {
     const link = links.get(doc.docId);
     if (link?.mode !== 'linked' || link.family === null) continue;
     const drafts = groups.get(link.family) ?? [];
-    drafts.push(autoDrafts.get(doc.docId) ?? familyDraft(doc));
+    drafts.push(familyDraft(doc));
     groups.set(link.family, drafts);
   }
+  const storedVersions = decisions && new Map(decisions.flatMap(({ versions }) =>
+    versions.flatMap((version) => version.renditions.map((id) => [id, version] as const))));
   const families: Family[] = [];
-  for (const drafts of groups.values()) {
+  for (const [key, drafts] of groups) {
     const selected = selectedDrafts(drafts, links, 'linked');
     if (competingSelections(selected, problems) || !isFamily(drafts)) continue;
-    const first = { name: '', drafts, linked: true, chosen: false, selectedDocId: null };
-    const family = chooseCurrent(first, selected[0] ?? null);
-    family.name = family.drafts.find(({ current }) => current)?.name ?? drafts.map(({ name }) => name).join(' / ');
-    families.push(family);
+    const family = { key, name: familyName(drafts), drafts, linked: true, chosen: false, selectedDocId: null,
+      versions: storedVersions && linkedVersions(drafts, storedVersions) };
+    families.push(chooseCurrent(family, selected[0] ?? null));
   }
   return families;
 }
 
-/** #1801: Alone and successfully linked documents leave their automatic groups. */
+function linkedVersions(drafts: readonly FamilyDraft[], stored: ReadonlyMap<string, FamilyVersion>): FamilyVersion[] {
+  const versions = new Map<string, FamilyVersion>();
+  for (const { docId } of drafts) {
+    const previous = stored.get(docId);
+    const id = previous?.id ?? docId;
+    const renditions = [...(versions.get(id)?.renditions ?? []), docId];
+    versions.set(id, {
+      id, renditions, completeness: previous?.completeness ?? 'complete', backing: previous?.backing,
+    });
+  }
+  return [...versions.values()];
+}
+
 // A stable order for paging: name, then the smallest document id when names tie. It orders families, not drafts.
 function byNameThenSmallestDocId(a: Family, b: Family): number {
   if (a.name !== b.name) return a.name < b.name ? -1 : 1;
@@ -80,20 +104,26 @@ function smallestDocId(family: Family): string {
   return family.drafts.map(({ docId }) => docId).reduce((low, id) => (id < low ? id : low));
 }
 
-export function applyFamilyLinks(auto: readonly Family[], docs: readonly Draft[], reads: readonly LinkRead[]) {
+export function applyFamilyLinks(
+  docs: readonly Draft[], reads: readonly LinkRead[], decisions?: readonly FamilyDecision[],
+) {
   const problems: LinkProblem[] = [];
   const links = usableLinks(reads, problems);
-  const autoDrafts = new Map(auto.flatMap(({ drafts }) => drafts.map((draft) => [draft.docId, draft] as const)));
-  const linked = linkedFamilies(docs, autoDrafts, links, problems);
+  const linked = linkedFamilies(docs, links, problems, decisions);
   const moved = new Set(linked.flatMap(({ drafts }) => drafts.map(({ docId }) => docId)));
-  const automatic: Family[] = [];
-  for (const family of auto) {
-    const drafts = family.drafts.filter(({ docId }) => !moved.has(docId) && links.get(docId)?.mode !== 'alone');
-    const selected = selectedDrafts(drafts, links, 'auto');
-    const competing = competingSelections(selected, problems);
-    if (!isFamily(drafts)) continue;
-    automatic.push(chooseCurrent({ ...family, drafts }, competing ? null : selected[0] ?? null));
-  }
+  // #1801: Remove both directions of each incident edge before grouping the remaining drafts.
+  const remaining = docs.filter(({ docId }) => !moved.has(docId) && links.get(docId)?.mode !== 'alone');
+  const automatic = automaticFamilies(remaining, decisions).map((family) => {
+    const selected = selectedDrafts(family.drafts, links, 'auto');
+    const conflict = competingSelections(selected, problems)
+      || family.drafts.some(({ docId }) => problems.some((problem) =>
+        problem.docId === docId && problem.reason === 'severalCurrent'));
+    if (!conflict) return chooseCurrent(family, selected[0] ?? null);
+    return {
+      ...family, latestVersionId: undefined, name: familyName(family.drafts),
+      drafts: family.drafts.map((draft) => ({ ...draft, current: false })),
+    };
+  });
   const families = [...automatic, ...linked].sort(byNameThenSmallestDocId);
   return { families, problems };
 }

@@ -7,8 +7,9 @@ import { readAgentDocuments } from './agentWorkbookRead';
  * answer came; the caller (agentCheck.ts) turns each into what the person sees, and an item with no answer is never
  * dropped. A conversation is kept on the model service where it keeps one (agentTalk.ts), one run to a batch.
  */
-import { checklistRefusal, requireRunningChecklist } from './checklistRunState';
+import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, sourceKey, type Preparation } from './presentSources';
+import { checklistRefusal, requireRunningChecklist } from './checklistRunState';
 import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
@@ -127,6 +128,7 @@ class CheckLoop {
       }
       return this.ended('capped');
     } catch (e) {
+      if (isDocumentAccessFailure(e)) throw e;
       const refusal = checklistRefusal();
       // A late outage is kept below. It cannot reschedule a share that already stopped on refusal.
       if (!refusal && codeOf(e) === 'unreachable' && !this.itemsBeforeCorrection) throw e;

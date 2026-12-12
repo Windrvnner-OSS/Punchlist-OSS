@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import { expect, it, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
@@ -47,8 +48,9 @@ it.each(['agent', 'peer', 'held peer', 'blackline agent'])(
     const shared = new Mem();
     const blackline = route === 'blackline agent';
     const fromAgent = route === 'agent' || blackline;
-    const required = blackline ? doc(2, 'Credit Agreement Blackline.pdf') : attachment;
     const clean = doc(3, 'Credit Agreement.pdf');
+    const required = blackline
+      ? { ...doc(2, 'Credit Agreement Blackline.pdf'), ...markedAgainst(clean) } : attachment;
     const chosen = [agreement, required, ...(blackline ? [clean] : [])];
     const documents = [...chosen, ...Array.from({ length: 2000 - chosen.length }, (_, index) =>
       doc(index + 4, `Operations/File ${index + 1}.pdf`))];
@@ -130,7 +132,7 @@ it('keeps a supported peer finding when a later unshown citation cannot replace 
   const { docs, keeper } = pc(root, 'office', service);
   const repo = memRepo();
   const ai = nodeAi({
-    docs, keeper, shared, service, repo, installId: 'office', width: 2,
+    docs: { ...docs, describe: undefined }, keeper, shared, service, repo, installId: 'office', width: 2,
     checklist: () => ({ broad: [item], product: [], sector: [] }),
     retry: { sleep: async () => {} },
   });

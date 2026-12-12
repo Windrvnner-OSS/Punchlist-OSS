@@ -60,7 +60,9 @@ async function changeFamilies(store: Store, dealId: string, references: string[]
   if (!families.ok) return families;
   const memberships = new Map<string, DraftFamily>();
   for (const family of families.value.families) {
-    for (const { docId } of family.drafts) memberships.set(docId, family);
+    for (const { docId, renditionIds } of family.drafts) {
+      for (const id of renditionIds ?? [docId]) memberships.set(id, family);
+    }
   }
   const docs = documentIds(references, listed.value);
   if (!docs.ok) return docs;
@@ -137,8 +139,9 @@ function unlinkDocuments({ docs, memberships }: FamilySelection): Result<FamilyL
     changes.push({ docId, mode: 'alone', family: null, current: false });
   }
   for (const family of families) {
-    const left = family.drafts.filter(({ docId }) => !selected.has(docId));
-    if (left.length === 1) changes.push(autoLink(left[0].docId));
+    const left = family.drafts.flatMap(({ docId, renditionIds }) => renditionIds ?? [docId])
+      .filter((id) => !selected.has(id));
+    if (left.length === 1) changes.push(autoLink(left[0]));
   }
   return ok(changes);
 }
@@ -148,7 +151,9 @@ function linkedMembers(docId: string, { links, memberships, problems }: FamilySe
   const link = links.get(docId);
   if (link?.mode !== 'linked' || link.family === null) return null;
   const family = memberships.get(docId);
-  if (family?.mode === 'linked') return { key: link.family, docs: family.drafts.map((draft) => draft.docId) };
+  if (family?.mode === 'linked') {
+    return { key: link.family, docs: family.drafts.flatMap(({ docId, renditionIds }) => renditionIds ?? [docId]) };
+  }
   const competing = [...problems].flatMap(([member, problem]) => {
     const other = links.get(member);
     return problem === 'severalCurrent' && other?.mode === 'linked' && other.family === link.family ? [member] : [];

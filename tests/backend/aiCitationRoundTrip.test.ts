@@ -1,5 +1,6 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { ordinaryDocumentReply } from './documentReplies';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { ask, BARE, deal, isFirstTurn, isTurn, searchFor, searching, val, type Call, quoted } from './aiKit';
 import { recordMatches, LISTED_ID, itemsIn, isAgentAsk } from './reviewKit';
@@ -98,7 +99,7 @@ const settled = (it: { tag: string; text: string }, d: (name: string) => string 
 
 describe('documents and runners together, on a real folder', () => {
   it(
-    'index, first pass, ask: every citation that comes back opens, and only what was read was sent or described',
+    'index, first pass, ask: every citation opens, and the menu stays out of checks and chat',
     async () => {
       const fs = await import('node:fs');
       const os = await import('node:os');
@@ -116,10 +117,9 @@ describe('documents and runners together, on a real folder', () => {
       const svc = new StandInService((c) => {
         const call = c as Call;
         const d = (name: string) => new RegExp(`^(${LISTED_ID}): (?:.*/)?${name}`, 'm').exec(call.prompt)?.[1];
-        if (call.prompt.startsWith('Describe the document')) {
-          const name = /Describe the document (.*)\.\n/.exec(call.prompt)![1];
-          return JSON.stringify({ summary: `This is ${name}.`, keywords: ['lock-up'] });
-        }
+        const menu = call.prompt.startsWith('Describe the document Lunch menu.pdf.');
+        const reading = ordinaryDocumentReply(call.prompt, menu ? ['menu'] : ['lock-up']);
+        if (reading) return JSON.stringify(reading);
         if (isAgentAsk(call)) {
           // the agent reads the agreement and the term sheet, and cites both for each item
           if (/This is turn 1 of/.test(call.prompt)) {
@@ -144,7 +144,7 @@ describe('documents and runners together, on a real folder', () => {
         if (itemsIn(call).length) return JSON.stringify({ items: itemsIn(call).map((it) => settled(it, d)) });
         if (isTurn(call) && isFirstTurn(call)) return JSON.stringify(searchFor('lock-up'));
         return JSON.stringify({
-          text: 'It is 1.25x in the agreement. [^1]',
+          text: [[{ sentence: 'It is 1.25x in the agreement.', cites: [1] }]],
           sources: [quoted({ doc: d('Credit Agreement.pdf'), page: 14 })],
         });
       });
@@ -163,18 +163,13 @@ describe('documents and runners together, on a real folder', () => {
         keeper,
         folders: async () => [vdr],
         onIndexed: (d) => {
-          passes.push(ai.firstPass(d));
+          ai.describeSoon(d, docs.records(d).map(({ docId }) => docId));
+          passes.push(ai.described(d).then(() => ai.firstPass(d)));
         },
       });
       ai = nodeAi({
         service: svc,
-        docs: withEvidenceDocs({
-          attachedRoom: () => 'Attachments',
-          records: docs.records,
-          wanted: docs.wanted,
-          describe: docs.describe,
-          undescribed: docs.undescribed,
-        }),
+        docs,
         keeper,
         repo,
         shared,
@@ -188,15 +183,14 @@ describe('documents and runners together, on a real folder', () => {
       val(await docs.index('d1', [{ path: vdr, label: 'VDR', files: 0, size: '', indexed: 0, reviewed: 0 }]));
       await docs.settled('d1');
       await Promise.all(passes);
-      // indexing counted the words, page numbers included (#1147); only what was read was described: the menu is
-      // not read: the follow-up search lists items in plain lines, so no number matches its page number (#1162)
+      // Indexing counts the words and page numbers before the model describes each PDF (#1147).
       const pageNumbers = (n: number) => Array.from({ length: n }, (_, i) => String(i + 1)).sort();
       expect(docs.records('d1').map((r) => [r.rel, r.pages, r.words, r.summary])).toEqual([
         ['01 Finance/Credit Agreement.pdf', 20, ['facility', ...pageNumbers(20)], 'This is Credit Agreement.pdf.'],
         ['01 Finance/Term sheet.pdf', 5, ['sheet', 'term', ...pageNumbers(5)], 'This is Term sheet.pdf.'],
-        ['09 Misc/Lunch menu.pdf', 1, ['1', 'menu'], undefined],
+        ['09 Misc/Lunch menu.pdf', 1, ['1', 'menu'], 'This is Lunch menu.pdf.'],
       ]);
-      expect(svc.uploads).toBe(2); // and only those two were ever sent
+      expect(svc.uploads).toBe(3);
       const found = val(await repo.list('finding', 'd1')).map(
         (l) => l.envelope.data as { title: string; sources: { doc: string; docId: string; loc: string }[] },
       );
@@ -205,6 +199,9 @@ describe('documents and runners together, on a real folder', () => {
         await ai.answer({ dealId: 'd1', message: 'What is the lock-up?', history: [], model: 'standard' }),
       );
       expect(a.sources.length).toBe(1);
+      const menu = [...svc.files].find(([, file]) => file.name.endsWith('__Lunch menu.pdf'))![0];
+      const menuReads = svc.calls.filter(({ files }) => files?.includes(menu));
+      expect(menuReads.map(({ prompt }) => prompt.split('\n')[0])).toEqual(['Describe the document Lunch menu.pdf.']);
       for (const src of [...found[0].sources, ...a.sources])
         expect(val(await docs.page('d1', { doc: src.doc, docId: src.docId }, src.loc))).toMatchObject({
           kind: 'pdf',
@@ -227,8 +224,7 @@ describe('documents and runners together, on a real folder', () => {
         ),
       ).toEqual([{ title: 'The model has been audited' }]);
       await ai.described('d1');
-      // two documents read, two descriptions, once each
-      expect(svc.calls.filter((c) => c.prompt.startsWith('Describe')).length).toBe(2);
+      expect(svc.calls.filter((c) => c.prompt.startsWith('Describe'))).toHaveLength(3);
       fs.rmSync(root, { recursive: true, force: true });
     },
     processTimeout,

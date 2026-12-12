@@ -102,10 +102,17 @@ it(
   // a subfolder cannot be listed: the listing is not the whole folder, so nothing starts
   put(vdr, '2/new.csv', csv('new'));
   const real = fs.promises.readdir;
-  (fs.promises as any).readdir = (d: any, ...a: any[]
-    ) => (String(d) === path.join(vdr, '1') ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' })
-    ) : (real as any)(d, ...a));
-  try { expect(val(await x.docs.freshen!('d1'))).toBe('same'); } finally { (fs.promises as any).readdir = real; }
+  const fault = vi.spyOn(fs.promises, 'readdir').mockImplementation(async (directory, options) => {
+    if (String(directory) === path.join(vdr, '1')) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+    return real(directory, options);
+  });
+  try {
+    expect(await x.docs.freshen!('d1')).toMatchObject({
+      ok: false, error: { message: expect.stringContaining('EIO') },
+    });
+  } finally {
+    fault.mockRestore();
+  }
   expect(lines()).toBe(before); expect(x.indexed).toEqual(['d1']);
   // an empty folder (a drive that answers with nothing) is not taken as emptied
   const away = `${vdr}-full`; fs.renameSync(vdr, away); fs.mkdirSync(vdr);

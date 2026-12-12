@@ -11,7 +11,8 @@ export function roomAtScale(names: string[] = [], count = 2_000) {
     put(room, name, bytes);
     return {
       v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId: idOf(bytes), hash: sha256(bytes),
-      name: path.basename(name), folder: room, rel: name, size: bytes.length, pages: 1, words: ['contract'],
+      name: path.basename(name), folder: room, rel: name, size: bytes.length, pages: 1,
+      words: ['contract', ...Array.from({ length: 8 }, (_, word) => `file${number}x${word}`)],
     };
   });
   keepLines(root, records);

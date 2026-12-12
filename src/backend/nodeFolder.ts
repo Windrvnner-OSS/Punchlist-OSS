@@ -18,15 +18,17 @@ const busy = (error: unknown) => isKind(error, 'EBUSY', 'EPERM', 'EACCES');
 /** wait without giving up the thread: the folder's calls return their result, they do not promise it */
 export const pause = (ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
-/** Do `step`, tried again after each wait while a file another program holds refuses it; the last refusal is thrown. */
-export function retryWhenBusy<T>(step: () => T, waits: readonly number[] = control.timings.busyFileWaits): T {
+/** Retry each matching failure within the wait budget. By default, only a busy or locked file is retried. */
+export function retryWhenBusy<T>(
+  step: () => T, waits: readonly number[] = control.timings.busyFileWaits, retry = busy,
+): T {
   const left = [...waits];
   for (;;) {
     try {
       return step();
     } catch (error) {
       const ms = left.shift();
-      if (!busy(error) || ms === undefined) throw error;
+      if (!retry(error) || ms === undefined) throw error;
       pause(ms);
     }
   }

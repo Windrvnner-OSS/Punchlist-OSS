@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { revisions } from './comparisonFixture';
 import { expectOk } from '../expectOk';
 import { afterEach, expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
@@ -45,10 +46,11 @@ function deepFreeze<T>(value: T): T {
 }
 
 function room() {
+  const first = doc('one', 'SPA v1.pdf');
   return {
-    dealId, records: [doc('one', 'SPA v1.pdf'), doc('two', 'SPA v2.pdf')],
+    dealId, decisions: [revisions('one', 'two')], records: [first, doc('two', 'SPA v2.pdf')],
     gone: [] as DocRecord[], links: [link()], shut: new Map<string, string>(),
-    clean: new Map<string, string | null | false>(), where: roomPath, rank: (_not: Set<string>): DocRecord[] => [],
+    clean: new Map<string, string | false>(), where: roomPath, rank: (_not: Set<string>): DocRecord[] => [],
   };
 }
 
@@ -88,7 +90,7 @@ it('keeps the live-only grouping when a tree with gone drafts is built in betwee
 it('shares frozen live grouping with the tree and filters closed folders on each build', () => {
   const input = room();
   const search = searchMemo();
-  const grouped = search.groupedFamilies(dealId, input.records, input.links);
+  const grouped = search.groupedFamilies(dealId, input.records, input.links, [], undefined, input.decisions);
   deepFreeze(grouped);
   const build = vi.mocked(automaticFamilies);
   build.mockClear();
@@ -195,7 +197,7 @@ it('parses only changed rows, including invalid rows, and retains unchanged read
 
 it('reuses the clean-record map and sees both in-place edits and replacement records', () => {
   const records = [doc('clean', 'SPA.pdf')];
-  const pair = new Map<string, string | false | null>([['redline', 'clean'], ['unknown', null]]);
+  const pair = new Map<string, string | false>([['redline', 'clean'], ['unknown', false]]);
   const read = cleanRecordsMemo(pair);
   const before = read(records);
   expect([...before]).toEqual([['redline', records[0]]]);
@@ -257,8 +259,12 @@ it('updates indexed link order for earlier filings and excludes deleted and purg
 });
 
 it('builds the nodeAi tree from sighted drafts and reuses that grouping on a second build', async () => {
-  const visible = reviewDoc(1, 'SPA v1.pdf', { summary: 'First draft' });
-  const hidden = reviewDoc(2, 'SPA v2.pdf', { summary: 'Second draft' });
+  const visible = reviewDoc(1, 'SPA v1.pdf', {
+    summary: 'First draft',
+  });
+  const hidden = reviewDoc(2, 'SPA v2.pdf', {
+    summary: 'Second draft',
+  });
   const shared = new Mem();
   for (const [pcId, record] of [['office', visible], ['peer', hidden]] as const) {
     const line = { ...record, v: 1, at: clock(), pc: pcId };
@@ -274,6 +280,7 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   });
   const listing = async (fixture: ReturnType<typeof make>) => {
     val(await fixture.ai.checkAll({ dealId: 'd1', deep: true }));
+    await fixture.ai.settled();
     const { prompt } = fixture.agentCalls.at(-1)!;
     return prompt.split('\n').filter((line) => !/^(?:BEGIN|END) DOCUMENT TEXT /.test(line));
   };
@@ -286,9 +293,36 @@ it('builds the nodeAi tree from sighted drafts and reuses that grouping on a sec
   const first = await listing(cached);
   expect(first.join('\n')).toContain('vdr/SPA v1.pdf — First draft');
   expect(first.join('\n')).not.toContain(hidden.name);
-  expect(build.mock.calls.some(([drafts]) => drafts.length === 1 && drafts[0].docId === visible.docId)).toBe(true);
+  const groupedIds = () => build.mock.calls.map(([drafts]) => drafts.map(({ docId }) => docId));
+  // The first check groups sighted drafts for the tree, then all records for the report sweep.
+  expect(groupedIds()).toEqual([[visible.docId], [visible.docId, hidden.docId]]);
   build.mockClear();
   expect(await listing(cached)).toEqual(first);
-  expect(build).not.toHaveBeenCalled();
+  expect(groupedIds()).toEqual([[visible.docId, hidden.docId]]);
   expect(await listing(fresh)).toEqual(first);
+});
+
+it.each([false, true])('invalidates both grouping slots for in-place time and date edits (gone: %s)', (gone) => {
+  const input = room();
+  const search = searchMemo();
+  const record = input.records[0];
+  record.stated = { date: { page: 1, quote: 'January 2026' } };
+  record.times = { office: { modified: 1 } };
+  if (gone) input.gone.push(input.records.shift()!);
+  const tree = () => search.groupedFamilies(dealId, input.records, input.links, input.gone);
+  const live = () => {
+    const snapshot = search.fullSnapshot(dealId, input.records);
+    return search.groupedFamilies(dealId, input.records, input.links, input.gone, snapshot);
+  };
+  const edits = [
+    () => { record.stated!.date!.quote = 'February 2026'; },
+    () => { record.times!.office.modified = 2; },
+  ];
+  for (const edit of edits) {
+    const beforeTree = tree();
+    const beforeLive = live();
+    edit();
+    expect.soft(tree()).not.toBe(beforeTree);
+    expect.soft(live()).not.toBe(beforeLive);
+  }
 });

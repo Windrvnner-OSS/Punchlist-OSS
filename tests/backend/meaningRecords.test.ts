@@ -115,6 +115,9 @@ test('keeps the ranking failure as the cause when records cannot be ranked', asy
     needs: async () => false,
     put: async () => undefined,
     cover: async () => undefined,
+    async scoreCandidatePairs() {
+      throw new Error('Unexpected meaning pair scoring');
+    },
     rank: async () => ({ result: { ok: false, error: refusal }, status: null }),
     endIngestion: async () => undefined,
     close: async () => undefined,

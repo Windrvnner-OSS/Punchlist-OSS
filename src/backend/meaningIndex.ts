@@ -1,12 +1,13 @@
+import { candidatePairKey, type KnownMeaningScores } from './meaningSearch';
 import path from 'node:path';
 import { isKind } from '../domain/errors';
 import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
 import { errorText, fail, ok } from '../domain/result';
 import { type MeaningFile, openMeaningFile } from './meaningFile';
 import { meaningModelSpec } from './meaningModels';
-import { scoreMeaning } from './meaningScores';
+import { scoreMeaning, scorePassagePairs, splitRows } from './meaningScores';
 import { meaningSession, type MeaningCoverage, type MeaningEncoder, type MeaningRanking } from './meaningSearch';
-import { serialQueue, type MeaningSearch } from './meaningSearch';
+import { serialQueue, type MeaningCandidatePair, type MeaningPairScores, type MeaningSearch } from './meaningSearch';
 import type { RetryOptions } from './retry';
 import { nodeFolder } from './nodeFolder';
 import { noted } from '../ports/errorNotes';
@@ -49,12 +50,6 @@ function isModel(model: unknown): model is MeaningModel {
 }
 
 const otherModel = (model: MeaningModel): MeaningModel => model === 'small' ? 'medium' : 'small';
-
-function* splitRows(vectors: Float32Array, dimensions: number) {
-  for (let start = 0; start < vectors.length; start += dimensions) {
-    yield vectors.subarray(start, start + dimensions);
-  }
-}
 
 class LocalMeaningIndex implements MeaningSearch {
   private readonly folder: ReturnType<typeof nodeFolder>;
@@ -212,7 +207,7 @@ class LocalMeaningIndex implements MeaningSearch {
     await this.ingests(() => this.state(async () => {
       this.checkOpen();
       const { model } = this.options;
-      // A pinned scan uses stable frame offsets until its query has been scored.
+      // A pinned scan uses stable frame offsets until scoring finishes.
       if (this.pinned === fileName(dealId, model)) return;
       const current = await this.manifest(dealId);
       const file = await this.file(dealId, model);
@@ -241,16 +236,27 @@ class LocalMeaningIndex implements MeaningSearch {
     await this.retire(dealId, manifest);
   }
 
-  private async pin(dealId: string, ids: ReadonlySet<string>, report: (status: MeaningIndexStatus) => void) {
+  private async pin(dealId: string) {
     const manifest = await this.manifest(dealId);
     const model = manifest?.model ?? this.options.model;
     const file = await this.file(dealId, model);
+    if (manifest === undefined) return { model };
+    if (this.cached !== file) {
+      this.releaseRows();
+      this.cached = file;
+    }
+    this.pinned = fileName(dealId, model);
+    return { model, file, manifest };
+  }
+
+  private async rankRows(dealId: string, ids: ReadonlySet<string>, report: (status: MeaningIndexStatus) => void) {
+    const { model, file, manifest } = await this.pin(dealId);
     const candidate = await this.file(dealId, this.options.model);
     let indexed = 0;
     let embedded = 0;
     for (const id of ids) {
       if (candidate.has(id)) indexed++;
-      if (manifest !== undefined && file.rowCount(id)) embedded++;
+      if (file?.rowCount(id)) embedded++;
     }
     report({
       serving: manifest?.model ?? (manifest === null && indexed ? model : null),
@@ -258,13 +264,27 @@ class LocalMeaningIndex implements MeaningSearch {
       total: ids.size,
       unembedded: ids.size - embedded,
     });
-    if (manifest === undefined) return { model, rows: [] };
-    if (this.cached !== file) {
-      this.releaseRows();
-      this.cached = file;
-    }
-    this.pinned = fileName(dealId, model);
-    return { model, rows: file.rows(ids) };
+    return { model, rows: file?.rows(ids) ?? [] };
+  }
+
+  scoreCandidatePairs(
+    dealId: string, pairs: readonly MeaningCandidatePair[], known?: KnownMeaningScores,
+  ): Promise<MeaningPairScores> {
+    return this.work(() => this.ranks(async () => {
+      try {
+        return await this.state(async () => {
+          const { model, file } = await this.pin(dealId);
+          const existing = known?.get(model);
+          const missing = existing ? pairs.filter((pair) => !existing.has(candidatePairKey(pair))) : pairs;
+          const scores = file
+            ? scorePassagePairs(missing, (ids) => file.rows(ids), meaningModelSpec(model).dimensions)
+            : new Map<string, number>();
+          return { model, scores };
+        });
+      } finally {
+        await this.state(() => this.releasePin(dealId));
+      }
+    }));
   }
 
   async rank(dealId: string, query: string, docIds: readonly string[]): Promise<MeaningRanking> {
@@ -275,7 +295,7 @@ class LocalMeaningIndex implements MeaningSearch {
   private async rankPinned(dealId: string, query: string, ids: ReadonlySet<string>): Promise<MeaningRanking> {
     let status: MeaningIndexStatus = { serving: null, indexed: 0, total: ids.size, unembedded: ids.size };
     try {
-      const { model, rows } = await this.state(() => this.pin(dealId, ids, (counts) => {
+      const { model, rows } = await this.state(() => this.rankRows(dealId, ids, (counts) => {
         status = counts;
       }));
       const vectors = await this.encodes(() => this.session.encode(model, 'query', [query]));

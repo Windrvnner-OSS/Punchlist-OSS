@@ -12,6 +12,7 @@ import {
   allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
+import { pdf, put } from './kit';
 import {
   expectNewHandoffToCopyClaim, expectOldHandoffToMissClaim, heldLook, startOfficeHandoff,
 } from './splitHandoff';
@@ -149,6 +150,11 @@ describe('two PCs share a deal\'s checks', () => {
     const p = await pair({
       items: 25, one: true, scriptA: { finding: (n) => n === 3 },
       timing: { lapse: control.timings.roundLapse },
+      room: (dir) => {
+        put(dir, 'Credit agreement.pdf', pdf('Credit agreement sets the covenant threshold', 2));
+        // The startup sweep can describe the PDF, but this sheet is described when the check reads it.
+        put(dir, 'Z schedule.csv', 'Covenant,Threshold\nLeverage,1.10x\n');
+      },
     });
     try {
       const r = val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);

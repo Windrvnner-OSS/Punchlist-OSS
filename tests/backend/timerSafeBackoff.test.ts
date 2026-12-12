@@ -67,6 +67,8 @@ describe('no connector asks a timer for more than it holds', () => {
       sweep,
       unreachable: () => false,
       retryEvery: () => first,
+      now: Date.now,
+      readDue: () => {},
     });
     try {
       sweeps.soon('d1');

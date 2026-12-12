@@ -40,8 +40,8 @@ function listedChecklistRoom(names = ['Agreement.pdf', 'Permit.pdf'], paired = f
   const { load } = modelSourceLoading({ docs, keeper }, () => {});
   const send = modelDocumentListing({
     load, records: docs.records, confirm: docs.confirmPresent, describe: () => {}, missing: () => {},
-    path: () => (rec) => rec.name, room: () => '', shut: () => new Set(), annotations: async () => [],
-    blackline: () => '', kinds: () => ({ pairs, against: new Map(), candidates: new Map() }),
+    path: () => (rec) => rec.name, shut: () => new Map(), annotations: async () => [],
+    pipeline: 'A', kinds: () => ({ pairs, against: new Map(), candidates: new Map() }),
   });
   const listed = createListedSend({ records: docs.records, where: (rec) => rec.name, docHandle, send });
   const prepare = (selected = records, model = 'standard') =>

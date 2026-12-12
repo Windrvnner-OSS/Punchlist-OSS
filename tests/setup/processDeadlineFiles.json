@@ -138,6 +138,7 @@
   "tests/backend/documentJournalPresence.test.ts",
   "tests/backend/documentPreviewCleanup.test.ts",
   "tests/backend/documentPropertiesRetry.test.ts",
+  "tests/backend/documentReadRecovery.test.ts",
   "tests/backend/documentSheetRead.test.ts",
   "tests/backend/documentTimes.test.ts",
   "tests/backend/documents.test.ts",

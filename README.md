@@ -129,8 +129,9 @@ Punchlist does not include default lists yet. You bring in your own.
 - **Receipt:** a code Punchlist prints when a command needs your approval, such as deleting data. Nothing changes
   until you run `punchlist --approve <receipt>`.
 - **Blackline:** a document that marks the changes between two versions of a document. Also called a redline.
-  Punchlist reads it together with the clean draft, and relies on it only when it is shown to be against the deal's
-  own earlier draft.
+  Punchlist reads it with its verified clean later draft when available. Own provenance requires verified original
+  and later sides of the same document family. A comparison can back a newer version when it is the only verified
+  copy of that version, and it keeps its reading tag.
 - **Host:** the background program that does the work for each `punchlist` command. The first command starts it, and
   `punchlist stop host` stops it.
 - **Meaning worker:** the background process that builds the search-by-meaning index on your PC from the bundled

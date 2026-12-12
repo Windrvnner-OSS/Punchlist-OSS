@@ -1,3 +1,5 @@
+import { revisions } from './comparisonFixture';
+import { stripMarkers } from '../../src/domain/cite';
 import { citedFixtureReply } from './citationModel';
 // What the advisor-report tests share: the Relecloud room as the document service lists it, the issues a stand-in
 // advisor raises in each report, the stand-in models' replies, and a kit over memory for the reports sweep.
@@ -186,9 +188,12 @@ export function kit(
           docId: sent[0].rec.docId,
           loc: `p. ${c.page}`,
           quote: String(c.quote ?? ''),
+          ...(c.quote ? { quoteConfirmed: true as const } : {}),
         })),
     }),
-    findings: async () => [...findings.values()].map(({ issue: _i, ...f }) => f),
+    findings: async () => [...findings.values()].map(({ issue, ...f }) => ({
+      ...f, ...(issue ? { evidence: { body: issue.body.map(stripMarkers), sources: issue.sources } } : {}),
+    })),
     raise: async (id, issue) => {
       if (!findings.has(id)) findings.set(id, { id, title: issue.title, report: issue.report, issue });
       return true;
@@ -247,10 +252,12 @@ export const recs = () => {
     name: rel.split('/').pop()!,
     rel,
   });
+  const first = extra(1, '06 Reports/IE/2025-01-10/Independent Engineer Report.pdf');
+  const second = extra(2, '06 Reports/IE/2025-03-02/Independent Engineer Report.pdf');
   return [
     ...base,
-    extra(1, '06 Reports/IE/2025-01-10/Independent Engineer Report.pdf'),
-    extra(2, '06 Reports/IE/2025-03-02/Independent Engineer Report.pdf'),
+    { ...first, decision: revisions(first.docId, second.docId) },
+    second,
     extra(3, '06 Reports/IE/2025-03-02/Independent Engineer Report (blackline).pdf'),
     extra(4, '05 Financing/Precedents/Project Coho Independent Engineer Report.pdf'),
   ];

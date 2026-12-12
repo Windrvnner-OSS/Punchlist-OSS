@@ -3,6 +3,7 @@ import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
+import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
 import type { ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
@@ -16,7 +17,12 @@ import type { WorkbookPage } from './modelWorkbook';
 import type { SheetPreviewOptions } from '../ports/sheetRead';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
-export interface Sent { dealId: string; rec: DocRecord; workbook?: WorkbookPage }
+export interface Sent {
+  dealId: string;
+  rec: DocRecord;
+  workbook?: WorkbookPage;
+  reportBacking?: ComparisonBacking;
+}
 /** Prepare the ranges for a one-shot workbook attachment. */
 export type WorkbookProjection = (doc: Sent) => Promise<Result<WorkbookPage>>;
 /** A document of a deal, before it is given to a model. */
@@ -99,6 +105,7 @@ export interface AgentKit {
     input: Ask, keys: string[], shape: string, citations?: CitationCheck, complete?: SendBack['complete'],
   ): Promise<Record<string, unknown> | null>;
   records(dealId: string): DocRecord[];
+  shut?(dealId: string, docIds: string[]): ReadonlyMap<string, string>;
   rejectedJournalLines?(dealId: string): number;
   explicitEvidence(dealId: string, ids: string[]): Promise<{
     available: DocRecord[]; missing: { docId: string; name: string; reason?: string }[];
@@ -120,12 +127,11 @@ export interface AgentKit {
    */
   tree?(dealId: string): TreeKit;
   /** the words of a text as a search compares them; with `dealId`, the deal's short names given their long form too */
-  words(text: string, dealId?: string): Set<string>;
+  words(text: string): Set<string>;
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
    * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryPath` to name a clean
    * draft that was not attached, adding its handle when the displayed path is shared (#1685).
-   * The listing also names possible clean drafts of ambiguous blacklines by their handles (#1805).
    */
   prepareWorkbook?(
     doc: DealDoc, options?: SheetPreviewOptions,

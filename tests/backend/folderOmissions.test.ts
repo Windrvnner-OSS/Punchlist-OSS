@@ -1,5 +1,6 @@
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
+import { markedAgainst } from './comparisonFixture';
 import { quotedPage } from './citedReplyKit';
 import { expect, it, vi } from 'vitest';
 import { control } from '../../src/control';
@@ -169,14 +170,14 @@ function choseCreditDraft(clean: DocRecord): NonNullable<AiOptions['linksNow']> 
   }];
 }
 
-function creditComparison(stage: string, index: number) {
+function creditComparison(clean: DocRecord, stage: string, index: number) {
   const name = `Credit Agreement redline to ${stage}.pdf`;
-  return doc(index + 2, name, { rel: `Permits/${name}` });
+  return doc(index + 2, name, { rel: `Permits/${name}`, ...markedAgainst(clean) });
 }
 
 it('does not name a shared clean draft as unavailable after another batch reads it', async () => {
   const { clean, earlier } = creditDrafts('Finance');
-  const redlines = ['Execution', 'Lender'].map(creditComparison);
+  const redlines = ['Execution', 'Lender'].map((stage, index) => creditComparison(clean, stage, index));
   const records = [clean, earlier, ...redlines];
   const unavailable = redlines[0];
   const s = readPermits(records, async (_, ids) => records
@@ -201,7 +202,7 @@ it('does not name a shared clean draft as unavailable after another batch reads 
 it.each([false, true])('lists a shared draft only when a retained passage cites it: %s', async (cited) => {
   const { clean, earlier } = creditDrafts('Finance');
   const comparisons = ['Lender', 'Borrower', 'Execution', 'Counsel Markup', 'Closing Set', 'Signing Set',
-    'Committee Review', 'Funding', 'Restructuring'].map(creditComparison);
+    'Committee Review', 'Funding', 'Restructuring'].map((stage, index) => creditComparison(clean, stage, index));
   const quote = 'The original lender consent is required for an extension.';
   const s = readPermits([clean, earlier, ...comparisons], undefined, {
     width: 2, linksNow: choseCreditDraft(clean),
@@ -353,7 +354,7 @@ it('keeps retry paths that fit alongside compact citations before showing excerp
 it('retains independent evidence when a later citation has an oversized document listing', async () => {
   const directory = 'Planning consents and determinations for applications awaiting review';
   const { clean, earlier } = creditDrafts(`Finance/${Array(5).fill(directory).join('/')}`);
-  const [lender, borrower] = ['Amendment', 'Signing'].map(creditComparison);
+  const [lender, borrower] = ['Amendment', 'Signing'].map((stage, index) => creditComparison(clean, stage, index));
   const turns: Call[] = [];
   const batches: Call[] = [];
   const { ai, svc } = setup((call) => {

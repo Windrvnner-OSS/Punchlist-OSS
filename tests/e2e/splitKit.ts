@@ -10,13 +10,13 @@ import { startIndexing } from '../../src/app/indexing';
 import {
   isAgentAsk,
   agentWalks,
-  isDescribeAsk,
   isAffectsAsk,
   isVerifyAsk,
   isHearAsk,
   itemsIn,
   nth,
 } from '../backend/reviewKit';
+import { ordinaryDocumentReply } from '../backend/documentReplies';
 import { quotedPage } from '../backend/citedReplyKit';
 import type { Timing, nodeAi } from '../../src/backend/ai';
 import { view, type RLine } from '../../src/backend/rounds';
@@ -127,7 +127,8 @@ export function model(script: Script = {}) {
     if (sc.down?.()) throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' });
     if (sc.signedOut?.()) throw signedOut();
     const ref = (n: number) => nth(c, n);
-    if (isDescribeAsk(c as any)) return JSON.stringify({ summary: 'A finance document.', keywords: ['finance'] });
+    const document = ordinaryDocumentReply(c.prompt, ['finance'], 'A finance document.');
+    if (document) return JSON.stringify(document);
     if (isAgentAsk(c as any)) return JSON.stringify(agent(c as any));
     if (isAffectsAsk(c as any) || isHearAsk(c as any)) return JSON.stringify({ affected: [] });
     if (isVerifyAsk(c as any)) { const title = /Title: (.*)/.exec(c.prompt)?.[1] ?? ''; const st = sc.stands ? sc.stands(title, c.model) : true; return st === null ? 'no idea' : JSON.stringify({ stands: st }); }

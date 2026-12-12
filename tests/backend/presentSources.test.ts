@@ -12,6 +12,7 @@ import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { ok } from '../../src/domain/result';
 import { roomAtScale } from './presenceRoom';
 import { processTimeout } from '../deadlines';
+import { markedAgainst, storedOutcome } from './comparisonFixture';
 
 it('does not reuse a stored file deleted after preparation, but still sends the remaining file', async () => {
   const { room, office, records: [removed, kept] } = roomAtScale();
@@ -79,7 +80,7 @@ it('checks attachments again on a model retry without dropping the surviving fil
   expect(batches).toEqual([[removed.name, kept.name], [kept.name]]);
 }, processTimeout);
 
-it('omits a deleted draft from family clues without omitting the present draft', async () => {
+it('withholds a comparison whose revised draft is gone without substituting another draft', async () => {
   const names = ['Agreement v1.pdf', 'Agreement v2.pdf', 'Agreement Blackline.pdf'];
   const { room, records: [removed, kept, blackline], root } = roomAtScale(names);
   fs.unlinkSync(path.join(room, removed.name));
@@ -91,13 +92,25 @@ it('omits a deleted draft from family clues without omitting the present draft',
   });
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper } = pc(root, 'office', svc);
-  const ai = nodeAi({ docs, keeper, service: svc, repo: memRepo(), turns: 1 });
+  docs.describe('d1', blackline.docId, { summary: 'Marked changes', keywords: [] });
+  const outcome = storedOutcome([removed, kept, { ...blackline, ...markedAgainst(removed, kept) }]);
+  const records = docs.records.bind(docs);
+  const ai = nodeAi({
+    docs: {
+      ...docs, familyView: (id) => ({ ...docs.familyView(id), projected: [outcome] }),
+      records: (dealId) => records(dealId).filter(({ docId }) => docId !== removed.docId),
+      goneRecords: () => [removed],
+    },
+    keeper, service: svc, repo: memRepo(), turns: 1,
+  });
   val(await ai.answer({
     dealId: 'd1', message: 'Review the agreement', history: [], model: 'standard',
     attachments: [{ doc: blackline.name, docId: blackline.docId }],
   }));
-  expect(prompts[0]).toContain(kept.name);
-  expect(prompts[0]).not.toContain(removed.docId);
+  expect(prompts[0]).toContain('Unavailable clean draft:');
+  expect(prompts[0]).toContain(removed.name);
+  expect(prompts[0]).not.toContain(kept.name);
+  expect(prompts[0]).not.toContain(`${blackline.docId}: vdr/`);
 }, processTimeout);
 
 it('omits a file deleted during upload preparation and still reads the other attachment', async () => {
@@ -291,9 +304,15 @@ it('does not read or cite a report removed after the report-sort call', async ()
   };
   (svc as { converse?: unknown }).converse = undefined;
   const { docs, keeper, shared } = pc(root, 'office', svc);
+  for (const record of [removed, kept]) {
+    docs.describe('d1', record.docId, { summary: 'Advisor report', keywords: [] });
+  }
   const repo = memRepo();
   await deal(repo);
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, retry: { sleep: async () => {} } });
+  const evidence = { ...docs, describe: undefined };
+  const ai = nodeAi({
+    docs: evidence, keeper, shared, service: svc, repo, retry: { sleep: async () => {} },
+  });
   val(await ai.firstPass('d1'));
   await ai.settled();
   expect(reported).toContain(kept.name);
@@ -313,6 +332,9 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
     async cover() {},
     async endIngestion() {},
     async close() {},
+    async scoreCandidatePairs() {
+      throw new Error('Unexpected meaning pair scoring');
+    },
     async rank(_dealId, _query, ids) {
       const ranked = new Map([...scores].filter(([id]) => ids.includes(id)));
       return {
@@ -371,7 +393,10 @@ it('settles a checklist item only on the source still present when the reply arr
   const checklist = () => ({
     broad: [{ id: 'c1', text: 'Confirm the contract is included.' }], product: [], sector: [],
   });
-  const ai = nodeAi({ docs, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} } });
+  const evidence = { ...docs, describe: undefined };
+  const ai = nodeAi({
+    docs: evidence, keeper, shared, service: svc, repo, checklist, retry: { sleep: async () => {} },
+  });
   val(await ai.firstPass('d1'));
   const [item] = val(await ai.checklist('d1'));
   expect(item.result, JSON.stringify(item)).toBe('satisfied');

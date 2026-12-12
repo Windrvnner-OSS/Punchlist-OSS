@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { documentJournal, isGone } from '../../src/backend/documentJournal';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { dealFiles } from '../../src/backend/ownFile';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { ask, setup } from './aiKit';
 import { tmp } from './docsKit';
@@ -325,4 +326,46 @@ it('replays a peer replacement even when its size and mtime match the cached fil
   journal.append('deal', { docId: 'local' });
   replace('revised');
   expect([...journal.read('deal').docs.keys()].sort()).toEqual(['local', 'revised']);
+});
+
+it('replays family outcomes and score replacements without changing the document roster', () => {
+  const shared = nodeFolder(tmp());
+  const at = '2026-12-09T00:00:00Z';
+  const office = journalAt(shared, 'office', at);
+  const home = journalAt(shared, 'home', at);
+  office.append('deal', { docId: 'a' });
+  const outcome = {
+    kind: 'family' as const, input: ['a', 'b'], fingerprint: 'fingerprint',
+    families: [], comparisons: [], scores: [], checkedPairs: [], checkedMeaning: [], comparisonCandidates: [], gone: [],
+  };
+  office.appendFamily('deal', outcome);
+  home.appendFamily('deal', { ...outcome, fingerprint: 'replacement' });
+  office.appendFamily('deal', { kind: 'familyScores', model: 'first', scores: [['a', 'b', 0.6]] });
+  home.appendFamily('deal', { kind: 'familyScores', model: 'second', scores: [['a', 'b', 0.9]] });
+  const earlier = shared.read('families-office-deal.jsonl')!;
+  shared.write('families-office-deal - Conflict.jsonl', earlier);
+  expect(dealFiles(shared.list(), 'docs', 'deal')).toEqual(['docs-office-deal.jsonl']);
+  for (const peer of [office, home]) {
+    const replayed = peer.read('deal');
+    expect([...replayed.docs.keys()]).toEqual(['a']);
+    const outcomes = [...replayed.familyOutcomes.values()][0];
+    expect([...outcomes.keys()]).toEqual(['fingerprint', 'replacement']);
+    expect(replayed.familyScores.get('["a","b"]')).toEqual({ model: 'second', score: 0.9 });
+    expect(replayed.rejectedLines).toBe(0);
+  }
+});
+
+it('rejects malformed family payloads and unsupported versions without applying observations', () => {
+  const shared = nodeFolder(tmp());
+  const at = '2026-12-09T00:00:00Z';
+  const header = { v: 1, pc: 'home', at };
+  shared.write('families-home-deal.jsonl', [
+    { ...header, v: 2, kind: 'familyScores', model: 'first', scores: [['a', 'b', 0.6]] },
+    { ...header, kind: 'familyScores', model: 'first', scores: [['b', 'a', 0.6]] },
+    { ...header, kind: 'family', input: ['a', 'b'], families: [{ versions: [] }] },
+    { ...header, kind: 'observation', docId: 'phantom' },
+  ].map((line) => JSON.stringify(line) + '\n').join(''));
+  const replayed = journalAt(shared, 'office', at).read('deal');
+  expect(replayed.rejectedLines).toBe(4);
+  expect(replayed.docs.size).toBe(0);
 });

@@ -1,85 +1,69 @@
 # Blackline provenance
 
-Status: built.
+## Recognition and pairing
 
-## The rule
+A blackline, also called a redline, shows changes from one document to another. Family settlement checks nominated
+PDF and Word comparisons against text, page coverage, readable change markup and available document evidence.
+Unclear candidates can go to a checked bulk slice. Unsupported sides stay unknown and unresolved candidates stay
+separate. The index stores no extracted cover text.
 
-A redline (also called a blackline: a document that shows the changes from one document to another) is read, but it is a main source for findings and Q&A drafts only when it is shown to be against this deal's own earlier draft. Otherwise it is hard to tell apart from this deal's own terms, because its deleted wording may belong to some other document.
+Full and changed-pages-only comparisons attach separately to the verified side pair. Word and PDF copies with
+verified matching scope and sides can be alternate renditions. The original is the draft compared against.
+The verified clean later draft is the reading dependency. With the original unknown, a comparison can attach to
+the sole verified later draft. A verified standalone comparison can be read as secondary evidence.
 
-No rule here reads words in a folder name. A document's folder and file name are compared as written; only dates in folder names place dated drafts.
+A verified comparison backs the latest version only when its later side is demonstrably newer and the room has
+no clean rendition of that side. A possible clean match still under review leaves absence unverified. Verified
+full backing supplies the last complete version. Changed-pages-only backing marks latest as partial and keeps
+the preceding complete version when known. When both scopes are verified, full backs latest and changed pages
+remain a separate attachment.
 
-## What was already built
+## Own or unknown provenance
 
-Much of this was already built for every blackline (see "Tracked changes and blacklines" in [decisions.md](decisions.md#documents-and-indexing)). A blackline recognized from its name and the files around it is:
-- read only together with, or after, its clean draft, which is the truth for the deal's terms ([`withClean`](../src/backend/ai.ts));
-- told to the model as the model's reading, never as fact ([`blacklineLine`](../src/backend/ai.ts));
-- cited with the "reading" tag ([`fit`](../src/backend/ai.ts)), and a checklist item whose only citations carry it is never settled ([`check`](../src/backend/ai.ts)); it never closes a finding by itself (same decision).
+- **Own** means verified original and later sides belong to the same effective room family after explicit links.
+  The later side can be a verified comparison-backed version.
+- **Unknown** applies when either side or their family relationship is unverified. The comparison is secondary.
 
-## Rules not used, and why
+Chat skips a comparison and names its missing clean later dependency unless that draft's folder is closed (#1430).
+For verified backing, the model gets the readable original first where permitted, labelled as original, with the
+scope and absence of clean later text identified. Closed material stays out of prompts. An unavailable original
+does not invalidate verified backing.
 
-- **Capitalized names after "compared to" or "vs"** would flag this deal's own blacklines.
-- **"A vs B" with different first words** would make "Budget vs Actual Q3.pdf" and "Doe vs Roe judgment.pdf" into blacklines, against the cases in [`blacklines.test.ts`](../tests/backend/blacklines.test.ts).
-- **Words in folder names** are not read: a blackline's original is compared with its clean draft by name and path as written.
+## Source treatment
 
-## Reused
+Word tracked changes are fact. Pipelines A and B use the clean draft as the source of truth for the deal's terms.
+A blackline is a reading and keeps the reading tag and its actual source ID and page in citations. A reading alone
+cannot settle an item or close a finding, even with own provenance. Unknown provenance leaves the origin of the
+marked changes unverified.
 
-- `blacklines.ts`: `isBlackline`, `cleanDrafts` (clean, unclear or standalone), and the name forms "A Redline to B" and "A vs B" (`wants`, `VS`). A blackline whose name finds no clean draft stands alone; a file that only shares a word of its name no longer makes it unclear.
-- `families.ts`: drafts in sibling dated folders and versions in one folder with an explicit mark; `roomPath`.
-- The "reading" citation tag and its validation in [`check`](../src/backend/ai.ts).
-- [`blacklineLine`](../src/backend/ai.ts) and the listing lines in [`send`](../src/backend/ai.ts).
-- The parent design's cap of two places in any pick for a source that is never a main one.
+- **Checklist item:** a full check cannot settle an item from blackline citations alone. Quick checks do not
+  apply this citation gate.
+- **Finding raised by a check:** without a main source, the finding is not raised and the item needs evidence
+  from a document of this deal.
+- **Finding reassessed:** without a main source, the reassessment is not offered. The finding stays as written
+  and the failure line gives the reason.
+- **Finding re-checked:** the reply carries no citations and can only mark the finding for review. The model
+  instructions explain the provenance rule.
+- **Q&A draft:** a draft resting only on secondary sources is not offered. A reused earlier response still
+  counts, but the model's addition needs a main source.
+- **Chat answers:** comparisons are described as readings. Chat can still answer from secondary sources when
+  the person asks about them and any identified clean dependency is available.
 
-## New
+Comparison backing is ineligible as a main source for raised or reassessed findings, even with own provenance.
+Re-check instructions also exclude backing as qualifying evidence. Where a main source is required, one
+qualifying citation passes that gate.
 
-### A. What a blackline was compared against
+Search ordering gives secondary sources at most two places ahead of ordinary documents. The rest follow
+without being dropped. A known clean draft is read with or before its comparison where available.
 
-`againstOf` uses names and folders. The original is B in "A Redline to B", "A blackline against B" or "A vs B".
-When the filename gives no original, its provenance is unknown. Extracted cover text is not saved or used (#434).
+## Reports
 
-It returns one of two answers:
-- **Own:** it has a clean draft, and the original is a draft of the same document: in the clean draft's family, or its name is the clean draft's once version marks, dates, "executed", blackline words and bracket characters (never the words inside them) are taken off. "SPA v3 Redline to SPA v2" beside "SPA v3.docx": own.
-- **Not known:** anything else, including "SPA redline.pdf" without a named original, a standalone or unclear blackline, and an original named differently from the clean draft.
+The report sweep admits verified backing for the current version and records its issues with reading provenance.
+Other comparisons stay out of the sweep. Reconciliation retains older issues outside verified partial coverage.
 
-### B. Never a main source
+## Verification
 
-A **secondary source** is a blackline that is not known to be against this deal's own draft. An own blackline keeps the existing blackline rules exactly ("Tracked changes and blacklines" in decisions.md). A citation of a blackline keeps "reading".
-- **Checklist item:** settled only with at least one citation of a document of this deal that is not a blackline (the rule in [`check`](../src/backend/ai.ts)). Quick checks, which skip that rule, are unchanged.
-- **Finding raised by a check:** one with no citation of this deal's own documents is not raised; the item is left "more", needing "a document of this deal that shows it", as a blackline-only item already is.
-- **Finding reassessed:** a reassessment with no citation of this deal's own documents is not offered; the finding stays as written, with the reason in the failure line reassess already shows ([`reassess`](../src/backend/ai.ts)).
-- **Finding re-checked:** its reply carries no citations, and it only marks the finding for a person to look at ([`verify`](../src/backend/ai.ts), [`mark`](../src/backend/ai.ts)). The rule goes in what the model is told (C).
-- **Q&A draft:** secondary citations do not count toward "a draft rests on a document it cites"; a draft resting only on them is "none". A reused earlier response still counts, but the model's own paragraph after it is added only when it cites a document of this deal that is not secondary ([`draft`](../src/backend/ai.ts)).
-- **Chat answers:** secondary sources are tagged and the model is told, but it still answers from them, since a person may ask about a comparison on purpose.
-
-One citation of this deal's own documents is enough to pass; the app does not check that it backs each point, which would take a model's judgment.
-
-Every secondary source takes at most two places in any pick (the parent design's cap), after the clean documents of its family where it has one, so 100 or more blacklines never crowd this deal's documents out of a call.
-
-### C. What the model is told
-
-`blacklineLine` gains the result of (A). Each document is named by its id (its docId, #1162), written `<id>` here:
-- **Own:** "a comparison of two drafts".
-- **Not known:** "<id> compares its clean draft with another document, which may or may not be an earlier draft of this deal. Do not report a difference as a change made in this deal unless a draft of this deal shows it."
-
-### D. Unclear blacklines
-
-A blackline whose name finds more than one possible clean draft, even with its folder path, stays out of every choice, as before ([`ranked`](../src/backend/ai.ts)). A blackline misread is a far greater risk than one missed.
-
-### E. Speed
-
-[`cleanOf`](../src/backend/ai.ts) and `againstOf` are kept per deal and worked out again only when the deal's documents change.
-
-## Acceptance criteria
-
-Tested on the repo's realistic names and the generated 1,779-file data room, with blacklines placed as a deal team would place them:
-- **Own:** "SPA v3 Redline to SPA v2.pdf" beside "SPA v3.docx", or "Project Datum SPA v4 vs Project Datum SPA v3.pdf" beside the v4 file.
-- **Unknown:** "PPA redline.pdf", a blackline in a dated draft folder whose filename does not identify the original, and a blackline whose original carries a status word other than "executed" ("CA Redline to CA signed").
-- **This deal's own, not blacklines:** "Budget vs Actual Q3.pdf" beside "Budget.xlsx", "Landlord vs Tenant dispute summary.pdf" beside "Landlord.pdf".
-- A document in a folder called Precedents is an ordinary document: it can be a family member and a blackline's clean draft.
-- A checklist item, a raised finding, a reassessment and a Q&A draft citing only a secondary source are not settled, raised, offered or drafted; with one of this deal's documents cited beside it, they are. An own blackline behaves exactly as before.
-- Same inputs give the same results on every PC.
-- At 2,000+ documents with 100+ blacklines, `cleanDrafts` with `againstOf` take under a second once per change of the deal's documents, and nothing per pick.
-
-## Decided
-
-- In the chat, secondary sources are tagged and the model is told, but it still answers from them.
-- Unclear blacklines stay unread (D).
+[Blackline tests](../tests/backend/blacklines.test.ts) cover confirmed comparisons, standalone results and unresolved
+candidates. [Provenance tests](../tests/backend/blacklineAgainst.test.ts) exercise effective families and deal-scale
+projection. [Name-invariance tests](../tests/backend/nameRules.test.ts) guard against reviving filename rules.
+[Comparison tests](../tests/backend/familyComparisons.test.ts) exercise evidence checks and shared outcomes.

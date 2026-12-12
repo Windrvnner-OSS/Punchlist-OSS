@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The check agent's tree tools (src/backend/agentTree.ts): opening a folder shows only its direct contents, with the
 // count of documents under each subfolder, a page at a time; documents carry their draft family from families.ts.
+import { revisions } from './comparisonFixture';
 import { it, expect } from 'vitest';
 import { countUnder, openFolder, withFamilies, type DocLine, type TreeDoc } from '../../src/backend/agentTree';
 import { findPage } from '../../src/backend/agentBatches';
@@ -67,7 +68,8 @@ it('opens only the exact path when two folders share a name under different pare
 
 it('shows every draft of a family without inferring a current draft', () => {
   const drafts = ['01', '02', '03'].map((month, i) => doc(i + 1, `Room/2025-${month}-10/SPA.docx`));
-  const out = withFamilies(drafts, families(drafts.map((d) => ({ docId: d.docId, path: d.path }))));
+  const decision = revisions(...drafts.map(({ docId }) => docId));
+  const out = withFamilies(drafts, families(drafts, [], [decision]));
   expect(out.map((d) => d.family?.drafts)).toEqual([3, 3, 3]);
   expect(out.every((line) => line.family?.chosen === false)).toBe(true);
   expect(out[0].family?.details.drafts.map(({ path }) => path)).toEqual(drafts.map(({ path }) => path));

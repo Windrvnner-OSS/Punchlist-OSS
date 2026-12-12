@@ -110,7 +110,10 @@ describe('a run that loses the data room or the disk is a broken run, not a fini
       await x.docs.settled('d1');
       p = val(await x.docs.poll('d1'));
     } finally { (fs as any).readdirSync = real; (fs.promises as any).readdir = realAsync; }
-    expect(p.done).toBe(false); expect(p.stopped).toBe(true); expect(p.why).toBe('The data room stopped answering.'); expect(x.done).toEqual([]);
+    expect(p.done).toBe(false);
+    expect(p.stopped).toBe(true);
+    expect(p.why).toContain('gone');
+    expect(x.done).toEqual([]);
     expect(p.folders).toMatchObject([{ path: vdr, files: 4, indexed: 0 }]);                              // the count the deal had for it stands; nothing is said to be indexed
   });
 
