@@ -3442,6 +3442,7 @@ export function nodeAi(o: AiOptions) {
         throw e;
       }
       noted(e, 'searching for finding documents');
+      foundFor.delete(key);                                                        // the next look asks the agent again
       return [] as string[];
     });
     foundFor.set(key, found);
