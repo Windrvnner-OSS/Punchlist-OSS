@@ -12,7 +12,7 @@ import { checkFinding } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { num, plural } from '../../domain/counts';
 import { derivedId } from '../../domain/derivedId';
-import { key as wording } from '../../domain/checklist';
+import { foldedWordingKey } from '../../domain/checklist';
 import { sha256 } from '../../domain/sha256';
 import { issuesListDestinations } from '../issuesListJoins';
 import { conflictFor } from '../recordBuckets';
@@ -44,14 +44,16 @@ const ListMark = z.object({
  * a mark is the same mark when it names the same point of the same list in the same words: a list may number two points
  * alike. The list is its file's id, not its name: a revised list saved under the same name is another list.
  */
-const sameMark = (a: { doc: string; n: string; text?: string }, b: { doc: string; n: string; text?: string }) => a.doc === b.doc && a.n === b.n && (a.text === undefined || b.text === undefined || wording(a.text) === wording(b.text));
+type Mark = { doc: string; n: string; text?: string };
+const sameMark = (a: Mark, b: Mark) => a.doc === b.doc && a.n === b.n
+  && (a.text === undefined || b.text === undefined || foldedWordingKey(a.text) === foldedWordingKey(b.text));
 
 function hasMark(marks: readonly ListPoint[], mark: ListPoint): boolean {
   return marks.some((existing) => sameMark(existing, mark));
 }
 
 function pointIdAt(dealId: string, mark: ListPoint, repeat: number): string {
-  return derivedId('f', [dealId, mark.doc, mark.n, wording(mark.text), String(repeat)]);
+  return derivedId('f', [dealId, mark.doc, mark.n, foldedWordingKey(mark.text), String(repeat)]);
 }
 
 /**

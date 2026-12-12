@@ -15,15 +15,20 @@ describe('reading a checklist from a table', () => {
       { text: 'The model is audited', section: 'Finance', subsection: 'Model' }, { text: 'Reserves are funded', section: 'Finance', subsection: 'Model' },
       { text: 'Approvals are in place', section: 'Legal' }, { text: 'Shares are pledged', section: 'Legal', subsection: 'Security' }]);
   });
-  it('lists items worded the same, whatever their case, spacing or final period', () => {
-    expect(sameWording([{ text: 'Insurance is in place' }, { text: 'Model audited' }, { text: 'insurance  is in place.' }])).toEqual([[0, 2]]);
+  it('lists items worded the same, whatever their case', () => {
+    const items = [{ text: 'Insurance is in place' }, { text: 'Model audited' }, { text: 'INSURANCE is in place' }];
+    expect(sameWording(items)).toEqual([[0, 2]]);
+    expect(sameWording([{ text: 'Insurance is in place' }, { text: 'insurance is in place.' }])).toEqual([]);
   });
 });
 
 describe('rewordings taken when a list was last brought in', () => {
   const before = [{ text: 'Audited financial statements for the last three years', was: 'Audited financials, last 3 yrs' }, { text: 'Insurance is in place' }];
-  it('offers each again for a row that still reads as the file did, matched without case, spacing or a final period', () => {
-    expect(earlierRewordings([{ text: 'Insurance is in place' }, { text: 'audited financials,  last 3 yrs.' }], before)).toEqual([{ at: 1, text: 'Audited financial statements for the last three years' }]);
+  it('offers each again for a row that still reads as the file did, matched without case', () => {
+    const rows = [{ text: 'Insurance is in place' }, { text: 'AUDITED financials, last 3 yrs' }];
+    expect(earlierRewordings(rows, before))
+      .toEqual([{ at: 1, text: 'Audited financial statements for the last three years' }]);
+    expect(earlierRewordings([{ text: 'Audited financials, last 3 yrs.' }], before)).toEqual([]);
   });
   it('offers nothing for a new list, a row already in the new wording, or a row the file has changed', () => {
     expect(earlierRewordings([{ text: 'Audited financials, last 3 yrs' }], undefined)).toEqual([]);

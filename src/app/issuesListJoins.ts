@@ -1,4 +1,4 @@
-import { key as wording } from '../domain/checklist';
+import { foldedWordingKey } from '../domain/checklist';
 import type { Finding } from '../domain/model';
 import type { DocumentRef, IssuePoint } from '../ports';
 
@@ -19,7 +19,7 @@ interface Destination {
   goes?: Target;
 }
 
-const pointKey = ({ n, text }: Point) => `${n}\u0001${wording(text)}`;
+const pointKey = ({ n, text }: Point) => `${n}\u0001${foldedWordingKey(text)}`;
 const listKey = (list: string, point: string) => `${list}\u0001${point}`;
 
 function remember(index: Map<string, Finding>, key: string, finding: Finding) {

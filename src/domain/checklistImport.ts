@@ -84,7 +84,7 @@ export function keepChecklistTemplateWording(items: ListItem[], current: ListIte
   });
 }
 
-/** Items worded the same (by key: case, spacing and a final period do not count), as groups of their places, each in order. */
+/** Items worded the same (by key: only capitals and accents do not count), as groups of their places, each in order. */
 export function sameWording(items: { text: string }[]): number[][] {
   const by = new Map<string, number[]>();
   items.forEach((it, i) => { const k = key(it.text); const l = by.get(k) ?? []; l.push(i); by.set(k, l); });

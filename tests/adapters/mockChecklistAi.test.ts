@@ -17,7 +17,12 @@ describe('the stand-in duplicate check', () => {
     expect(await pairs(['Insurance certificates delivered to the lenders', 'Delivered to the lenders: the insurance certificates'], ['Insurance certificates were delivered to lenders'])).toEqual([[0, 1, false], [0, 0, true], [1, 0, true]]);
   });
   it('does not pair items whose figures differ, or items worded the same, which the app finds itself', async () => {
-    expect(await pairs(['Phase 1 permit issued for the substation', 'Phase 2 permit issued for the substation', 'phase 1 permit issued for the substation.'])).toEqual([]);
+    const items = [
+      'Phase 1 permit issued for the substation',
+      'Phase 2 permit issued for the substation',
+      'PHASE 1 permit issued for the substation',
+    ];
+    expect(await pairs(items)).toEqual([]);
   });
   it('answers for 2,400 items worded alike within a second, with no pair between numbered items', async () => {
     const items = Array.from({ length: 2400 }, (_, i) => `Checklist item ${i + 1}: insurance certificates delivered`);
