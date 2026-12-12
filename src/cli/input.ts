@@ -168,6 +168,15 @@ function fillPositionals(
   return ok(value);
 }
 
+/** #2308: Detect a named input that the positional words already supply. */
+export function duplicatePositionalFlag(
+  schema: object, parsed: Parsed, positionals: readonly string[],
+): string | undefined {
+  const words = fillPositionals(parsed.words, positionals, propertiesOf(schema));
+  if (!words.ok) return undefined;
+  return Object.keys(words.value).map(kebab).find((name) => parsed.flags.has(name) || parsed.booleans.has(name));
+}
+
 function setFlag(
   value: Record<string, unknown>, properties: Record<string, Property>, flag: string, values: string[],
 ): Result<void> {
