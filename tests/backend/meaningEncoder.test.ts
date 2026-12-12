@@ -182,7 +182,7 @@ test('packs batches under the token budget and encodes every text once', async (
   expect(vectors).toHaveLength(203 * 768);
   const shapes = runtime.run.mock.calls.map(([{ input_ids }]) => input_ids.dims as number[]);
   expect(shapes.reduce((total, [rows]) => total + rows, 0)).toBe(203);
-  for (const [rows, width] of shapes) expect(rows === 1 || rows * width <= MEANING_BATCH_TOKENS).toBe(true);
+  for (const [rows, width] of shapes) expect(rows * width).toBeLessThanOrEqual(MEANING_BATCH_TOKENS);
   expect(shapes.length).toBeLessThan(203);
   await encoder.dispose();
 });

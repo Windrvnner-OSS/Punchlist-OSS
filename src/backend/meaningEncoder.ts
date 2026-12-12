@@ -60,13 +60,14 @@ function* tokenSlices(tokenizer: Tokenizer, prefix: string, texts: readonly stri
 
 /**
  * Group row indexes for inference, longest rows first, so a batch pads little. A batch holds rows until
- * its row count times its longest row passes the token budget. A row over the budget runs alone.
+ * its row count times its longest row passes the token budget. Rows never pass the 512 token limit, so a batch
+ * always holds at least two rows.
  */
 function* lengthBatches(rows: readonly number[][]): Generator<number[]> {
   const order = rows.map((_, index) => index).sort((a, b) => rows[b].length - rows[a].length || a - b);
   for (let start = 0; start < order.length;) {
     const longest = rows[order[start]].length;
-    const count = Math.max(1, Math.floor(MEANING_BATCH_TOKENS / longest));
+    const count = Math.floor(MEANING_BATCH_TOKENS / longest);
     yield order.slice(start, start + count);
     start += count;
   }
