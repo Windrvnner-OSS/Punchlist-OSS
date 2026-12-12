@@ -428,7 +428,7 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `limits.fingerprintBytes` | Most the file fingerprint cache holds, in bytes (default 100,000,000). The oldest go first. |
 | `limits.meaningCacheBytes` | Total bytes of document vectors cached for meaning search (402,653,184, minimum 0). |
 | `limits.meaningCacheDocumentBytes` | Vector bytes cached per document (8,388,608, minimum 0). |
-| `limits.meaningIngestBatch` | Meaning search windows per acknowledgment (32, minimum 1). |
+| `limits.meaningIngestBatch` | Meaning search windows per acknowledgment (256, minimum 1). |
 | `limits.convertedWorkbooksKept` | Workbook conversions kept per reader (2, minimum 1). |
 | `limits.searchMemoMax` | Deal search memos allowed before trimming (50, minimum 1). |
 | `limits.searchMemoKept` | Deal search memos kept after trimming (25, minimum 1, at most `limits.searchMemoMax`). |

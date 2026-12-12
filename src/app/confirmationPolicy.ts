@@ -9,7 +9,7 @@ import { fail, notFound, ok, rejected, settled, type Result } from '../domain/re
 import {
   prepareGuardedCommand, type ConfirmationRegistry, type GuardedOptions, type Observation,
 } from './actionConfirmation';
-import { eligibleForDraft, runDraftAll } from './actions/draftAll';
+import { draftAllImpact, eligibleForDraft, runDraftAll } from './actions/draftAll';
 import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
 import { staleBaseRefusal } from './staleBase';
@@ -359,7 +359,8 @@ export async function prepareConflict(
 
 export function previewDraftBatch(store: Store, dealId: string, confirmations: ConfirmationRegistry) {
   const actor = store.get().user?.name;
-  const worklist = dealQuestions(store.get(), dealId).filter(eligibleForDraft);
+  const questions = dealQuestions(store.get(), dealId);
+  const worklist = questions.filter(eligibleForDraft);
   const approved = new Map(worklist.map(({ id, rev }) => [id, rev]));
   const affected = worklist.map((row) => affectedTarget('question', row, row.text));
   return confirmations.publish('approve', affected, async () => {
@@ -369,7 +370,7 @@ export function previewDraftBatch(store: Store, dealId: string, confirmations: C
     const held = (row: Question) => approved.get(row.id) !== row.rev || !samePerson(store.get().user?.name, actor);
     const result = await runDraftAll(store, dealId, held, false, worklist);
     return result.ok ? ok({ kind: 'action', data: result.value }) : result;
-  });
+  }, draftAllImpact(questions));
 }
 
 // #1739: Observe the repository once, when the first confirmation starts.

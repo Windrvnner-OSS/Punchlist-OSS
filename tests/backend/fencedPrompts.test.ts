@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest';
 import { asRecord } from '../../src/backend/documentData';
 import {
-  priorResponses, remainingEvidencePrompt, riskWriteUpPrompt, spreadsheetLayoutPrompt, trackedChangesPrompt,
+  priorResponses, remainingEvidencePrompt, riskWriteUpPrompt, spreadsheetLayoutPrompt, suggestPrompt,
+  trackedChangesPrompt,
 } from '../../src/backend/fencedPrompts';
 
 it('gives the question and the remaining evidence as one plain request for the search to fence once', () => {
@@ -11,13 +12,20 @@ it('gives the question and the remaining evidence as one plain request for the s
   );
 });
 
-it('trims the one-line quotations of earlier questions and responses', () => {
+it('shows earlier questions and responses with their own line breaks and spacing, trimmed at the edges (#1555)', () => {
   const prompt = priorResponses([{
-    id: 'q_example', text: ' \tWhat\u00a0changed?\r\n', response: '\tCafé\r\nopened.  ', by: '', ai: false,
+    id: 'q_example', text: ' \tWhat\u00a0changed?\r\n', response: '\tCafé\r\n\r\nopened  late.  ', by: '', ai: false,
   }]);
 
-  expect(prompt).toContain(asRecord('q_example', '“What changed?”\nResponse: “Café opened.”'));
+  expect(prompt).toContain(asRecord('q_example', '“What\u00a0changed?”\nResponse: “Café\r\n\r\nopened  late.”'));
 });
+
+it('lists open questions for matching an answer with their own line breaks and spacing (#1555)', () => {
+  const prompt = suggestPrompt('The lender agreed.', [{ id: 'q_example', text: 'Who agreed?\n\nWhen  exactly?' }]);
+
+  expect(prompt).toContain(asRecord('q_example', 'Who agreed?\n\nWhen  exactly?'));
+});
+
 
 it('keeps the folded edge spaces of worksheet cells in the layout prompt', () => {
   const sheet = { name: 'Q&A', first: 2, rows: [['\tCafé\u00a0A\r\n', 'B']] };

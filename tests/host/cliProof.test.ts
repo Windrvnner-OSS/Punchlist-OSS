@@ -75,7 +75,8 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
     'satisfied']);
   expect(standing.counts).toMatchObject({ all: 3, finding: 1, gap: 1, satisfied: 1 });
   const gaps = done(await pc.json('gaps', '--deal', '1'));
-  expect(gaps).toEqual([{ title: 'The financial model has been audited' }]);
+  const gapItem = standing.items.find((item: { standing: string }) => item.standing === 'gap');
+  expect(gaps).toEqual([{ id: gapItem.id, title: 'The financial model has been audited' }]);
   const counts = done(await pc.json('status', '--deal', '1')).counts;
   expect(counts.findings).toMatchObject({ total: 1, open: 1 });
 
