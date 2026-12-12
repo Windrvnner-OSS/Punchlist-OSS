@@ -261,7 +261,7 @@ const DATE_FIELDS = ['received', 'responded'] as const;
  * date fields each is. Its answer is a proposal checked against the file: a field is taken only when the heading it
  * names is a bare "Date" column of this table and the field has no column yet. The sheet and heading row stay as read.
  */
-export async function settleDateColumns(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
+async function settleDateColumns(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
   const layout = store.services.ai.layout;
   if (!layout) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
   const shown = table.previews.filter((preview) => sameSheetName(preview.name, table.sheet));
