@@ -19,10 +19,11 @@ const SHEETS: Sheet[] = [{ name: 'Log', grid: [
 
 type Layout = NonNullable<Store['services']['ai']['layout']>;
 
-async function preview(layout: Layout, input: Record<string, unknown> = {}) {
+async function preview(layout: Layout, input: Record<string, unknown> = {}, previewTab = 'Log') {
   const read = async (_bytes: Uint8Array, _name: string, options?: { sheet?: string; headerRow?: number }) => {
     const table = tableFrom(SHEETS, options);
-    return table ? ok(table) : fail({ kind: 'invalid' as const, message: 'No rows' });
+    if (!table) return fail({ kind: 'invalid' as const, message: 'No rows' });
+    return ok({ ...table, previews: table.previews.map((sheet) => ({ ...sheet, name: previewTab })) });
   };
   const made = make({ read, ai: { layout } });
   const dealId = await emptyDeal(made);
@@ -51,6 +52,25 @@ describe('a Q&A log with a column headed only "Date"', () => {
     expect(result).toMatchObject({ ok: true, value: { data: { proposedByAi: true, total: QUESTIONS } } });
     const first = (result as any).value.data.items[0];
     expect(first).toMatchObject({ input: { received: '2026-03-01', responded: '' } });
+  });
+
+  it('takes a date proposal when the model changes only the tab casing', async () => {
+    const result = await preview(async () => ok({ sheet: 'LOG', headerRow: 1, fields: { received: 'Date' } }));
+    expect(result).toMatchObject({ ok: true, value: { data: {
+      proposedByAi: true,
+      total: QUESTIONS,
+      items: expect.arrayContaining([expect.objectContaining({
+        input: expect.objectContaining({ received: '2026-03-01' }),
+      })]),
+    } } });
+  });
+
+  it('shows the date model a preview whose tab casing differs', async () => {
+    const result = await preview(async ({ sheets }) => {
+      expect(sheets.map(({ name }) => name)).toEqual(['LOG']);
+      return ok({ sheet: 'Log', headerRow: 1, fields: { received: 'Date' } });
+    }, {}, 'LOG');
+    expect(result).toMatchObject({ ok: true, value: { data: { proposedByAi: true } } });
   });
 
   it('leaves the date unplaced when the model names none, and still previews every question', async () => {

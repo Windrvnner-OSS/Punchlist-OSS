@@ -72,3 +72,26 @@ it('replays an equal-size check file replacement on disk on the next read', asyn
   shared.append(name, first);
   expect(val(await ai.gaps('d1'))).toHaveLength(2);
 });
+
+it('does not read back a file this PC appended to when nothing else changed it', async () => {
+  const root = tmp();
+  const shared = nodeFolder(path.join(root, 'shared'));
+  const reads: string[] = [];
+  const counted = Object.assign(Object.create(shared), {
+    read: (name: string) => (reads.push(name), shared.read(name)),
+  });
+  const repo = new LogRepository({
+    shared: counted, local: nodeFolder(path.join(root, 'here')), label: 'here', user: () => 'here',
+    newId: () => 'here', clock,
+  });
+  try {
+    for (const id of ['q1', 'q2', 'q3', 'q4']) {
+      val(await repo.transaction({ writes: [{ ...q(id, 'one'), expectedRev: null }] }));
+      val(await repo.sync());
+    }
+    // the first sync reads the file once to learn what it holds; the later syncs find it unchanged
+    expect(reads.length).toBeLessThanOrEqual(1);
+  } finally {
+    await repo.close();
+  }
+});
