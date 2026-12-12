@@ -981,7 +981,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
 - **A deal's items** (kind `item`) are added and kept in the record store. An item's ID is `i_` derived from the deal
-  and its wording's `key()` (`norm()`, with case folded and any trailing period removed). The wording, `from` (the
+  and its wording's `key()` (the app's name rule: edge spaces trimmed, capitals and accents ignored, inner spaces and
+  punctuation as written). The wording, `from` (the
   list and its `rev`), and the section are bookkeeping. Turning an item off or on and marking its resolution are
   content changes. A bookkeeping write or a base-free re-creation of the original content gives way to a concurrent
   edit of that item. Diverging content changes keep competing versions for a person to choose (#2, #19).

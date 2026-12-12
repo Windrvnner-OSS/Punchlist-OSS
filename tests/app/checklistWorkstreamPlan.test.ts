@@ -17,7 +17,7 @@ describe('asking the model for workstreams', () => {
       { text: 'Board minutes', section: 'Corporate', subsection: 'Legal' },
       { text: 'Audit is clean', section: 'Corporate' },
     ];
-    const current = [{ text: 'leases are signed.', workstream: 'Real Estate' }];
+    const current = [{ text: 'LEASES are signed', workstream: 'Real Estate' }];
     const plan = planWorkstreams(items, current);
     expect([...plan.kept]).toEqual([[0, 'Real Estate'], [1, 'Real Estate'], [2, 'Legal']]);
     expect(plan.ask).toEqual([3]);
