@@ -1567,8 +1567,24 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
 
   it('nothing throws: a shared folder that cannot be reached, or is full, comes back as a failure the app knows', async () => {
     const { root, vdr } = room(); const real = nodeFolder(path.join(root, 'shared')); let state: 'ok' | 'down' | 'full' = 'ok';
-    const flaky: Folder = { list: () => { if (state === 'down') throw Object.assign(new Error('EIO'), { code: 'EIO' }); return real.list(); }, size: (n) => real.size(n), read: (n) => { if (state === 'down') throw Object.assign(new Error('EIO'), { code: 'EIO' }); return real.read(n); },
-      append: (n, x) => { if (state === 'full') { const e: any = new Error('ENOSPC'); e.code = 'ENOSPC'; throw e; } if (state === 'down') throw Object.assign(new Error('EIO'), { code: 'EIO' }); real.append(n, x); }, write: (n, x) => real.write(n, x) };
+    const withCode = (code: string) => Object.assign(new Error(code), { code });
+    const flaky: Folder = {
+      list: () => {
+        if (state === 'down') throw withCode('EIO');
+        return real.list();
+      },
+      size: (n) => real.size(n),
+      read: (n) => {
+        if (state === 'down') throw withCode('EIO');
+        return real.read(n);
+      },
+      append: (n, x) => {
+        if (state === 'full') throw withCode('ENOSPC');
+        if (state === 'down') throw withCode('EIO');
+        real.append(n, x);
+      },
+      write: (n, x) => real.write(n, x),
+    };
     const a = pc(root, 'office', new StandInService(), { shared: flaky }); await indexAll(a, vdr);
     state = 'down';
     for (const r of [await a.docs.page('d1', { doc: 'Credit Agreement.pdf', docId: idOf(FA) }, 'p. 1'), await a.docs.index('d1', [folder(vdr)]), await a.docs.attach('d1', { name: 'New.pdf', bytes: pdf('new') })]) expect(!r.ok && r.error.kind).toBe('unreachable');
@@ -1592,7 +1608,8 @@ describe('a deal folder that is somewhere else on this PC', () => {
     const locked = path.join(root, 'locked'); put(locked, '01 Legal/Credit Agreement.pdf', FA);
     const stat = fs.statSync.bind(fs);
     const spy = vi.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
-      if (String(target).startsWith(locked) && String(target).endsWith('.pdf')) throw Object.assign(new Error('file is locked'), { code: 'EBUSY' });
+      const inLockedFolder = String(target).startsWith(locked) && String(target).endsWith('.pdf');
+      if (inLockedFolder) throw Object.assign(new Error('file is locked'), { code: 'EBUSY' });
       return (stat as (...a: unknown[]) => unknown)(target, ...rest);
     }) as typeof fs.statSync);
     try {
