@@ -526,6 +526,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
 - A dated folder without a common name stem nominates no cross-date lineage pair. Its documents stay separate
   unless word, title or text evidence nominates them (#2098).
+- Word evidence nominates a pair through banded MinHash: a pair is a candidate when any band of their word-set
+  signatures matches, so nomination work grows with the documents, not with every pair sharing a word (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file

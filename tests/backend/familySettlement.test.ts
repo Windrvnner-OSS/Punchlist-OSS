@@ -134,13 +134,13 @@ async function revisions(paths: string[], fields: Record<string, Partial<DocReco
 }
 
 it.each([
-  ['one file per date', ['Area/2025-01-01/One.pdf', 'Area/2025-02-01/Two.docx']],
+  ['one file per date', ['Area/2025-01-01/One.pdf', 'Area/2025-02-01/Two.docx'], {}],
   ['assorted files per date', [
     'Area/2025-01-01/One.pdf', 'Area/2025-02-01/One.docx',
     'Area/2025-01-01/Two.pdf', 'Area/2025-02-01/Two.docx',
-  ]],
-])('settles format-independent revisions with no embeddings in %s', async (_layout, paths) => {
-  expect((await revisions(paths)).groups).toContainEqual({
+  ], { c: { words: ['unrelated', 'other'] }, d: { words: ['unrelated', 'other'] } }],
+])('settles format-independent revisions with no embeddings in %s', async (_layout, paths, fields) => {
+  expect((await revisions(paths, fields)).groups).toContainEqual({
     status: 'family', versions: [['a'], ['b']], latest: 'b',
   });
 });

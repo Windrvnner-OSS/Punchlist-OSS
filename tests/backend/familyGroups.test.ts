@@ -19,7 +19,6 @@ const propose = async () => (await import('../../src/backend/familyGroups')).pro
 
 it.each([100, 300, 2000])('keeps dated lineage amid %i documents sharing vocabulary', async (length) => {
   const proposeGroups = await propose();
-  // Each term occurs in 15% of the unrelated documents, below the room share cut.
   const docs = Array.from({ length }, (_, index) => doc('other' + index, `Area${index}/File${index}.pdf`, {
     words: Array.from({ length: 30 }, (_, offset) => 'term' + ((index * 30 + offset) % 200)),
   }));
@@ -29,10 +28,10 @@ it.each([100, 300, 2000])('keeps dated lineage amid %i documents sharing vocabul
   expect(result.pairs).toContainEqual(['a', 'b']);
 });
 
-it('skips ubiquitous terms before expanding postings and counts a repeated term only once', async () => {
+it('nominates documents with the same words once and leaves unrelated word sets alone', async () => {
   const proposeGroups = await propose();
   const docs = Array.from({ length: 20 }, (_, index) => doc(String(index), `Area${index}/${index}.pdf`, {
-    words: index < 2 ? ['agreement', 'obligations', 'zircon', 'zircon'] : ['agreement', 'obligations'],
+    words: index < 2 ? ['zircon', 'zircon', 'copper'] : Array.from({ length: 6 }, (_, word) => `w${index}x${word}`),
   }));
   expect(proposeGroups(docs).pairs).toEqual([['0', '1']]);
 });
@@ -42,8 +41,8 @@ it('preserves all nominated word and structural edges in ID order', async () => 
   const docs = [
     doc('a', 'A/a.pdf', { words: ['zircon', 'copper'] }),
     doc('b', 'B/b.pdf', { words: ['zircon', 'copper'] }),
-    doc('c', 'C/c.pdf', { words: ['zircon'] }),
-    doc('d', 'D/d.pdf', { words: ['zircon'] }),
+    doc('c', 'C/c.pdf', { words: ['zircon', 'copper'] }),
+    doc('d', 'D/d.pdf', { words: ['zircon', 'copper'] }),
     doc('e', 'E/a.docx'),
     ...Array.from({ length: 16 }, (_, index) => doc(`other${index}`)),
   ];

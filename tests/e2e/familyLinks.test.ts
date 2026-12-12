@@ -35,6 +35,12 @@ function catalog(runtime: FolderRuntime, name: string, input: object) {
     : runtime.store.dispatch(entry, input))));
 }
 
+// Each room document reads differently, as real ones do; versions of one document read alike.
+function describedAs(rel: string) {
+  const stem = rel.replace(/\d{4}-\d{2}-\d{2}/, '').replace(/\W/g, '');
+  return Array.from({ length: 8 }, (_, word) => `${stem}x${word}`).join(' ');
+}
+
 function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const name = path.posix.basename(rel);
   const bytes = pdf(name === changed ? stated : rel);
@@ -42,7 +48,7 @@ function record(folder: string, rel: string, indexed: boolean): DocRecord {
   const hash = sha256(bytes);
   return {
     docId: docIdFor(hash), hash, folder, rel, name, size: bytes.length, pages: 1,
-    ...(indexed ? { summary: 'Indexed', keywords: [] } : {}),
+    ...(indexed ? { summary: describedAs(rel), keywords: [] } : {}),
   };
 }
 

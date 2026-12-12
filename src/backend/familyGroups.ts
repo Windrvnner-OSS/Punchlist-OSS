@@ -2,11 +2,11 @@ import path from 'node:path';
 import { comparisonKey } from '../domain/names';
 import { distinctWordOverlap, fold, tokens } from '../domain/words';
 import { withoutDates } from './documentDates';
+import { bandKeys } from './familyBands';
 import type { Evidence } from './familyEvidence';
 import type { MeaningCandidatePair } from './meaningSearch';
 
 // Fixture values. Task 8 measures these cuts against room evidence.
-const PROVISIONAL_WORD_SHARE = 0.2;
 const PROVISIONAL_PAGE_SHARE = 0.5;
 const PROVISIONAL_COMPARISON_CONTAINMENT = 0.8;
 const PROVISIONAL_VERSION_LINEAGE = /\p{N}+(?:\.\p{N}+)*/gu;
@@ -86,13 +86,9 @@ function wordPostings(docs: readonly Evidence[]): Posting[] {
   const buckets: Buckets = new Map();
   for (const { docId, words, summary, keywords } of docs) {
     const description = [summary ?? '', ...keywords ?? []].flatMap(tokens).map(fold);
-    for (const word of new Set([...(words ?? []), ...description])) add(buckets, word, docId);
+    for (const key of bandKeys(new Set([...(words ?? []), ...description]))) add(buckets, key, docId);
   }
-  // #2098 In a small room the frequency test would suppress every pair.
-  const share = docs.length * PROVISIONAL_WORD_SHARE;
-  const shareAllows = (count: number) => share <= 2 ? count < docs.length || docs.length === 2 : count < share;
-  return [...buckets.values()].filter((ids) => ids.size > 1 && shareAllows(ids.size))
-    .map((ids) => ({ ids: [...ids] }));
+  return [...buckets.values()].filter((ids) => ids.size > 1).map((ids) => ({ ids: [...ids] }));
 }
 
 /** Path compression keeps successive joins cheap even for long chains. */

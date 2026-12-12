@@ -726,7 +726,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
     scope.
   - `docs` and `status --deal` use the document read state independently of the latest check.
 - **Families nominate candidates and check evidence.** `familyEvidence.ts` collects the shared signals and
-  `familyGroups.ts` uses them to nominate connected components across folder layouts. `familySettlement.ts` checks
+  `familyGroups.ts` uses them (word sets through the banded MinHash in `familyBands.ts`) to nominate connected
+  components across folder layouts. `familySettlement.ts` checks
   rendition and revision evidence from nominated text and markup. `familyOrder.ts` establishes order from version
   and date evidence. A family records verified latest and last complete versions separately when established.
 - **Only unclear evidence goes to a bulk slice.** `familySlices.ts` packs candidates and their sides within the
