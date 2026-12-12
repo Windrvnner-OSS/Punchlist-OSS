@@ -296,12 +296,20 @@ export function canScoreRevision(pair: CheckedPair) {
 }
 
 function revisionEvidence(
-  pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>,
+  pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>, modelConfirmed: boolean,
 ) {
   const score = scores.get(key);
   if (score !== undefined && score < PROVISIONAL_MEANING_AGREEMENT) return false;
   const words = score !== undefined ? PROVISIONAL_WORDS_WITH_MEANING : PROVISIONAL_WORDS_ONLY;
-  return revisionWordAgreement(pair) >= words && revisionTextAgrees(pair);
+  return revisionWordAgreement(pair) >= words && revisionTextAgrees(pair)
+    && (modelConfirmed || statesVersionOrder(pair));
+}
+
+// #2098 Template copies and a revision agree in text alike, so code settles a pair on its own only when the two
+// documents themselves number their versions; any other pair of lookalikes goes to the model, and code then checks
+// the model's answer against the same text evidence.
+function statesVersionOrder([left, right]: CheckedPair) {
+  return versionSequence(statedVersion(left.doc), statedVersion(right.doc)) !== 0;
 }
 
 type Group = {
@@ -377,7 +385,9 @@ export function settleFamilies(
     const witnesses = edges.get(versionKey) ?? [];
     witnesses.push(pair);
     edges.set(versionKey, witnesses);
-    if (!pending.has(key) && revisionEvidence(pair, key, scores)) positive.add(key);
+    if (!pending.has(key) && revisionEvidence(pair, key, scores, !!decisions?.confirmed?.has(key))) {
+      positive.add(key);
+    }
   }
   const checkGroup = (ids: string[]) => settleGroup(ids, versions, edges, byId, positive);
   const groups = revisionGroups(nominated, grouped.versions).map(checkGroup);
@@ -385,6 +395,7 @@ export function settleFamilies(
   const verified = groups.every(({ status }) => status === 'family') ? groups
     : revisionGroups(nominated.filter((pair) => positive.has(candidatePairKey(pair))), grouped.versions)
       .map(checkGroup);
+  console.error('GRP', JSON.stringify(groups), JSON.stringify([...positive]));
   const decisionsForGroups = verified.filter(({ status }) => status === 'family')
     .map(({ versions, latest }) => cleanFamilyDecision(versions, latest));
   const groupedIds = new Set(decisionsForGroups.flatMap(({ versions }) => versions.map(({ id }) => id)));

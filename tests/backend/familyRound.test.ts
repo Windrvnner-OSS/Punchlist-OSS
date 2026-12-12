@@ -9,6 +9,11 @@ import { Mem } from '../adapters/memRepo';
 import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 import type { FamilyObservation, FamilyOutcome } from '../../src/backend/familyJournal';
 
+// Drafts that number their own versions settle without the model (#2098).
+const numbered = (docId: string) => ({
+  version: { quote: 'Draft ' + docId.split('').map((char) => char.charCodeAt(0) - 96).join('.'), page: 1 },
+});
+
 function evidence(docId: string, name = 'Agreement.pdf') {
   return evidenceOf({ docId, name, hash: docId, folder: 'room', rel: name, size: 1 },
     { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!;
@@ -55,6 +60,7 @@ it('uses the settled score snapshot and reopens only across the provisional marg
 
 it('keeps a checked rejection, defers a shut component and rechecks a contradictory shared score once', async () => {
   const { office, home, run, view, seen } = roundFixture();
+  numberDrafts(office);
   await run(office, false);
   expect(seen).toEqual([]);
   await run(office);
@@ -126,6 +132,13 @@ function roundFixture(
   return { office, home, run, view, seen, lines, reads };
 }
 
+/** Give drafts a stated version, as a described document does, so code settles them without the model. */
+function numberDrafts(office: ReturnType<typeof documentJournal>, ids: string[] = ['a', 'b']) {
+  for (const [index, docId] of ids.entries()) {
+    office.append('deal', { docId, summary: 'Agreement', stated: { version: { quote: 'Draft ' + (index + 1), page: 1 } } });
+  }
+}
+
 function addMarch(office: ReturnType<typeof documentJournal>, name = 'Agreement.pdf', words?: string[]) {
   const b = office.read('deal').docs.get('b')!;
   office.append('deal', { ...b, docId: 'c', hash: 'c', folder: 'Mar', name, rel: name, words: words ?? b.words });
@@ -143,6 +156,7 @@ it.each(['text', 'markup', 'null', 'blank'])(
   'retries only unsettled %s evidence across rounds and PCs',
   async (failure) => {
   const { office, home, run, view, lines, seen, reads } = roundFixture();
+  numberDrafts(office);
   addMarch(office, failure === 'markup' ? 'Agreement.docx' : 'Agreement.pdf');
   office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
   await run(office, true, 'c', failure);
@@ -168,7 +182,7 @@ it('preserves the complete decision across alternating PCs with different hidden
   const { office, home, run, view, lines } = roundFixture();
   addMarch(office);
   for (const [docId, month] of [['a', '01'], ['b', '02'], ['c', '03']]) {
-    office.append('deal', { docId, summary: 'Agreement', stated: { date: { quote: `2025-${month}-01`, page: 1 } } });
+    office.append('deal', { docId, summary: 'Agreement', stated: { ...numbered(docId), date: { quote: `2025-${month}-01`, page: 1 } } });
   }
   office.appendFamily('deal', {
     kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99], ['a', 'c', 0.99], ['b', 'c', 0.99]],
@@ -224,7 +238,7 @@ it('keeps a valid same-key outcome when a stale race arrives last', () => {
 it('retains the checked family when its latest version goes and rechecks the shared departure', async () => {
   const { office, run, view } = roundFixture();
   for (const [docId, quote] of [['a', '2025-01-01'], ['b', '2025-02-01']]) {
-    office.append('deal', { docId, summary: 'Agreement', stated: { date: { quote, page: 1 } } });
+    office.append('deal', { docId, summary: 'Agreement', stated: { ...numbered(docId), date: { quote, page: 1 } } });
   }
   office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
   await run(office);
@@ -246,6 +260,7 @@ it('retains the checked family when its latest version goes and rechecks the sha
 
 it('preserves a checked latest after all copies of that revision depart', async () => {
   const { office, run, view } = roundFixture();
+  numberDrafts(office);
   const b = office.read('deal').docs.get('b')!;
   office.append('deal', { ...b, folder: 'Copy' });
   office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
@@ -293,6 +308,7 @@ it.each(['hidden', 'text', 'gone'])('settles readable pairs with a %s neighbor',
 it('keeps a settled pair fingerprint when another readable file changes its evidence', async () => {
   const { office, run, view, lines } = roundFixture();
   addMarch(office, 'Agreement.pdf', ['schedule', 'appendix']);
+  numberDrafts(office);
   office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
   await run(office);
   const pair = view(office.read('deal')).settled.find(({ input }) => input.join() === 'a,b');
@@ -325,6 +341,7 @@ it('batches a nomination that exceeds the model reply budget without dropping pa
 
 it('preserves a checked family when a newly readable neighbor leaves the larger group unresolved', async () => {
   const { office, run, view } = roundFixture();
+  numberDrafts(office);
   addMarch(office);
   office.appendFamily('deal', {
     kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99], ['b', 'c', 1]],
@@ -352,7 +369,7 @@ it('shows no family when two PCs verified overlapping groups that neither contai
   addMarch(office);
   for (const [index, docId] of ['a', 'b', 'c'].entries()) {
     office.append('deal', {
-      docId, summary: 'Agreement', stated: { date: { quote: `2025-0${index + 1}-01`, page: 1 } },
+      docId, summary: 'Agreement', stated: { ...numbered(docId), date: { quote: `2025-0${index + 1}-01`, page: 1 } },
     });
   }
   const rows = [['a', 'b', 0.99], ['a', 'c', 0.99], ['b', 'c', 0.99]] as [string, string, number][];
@@ -440,6 +457,7 @@ it.each([11, 12, 30])('settles %i identical revisions into one family with no mo
     const folder = template.folder + (docId.length > 1 ? docId : '');
     office.append('deal', { ...template, docId, hash: docId, folder, words });
   }
+  numberDrafts(office, ids);
   const rows = ids.flatMap((left, index) =>
     ids.slice(index + 1).map((right): [string, string, number] => [left, right, 0.99]));
   office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: rows });
@@ -447,4 +465,27 @@ it.each([11, 12, 30])('settles %i identical revisions into one family with no mo
   const settled = view(office.read('deal')).decisions.flatMap(({ versions }) => versions.map(({ id }) => id));
   expect([...settled].sort()).toEqual(ids);
   expect(seen).toEqual([]);
+});
+
+// #2098 Documents that share a template agree in text whether they are revisions or separate documents, so only a
+// stated version sequence settles them without the model.
+it('sends two documents that share a template and state no version order to the model', async () => {
+  const { office, run, view, seen } = roundFixture();
+  // A monthly report series: dated, but no document numbers its versions.
+  for (const [docId, quote] of [['a', '2025-01-01'], ['b', '2025-02-01']]) {
+    office.append('deal', { docId, summary: 'Report', stated: { date: { quote, page: 1 } } });
+  }
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
+  await run(office);
+  expect(seen).toEqual(['slice']);
+  expect(view(office.read('deal')).decisions).toEqual([]);
+});
+
+it('settles two documents that share a template without the model when they state a version order', async () => {
+  const { office, run, view, seen } = roundFixture();
+  numberDrafts(office);
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99]] });
+  await run(office);
+  expect(seen).toEqual([]);
+  expect(view(office.read('deal')).decisions[0].versions.map(({ id }) => id)).toEqual(['a', 'b']);
 });

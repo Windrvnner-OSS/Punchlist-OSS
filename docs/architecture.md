@@ -747,12 +747,13 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   components across folder layouts. `familySettlement.ts` checks
   rendition and revision evidence from nominated text and markup. `familyOrder.ts` establishes order from version
   and date evidence. A family records verified latest and last complete versions separately when established.
+  Text agreement settles a revision pair without the model only when the documents state a version order.
 - **Only unclear evidence goes to a bulk slice.** `familySlices.ts` packs candidates and their sides within the
   model's input and reply limits. When a revision group exceeds those limits, the round batches its candidate pairs.
   It checks the complete reply, handles and evidence before saving the result.
 - **Families replay checked pairs and settled groups.** The document journal accepts family outcomes and model-tagged
   scores from `families-<install>-<deal>.jsonl` files. Each outcome covers the pairs it checked. Its fingerprint uses
-  only its members' evidence and saved score snapshot. A file this PC cannot read stays out of the current round and
+  only its members' evidence, the rank of their file times and saved score snapshot. A file this PC cannot read stays out of the current round and
   is retried next round or after restart. Other readable pairs settle normally. A missing page read holds only the
   comparison that needs those pages. Formats without family text are never nominated. Each PC applies its own access
   when showing verified results, and explicit family links and unlinks take precedence.

@@ -125,7 +125,11 @@ it('checks only nominated, visible, distinct documents and keeps failed text unk
 
 async function revisions(paths: string[], fields: Record<string, Partial<DocRecord>> = {}) {
   const { readFamilyPairs, settleFamilies } = await import('../../src/backend/familySettlement');
-  const docs = paths.map((rel, index) => doc('abcd'[index], rel, fields['abcd'[index]]));
+  // Each revision numbers its own version, the only text-independent order that settles without the model (#2098).
+  const docs = paths.map((rel, index) => doc('abcd'[index], rel, {
+    stated: { version: { page: 1, quote: (index < 2 ? 'Edition ' : 'Schedule ') + (index % 2 + 1) } },
+    ...fields['abcd'[index]],
+  }));
   const checked = await readFamilyPairs(docs, proposeGroups(docs).pairs, {
     text: async (id) => ({ text: body + ' changed provision ' + id, pages: null }),
     markup: async () => null,
