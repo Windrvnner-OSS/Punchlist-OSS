@@ -976,13 +976,17 @@ A deal's checklist is made up of its own item records, linked to the findings an
   records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded
   item is a new item. A finding names its item by that ID or, failing that, by the check line that names it
   (`findingItem` in `src/app/state.ts`).
-- **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
-  - An open finding on the item makes it `finding`.
-  - If that finding is closed, the item is `person`.
-  - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
-  - A resolved mark makes an active item `person` when the check has no finding result. A not-resolved mark makes
-    it a `gap` with the recorded reason.
+- **An item's standing** (`itemStanding.ts`) excludes turned-off items from counts.
+  - An open or conflicted finding makes the item `finding` even when a later row omits the link. The row's
+    own open or conflicted finding takes precedence. A closed or deleted finding affects standing only when
+    the row points to it.
+  - Otherwise, a resolved mark makes an active item `person`. A not-resolved mark makes it a `gap` with the
+    recorded reason.
+  - An unmarked item whose row names a closed finding is `person`. If that finding was deleted, the item is
+    `gone` and still needs to be resolved.
   - An unmarked item with no finding result shows `satisfied`, `gap`, or `open` (not settled or not checked).
+- A direct gap question requires `gap` standing on an active item when saved. A saved finding draft keeps
+  its original finding through a recheck or turn-off.
 - **`mark items`** checks the selected item and source, then writes `Item.resolution` through `ApplyItemResolution`.
   A resolved mark cites one document ID with an optional page, question ID, or note. Clear removes the field.
   The operation records actor and time in the audit and uses the previous field value as the Undo inverse. The
@@ -990,7 +994,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the original reference, and shows the current response text for a response citation.
 - **Answer settlement** runs after a response commits or an answered question is linked. The app checks the
   response against the gap's item and recorded need or the finding's title and detail using the same judgment
-  as `check answers`. It sends only the criterion and response text to the model. A full answer with a reason
+  as `check answers`. It sends only the criterion and response text to the model. A repeated response to the
+  same question and target gets a new judgment when the criterion changes. A full answer with a reason
   writes an `ApplyItemResolution` response citation or closes an open finding through `SetFindingStatus` with a
   note naming the question and quoting the response. Automatic marks use the `person` standing. Both writes
   have Undo, preserve existing marks and closures, and refuse changes to the question or target during judgment.
