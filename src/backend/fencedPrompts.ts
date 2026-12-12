@@ -210,8 +210,8 @@ export function priorResponses(earlier: PriorResponse[]): string {
   if (!earlier.length) return '';
   const shown = earlier.map((q) => {
     const by = q.by ? `submitted by ${q.by}: ` : '';
-    const response = `Response${q.ai ? AI_DRAFTED : ''}: “${oneLine(q.response)}”`;
-    return { id: q.id, text: `${by}“${oneLine(q.text)}”\n${response}` };
+    const response = `Response${q.ai ? AI_DRAFTED : ''}: “${q.response.trim()}”`;
+    return { id: q.id, text: `${by}“${q.text.trim()}”\n${response}` };
   });
   const use = 'If one of them answers this question as it is asked, name it in "reused": it is put in the draft '
     + 'word for word, credited to whoever asked it. Earlier responses are named only by their ids. Do not '
@@ -276,7 +276,7 @@ export function addressesPrompt(question: string, answer: string, whyWords: numb
 const GIVES_WHAT_ASKED = 'does it give what the question asks for?';
 /** the prompt showing open questions by their permanent ids, never their numbers, to match an answer to one (#1120) */
 export function suggestPrompt(answer: string, questions: { id: string; text: string }[]) {
-  const listed = asRecords(questions.map((q) => ({ id: q.id, text: foldWhitespace(q.text) })));
+  const listed = asRecords(questions.map((q) => ({ id: q.id, text: q.text.trim() })));
   // an id's block is the same from call to call, so the list's prefix stays identical (#1721)
   return [
     `These open questions were asked on a project-finance deal. ${ID_ON_MARKERS}\n${listed}\n`,

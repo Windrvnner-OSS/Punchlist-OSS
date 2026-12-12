@@ -33,7 +33,7 @@ export const saidOf = (q: Asked) =>
   createHash('sha256').update(oneLine(plainCited(q.response))).digest('hex').slice(0, 16);
 /** the questions with their responses, each labeled by its id, never its number (#1105) */
 export const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
-  id: q.id, text: `${oneLine(String(q.text ?? ''))}\n${responseHeader(q)}: ${oneLine(plainCited(q.response))}`,
+  id: q.id, text: `${String(q.text ?? '').trim()}\n${responseHeader(q)}: ${plainCited(q.response).trim()}`,
 })));
 
 /** A deal's answered questions, by number, for a deal whose findings were already read. */
