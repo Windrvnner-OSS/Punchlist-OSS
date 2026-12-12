@@ -11,6 +11,7 @@ import {
 import { proveFinishedOnDisk, provePendingPublication, receiptSnapshot } from './cliProofResumeDisk';
 import { killCli, noFailures, startCli } from './cliProofStopKit';
 import { processDeadlines } from '../setup/processDeadlines';
+import { draftProofTimeout } from '../deadlines';
 import { hasHostOffice } from './hostWorkData';
 
 const fixture = stopProof('draft-interrupted', QUESTIONS, { observeStopProof: true });
@@ -69,7 +70,7 @@ test.skipIf(!hasHostOffice)(
     expect(idsWithStatus(await draftRows(client), 'found', 'none').sort()).toEqual(rows.map(({ id }) => id).sort());
     await noFailures(client);
     expect(done(await client.json('stop', 'host'))).toEqual({ host: 'stopped' });
-  }, 120_000);
+  }, draftProofTimeout);
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;
