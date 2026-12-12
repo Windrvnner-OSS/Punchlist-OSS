@@ -119,3 +119,15 @@ it('reads a CSV whose first header starts with PK', () => {
     ok: true, value: { columns: ['PK', 'Question'], rows: [['1', 'Hello']] },
   });
 });
+
+it('keeps spaces-only questions in the middle and at the end of a log', () => {
+  const grid = [['Question'], ['   '], ['Terms?'], [' '], ['']];
+  expect(tableFrom([{ name: 'Log', grid }], { preserveWhitespace: true })?.rows)
+    .toEqual([['   '], ['Terms?'], [' ']]);
+});
+
+it('drops interior and trailing spaces-only rows from a checklist read', () => {
+  const grid = [['Requirement'], ['Financials'], ['   '], ['Contracts'], [' ']];
+  const read = tableFrom([{ name: 'Checklist', grid }], { headerRow: 1 });
+  expect(read).toMatchObject({ rows: [['Financials'], ['Contracts']], lines: [2, 4], lastRow: 4 });
+});

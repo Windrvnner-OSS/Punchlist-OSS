@@ -7,11 +7,11 @@ import type { State } from '../state';
 import { define, type AuditDraft, type Plan, type PlanCtx, type Upsert } from '../command';
 import { DealId, QaLog, Question, QuestionId, QuestionStatus, Priority, Finding, type Deal } from '../../domain/model';
 import {
-  setResponse, typedResponseEdit, workbookResponseAudit, editQuestionField, checkQuestion,
+  setWorkbookResponse, workbookResponseAudit, editQuestionField, checkQuestion,
 } from '../../domain/transitions';
 import { ok, fail, failedAs, notFound, rejected, type Result } from '../../domain/result';
 import { keepDisplacedQuestion } from './keptVersions';
-import { holds } from '../../domain/logWrite';
+import { canTakeLogResponse, holds } from '../../domain/logWrite';
 import { isWritableLogName, windowsPath, writableLogFormats } from '../../domain/sheets';
 import { noted } from '../../ports/errorNotes';
 import { qaLogFolderKey } from '../../domain/qaLogPath';
@@ -183,13 +183,6 @@ function applyLogStatus(question: Question, value: string | undefined, at: strin
   return checkQuestion(next).ok ? next : question;
 }
 
-/** An unusable response withdrawal must not block the other cells on an Answered question (#1932). */
-function canTakeLogResponse(question: Question, response: string, status: string | undefined): boolean {
-  if (response.trim() || question.status !== 'answered') return true;
-  const nextStatus = QuestionStatus.safeParse(status);
-  return nextStatus.success && nextStatus.data !== 'answered';
-}
-
 /** Apply the log’s response first so a taken Answered status has a response. */
 function applyLogCells(
   question: Question,
@@ -200,14 +193,14 @@ function applyLogCells(
   let next = question;
   let finding: Finding | undefined;
   if (set.response !== undefined && canTakeLogResponse(question, set.response, set.status)) {
-    const edit = typedResponseEdit(next, set.response, ctx);
-    const response = setResponse(next, edit.response, edit.provenance, linked, ctx);
+    const author = set.responseAuthor ?? set.respondedBy ?? '';
+    const response = setWorkbookResponse(next, set.response, author, linked, ctx);
     if (!response.ok) return response;
     next = response.value.question.record;
     finding = response.value.finding?.record;
   }
   for (const [field, value] of Object.entries(set)) {
-    if (field === 'response' || field === 'status') continue;
+    if (field === 'response' || field === 'responseAuthor' || field === 'status') continue;
     const edited = applyLogField(next, field, value, ctx);
     if (!edited.ok) return edited;
     next = edited.value;
@@ -246,9 +239,9 @@ function recordLogDisplacement(
   const applied = Object.entries(set).some(([field, value]) => displaced?.[field] !== undefined
     && holds(next, field, value));
   if (!applied) return;
-  const aside = keepDisplacedQuestion(question, next, actor, tombstones);
-  changes.upserts.push(...aside.upserts);
-  changes.entries.push(...aside.ids);
+  const writes = keepDisplacedQuestion(question, next, actor, tombstones);
+  changes.upserts.push(...writes);
+  changes.entries.push(...writes.map(({ record }) => record.id));
 }
 
 function logDisplacementEntries(entries: string[]) {

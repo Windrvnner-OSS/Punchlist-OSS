@@ -3,8 +3,9 @@ import type { Source } from '../domain/model';
 import type { Cited, FitAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
 import { list, pageOf } from './lenient';
-import { isSheetName } from '../domain/sheets';
 import { sentAs } from './recordIds';
+import { projectedCellWasShown } from './workbookReads';
+import { isModelSheet } from './modelDocuments';
 
 type CitationContext = {
   records: (dealId: string) => DocRecord[];
@@ -15,11 +16,11 @@ type CitationContext = {
 
 /** Resolve a model location against the document as sent or its page count after sending. */
 function citationLocation(citation: Cited, sent: Sent, records: CitationContext['records']): string | undefined {
-  if (isSheetName(sent.rec.name)) {
+  if (isModelSheet(sent.rec.name)) {
     if (typeof citation.cell !== 'string') return undefined;
     const cell = (citation.cell.includes('!') || typeof citation.sheet !== 'string'
       ? citation.cell : `${citation.sheet}!${citation.cell}`).trim();
-    return /^[^!]+!\$?[A-Za-z]{1,3}\$?\d+$/.test(cell) ? cell : undefined;
+    return /^[^!]+!\$?[A-Za-z]{1,3}\$?\d+$/.test(cell) && projectedCellWasShown(sent, cell) ? cell : undefined;
   }
   // Word and PowerPoint pages can be counted when the file is first sent.
   const pages = sent.rec.pages ?? records(sent.dealId).find((record) => record.docId === sent.rec.docId)?.pages;

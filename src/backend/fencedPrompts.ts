@@ -1,3 +1,4 @@
+import { rangeReplyShape } from './rangeRequests';
 /** Model prompts that fence deal records apart from instructions. */
 import { plainCited, type Cited as CitedValue } from '../domain/citedValue';
 import { type Source, WORKSTREAMS } from '../domain/model';
@@ -59,10 +60,20 @@ export function sharedParties(parties: string): string | undefined {
 }
 
 const LATEST_VERSION = 'Use the latest version of a document unless asked to look at an older one.';
+export function checkRowsShape(quick: boolean, scope?: string) {
+  const about = scope ? ', "about": ["party names from the Deal parties list; [] if none"]' : '';
+  const okShape = quick
+    ? (scope ? `, "where": [{"doc": "its id"${about}}]` : '')
+    : `, "where": [{"doc": "its id", "page": 12, "quote": "…"${about}}]`;
+  return `{"items": [{"id": "its id", "result": "ok"${okShape}}, `
+    + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
+    + '{"id": "its id", "result": "more", "need": "…"}]}';
+}
+
 /** what the model is told when it checks checklist items against documents; `redo` holds why its last replies failed */
 export function checkPrompt(
   listing: string, items: CheckPromptItem[], quick: boolean, redo?: Redo, scope?: string,
-  earlier?: ReadonlyMap<string, Seen>,
+  earlier?: ReadonlyMap<string, Seen>, shape = checkRowsShape(quick, scope),
 ) {
   // party scoping: the quick look names the documents it relied on, each with the party it is about (#1739)
   const named = ' Name the documents it rests on in "where", each by its id with "about".';
@@ -77,18 +88,12 @@ export function checkPrompt(
     + 'Add "need": a few words describing the documents that would settle it.';
   // party scoping: with the deal's scope rule, each place also says which party its document is about
   const scoped = scope && !quick;
-  const about = scope ? ', "about": ["party names from the Deal parties list; [] if none"]' : '';
-  const okShape = quick
-    ? (scope ? `, "where": [{"doc": "its id"${about}}]` : '')
-    : `, "where": [{"doc": "its id", "page": 12, "quote": "…"${about}}]`;
-  const shape = `Reply as JSON: {"items": [{"id": "its id", "result": "ok"${okShape}}, `
-    + '{"id": "its id", "result": "finding", "title": "…", "workstream": "…", "body": ["…"], "sources": [...]}, '
-    + '{"id": "its id", "result": "more", "need": "…"}]}';
   const asked = asRecords(items.map((it) => ({ id: it.id, text: checkText(it) })));
   return `Documents:\n${listing}\n\nCheck each of these checklist items against the documents. ${ID_ON_MARKERS}\n`
     + `${asked}\n\n`
     + `${LATEST_VERSION} ${HEADINGS_NOTE}\n\n`
-    + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n${shape}`
+    + `Give each item one "result":\n"ok" when the documents satisfy it.${where}\n${finding}\n${more}\n`
+    + `Reply as JSON: ${shape}`
     + (quick && scope ? `\n\n${scope}` : '')
     + (scoped ? `\n\n${scope} Each entry of a finding's "sources" also carries "about", as a "where" place does.` : '')
     + earlierCheck(items, earlier) + secondLook(items, redo);
@@ -338,10 +343,13 @@ export function fencedArrivals(documents: { id: string; text: string }[]): strin
 /** Reply fields shared by the individual and batched description reads (#1799). */
 export const DESCRIPTION_SHAPE = '"summary": "…", "keywords": ["…"], "version": null, "date": null';
 
+const impact = '"affected": ["<finding or item id> <document id>"]';
+export const COMBINED_SHAPE = `{${impact}, "descriptions": [{"docId": "<document id>", ${DESCRIPTION_SHAPE}}]}`;
+
 /** the affects question: the lists every call of it repeats as `shared`, then the arrivals and the question */
 export function documentImpactPrompt(
   arrivals: string, findings: { id: string; text: string }[], hasClosed: boolean, items: { id: string; text: string }[],
-  attached: { listing: string; descriptionFields: string } | undefined,
+  attached: { listing: string; descriptionFields: string; ranges?: boolean } | undefined,
 ): { shared: string; prompt: string } {
   const shared = sharedLists(findings, items, hasClosed);
   const documents = 'These documents have just arrived in the data room of a project-finance deal. '
@@ -349,14 +357,13 @@ export function documentImpactPrompt(
   const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
     + `words: a contract that ends changes everything that rested on it. ${HEADINGS_NOTE} Name each by its id, `
     + 'with the id of the new document that could change it.';
-  const impact = '"affected": ["<finding or item id> <document id>"]';
   if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
   const describe = 'Describe each attached document, by its document id, in the same reply.\n'
     + attached.descriptionFields;
-  const row = `{"docId": "<document id>", ${DESCRIPTION_SHAPE}}`;
+  const shape = COMBINED_SHAPE;
   const prompt = [
     documents, `Attached documents:\n${attached.listing}`, describe, question,
-    `Reply as JSON, the impact first: {${impact}, "descriptions": [${row}]}`,
+    `Reply as JSON, the impact first: ${attached.ranges ? rangeReplyShape(shape) : shape}`,
   ].join('\n\n');
   return { shared, prompt };
 }

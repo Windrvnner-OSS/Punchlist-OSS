@@ -27,7 +27,7 @@ import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
-import { isStorableWorkbook, storable } from './modelDocuments';
+import { directWorkbookReader, isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
@@ -327,6 +327,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
+    prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
     inlineTextBytes(files) {
       if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data, file.transcript));
       return files.reduce((sum, id) => {
@@ -398,7 +399,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     },
     async upload(file) {
       if (inline) return inline.upload(file);
-      const { bytes, type } = await storable(file, o.convert);
+      const { bytes, type } = await storable(file, o.convert, true);
       const extension = type === 'text/plain' && isStorableWorkbook(file.name) ? '.txt' : '';
       const name = `${file.name.replace(/[\\/]/g, '_')}${extension}`;
       if (o.api === 'chat' && type === 'text/plain') {

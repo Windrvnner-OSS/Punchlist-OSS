@@ -12,7 +12,7 @@ import { type Converter } from './convert';
 import { convertedOnce } from './convertedOnce';
 import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
-import { failedAs, failedWith, ok, fail } from '../domain/result';
+import { errorText, failedAs, failedWith, ok, fail, invalid } from '../domain/result';
 import {
   cellsAsShown, encodeLike, exportDocument, exportSheetName, hasCompoundHeader, hasZipHeader,
   isWorkbook, readCsv, readSheetTable,
@@ -36,7 +36,8 @@ async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: strin
   }
 }
 
-export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
+const unreadable = 'That file could not be read as a spreadsheet';
+export function libreOfficeSheets(convert: Converter, readError?: (error: unknown) => unknown): SpreadsheetCodec {
   const converted = convertedOnce<Sheet[]>(control.limits.convertedWorkbooksKept);
   const workbookSheets = (bytes: Uint8Array, name: string) => {
     const ext = path.extname(name).toLowerCase() || '.xlsx';
@@ -45,11 +46,13 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
   return {
     async read(bytes, name, opts) {
       if (/\.csv$/i.test(name)) return readCsv(bytes, opts);
-      if (!isWorkbook(bytes) || !convert.sheets) return fail({ kind: 'invalid', message: 'That file could not be read as a spreadsheet' });
+      if (!isWorkbook(bytes) || !convert.sheets) {
+        return fail(invalid(errorText(readError?.(unreadable) ?? unreadable)));
+      }
       try {
         return readSheetTable(await workbookSheets(bytes, name), opts);
       } catch (error) {
-        return failedAs('invalid', 'That file could not be read as a spreadsheet', error);
+        return failedAs('invalid', unreadable, readError ? readError(error) : error);
       }
     },
     async write(sheetName, rows) {

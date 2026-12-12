@@ -114,3 +114,10 @@ describe('the same lookup as the import (#1080)', () => {
     expect(matchRows({ rows }, { ...mapping, askedBy: 2 }, questions)).toEqual(expected);
   });
 });
+
+it('uses the decoded prior workbook number for corrected wording', () => {
+  const rows = [['72', 'Same'], ['71', 'Same']];
+  const sent = new Map([['a', { text: 'Same', n: '71\u0001' }], ['b', { text: 'Same', n: '72\u0001' }]]);
+  const matched = matchRows({ rows }, mapping, [q('a', 1, 'First'), q('b', 2, 'Second')], sent);
+  expect(matched).toEqual(new Map([['a', 1], ['b', 0]]));
+});
