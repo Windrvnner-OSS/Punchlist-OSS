@@ -37,9 +37,9 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
-import { keepCombinedReply } from './descriptionRangeReply';
+import { askCombinedRanges, type Attached } from './descriptionRangeReply';
+import { describeFields, reportSender, reviewWorkbook, verifyAsk } from './workbookDispatch';
 import { checklistRangeRounds } from './checklistRangeRounds';
-import { rangeDispatchPrompt, readRangeDispatch } from './rangeDispatch';
 import { readIssuesList } from './issuesListRead';
 import { fitMemoRisk, MEMO_RISK_SHAPE, memoRiskReadOptions } from './memoRiskCitations';
 import { fitModelCitations } from './fitModelCitations';
@@ -65,7 +65,7 @@ import {
 } from './aiReplyValidation';
 import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
-import { VERIFY_SHAPE, verifyFindingPrompt } from './verifyFindingPrompt';
+import { verifyFindingPrompt } from './verifyFindingPrompt';
 import { citedParagraphsFromModel } from '../domain/cite';
 import {
   errorText, failedWith, failureText, ok, fail, resultError, resultValue, settled, rejected, signedOut,
@@ -94,8 +94,8 @@ import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
 import {
-  extendPreparation, modelRequestPresence, preparedHandles, preparedPresent, presentSources,
-  prepareSources, sourceKey, SOURCE_GONE, unopenedSources, type Preparation,
+  extendPreparation, modelRequestPresence, preparedPresent, presentSources,
+  prepareSources, sourceKey, SOURCE_GONE, type Preparation,
   type ConfirmPresent, type SourceRef,
 } from './presentSources';
 import { preparedImpact, presentDescriptionIds } from './presentArrivals';
@@ -107,7 +107,7 @@ import {
 } from './presentChecks';
 import { folderEvidenceInventory, rankableEvidence, selectEvidence, type EvidenceDocuments } from './evidenceSelection';
 import {
-  assertEvidenceAvailable, heldChecklistSources, requireDispatchedEvidence, requirePreparedEvidence,
+  assertEvidenceAvailable, heldChecklistSources,
   requirePresentEvidence, requireResolvedEvidence,
 } from './evidenceAvailability';
 import { unavailableSource } from './presence';
@@ -119,12 +119,10 @@ import { explicitChatDocuments } from './chatEvidence';
 import {
   followUpEvidence, memoEvidenceAvailable, memoSummaryReadFailure, readWithEvidence,
 } from './readEvidence';
-import { addReadSources, readDocumentRounds, type EarlierRead } from './documentReadRounds';
+import { readDocumentRounds } from './documentReadRounds';
+import { documentRanges, readRound, type ReadAsking } from './documentReadDispatch';
 import { createWorkbookProjection, projectsWorkbook } from './workbookReads';
-import {
-  isRangeReply, previousRangeListing, rangeRevision, rangedWorkbookProjection, rangesPrompt, workbookReply,
-  withoutRangeRequests, type RangeReply,
-} from './rangeRequests';
+import { isRangeReply, rangedWorkbookProjection, type RangeReply } from './rangeRequests';
 import { issuesListFile, modelSourceLoading, workbookSource } from './modelSourceLoading';
 import { modelDocumentListing } from './modelDocumentListing';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
@@ -226,7 +224,7 @@ import {
   causeOf, emptyReply, failure, keepFailure, keptAsFailed, namedFailure, notRead, quotaFailure, rejectedReply,
   unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
-import { KEY_INFORMATION, keyInformationReader, readReplyCheck, readSystem } from './keyInformation';
+import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
@@ -265,7 +263,7 @@ import { earlierQuestionSearch } from './earlierQuestionSearch';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
 import {
-  addressesPrompt, answerHistory, COMBINED_SHAPE, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
+  addressesPrompt, answerHistory, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt,
   jsonRepairPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskWriteUpPrompt,
@@ -621,14 +619,6 @@ async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<b
   });
   return whole;
 }
-/** what a description holds, as the model is asked for it */
-const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
-  + '"keywords": the terms someone would search for to find it. Include the other '
-  + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
-  + 'these words.\n'
-  + '"version" and "date": the version and date written inside the document, each as an object with numeric '
-  + '"page" and exact "quote", or null if absent. Use the document itself and leave the words as written.';
-
 /** the longest text the model is asked to write, as a person reads it */
 const modelTextCells = () => MODEL_TEXT_MAX.toLocaleString('en-US');
 
@@ -1451,7 +1441,9 @@ export function nodeAi(o: AiOptions) {
    */
   async function review(dealId: string, doc: DocRecord): Promise<Review | null> {
     const model = (await models()).fast;
-    if (projectsWorkbook({ prepareWorkbook }, doc)) return reviewWorkbook({ dealId, rec: doc }, model);
+    if (projectsWorkbook({ prepareWorkbook }, doc)) {
+      return reviewOf(await reviewWorkbook(workbook, { dealId, rec: doc }, model));
+    }
     const fileId = (await loadModelSources(dealId, [doc], model))[doc.docId];
     if (!fileId) return null;
     const prompt = `Describe the document ${doc.name}.\n${describeFields()}\n`
@@ -1461,28 +1453,7 @@ export function nodeAi(o: AiOptions) {
     const input = { kind: 'describe', model, system: JSON_ONLY, files, preparation, prompt };
     return reviewOf(await askJson<DescriptionReply>(input, ['summary', 'keywords']));
   }
-  async function reviewWorkbook(doc: Sent, model: string) {
-    return withFewerChanges(async (share) => {
-      const send = (docs: Sent[]) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection);
-      const answer = await readRangeDispatch(await send([doc]), {
-        prepare: prepareWorkbook, send,
-        ask: async ({ files, preparation, listing, got }, prior) => {
-          if (!got.length) return { sent: got, reply: null };
-          const contract = workbookReply({
-            keys: ['summary', 'keywords', 'ranges'], shape: `{${DESCRIPTION_SHAPE}}`,
-          }, got, true);
-          const body = `Documents:\n${listing}\n\nDescribe the document ${doc.rec.name}.\n${describeFields()}\n`
-            + `Reply as JSON: ${contract.shape}`;
-          const prompt = rangeDispatchPrompt(body, got, contract, prior);
-          const reply = await askJson(
-            { kind: 'describe', model, system: JSON_ONLY, files, preparation, prompt }, contract.keys, contract.shape,
-          );
-          return { sent: got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId)), reply };
-        },
-      });
-      return reviewOf(answer.reply);
-    });
-  }
+
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
   const waiting = new Map<string, { ids: string[]; run: Promise<void> | null }>();
@@ -1599,15 +1570,7 @@ export function nodeAi(o: AiOptions) {
         : askJson(input, keys, shape),
       unusable: (sent, keys, shown, listed) => docsUnusable(sent, false, keys, where, shown, [], listed),
       kept: (reply, said, model) => keptRejection('rejected reply (cut off)', 'report', model, reply, said),
-      prepareWorkbook,
-      send: async (rec, share, tier, page) => {
-        const model = m[tier];
-        // #2248: Standard extraction must read outline rows again in their grid blocks.
-        const project = tier === 'fast' ? rangeProjection : prepareWorkbook;
-        const { files, preparation, listing, got, listedHandles } =
-          await sendForDeals(page ? [page] : sentOf(dealId, [rec]), false, share, model, undefined, false, project);
-        return got.length ? { files, preparation, listing, sent: got, listedHandles } : null;
-      },
+      prepareWorkbook, send: reportSender(workbook, dealId, m),
       fit: (text, cited, sent) => fitConfirmed(text, cited, sent, { once: true }),
       findings: () => knownFindings(o.repo, dealId),
       raise: (id, issue) => raiseFinding(writes, dealId, id, issue),
@@ -2119,95 +2082,13 @@ export function nodeAi(o: AiOptions) {
     const left = evidence(dealId, [], found).records.filter((r) => !sentIds.has(r.docId));
     return [{ dealId, recs, left: left.map((r) => r.docId) }];
   }
-  const rangeProjection = rangedWorkbookProjection(agentKit.prepareWorkbook);
-
-  /** What an answer's read asks with, and the model it is on. */
-  type ReadAsking = {
-    kind: string; ask: string; shape: string; keys: string[]; deals: string[];
-    again?: ReadAgain; shared?: string;
-    shown?: string[]; using: string; canRetry: boolean; why: Why; comparisonNotices?: string[];
-    required?: ReadonlySet<string>; ranges?: boolean;
+  const rangeProjection = rangedWorkbookProjection(prepareWorkbook);
+  const workbook = {
+    prepare: prepareWorkbook, askJson, jsonOnly: JSON_ONLY,
+    send: (docs: Sent[], share: ChangeShare, model: string, project = rangeProjection) =>
+      sendForDeals(docs, false, share, model, undefined, false, project),
   };
-  /**
-   * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
-   * tracked changes, while it lists any, before `read` leaves a document out (#1381). What cannot be opened on this PC
-   * is taken out of `sent`, since it was not read and cannot be cited.
-   */
-  async function readRound(
-    sent: Sent[], round: number, asking: ReadAsking, prior?: EarlierRead,
-  ): Promise<Result<Record<string, unknown> | null>> {
-    const earlier = [...(asking.again?.earlier ?? []), ...(prior?.sent ?? [])];
-    const gone = earlier.map(({ dealId, rec }) => ({ dealId, docId: rec.docId }));
-    const project = asking.kind === 'search' ? searchWorkbookProjection : rangeProjection;
-    return withFewerChanges(async (share) => {
-      const spansDeals = asking.deals.length > 1;
-      const { files, preparation, listing, got, listedHandles, comparisonNotices } = await sendForDeals(
-        sent, spansDeals, share, asking.using, asking.deals, asking.kind === 'search', project,
-      );
-      asking.comparisonNotices?.push(...comparisonNotices);
-      if (asking.required) {
-        requireDispatchedEvidence(asking.required, sent, got, preparation);
-        requirePreparedEvidence(preparation, asking.required);
-      }
-      const notesOnly = !sent.length && !!prior?.notes?.length;
-      if (!got.length && !notesOnly) return unopenedRound(sent, preparation, comparisonNotices);
-      sent.splice(0, sent.length, ...got);
-      const contract = workbookReply(asking, [...sent, ...(prior?.sent ?? [])], asking.ranges);
-      const unusable = (text: string) => {
-        const present = sent.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId));
-        const handles = preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, spansDeals));
-        const check = readReplyCheck(asking.kind,
-          docsUnusable(present, spansDeals, contract.keys, where, asking.shown, gone, handles));
-        return check(contract.ranges ? withoutRangeRequests(text, contract.keys) : text);
-      };
-      const prompt = readPrompt(listing, sent, round, asking, contract, prior);
-      const citedSources = [...earlier];
-      addReadSources(citedSources, sent);
-      const reply = await askRead(asking, { files, preparation }, prompt, unusable, citedSources, contract);
-      return got.length ? acceptedRead(asking, sent, preparation, reply) : ok(reply);
-    });
-  }
-  function unopenedRound(sent: Sent[], preparation: Preparation, notices: string[]) {
-    const error = unopenedSources(sent, preparation.missing.size ? preparation.missing.values() : undefined);
-    return fail(notices.length ? { ...error, message: notices.join('\n') } : error);
-  }
 
-  /** A reassessment cannot keep a revision made without some of its chosen evidence (#417). */
-  function acceptedRead(
-    asking: ReadAsking, sent: Sent[], preparation: Preparation, reply: Record<string, unknown> | null,
-  ) {
-    const { missing } = preparation;
-    const omitted = ({ dealId, rec }: Sent) => missing.has(sourceKey(dealId, rec.docId));
-    const unread = sent.filter(omitted);
-    if (asking.required && unread.some(({ rec }) => asking.required?.has(rec.docId))) {
-      return fail(unopenedSources(unread, missing.values()));
-    }
-    if (unread.length) sent.splice(0, sent.length, ...sent.filter((doc) => !omitted(doc)));
-    if (!sent.length) {
-      return fail(unopenedSources(unread, missing.values()));
-    }
-    asking.comparisonNotices?.push(...missing.values());
-    return ok(reply);
-  }
-
-  /** the prompt of an answer's read: in the first round the model may say what else it needs */
-  function readPrompt(
-    listing: string, sent: Sent[], round: number, asking: ReadAsking, contract: RangeReply, prior?: EarlierRead,
-  ): string {
-    const inAll = asking.deals.reduce((sum, d) => sum + o.docs.records(d).length, 0);
-    const room = asking.deals.length > 1 ? 'these data rooms' : 'the data room';
-    const need = round === 1 ? ' If a document you were not given is needed to answer, '
-      + 'add "need": ["a few words describing it"].' : '';
-    const workbooks = prior?.sent ?? [];
-    const ranges = contract.ranges ? rangesPrompt([...sent, ...workbooks]) : '';
-    const previousRanges = contract.ranges ? previousRangeListing(sent, workbooks, asking.deals.length > 1) : '';
-    const carried = prior ? rangeRevision(prior.reply, prior.notes) : '';
-    return `Documents:\n${listing}${previousRanges}\n\nThese are ${sent.length} of the ${inAll} documents in ${room}: `
-      + 'the ones chosen as likeliest to bear on this. You have not seen the others, so do not say '
-      + 'what the data room as a whole does or does not contain; say what these documents show.'
-      + `\n\n${asking.ask}${carried}`
-      + `\n\nReply as JSON: ${contract.shape}${need}${ranges}`;
-  }
   /**
    * Ask an answer's read: a reply that cannot be used is sent back once to the same model, and only if that fails too
    * the question goes once to the `escalate` model.
@@ -2295,24 +2176,24 @@ export function nodeAi(o: AiOptions) {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
     } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: MemoOriginal }>> {
-    const prepare = agentKit.prepareWorkbook;
-    const ranges = !!prepare && ['draft', 'memoSummary', 'memoRisk', 'reassess'].includes(kind);
+    const ranges = documentRanges(kind, deals, prepareWorkbook);
     const keys = readReplyKeys(kind, shape, again?.cited);
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared,
-      comparisonNotices, required, using: model, ranges,
+      comparisonNotices, required, using: model, ranges: !!ranges,
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     return readDocumentRounds({
       first: () => firstRead(deals, lookFor, must, page), cleanDrafts: cleanDraftsOf, width,
-      page: !!page, required: !!required?.size,
-      ranges: ranges ? { prepare, spansDeals: deals.length > 1 } : undefined,
+      page: !!page, required: !!required?.size, ranges,
       refusedPageUnit: (error) => {
         keptFailure('document search', deals.join(', '), error);
         comparisonNotices?.push(asData(causeOf(error)));
       },
-      ask: (sent, round, earlier) => readRound(sent, round, asking, earlier),
+      ask: (sent, round, earlier) => readRound({
+        sendForDeals, where, askRead, searchWorkbookProjection, rangeProjection, records: agentKit.records,
+      }, sent, round, asking, earlier),
       accept: documentReply, unusable: () => unusableFailure(asking.why.error),
       followUp: async (sent, leftOver, need) => {
         if (page) return { added: [], kept: [] };
@@ -2568,7 +2449,7 @@ export function nodeAi(o: AiOptions) {
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ) => withFewerChanges((share) => check(items, sent, { ...options, share }, planned, ledger));
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
-  async function askChecklistRows(asked: Ask, fix: boolean, contract: ReturnType<typeof workbookReply>) {
+  async function askChecklistRows(asked: Ask, fix: boolean, contract: RangeReply) {
     const why: Why = {};
     try {
       const reply = await askJson<{ items?: unknown; ranges?: unknown }>(
@@ -2598,7 +2479,7 @@ export function nodeAi(o: AiOptions) {
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ): Promise<Checked> {
     const { model, share, quick, redo, fix, scope, earlier, earlierSent, attempt } = how;
-    const send = (docs: Sent[]) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection);
+    const send = (docs: Sent[]) => workbook.send(docs, share, model);
     const dispatch = await send(sent);
     const { preparation, got } = dispatch;
     const standardWithhold = !quick && attempt.onReplyLoss === 'withhold';
@@ -3398,34 +3279,6 @@ export function nodeAi(o: AiOptions) {
     return findingResponsesPrompt(responseLines(said));
   }
   const sentOf = (dealId: string, docs: DocRecord[]): Sent[] => docs.map((rec) => ({ dealId, rec }));
-  /**
-   * A re-check's reply on `sent`, listing fewer tracked changes while a refusal as too long can be met that way
-   * (#1381). Undefined when a folder stopped answering since they were chosen: it is not judged on the rest.
-   */
-  async function verifyAsk(
-    sent: Sent[], required: Set<string>, model: string, ask: (shape: string) => string, why?: Why,
-  ) {
-    return withFewerChanges(async (share) => {
-      const send = (docs: Sent[]) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection);
-      const answer = await readRangeDispatch(await send(sent), {
-        send, prepare: prepareWorkbook,
-        ask: async ({ files, preparation, listing, got }, prior) => {
-          requireDispatchedEvidence(required, sent, got, preparation);
-          if (!got.length) return { sent: got, reply: null };
-          requirePreparedEvidence(preparation, required);
-          const contract = workbookReply({ shape: VERIFY_SHAPE, keys: ['stands', 'ranges'] }, got, !!prepareWorkbook);
-          const body = `Documents:\n${listing}\n\n${ask(contract.shape)}`;
-          const prompt = rangeDispatchPrompt(body, got, contract, prior);
-          const reply = await askJson({
-            kind: 'verify', model, system: `${JSON_ONLY}\n${ADVISOR_RULE}`, files, preparation, prompt, why,
-          }, contract.keys, contract.shape);
-          if (codeOf(why?.error) === SOURCE_GONE) throw why?.error;
-          return { sent: got.filter(({ dealId, rec }) => preparedPresent(preparation, dealId, rec.docId)), reply };
-        },
-      });
-      return answer.reply;
-    });
-  }
   // by round and finding: read once for both stages
   const foundFor = new Map<string, Promise<string[]>>();
   /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
@@ -3475,16 +3328,13 @@ export function nodeAi(o: AiOptions) {
     const clean = comparisonDrafts(o.docs, dealId, pairs);
     const verdict = await verifyEvidence(dealId, selected.records, clean, width, async (docs, earlier) => {
       const unsent: string[] = [];
-      // Direct workbook preparation verifies and uploads the selected rows during dispatch.
-      const ordinary = docs.filter((doc) => !projectsWorkbook(agentKit, doc));
-      await sendable(dealId, ordinary, model, unsent);
-      const ready = docs.filter(({ docId }) => !unsent.includes(docId));
+      const ready = await sendable(dealId, docs, model, unsent, prepareWorkbook);
       const unavailable = new Set(unsent.filter((id) => required.has(id)));
       assertEvidenceAvailable(docs.filter(({ docId }) => unavailable.has(docId))
         .map(({ docId, name }) => describeMissing(docId, unavailableSource(name))));
       if (!ready.length) return undefined;
       const prompt = (shape: string) => verifyFindingPrompt(f.title, original, responses, f.closed, earlier, shape);
-      const reply = await verifyAsk(sentOf(dealId, ready), required, model, prompt, why);
+      const reply = await verifyAsk(workbook, sentOf(dealId, ready), required, model, prompt, ADVISOR_RULE, why);
       return verifyLook(reply);
     });
     await confirm();
@@ -4504,13 +4354,6 @@ export function nodeAi(o: AiOptions) {
     }
     return { got, ...(cut ? { cut: these.map((_, k) => k).filter((k) => !got.has(k)) } : {}) };
   }
-  /** documents attached to an affects question so the same reply describes them (#1442) */
-  type Attached = {
-    dealId: string; listing: string; files: string[]; preparation: Preparation; docs: DocRecord[]; replied: boolean;
-    got: Sent[]; listedHandles: string[]; ranges?: boolean;
-    /** what the impact named without being shown, for the call that asks for it again without the files */
-    refused?: string;
-  };
   /**
    * The affects answer from a call that carries the arrivals' files, the impact first so that a reply cut off inside
    * the descriptions still has all of it (the reader keeps what is written before the cut, `lenient.ts`). Each usable
@@ -4524,7 +4367,8 @@ export function nodeAi(o: AiOptions) {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     const { asked, present, lastReply } = await askCombinedRanges(
-      attached, model, (source) => affectsPrompt(attached.dealId, part, findings, items, source), part,
+      workbook, attached, model, (source) => affectsPrompt(attached.dealId, part, findings, items, source),
+      part, keptFailure,
     );
     if (!asked?.reply) return undefined;
     const { reply, cut } = asked;
@@ -4542,69 +4386,6 @@ export function nodeAi(o: AiOptions) {
     keptRejection('rejected reply', 'affects', model, arrived ?? JSON.stringify(reply), named || true);
     attached.refused = named || undefined;
     return undefined;
-  }
-  async function askCombinedRanges(
-    attached: Attached, model: string, promptOf: (source: Attached) => ReturnType<typeof affectsPrompt>,
-    part: DocRecord[],
-  ) {
-    let lastReply: string | undefined;
-    let last: (NonNullable<Awaited<ReturnType<typeof askCombined>>> & { preparation: Preparation }) | undefined;
-    let present = part;
-    const why: Why = {};
-    const answer = await withFewerChanges((share) => readRangeDispatch(attached, {
-      prepare: prepareWorkbook,
-      send: (docs) => sendForDeals(docs, false, share, model, undefined, false, rangeProjection),
-      keep: keepCombinedReply,
-      ask: async (dispatch, prior) => {
-        const contract = workbookReply({
-          shape: COMBINED_SHAPE,
-          keys: ['descriptions', 'affected', 'ranges'],
-        }, dispatch.got, !!prepareWorkbook);
-        const text = promptOf({ ...attached, ...dispatch, ranges: contract.ranges });
-        const prompt = rangeDispatchPrompt(text.prompt, dispatch.got, contract, prior);
-        const input: Ask = {
-          kind: 'affects', split: true, model, system: JSON_ONLY, ...text, prompt, why,
-          unusable: (reply) => {
-            lastReply = reply;
-            return false;
-          },
-        };
-        const result = await askCombined(input, attached, contract);
-        last = result && { ...result, preparation: text.preparation };
-        present = presentCombinedSources(attached, part, text.preparation, why);
-        const sent = dispatch.got.filter(({ dealId, rec }) => preparedPresent(text.preparation, dealId, rec.docId));
-        return { sent, reply: result?.cut ? null : result?.reply ?? null };
-      },
-    }));
-    return { asked: last && { ...last, reply: answer.reply ?? last.reply }, present, lastReply };
-  }
-
-  /** An impact read with no accessible arrivals cannot fall back to a read of their paths (#417). */
-  function presentCombinedSources(attached: Attached, part: DocRecord[], preparation: Preparation, why: Why) {
-    const present = ({ docId }: DocRecord) => preparedPresent(preparation, attached.dealId, docId);
-    attached.docs = attached.docs.filter(present);
-    const arrivals = part.filter(present);
-    if (!arrivals.length && codeOf(why.error) === SOURCE_GONE) throw why.error;
-    return arrivals;
-  }
-  type Combined = { descriptions?: unknown; affected?: unknown };
-  /** the reply to a question that carries files, as far as it was written; undefined if it failed, the service apart */
-  async function askCombined(
-    input: Ask, attached: Attached, contract: ReturnType<typeof workbookReply>,
-  ): Promise<{ reply: Combined | null; cut: boolean; text?: string } | undefined> {
-    try {
-      const reply = await askJson<Combined>(input, contract.keys, contract.ranges ? contract.shape : undefined);
-      if (codeOf(input.why?.error) !== SOURCE_GONE) attached.replied = true;
-      return { reply, cut: false };
-    } catch (e) {
-      if (unreachable(e) || (contract.ranges && isTooLong(e))) throw e;
-      if (!isCutOff(e)) {
-        keptFailure('reading arrival descriptions', attached.dealId, e);
-        return undefined;
-      }
-      const { partial, text } = e as { partial?: Combined | null; text?: string };
-      return { reply: partial ?? null, cut: true, text };
-    }
   }
   /** whether impact pairs name only the targets and arrivals the question showed */
   function shownOnly(pairs: string[], these: Target[], part: DocRecord[]): boolean {
@@ -4692,7 +4473,7 @@ export function nodeAi(o: AiOptions) {
   async function attach(
     dealId: string, docs: DocRecord[], share: ChangeShare, model: string,
   ): Promise<Attached | undefined> {
-    const sent = await sendForDeals(sentOf(dealId, docs), false, share, model, undefined, false, rangeProjection);
+    const sent = await workbook.send(sentOf(dealId, docs), share, model);
     if (!sent.got.length) return undefined;
     return {
       dealId, ...sent,

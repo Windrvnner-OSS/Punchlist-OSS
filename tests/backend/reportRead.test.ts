@@ -320,13 +320,16 @@ it('raises a new issue at the same place only on its first report page', async (
   expect(line).toMatchObject({ issues: [{ title: 'Consent' }, { title: 'Consent' }] });
 });
 
-it.each([false, true])('joins report decisions across sheets (not a report: %s)', async (notReport) => {
-  const { k, report } = workbookReport((n) => {
+it.each(['still', 'covered', 'not a report'])('joins report decisions across sheets (%s)', async (decision) => {
+  const notReport = decision === 'not a report';
+  const issue = decision === 'covered' ? { covered: 'f_renew' } : { still: 'E1' };
+  const { k, report, findings } = workbookReport((n) => {
     if (notReport) return { report: false };
-    return n === 1 ? { issues: [], dropped: ['E1'] } : { issues: [{ still: 'E1' }] };
+    return n === 1 ? { issues: [], dropped: ['E1'] } : { issues: [issue] };
   });
   const prior = { title: 'Permit renewal', finding: 'f_renew' };
+  findings.set(prior.finding, { id: prior.finding, title: prior.title, report: 'earlier' });
   const line = await read(k, report, [{ doc: 'earlier', advisor: 'Engineer', issues: [prior] }], true);
   if (notReport) expect(line).toBe('not');
-  else expect(line).toMatchObject({ issues: [prior], dropped: [] });
+  else expect(line).toMatchObject({ issues: [decision === 'covered' ? issue : prior], dropped: [] });
 });

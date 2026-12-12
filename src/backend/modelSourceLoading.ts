@@ -11,6 +11,7 @@ import type { WantedDoc } from './storeKeeper';
 import { MissingSourceRead, unavailableSource } from './presence';
 import type { AgentKit, Sent } from './agentKit';
 import type { ModelService } from './service';
+import { projectsWorkbook } from './workbookReads';
 import { isStorableWorkbook } from './modelDocuments';
 import type { WorkbookPage } from './modelWorkbook';
 import { prepareSources, sourceKey, type MissingSource } from './presentSources';
@@ -79,12 +80,13 @@ export function modelSourceLoading(
 
   /** Finding verification uses unsent ids to identify required files it cannot send. */
   async function sendable(
-    dealId: string, docs: DocRecord[], model: string, unsent?: string[],
+    dealId: string, docs: DocRecord[], model: string, unsent: string[], prepareWorkbook: AgentKit['prepareWorkbook'],
   ): Promise<DocRecord[]> {
-    // Plan the finding read before dispatch so it never judges on partial required evidence.
-    const ids = await loadModelSources(dealId, docs, model, 'plan');
-    unsent?.push(...docs.filter(({ docId }) => !ids[docId]).map(({ docId }) => docId));
-    return docs.filter(({ docId }) => !!ids[docId]);
+    // Direct workbook preparation verifies and uploads the selected rows during dispatch.
+    const ordinary = docs.filter((doc) => !projectsWorkbook({ prepareWorkbook }, doc));
+    const ids = await loadModelSources(dealId, ordinary, model, 'plan');
+    unsent.push(...ordinary.filter(({ docId }) => !ids[docId]).map(({ docId }) => docId));
+    return docs.filter(({ docId }) => !unsent.includes(docId));
   }
   return { load: loadModelSources, sendable };
 }

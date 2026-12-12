@@ -531,9 +531,9 @@ async function readReportRanges(
 
 // #2248: A prior issue still raised in another grid block cannot be dropped by this draft.
 function retainRaisedIssues(r: ReportRead) {
-  const prior = new Set(r.prior);
-  for (const issue of r.issues) {
-    if (issue.finding && prior.has(issue)) r.dropped.delete(issue.finding);
+  const raised = new Set(r.issues.map((issue) => issue.finding ?? issue.covered));
+  for (const { finding } of r.prior) {
+    if (finding && raised.has(finding)) r.dropped.delete(finding);
   }
 }
 
