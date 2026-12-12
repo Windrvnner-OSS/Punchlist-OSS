@@ -118,12 +118,12 @@ test('catalog batch lets the host close after sign-out during the batch', async 
     const poll = new Promise<void>((resolve) => { reportPoll = resolve; });
     const timer = globalThis.setTimeout;
     const timeout = vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, delay, ...args) => {
-      if (store.get().ui.batch?.dealId === dealId) reportPoll();
+      if (store.get().activity.batch?.dealId === dealId) reportPoll();
       return timer(callback, delay, ...args);
     });
     let closing: Promise<void> | undefined;
     const readOnly = vi.spyOn(store, 'readOnly').mockImplementation(() => {
-      if (store.get().ui.batch?.dealId !== dealId) return null;
+      if (store.get().activity.batch?.dealId !== dealId) return null;
       closing ??= host.close();
       return 'Sign in to make changes';
     });

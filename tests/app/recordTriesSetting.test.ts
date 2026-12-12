@@ -3,6 +3,7 @@
 // writes its counts to the deal again after the write was refused.
 import { expect, it, vi } from 'vitest';
 import { freshen } from '../../src/app/folderWatch';
+import { initialHostActivity } from '../../src/app/hostActivity';
 import { StoreLifetime } from '../../src/app/storeLifetime';
 import { realTime } from '../../src/app/storeTime';
 import type { Store } from '../../src/app/store';
@@ -20,9 +21,10 @@ function refusedWrites() {
   const folder = { path: 'C:/Deals/Proseware/vdr', files: 5, size: 50, indexed: 5, reviewed: 5 };
   const dispatch = vi.fn(async () => ({ ok: false }));
   const lifetime = new StoreLifetime(realTime);
+  const activity = initialHostActivity();
   const store = {
     track: lifetime.track.bind(lifetime), wait: lifetime.wait.bind(lifetime), now: realTime.now,
-    get: () => ({ deals: { d1: { id: 'd1', stage: 'ready', folders: [folder], log: [] } }, ui: {} }),
+    get: () => ({ deals: { d1: { id: 'd1', stage: 'ready', folders: [folder], log: [] } }, activity }),
     services: { docs: {
       freshen: async () => ({ ok: true, value: 'running' }),
       poll: async () => ({ ok: true, value: { done: true, folders: [{ ...folder, files: 9, indexed: 9 }], log: [] } }),

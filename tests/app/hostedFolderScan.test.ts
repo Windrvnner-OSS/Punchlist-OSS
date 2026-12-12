@@ -504,7 +504,7 @@ it('looks for missing folders again after placing one, so the Overview and notic
   expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } }))
     .toMatchObject({ ok: true });
   expect(find).toHaveBeenCalledOnce();
-  expect(store.get().ui.missingFolders).toBeNull();
+  expect(store.get().activity.missingFolders).toBeNull();
 });
 
 it('refuses to create a deal with a folder and one inside it', async () => {

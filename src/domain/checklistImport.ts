@@ -11,7 +11,7 @@ export function checklistTemplateHeadings(hasSubsections: boolean) {
   return hasSubsections ? ['No.', 'Section', 'Subsection', 'Request'] : ['No.', 'Section', 'Request'];
 }
 
-export function checklistColumnItem(row: string[], column: number | null) {
+function checklistColumnItem(row: string[], column: number | null) {
   const text = column === null ? '' : String(row[column] ?? '');
   return key(text) ? text : null;
 }
@@ -31,21 +31,21 @@ function rowGroup(row: string[], mapping: ChecklistMapping, previous: { section:
  * section (as such lists are often laid out) gives its heading to the rows under it. A subsection column does the same
  * within its section: a new section starts with no subsection.
  */
-export function prepareChecklist(rows: string[][], mapping: ChecklistMapping): { items: ListItem[]; skipped: number } {
+export function prepareChecklist(rows: string[][], mapping: ChecklistMapping) {
   const items: ListItem[] = [];
-  let skipped = 0;
+  const omitted: number[] = [];
   let group = { section: '', subsection: '' };
-  for (const row of rows) {
+  for (const [at, row] of rows.entries()) {
     group = rowGroup(row, mapping, group);
     const { section, subsection } = group;
     const text = checklistColumnItem(row, mapping.item);
     if (text === null) {
-      skipped++;
+      omitted.push(at);
       continue;
     }
     items.push({ text, ...(section ? { section } : {}), ...(subsection ? { subsection } : {}) });
   }
-  return { items, skipped };
+  return { items, skipped: omitted.length, omitted };
 }
 
 /** #1896: Blank group cells mean no group, and a section with no request is padding. */

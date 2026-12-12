@@ -51,7 +51,7 @@ export function folderIndexCounts(folders: Pick<Folder, 'files' | 'indexed'>[]) 
 
 type Why = 'away' | 'retry';
 const waiting = (store: Store, dealId: string, why: Why | null) => {
-  if ((store.get().ui.indexWaiting[dealId] ?? null) === why) return;
+  if ((store.get().activity.indexWaiting[dealId] ?? null) === why) return;
   store.activity(({ indexWaiting }) => {
     const next = { ...indexWaiting };
     if (why) next[dealId] = why;
@@ -60,7 +60,7 @@ const waiting = (store: Store, dealId: string, why: Why | null) => {
   });
 };
 const said = (store: Store, dealId: string, why: string | null) => {
-  if ((store.get().ui.indexWhy[dealId] ?? null) === why) return;
+  if ((store.get().activity.indexWhy[dealId] ?? null) === why) return;
   store.activity(({ indexWhy }) => {
     const next = { ...indexWhy };
     if (why) next[dealId] = why;

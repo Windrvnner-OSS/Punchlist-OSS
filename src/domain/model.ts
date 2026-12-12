@@ -18,6 +18,12 @@ import { ISO } from './timestampSchema';
 
 export { ListPoint } from './listPoint';
 
+/** Question fields editable without a response or status transition. */
+export const QuestionField = z.enum([
+  'text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded',
+]);
+export type QuestionField = z.infer<typeof QuestionField>;
+
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
 const YMDorBlank = z.union([z.literal(''), YMD]);
 

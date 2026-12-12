@@ -94,7 +94,7 @@ async function look(
   const d0 = store.get().deals[dealId];
   // a folder said to have no files on this PC may have its files again, a network drive connected late:
   // what the Overview says is looked at again
-  if (d0 && store.get().ui.missingFolders?.empty?.some((f) => f.dealId === dealId)) await lookAgain(store);
+  if (d0 && store.get().activity.missingFolders?.empty?.some((f) => f.dealId === dealId)) await lookAgain(store);
   // a deal still being indexed is followed by watchIndexing
   if (store.quiescing || !docs.freshen || !d0 || d0.stage !== 'ready') return 'notLooked';
   const freshenRun = docs.freshen;

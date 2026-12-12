@@ -2,13 +2,14 @@ import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
 import { expect, it, vi } from 'vitest';
+import { PreviewCloseSettledQuestions } from '../../src/app/actions/qaMaintenance';
 import { findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
-import { settledPreview, settledQuestionIds } from '../../src/app/settledView';
+import { settledQuestionIds } from '../../src/app/settledView';
 import { findingItem, initialState, unresolvedPoints } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { itemId, type Item } from '../../src/domain/checklist';
@@ -112,9 +113,9 @@ it('refuses stale single and bulk closes, and closes and undoes a fresh selectio
   expect(await run(ids)).toMatchObject(changedSelection);
   expect(await run([ids[1]])).toMatchObject(changedSelection);
   // the screen lists only what the public preview returns: a question whose item stopped being settled is not listed
-  const preview = settledPreview(store.get(), dealId, new Set());
-  expect(preview.pickedIds).toEqual([ids[0]]);
-  expect(preview.out).toEqual([]);
+  const preview = resultValue(await PreviewCloseSettledQuestions.run(store, { dealId }));
+  expect(preview.items.map(({ questionId }) => questionId)).toEqual([ids[0]]);
+  expect(preview.out.items).toEqual([]);
   expect(statuses()).toEqual(['open', 'open']);
 
   const message = 'The checklist could not be read';
