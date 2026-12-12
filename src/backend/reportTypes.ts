@@ -4,7 +4,7 @@
  */
 import type { familyPresencePart, Preparation } from './presentSources';
 import type { DocRecord } from './documents';
-import type { Sent, Cited, FittedAnswer, Unusable } from './agentKit';
+import type { AgentKit, Sent, Cited, FittedAnswer, Unusable } from './agentKit';
 import type { Source } from '../domain/model';
 import type { ChangeShare } from './limits';
 import { word } from './lenient';
@@ -127,7 +127,8 @@ export interface ReportKit {
    * `code: 'cutoff'` and `partial` when the reply was cut off. With `back`, a reply it does not accept is sent back
    * once with what is wrong, as the app's other thin replies are
    */
-  ask: (input: AskInput, keys: string[], back?: SendBack) => Promise<Record<string, unknown> | null>;
+  ask: (input: AskInput, keys: string[], back?: SendBack, shape?: string) =>
+    Promise<Record<string, unknown> | null>;
   /** asks for another sweep, for a report whose read did not finish and has tries left */
   again?: () => void;
   /**
@@ -137,11 +138,12 @@ export interface ReportKit {
   unusable: (sent: Sent[], keys: string[], shown: readonly string[], listed: readonly string[]) => Unusable;
   /** keeps a reply refused after it was cut off, which no retry saw: the reply, why, and the model that wrote it */
   kept: (reply: string, said: boolean | string, model: string) => void;
+  prepareWorkbook?: AgentKit['prepareWorkbook'];
   /**
    * put a document in the service's store, listed for a prompt with its tracked changes as `share` leaves them
    * (#1381); null when it cannot be sent from this PC
    */
-  send: (rec: DocRecord, share: ChangeShare, model: string) => Promise<SentDoc | null>;
+  send: (rec: DocRecord, share: ChangeShare, tier: 'fast' | 'standard', page?: Sent) => Promise<SentDoc | null>;
   /** keep the citations that name the document sent and a page it has, and renumber the markers to match */
   fit: (text: string, cited: Cited[] | undefined, sent: Sent[]) => Promise<FittedAnswer>;
   workstreams: readonly string[];
