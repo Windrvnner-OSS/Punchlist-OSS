@@ -977,13 +977,17 @@ A deal's checklist is made up of its own item records, linked to the findings an
   records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded
   item is a new item. A finding names its item by that ID or, failing that, by the check line that names it
   (`findingItem` in `src/app/state.ts`).
-- **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
-  - An open finding on the item makes it `finding`.
-  - If that finding is closed, the item is `person`.
-  - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
-  - A resolved mark makes an active item `person` when the check has no finding result. A not-resolved mark makes
-    it a `gap` with the recorded reason.
+- **An item's standing** (`itemStanding.ts`) excludes turned-off items from counts.
+  - An open or conflicted finding makes the item `finding` even when a later row omits the link. The row's
+    own open or conflicted finding takes precedence. A closed or deleted finding affects standing only when
+    the row points to it.
+  - Otherwise, a resolved mark makes an active item `person`. A not-resolved mark makes it a `gap` with the
+    recorded reason.
+  - An unmarked item whose row names a closed finding is `person`. If that finding was deleted, the item is
+    `gone` and still needs to be resolved.
   - An unmarked item with no finding result shows `satisfied`, `gap`, or `open` (not settled or not checked).
+- A direct gap question requires `gap` standing on an active item when saved. A saved finding draft keeps
+  its original finding through a recheck or turn-off.
 - **`mark items`** checks the selected item and source, then writes `Item.resolution` through `ApplyItemResolution`.
   A resolved mark cites one document ID with an optional page, question ID, or note. Clear removes the field.
   The operation records actor and time in the audit and uses the previous field value as the Undo inverse. The
@@ -991,7 +995,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the original reference, and shows the current response text for a response citation.
 - **Answer settlement** runs after a response commits or an answered question is linked. The app checks the
   response against the gap's item and recorded need or the finding's title and detail using the same judgment
-  as `check answers`. It sends only the criterion and response text to the model. A full answer with a reason
+  as `check answers`. It sends only the criterion and response text to the model. A repeated response to the
+  same question and target gets a new judgment when the criterion changes. A full answer with a reason
   writes an `ApplyItemResolution` response citation or closes an open finding through `SetFindingStatus` with a
   note naming the question and quoting the response. Automatic marks use the `person` standing. Both writes
   have Undo, preserve existing marks and closures, and refuse changes to the question or target during judgment.
@@ -1044,6 +1049,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
   (`matchQuestions` in `src/domain/qaMatch.ts`).
+  Import and log updates read the entire table before matching. Spaces count as question text. A date settled by
+  neighboring rows carries through to the saved edit and the next comparison. The workbook responder supplies
+  the author of a new answer. An existing Response origin column follows the export label when a response changes or
+  the app appends a question.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
@@ -1057,7 +1066,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
-  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
+  through the take and its Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
   The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
@@ -1071,6 +1081,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   goes to the failure log.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
+  New question numbers follow the highest number among live questions and all Deleted versions in the deal.
   An Answered cell without a response is reported as unread and leaves the question's status alone.
   The import files displaced nonblank responses under Deleted in the same transaction, except for spacing-only
   differences. The `import questions` receipt returns the handle that `undo imports` checks against the last import.

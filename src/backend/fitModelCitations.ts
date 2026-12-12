@@ -3,7 +3,7 @@ import { invalidMarkers, markerProblem, renumberMarkers, sourcePlaceKey } from '
 import type { Source } from '../domain/model';
 import type { Cited, FitAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
-import { list, pageOf } from './lenient';
+import { list, pageSpanOf } from './lenient';
 import { sentAs } from './recordIds';
 import { projectedCellWasShown } from './workbookReads';
 import { isModelSheet } from './modelDocuments';
@@ -25,9 +25,11 @@ function citationLocation(citation: Cited, sent: Sent, records: CitationContext[
   }
   // Word and PowerPoint pages can be counted when the file is first sent.
   const pages = sent.rec.pages ?? records(sent.dealId).find((record) => record.docId === sent.rec.docId)?.pages;
-  const page = pageOf(citation.page);
-  if (page === null || page < 1 || (pages !== undefined && page > pages)) return undefined;
-  return `p. ${page}`;
+  const span = pageSpanOf(citation.page);
+  const beyondEnd = span !== null && pages !== undefined && span.to > pages;
+  if (span === null || span.from < 1 || span.to < span.from || beyondEnd) return undefined;
+  // A cited range stays a range, so its quote is checked against every page in it.
+  return span.from === span.to ? `p. ${span.from}` : `p. ${span.from}-${span.to}`;
 }
 
 type Placement = {

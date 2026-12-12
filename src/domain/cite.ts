@@ -188,11 +188,14 @@ export function citationSourceProblem(source: Source | undefined, ref: number): 
   if (!source?.quote?.trim()) return `source ${ref} needs a quote`;
 }
 
-/** The page a citation's place names ("p. 12 · cl. 4" is page 12), or null when it names none ("Ops!F12"). */
-export function pageOf(loc: string): number | null {
-  const match = /p\.\s*(\d+)/.exec(firstCitationPlace(loc));
-  return match ? +match[1] : null;
+/** The pages a citation's place names ("p. 12 · cl. 4" is page 12, "p. 12-14" is pages 12 to 14), or null for none. */
+export function pageSpanOf(loc: string): { from: number; to: number } | null {
+  const match = /p\.\s*(\d+)(?:-(\d+))?/.exec(firstCitationPlace(loc));
+  return match ? { from: +match[1], to: +(match[2] ?? match[1]) } : null;
 }
+
+/** The first page a citation's place names, or null when it names none ("Ops!F12"). */
+export const pageOf = (loc: string): number | null => pageSpanOf(loc)?.from ?? null;
 
 /**
  * Whether a cited quote appears in a page's (or cell's) text exactly as written: no case, spacing or line-break
