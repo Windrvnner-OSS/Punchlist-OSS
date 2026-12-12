@@ -21,7 +21,7 @@ const records = { d1: [record] };
 
 type DraftOptions = {
   withComment?: boolean;
-  answer?: (round: number) => object;
+  answer?: (round: number, call: Call) => object;
   prepareWorkbook?: ReturnType<typeof directWorkbookReader>;
   prompt?: string;
 };
@@ -37,7 +37,7 @@ function workbookDraft(sheets: Sheet[], options: DraftOptions = {}) {
     if (!call.prompt.includes(prompt)) return '{}';
     calls.push(call);
     return JSON.stringify({
-      ...(answer ? answer(calls.length) : { status: 'none' }),
+      ...(answer ? answer(calls.length, call) : { status: 'none' }),
     });
   });
   const rawUpload = svc.upload.bind(svc);
@@ -67,6 +67,32 @@ function workbookDraft(sheets: Sheet[], options: DraftOptions = {}) {
 function request(sheet: string, first: number, last: number, left = 1, right = 3) {
   return { docs: [record.docId], sheet, rows: { first, last }, columns: { first: left, last: right } };
 }
+
+it('finds the target in row 2,001 through key-information lookup', async () => {
+  const target = 'Cedar Holdings';
+  const sheet = 'Deal terms';
+  const grid = Array.from({ length: 2001 }, (_, index) => [index === 2000 ? target : 'Financing schedule']);
+  const { ai, repo } = workbookDraft([{ name: sheet, grid }], {
+    prompt: "Identify the deal's key information",
+    answer: (round, call) => {
+      if (call.files.some(({ text }) => text.includes(target))) {
+        return {
+          parties: [{ role: 'Target', name: target, sources: [{ doc: record.docId, sheet, cell: 'A2001',
+            quote: target }] }],
+          details: '',
+        };
+      }
+      if (round === 1 && call.prompt.includes('You may reply with just "ranges"')) {
+        return { ranges: [request(sheet, 2001, 2001, 1, 1)] };
+      }
+      return { parties: [], details: '' };
+    },
+  });
+  await deal(repo);
+  expect(val(await ai.keyInformation!('d1')).parties).toMatchObject([
+    { role: 'Target', name: target, sources: [{ docId: record.docId, loc: 'Deal terms!A2001' }] },
+  ]);
+});
 
 it('opens at the first page even when the question matches a late row at deal scale', async () => {
   const sheets = financialWorkbook();

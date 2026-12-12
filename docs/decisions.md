@@ -547,8 +547,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Direct workbook reads show a sheet outline and worksheet row numbers. A workbook within
   `limits.workbookCells` (default 2,000) goes whole. A larger workbook starts with the first page and names
   unshown rectangles (#2248).
-- Decision: An agent read, draft, memo, reassessment, folder batch, checklist check, finding verification, document
-  description, or report classification can request cells by document handle, sheet, rows, and columns.
+- Decision: An agent read, draft, memo, reassessment, key-information lookup, folder batch, checklist check,
+  finding verification, document description, or report classification can request cells by document handle, sheet,
+  rows, and columns.
   The read continues until the model requests nothing new (#2248).
 - Decision: Issues-list imports and report reads request every remaining workbook rectangle and join the results.
   Places must be in the grid sent for their round. Upload-and-index routes retain the full grid and comments (#2248).

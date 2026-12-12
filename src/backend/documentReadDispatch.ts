@@ -26,7 +26,8 @@ type ReadDispatch = Pick<AgentKit, 'where' | 'records'> & {
 };
 
 export function documentRanges(kind: string, deals: string[], prepare: AgentKit['prepareWorkbook']) {
-  if (!prepare || !['draft', 'memoSummary', 'memoRisk', 'reassess'].includes(kind)) return undefined;
+  // Search requests workbook ranges through the agent read tool.
+  if (!prepare || kind === 'search') return undefined;
   return { prepare, spansDeals: deals.length > 1 };
 }
 
@@ -66,9 +67,10 @@ export async function readRound(
     const unusable = (text: string) => {
       const present = presentDocs(sent, preparation);
       const handles = preparedHandles(listedHandles, preparation, (doc) => docHandle(doc, spansDeals));
+      const standard = docsUnusable(present, spansDeals, contract.keys, where, asking.shown, gone, handles);
       const check = readReplyCheck(asking.kind,
-        docsUnusable(present, spansDeals, contract.keys, where, asking.shown, gone, handles));
-      return check(contract.ranges ? withoutRangeRequests(text, contract.keys) : text);
+        (reply) => standard(contract.ranges ? withoutRangeRequests(reply, contract.keys) : reply), contract.ranges);
+      return check(text);
     };
     const prompt = readPrompt(kit.records, listing, sent, round, asking, contract, prior);
     const citedSources = [...earlier];

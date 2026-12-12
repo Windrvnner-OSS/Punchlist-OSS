@@ -689,8 +689,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
 - Decision: Direct workbook reads send the sheet outline and the first page, or the whole workbook if it fits
   `limits.workbookCells`. Unshown rectangles use inclusive, one-based row and column coordinates (#2248).
 - Decision: Chat and check agents name the workbook and range in the `read` tool. Drafts, memos, finding
-  reassessments, folder batches, checklist checks, finding verification, descriptions, and report classification
-  use the `ranges` reply field with the same arguments. The read ends when the model requests no new range.
+  reassessments, key-information lookups, folder batches, checklist checks, finding verification, descriptions,
+  and report classification use the `ranges` reply field with the same arguments. The read ends when the model
+  requests no new range.
   Attachments have separate keys for each page, and citations use the workbook ID and all cells shown (#2248).
 - Decision: Issues-list imports and report reads use the same range loop to read every remaining rectangle and
   join the results. Citations are checked against the grid of their round. Issues-list points are deduplicated by

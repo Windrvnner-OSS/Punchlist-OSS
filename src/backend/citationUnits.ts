@@ -86,6 +86,7 @@ export const UNIT_SCHEMA = {
 export function readReplyKeys(kind: string, shape: string, key?: string): string[] {
   if (kind === 'draft') return ['status', 'text', 'sources', 'reused', 'need', 'ranges'];
   if (kind === 'search') return ['text', 'sources', 'need'];
+  if (kind === 'keyinfo') return ['parties', 'details', 'need', 'ranges'];
   if (key) return [key, 'sources', 'need', 'ranges'];
   return [...shape.matchAll(/"([a-z]+)":/g)].map((match) => match[1]).concat('need', 'ranges');
 }

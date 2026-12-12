@@ -143,10 +143,13 @@ async function readUnshownRange(
   if (next) return readRange(doc, next, read);
 }
 
-export function keepRangeAnswer(reply: Record<string, unknown>, previous?: Record<string, unknown>) {
-  const rangesOnly = Object.hasOwn(reply, 'ranges')
+export function rangeOnly(reply: Record<string, unknown>) {
+  return Object.hasOwn(reply, 'ranges')
     && Object.keys(reply).every((key) => key === 'ranges' || key === 'need');
-  return previous && rangesOnly ? { ...previous, ...reply } : reply;
+}
+
+export function keepRangeAnswer(reply: Record<string, unknown>, previous?: Record<string, unknown>) {
+  return previous && rangeOnly(reply) ? { ...previous, ...reply } : reply;
 }
 
 /** #2248: A refused page leaves earlier coverage intact and names the provider's reason. */
