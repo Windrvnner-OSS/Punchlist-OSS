@@ -6,7 +6,6 @@
 import { excelEscapedCharacters } from './cellText';
 import { codePointLabel, visibleControls } from './xmlCharacters';
 import { escapeXmlTextAndQuotes as esc } from './xmlEscape';
-import { firstCitationPlace } from './cite';
 import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';
 import type { SheetPreview } from '../ports';
@@ -154,6 +153,13 @@ const UNQUOTED_CELL = /^(?:(.+)!)?\$?([A-Za-z]{1,3})\$?(\d+)$/;
 const QUOTED_CELL = /^('(?:[^']|'')*')!\$?([A-Za-z]{1,3})\$?(\d+)$/;
 
 type SheetCellPlace = { sheet?: string; row: number; column: number; cell: string };
+
+/** A citation's note starts after its first place, outside an Excel-quoted tab name (#1889). */
+export function firstCitationPlace(loc: string): string {
+  const quotedTab = /^'(?:[^']|'')*'/.exec(loc);
+  const note = loc.indexOf(' · ', quotedTab?.[0].length ?? 0);
+  return note === -1 ? loc : loc.slice(0, note);
+}
 
 /** Trim citation padding, not spaces inside a quoted tab name (#1889). */
 const sheetCitationPlace = (loc: string): string => firstCitationPlace(loc.trim()).trim();

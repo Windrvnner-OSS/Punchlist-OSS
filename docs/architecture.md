@@ -505,9 +505,9 @@ transaction waits. Other installs can still recover their work that arrived afte
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
 Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
 If the inverse lands before its journal write succeeds, receipt recovery checks the original revision and settles
-both receipts together when their persisted bases still match. Discard checks the durable revision under the lock it
-shares with Retry. Hosted checklist additions keep Undo. Hosted draft batches run the approved questions while sign-in
-and the question bases hold.
+both receipts together when their persisted bases still match and their schemas are supported. Newer receipts stay
+read-only. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist additions keep
+Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -787,6 +787,7 @@ recorded for a later command.
   (the converter cannot supply it, the place is not there, or the read fails) gets `quoteUnchecked`. A read that
   throws is asked again up to `limits.aiRetries` times, and each try's error goes to the failure log.
   Spreadsheet quotes are matched against the cell.
+  The app compares spreadsheet citations by deal, document, parsed worksheet name in lowercase, and cell coordinates.
   PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
   PDF text extraction.
   A blackline reading also requires a quote and is exempt from matching.
