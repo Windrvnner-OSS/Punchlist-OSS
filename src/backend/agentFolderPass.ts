@@ -1,25 +1,23 @@
-import { readUnits, renderUnits, UNIT_SHAPE } from './citationUnits';
+import { readUnits, renderUnits } from './citationUnits';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
-import { checkPassageCitations, completePassages } from './quoteCheck';
 import { markerPieces, sourcePlaceKey } from '../domain/cite';
 import { control } from '../control';
-import { PARAGRAPH_SEAM } from './lenient';
 import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
-import { cites, dealDocKey, foundAt, withPlaces, type AgentRun } from './agentRun';
+import { cites, dealDocKey, foundAt, withEarlierCoverage, withPlaces, type AgentRun } from './agentRun';
+import { continuation } from './agentWorkbookRead';
 import { asData } from './documentData';
 import { splitBatch, type Batch } from './agentBatches';
 import { codeOf, type Cited, type DealDoc, type Sent } from './agentKit';
 import type { ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import { batchAsk, noun, quoted } from './agentPrompts';
-import { docsUnusable, promptIdsIn } from './recordIds';
+import { readFolderRounds } from './agentFolderRounds';
+import { rangedWorkbookProjection, withUnshownRanges } from './rangeRequests';
 import { withFewerChanges, type ChangeShare } from './limits';
-import { preparedHandles, preparedPresent, SOURCE_GONE, sourceKey } from './presentSources';
-
-/** The fields a batch's reply is read for. */
-const BATCH_KEYS = ['text', 'sources'];
+import { hasUnshownWorkbookRows } from './workbookReads';
+import { preparedPresent, sourceKey } from './presentSources';
 
 type BatchAnswer = { at: string; got: Sent[]; text: string; sources: Source[] };
 /** the records one request sent, and the ones of them that could be opened on this PC */
@@ -177,49 +175,27 @@ export class FolderPass {
 
   /** a part's documents sent and the fast model's reply on them; null when none of them could be opened on this PC */
   private async askBatch(reading: BatchReading, share: ChangeShare) {
-    const { kit } = this.run;
-    delete reading.attempt;
-    const { files, preparation, listing, got, listedHandles = [], comparisonNotices } = await kit.send(
-      reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc), this.fast, true,
-    );
-    if (comparisonNotices?.length) reading.outcome.failures.push(...comparisonNotices);
-    const present = ({ dealId, rec }: Sent) => preparedPresent(preparation, dealId, rec.docId);
-    const available = got.filter(present);
-    const attached = new Set(available.map(dealDocKey));
-    reading.attempt = { recs: reading.batch.recs, attached };
-    if (!available.length) {
-      return null;
-    }
+    const { kit, question } = this.run;
     const { label, lookFor, toRead } = this.folder;
+    const projectWorkbook = rangedWorkbookProjection(kit.prepareWorkbook);
+    delete reading.attempt;
+    const send = async (docs: Sent[]) => {
+      const dispatch = await kit.send(docs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+        this.fast, true, projectWorkbook);
+      reading.outcome.failures.push(...(dispatch.comparisonNotices ?? []));
+      return dispatch;
+    };
+    const initial = await send(reading.batch.recs);
+    const { preparation, got } = initial;
+    const present = ({ dealId, rec }: Sent) => preparedPresent(preparation, dealId, rec.docId);
+    const attached = new Set(got.filter(present).map(dealDocKey));
+    reading.attempt = { recs: reading.batch.recs, attached };
+    if (!attached.size) return null;
     const { first, last } = reading.batch;
-    const body = batchAsk({ first, last, count: toRead, label }, lookFor, this.run.question.message);
-    const prompt = `Documents:\n${listing}\n\n${body}`;
-    // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
-    // given its documents and what its prompt says, which carries what the main model looked for
-    const shown = promptIdsIn(body);
-    const listed = [...this.run.handlesInListing(listing), ...listedHandles];
-    const unusable = (text: string) => {
-      const handles = preparedHandles(listed, preparation, (doc) => this.run.idOf(doc));
-      const opened = available.filter(present);
-      const check = docsUnusable(opened, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], handles);
-      return check(text);
-    };
-    const why: { error?: Error } = {};
-    const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, preparation, prompt, unusable, why };
-    const fitted = (reply: Record<string, unknown>) => {
-      const text = renderUnits(readUnits(reply.text).units, PARAGRAPH_SEAM);
-      return kit.fit(text, reply.sources as Cited[], available, { withDeal: true });
-    };
-    const citations = async (reply: Record<string, unknown>) => checkPassageCitations(reply, await fitted(reply));
-    const complete = completePassages(fitted);
+    const body = (shape: string) => batchAsk({ first, last, count: toRead, label }, lookFor, question.message, shape);
     try {
-      const shape = `{"text": ${UNIT_SHAPE}, "sources": […]}`;
-      const reply = await kit.askJson(ask, BATCH_KEYS, shape, citations, complete);
-      const stillPresent = got.filter(present);
-      const reason = why.error && codeOf(why.error) === SOURCE_GONE
-        // biome-ignore lint/plugin: render-error allowance, area PR 17
-        ? why.error.message : undefined;
-      return { got: stillPresent, reply, why: reason };
+      const reportFailure = (reason: string) => reading.outcome.failures.push(reason);
+      return await readFolderRounds({ run: this.run, model: this.fast, body, send, reportFailure }, initial);
     } finally {
       for (const doc of got) {
         const reason = preparation?.missing.get(sourceKey(doc.dealId, doc.rec.docId));
@@ -254,14 +230,20 @@ export class FolderPass {
   /** After the batch workers finish, put successful reads into the conversation in folder order. */
   private recordRead({ at, got, text, sources }: BatchAnswer): void {
     const cited: Sent[] = [];
+    const remainders: string[] = [];
     for (const doc of got) {
       this.readNow.add(dealDocKey(doc));
       const named = sources.some((source) => cites(source, doc));
       const sent = this.run.open(doc.dealId, doc.rec, named);
+      const workbook = withEarlierCoverage(sent.workbook, doc.workbook);
+      sent.workbook = workbook && withUnshownRanges(workbook);
+      if (sent.workbook) remainders.push(continuation(this.run, doc, sent.workbook, ' '));
       if (named) cited.push(sent);
     }
+    const unshown = remainders.join('');
     if (!sources.length) {
-      if (text) this.findings.push({ full: `${at}: ${text}`, short: `${at}: ${text}`, cited });
+      const finding = text ? `${at}: ${text}${unshown}` : unshown.trimStart();
+      if (finding) this.findings.push({ full: finding, short: finding, cited });
       return;
     }
     const ids = this.run.idsOf(sources);
@@ -270,8 +252,8 @@ export class FolderPass {
     const excerpt = withPlaces(text, ids, sources);
     const otherPlaces = unmarked.length ? `\nPassages at ${unmarked.join(', ')}.` : '';
     this.findings.push({
-      full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}`,
-      short: `${at}: passages at ${places.join(', ')}.`,
+      full: `${at}: ${handles}.\n${asData(excerpt)}${otherPlaces}${unshown}`,
+      short: `${at}: passages at ${places.join(', ')}.${unshown}`,
       cited,
     });
   }
@@ -364,7 +346,8 @@ function whyNotRead(code: string | undefined, records: number): string {
 
 /** whether a batch was read and returned no text or sources */
 function quietOutcome({ answers }: BatchOutcome): boolean {
-  return answers.length > 0 && answers.every((answer) => !answer.text && !answer.sources.length);
+  return answers.length > 0 && answers.every(({ text, sources, got }) =>
+    !text && !sources.length && !got.some(hasUnshownWorkbookRows));
 }
 
 /** a batch's places in the folder, as its step and its failures name them */
