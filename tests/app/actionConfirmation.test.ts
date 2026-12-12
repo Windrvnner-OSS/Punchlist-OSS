@@ -274,6 +274,25 @@ test('batch preview freezes eligible questions', async () => {
   });
 }, processTimeout);
 
+test('batch preview says which open questions it leaves out and why (#295)', async () => {
+  await withSeededQuestion(async (store, { dealId, questionId }) => {
+    const { peer } = await prepareDraft(store, questionId);   // the seeded question keeps a ready draft
+    const create = (text: string) => store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text });
+    resultValue(await create('Has a response'));
+    resultValue(await create('Has nothing yet'));
+    const byText = (text: string) => Object.values(store.get().questions).find((row) => row.text === text)!.id;
+    const answered = byText('Has a response');
+    resultValue(await store.dispatch(store.commandNamed('SetResponse')!, {
+      dealId, questionId: answered, response: 'Typed answer',
+    }));
+    const result = resultValue(await peer.dispatch({ name: 'DraftAll', input: { dealId } }));
+    expect(result).toMatchObject({
+      kind: 'confirmation', affected: [{ id: byText('Has nothing yet') }],
+      impact: { open: 3, drafting: 1, leftOut: { blank: [], answered: [answered], draftKept: [questionId] } },
+    });
+  });
+}, processTimeout);
+
 test('delete preview captures the first observation', async () => {
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
