@@ -10,7 +10,7 @@ import { resolveQuestionInput } from './questionReferences';
 import { flagWord, hasScope, parseArgv, scopeFlag, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
-import { findingEditCliSchema, prepareFindingEdit } from './editFinding';
+import { prepareFindingEdit } from './editFinding';
 import {
   allDeals, openedDeal, reportSelectionRecovery, resolveDealArg, saveCliSelection,
   stableNumbers, type DealRow, type NumberedDeal,
@@ -63,6 +63,7 @@ const TERMINAL_ONLY = ['DeleteDeal'];
 
 export interface Command {
   row: TypedRow;
+  spelling: string;
   args: Parsed;
   preset: Record<string, string>;
   deal?: string;
@@ -262,7 +263,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (bare !== undefined) return bare;
   const resolved = resolveWords(indexRows(deps.rows), words);
   if (!resolved.ok) return report.usage(words[0], resolved.error);
-  const { row, rest, preset } = resolved.value;
+  const { row, spelling, rest, preset } = resolved.value;
   const stray = unknownFlag(deps, row, parsed.value);
   if (stray) return report.usage(row.name, unknownFlagMessage(row, parsed.value, stray));
   // An entry with its own `base` input takes `--base` as that input, not as a revision.
@@ -278,6 +279,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (!base.ok) return report.usage(row.name, base.error);
   const command = {
     row,
+    spelling,
     args,
     preset,
     deal: flag(value, 'deal'),
@@ -312,7 +314,7 @@ async function dealByNumber(context: Context, word: string): Promise<NumberedDea
 async function openDeal(context: Context): Promise<number> {
   const { client, report, args, deps, row } = context;
   const word = args.words[0];
-  if (word === undefined || args.words.length > 1 || [context.deal, context.base, context.file].some(Boolean)) {
+  if (word === undefined || args.words.length > 1 || hasScope(context)) {
     return report.usage(row.name, 'Name the deal: `punchlist open <number or name>`.');
   }
   let opened: NumberedDeal | { id: string; name: string } | undefined;
@@ -374,7 +376,7 @@ async function runEntry(context: Context): Promise<number> {
   const { deps, client, report, row, args } = context;
   const picked = pickedEntries(context);
   if (typeof picked === 'string') return report.usage(row.name, picked);
-  const entries = picked.map((name) => ({ name, inputSchema: findingEditCliSchema(name, schemaOf(deps, name)) }));
+  const entries = picked.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
@@ -500,8 +502,8 @@ export async function run(deps: Deps): Promise<number> {
     return EXIT.done;
   }
   if (understood.kind === 'help') {
-    const { row } = understood.command;
-    deps.io.stdout.write(`${commandHelp(row, deps.descriptions, deps.positionals, deps.pageSize)}\n`);
+    const { row, spelling } = understood.command;
+    deps.io.stdout.write(`${commandHelp(row, deps.descriptions, deps.positionals, deps.pageSize, spelling)}\n`);
     return EXIT.done;
   }
   if (understood.kind === 'approve') return approve(deps, understood.receipt, report);

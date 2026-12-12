@@ -1061,7 +1061,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
   `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
   stays unchanged. The host runs it automatically. `log` shows status and pending placements.
-  `log --folder` creates or relocates a log. `log --adopt` links an existing spreadsheet the app can update.
+  `log --folder` creates or relocates a log. `log --adopt --path <path>` links an existing spreadsheet the app can
+  update.
   `log --retry` retries a busy log.
   `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
@@ -1069,7 +1070,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
   displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
-  through the take and its Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  through the take and its Undo. `MarkQuestionsSeen` saves all new marks in one local preference update, so it
   does not clear a Changed mark on another PC.
   The direct Excel writer resolves inherited number formats with the same lookup as the preview. It writes dates as
   serials in calendar date formats using the workbook's date system. The 1900 system skips serial 60 between
