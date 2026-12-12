@@ -1,3 +1,8 @@
+import { rangeDispatchPrompt } from './rangeDispatch';
+import { workbookReply, withRangeCoverage } from './rangeRequests';
+import { workbookRangeRounds, type RangeRevision } from './workbookRangeRounds';
+import type { SentDoc } from './reportTypes';
+import { preparedPresent } from './presentSources';
 import { unreachable } from './aiFailure';
 /**
  * Third-party reports: every issue an outside advisor raises in a report in the data room is a finding
@@ -12,7 +17,7 @@ import { unreachable } from './aiFailure';
  *   1. Sort: the fast model is shown the paths of the deal's documents not sorted yet, a part at a time, and says
  *      which are third-party reports and which it cannot tell from the path (`sorted`).
  *   2. Look: a document it could not tell is sent to the fast model, which reads its first pages and says (`looked`).
- *   3. Read: each report is read through by the standard model for the issues it raises, in one call,
+ *   3. Read: each report is read through by the standard model for the issues it raises,
  *      and each issue becomes a finding, unless an open or deleted finding on the deal already covers it
  *      (matched by what it is about, unlike a checklist item's problem); one only a closed finding covers is
  *      raised again, naming the closed one, as a checklist item's is. A new draft of a report raises only its new
@@ -155,25 +160,42 @@ async function sort(k: ReportKit, todo: DocRecord[]) {
  */
 const look = (k: ReportKit, rec: DocRecord) => withFewerChanges((share) => lookOnce(k, rec, share));
 async function lookOnce(k: ReportKit, rec: DocRecord, share: ChangeShare): Promise<boolean | null> {
-  const s = await k.send(rec, share, k.models.fast);
+  const s = await k.send(rec, share, 'fast');
   if (!s) return null;
-  const question = SORT_ASK.replace('Which of them are', 'Is it one of the');
-  const prompt = [
-    `Documents:\n${s.listing}\n`,
-    `Read the first pages of ${s.sent[0].rec.docId}. ${question}`,
-    'Reply as JSON: {"report": true} or {"report": false}.',
-  ].join('\n');
-  const input = {
-    kind: 'reportLook', operation: 'advisor-report' as const,
-    model: k.models.fast, system: k.system, files: s.files, preparation: s.preparation, prompt,
-  };
-  const reply = await k.ask(input, ['report']).catch((e) => {
-    if (isCutOff(e)) return null;
-    throw e;
+  const answer = await workbookRangeRounds(await askReportType(k, s), {
+    prepare: k.prepareWorkbook,
+    revise: async (prior) => {
+      const page = prior.page ? withRangeCoverage(prior.page, prior.sent) : prior.sent[0];
+      const next = await k.send(rec, share, 'fast', page);
+      return next ? askReportType(k, next, prior) : { sent: [], reply: null };
+    },
   });
+  const { reply } = answer;
   if (!reply || !('report' in reply)) return null;
   if (yes(reply.report)) return true;
   return reply.report === false || ['false', 'no'].includes(word(reply.report)) ? false : null;
+}
+
+async function askReportType(k: ReportKit, s: SentDoc, prior?: RangeRevision) {
+  const question = SORT_ASK.replace('Which of them are', 'Is it one of the');
+  const shape = '{"report": true}';
+  const contract = workbookReply({ shape, keys: ['report', 'ranges'] }, s.sent, !!k.prepareWorkbook);
+  const body = [
+    `Documents:\n${s.listing}\n`,
+    `Read the first pages of ${s.sent[0].rec.docId}. ${question}`,
+    `Reply as JSON: ${contract.shape} or {"report": false}.`,
+  ].join('\n');
+  const prompt = rangeDispatchPrompt(body, s.sent, contract, prior);
+  const input = {
+    kind: 'reportLook', operation: 'advisor-report' as const, model: k.models.fast, system: k.system,
+    files: s.files, preparation: s.preparation, prompt,
+  };
+  const reply = await k.ask(input, contract.keys, undefined, contract.shape).catch((error) => {
+    if (isCutOff(error)) return null;
+    throw error;
+  });
+  const sent = s.sent.filter(({ dealId, rec }) => preparedPresent(s.preparation, dealId, rec.docId));
+  return { sent, reply };
 }
 
 /** a step's failure that is the document's own and counts as its try at once; any other is thrown */

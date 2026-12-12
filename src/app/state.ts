@@ -1,5 +1,7 @@
 /** Application state and selectors for deal records and the local interface. */
 import { plainCited } from '../domain/citedValue';
+import { maxOf } from '../domain/extrema';
+import type { ShownNote } from './commands/keptVersions';
 import { modelLeftWorkstreamBlank } from '../domain/workstreams';
 import { workstreamFor } from './checklistWorkstream';
 import { namesMatch } from '../domain/names';
@@ -14,7 +16,7 @@ import type { FamilyLink } from '../domain/familyLink';
 import type {
   Deal, Question, Finding, Tombstone, Member, Operation, AuditEntry, Folder, ClashKind,
 } from '../domain/model';
-import type { Item, ItemResolution, ListRecord } from '../domain/checklist';
+import type { Item, ListRecord } from '../domain/checklist';
 import type { CheckState, PageView, SyncState } from '../ports';
 import type { KeptMessage } from '../ports/conversations';
 import { control } from '../control';
@@ -26,6 +28,8 @@ import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
 import { canLinkUnresolved } from './unresolvedLinks';
+import { itemStanding, type ItemStanding, openFindingsByItem } from './itemStanding';
+export { itemStanding, type ItemKind } from './itemStanding';
 
 type BootStage = 'session' | 'deals' | 'journal' | 'ready';
 
@@ -217,9 +221,19 @@ export const initialState = (can = capabilities()): State => ({
 export const dealQuestions = (s: State, dealId: string): Question[] =>
   Object.values(s.questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
 
-/** One past the highest number the deal has used, counting deleted questions too: a number is never handed out twice. */
-export const nextQuestionNumber = (s: State, dealId: string): number =>
-  Math.max(0, ...dealQuestions(s, dealId).map((q) => q.n), ...Object.values(s.tombstones).filter((t) => t.kind === 'question' && t.dealId === dealId).map((t) => Number((t.snapshot as { n?: number } | undefined)?.n) || 0)) + 1;
+function snapshotNumber({ snapshot }: { snapshot: unknown }): number {
+  return Number((snapshot as { n?: number } | undefined)?.n) || 0;
+}
+
+/** #2254: Every deleted copy reserves its number alongside the primary snapshot and live questions. */
+export function nextQuestionNumber(s: State, dealId: string): number {
+  const live = maxOf(Object.values(s.questions), (question) => question.dealId === dealId ? question.n : 0, 0);
+  const highest = maxOf(Object.values(s.tombstones), (note: ShownNote) => {
+    if (note.dealId !== dealId || note.kind !== 'question') return 0;
+    return maxOf(note.copies ?? [], snapshotNumber, snapshotNumber(note));
+  }, live);
+  return highest + 1;
+}
 
 export const dealFindings = (s: State, dealId: string) =>
   Object.values(s.findings).filter((f) => f.dealId === dealId).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt) || a.id.localeCompare(b.id));
@@ -312,51 +326,6 @@ export function groupedFindings(s: State, dealId: string) {
 }
 
 export const listedFindings = (s: State, dealId: string): Finding[] => groupedFindings(s, dealId).findings;
-/**
- * How a checklist item stands (linking design, sections 10 and 12). The backend says what the check came to; for an
- * item whose check raised a finding, the finding as it stands now decides: open, or in two versions, keeps the item
- * Flagged; a closed finding makes it `person`; a deleted finding makes it `gone`. Until the deal records load,
- * or when the finding cannot be found at all, the item stays as the check left it.
- */
-export type ItemKind = 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied';
-interface ItemStanding {
-  kind: ItemKind;
-  source?: Extract<ItemResolution, { status: 'resolved' }>['source'];
-  finding?: Finding;
-  /** The finding's versions, when it has more than one. */
-  versions?: Conflict;
-  /** The deleted finding, which can be restored. */
-  gone?: Tombstone;
-}
-export function itemStanding(
-  s: Pick<State, 'items' | 'findings' | 'tombstones' | 'conflicts' | 'dealLoad'>,
-  dealId: string, r: import('../ports').ChecklistRow,
-): ItemStanding {
-  const marked = markStanding(s, dealId, r.id);
-  if (r.result !== 'finding') {
-    if (marked) return marked;
-    return { kind: r.result === 'unsettled' || r.result === 'unchecked' ? 'open' : r.result };
-  }
-  const id = r.findingId; const finding = id ? s.findings[id] : undefined;
-  if (!id || s.dealLoad[dealId] !== 'loaded') return { kind: 'finding', finding };
-  if (s.conflicts[id]) return { kind: 'finding', finding, versions: s.conflicts[id] };
-  // Only an open or conflicted finding blocks a mark: a closed or deleted finding gives way to the person's mark.
-  if (finding?.status === 'closed' && marked) return marked;
-  if (finding) return { kind: finding.status === 'closed' ? 'person' : 'finding', finding };
-  const gone = s.tombstones[id];
-  if (gone?.kind !== 'finding') return { kind: 'finding' };
-  return marked ?? { kind: 'gone', gone };
-}
-
-/** The standing a person's resolution mark gives an item, if it has one. */
-function markStanding(
-  s: Pick<State, 'items' | 'conflicts'>, dealId: string, itemId: string,
-): ItemStanding | undefined {
-  const item = s.items[itemId];
-  const mark = item?.dealId === dealId && !s.conflicts[itemId] ? item.resolution : undefined;
-  if (mark?.status === 'resolved') return { kind: 'person', source: mark.source };
-  return mark?.status === 'not-resolved' ? { kind: 'gap' } : undefined;
-}
 
 function resolutionPlace(source: NonNullable<ItemStanding['source']>): string {
   if (source.kind === 'note') return source.text;
@@ -374,20 +343,23 @@ export function settledQuestions(
   const out = { close: [] as Settled[], left: [] as { q: Question; why: string }[] };
   if (!Array.isArray(rows) || s.dealLoad[dealId] !== 'loaded') return out;
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const flags = openFindingsByItem(s, dealId);
   for (const q of dealQuestions(s as State, dealId)) {
     if (q.status !== 'open') continue;
     const f = q.linkedFinding ? s.findings[q.linkedFinding] : undefined;
     // Only active, unconflicted items can settle questions.
     const r = byId.get(q.linkedItem?.id ?? '') ?? (f?.itemId ? byId.get(f.itemId) : undefined);
     if (!r || s.items[r.id]?.off || s.conflicts[r.id]) continue;
-    const st = itemStanding(s, dealId, r);
-    if (st.kind !== 'satisfied' && st.kind !== 'person') continue;
+    const st = itemStanding(s, dealId, r, flags);
+    // #2278: Keep explaining why a later satisfied result cannot close a flagged item's questions.
+    const blocked = st.kind === 'finding' && r.result === 'satisfied';
+    if (!blocked && st.kind !== 'satisfied' && st.kind !== 'person') continue;
     const src = r.sources?.[0];
     // a question about a finding, asked from the finding or from its flagged item, is settled only when a person has closed
     // that finding, whatever a later check says of the item
     const why = s.conflicts[q.id] ? `${versionsWord(s.conflicts[q.id].versions.length)}: choose one first`
-      : q.linkedFinding && s.conflicts[q.linkedFinding] ? 'Its finding has competing versions'
-      : f && f.status !== 'closed' ? 'Its finding is still open'
+      : st.versions || (q.linkedFinding && s.conflicts[q.linkedFinding]) ? 'Its finding has competing versions'
+      : blocked || (f && f.status !== 'closed') ? 'Its finding is still open'
       : st.kind === 'satisfied' && !f && !src ? 'Its document is no longer here' : '';
     if (why) {
       out.left.push({ q, why });
@@ -413,10 +385,11 @@ type UnresolvedState = Pick<
 function unresolvedGaps(state: UnresolvedState, dealId: string, askedItems: ReadonlySet<string | undefined>) {
   const rows = state.checklists[dealId];
   if (!Array.isArray(rows)) return [];
+  const flags = openFindingsByItem(state, dealId);
   const gaps: Unresolved[] = [];
   for (const row of rows) {
     if (askedItems.has(row.id) || askBlock(undefined, !!state.items[row.id]?.off)) continue;
-    if (itemStanding(state, dealId, row).kind !== 'gap') continue;
+    if (itemStanding(state, dealId, row, flags).kind !== 'gap') continue;
     gaps.push({
       key: 'i:' + row.id, kind: 'gap', what: row.text, need: row.need ?? '', itemId: row.id,
       workstream: workstreamFor(state, dealId, row.id),
@@ -436,7 +409,7 @@ export function unresolvedTargets(s: UnresolvedState, dealId: string, qs = dealQ
   const askedFindings = new Set(qs.map((q) => q.linkedFinding).filter(Boolean));
   const points: Unresolved[] = [];
   for (const f of dealFindings(s as State, dealId)) {
-    const item = f.itemId ? s.items[f.itemId] : undefined;
+    const item = findingItem(s, f);
     const asked = askedFindings.has(f.id) || (f.itemId && askedItems.has(f.itemId));
     if (askBlock(f.status, !!item?.off) || s.conflicts[f.id] || asked) continue;
     // A finding's title is the only input used to suggest a link to it.

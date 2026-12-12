@@ -76,10 +76,13 @@ describe('writing back into a Q&A log', () => {
     expect(edit.steps).toEqual([]);
     expect(edit.unread).toEqual([{ row: 6, text: '', cells: [] }]);
   });
-  it('leaves whitespace and number-only spacer rows out of unread', () => {
+  it('reports unmatched spaces-only questions and skips number-only spacers', () => {
     const rows = [['', '   '], ['Q2', ''], ['Q3', 'A question only in the workbook?']];
     const edit = logWrite({ ...table, rows }, map, []);
-    expect(edit.unread).toEqual([{ row: 6, text: 'A question only in the workbook?', cells: [] }]);
+    expect(edit.unread).toEqual([
+      { row: 4, text: '   ', cells: [] },
+      { row: 6, text: 'A question only in the workbook?', cells: [] },
+    ]);
   });
   it('writes nothing when the app has nothing the log lacks', () => {
     const plan = logWrite(table, map, [q(1, 'What is the minimum DSCR covenant?', { response: '1.20x' })]);
@@ -132,6 +135,13 @@ describe('the read-back check of a written log', () => {
   const steps = [{ kind: 'cell' as const, row: 1, col: 2, value: '1.20x' }, { kind: 'rows' as const, after: 1, count: 1 }, { kind: 'cell' as const, row: 2, col: 0, value: 2 }];
   it('passes a file that is the old one with the steps made, blank edges aside', () => {
     expect(writtenAsMeant(before, [{ name: 'Log', grid: [['No.', 'Question', 'Response', ''], ['1', 'DSCR?', '1.20x'], ['2'], []] }, { name: 'Notes', grid: [['x']] }], 'Log', steps)).toBeNull();
+  });
+  it('simulates the edit using a case-insensitive tab selector', () => {
+    const after = [
+      { name: 'Log', grid: [['No.', 'Question', 'Response'], ['1', 'DSCR?', '1.20x'], ['2']] },
+      { name: 'Notes', grid: [['x']] },
+    ];
+    expect(writtenAsMeant(before, after, 'LOG', steps)).toBeNull();
   });
   it('names the first cell that changed when it should not have, and a sheet that went', () => {
     expect(writtenAsMeant(before, [{ name: 'Log', grid: [['No.', 'Question?', 'Response'], ['1', 'DSCR?', '1.20x'], ['2']] }, { name: 'Notes', grid: [['x']] }], 'Log', steps)).toBe('Log!B1 reads "Question?", not "Question"');
@@ -221,7 +231,8 @@ describe('a log that writes its cells its own way', () => {
     const question = q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-12', status: 'open' });
     const first = logWrite(log, m, [question]);
     expect(first.steps).toEqual([]);
-    expect(first.sent.q1).toMatchObject({ received, status: 'Outstanding' });
+    expect(log.rows[0].slice(3, 5)).toEqual([received, 'Outstanding']);
+    expect(first.sent.q1).toMatchObject({ received: question.received, status: question.status });
     const updated = { ...question, received: '2026-11-13', status: 'answered', response: 'Yes' } as const;
     const next = logWrite(log, m, [updated], new Map(Object.entries(first.sent)));
     expect(next.steps).toEqual([
@@ -283,7 +294,7 @@ describe('every column of the log', () => {
   it('takes a status only the log changed since the app wrote it', () => {
     const w = logWrite(T([['1', 'Lender A', 'DSCR?', '', 'Closed', '', '']]), m, [q(1, 'DSCR?', { status: 'open' })], new Map([['q1', { status: 'Open' }]]));
     expect(w).toMatchObject({
-      steps: [], displaced: {}, taken: { q1: { status: 'Closed' } }, sent: { q1: { status: 'Closed' } },
+      steps: [], displaced: {}, taken: { q1: { status: 'Closed' } }, sent: { q1: { status: 'closed' } },
     });
   });
   it('takes the log status and sets the changed app status aside', () => {
@@ -443,4 +454,24 @@ it.each([
   const plan = logWrite(table, map, [question]);
   expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 3, value: expected });
   expect(plan.sent.q2.response).toBe(expected);
+});
+
+it('matches spaces and control-suffixed numbers on repeated plans without changing the written cells', () => {
+  const rows = [['2\u0001', 'Same'], ['1\u0001', 'Same'], ['3', '   ']];
+  const questions = [q(1, 'Same'), q(2, 'Same'), q(3, '   ')];
+  const log = { ...table, rows };
+  const first = logWrite(log, map, questions);
+  const again = logWrite(log, map, questions, new Map(Object.entries(first.sent)));
+  for (const plan of [first, again]) {
+    expect(plan.rowOf).toEqual(new Map([['q1', 1], ['q2', 0], ['q3', 2]]));
+    expect(plan.steps).toEqual([]);
+    expect(plan.sent.q1.n).toBe('1\u0001');
+    expect(plan.sent.q3.text).toBe('   ');
+  }
+});
+
+it('uses the decoded number style when appending a question', () => {
+  const log = { ...table, rows: [['Q1\u0001', 'Terms?']], lastRow: 4 };
+  const plan = logWrite(log, map, [q(1, 'Terms?'), q(2, 'Date?')]);
+  expect(plan.steps).toContainEqual({ kind: 'cell', row: 4, col: 0, value: 'Q2' });
 });
