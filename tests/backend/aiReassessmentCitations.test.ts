@@ -167,8 +167,8 @@ describe('when something changes', () => {
           'q_12',
           [
             'Which lock-up ratio was agreed?',
-            'Response to q_12 from Sponsor counsel, 2026-11-10: The agreed ratio is 1.25x; the ' +
-              'term sheet is out of date.',
+            'Response to q_12 from Sponsor counsel, 2026-11-10: The agreed ratio is 1.25x;\n' +
+              'the term sheet is out of date.',
           ].join('\n'),
         ),
       );
