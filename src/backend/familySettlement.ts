@@ -1,0 +1,339 @@
+import { namesMatch } from '../domain/names';
+import { distinctWordOverlap, tokens } from '../domain/words';
+import { noted } from '../ports/errorNotes';
+import type { ChangeList } from './convert';
+import type { Evidence } from './familyEvidence';
+import { revisionGroups } from './familyGroups';
+import { familyOrder, strongOrders, versionSequence } from './familyOrder';
+import { candidatePairKey, mutualMeaningNeighbours, type MeaningCandidatePair } from './meaningSearch';
+import { WORD_OLD, WORD_XML } from './officeText';
+import type { WholeDocumentText } from './pageText';
+
+type Pair = MeaningCandidatePair;
+type Version = string[];
+type Read = {
+  doc: Evidence;
+  text: WholeDocumentText | null;
+  phrases: Map<string, number>;
+  searchable: string;
+  words: Set<string>;
+  markup: ChangeList | null;
+};
+type CheckedPair = readonly [Read, Read];
+type Decisions = {
+  confirmed?: ReadonlySet<string>;
+};
+
+// Fixture values. Task 8 measures false merges, false blocks and template-series agreement.
+const PROVISIONAL_RENDITION_AGREEMENT = 0.95;
+const PROVISIONAL_RENDITION_PAGE_SHARE = 0.8;
+const PROVISIONAL_EXCESS_WORDS = 2;
+const PROVISIONAL_COMPARISON_COVERAGE = 0.8;
+const PROVISIONAL_WORDS_WITH_MEANING = 0.8;
+const PROVISIONAL_WORDS_ONLY = 0.9;
+const PROVISIONAL_REVISION_TEXT_AGREEMENT = 0.8;
+
+type Sources = {
+  text(docId: string): Promise<WholeDocumentText | null>;
+  markup(docId: string): Promise<ChangeList | null>;
+};
+
+function phrasesOf(words: string[]) {
+  const phrases = new Map<string, number>();
+  // Adjacent words retain sequence and occurrence counts across PDF line and page breaks.
+  for (let index = 0; index < words.length; index++) {
+    const phrase = index === 0 ? words[index] : words[index - 1] + ' ' + words[index];
+    phrases.set(phrase, (phrases.get(phrase) ?? 0) + 1);
+  }
+  return phrases;
+}
+
+async function readEvidence<T>(read: () => Promise<T>, what: string): Promise<T | null> {
+  try {
+    return await read();
+  } catch (error) {
+    noted(error, what);
+    return null;
+  }
+}
+
+function distinctDocuments(evidence: readonly Evidence[]) {
+  const hashes = new Set<string>();
+  return new Map([...evidence].sort((a, b) => a.docId < b.docId ? -1 : 1).flatMap((doc) => {
+    if (hashes.has(doc.hash)) return [];
+    hashes.add(doc.hash);
+    return [[doc.docId, doc] as const];
+  }));
+}
+
+/** Only open nominated endpoints retained in the visible evidence snapshot, once per document for the batch. */
+export async function readFamilyPairs(
+  evidence: readonly Evidence[], pairs: readonly Pair[], sources: Sources,
+): Promise<CheckedPair[]> {
+  const byId = distinctDocuments(evidence);
+  const reads = new Map<string, Read>();
+  async function read(doc: Evidence): Promise<Read> {
+    const existing = reads.get(doc.docId);
+    if (existing) return existing;
+    const text = await readEvidence(() => sources.text(doc.docId), 'reading text for family evidence');
+    const markup = await readEvidence(() => sources.markup(doc.docId), 'reading markup for family evidence');
+    const extracted = tokens(text?.text ?? '');
+    const result = {
+      doc, text, markup: markup?.complete ? markup : null,
+      phrases: phrasesOf(extracted), searchable: ' ' + extracted.join(' ') + ' ', words: new Set(doc.words),
+    };
+    reads.set(doc.docId, result);
+    return result;
+  }
+
+  const checked = new Map<string, CheckedPair>();
+  for (const pair of pairs) {
+    const [from, to] = pair;
+    const left = byId.get(from);
+    const right = byId.get(to);
+    const key = candidatePairKey(pair);
+    if (left && right && left !== right && !checked.has(key)) checked.set(key, [await read(left), await read(right)]);
+  }
+  return [...checked.values()];
+}
+
+function textAgreement(left: Read, right: Read) {
+  let shared = 0;
+  let leftCount = 0;
+  let rightCount = 0;
+  for (const [phrase, count] of left.phrases) {
+    leftCount += count;
+    shared += Math.min(count, right.phrases.get(phrase) ?? 0);
+  }
+  for (const count of right.phrases.values()) rightCount += count;
+  return { left: shared / (leftCount || 1), right: shared / (rightCount || 1) };
+}
+
+function matching(left?: string, right?: string) {
+  return !!(left?.trim() && right?.trim() && namesMatch(left, right));
+}
+
+function conflicting(left?: string, right?: string) {
+  return !!(left?.trim() && right?.trim() && !namesMatch(left, right));
+}
+
+const statedVersion = (doc: Evidence) => doc.stated?.version?.quote;
+const title = (doc: Evidence) => doc.metadata.title;
+const date = (doc: Evidence) => doc.statedDate ?? doc.stated?.date?.quote;
+const wordFile = (doc: Evidence) => WORD_XML.test(doc.name) || WORD_OLD.test(doc.name);
+const pdfFile = (doc: Evidence) => doc.extension.toLowerCase() === '.pdf';
+const renditionFormats = (left: Evidence, right: Evidence) =>
+  (wordFile(left) && pdfFile(right)) || (pdfFile(left) && wordFile(right));
+const idPair = ([left, right]: CheckedPair): Pair => [left.doc.docId, right.doc.docId];
+
+function hasMarkup({ doc, markup }: Read) {
+  return !!(doc.tracked || markup?.tracked || markup?.passages.some(
+    ({ changes }) => changes.some(({ kind }) => kind !== 'comment'),
+  ));
+}
+
+function nearTotal(agreement: ReturnType<typeof textAgreement>) {
+  return Math.min(agreement.left, agreement.right) >= PROVISIONAL_RENDITION_AGREEMENT;
+}
+
+function pageCount({ text, doc }: Read) {
+  return text?.pages?.length || doc.pages;
+}
+
+function adversePages(smaller: Read, larger: Read) {
+  const small = pageCount(smaller);
+  const large = pageCount(larger);
+  return !!(small && large && small / large < PROVISIONAL_RENDITION_PAGE_SHARE);
+}
+
+function excessWords(larger: Read, smaller: Read) {
+  return larger.words.size - smaller.words.size > PROVISIONAL_EXCESS_WORDS
+    && distinctWordOverlap(smaller.words, larger.words) === smaller.words.size && smaller.words.size > 0;
+}
+
+function containsSide(draft: Read, text: string) {
+  const words = tokens(text);
+  return !!words.length && draft.searchable.includes(' ' + words.join(' ') + ' ');
+}
+
+function readableSide(candidate: Read, draft: Read) {
+  const passages = candidate.markup?.passages ?? [];
+  const before = passages.some((passage) => passage.changes.some(
+    ({ kind, text }) => kind === 'delete' && (containsSide(draft, passage.before) || containsSide(draft, text)),
+  ));
+  const after = passages.some((passage) => passage.changes.some(
+    ({ kind, text }) => kind === 'insert' && (containsSide(draft, passage.after) || containsSide(draft, text)),
+  ));
+  if (before || after) return { candidate: candidate.doc.docId, draft: draft.doc.docId, before, after };
+}
+
+function changedPageSubset(candidate: Read, draft: Read) {
+  const pages = (read: Read) => read.text?.pages?.map((page) => tokens(page).join(' ')).filter(Boolean);
+  const subset = pages(candidate);
+  const full = pages(draft);
+  if (!subset?.length || !full || subset.length >= full.length) return false;
+  let index = 0;
+  for (const page of full) {
+    if (page === subset[index]) index++;
+  }
+  return index === subset.length;
+}
+
+function comparisonCandidate(candidate: Read, draft: Read, coverage: number, draftCoverage: number, subset: boolean) {
+  if (hasMarkup(candidate) && (Math.max(coverage, draftCoverage) >= PROVISIONAL_COMPARISON_COVERAGE ||
+    readableSide(candidate, draft))) return true;
+  if (subset) return false;
+  return (coverage >= PROVISIONAL_COMPARISON_COVERAGE && adversePages(candidate, draft)) ||
+    (draftCoverage >= PROVISIONAL_COMPARISON_COVERAGE && excessWords(candidate, draft)) ||
+    (draftCoverage >= PROVISIONAL_RENDITION_AGREEMENT && coverage < PROVISIONAL_RENDITION_AGREEMENT);
+}
+
+function cleanPair([left, right]: CheckedPair, agreement: ReturnType<typeof textAgreement>, confirmed: boolean) {
+  const a = left.doc;
+  const b = right.doc;
+  if (!renditionFormats(a, b) || !nearTotal(agreement)) return false;
+  if (hasMarkup(left) || hasMarkup(right)) return false;
+  if (conflicting(title(a), title(b)) || conflicting(statedVersion(a), statedVersion(b))
+    || conflicting(date(a), date(b))) return false;
+  if (confirmed) return true;
+  const word = wordFile(a) ? left : right;
+  return !!word.markup && (
+    matching(statedVersion(a), statedVersion(b)) || matching(date(a), date(b)) ||
+    (matching(title(a), title(b)) && matching(a.metadata.author, b.metadata.author))
+  );
+}
+
+function comparisonSides(pair: CheckedPair, agreement: ReturnType<typeof textAgreement>): Pair[] {
+  const [left, right] = pair;
+  const [a, b] = idPair(pair);
+  const sides: Pair[] = [];
+  const leftSubset = changedPageSubset(left, right);
+  const rightSubset = changedPageSubset(right, left);
+  if (leftSubset || comparisonCandidate(left, right, agreement.left, agreement.right, rightSubset)) sides.push([a, b]);
+  if (rightSubset || comparisonCandidate(right, left, agreement.right, agreement.left, leftSubset)) sides.push([b, a]);
+  return sides;
+}
+
+/** The same guard checks free candidates and identities confirmed in a later bulk slice. */
+export function groupRenditions(
+  evidence: readonly Evidence[], checked: readonly CheckedPair[], decisions: Decisions = {},
+) {
+  const comparisons = new Map<string, Pair>();
+  const compared = new Set<string>();
+  const clean: Pair[] = [];
+  const pending: Pair[] = [];
+  for (const pair of checked) {
+    const ids = idPair(pair);
+    const agreement = textAgreement(...pair);
+    const sides = comparisonSides(pair, agreement);
+    for (const side of sides) {
+      comparisons.set(JSON.stringify(side), side);
+      compared.add(side[0]);
+    }
+    if (sides.length) continue;
+    const key = candidatePairKey(ids);
+    if (cleanPair(pair, agreement, decisions.confirmed?.has(key) === true)) clean.push(ids);
+    else if (renditionFormats(pair[0].doc, pair[1].doc) && nearTotal(agreement)
+      && !strongOrders(pair[0].doc, pair[1].doc).length) pending.push(ids);
+  }
+
+  // A competing clean match stays unresolved. Each version can have at most one Word and one PDF rendition.
+  const degree = new Map<string, number>();
+  const eligible = clean.filter((ids) => ids.every((id) => !compared.has(id)));
+  for (const ids of eligible) for (const id of ids) degree.set(id, (degree.get(id) ?? 0) + 1);
+  const merged = new Map<string, Version>();
+  for (const ids of eligible) {
+    if (ids.every((id) => degree.get(id) === 1)) {
+      const version = [...ids].sort();
+      for (const id of ids) merged.set(id, version);
+    } else pending.push(ids);
+  }
+  const versions = [...distinctDocuments(evidence).keys()].filter((id) => !compared.has(id))
+    .map((id) => merged.get(id) ?? [id]);
+  const trackedSides = checked.flatMap(([left, right]) =>
+    [readableSide(left, right), readableSide(right, left)].filter((side) => side !== undefined),
+  );
+  return { versions: [...new Set(versions)], comparisonPairs: [...comparisons.values()], pending, trackedSides };
+}
+
+function revisionEvidence(pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>, mutual: Set<string>) {
+  const [left, right] = pair;
+  if (!left.phrases.size || !right.phrases.size) return false;
+  const words = distinctWordOverlap(left.words, right.words) / Math.max(1, left.words.size, right.words.size);
+  if (scores.has(key) ? !mutual.has(key) || words < PROVISIONAL_WORDS_WITH_MEANING : words < PROVISIONAL_WORDS_ONLY) {
+    return false;
+  }
+  // A shared template can dominate both the top words and the best meaning passage.
+  const agreement = textAgreement(left, right);
+  return Math.min(agreement.left, agreement.right) >= PROVISIONAL_REVISION_TEXT_AGREEMENT;
+}
+
+type Group = {
+  versions: Version[];
+  latest?: string;
+  status: 'family' | 'unclear';
+};
+
+type RevisionGroup = {
+  edges: (readonly CheckedPair[])[];
+  positive: ReadonlySet<string>;
+  order: ReturnType<typeof familyOrder>;
+};
+
+export function settle({ edges, positive, order }: RevisionGroup): Group['status'] {
+  if (order.conflict) return 'unclear';
+  for (const pairs of edges) {
+    if (!pairs.some((pair) => positive.has(candidatePairKey(idPair(pair))))) return 'unclear';
+    for (const [a, b] of pairs) {
+      if (conflicting(title(a.doc), title(b.doc))) return 'unclear';
+      const first = statedVersion(a.doc);
+      const second = statedVersion(b.doc);
+      if (conflicting(first, second) && !versionSequence(first, second)) return 'unclear';
+    }
+  }
+  return 'family';
+}
+
+function settleGroup(
+  ids: readonly string[], versions: ReadonlyMap<string, Version>, edges: ReadonlyMap<string, CheckedPair[]>,
+  byId: ReadonlyMap<string, Evidence>, positive: ReadonlySet<string>,
+): Group {
+  const members = ids.map((id) => versions.get(id)!);
+  const groupEdges = ids.flatMap((left, index) =>
+    ids.slice(index + 1).map((right) => edges.get(candidatePairKey([left, right])) ?? []),
+  );
+  const witnesses = groupEdges.flat().map(([a, b]) => [a.doc, b.doc] as const);
+  const order = familyOrder(members, witnesses, byId);
+  const status = settle({ edges: groupEdges, positive, order });
+  return { versions: members, status, ...(status === 'family' && order.latest ? { latest: order.latest } : {}) };
+}
+
+export function settleFamilies(
+  evidence: readonly Evidence[], checked: readonly CheckedPair[], scores: ReadonlyMap<string, number>,
+  decisions?: Decisions,
+) {
+  const grouped = groupRenditions(evidence, checked, decisions);
+  const byId = distinctDocuments(evidence);
+  const versionOf = new Map(grouped.versions.flatMap((ids) => ids.map((id) => [id, ids[0]] as const)));
+  const versions = new Map(grouped.versions.map((ids) => [ids[0], ids]));
+  const nominated = checked.map(idPair);
+  const mutual = mutualMeaningNeighbours(nominated, scores);
+  const pending = new Set(grouped.pending.map(candidatePairKey));
+  const positive = new Set<string>();
+  const edges = new Map<string, CheckedPair[]>();
+  for (const pair of checked) {
+    const ids = idPair(pair);
+    const [left, right] = ids.map((id) => versionOf.get(id));
+    if (!left || !right || left === right) continue;
+    const key = candidatePairKey(ids);
+    const versionKey = candidatePairKey([left, right]);
+    const witnesses = edges.get(versionKey) ?? [];
+    witnesses.push(pair);
+    edges.set(versionKey, witnesses);
+    if (!pending.has(key) && revisionEvidence(pair, key, scores, mutual)) positive.add(key);
+  }
+  const groups = revisionGroups(nominated, grouped.versions).map(
+    (ids) => settleGroup(ids, versions, edges, byId, positive),
+  );
+  return { ...grouped, groups };
+}

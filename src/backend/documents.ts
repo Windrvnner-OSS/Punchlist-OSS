@@ -36,7 +36,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
 import { fingerprintStore } from './fingerprintFile';
-import { errorText, failedAs, failedWith, ok, fail, invalid, type Result } from '../domain/result';
+import { errorText, failedAs, failedWith, failureText, ok, fail, invalid, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, DocListing,
 } from '../ports';
@@ -57,7 +57,7 @@ import { topWords } from './words';
 import { countPages, type WordIndex } from './wordIndex';
 import { indexedSheetText } from './indexedSheetText';
 import { indexLog } from './indexingLog';
-import { deckComments, DIRECT, officeNotes } from './officeText';
+import { deckComments, DIRECT, officeNotes, WORD_OLD, WORD_XML } from './officeText';
 import { readDirect } from './directRead';
 import {
   DocumentMeaning, findMatchingAttachment, type MeaningReads, meaningListingChanged, noteMeaningRead,
@@ -247,10 +247,10 @@ async function listChanges(
   kept: Map<string, ChangeList>,
   docId: string,
   name: string,
-  read: { list: (file: string) => Promise<ChangeList>; file: string; serially: Serially },
+  read: { list: () => Promise<ChangeList>; serially: Serially },
 ): Promise<Result<ChangeList>> {
   try {
-    const changes = await read.serially(() => read.list(read.file));
+    const changes = await read.serially(read.list);
     kept.set(docId, changes);
     if (kept.size > control.limits.trackedChangesKept) kept.delete(kept.keys().next().value as string);
     return ok(changes);
@@ -806,8 +806,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       return { pages: look.pages, words: lookWords(dealId, doc.docId, units, index), converted, units };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
+  const familySourceVisible = (dealId: string, docId: string) => !closedFamilyDrafts(dealId, [docId]).has(docId);
   const textAt = pageTextReader({
     record: (dealId, docId) => records(dealId).get(docId),
+    wholeDocumentVisible: familySourceVisible,
     locate,
     paged,
     pdfOf: (dealId, doc, at) => PDF.test(doc.name) ? pdfOf(dealId, doc, at)
@@ -1334,17 +1336,41 @@ export function nodeDocuments(o: DocumentsOptions) {
     try { return await run(...a); } catch (error) { return folderFailure(error); }
   };
 
+  async function converterChanges(dealId: string, doc: DocRecord): Promise<Result<ChangeList | null>> {
+    const list = o.convert?.changes;
+    if (!list || !paged(doc.name) || PDF.test(doc.name)) return ok(null);
+    const had = changeLists.get(doc.docId);
+    if (had) return ok(had);
+    const at = await locate(dealId, doc);
+    if (!at) return fail({ kind: 'notFound', message: `${doc.name} could not be found in the deal’s folders` });
+    return listChanges(changeLists, doc.docId, doc.name, {
+      list: () => withVerifiedFile(doc, at, list),
+      serially: oneConversion,
+    });
+  }
+
+  async function familyMarkup(dealId: string, docId: string): Promise<ChangeList | null> {
+    if (!familySourceVisible(dealId, docId)) return null;
+    const doc = known(dealId, docId);
+    if (!doc || !(WORD_XML.test(doc.name) || WORD_OLD.test(doc.name))) return null;
+    const result = await converterChanges(dealId, doc);
+    if (!result.ok) {
+      noted(failureText(result.error), 'reading tracked markup for family evidence');
+      return null;
+    }
+    return result.value?.complete ? result.value : null;
+  }
+
   /**
    * The tracked changes and comments in a document, passage by passage: as it was, as it reads now, and who changed what
    * and when. Worked out from the file when asked, and remembered while the app runs. A document that cannot have any
    * (a PDF, a spreadsheet) has an empty list.
    */
   const service_changes = safe(async (dealId: string, docId: string): Promise<Result<ChangeList>> => {
-    const d = known(dealId, docId); if (!d) return fail({ kind: 'notFound', message: 'No such document in this deal' });
-    const had = changeLists.get(docId); if (had) return ok(had);
-    if (!paged(d.name) || PDF.test(d.name) || !o.convert?.changes) return ok({ passages: [], tracked: 0, complete: true });
-    const at = await locate(dealId, d); if (!at) return fail({ kind: 'notFound', message: `${d.name} could not be found in the deal’s folders` });
-    return listChanges(changeLists, docId, d.name, { list: o.convert.changes, file: at, serially: oneConversion });
+    const doc = known(dealId, docId);
+    if (!doc) return fail({ kind: 'notFound', message: 'No such document in this deal' });
+    const result = await converterChanges(dealId, doc);
+    return result.ok ? ok(result.value ?? { passages: [], tracked: 0, complete: true }) : result;
   });
 
   /** Read presentation annotations when a prompt includes the document (#1781, #1784). */
@@ -1825,6 +1851,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     wantedPreview,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
+    wholeDocumentText: textAt.wholeDocumentText,
+    familyMarkup,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
     describe(dealId: string, docId: string, review: Review) {
       const record = known(dealId, docId);
