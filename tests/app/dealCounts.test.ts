@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { findingRows } from '../../src/app/findingRows';
+import { findingPage } from '../../src/app/findingRows';
 import { checklistRows } from '../../src/app/checklistView';
 import { memoItems } from '../../src/app/memo';
 import {
@@ -149,16 +149,19 @@ it('shares the deal’s finding counts while keeping conflicts visible in the fi
 
   const expected = { total: 119, open: 90, reassess: 47, closed: 29 };
   expect(findingCounts(state, dealId)).toEqual(expected);
-  const view = findingRows(state, dealId, { status: 'reassess' });
+  const ordered = Object.values(state.findings).filter((finding) => finding.dealId === dealId);
+  const view = findingPage(state, dealId, ordered, { status: 'reassess' });
+  const rows = Array.from({ length: view.pages }, (_, index) =>
+    findingPage(state, dealId, ordered, { status: 'reassess' }, index + 1).items).flat();
   expect(view.counts).toEqual({ all: 119, open: 90, reassess: 47, closed: 29 });
-  expect(view.rows).toHaveLength(119);
-  expect(view.rows.filter(({ marks }) => marks.versions === 2)).toHaveLength(100);
-  expect(view.rows.find(({ id }) => id === findings[0].id)?.marks.versions).toBe(0);
+  expect(view.total).toBe(119);
+  expect(rows.filter(({ marks }) => marks.versions === 2)).toHaveLength(100);
+  expect(rows.find(({ id }) => id === findings[0].id)?.marks.versions).toBe(0);
 
   state.conflicts = {};
-  const filtered = findingRows(state, dealId, { status: 'reassess' });
+  const filtered = findingPage(state, dealId, ordered, { status: 'reassess' });
   expect(filtered.counts).toEqual(view.counts);
-  expect(filtered.rows).toHaveLength(47);
+  expect(filtered.total).toBe(47);
 });
 
 it('counts each live question by saved status in a deal-scale Q&A log', () => {

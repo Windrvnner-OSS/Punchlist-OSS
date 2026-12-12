@@ -206,12 +206,12 @@ function commandInput({ path: _path, previewId: _previewId, ...input }: Input) {
 
 // Capture the plan that runs inside the Store queue, including the replan after hosted approval.
 function captureImportPlan() {
-  let committedPlan: { state: State; plan: ImportPlan };
+  let committedPlan: ImportPlan;
   const command: typeof ImportQuestions = {
     ...ImportQuestions,
     plan(state, input, ctx) {
       const result = ImportQuestions.plan(state, input, ctx);
-      if (result.ok) committedPlan = { state, plan: result.value as ImportPlan };
+      if (result.ok) committedPlan = result.value as ImportPlan;
       return result;
     },
   };
@@ -220,10 +220,10 @@ function captureImportPlan() {
 
 function importedResult(
   store: Store, done: { opId: string; unchanged?: boolean }, input: Input,
-  { state, plan }: { state: State; plan: ImportPlan }, unreadCells: string[],
+  plan: ImportPlan, unreadCells: string[],
 ) {
   const unread = combinedUnread(unreadCells, plan.unreadStatus);
-  const rows = appliedRows(state, input, plan, store.get().ops[done.opId]?.results);
+  const rows = appliedRows(input, plan, store.get().ops[done.opId]?.results);
   const notes = { rows, skippedRows: input.skippedRows ?? [], ...(unread.length ? { unread } : {}) };
   if (done.unchanged) {
     return { opId: undefined, created: 0, updated: 0, restored: 0, ...notes, undo: undefined };

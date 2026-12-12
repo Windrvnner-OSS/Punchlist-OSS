@@ -4,13 +4,15 @@ import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
-  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn, type Operation,
+  Question, Finding, Tombstone, DealId, QuestionId, QuestionStatus, ImportedColumn,
 } from '../../domain/model';
 import { isRealDate } from '../../domain/dates';
 import {
   setResponse, typedResponseEdit, workbookResponseAudit, setQuestionStatus, checkQuestion,
 } from '../../domain/transitions';
 import { numbering } from './questions';
+import { lastImport, protectedImports } from './lastImport';
+export { lastImport, protectedImports };
 import { lineOf, matchQuestions, suggestMatches, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import {
   sameText, STATUS_LABEL, unreadImportCell, type ImportRow,
@@ -55,7 +57,7 @@ function deletedQuestions(state: State, dealId: string) {
     .filter((t) => t.kind === 'question' && t.dealId === dealId && !t.of && !state.questions[t.id])
     .sort((a, b) => b.at.localeCompare(a.at));
   const gone = new Map(buried.map((t) => [t.id, Question.parse({ ...(t.snapshot as object) })]));
-  return { buried, gone };
+  return gone;
 }
 
 // #1770: Match live questions before deleted ones, then check any choices against the offered pairs.
@@ -104,6 +106,7 @@ export interface ImportPlan extends Plan {
   /** Row details live on the in-memory plan, not in the operation journal (#1771). */
   rowSteps: { before?: Question; after: Question; restored?: boolean; reason?: string }[];
   matches: Map<number, string>;
+  live: Question[];
   rowDigest: string;
   /** Status cells the import cannot apply (#1931). */
   unreadStatus: string[];
@@ -153,7 +156,8 @@ export const ImportQuestions = define({
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
     const c = { at: ctx.at, actor: ctx.actor };
-    const originals = new Map(dealQuestions(state, d.id).map((q) => [q.id, q]));
+    const live = dealQuestions(state, d.id);
+    const originals = new Map(live.map((q) => [q.id, q]));
     const work = new Map<string, Question>(originals);                 // current state of every question as rows apply
     const findings = new Map<string, Finding>(); const findingOriginals = new Map<string, Finding>();
     const created: string[] = []; const audit: AuditDraft[] = [];
@@ -161,9 +165,9 @@ export const ImportQuestions = define({
     const numbers = new Map([...work.values()].map((q) => [q.n, q.id])); const editedNoted = new Set<string>();
     let maxN = nextQuestionNumber(state, d.id) - 1;                    // deleted questions keep their numbers
     // a deleted question a row matches is brought back rather than copied
-    const { buried, gone } = deletedQuestions(state, d.id);
+    const gone = deletedQuestions(state, d.id);
     const rowDigest = sha256(JSON.stringify([d.id, input.rows.map((row) => ImportRowSchema.parse(row))]));
-    const matches = importMatches(input, [...originals.values()], gone, rowDigest);
+    const matches = importMatches(input, live, gone, rowDigest);
     if (!matches.ok) return matches;
     const matchOf = matches.value;
     // Derive new ids from the deal and row identity so two PCs importing the same list create the same records.
@@ -196,7 +200,7 @@ export const ImportQuestions = define({
         const n = numbers.has(buriedQuestion.n) ? ++maxN : buriedQuestion.n;
         existing = { ...buriedQuestion, n };
         numbers.set(n, id);
-        restored.push(buried.find((t) => t.id === id)!);
+        restored.push(state.tombstones[id]);
         audit.push({ kind: 'restored', recordId: id, dealId: d.id, text: 'Brought back by import' });
       }
       let q: Question;
@@ -261,7 +265,7 @@ export const ImportQuestions = define({
 
     return ok(finishImport(state, input, ctx, {
       originals, work, findings, findingOriginals, created, restored, audit,
-      preview: { matches: matchOf, rowDigest, unreadStatus, rowSteps },
+      preview: { matches: matchOf, live, rowDigest, unreadStatus, rowSteps },
     }));
   },
 });
@@ -274,7 +278,7 @@ type ImportWrites = {
   created: string[];
   restored: Tombstone[];
   audit: AuditDraft[];
-  preview: Pick<ImportPlan, 'matches' | 'rowDigest' | 'unreadStatus' | 'rowSteps'>;
+  preview: Pick<ImportPlan, 'matches' | 'live' | 'rowDigest' | 'unreadStatus' | 'rowSteps'>;
 };
 
 // #1931: The question changes, retained responses and Undo are committed together.
@@ -383,25 +387,6 @@ export const RevertImport = define({
     });
   },
 });
-
-/** A retained import that changed no records has a receipt, but must not replace the last real Undo. */
-function unchangedImport(operation: Operation): boolean {
-  return operation.state === 'succeeded' && operation.targets.length === 0 && !!operation.results
-    && Object.keys(operation.results).length === 0;
-}
-
-/**
- * This PC's most recent import into the deal, while it has not been undone: what "Undo last import" in the Q&A menu takes
- * back, at any time after. Only the last one, and only from the journal of the PC that made it.
- * Null while the latest real import is pending or undone. An unchanged import leaves the previous Undo available.
- */
-export function lastImport(state: Pick<State, 'ops'>, dealId: string): Operation | undefined {
-  const last = Object.values(state.ops).filter((operation) => operation.command === 'ImportQuestions'
-    && (operation.state === 'succeeded' || operation.state === 'pending') && !unchangedImport(operation)
-    && (operation.input as { dealId?: string } | undefined)?.dealId === dealId)
-    .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id))[0];
-  return last?.state === 'succeeded' && !last.undoneBy && last.inverse?.command === 'RevertImport' && last.results ? last : undefined;
-}
 
 // #1931: When partial Undo leaves a question alone, keep its old response in Deleted.
 function unchangedDisplacements(state: State, entries: string[], changed: Set<string>, left: Set<string>) {

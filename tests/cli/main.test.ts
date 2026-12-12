@@ -27,7 +27,7 @@ test('a deal-scoped command with no deal says how to choose one and sends nothin
 test('deals pages like any list, with each deal numbered by its place in the whole list', async () => {
   const { go, out, wrote } = setup();
   expect(await go('deals', '--page', '2')).toBe(0);
-  expect(wrote('ListDeals').at(-1)?.input).toEqual({ page: 2 });
+  expect(wrote('ListDeals').map(({ input }) => input)).toEqual([{ page: 1 }, { page: 2 }, { page: 3 }]);
   const text = out.join('');
   expect(text).toContain('number=26 id=d_23');
   expect(text).toContain('Page 2 of 3 (60 in all)');
@@ -487,4 +487,23 @@ test('a file flag on a command that reads none is named as typed', async () => {
   const { go, err } = setup();
   expect(await go('deals', '-f', 'a.pdf')).toBe(2);
   expect(err.join('')).toContain('drop -f');
+});
+
+test('unscoped usage and available deals skip the personal deal list', async () => {
+  const catalogRows = [
+    { name: 'usage', aliases: [], entries: ['Usage'] },
+    { name: 'deals', aliases: [], entries: ['ListAvailableDeals'] },
+  ];
+  const cli = setup({
+    rows: catalogRows,
+    descriptions: [
+      ...descriptions,
+      { name: 'Usage', description: 'Usage', inputSchema: { properties: { dealId: { type: 'string' } } } },
+      { name: 'ListAvailableDeals', description: 'Available deals', inputSchema: { properties: {} } },
+    ],
+    reply: () => action({ items: [], page: 1, pages: 0, total: 0 }),
+  });
+  expect(await cli.go('usage')).toBe(0);
+  expect(await cli.go('deals')).toBe(0);
+  expect(cli.wrote('ListDeals')).toHaveLength(0);
 });

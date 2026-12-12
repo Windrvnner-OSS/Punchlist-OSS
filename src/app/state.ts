@@ -1,4 +1,5 @@
 /** Application state and selectors for deal records and the local interface. */
+import { maxOf } from '../domain/extrema';
 import { plainCited } from '../domain/citedValue';
 import { modelLeftWorkstreamBlank } from '../domain/workstreams';
 import { workstreamFor } from './checklistWorkstream';
@@ -214,15 +215,26 @@ export const initialState = (can = capabilities()): State => ({
   },
 });
 
+export const byQuestionNumber = (first: Question, second: Question) => first.n - second.n;
+
+export const byFindingDate = (first: Finding, second: Finding) =>
+  second.raisedAt.localeCompare(first.raisedAt) || first.id.localeCompare(second.id);
+
 export const dealQuestions = (s: State, dealId: string): Question[] =>
-  Object.values(s.questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
+  Object.values(s.questions).filter((q) => q.dealId === dealId).sort(byQuestionNumber);
 
 /** One past the highest number the deal has used, counting deleted questions too: a number is never handed out twice. */
-export const nextQuestionNumber = (s: State, dealId: string): number =>
-  Math.max(0, ...dealQuestions(s, dealId).map((q) => q.n), ...Object.values(s.tombstones).filter((t) => t.kind === 'question' && t.dealId === dealId).map((t) => Number((t.snapshot as { n?: number } | undefined)?.n) || 0)) + 1;
+export function nextQuestionNumber(s: State, dealId: string): number {
+  const live = maxOf(Object.values(s.questions), (question) => question.dealId === dealId ? question.n : 0, 0);
+  const deleted = maxOf(Object.values(s.tombstones), (note) => {
+    if (note.kind !== 'question' || note.dealId !== dealId) return 0;
+    return Number((note.snapshot as { n?: number } | undefined)?.n) || 0;
+  }, live);
+  return deleted + 1;
+}
 
 export const dealFindings = (s: State, dealId: string) =>
-  Object.values(s.findings).filter((f) => f.dealId === dealId).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt) || a.id.localeCompare(b.id));
+  Object.values(s.findings).filter((f) => f.dealId === dealId).sort(byFindingDate);
 
 /** Why a deal cannot be deleted just now, or null: changes to it from another PC are still held back, and deleting it
  * would lose them. */
@@ -301,7 +313,10 @@ export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabe
  * "10 of 12" in the queue is the tenth row of the list.
  */
 export function groupedFindings(s: State, dealId: string) {
-  const findings = dealFindings(s, dealId);
+  return groupFindings(dealFindings(s, dealId));
+}
+
+export function groupFindings(findings: Finding[]) {
   const label = workstreamGrouper(findings.map(workstreamHead));
   const head = (finding: Finding) => label(workstreamHead(finding));
   const rank = (finding: Finding) => Number(finding.updated && finding.status === 'open');
@@ -311,7 +326,6 @@ export function groupedFindings(s: State, dealId: string) {
   return { findings: sorted, head };
 }
 
-export const listedFindings = (s: State, dealId: string): Finding[] => groupedFindings(s, dealId).findings;
 /**
  * How a checklist item stands (linking design, sections 10 and 12). The backend says what the check came to; for an
  * item whose check raised a finding, the finding as it stands now decides: open, or in two versions, keeps the item

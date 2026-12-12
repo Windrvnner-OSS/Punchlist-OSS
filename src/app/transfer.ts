@@ -12,7 +12,7 @@ import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { describeCellChange } from '../domain/importedCells';
 import { IMPORT_FIELDS } from '../domain/importExport';
-import { type State, dealQuestions } from './state';
+import type { State } from './state';
 import type { Question } from '../domain/model';
 import {
   questionsSheet, bareDateColumns, fitCells, suggestMapping, sameText, sameWords,
@@ -180,7 +180,7 @@ export function previewImport(
 }
 
 export function importPreviewOf(state: State, input: ImportInput, plan: ImportPlan): ImportPreview {
-  const rows = importOutcomeRows(state, input, plan);
+  const rows = importOutcomeRows(input, plan);
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
   const cellChanges = retainedCellChanges(state, plan);
   return {
@@ -220,10 +220,9 @@ export function importFieldChanges(rows: ImportPreviewRow[], includeRestored = f
 }
 
 export function importOutcomeRows(
-  state: State, input: Pick<ImportInput, 'dealId' | 'rows'>, plan: ImportPlan,
+  input: Pick<ImportInput, 'rows'>, plan: ImportPlan,
 ): ImportPreviewRow[] {
-  const live = dealQuestions(state, input.dealId);
-  const suggestions = suggestMatches(input.rows, live, plan.matches, plan.rowDigest);
+  const suggestions = suggestMatches(input.rows, plan.live, plan.matches, plan.rowDigest);
   return plan.rowSteps.map((step, index) =>
     importOutcomeRow(input.rows[index], lineOf(input.rows[index], index), step, suggestions.get(index)));
 }

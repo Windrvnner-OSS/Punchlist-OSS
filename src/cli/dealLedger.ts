@@ -52,8 +52,16 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
       return failedWith('deal numbers could not be read', error);
     }
     if (!ledger.ok) return ledger;
-    const added = listed.filter((deal) => !ledger.value.ids.includes(deal.id)).map((deal) => deal.id);
-    const order = [...ledger.value.ids, ...added];
+    const order = ledger.value.ids;
+    const numbers = new Map<string, number>();
+    for (const [index, id] of order.entries()) {
+      if (!numbers.has(id)) numbers.set(id, index + 1);
+    }
+    const added = listed.filter((deal) => !numbers.has(deal.id)).map((deal) => deal.id);
+    for (const id of added) {
+      order.push(id);
+      if (!numbers.has(id)) numbers.set(id, order.length);
+    }
     if (added.length > 0) {
       try {
         folder.publishExclusive(ledgerName(ledger.value.generation + 1), JSON.stringify(order));
@@ -65,7 +73,7 @@ export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[
         return failedWith('deal numbers could not be saved', error);
       }
     }
-    const numbered = listed.map((deal) => ({ ...deal, number: order.indexOf(deal.id) + 1 }));
+    const numbered = listed.map((deal) => ({ ...deal, number: numbers.get(deal.id)! }));
     return ok(numbered.sort((a, b) => a.number - b.number));
   }
 }
