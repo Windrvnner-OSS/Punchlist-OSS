@@ -300,6 +300,35 @@ describe('the file store', () => {
     sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
   });
 
+  it('keeps the entire workbook and CSV upload bytes unchanged', async () => {
+    const expected = [
+      'Sheet "Debt & Cash"\nItem\tValue\nSenior\t412.5',
+      'Comments\nDebt & Cash!A1 by Reviewer & Co: Legacy1 & first\tnext\nline\n'
+        + 'Debt & Cash!B3 by Thread author on 2026-01-01T12:00:00Z: Threadmarker1\n'
+        + 'Debt & Cash!B3 by Thread author on 2026-01-01T12:00:00Z: Threadmarker2',
+    ].join('\n\n');
+    const uploads: { name: string; bytes: Uint8Array }[] = [];
+    const { service } = modelService({
+      service: 'north', address: 'https://north.example.test', token: tokenHolder({ token: 'test-token' }), convert,
+      fetch: async (_input, request) => {
+        expect(request?.method).toBe('POST');
+        const body = request?.body;
+        if (!(body instanceof FormData)) throw new Error('Expected a multipart upload');
+        const file = body.get('file');
+        if (!(file instanceof File)) throw new Error('Expected a file in the upload');
+        uploads.push({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+        return Response.json({ id: 'file', status: 'processed' });
+      },
+    });
+    const csv = text('a,b\r\n1,"line 1\r\nline 2"\r\n');
+    await service.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) });
+    await service.upload({ name: 'Model.csv', bytes: csv });
+    expect(uploads).toEqual([
+      { name: 'Model.xlsx.txt', bytes: text(expected) },
+      { name: 'Model.csv', bytes: csv },
+    ]);
+  });
+
   it('uploads the spreadsheet grid and comments as a text file through the model service', async () => {
     const { north, holder } = await setUp();
     const { service } = modelService({ service: 'north', address: north.address, token: holder, convert });

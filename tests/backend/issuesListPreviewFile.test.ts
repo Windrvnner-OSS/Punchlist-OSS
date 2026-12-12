@@ -11,3 +11,11 @@ it('prepares a Word issues list as a PDF without recording an attachment', async
   expect(new TextDecoder().decode(pdf.subarray(0, 8))).toBe('%PDF-1.4');
   expect(docs.records('deal')).toEqual([]);
 });
+
+it('sends a PDF issues list as it is, whole', async () => {
+  const { docs } = pc(tmp(), 'preview');
+  const pdf = new TextEncoder().encode('%PDF-1.4 issues list');
+  const source = docs.wantedPreview({ docId: idOf(pdf), doc: 'Issues.pdf' }, pdf);
+  expect(source.name).toBe('Issues.pdf');
+  expect(await source.read()).toEqual(pdf);
+});

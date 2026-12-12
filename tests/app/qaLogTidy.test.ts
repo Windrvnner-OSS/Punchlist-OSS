@@ -1,6 +1,7 @@
 // A Q&A log update whose working files are held by another program as it tidies up (a sync client uploading the new
-// version, say) is still a save: it says so, records what it wrote, and the files left behind go at a later update.
+// version, say) is still a save: it says so, records what it wrote, and a later update leaves those files alone.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
+import { isRetainedStagingFolder } from '../../src/backend/temporaryFile.mjs';
 import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
@@ -20,7 +21,7 @@ import { dealQuestions, FIRM } from '../../src/app/state';
 import { keepImportedLog, updateQaLog, logOf } from '../../src/app/qaLog';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { temporaryFixtureName } from '../backend/qaLogWorkingFiles';
+import { datedWorkbookNames, temporaryFixtureName } from '../backend/qaLogWorkingFiles';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -69,12 +70,16 @@ const later = () => {
   vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs >= t0 ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
 };
 const isWorkingFile = (name: string) => /^~qa-log-.*\.(tmp|old)$/.test(name);
-const leftovers = (folder: string) => fs.readdirSync(folder).filter(isWorkingFile);
+const leftovers = (folder: string) => fs.readdirSync(folder).flatMap((name) => {
+  if (isWorkingFile(name)) return [name];
+  if (!isRetainedStagingFolder(name)) return [];
+  return fs.readdirSync(path.join(folder, name)).map((file) => path.join(name, file));
+});
 
 describe('a Q&A log update whose working files are busy as it tidies up', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('says it saved, records what it wrote, and the next update brings a corrected answer in; what was left goes then', async () => {
+  it('records the save and a later correction while leaving earlier busy working files alone', async () => {
     const { folder, store, dealId, q5 } = await setup();
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v1' });
     // the working file and the version moved aside are each held once, as the save tries to remove them
@@ -83,21 +88,27 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
       if (isWorkingFile(path.basename(String(file)))) throw busy();
       return rm(file, options);
     });
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(from).endsWith('.old')) throw busy();
+      rename(from, to);
+    });
     const first = await updateQaLog(store, dealId);
     expect(first.kind).toBe('updated');
     expect(row(folder, 5)).toBe(`5,${text(5)},Answer v1`);
     expect(logOf(store, dealId)!.last!.sent![q5.id]).toMatchObject({ response: 'Answer v1' });   // what was written is recorded
-    expect(leftovers(folder).map((n) => n.slice(-4)).sort()).toEqual(['.old', '.tmp']);
+    const held = leftovers(folder);
+    expect(held.map((n) => n.slice(-4)).sort()).toEqual(['.old', '.tmp']);
     vi.restoreAllMocks();
 
-    // corrected in the app; at the next update, a minute later or more, the correction reaches the log and what was left goes
+    // After a minute the correction reaches the log, and the earlier files remain.
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v2 (corrected)' });
     later();
     const second = await updateQaLog(store, dealId);
     expect(second).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
     expect(row(folder, 5)).toBe(`5,${text(5)},Answer v2 (corrected)`);
-    expect(leftovers(folder)).toEqual([]);
-    expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);   // both versions replaced are kept, dated
+    expect(leftovers(folder)).toEqual(expect.arrayContaining(held));
+    expect(datedWorkbookNames(path.join(folder, '01. Archive'))).toHaveLength(2);
   }, processTimeout);
 
   it('says it saved, and records what it wrote, when this PC\'s own scratch folder for the update can\'t be removed', async () => {
