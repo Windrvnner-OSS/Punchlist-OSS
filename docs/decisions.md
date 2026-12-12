@@ -548,6 +548,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Places must be in the grid sent for their round. Upload-and-index routes retain the full grid and comments (#2248).
 - Decision: Very large issues lists (around 100,000 rows) get no special handling; they read through the same range
   method as every other workbook. This is a known limit (#2248).
+- Decision: Spreadsheets are read by the outline, a first range and ranges the model names. There is no code
+  sandbox for spreadsheets and no full-text send of a large workbook (#2248).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
