@@ -25,7 +25,7 @@ export const describeFields = () =>
   '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
   + '"keywords": the terms someone would search for to find it. Include the other '
   + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
-  + 'these words.\n'
+  + 'these words. Include defined abbreviations and their expanded forms from the document.\n'
   + '"version" and "date": the version and date written inside the document, each as an object with numeric '
   + '"page" and exact "quote", or null if absent. Use the document itself and leave the words as written.';
 

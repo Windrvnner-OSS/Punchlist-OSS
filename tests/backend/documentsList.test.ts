@@ -225,7 +225,7 @@ describe('the attached folder when a data-room folder has the same name (#1678)'
     const root = room().root;
     const line = (docId: string, name: string, place: { folder: string; rel: string }) => ({
       v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId, hash: `h${docId}`, name, size: 100,
-      words: ['alpha'], ...place,
+      words: [docId === 'doc_1' ? 'unrelated' : 'alpha'], ...place,
     });
     keepLines(root, [
       line('doc_1', 'Credit.pdf', { folder: path.join(root, dataRoomName), rel: 'Legal/Credit.pdf' }),

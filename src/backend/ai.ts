@@ -1552,8 +1552,8 @@ export function nodeAi(o: AiOptions) {
     const { familyJournal, familyView, appendFamily, wholeDocumentText, familyMarkup } = o.docs;
     if (!familyJournal || !appendFamily || !wholeDocumentText || !familyMarkup
       || halted() || o.docs.indexing?.(dealId) || familyRuns.has(dealId)) return;
-    // #2098 A family round yields to an active check and starts again on the next tick; it never queues behind one.
-    if (laneBusy(dealId)) return;
+    // #2098 An open check still owns the deal between batches and while waiting for sign-in.
+    if (mine.has(dealId) || laneBusy(dealId)) return;
     const run = descriptionWork(dealId, () =>
       familyRound({
         read: () => familyJournal(dealId),
