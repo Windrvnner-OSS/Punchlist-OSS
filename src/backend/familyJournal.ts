@@ -14,17 +14,22 @@ const scores = z.array(z.tuple([id, id, score])).refine((rows) => {
 });
 const version = z.object({
   id, renditions: ids.min(1), completeness: z.enum(['complete', 'partial']),
-  backing: z.object({ scope, original: id.nullable() }).optional(), attachments: ids.optional(),
+  backing: z.object({ scope, original: id.nullable(), originalPages: z.array(z.number().int().positive()).optional() })
+    .optional(),
+  attachments: ids.optional(),
 });
 const family = z.object({
   versions: z.array(version).min(1), latestVersionId: id.optional(),
   lastCompleteVersionId: id.optional(), attachments: ids.optional(),
 });
-const comparison = z.object({ candidate: id, scope, original: id.nullable(), clean: id.nullable() });
+const comparison = z.object({
+  candidate: id, scope, original: id.nullable(), clean: id.nullable(),
+  renditions: ids.min(2).max(2).optional(), bundle: id.optional(),
+});
 const outcome = z.object({
   kind: z.literal('family'), input: ids.min(2), fingerprint: id,
   families: z.array(family), comparisons: z.array(comparison), scores,
-  checkedMeaning: z.array(pair), comparisonCandidates: z.array(pair), gone: ids,
+  checkedMeaning: z.array(pair), comparisonCandidates: z.array(pair), unresolvedComparisons: ids.optional(), gone: ids,
   departureProof: z.array(z.object({ docId: id, evidence: id, content: id, places: ids })).optional(),
 });
 const batch = z.object({
@@ -38,6 +43,13 @@ const header = {
 export type FamilyOutcome = Omit<z.infer<typeof outcome>, 'families'> & {
   families: readonly import('./families').FamilyDecision[];
 };
+export type StoredComparison = z.infer<typeof comparison>;
+
+export function comparisonEntries(outcomes: readonly FamilyOutcome[] = []) {
+  return outcomes.flatMap(({ comparisons }) => comparisons.flatMap((record) =>
+    (record.renditions ?? [record.candidate]).map((candidate) => ({ ...record, candidate }))));
+}
+
 export type ScoreRows = z.infer<typeof scores>;
 export type FamilyObservation = FamilyOutcome | z.infer<typeof batch>;
 export type FamilyLine = FamilyObservation & { v: 1; pc: string; at: string; order?: number };
@@ -48,6 +60,7 @@ export const familyKey = (input: readonly string[]) => sha256(JSON.stringify([..
 function validOutcome(line: z.infer<typeof outcome>): boolean {
   const input = new Set(line.input);
   if (input.size !== line.input.length || line.gone.some((id) => !input.has(id))
+    || line.unresolvedComparisons?.some((id) => !input.has(id))
     || line.departureProof?.some(({ docId }) => !input.has(docId))) return false;
   const used = new Set<string>();
   for (const decision of line.families) {
@@ -66,8 +79,18 @@ function validOutcome(line: z.infer<typeof outcome>): boolean {
       }
     }
   }
-  return line.comparisons.every(({ candidate, original, clean }) =>
-    input.has(candidate) && (!original || input.has(original)) && (!clean || input.has(clean)))
+  const compared = new Set<string>();
+  return line.comparisons.every(({ candidate, original, clean, renditions, bundle }) => {
+    if (original && !input.has(original) || clean && !input.has(clean) || bundle && !input.has(bundle)) return false;
+    const members = renditions ?? [candidate];
+    if (members[0] !== candidate || new Set(members).size !== members.length) return false;
+    if (members.some((member) => !input.has(member) || compared.has(member)
+      || member === original || member === clean)) {
+      return false;
+    }
+    for (const member of members) compared.add(member);
+    return true;
+  })
     && line.scores.every(([left, right]) => input.has(left) && input.has(right))
     && [...line.checkedMeaning, ...line.comparisonCandidates].every(([left, right]) =>
       left !== right && input.has(left) && input.has(right));

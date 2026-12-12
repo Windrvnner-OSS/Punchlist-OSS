@@ -1,3 +1,4 @@
+import { pageOf } from '../domain/cite';
 /**
  * Step 3 of the third-party reports sweep (reports.ts): the standard model reads one report through for the issues it
  * raises, in one call, and each issue becomes a finding, unless a finding on the deal already covers it.
@@ -145,8 +146,8 @@ export class ReportRead {
   /** an issue a finding already covers raises none, whatever else the reply gives with it */
   async covered(row: Record<string, unknown>, f: Known) {
     // the report is a source of the finding that covers its issue, whoever raised it; a deleted one is left as it is
+    const places = f.deleted ? [] : await this.placed(row);
     if (!f.deleted) {
-      const places = await this.placed(row);
       if (!this.acceptFindingLink(f, places)) return;
       await this.cite(f.id, places);
     }
@@ -155,7 +156,7 @@ export class ReportRead {
     const own = f.report === this.rec.docId;
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
     // an own finding from an earlier try of this read is older-only too, when the current draft does not raise it
-    if (own || this.k.family?.(this.rec.docId)?.currentRenditions) this.markPastOnly(row, f.id);
+    if (own || this.k.family?.(this.rec.docId)?.currentRenditions) this.markPastOnly(row, f.id, places);
   }
 
   private acceptFindingLink(finding: Known | undefined, sources: Source[]): boolean {
@@ -206,15 +207,14 @@ export class ReportRead {
     const id = k.newId();
     if (!(await k.raise(id, issue))) return false;
     this.issues.push({ title, finding: id });
-    this.markPastOnly(row, id);
+    this.markPastOnly(row, id, fitted.sources);
     return true;
   }
 
   /** #1802: A current draft may have been read before the draft reporting an older issue. */
-  private markPastOnly(row: Record<string, unknown>, finding: string): void {
+  private markPastOnly(row: Record<string, unknown>, finding: string, sources: Source[]): void {
     if (row.pastOnly !== true || this.currentRenditions.includes(this.rec.docId)) return;
-    const family = this.k.family?.(this.rec.docId);
-    if (family?.latestBacking?.scope === 'partial') return;
+    if (!this.coversPriorIssue(sources)) return;
     const reads = this.before.filter(({ doc }) => this.currentRenditions.includes(doc));
     if (this.currentRenditions.length && reads.length === this.currentRenditions.length
       && !reads.some(({ issues }) => issues.some((issue) => (issue.finding ?? issue.covered) === finding))) {
@@ -239,7 +239,7 @@ export class ReportRead {
   }
 
   /** what the reply says beside its issues: who wrote the report, and which of the earlier draft's it drops */
-  heard(reply: Record<string, unknown>) {
+  heard(reply: Record<string, unknown>, known: readonly Known[] = []) {
     const said = reply.advisor;
     const advisor = typeof said === 'string' && said.trim() ? said : '';
     if (advisor && !this.advisor) this.advisor = advisor;
@@ -254,11 +254,20 @@ export class ReportRead {
     this.current = representative && this.currentRenditions.includes(representative) ? representative
       : [...this.currentRenditions].sort()[0] ?? null;
     if (family && !this.currentRenditions.includes(this.rec.docId)) return;
-    if (family?.latestBacking?.scope === 'partial') return;
     for (const tag of modelStrings(reply, 'dropped')) {
       const finding = this.priorIssue(tag)?.finding;
-      if (finding && this.canDrop(finding)) this.dropped.add(finding);
+      const places = known.find(({ id }) => id === finding)?.evidence?.sources ?? [];
+      if (finding && this.coversPriorIssue(places) && this.canDrop(finding)) this.dropped.add(finding);
     }
+  }
+
+  private coversPriorIssue(sources: readonly Source[]) {
+    const backing = this.k.family?.(this.rec.docId)?.latestBacking;
+    if (backing?.scope !== 'partial') return true;
+    return sources.length > 0 && sources.every(({ docId, loc }) => {
+      const page = pageOf(loc);
+      return docId === backing.original && page !== null && backing.originalPages?.includes(page);
+    });
   }
 
   private canDrop(finding: string): boolean {
@@ -479,7 +488,7 @@ async function readReport(
   if (got.cut) await raiseBeforeCut(r, got, known);
   if (!got.reply || !hasIssuesOrIsNotReport(got.reply)) return null;
   if (notReport(got.reply)) return 'not';
-  r.heard(got.reply);
+  r.heard(got.reply, known);
   if (!(await r.takeAll(listOf(got.reply.issues), known))) return null;
   return finish(r, last);
 }

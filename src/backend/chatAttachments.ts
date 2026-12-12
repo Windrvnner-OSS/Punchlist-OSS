@@ -14,7 +14,9 @@ export function chatAttachments(
   shut?: ReadonlyMap<string, string>,
 ): Sent[] {
   return mine.filter((doc) => {
-    const clean = cleanIdOf(pairs.get(doc.rec.docId));
+    const pair = pairs.get(doc.rec.docId);
+    if (pair === null) return false;
+    const clean = cleanIdOf(pair);
     if (!missingCleanDraft(clean, (id) => !!ids[id])) return !!ids[doc.rec.docId];
     const record = records.get(clean);
     const name = retryPath(doc);

@@ -34,6 +34,7 @@ interface FamilyEdge {
 export interface ComparisonBacking {
   scope: 'full' | 'partial';
   original: string | null;
+  originalPages?: readonly number[];
 }
 
 export interface FamilyVersion {
@@ -143,12 +144,12 @@ function decidedFamily(decision: FamilyDecision, byId: ReadonlyMap<string, Famil
     return [{ ...version, renditions, attachments }];
   });
   const drafts = versions.flatMap(({ renditions }) => renditions.map((id) => byId.get(id)!));
-  if (drafts.length < 2 || drafts.every(({ gone }) => gone)) return [];
+  const latest = versions.find(({ id }) => id === decision.latestVersionId);
+  if ((drafts.length < 2 && !latest?.backing) || drafts.every(({ gone }) => gone)) return [];
   const storedSizes = new Map(decision.versions.map(({ id, renditions }) => [id, renditions.length]));
   const unchanged = versions.length === decision.versions.length
     && versions.every(({ id, renditions }) => storedSizes.get(id) === renditions.length);
-  const latest = versions.find(({ id }) => id === decision.latestVersionId);
-  const latestVersionId = unchanged && latest?.renditions.some((id) => !byId.get(id)?.gone)
+  const latestVersionId = (unchanged || latest?.backing) && latest?.renditions.some((id) => !byId.get(id)?.gone)
     ? latest.id : undefined;
   const lastComplete = versions.find(({ id, completeness, renditions }) => id === decision.lastCompleteVersionId
     && completeness === 'complete' && renditions.some((docId) => !byId.get(docId)?.gone));

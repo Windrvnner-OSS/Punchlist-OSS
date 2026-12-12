@@ -4,7 +4,6 @@ import path from 'node:path';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { ordinaryDocumentReply } from './documentReplies';
-import { subjectIn } from './relationReadFixture';
 import { markedAgainst } from './comparisonFixture';
 import { expectFencedEvidence, fenced, fencedPattern } from './fence';
 import {
@@ -2146,7 +2145,7 @@ function realFolderStandIn() {
 }
 
 function expectRealFolderReads(svc: StandInService, records: ReturnType<AiDocs['records']>) {
-  // Indexing counts words and page numbers (#1147). All three PDFs get described and clear the #434 gate.
+  // Indexing counts words and page numbers (#1147). The family round uses bulk checks.
   const pageNumbers = (count: number) => Array.from({ length: count }, (_, index) => String(index + 1)).sort();
   expect(records.map((record) => [record.rel, record.pages, record.words, record.summary])).toEqual([
     ['01 Finance/Credit Agreement.pdf', 20, ['facility', ...pageNumbers(20)], 'This is Credit Agreement.pdf.'],
@@ -2156,8 +2155,7 @@ function expectRealFolderReads(svc: StandInService, records: ReturnType<AiDocs['
   expect(svc.uploads).toBe(3);
   expect(svc.calls.filter(({ prompt }) => prompt.startsWith('Describe'))).toHaveLength(3);
   const reads = svc.calls.filter(({ prompt }) => prompt.startsWith('Judge document relations.'));
-  expect(reads.map(({ prompt }) => subjectIn(prompt)).sort()).toEqual(records.map(({ docId }) => docId).sort());
-  expect(records.map(({ relations }) => relations?.same)).toEqual([[], [], []]);
+  expect(reads).toHaveLength(0);
 
   // The menu was uploaded for description, not sent for the check or chat's lock-up reads (#1162).
   const menu = [...svc.files].find(([, file]) => fromStoreName(file.name)?.name === 'Lunch menu.pdf');

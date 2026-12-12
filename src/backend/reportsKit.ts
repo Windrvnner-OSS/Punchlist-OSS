@@ -22,7 +22,7 @@ import type { DocRecord } from './documents';
 import { draftOf, families, type Family, type FamilyDecision } from './families';
 import { familyBlock, latestFamilyVersion, visibleFamily } from './familyClues';
 import type { LinkRead } from './familyLinks';
-import { isBlackline, type ReportPairs } from './blacklines';
+import type { ComparisonPairs } from './blacklines';
 import { WORD_OLD, WORD_XML } from './officeText';
 import { doubled } from './retry';
 import type { Known, Issue } from './reports';
@@ -126,8 +126,11 @@ export function readAsk(
     ? 'Use the current renditions listed in the family block. Issues raised in any listed rendition are current.'
     : 'Use the chosen current draft when named. Otherwise decide which draft is current from the family clues. '
       + 'State its document id as "current", or null when unclear.';
-  const allowDrops = family?.latestBacking?.scope !== 'partial';
-  const coverage = allowDrops
+  const backing = family?.latestBacking;
+  const allowDrops = backing?.scope !== 'partial' || !!backing.originalPages?.length;
+  const coverage = backing?.scope === 'partial' && allowDrops
+    ? `Check earlier-only issues only on original pages ${backing.originalPages?.join(', ')} covered here.`
+    : allowDrops
     ? 'When reading another version and prior results include the current version, use "pastOnly": true '
       + 'on a new or covered issue only if the current version no longer raises it.'
     : 'Partial comparison coverage cannot establish that an issue is gone or older-only.';
@@ -252,17 +255,17 @@ interface Candidates {
   /** documents in a folder this person may not open */
   shut: { has: (docId: string) => boolean };
   /** blacklines: a comparison of two drafts */
-  blacklines: ReportPairs;
+  blacklines: ComparisonPairs;
   pending?: ReadonlySet<string>;
 }
 
-function reportSource(record: DocRecord, pairs: ReportPairs, backingIds: ReadonlySet<string>, family?: Family) {
+function reportSource(record: DocRecord, pairs: ComparisonPairs, backingIds: ReadonlySet<string>, family?: Family) {
   const id = record.docId;
-  if (!pairs.has(id)) return !backingIds.has(id) && !isBlackline(record);
+  if (!pairs.has(id)) return !backingIds.has(id);
   const pair = pairs.get(id);
   const latest = family && latestFamilyVersion(family);
-  return !!(pair && typeof pair === 'object' && pair.kind === 'backing' && latest?.backing
-    && pair.versionId === latest.id && latest.renditions.includes(id));
+  if (!pair || typeof pair !== 'object' || !latest?.backing) return false;
+  return pair.versionId === latest.id && latest.renditions.includes(id);
 }
 
 /** Every readable revision remains a report candidate and sees the other revisions' prior results (#1802). */

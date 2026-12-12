@@ -1,3 +1,4 @@
+import type { ComparisonPairs } from './blacklines';
 import type { FamilyDecision } from './families';
 /**
  * A deal's documents as the check agent's tree tools see them (agentTree.ts): what this person may open, with each
@@ -26,7 +27,7 @@ interface TreeKitInput {
   /** the documents out of reach because a folder they are in may not be opened, each with that folder */
   shut: Map<string, string>;
   /** each blackline's clean draft's id; false when it stands alone (blacklines.ts) */
-  clean: Map<string, string | false>;
+  clean: ComparisonPairs;
   /** a document's path from the data room's own folder, name last */
   where(rec: DocRecord): string;
   describe?(docIds: string[]): void;
@@ -51,7 +52,9 @@ export interface TreeKit {
 /** the ids a person cannot reach: documents in a closed folder, and blacklines whose clean draft is in one */
 function hiddenIds(input: TreeKitInput): Set<string> {
   const hidden = new Set(input.shut.keys());
-  for (const [id, clean] of input.clean) if (typeof clean === 'string' && input.shut.has(clean)) hidden.add(id);
+  for (const [id, clean] of input.clean) {
+    if (clean === null || (typeof clean === 'string' && input.shut.has(clean))) hidden.add(id);
+  }
   return hidden;
 }
 

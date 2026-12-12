@@ -1,6 +1,8 @@
 import type { DocRecord } from './documents';
 import { selectEvidence, type EvidenceDocuments } from './evidenceSelection';
 import { cleanDrafts, cleanIdOf, type ComparisonPairs } from './blacklines';
+import type { FamilyOutcome } from './familyJournal';
+import type { LinkRead } from './familyLinks';
 import type { FamilyDecision } from './families';
 import { reassessmentBatches } from './reassessReads';
 
@@ -11,9 +13,10 @@ type Documents = EvidenceDocuments & {
 /** #1430: The journal keeps the identity of a clean draft even when it cannot be read. */
 export function retainedComparisonPairs(
   docs: EvidenceDocuments, dealId: string, decisions?: readonly FamilyDecision[],
+  outcomes?: readonly FamilyOutcome[], links?: readonly LinkRead[],
 ) {
   const inventory = [...docs.all(dealId).values()].filter(({ name }) => name);
-  return cleanDrafts(inventory, decisions);
+  return cleanDrafts(inventory, decisions, outcomes, links);
 }
 
 export function comparisonDrafts(docs: EvidenceDocuments, dealId: string, pairs: ComparisonPairs) {
@@ -37,7 +40,7 @@ export function selectComparisonEvidence(
   const base = selectEvidence(docs, dealId, { explicit, candidates }, room);
   for (const { docId: id } of base.records) {
     const pair = pairs.get(id);
-    if (pair && typeof pair === 'object' && pair.original) originals.add(pair.original);
+    if (pair && typeof pair === 'object' && pair.originalDocId) originals.add(pair.originalDocId);
     const clean = explicit.includes(id) && cleanIdOf(pair);
     if (!clean) continue;
     const names = compared.get(clean) ?? [];
@@ -49,8 +52,9 @@ export function selectComparisonEvidence(
   const required = new Set([...explicit, ...compared.keys()]);
   const selected = selectEvidence(docs, dealId, { explicit: [...required], candidates }, room);
   const context = selectEvidence(docs, dealId, { explicit: openOriginals, candidates: [] }, 0).records;
-  const seen = new Set(selected.records.map(({ docId }) => docId));
-  selected.records.push(...context.filter(({ docId }) => !seen.has(docId)));
+  const ordered = new Map(context.map((rec) => [rec.docId, rec]));
+  for (const rec of selected.records) ordered.set(rec.docId, rec);
+  selected.records = [...ordered.values()];
   const described = (id: string, name: string) => {
     const dependents = compared.get(id);
     if (dependents) return `Comparison ${dependents.join(', ')} and clean draft ${name}`;

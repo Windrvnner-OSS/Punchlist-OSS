@@ -34,13 +34,19 @@ function pathOrders(left: Evidence, right: Evidence): Order[] {
   return orders;
 }
 
-export function strongOrders(left: Evidence, right: Evidence) {
+export function writtenOrders(left: Evidence, right: Evidence) {
   return [
     ...pathOrders(left, right),
     compare(left.statedDate, right.statedDate),
+    versionSequence(left.stated?.version?.quote, right.stated?.version?.quote),
+  ].filter((order) => order !== 0);
+}
+
+export function strongOrders(left: Evidence, right: Evidence) {
+  return [
+    ...writtenOrders(left, right),
     compare(left.metadata.created, right.metadata.created),
     compare(left.metadata.modified, right.metadata.modified),
-    versionSequence(left.stated?.version?.quote, right.stated?.version?.quote),
   ].filter((order) => order !== 0);
 }
 

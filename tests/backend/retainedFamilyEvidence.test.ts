@@ -17,13 +17,15 @@ function room(shut: string[] = []) {
 }
 
 it.each(['full', 'partial'] as const)('retains a readable %s original without a clean dependency', (scope) => {
-  const pairs = new Map<string, ComparisonPair>([['comparison', { kind: 'backing', scope, original: 'original' }]]);
+  const pairs = new Map<string, ComparisonPair>([['comparison', {
+    kind: 'comparisonBackedLatest', versionId: 'comparison', scope, originalDocId: 'original',
+  }]]);
   expect(comparisonDrafts(room(), 'deal', pairs).size).toBe(0);
   const open = selectComparisonEvidence(room(), 'deal', ['comparison'], [], pairs, 5);
-  expect(open.records.map(({ docId }) => docId)).toEqual(['comparison', 'original']);
+  expect(open.records.map(({ docId }) => docId)).toEqual(['original', 'comparison']);
   expect([...open.required]).toEqual(['comparison']);
   const candidate = selectComparisonEvidence(room(), 'deal', [], ['comparison'], pairs, 5);
-  expect(candidate.records.map(({ docId }) => docId)).toEqual(['comparison', 'original']);
+  expect(candidate.records.map(({ docId }) => docId)).toEqual(['original', 'comparison']);
   expect(open.describeMissing('original', 'Original.pdf')).toContain('original');
   const shut = selectComparisonEvidence(room(['original']), 'deal', ['comparison'], [], pairs, 5);
   expect(shut.records.map(({ docId }) => docId)).toEqual(['comparison']);

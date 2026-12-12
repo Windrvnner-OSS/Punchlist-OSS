@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type { ComparisonPair } from '../../src/backend/blacklines';
 import { expect, it } from 'vitest';
 import { applyFamilyLinks } from '../../src/backend/familyLinks';
 import { draftOf } from '../../src/backend/families';
@@ -66,8 +67,11 @@ it.each(['full', 'partial'] as const)('admits readable %s backing renditions and
   const backing = { scope, original: 'old' };
   const stored = { versions: [versions[0], { ...versions[1], backing }], latestVersionId: 'pdf',
     lastCompleteVersionId: scope === 'full' ? 'pdf' : 'old' };
-  const pairs = new Map<string, { kind: 'backing'; versionId: string } | false>([
-    ['pdf', { kind: 'backing', versionId: 'pdf' }], ['word', { kind: 'backing', versionId: 'pdf' }],
+  const pair: ComparisonPair = {
+    kind: 'comparisonBackedLatest', versionId: 'pdf', scope, originalDocId: 'old',
+  };
+  const pairs = new Map<string, ComparisonPair>([
+    ['pdf', pair], ['word', pair],
     ['attachment', false],
   ]);
   for (const [hidden, selected] of [[[], 'word'], [['word'], 'pdf'], [['word', 'pdf'], null]] as const) {
@@ -210,4 +214,34 @@ it('uses a chosen rendition when both sides are linked to the comparison', async
     ...read, link: { ...read.link, mode: 'linked' as const, family: 'family' },
   }));
   expect(familyCleanDraft('attachment', pairing, links)).toBe('word');
+});
+
+it.each([
+  { comparisonFirst: false, page: 2 },
+  { comparisonFirst: false, page: 3 },
+  { comparisonFirst: true, page: 2 },
+  { comparisonFirst: true, page: 3 },
+])('reconciles a partial comparison in either read order ($comparisonFirst, p. $page)', async (test) => {
+  const stored = {
+    versions: [versions[0], {
+      id: 'word', renditions: ['word'], completeness: 'partial' as const,
+      backing: { scope: 'partial' as const, original: 'old', originalPages: [2] },
+    }],
+    latestVersionId: 'word', lastCompleteVersionId: 'old',
+  };
+  const [family] = applyFamilyLinks(drafts, [], [stored]).families;
+  const source = { docId: 'old', doc: old.name, loc: `p. ${test.page}`, quote: 'Outstanding consent' };
+  const finding = { id: 'f1', title: 'Consent', report: 'old', evidence: { body: [], sources: [source] } };
+  const h = kit(docs, {
+    findings: new Map([['f1', finding]]),
+    answer: () => test.comparisonFirst
+      ? { issues: [{ covered: 'f1', pastOnly: true, sources: [{ doc: 'old', page: test.page, quote: source.quote }] }] }
+      : { issues: [], dropped: ['E1'] },
+  });
+  h.k.family = () => presence(family);
+  const before = test.comparisonFirst
+    ? [{ doc: 'word', advisor: '', issues: [] }]
+    : [{ doc: 'old', advisor: '', issues: [{ title: 'Consent', finding: 'f1' }] }];
+  const result = await read(h.k, test.comparisonFirst ? old : word, before, false);
+  expect(result).toMatchObject({ dropped: test.page === 2 ? ['f1'] : [] });
 });

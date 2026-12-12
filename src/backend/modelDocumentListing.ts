@@ -7,6 +7,7 @@ import type { DocRecord } from './documents';
 import { backingLabel } from './familyClues';
 import type { ChangeShare } from './limits';
 import { cleanIdOf, type Against, type ComparisonPairs } from './blacklines';
+import type { StoredComparison } from './familyJournal';
 import { docHandle } from './recordIds';
 import {
   prepareSources, presentSources, sourceKey,
@@ -16,6 +17,7 @@ import {
 interface Kinds {
   pairs: ComparisonPairs;
   against: ReadonlyMap<string, Against>;
+  comparisons?: readonly StoredComparison[];
 }
 
 type RetryPath = (doc: DealDoc) => string;
@@ -55,6 +57,7 @@ interface DealListing {
   retryPath: RetryPath;
   share: ChangeShare;
   chatEvidence: boolean;
+  shut?: ReadonlyMap<string, string>;
 }
 
 function byDeal(sent: Sent[]): Map<string, Sent[]> {
@@ -96,8 +99,18 @@ async function listDeal(
   comparisonNotices: string[],
 ) {
   const { id, mine, model, chatEvidence, spansDeals, retryPath, share } = input;
-  const shut = chatEvidence ? closedChatDocs(port, id, mine) : undefined;
-  const visible = shut?.size ? mine.filter(({ rec }) => !shut.has(rec.docId)) : mine;
+  const known = port.records(id);
+  const kinds = port.kinds(id, known);
+  const records = new Map([...(port.gone?.(id) ?? []), ...known].map((rec) => [rec.docId, rec]));
+  const originals = comparisonContext(mine, kinds.pairs);
+  const cleanIds = mine.flatMap(({ rec }) => cleanIdOf(kinds.pairs.get(rec.docId)) ?? []);
+  const sourceIds = new Set([...mine.map(({ rec }) => rec.docId), ...originals, ...cleanIds]);
+  const shut = port.shut?.(id, [...sourceIds]);
+  const requested = mine.filter(({ rec }) => !shut?.has(rec.docId) && kinds.pairs.get(rec.docId) !== null);
+  const context = known.filter(({ docId }) => originals.has(docId) && !shut?.has(docId));
+  const first = new Map(context.map((rec) => [rec.docId, { dealId: id, rec }]));
+  for (const doc of requested) first.set(doc.rec.docId, doc);
+  const visible = comparisonOrder(first, kinds);
   const ids = await port.load(id, visible.map(({ rec }) => rec), model, 'model', (source, reason) => {
     out.unavailable.set(sourceKey(source.dealId, source.rec.docId), reason);
   });
@@ -106,31 +119,55 @@ async function listDeal(
   const loaded = visible.filter(({ rec }) => ids[rec.docId]);
   if (loaded.length) port.describe(id, loaded.map(({ rec }) => rec.docId));
   const gone = port.gone?.(id) ?? [];
-  const known = port.records(id);
-  const records = new Map([...gone, ...known].map((rec) => [rec.docId, rec]));
-  const kinds = port.kinds(id, known);
   const attached = chatEvidence
-    ? chatAttachments(mine, ids, kinds.pairs, retryPath, records, comparisonNotices, shut)
+    ? chatAttachments(visible, ids, kinds.pairs, retryPath, records, comparisonNotices, shut)
     : loaded;
   if (!attached.length) return;
   const deal: DealListing = {
     id, ids, attached, records, kinds, gone: new Set(gone.map(({ docId }) => docId)),
     handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
-    retryPath, share, chatEvidence,
+    retryPath, share, chatEvidence, shut,
   };
   for (const doc of attached) await listDocument(port, deal, doc, out);
 }
 
-/** Check the clean dependency even when it is not among the requested files (#1430). */
-function closedChatDocs(port: ListingPort, dealId: string, docs: Sent[]) {
-  if (!port.shut) return undefined;
-  const { pairs } = port.kinds(dealId, port.records(dealId));
-  const ids = new Set(docs.map(({ rec }) => rec.docId));
-  for (const { rec } of docs) {
-    const clean = cleanIdOf(pairs.get(rec.docId));
-    if (clean) ids.add(clean);
+function comparisonContext(docs: Sent[], pairs: ComparisonPairs) {
+  return new Set(docs.flatMap(({ rec }) => {
+    const pair = pairs.get(rec.docId);
+    return pair && typeof pair === 'object' && pair.originalDocId ? [pair.originalDocId] : [];
+  }));
+}
+
+function comparisonOrder(docs: Map<string, Sent>, kinds: Kinds): Sent[] {
+  const ordered: Sent[] = [];
+  const byComparison = new Map(kinds.comparisons?.map((comparison) => [comparison.candidate, comparison]));
+  const groups = new Map<string, StoredComparison[]>();
+  for (const comparison of byComparison.values()) {
+    const { original, clean, bundle } = comparison;
+    if (!original && !clean && !bundle) continue;
+    const group = JSON.stringify([original, clean, bundle]);
+    const items = groups.get(group) ?? [];
+    items.push(comparison);
+    groups.set(group, items);
   }
-  return port.shut(dealId, [...ids]);
+  function add(id: string, paired = true) {
+    const doc = docs.get(id);
+    if (!doc) return;
+    docs.delete(id);
+    const details = byComparison.get(id);
+    const cleanId = cleanIdOf(kinds.pairs.get(id));
+    if (details?.original) add(details.original);
+    if (cleanId) add(cleanId);
+    const group = details && groups.get(JSON.stringify([details.original, details.clean, details.bundle]));
+    if (paired && group) {
+      for (const member of group) {
+        if (member.candidate === id) ordered.push(doc);
+        else add(member.candidate, false);
+      }
+    } else ordered.push(doc);
+  }
+  for (const id of docs.keys()) add(id);
+  return ordered;
 }
 
 async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out: Listing) {
@@ -155,14 +192,24 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
   }
   lines.push(...annotations);
   const pair = deal.kinds.pairs.get(rec.docId);
-  const backing = doc.reportBacking ?? (pair && typeof pair === 'object' ? pair : undefined);
+  const backing = doc.reportBacking ?? (pair && typeof pair === 'object'
+    ? { scope: pair.scope, original: pair.originalDocId } : undefined);
   if (backing) {
-    lines.push(`  ${id}: ${backingLabel(backing.scope)}. Cite it as comparison-backed evidence.`);
-    const original = backing.original && deal.attached.find(({ rec }) => rec.docId === backing.original);
+    const readAs = 'Cite it as a comparison reading. It cannot by itself establish a finding or its closure.';
+    lines.push(`  ${id}: ${backingLabel(backing.scope)}. ${readAs}`);
+    if (deal.kinds.against.get(rec.docId) !== 'own') {
+      lines.push('  The comparison does not establish that the marked differences are changes made in this deal.');
+    }
+    const original = backing.original && !deal.shut?.has(backing.original)
+      && deal.attached.find(({ rec }) => rec.docId === backing.original);
     if (original && deal.ids[original.rec.docId]) {
-      lines.push(`  Original context: ${deal.handle(original.rec.docId)}.`);
+      const text = `  Original context: ${deal.handle(original.rec.docId)}.`;
+      lines.push(text);
+      out.parts.push({ text, project: (gone) => gone.has(sourceKey(deal.id, original.rec.docId)) ? '' : text });
     }
   } else if (deal.kinds.pairs.has(rec.docId)) {
+    const scope = deal.kinds.comparisons?.find(({ candidate }) => candidate === rec.docId)?.scope;
+    if (scope) lines.push(`  ${id}: ${scope === 'full' ? 'Full comparison' : 'Changed pages only'}.`);
     lines.push(listBlackline(port, deal, doc, out));
   }
   const text = lines.join('\n');
@@ -178,9 +225,9 @@ function cleanDependency(deal: DealListing, comparison: DocRecord): PreparedSour
   const cleanId = cleanIdOf(deal.kinds.pairs.get(comparison.docId));
   if (!cleanId || (!deal.chatEvidence && deal.gone.has(cleanId))) return undefined;
   const sent = deal.attached.find(({ rec }) => rec.docId === cleanId);
-  const clean = deal.records.get(cleanId) ?? sent?.rec;
+  const clean = deal.shut?.has(cleanId) ? undefined : deal.records.get(cleanId) ?? sent?.rec;
   return {
-    docId: cleanId, name: clean?.name ?? cleanId, dependent: comparison.name,
+    docId: cleanId, name: clean?.name ?? 'Unavailable clean draft', dependent: comparison.name,
     attach: deal.chatEvidence || !!sent,
   };
 }
@@ -205,7 +252,7 @@ function listBlackline(port: ListingPort, deal: DealListing, doc: Sent, out: Lis
   const { docId } = doc.rec;
   const { kinds } = deal;
   const cleanId = cleanIdOf(kinds.pairs.get(docId));
-  const clean = cleanId ? deal.records.get(cleanId) : undefined;
+  const clean = cleanId && !deal.shut?.has(cleanId) ? deal.records.get(cleanId) : undefined;
   const render = (draft: DocRecord | undefined) =>
     blacklineLine(deal, doc, draft, kinds.against.get(docId) ?? 'unknown', port.pipeline);
   const text = render(clean);

@@ -1,0 +1,265 @@
+import { expect, it } from 'vitest';
+import { cleanDrafts } from '../../src/backend/blacklines';
+import { documentJournal } from '../../src/backend/documentJournal';
+import { familyRound, familyViews } from '../../src/backend/familyRound';
+import { Mem } from '../adapters/memRepo';
+
+const common = Array.from({ length: 40 }, (_, index) => 'clause' + index);
+const before = 'repayment eighteen months';
+const after = 'repayment twenty months';
+const pages = ['definitions and interpretation', common.join(' '), 'execution and signatures'];
+const texts: Record<string, string[]> = {
+  E: [...pages, before], C: [...pages, after], W: [...pages, after], F: [...pages, before + ' ' + after],
+  P: [after], Q: [before + ' ' + after],
+};
+
+async function run(ids: string[], options: { incomplete?: boolean; fail?: string; unknownOrder?: boolean } = {}) {
+  const shared = new Mem();
+  const journal = documentJournal({
+    shared, local: new Mem(), installId: 'office', clock: () => '2026-12-09T00:00:00Z',
+  });
+  for (const id of ids) {
+    const name = ({ E: 't.pdf', C: 'k.pdf', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf' })[id]!;
+    const quote = id === 'E' && !options.unknownOrder ? 'Edition 1' : 'Edition 2';
+    journal.append('deal', {
+      docId: id, hash: id, name, folder: 'Room', rel: name,
+      words: ['P', 'Q'].includes(id) ? ['repayment'] : [...common, 'repayment'],
+      pages: texts[id].length, properties: { Title: 'Facility', Author: 'Counsel' },
+      summary: 'Facility agreement', stated: { version: { quote, page: 1 } },
+      tracked: ['W', 'P'].includes(id) ? 2 : undefined,
+    });
+  }
+  const view = familyViews();
+  const reads: string[] = [];
+  await familyRound({
+    read: () => journal.read('deal'), append: (line) => journal.appendFamily('deal', line),
+    claim: async (keys) => keys, release: async () => {}, visible: async () => true, stopped: () => false,
+    sources: {
+      text: async (id) => {
+        reads.push(id);
+        if (id === options.fail) throw new Error('text unavailable');
+        return { text: texts[id].join(' '), pages: texts[id] };
+      },
+      markup: async (id) => ['W', 'P'].includes(id) ? {
+        tracked: 2, complete: !options.incomplete, passages: [{
+          before, after, changes: [
+            { kind: 'insert', by: '', at: '', text: after },
+            { kind: 'delete', by: '', at: '', text: before },
+          ],
+        }],
+      } : null,
+    },
+    model: async () => ({
+      input: 100_000, output: 10_000, recordInvented: () => {},
+      send: async () => ({ text: '{"decisions":{"families":[],"comparisons":[]}}' }),
+    }),
+  }, view);
+  const other = documentJournal({
+    shared, local: new Mem(), installId: 'home', clock: () => '2026-12-09T00:00:00Z',
+  });
+  return { result: view(journal.read('deal')), peer: view(other.read('deal')), reads };
+}
+
+it.each([
+  [['E', 'C', 'W', 'P'], 'C', 'C'],
+  [['E', 'W', 'P'], 'W', 'W'],
+  [['E', 'P'], 'P', 'E'],
+] as const)('records ordered comparison scopes and latest for %j', async (ids, latest, complete) => {
+  const { result, reads } = await run([...ids]);
+  const { comparisons } = result.outcomes[0];
+  expect(comparisons).toEqual(ids.filter((id) => id === 'W' || id === 'P').map((candidate) => ({
+    candidate, scope: candidate === 'W' ? 'full' : 'partial', original: 'E',
+    clean: ids.some((id) => id === 'C') ? 'C' : null,
+  })));
+  expect(result.decisions[0]).toMatchObject({ latestVersionId: latest, lastCompleteVersionId: complete });
+  expect(reads.sort()).toEqual([...ids].sort());
+});
+
+it('retains both verified standalone scopes without making a latest version', async () => {
+  const { result } = await run(['W', 'P']);
+  expect(result.outcomes[0].comparisons).toEqual([
+    { candidate: 'W', scope: 'full', original: null, clean: null, bundle: 'W' },
+    { candidate: 'P', scope: 'partial', original: null, clean: null, bundle: 'W' },
+  ]);
+  expect(result.decisions).toEqual([]);
+});
+
+it('projects a comparison-backed latest as a distinct pair with its original', () => {
+  expect(cleanDrafts([], [{
+    versions: [{ id: 'W', renditions: ['W'], completeness: 'complete', backing: { scope: 'full', original: 'E' } }],
+    latestVersionId: 'W',
+  }]).get('W')).toEqual({
+    kind: 'comparisonBackedLatest', versionId: 'W', originalDocId: 'E', scope: 'full',
+  });
+});
+
+it('pairs full and changed-pages PDF renditions through the same verified Word sides', async () => {
+  const { result } = await run(['E', 'W', 'F', 'P', 'Q']);
+  const decision = result.decisions[0];
+  expect(decision.latestVersionId).toBe('W');
+  expect(decision.versions.at(-1)).toMatchObject({
+    renditions: ['W', 'F'], completeness: 'complete',
+  });
+  expect(decision.versions[0].attachments).toEqual(['W', 'F', 'P', 'Q']);
+  expect(result.outcomes[0].comparisons).toEqual([
+    { candidate: 'W', scope: 'full', original: 'E', clean: null, renditions: ['W', 'F'] },
+    { candidate: 'P', scope: 'partial', original: 'E', clean: null, renditions: ['P', 'Q'] },
+  ]);
+  const pairs = cleanDrafts([], result.decisions, result.outcomes);
+  expect(pairs.get('Q')).toEqual({
+    kind: 'comparisonBackedLatest', versionId: 'W', originalDocId: 'E', scope: 'partial',
+  });
+});
+
+it('checks both distinct clean side pages to pair an unmarked comparison PDF', async () => {
+  const { result } = await run(['E', 'C', 'F', 'Q']);
+  expect(result.outcomes[0].comparisons).toEqual([
+    { candidate: 'F', scope: 'full', original: 'E', clean: 'C' },
+    { candidate: 'Q', scope: 'partial', original: 'E', clean: 'C' },
+  ]);
+});
+
+it.each([{ incomplete: true }, { unknownOrder: true }])('requires complete markup and order (%j)', async (opts) => {
+  const { result } = await run(['E', 'P'], opts);
+  expect(result.decisions).toEqual([]);
+  expect(cleanDrafts([], result.decisions, result.outcomes).get('P')).toBeNull();
+});
+
+it('keeps a component pending when a required text read fails', async () => {
+  const { result } = await run(['E', 'W'], { fail: 'W' });
+  expect(result.outcomes).toEqual([]);
+});
+
+it.each(['full', 'partial'] as const)('retains a verified %s latest without its original', async (scope) => {
+  const { reportCandidates } = await import('../../src/backend/reportsKit');
+  const comparison = { docId: 'W', hash: 'W', name: 'x.docx', rel: 'x.docx', folder: 'room', size: 1 };
+  const decisions = [{
+    versions: [
+      { id: 'E', renditions: ['E'], completeness: 'complete' as const },
+      { id: 'W', renditions: ['W'], completeness: scope === 'full' ? 'complete' as const : 'partial' as const,
+        backing: { scope, original: 'E' } },
+    ],
+    latestVersionId: 'W', lastCompleteVersionId: scope === 'full' ? 'W' : 'E',
+  }];
+  const blacklines = cleanDrafts([comparison], decisions);
+  const input = { where: (doc: typeof comparison) => doc.rel, shut: new Set<string>(), blacklines };
+  const reports = reportCandidates([comparison], input, [], decisions);
+  expect(reports.docs).toEqual([comparison]);
+  expect(reports.familyOf.get('W')?.latestVersionId).toBe('W');
+});
+
+const fileNames: Record<string, string> = {
+  E: 't.pdf', C: 'k.pdf', D: 'aa.docx', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf',
+};
+const subsets = Array.from({ length: 64 }, (_, mask) => ['D', 'C', 'W', 'F', 'P', 'Q']
+  .filter((_, index) => mask & (1 << index)));
+const subsetCases = [false, true].flatMap((earlier) => subsets.map((selected) => ({ earlier, selected })));
+
+async function checkedSubset(earlier: boolean, selected: string[]) {
+  const { evidenceOf } = await import('../../src/backend/familyEvidence');
+  const { cleanFamilyDecision, readFamilyPairs } = await import('../../src/backend/familySettlement');
+  const { applyComparisons } = await import('../../src/backend/familyComparisons');
+  const ids = earlier ? ['E', ...selected] : selected;
+  const evidence = ids.map((docId) => {
+    const name = fileNames[docId];
+    const quote = docId === 'E' ? 'Edition 1' : 'Edition 2';
+    return evidenceOf({
+      docId, name, rel: name, hash: docId, folder: 'Room', size: 1, stated: { version: { page: 1, quote } },
+    }, { closed: new Set(), sight: new Map() }, 'mdy')!;
+  });
+  const pairs = ids.flatMap((left, index) => ids.slice(index + 1).map((right) => [left, right] as const));
+  const checked = await readFamilyPairs(evidence, pairs, {
+    text: async (id) => ({ text: texts[id === 'D' ? 'C' : id].join(' '), pages: texts[id === 'D' ? 'C' : id] }),
+    markup: async (id) => !['W', 'P'].includes(id) ? null : {
+      tracked: 2, complete: true, passages: [{ before, after, changes: [
+        { kind: 'insert', by: '', at: '', text: after }, { kind: 'delete', by: '', at: '', text: before },
+      ] }],
+    },
+  });
+  const reads = new Map(checked.flat().map((read) => [read.doc.docId, read]));
+  const clean = selected.filter((id) => id === 'D' || id === 'C');
+  const sides = { original: earlier ? 'E' : null, clean: clean[0] ?? null };
+  // This table starts at the checked side-and-scope boundary. Reader recognition is tested separately above.
+  const comparisons = selected.filter((id) => id !== 'D' && id !== 'C').flatMap((id) => {
+    const read = reads.get(id);
+    return read ? [{
+      ...sides, read, scope: id === 'W' || id === 'F' ? 'full' as const : 'partial' as const,
+      signature: 'verified side pair', mayBackLatest: earlier && clean.length === 0,
+    }] : [];
+  });
+  // A standalone comparison has no nominated pair in a one-file room. Supply its previously verified read here.
+  if (ids.length === 1 && !clean.length && !earlier) {
+    const witness = await readFamilyPairs([...evidence, { ...evidence[0], docId: 'E', hash: 'E' }], [[ids[0], 'E']], {
+      text: async (id) => ({ text: texts[id].join(' '), pages: texts[id] }),
+      markup: async () => null,
+    });
+    comparisons.push({
+      ...sides, read: witness[0][0], scope: ['W', 'F'].includes(ids[0]) ? 'full' : 'partial',
+      signature: 'verified side pair', mayBackLatest: false,
+    });
+  }
+  const versions = earlier ? [['E'], clean] : [clean];
+  const cleanDecisions = clean.length ? [cleanFamilyDecision(versions, clean[0])] : [];
+  return applyComparisons(comparisons, cleanDecisions, checked);
+}
+
+it.each(subsetCases)('stores checked subset $selected with earlier draft $earlier', async ({ earlier, selected }) => {
+  const result = await checkedSubset(earlier, selected);
+  const clean = selected.filter((id) => id === 'D' || id === 'C');
+  const full = selected.filter((id) => id === 'W' || id === 'F');
+  const partial = selected.filter((id) => id === 'P' || id === 'Q');
+  const backing = full.length ? full : partial;
+  const current = clean.length ? clean : earlier ? backing : [];
+  const family = result.families[0];
+  expect(family?.latestVersionId).toBe(current[0]);
+  expect(family?.versions.find(({ id }) => id === current[0])?.renditions ?? []).toEqual(current);
+  expect(family?.lastCompleteVersionId).toBe(clean[0] ?? (earlier && backing.length ? full[0] ?? 'E' : undefined));
+  expect(result.comparisons.map(({ scope }) => scope))
+    .toEqual([...full.length ? ['full'] : [], ...partial.length ? ['partial'] : []]);
+  expect(result.comparisons.flatMap(({ candidate, renditions }) => renditions ?? [candidate]))
+    .toEqual([...full, ...partial]);
+  for (const comparison of result.comparisons) {
+    expect(comparison).toMatchObject({ original: earlier ? 'E' : null, clean: clean[0] ?? null });
+  }
+  if (earlier && family) expect(family.versions[0].renditions).toEqual(['E']);
+});
+
+it('projects identical backing and provenance on both PCs and honors an explicit unlink', async () => {
+  const { againstOf } = await import('../../src/backend/blacklines');
+  const { result, peer } = await run(['E', 'W', 'P']);
+  const records = ['E', 'W', 'P'].map((docId) => ({
+    docId, name: fileNames[docId], rel: fileNames[docId], folder: 'Room',
+  }));
+  for (const room of [result, peer]) {
+    const pairs = cleanDrafts(records, room.decisions, room.outcomes);
+    const against = againstOf(records, pairs, [], new Set(), room.decisions, room.outcomes);
+    expect([...against]).toEqual([['W', 'own'], ['P', 'own']]);
+    const links = [{
+      inConflict: false,
+      link: {
+        id: 'W', docId: 'W', dealId: 'deal', rev: 1, createdAt: '', updatedAt: '',
+        mode: 'alone' as const, current: false, family: null,
+      },
+    }];
+    expect(cleanDrafts(records, room.decisions, room.outcomes, links).get('W')).toBe(false);
+  }
+});
+
+it('keeps backing out of clean dependency lookup and retains its actual citations', async () => {
+  const { cleanRecordsMemo } = await import('../../src/backend/searchMemo');
+  const { fitModelCitations } = await import('../../src/backend/fitModelCitations');
+  const { result } = await run(['E', 'W', 'P']);
+  const pairs = cleanDrafts([], result.decisions, result.outcomes);
+  const records = ['E', 'W', 'P'].map((docId) => ({
+    docId, hash: docId, name: fileNames[docId], rel: fileNames[docId], folder: 'Room', size: 1, pages: 4,
+  }));
+  expect(cleanRecordsMemo(pairs)(records).size).toBe(0);
+  const fitCitations = fitModelCitations({
+    cleanOf: () => pairs, records: () => records, where: (rec) => rec.rel, reportInvalid: () => {},
+  });
+  const resultOfFit = fitCitations('', records.map(({ docId }) => ({ doc: docId, page: 1, quote: 'repayment' })),
+    records.map((rec) => ({ dealId: 'deal', rec })));
+  expect(resultOfFit.sources.map(({ docId, loc, reading }) => [docId, loc, reading])).toEqual([
+    ['E', 'p. 1', undefined], ['W', 'p. 1', true], ['P', 'p. 1', true],
+  ]);
+});

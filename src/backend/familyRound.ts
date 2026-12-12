@@ -2,10 +2,11 @@ import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import type { Journal } from './documentJournal';
 import { onDealPlaces, placesMatching } from './documentPresence';
+import { applyComparisons, checkComparisons } from './familyComparisons';
 import { evidenceOf, roomDateOrder, type Evidence } from './familyEvidence';
 import { connectedRoots, proposeGroups } from './familyGroups';
 import { familyKey, type FamilyObservation, type FamilyOutcome, type ScoreRows } from './familyJournal';
-import { readFamilyPairs, settleFamilies, PROVISIONAL_MEANING_AGREEMENT } from './familySettlement';
+import { groupRenditions, readFamilyPairs, settleFamilies, PROVISIONAL_MEANING_AGREEMENT } from './familySettlement';
 import { packSlices, readFamilySlice } from './familySlices';
 import {
   candidatePairKey, mutualMeaningNeighbours, type KnownMeaningScores, type MeaningCandidatePair as Pair,
@@ -218,6 +219,8 @@ type Prepared = {
   families: FamilyOutcome['families']; unclear: string[][];
   checkedMeaning: FamilyOutcome['checkedMeaning'];
   comparisonCandidates: FamilyOutcome['comparisonCandidates'];
+  unresolvedComparisons: string[];
+  comparisons: ReturnType<typeof checkComparisons>['comparisons'];
 };
 
 function removeOverlaps(families: FamilyOutcome['families']) {
@@ -241,10 +244,19 @@ async function prepare(
   port: Port, component: Component, scores: Map<string, number>,
 ): Promise<Prepared | undefined> {
   const snapshot = scoreRows(component.pairs, scores);
-  const checked = await readFamilyPairs(component.evidence, component.pairs, port.sources);
+  const pages = new Map(component.evidence.map(({ docId, pages }) => [docId, pages]));
+  const pageEvidence = new Set(component.comparisons.filter(([candidate, side]) => {
+    const count = pages.get(candidate);
+    const full = pages.get(side);
+    return !!count && !!full && count < full;
+  }).flat());
+  const checked = await readFamilyPairs(component.evidence, component.pairs, port.sources, pageEvidence);
   // A failed evidence read leaves the entire component pending.
   if (checked.some((pair) => pair.some(({ text }) => !text))) return;
-  const result = settleFamilies(component.evidence, checked, scores);
+  const renditions = groupRenditions(component.evidence, checked);
+  const { comparisons, marked } = checkComparisons(checked, renditions);
+  const excluded = new Set([...marked, ...comparisons.map(({ read }) => read.doc.docId)]);
+  const result = settleFamilies(component.evidence, checked, scores, { excluded });
   const comparisonCandidates = new Set(result.comparisonPairs.map(([id]) => id));
   const families = removeOverlaps(result.decisions);
   const revisionIds = families.filter(({ versions }) => versions.length > 1);
@@ -253,9 +265,29 @@ async function prepare(
     .map((ids) => ids.filter((id) => !settledIds.has(id) && !comparisonCandidates.has(id)))
     .filter((ids) => ids.length > 1);
   return {
-    component, checked, scores, snapshot, families, unclear, checkedMeaning: checkedGuards(component, checked),
-    comparisonCandidates: result.comparisonPairs.map(([candidate, side]) => [candidate, side]),
+    component, checked, scores, snapshot, families, unclear, comparisons,
+    checkedMeaning: checkedGuards(component, checked),
+    unresolvedComparisons: [...new Set([...excluded, ...comparisonCandidates])],
+    comparisonCandidates: unresolvedComparisonPairs(component, result.comparisonPairs, excluded),
   };
+}
+
+function unresolvedComparisonPairs(
+  component: Component, pairs: readonly Pair[], excluded: ReadonlySet<string>,
+): FamilyOutcome['comparisonCandidates'] {
+  const registered = new Map<string, Set<string>>();
+  for (const [candidate, side] of [...pairs, ...component.pairs.flatMap(([left, right]): Pair[] => {
+    const directed: Pair[] = [];
+    if (excluded.has(left)) directed.push([left, right]);
+    if (excluded.has(right)) directed.push([right, left]);
+    return directed;
+  })]) {
+    const sides = registered.get(candidate) ?? new Set();
+    sides.add(side);
+    registered.set(candidate, sides);
+  }
+  return [...registered].flatMap(([candidate, sides]) =>
+    sides.size <= 2 ? [...sides].map((side): [string, string] => [candidate, side]) : []);
 }
 
 function mergeDecisions(proven: FamilyOutcome['families'], proposed: FamilyOutcome['families']) {
@@ -279,35 +311,49 @@ function publish(
   const current = view(port.read()).components.find(({ key }) => key === component.key);
   const fingerprint = familyFingerprint(component, snapshot);
   if (port.stopped() || !current || familyFingerprint(current, snapshot) !== fingerprint) return;
+  const decisions = mergeDecisions(families, extra);
+  const comparisons = extra.length ? recheckComparisons(prepared, decisions) : prepared.comparisons;
+  const applied = applyComparisons(comparisons, decisions, prepared.checked);
   port.append({
-    kind: 'family', input: component.input, fingerprint, families: mergeDecisions(families, extra),
-    comparisons: [], scores: snapshot, checkedMeaning: prepared.checkedMeaning,
-    comparisonCandidates: prepared.comparisonCandidates, gone: goneIds(component),
+    kind: 'family', input: component.input, fingerprint, ...applied, scores: snapshot,
+    checkedMeaning: prepared.checkedMeaning, comparisonCandidates: prepared.comparisonCandidates,
+    unresolvedComparisons: prepared.unresolvedComparisons, gone: goneIds(component),
     departureProof: departureProof(component),
   });
+}
+
+function recheckComparisons(prepared: Prepared, decisions: FamilyOutcome['families']) {
+  const confirmed = new Set(decisions.flatMap(({ versions }) => versions.flatMap(({ renditions }) =>
+    renditions.length === 2 ? [candidatePairKey([renditions[0], renditions[1]])] : [])));
+  const renditions = groupRenditions(prepared.component.evidence, prepared.checked, { confirmed });
+  return checkComparisons(prepared.checked, renditions).comparisons;
 }
 
 async function settleSlices(port: Port, view: ReturnType<typeof familyViews>, pending: Prepared[]) {
   if (!pending.length || port.stopped()) return;
   const model = await port.model();
   const slices = packSlices({
-    groups: pending.map(({ unclear }) => [...new Set(unclear.flat())]),
+    groups: pending.map(({ unclear, comparisonCandidates }) =>
+      [...new Set([...unclear.flat(), ...comparisonCandidates.flat()])]),
     evidence: pending.flatMap(({ component }) => component.evidence),
     pairs: pending.flatMap(({ component, unclear }) => {
       const ids = new Set(unclear.flat());
       return component.pairs.filter((pair) => pair.every((id) => ids.has(id)));
     }),
-    comparisonPairs: [],
+    comparisonPairs: pending.flatMap(({ comparisonCandidates }) => comparisonCandidates),
     scores: pending[0].scores,
   }, model.input, model.output);
   const checked = pending.flatMap(({ checked }) => checked);
   for (const slice of slices) {
     if (port.stopped()) return;
     const shown = new Set(slice.primary.values());
-    const complete = pending.filter(({ unclear }) => unclear.flat().every((id) => shown.has(id)));
+    const complete = pending.filter(({ unclear, comparisonCandidates }) =>
+      [...unclear.flat(), ...comparisonCandidates.flat()].every((id) => shown.has(id)));
     if (!await port.visible(complete.flatMap(({ component }) => component.input))) continue;
     const result = await readFamilySlice({
-      slice, checked, scores: pending[0].scores, comparisons: [],
+      slice, checked, scores: pending[0].scores,
+      comparisons: complete.flatMap(({ comparisons }) => comparisons.map(({ read, scope, original, clean }) =>
+        ({ candidate: read.doc.docId, scope, original, clean }))),
       recordInvented: model.recordInvented, retry: model.retry,
     }, model.send);
     for (const prepared of complete) {
@@ -377,7 +423,8 @@ export async function familyRound(port: Port, view: ReturnType<typeof familyView
       }
       const result = await prepare(port, component, latest);
       if (!result) continue;
-      if (result.unclear.length) pending.push(result);
+      const proven = new Set(result.comparisons.map(({ read }) => read.doc.docId));
+      if (result.unclear.length || result.comparisonCandidates.some(([id]) => !proven.has(id))) pending.push(result);
       else publish(port, view, result);
     }
     await settleSlices(port, view, pending);

@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import { pageOf } from '../domain/cite';
 import { cellPlace, cellText, CSV_SHEET, sameSheetName, type Sheet } from '../domain/sheets';
+import { noted } from '../ports/errorNotes';
 import { control } from '../control';
 import { pdfPageTexts } from './pdfText';
 import { csvCellAt } from './csvFile';
@@ -89,14 +90,21 @@ export function pageTextReader<Doc extends { docId: string; name: string }>(from
     const at = doc ? await from.locate(dealId, doc) : null;
     return doc && at ? { doc, at } : null;
   }
-  async function wholeDocumentText(dealId: string, docId: string): Promise<WholeDocumentText | null> {
+  async function wholeDocumentText(
+    dealId: string, docId: string, comparisonPages = false,
+  ): Promise<WholeDocumentText | null> {
     if (from.wholeDocumentVisible?.(dealId, docId) === false) return null;
     const found = await source(dealId, docId);
     if (!found || !from.paged(found.doc.name)) return null;
     const { doc, at } = found;
     if (WORD_XML.test(doc.name) || (WORD_OLD.test(doc.name) && from.wordTextOf)) {
       const text = await wordOf(doc, at);
-      return text === null ? null : { text, pages: null };
+      if (text === null) return null;
+      const pages = comparisonPages ? await pagesOf(dealId, doc, at).catch((error: unknown) => {
+        noted(error, 'reading Word comparison page coverage');
+        return null;
+      }) : null;
+      return { text, pages };
     }
     const pages = await pagesOf(dealId, doc, at);
     return { text: pages.join('\n'), pages };

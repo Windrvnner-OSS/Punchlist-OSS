@@ -23,7 +23,7 @@ export function visibleFamily(family: Family, hidden: { has(docId: string): bool
     if (!renditions.length) return [];
     const attachments = version.attachments?.filter((id) => !hidden.has(id));
     const backing = version.backing && hidden.has(version.backing.original ?? '')
-      ? { ...version.backing, original: null } : version.backing;
+      ? { scope: version.backing.scope, original: null } : version.backing;
     return [{ ...version, renditions, attachments, backing }];
   });
   const sameVersions = versions?.length === family.versions?.length && versions?.every((version, index) => {

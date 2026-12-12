@@ -1,3 +1,4 @@
+import { cleanIdOf, type ComparisonPairs } from './blacklines';
 import type { FamilyDecision } from './families';
 import { control } from '../control';
 import { FamilyLink } from '../domain/familyLink';
@@ -181,13 +182,13 @@ export function familyLinksReader(peek: (dealId: string) => Loaded[] | null) {
   };
 }
 
-type CleanPairs = ReadonlyMap<string, string | false>;
+type CleanPairs = ComparisonPairs;
 
 function cleanRecords(pairs: CleanPairs, records: DocRecord[]): Map<string, DocRecord> {
   const byId = new Map(records.map((record) => [record.docId, record]));
   const cleans = new Map<string, DocRecord>();
   for (const [id, cleanId] of pairs) {
-    const clean = cleanId ? byId.get(cleanId) : undefined;
+    const clean = byId.get(cleanIdOf(cleanId) ?? '');
     if (clean) cleans.set(id, clean);
   }
   return cleans;
