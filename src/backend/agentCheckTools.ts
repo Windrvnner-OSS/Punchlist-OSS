@@ -1,3 +1,4 @@
+import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
 /**
  * What the check agent (agentCheckLoop.ts) tells its model and what its two tree tools answer: `open_folder` shows the
  * direct contents of one folder and `find` searches the whole data room by names, paths and summaries, each a page at
@@ -25,27 +26,29 @@ const FOLDER_HELP = 'Open one folder of the data room: you see only what is dire
 const FIND_HELP = 'Search the whole data room by words in file names, folder paths and summaries. You get full paths '
   + 'with summaries and never a document\'s text. Search in other words when a search finds nothing useful. Give '
   + '"page" for the next page.';
-const READ_HELP = (width: number) => `Have up to ${width} documents attached to your next turn, by path or id, so that `
-  + 'you can read them yourself. Name them as a listing or a search gave them.';
+const READ_HELP = (width: number, workbooks: boolean) =>
+  `Have up to ${width} documents attached to your next turn, by path or id, so that `
+  + 'you can read them yourself. Name them as a listing or a search gave them.' + (workbooks ? WORKBOOK_READ_HELP : '');
 const ANSWER_HELP = 'Your answer for the items, once you have what you need: for each item its id exactly as listed '
   + 'and its result: "ok" when the documents you read satisfy it, "finding" when they show a problem or a difference, '
   + '"gap" when the data room has no document for it after you searched. An "ok" or a "finding" names its places in '
   + '"where". A "gap" says in "need" what is missing. An item you leave out is not answered.';
 
-/** the reply keys of a check turn, and what a reply holds */
+// #2248: The standard check revises rows by range. The check agent uses its read tool.
+export const CHECK_ROWS_KEYS = ['items', 'ranges'];
 export const CHECK_KEYS = ['tool', 'items'];
 export const CHECK_SHAPE = '{"tool": …} or {"items": [{"id": "…", "result": "ok" | "finding" | "gap", '
   + '"where": […]}]}';
 
 /** the tools as JSON blocks in the reply: the system prompt of every turn */
-export const inlineCheckTools = (width: number) => [
+export const inlineCheckTools = (width: number, workbooks = true) => [
   `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
   '{"tool": "open_folder", "folder": "Finance/Facilities", "page": 1, "notes": "what you have learned so far"}',
   `  ${FOLDER_HELP}`,
   '{"tool": "find", "query": "a few words to search for", "page": 1, "notes": "…"}',
   `  ${FIND_HELP}`,
   '{"tool": "read", "docs": ["a path", "or an id"], "notes": "…"}',
-  `  ${READ_HELP(width)}`,
+  `  ${READ_HELP(width, workbooks)}`,
   '{"items": [{"id": "the item\'s id", "result": "ok" | "finding" | "gap", "where": [{"doc": "its id", "page": 12, '
     + '"quote": "a few words from that page"}], "need": "what is missing"}]}',
   `  ${ANSWER_HELP} ${CITE_RULE}`,
@@ -83,7 +86,7 @@ const answered = {
 };
 
 /** the tools as the service's own function tools */
-export const checkToolSpecs = (width: number): ToolSpec[] => [
+export const checkToolSpecs = (width: number, workbooks = true): ToolSpec[] => [
   {
     name: 'open_folder',
     description: FOLDER_HELP,
@@ -96,15 +99,7 @@ export const checkToolSpecs = (width: number): ToolSpec[] => [
       type: 'object', properties: { query: text('A few words to search for.'), page, notes }, required: ['query'],
     },
   },
-  {
-    name: 'read',
-    description: READ_HELP(width),
-    parameters: {
-      type: 'object',
-      properties: { docs: { type: 'array', items: { type: 'string' }, description: 'Paths or ids.' }, notes },
-      required: ['docs'],
-    },
-  },
+  readToolSpec(READ_HELP(width, workbooks), 'Paths or ids.', notes, workbooks),
   {
     name: 'answer',
     description: ANSWER_HELP,

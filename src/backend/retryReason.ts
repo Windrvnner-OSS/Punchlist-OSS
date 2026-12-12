@@ -58,7 +58,10 @@ export async function unusableSaid(
   unusable: Unusable | undefined, text: string, keys: string[] = [],
   { kind, reply = readJson(text, keys) }: { kind?: string; reply?: unknown } = {},
 ) {
-  if (unusableTextLists(reply, kind)) return true;
+  // #2248: Range input errors are returned by the range reader, even if they contain prose field names.
+  const answer = keys.includes('ranges') && isObject(reply)
+    ? Object.fromEntries(Object.entries(reply).filter(([key]) => key !== 'ranges')) : reply;
+  if (unusableTextLists(answer, kind)) return true;
   try {
     return unusable ? await unusable(text) : false;
   } catch (error) {
