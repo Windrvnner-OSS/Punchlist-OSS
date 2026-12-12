@@ -224,9 +224,12 @@ export { docIdFor } from '../domain/documentId';
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
 function folderFailure(error: unknown) {
   if (isDocumentAccessFailure(error)) return failedAs('failed', 'The document folders could not be read', error);
-  return (error as { code?: string })?.code === 'ENOSPC'
-    ? failedAs('storageFull', 'The Punchlist folder is full', error)
-    : failedAs('unreachable', 'The Punchlist folder could not be reached', error);
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'ENOSPC') return failedAs('storageFull', 'The Punchlist folder is full', error);
+  // a file-system error carries a code and says the folder is out of reach; any other throw is a failure of its own
+  return typeof code === 'string'
+    ? failedAs('unreachable', 'The Punchlist folder could not be reached', error)
+    : failedAs('failed', 'The documents could not be read', error);
 }
 
 type Serially = <T>(run: () => Promise<T>) => Promise<T>;
