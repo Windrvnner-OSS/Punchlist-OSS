@@ -98,7 +98,7 @@ test('concurrent draft searches each read the folder they opened', async () => {
   }
 });
 
-test('the proof PDFs settle as revisions from their paths and actual page text', async () => {
+test('the proof PDFs are nominated from paths and page text and, stating no version, go to the model', async () => {
   const pages = await Promise.all([FIRST_REVISION_BYTES, SECOND_REVISION_BYTES].map(pdfPageTexts));
   const docs = [FIRST_REVISION, SECOND_REVISION].map((name, index) => evidenceOf({
     docId: String(index), name, hash: String(index), folder: 'Room', rel: '02 Drafts/' + name,
@@ -110,5 +110,5 @@ test('the proof PDFs settle as revisions from their paths and actual page text',
     text: async (id) => ({ text: pages[Number(id)].join(' '), pages: pages[Number(id)] }),
     markup: async () => null,
   });
-  expect(settleFamilies(docs, checked, new Map()).groups[0].status).toBe('family');
+  expect(settleFamilies(docs, checked, new Map()).groups[0].status).toBe('unclear');
 });
