@@ -7,10 +7,11 @@
  */
 import { plainCited } from './citedValue';
 import { isNameField, namesMatch } from './names';
-import type { Question, UnreadLogRow } from './model';
+import { QuestionStatus, type Question, type UnreadLogRow } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
 import {
-  prepareImport, IMPORT_FIELDS, mappedCell, sameText, STATUS_LABEL, type Mapping, type ImportField,
+  hasLogContent, prepareImport, mappedCell, sameText, STATUS_LABEL, workbookNumber,
+  type Mapping, type ImportField, type ImportRow, responseOrigin, RESPONSE_ORIGIN, sameWords,
 } from './importExport';
 import { matchQuestions } from './qaMatch';
 import { numberParts } from './questionNumber';
@@ -31,7 +32,18 @@ export function cellValue(q: Question, k: ImportField): string {
 
 export type UnreadLogCell = UnreadLogRow['cells'][number];
 
-type LogTable = Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'lastRow'>;
+type LogRows = Pick<ReadTable, 'rows'> & Partial<Pick<ReadTable, 'columns'>>;
+type LogTable = LogRows & Pick<ReadTable, 'lines' | 'cols' | 'lastRow'>;
+
+// #2259: Only the unique export heading, never a column selected for another field.
+function originColumn({ columns }: LogRows, mapping: Mapping) {
+  const index = columns?.indexOf(RESPONSE_ORIGIN) ?? -1;
+  if (index < 0 || columns?.lastIndexOf(RESPONSE_ORIGIN) !== index || Object.values(mapping).includes(index)) {
+    return undefined;
+  }
+  return index;
+}
+
 type SentCells = ReadonlyMap<string, Readonly<Record<string, string>>>;
 
 export interface LogWrite {
@@ -46,14 +58,15 @@ export interface LogWrite {
   updated: number;
   /** Competing app values set aside when the log wins, by question id and field. */
   displaced: Record<string, Record<string, string>>;
-  /** what the log holds of the app's after these steps, by question id and field: what was written, a cell that already said
-   * the same (as the log writes it), and for a cell kept as someone wrote it, what the app had sent before. The next update's `sent`. */
+  /** Comparison values for the next update, including dates settled by neighboring rows (#2257). */
   sent: Record<string, Record<string, string>>;
   /**
    * Cells only the log changed, including a first response where the app has none. The app takes these as the latest.
    * By question id and field, what the log says. Not written, and not in `kept`.
    */
   taken: Record<string, Record<string, string>>;
+  /** The same edits in app terms, settled with the whole workbook (#2257). */
+  set: Record<string, Record<string, string>>;
 }
 
 /**
@@ -63,22 +76,24 @@ export interface LogWrite {
 export function matchRows(
   table: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: Question[], sent: SentCells = new Map(),
 ): Map<string, number> {
-  const cell = mappedCell.bind(null, mapping);
-  const at = table.rows.flatMap((row, index) => cell(row, 'text').trim() ? [index] : []);
-  const rows = at.map((index) => {
-    const row = table.rows[index];
-    return { n: numberParts(cell(row, 'n'))?.n ?? null, text: cell(row, 'text'), askedBy: cell(row, 'askedBy') };
-  });
+  return matchPreparedRows(prepareLogRows(table.rows, mapping), questions, sent);
+}
+
+function prepareLogRows(rows: string[][], mapping: Mapping) {
+  return prepareImport(rows, mapping, rows.map((_, index) => index)).rows;
+}
+
+function matchPreparedRows(rows: ImportRow[], questions: Question[], sent: SentCells) {
   const senders = [(q: Question) => q.askedBy, (q: Question) => sent.get(q.id)?.askedBy ?? ''];
   const lastRow = sent.size ? (q: Question) => lastWrittenRow(sent.get(q.id)) : undefined;
   const matched = matchQuestions(rows, [questions], senders, lastRow);
-  return new Map([...matched].map(([index, id]) => [id, at[index]]));
+  return new Map([...matched].map(([index, id]) => [id, rows[index].line!]));
 }
 
 /** Use the workbook's own number with its last-written wording (#1932). */
 function lastWrittenRow(sent: Readonly<Record<string, string>> | undefined) {
   if (!sent?.text) return undefined;
-  return { text: sent.text, n: numberParts(sent.n ?? '')?.n ?? null };
+  return { text: sent.text, n: workbookNumber(sent.n ?? '') };
 }
 
 export function unreadLogRow(table: LogTable, mapping: Mapping, index: number, cells: UnreadLogCell[]): UnreadLogRow {
@@ -86,23 +101,23 @@ export function unreadLogRow(table: LogTable, mapping: Mapping, index: number, c
 }
 
 /**
- * What the log holds for each question it has a row for, field by field, as written, where the app already says the same
- * (as logWrite judges it): when a file becomes the deal's log this is recorded as what the app last wrote, so the next
- * update brings those cells up to date with what a person changes in the app. A cell that says something else (a file
- * imported as new questions beside the app's own) is not the app's: it stays theirs, and an update keeps it.
+ * When adopting a log, track only cells that already agree with the app.
  */
-export function logHolds(table: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: Question[]): Record<string, Record<string, string>> {
-  const rows = table.rows; const width = Math.max(0, ...rows.map((r) => r.length));
-  const w = logWrite({ rows, cols: Array.from({ length: width }, (_, i) => i), lines: rows.map((_, i) => i + 2), lastRow: rows.length + 1 }, mapping, questions);
+export function logHolds({ rows }: Pick<ReadTable, 'rows'>, mapping: Mapping, questions: Question[]): LogWrite['sent'] {
+  const width = Math.max(0, ...rows.map((row) => row.length));
+  const cols = Array.from({ length: width }, (_, index) => index);
+  const lines = rows.map((_, index) => index + 2);
+  const plan = logWrite({ rows, cols, lines, lastRow: rows.length + 1 }, mapping, questions);
   const out: Record<string, Record<string, string>> = {};
-  for (const [id, i] of w.rowOf) {
+  for (const [id, i] of plan.rowOf) {
     const now: Record<string, string> = {};
-    for (const [field, value] of Object.entries(w.sent[id] ?? {})) {
-      const column = mapping[field as ImportField];
+    for (const field of FIELDS) {
+      const column = mapping[field];
       // A proposed take has yet to reach the app, so this import does not establish a shared value.
-      if (column == null || w.taken[id]?.[field] !== undefined) continue;
-      const cell = mappedCell(mapping, rows[i], field as ImportField);
-      if (hasCellValue(field, cell) && value === cell) now[field] = value;
+      if (column == null || plan.taken[id]?.[field] !== undefined) continue;
+      const cell = mappedCell(mapping, rows[i], field);
+      const value = plan.sent[id][field];
+      if (hasCellValue(field, cell) && value !== undefined) now[field] = value;
     }
     out[id] = now;
   }
@@ -111,7 +126,7 @@ export function logHolds(table: Pick<ReadTable, 'rows'>, mapping: Mapping, quest
 
 // A Response can contain only spaces, tabs or a workbook control character (#1392).
 function hasCellValue(field: string, value: string): boolean {
-  return field === 'response' ? value !== '' : !!value.trim();
+  return field === 'response' || field === 'text' ? value !== '' : !!value.trim();
 }
 
 function sameCellText(field: string, first: string, second: string): boolean {
@@ -138,24 +153,24 @@ function hasLogEdit(field: ImportField, log: string, sent: string | undefined): 
   return hasCellValue(field, log) || (field === 'response' && sent !== undefined && sent !== '');
 }
 
-function logStillHoldsSent(field: ImportField, log: string, sent: string, read: string | undefined): boolean {
+function logStillHoldsSent(field: ImportField, log: string, sent: string, read: string): boolean {
   return sameCellText(field, log, sent) || (!!read && sameField(field, read, sent));
 }
 
 // A first response comes from the log exactly as written, including spaces and tabs (#1392).
-function isFirstLogResponse(field: ImportField, log: string): boolean {
-  return field === 'response' && hasCellValue(field, log);
+function isFirstResponseField(field: ImportField, log: string): boolean {
+  return (field === 'response' || field === 'respondedBy') && hasCellValue(field, log);
 }
 
 function logCellAction(
-  field: ImportField, app: string, log: string, sent: string | undefined, read: string | undefined,
+  field: ImportField, app: string, log: string, sent: string | undefined, read: string,
 ): 'skip' | 'same' | 'take' | 'write' {
   // Team words the app cannot read still belong to the workbook (#1932).
   if ((field === 'status' || field === 'priority') && read === '' && hasCellValue(field, log)) return 'take';
   if (!hasCellValue(field, app) && sent === undefined) {
-    return isFirstLogResponse(field, log) ? 'take' : 'skip';
+    return isFirstResponseField(field, log) ? 'take' : 'skip';
   }
-  if (logSaysSame(field, log, read ?? log, app)) return 'same';
+  if (logSaysSame(field, log, read, app)) return 'same';
 
   const stillSent = sent !== undefined && logStillHoldsSent(field, log, sent, read);
   if (!stillSent && hasLogEdit(field, log, sent)) {
@@ -177,13 +192,14 @@ function noteLogTake(
 type PlanRow = {
   row: number;
   source: string[];
-  imported?: Record<string, unknown>;
+  imported: ImportRow;
+  origin?: { index: number; col: number };
   before: Readonly<Record<string, string>>;
   col: (field: ImportField) => number | null;
   cell: (source: string[], field: ImportField) => string;
 };
 
-type WrittenCell = 'answer' | 'change';
+type WrittenCell = 'answer' | 'response' | 'change';
 
 function planLogCell(
   out: LogWrite, question: Question, row: PlanRow, field: ImportField, now: Record<string, string>,
@@ -197,22 +213,54 @@ function planLogCell(
     return;
   }
   const app = cellValue(question, field);
-  const read = row.imported ? String(row.imported[field] ?? '') : undefined;
-  const action = logCellAction(field, app, log, row.before[field], read);
+  const read = row.imported[field];
+  const sent = row.before[field];
+  const action = logCellAction(field, app, log, sent, read);
   if (action === 'skip') return;
-  if (action === 'take') noteLogTake(out, question.id, field, app, log, row.before[field]);
-  now[field] = action === 'write' ? app : log;
+  const interpreted = read || log;
+  if (action === 'take') {
+    noteLogTake(out, question.id, field, app, log, sent);
+    const set = out.set[question.id] ??= {};
+    set[field] = interpreted;
+    // #2258: Credit the worksheet author independently of edits to the responder field.
+    if (field === 'response') set.responseAuthor = row.imported.respondedBy;
+  }
+  now[field] = action === 'write' ? app : interpreted;
   if (action !== 'write') return;
   out.steps.push({ kind: 'cell', row: row.row, col: column, value: app, ...dated(field) });
-  return field === 'response' && !log.trim() ? 'answer' : 'change';
+  if (field !== 'response') return 'change';
+  return log.trim() ? 'response' : 'answer';
+}
+
+/** An unusable response withdrawal must not block the other cells on an Answered question (#1932). */
+export function canTakeLogResponse(question: Question, response: string, status: string | undefined): boolean {
+  if (response.trim() || question.status !== 'answered') return true;
+  const nextStatus = QuestionStatus.safeParse(status);
+  return nextStatus.success && nextStatus.data !== 'answered';
+}
+
+// #2259: Project the export label only when a response changes in the app or workbook.
+function planOrigin(out: LogWrite, question: Question, row: PlanRow, written: Set<WrittenCell | undefined>) {
+  if (!row.origin) return false;
+  const { response, status } = out.set[question.id] ?? {};
+  const taking = response !== undefined && canTakeLogResponse(question, response, status);
+  if (!taking && !written.has('answer') && !written.has('response')) return false;
+  const { index, col } = row.origin;
+  const current = row.source[index] ?? '';
+  const reworded = taking && !sameWords(response, plainCited(question.response));
+  const origin = reworded ? '' : responseOrigin(question);
+  if (current === origin) return false;
+  out.steps.push({ kind: 'cell', row: row.row, col, value: origin });
+  return true;
 }
 
 function planMatchedRow(out: LogWrite, question: Question, row: PlanRow) {
   const now: Record<string, string> = {};
   const written = new Set(FIELDS.map((field) => planLogCell(out, question, row, field, now)));
+  if (planOrigin(out, question, row, written)) written.add('change');
   out.sent[question.id] = now;
   if (written.has('answer')) out.answered++;
-  else if (written.has('change')) out.updated++;
+  else if (written.has('change') || written.has('response')) out.updated++;
 }
 
 type NumberStyle = Pick<NonNullable<ReturnType<typeof numberParts>>, 'pre' | 'post'>;
@@ -229,6 +277,7 @@ function appendLogRows(out: LogWrite, table: LogTable, mapping: Mapping, fresh: 
   // Keep the workbook's own numbering and append below its last used row.
   const style = table.rows.map((row) => numberParts(mappedCell(mapping, row, 'n'))).find((parts) => parts);
   const last = table.lastRow - 1;
+  const origin = originColumn(table, mapping);
   out.steps.push({ kind: 'rows', after: last, count: fresh.length });
   for (const [index, question] of fresh.sort((a, b) => a.n - b.n).entries()) {
     const now: Record<string, string> = {};
@@ -241,6 +290,10 @@ function appendLogRows(out: LogWrite, table: LogTable, mapping: Mapping, fresh: 
       out.steps.push({ kind: 'cell', row: last + 1 + index, col, value, ...dated(field) });
       now[field] = String(value);
     }
+    const label = responseOrigin(question);
+    if (origin !== undefined && label) {
+      out.steps.push({ kind: 'cell', row: last + 1 + index, col: table.cols[origin], value: label });
+    }
     out.sent[question.id] = now;
   }
   out.added = fresh.length;
@@ -250,49 +303,37 @@ function appendLogRows(out: LogWrite, table: LogTable, mapping: Mapping, fresh: 
 export function logWrite(
   table: LogTable, mapping: Mapping, questions: Question[], sent: SentCells = new Map(),
 ): LogWrite {
-  const rowOf = matchRows(table, mapping, questions, sent);
+  const imported = prepareLogRows(table.rows, mapping);
+  const rowOf = matchPreparedRows(imported, questions, sent);
   const matchedRows = new Set(rowOf.values());
   const cell = mappedCell.bind(null, mapping);
-  // A spacer can have whitespace or a stray number, but other workbook content must still be reported (#1932).
   const unread = table.rows.flatMap((row, index) => {
-    if (matchedRows.has(index) || !row.some((value, column) => column !== mapping.n && value.trim())) return [];
+    if (matchedRows.has(index) || !hasLogContent(row, mapping.text, mapping.n)) return [];
     return [unreadLogRow(table, mapping, index, [])];
   });
   const out: LogWrite = {
-    rowOf, unread, steps: [], added: 0, answered: 0, updated: 0, displaced: {}, sent: {}, taken: {},
+    rowOf, unread, steps: [], added: 0, answered: 0, updated: 0, displaced: {}, sent: {}, taken: {}, set: {},
   };
   const col = (field: ImportField) => {
     const column = mapping[field];
     return column == null ? null : table.cols[column] ?? null;
   };
-  // A cell written another way ("11/12/2026", "Outstanding", "H") may still mean what the app holds.
-  const imported = prepareImport(table.rows, mapping, table.rows.map((_, index) => index)).rows;
-  const read = new Map(imported.map((row) => [row.line!, row as unknown as Record<string, unknown>]));
+  const indexOfOrigin = originColumn(table, mapping);
+  const origin = indexOfOrigin === undefined ? undefined : { index: indexOfOrigin, col: table.cols[indexOfOrigin] };
+  const read = new Map(imported.map((row) => [row.line!, row]));
   for (const question of questions) {
     const index = rowOf.get(question.id);
     if (index === undefined) continue;
     planMatchedRow(out, question, {
-      row: table.lines[index] - 1, source: table.rows[index], imported: read.get(index),
-      before: sent.get(question.id) ?? {}, col, cell,
+      row: table.lines[index] - 1, source: table.rows[index], imported: read.get(index)!,
+      before: sent.get(question.id) ?? {}, col, cell, origin,
     });
   }
   appendLogRows(out, table, mapping, questions.filter((question) => !rowOf.has(question.id)));
   return out;
 }
 
-/**
- * A question's cells as the log writes them, in the app's terms, as the import reads them: a status of "Outstanding" as
- * open, a date of 11/20/2026 as 2026-11-20. A cell the import cannot read stays as written. `today` settles a date
- * written without its year, as the import does.
- */
-export function readLogCells(q: Question, cells: Record<string, string>, today?: string): Record<string, string> {
-  const keys = Object.keys(cells) as ImportField[]; if (!keys.length) return {};
-  const cols: ImportField[] = keys.includes('text') ? keys : [...keys, 'text'];   // a row is read only with its question
-  const mapping = Object.fromEntries(IMPORT_FIELDS.map(([k]) => [k, cols.indexOf(k) < 0 ? null : cols.indexOf(k)])) as Mapping;
-  const read = prepareImport([cols.map((k) => cells[k] ?? q.text)], mapping, [2], today ? { today } : {}).rows[0] as unknown as Record<string, unknown> | undefined;
-  return Object.fromEntries(keys.map((k) => [k, read?.[k] == null || read[k] === '' && cells[k].trim() ? cells[k] : String(read[k])]));
-}
-/** whether a question's field already says `value` (in the app's terms, as readLogCells gives it); the words exactly as written */
+/** Whether the question holds the interpreted workbook value. */
 export function holds(q: Question, k: string, value: string): boolean {
   const app = k === 'response' ? plainCited(q.response) : String((q as unknown as Record<string, unknown>)[k] ?? '');
   return k === 'status' || k === 'priority' || k === 'received' || k === 'responded'
