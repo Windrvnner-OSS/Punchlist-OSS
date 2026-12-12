@@ -960,17 +960,17 @@
   "tests/host/cliProofDraftHostDeath.test.ts": [
     {
       "kind": "test",
-      "timeout": 120000,
+      "timeout": 240000,
       "count": 1,
-      "processReason": "Comparable 1,963-draft resume exceeded 60 s under host load, before crash checks."
+      "processReason": "Comparable 1,963-draft resume exceeded 60 s under host load, before crash checks. The Windows run took 100.7 s before the family records and 119 s with them."
     }
   ],
   "tests/host/cliProofDraftInterrupted.test.ts": [
     {
       "kind": "test",
-      "timeout": 120000,
+      "timeout": 240000,
       "count": 1,
-      "processReason": "Real-disk resume of 1,963 drafts took 39.5 s alone and exceeded 60 s under host load."
+      "processReason": "Real-disk resume of 1,963 drafts took 39.5 s alone and exceeded 60 s under host load. The Windows run took 100.7 s before the family records and 119 s with them."
     }
   ],
   "tests/host/cliProofGuard.test.ts": [
