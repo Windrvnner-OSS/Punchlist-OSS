@@ -682,7 +682,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   at most `timings.modelCall` for it without canceling that replacement. Each replayable request has its own restart
   budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
   next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
-  and prevents any replacement from starting.
+  and prevents any replacement from starting. The replayable `scoreCandidatePairs` worker request scores nominated
+  pairs missing for the serving model and returns model-tagged scores. Extracted text and vectors stay on the PC.
 - **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
   directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
   Shared model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
@@ -724,28 +725,26 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   - Provider store upkeep removes known copies whose shared journals no longer record a standing sighting in any
     scope.
   - `docs` and `status --deal` use the document read state independently of the latest check.
-- **Relation reads follow descriptions.** `documentNeighbours.ts` uses `MeaningSearch.rank` with the description
-  summary and keywords, or document words if there is no description text. The nearest-peer count defaults to 10,
-  with no score cutoff. Ties are by room path then ID. Keyword ranking covers unavailable meaning or an
-  unembedded subject, or fills spare slots with unembedded peers. A rank failure is not an empty ranking.
-  All visible peers sharing an exact parent are appended without duplicates or a folder cap.
-- **Relation proposals are checked before saving.** The read shows permanent IDs and available document,
-  path, date and link evidence. It batches to the model's limits, unions validated same-draft IDs and keeps
-  the first validated endpoint for each comparison side, filling missing sides from later batches and noting
-  conflicts. A failed batch cannot replace saved relations or an unresolved comparison's last successful roster.
-- **Decision: Document reads share a retry policy.** The active description or relation stage supplies its absolute
-  attempt count. One timer per deal tracks the earliest waiting retry. The watcher rebuilds this deadline from saved
-  attempts, and a deal's deletion clears it. A dispatch without progress waits for a watcher tick unless the attempt
-  or stage changes. Only a later eligible relation round can probe exhaustion (#434).
-- **Draft families use checked shared decisions.** Shared document metadata nominates connected components.
-  The family round checks text and markup before asking the model about unresolved groups. Per-PC
-  `families-<install>-<deal>.jsonl` files share completed outcomes and nominated-pair meaning scores. Passage
-  vectors stay on the PC. Only the outcome matching the current component and its evidence is used. A
-  contradictory score can reopen that outcome when the checked evidence allows it. A person's links override
-  automatic grouping, and each PC filters the result by its own access.
-- **Blacklines** (`blacklines.ts`) come from relation proposals and pair only with the identified clean revised
-  draft. Unless both distinct clean sides are in the same effective family, the comparison is secondary. The
-  [provenance rules](blackline-provenance-design.md) cover pending PDFs, missing sources and report treatment.
+- **Families nominate candidates and check evidence.** `familyEvidence.ts` collects the shared signals and
+  `familyGroups.ts` uses them to nominate connected components across folder layouts. `familySettlement.ts` checks
+  rendition and revision evidence from nominated text and markup. `familyOrder.ts` establishes order from version
+  and date evidence. A family records verified latest and last complete versions separately when established.
+- **Only unclear groups go to a bulk slice.** `familySlices.ts` packs whole components with tree context and
+  candidate sides within input, reply and work budgets. It checks the complete reply, handles and evidence before
+  saving an outcome. Unsupported or over-budget groups stay separate. Failed replies retry without saving an outcome.
+- **Families replay shared outcomes and scores.** The typed document-journal reader accepts family outcomes and
+  model-tagged pair scores only from `families-<install>-<deal>.jsonl` files and document observations from document
+  journal files. The outcome must match the current component and its evidence. A late score can reopen an accepted
+  or kept-separate outcome when it contradicts the checked evidence. A person's links override automatic grouping,
+  and each PC projects the result through its own access.
+- **Document reads share a retry policy.** The active description or relation stage supplies its absolute attempt
+  count. One timer per deal tracks the earliest waiting retry. The watcher rebuilds that deadline from saved
+  attempts, and deal deletion clears it. A dispatch without progress waits for a watcher tick unless the attempt
+  or stage changes. A later eligible relation round can probe exhaustion (#434).
+- **Comparisons keep their side roles.** `familyComparisons.ts` verifies full and changed-pages-only attachments.
+  `blacklines.ts` uses the clean later draft as a reading dependency when present and records verified
+  comparison-only backing separately. The [provenance rules](blackline-provenance-design.md) cover source gates,
+  pending PDFs, missing sources and report treatment.
 - **Search covers indexed documents.** Search uses the document's description keywords as evidence, including
   any defined abbreviations and their long forms. The built-in synonym library expands queries unless
   `search.builtInSynonyms` is off. Names and paths are searchable but do not supply new synonyms.
@@ -809,9 +808,9 @@ recorded for a later command.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
 - **The check agent** (`src/backend/agentCheckLoop.ts`, tools in `agentCheckTools.ts`) is the chat agent's loop turned to a few checklist items at a time (`limits.checkBatch`, 4) on the fast model, with `open_folder` (one folder's direct contents), `find` (the whole tree by names, paths and summaries) and `read` (documents attached whole). It picks nothing beforehand. Each item comes out satisfied, a finding or a gap with its search trail, and its answer is the item's look. A failed run leaves its items not settled, never gaps, and calls to the service that fail are retried by the same machinery as every other call.
   Each item is listed with its section and subsection headings in square brackets (`checkLine`).
-  Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
-  the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
-  model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
+  Folder listings and searches show family clues for each draft, including its name, folder and stated version and
+  date, with file dates and properties as supporting evidence. Family order identifies verified latest and last
+  complete versions when established. A read of a different draft names the person's chosen current when present.
 - **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
   memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
   each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one

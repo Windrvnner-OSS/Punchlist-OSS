@@ -464,7 +464,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Meaning search is optional: document search uses keywords and logs the error when its model is missing (#2163).
 - Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
   (#1823).
-- Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).
+- Meaning search embeds document text and queries on this PC and keeps extracted text and vectors there.
+  Family meaning scores for nominated pairs are shared through the synced document journal (#1823, #2098).
 - Catalog and chat sort scored documents by descending score, room path and id, then apply secondary-document and
   draft-family order (#1823).
 - The unembedded tail includes zero-text reads and sorts by room path and id. Chat interleaves deals within each
@@ -497,55 +498,42 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
-- For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
-  truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
-  A control-file switch selects pipeline A (the default) or pipeline B.
-  Blackline recognition, clean-draft pairing and original identification use file names and folders (#434).
-  The index stores no extracted cover text (docs/blackline-provenance-design.md).
-- A relation read uses the folder path, file name, dates and document evidence to identify drafts, comparisons and
-  their sides. Code validates candidate IDs and does not classify by words in a file or folder name (#434, #1415).
-- The relation read reuses the local meaning ranking of the description summary and keywords (document words if
-  absent). It takes the nearest peers without a score cutoff, breaking ties by room path and ID. A smaller room
-  contributes all its peers (#1415).
-- Keyword ranking supplies the nearest candidates if meaning is unavailable or the subject is unembedded, and fills
-  spare slots from unembedded peers otherwise. An index failure keeps its error and retry behavior (#1415).
-- The read also includes all visible documents in the same folder, without a cap, and batches to the model's
-  input and output limits. It unions checked draft IDs and keeps the first validated distinct endpoint for each
-  comparison side, filling missing sides from later batches and noting conflicts (#434, #1415).
-- A comparison pairs only with its identified clean revised draft, never with a substitute. It is against the
-  deal's own draft only when both distinct clean sides are in the same effective family (#434).
-- A comparison with no identified clean revised draft stands alone as secondary evidence (#1018, #434).
-- Decision: An unresolved comparison reads again on an eligible round with new visible IDs. A failed read retries
-  after its rest even with unchanged visible IDs and keeps the last successful proposal and roster (#434).
-- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the
-  missing evidence. (#1430)
-- With descriptions configured, a PDF without a successful relation read is secondary and not a report candidate
-  until the active description or relation stage reaches `limits.describeTries`. It stays searchable (#434).
+- Word tracked changes are fact, and clean drafts establish the deal's terms. A blackline is a reading and cannot
+  settle an item or close a finding by itself. A control-file switch selects pipeline A or B (default A).
+- Comparison recognition and side pairing check document evidence. Own provenance requires verified original and
+  later sides of the same effective room family, including a verified comparison-backed later side (#2098).
+- Full and changed-pages-only comparisons attach separately. The verified clean later draft is the reading dependency.
+  A verified standalone comparison can be read as secondary evidence. Unresolved candidates stay separate (#2098).
+- A comparison backs latest only when evidence verifies a newer later side and establishes that no clean rendition
+  exists. Full backing is complete. Changed-pages backing is partial and preserves the last complete draft (#2098).
+- Comparison backing retains the reading tag and cannot supply clean checklist evidence or main-source evidence
+  for raising or reassessing a finding. The quick-check citation rules still apply (#2098).
+- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC and names the
+  missing evidence (#1430).
+- With descriptions configured, a PDF stays secondary and out of report candidates while its relation read is
+  pending, through the active stage's retry budget. It stays searchable (#434).
 - Decision: Exhaustion lifts pending treatment. Each later eligible relation round allows one probe per exhausted
   document without renewing its budget. A successful relation clears its attempt count (#434).
-- A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
-  make the clean draft unclear (#1018).
-- Decision: Chat skips a comparison when its identified clean draft is unavailable on this PC, and names the missing
-  evidence. (#1430)
+- An unresolved relation is retried on an eligible round with new visible IDs. A failed read retries after its
+  rest and keeps the last successful proposal and roster (#434).
 - Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
   deferred for room, and does not present the evidence as complete (#417).
-- A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
-  in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
-  of the same name makes a family-based fallback unclear (#433).
-- An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
 - The app never deletes documents.
-- Draft families follow validated same-document links from relation reads. A person's links and current-draft
-  choice take precedence. Comparisons do not join or bridge automatic draft families (#1415, #1807).
-- The app never deletes documents. Drafts group by name across dated sibling folders or by explicit version marks.
-  Undated siblings stay independent of dated families. A person can link or unlink drafts and choose the current one
-  (#1415, #1807).
-- Decision: Dates in folder and file names are read in code, month first; day first only when the date is valid
-  that way alone (03-04-2026 is March 4; 13-04-2026 is April 13).
-- `GetDocument` and `ListFamilies` return a draft's date and its family's drafts. Chat can compare the files named in the request (#1415).
-- The check agent sees every draft with its file name, folder, and the model's reading of the version and date inside
-  it, followed by supporting file dates and properties. The clues are unranked and missing drafts are named (#1807).
+- Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
+  byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
+- Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
+  current-draft choice take precedence over automatic outcomes (#2098).
+- Decision: A complete slice reply uses `{"decisions":{"families":Handle[][],"comparisons":ComparisonProposal[]}}`.
+  Only `decisions.families` accepts ID arrays as families. Code rejects bare arrays and checks each proposal (#2098).
+- Decision: Code parses written dates and defaults to month first. Paths, filenames, stated dates and descriptive
+  Office core and PDF Info text contribute equally to the deal's date-order vote (#2098).
+- Unambiguous written dates take precedence over corroboration from synced file creation and modification times.
+  Office and PDF creation and modification properties support version ordering only (#2098).
+- `GetDocument` and `ListFamilies` return a draft's date and family drafts. Chat can compare named files (#1415).
+- The check agent sees family drafts, missing evidence and the verified latest and last complete versions when
+  established. A person's current-draft choice is shown when present (#1807, #2098).
 - "Read" means given to the model in a check that came to a result.
 - Built-in synonyms (`lists.synonyms`) expand a search. They are on by default and `search.builtInSynonyms`
   switches them off (#1587).
@@ -1027,16 +1015,8 @@ These decisions are built and wait to be confirmed:
 
 - Once two PCs' imports of one list have synced, the second PC's Undo of its import is refused.
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
-- Reports from different periods stay independent. Revisions of the same report within a period can group based
-  on relation evidence. The sweep considers each period's current report (#432).
-- Separate instruments and documents for different parties stay separate even when they share a template (#1415).
-- Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
-  the same report within a period still group. A report title can state its period with a full date, an expression
-  for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
-  dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
-  a reporting label.
-  Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
-  The sweep considers each period's current report (#432).
+- Reports from different periods, separate instruments and documents for different parties stay independent.
+  Revisions of the same report can group on verified evidence. The sweep considers each current report (#432, #2098).
 - An issues list or an advisor report is read like the app's other documents: the model reads the whole file once and returns each issues-list point in the list's own words, never reworded, with its spacing and line breaks as written (#1059), and each advisor-report issue with its place in the file. There is no paging and no stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).

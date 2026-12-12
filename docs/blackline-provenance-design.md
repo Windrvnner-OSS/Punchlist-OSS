@@ -2,40 +2,39 @@
 
 ## Recognition and pairing
 
-A blackline, also called a redline, is a document that shows changes from one document to another. The relation
-read recognizes comparisons from the document's description and other available evidence, including the original
-path, file name, and dates. Code does not classify documents by name words or date patterns. The index does not
-store extracted cover text.
+A blackline, also called a redline, shows changes from one document to another. Family settlement checks nominated
+PDF and Word comparisons against text, page coverage, readable change markup and available document evidence.
+Unclear candidates can go to a checked bulk slice. Unsupported sides stay unknown and unresolved candidates stay
+separate. The index stores no extracted cover text.
 
-The relation read uses meaning-ranked neighbours and all visible folder mates, as described in
-[Documents and indexing](architecture.md#documents-and-indexing). It checks comparison side IDs against the
-candidates shown in that batch and rechecks scope before saving the proposal. Later batches fill missing sides
-without replacing earlier validated endpoints or assigning one draft to both sides. Conflicts are noted. A failed
-read is not a negative result and does not erase a saved proposal.
+Full and changed-pages-only comparisons attach separately to the verified side pair. Word and PDF copies with
+verified matching scope and sides can be alternate renditions. The original is the draft compared against.
+The verified clean later draft is the reading dependency. With the original unknown, a comparison can attach to
+the sole verified later draft. A verified standalone comparison can be read as secondary evidence.
 
-[`cleanDrafts`](../src/backend/blacklines.ts) pairs a comparison only with its identified clean revised draft. It
-never substitutes the family's current draft. Without an identified clean revised draft it is a standalone
-comparison and can be read as secondary evidence. A comparison with no revised ID is eligible for another read
-when a later round sees new documents.
+A verified comparison backs the latest version only when its later side is demonstrably newer and the room has
+no clean rendition of that side. A possible clean match still under review leaves absence unverified. Verified
+full backing supplies the last complete version. Changed-pages-only backing marks latest as partial and keeps
+the preceding complete version when known. When both scopes are verified, full backs latest and changed pages
+remain a separate attachment.
 
 ## Own or unknown provenance
 
-- **Own** means the revised and original IDs identify distinct clean drafts in the same effective family, after
-  applying explicit links.
-- **Unknown** means the comparison lacks that evidence. The comparison is secondary even if it has a clean
-  revised draft and can be read with it.
+- **Own** means verified original and later sides belong to the same effective room family after explicit links.
+  The later side can be a verified comparison-backed version.
+- **Unknown** applies when either side or their family relationship is unverified. The comparison is secondary.
 
-An identified dependency does not become a standalone comparison just because the clean draft is missing on this
-PC. Chat skips the comparison and names the missing clean draft unless its folder is closed (#1430).
-Chat prompts omit the name and ID of a closed draft on either side of a comparison. Closed places do not supply
-candidate metadata, and normal source visibility and presence checks still apply.
+Chat skips a comparison and names its missing clean later dependency unless that draft's folder is closed (#1430).
+For verified backing, the model gets the readable original first where permitted, labelled as original, with the
+scope and absence of clean later text identified. Closed material stays out of prompts. An unavailable original
+does not invalidate verified backing.
 
 ## Source treatment
 
-Word tracked changes and pipelines A and B are unchanged. The clean draft remains the source of truth for the
-deal's terms. A blackline is described to the model as a reading and cited with the reading tag. It cannot settle
-an item or close a finding by itself, even when provenance is own. Unknown provenance does not establish that a
-marked difference was a change made in this deal.
+Word tracked changes are fact. Pipelines A and B use the clean draft as the source of truth for the deal's terms.
+A blackline is a reading and keeps the reading tag and its actual source ID and page in citations. A reading alone
+cannot settle an item or close a finding, even with own provenance. Unknown provenance leaves the origin of the
+marked changes unverified.
 
 - **Checklist item:** a full check cannot settle an item from blackline citations alone. Quick checks do not
   apply this citation gate.
@@ -50,8 +49,9 @@ marked difference was a change made in this deal.
 - **Chat answers:** comparisons are described as readings. Chat can still answer from secondary sources when
   the person asks about them and any identified clean dependency is available.
 
-Where a main source is required, one qualifying citation passes that gate. The code does not judge whether it
-supports every point.
+Comparison backing is ineligible as a main source for raised or reassessed findings, even with own provenance.
+Re-check instructions also exclude backing as qualifying evidence. Where a main source is required, one
+qualifying citation passes that gate.
 
 Search ordering gives secondary sources at most two places ahead of ordinary documents. The rest follow
 without being dropped. A known clean draft is read with or before its comparison where available.
@@ -65,10 +65,11 @@ once without renewing its budget. A successful relation read replaces pending tr
 An unresolved comparison retries after a failure even when visible IDs have not changed. The failure leaves the
 last successful proposal and roster intact (#434).
 
-The report sweep excludes confirmed comparisons. For pending PDFs it excludes only the document from the sweep's
-read candidates, not from family membership or earlier-draft sets. A change in pending status or comparison
-recognition causes the scheduler to reconsider the document without deleting findings or edits. The deal's
-document-read timer wakes the active stage after its back-off (#434).
+The report sweep admits verified backing for the current version and records its issues with reading provenance.
+Other comparisons stay out of the sweep. Reconciliation retains older issues outside verified partial coverage.
+Pending PDFs stay in family membership and earlier-draft sets while deferred from sweep reads. A change in pending
+status or comparison recognition makes the scheduler reconsider the document and preserve findings and edits.
+The deal's document-read timer wakes the active stage after its back-off (#434).
 
 ## Verification
 

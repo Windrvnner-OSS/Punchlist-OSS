@@ -5,6 +5,8 @@ import type { DocRecord } from './documents';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { roomPath } from './roomPath';
 
+// Project checked versions and their renditions, with verified latest and last complete pointers when established.
+// Unresolved documents stay separate. Explicit links, unlinks and current choices take precedence.
 export interface Draft {
   docId: string;
   path: string;
