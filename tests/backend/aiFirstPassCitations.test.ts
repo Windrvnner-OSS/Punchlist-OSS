@@ -129,9 +129,9 @@ describe('the first pass', () => {
       expect(r.written).toEqual(stored.map((f) => f.id));
       expect(s.announced).toEqual(r.written);
       expect(r.gaps).toEqual([
-        { title: 'An insurance advisor report covers the construction period' },
-        { title: 'Derivatives have been signed off by the directors' },
-        { title: 'The interconnection permit is in place' },
+        { id: 'b3', title: 'An insurance advisor report covers the construction period' },
+        { id: 'p1', title: 'Derivatives have been signed off by the directors' },
+        { id: 's1', title: 'The interconnection permit is in place' },
       ]); // the documents the agent read do not settle what each would need
       expect(r.unsettled).toEqual(['s3']); // neither model gave a usable reply: not a finding, not a gap
       const before = s.calls.length;
@@ -203,7 +203,7 @@ describe('the first pass', () => {
         ['Scan 7.pdf', 'p. 1'],
       ]);
       // nothing in the room answers the second item: a gap
-      expect(r.gaps).toEqual([{ title: 'The link to the network is contracted' }]);
+      expect(r.gaps).toEqual([{ id: 'x2', title: 'The link to the network is contracted' }]);
     },
   );
 
@@ -268,7 +268,7 @@ describe('the first pass', () => {
       const only = await run(ok((c) => [{ doc: tag(c, PRE), page: 2 }]));
       expect(only.r).toEqual({
         written: [],
-        gaps: [{ title: 'The lock-up ratio is agreed' }],
+        gaps: [{ id: 'k1', title: 'The lock-up ratio is agreed' }],
         unsettled: [],
         marked: [],
       });

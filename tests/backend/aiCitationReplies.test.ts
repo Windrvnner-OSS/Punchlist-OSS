@@ -169,7 +169,7 @@ describe('the first pass', () => {
           2,
         ],
       ]);
-      expect(p.gaps).toEqual([{ title: 'An insurance advisor report covers the construction period' }]);
+      expect(p.gaps).toEqual([{ id: 'b3', title: 'An insurance advisor report covers the construction period' }]);
       // the item that was cut off is not guessed at: it is asked again, and here never completes
       expect(p.unsettled).toEqual(['b4']);
       // what could be read was kept; only the cut item went round again, alone (parts.ts), and cut off even alone it

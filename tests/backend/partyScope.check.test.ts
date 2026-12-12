@@ -90,7 +90,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
   it('leaves an item a gap when the only document cited is about another party, naming it', async () => {
     const otherOnly = okOn((c) => [{ doc: tag(c, OTHER), about: sc.other }]);
     const { result, calls, need } = await firstPass(otherOnly, ITEM);
-    expect(result.gaps).toEqual([{ title: sc.topic }]);
+    expect(result.gaps).toEqual([{ id: 'e1', title: sc.topic }]);
     expect(need).toContain(`${sc.otherFile} (${sc.other})`);
     const check = calls.find((c) => c.prompt.includes('Add "where"'))!;
     expect(check.prompt).toContain('A document about another party does not satisfy an item about the target.');
@@ -121,7 +121,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
         ],
       })),
     });
-    expect((await firstPass(missingPage, ITEM)).result.gaps).toEqual([{ title: sc.topic }]);
+    expect((await firstPass(missingPage, ITEM)).result.gaps).toEqual([{ id: 'e1', title: sc.topic }]);
   });
 
   it('asks again when a cited place has no party label, and uses the corrected reply', async () => {
@@ -134,7 +134,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
     };
     const { result } = await firstPass(answer, ITEM);
     expect(asked).toBeGreaterThan(1);
-    expect(result.gaps).toEqual([{ title: sc.topic }]);
+    expect(result.gaps).toEqual([{ id: 'e1', title: sc.topic }]);
   });
 
   it('changes nothing without a parties file', async () => {
@@ -225,7 +225,7 @@ describe.each(SCENARIOS)('party scoping in the check: $name', (sc) => {
     it('is not raised from a document about another party alone', async () => {
       const { result } = await firstPass(finding((c) => [{ doc: tag(c, OTHER), about: sc.other }]), ITEM);
       expect(result.written).toEqual([]);
-      expect(result.gaps).toEqual([{ title: sc.topic }]);
+      expect(result.gaps).toEqual([{ id: 'e1', title: sc.topic }]);
     });
     it('is raised when a document about the target is cited too, or the item is about the buyer', async () => {
       const both = finding((c) => [

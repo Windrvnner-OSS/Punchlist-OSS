@@ -71,6 +71,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A redraft keeps the previous ready draft beside the new one.
 - A draft that finds nothing leaves the answer blank; "no answer" is never written into the Q&A log or an export.
 - Draft all asks a question again whose last draft found nothing, so new documents reopen every no-answer question.
+- The `draft all` preview lists the questions it will draft and, in `impact`, counts the open questions and names by id
+  those it leaves out: no wording, a response, or a ready draft (#295).
+- `gaps` returns each gap's checklist item id with its text, so a gap can be opened with `items` (#393).
 - A failure keeps its reason: a failed draft stores why it failed (with what the service itself said) and every draft
   command and Draft all entry shows it.
 - Decision: No error is thrown away. Only UI screens, never the CLI, may show a tidier, simpler message in its place.
