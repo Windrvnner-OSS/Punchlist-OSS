@@ -1,3 +1,8 @@
+import { AddUnresolved } from '../../src/app/commands/addUnresolved';
+import { linksForAsk } from '../../src/app/askSubmission';
+import { checklistQuestionTarget } from '../../src/app/checklistQuestion';
+import { ApplyItemResolution, isFlagged } from '../../src/app/commands/itemResolution';
+import { Question } from '../../src/domain/model';
 import { describe, it, expect } from 'vitest';
 import { AddDealItems, SetItemsOff } from '../../src/app/commands/checklist';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
@@ -6,7 +11,7 @@ import { itemId } from '../../src/domain/checklist';
 import { ok, resultValue } from '../../src/domain/result';
 import { actionData } from './hostedChecklistFixture';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
-import { initialState, itemStanding, type State } from '../../src/app/state';
+import { initialState, itemStanding, settledQuestions, unresolvedTargets, type State } from '../../src/app/state';
 import type { Finding, Tombstone } from '../../src/domain/model';
 import type { ChecklistRow } from '../../src/ports';
 
@@ -112,6 +117,98 @@ it('shows exact gap answers, current marks, and unavailable citations', async ()
     expect(await read()).not.toHaveProperty('resolution');
     resultValue(await store.dispatch(SetItemsOff, { dealId, off: [id] }));
     expect(await read()).toMatchObject({ standing: 'off' });
+  } finally {
+    session.dispose();
+    await store.quiesce();
+  }
+});
+
+it.each(['gap', 'satisfied'] as const)('direct asks honor a mark overriding a %s result', async (result) => {
+  const app = recoveryApp();
+  const { store } = app;
+  const dealId = await recoveryDeal(app);
+  const text = 'Signed agreement';
+  const id = itemId(dealId, text);
+  resultValue(await store.dispatch(AddDealItems, { dealId, items: [{ text, from: [{ layer: 'deal', value: '' }] }] }));
+  const checked = row({ id, text, result, findingId: undefined });
+  store.services.ai.checklist = async () => ok([checked]);
+  await store.refreshChecklist(dealId, true);
+  const reopened = result === 'satisfied';
+  resultValue(await store.dispatch(ApplyItemResolution, {
+    dealId, itemId: id, resolution: reopened
+      ? { status: 'not-resolved', reason: 'Missing signature' }
+      : { status: 'resolved', source: { kind: 'note', text: 'Signed' } },
+  }));
+  const current = store.get();
+  expect(unresolvedTargets(current, dealId)).toHaveLength(reopened ? 1 : 0);
+  const origin = { kind: 'checklist' as const, itemId: id };
+  expect.soft(linksForAsk(current, dealId, origin).ok).toBe(reopened);
+  expect(checklistQuestionTarget(current, dealId, checked, false).why === null).toBe(reopened);
+});
+
+it('an open finding keeps an item question out of close-out after a later satisfied result', () => {
+  const checked = row({
+    result: 'satisfied', findingId: undefined,
+    sources: [{ doc: 'Agreement', docId: 'doc', loc: 'p. 1' }],
+  });
+  const raised = finding({ itemId: checked.id });
+  const question = Question.parse({
+    id: 'q_01HZZZZZZZZZZZZZZZZZZZZZZZ', dealId: D, rev: 1, n: 1, text: 'Confirm ratio', askedBy: 'Lender',
+    createdAt: raised.createdAt, updatedAt: raised.updatedAt, linkedItem: { id: checked.id },
+  });
+  const current = state({ checklists: { [D]: [checked] }, questions: { [question.id]: question } });
+  function check(flagged: boolean) {
+    expect(isFlagged(current, D, checked.id)).toBe(flagged);
+    expect.soft(itemStanding(current, D, checked).kind).toBe(flagged ? 'finding' : 'satisfied');
+    const preview = settledQuestions(current, D);
+    expect.soft(preview.close).toHaveLength(flagged ? 0 : 1);
+    expect.soft(preview.left).toHaveLength(flagged ? 1 : 0);
+  }
+  current.findings[F] = raised;
+  check(true);
+  current.findings[F] = { ...raised, status: 'closed' };
+  check(false);
+  current.conflicts[F] = { kind: 'finding', id: F, dealId: D, versions: [] };
+  check(true);
+  delete current.conflicts[F];
+  delete current.findings[F];
+  current.tombstones[F] = {
+    kind: 'finding', dealId: D, id: F, title: raised.title, at: raised.updatedAt, actor: 'reviewer', snapshot: raised,
+  };
+  check(false);
+  delete current.tombstones[F];
+  current.findings[F] = raised;
+  check(true);
+});
+
+it('a finding naming a gap blocks stale batch adds and shows its questions on standing', async () => {
+  const app = recoveryApp();
+  const { store, repo } = app;
+  const dealId = await recoveryDeal(app);
+  const text = 'Distribution test';
+  const id = itemId(dealId, text);
+  const raised = finding({ dealId, itemId: id, rev: 0 });
+  resultValue(await repo.transaction({
+    writes: [{ kind: 'finding', id: F, data: raised, expectedRev: null }],
+    index: { dealId, add: [{ kind: 'finding', id: F }] },
+  }));
+  await store.retryDeal(dealId);
+  store.services.ai.checklist = async () => ok([row({ id, text, result: 'gap', findingId: undefined })]);
+  await store.refreshChecklist(dealId, true);
+  expect(store.get().findings[F].itemId).toBe(id);
+  const added = await store.dispatch(AddUnresolved, {
+    dealId, add: [{ linkedItem: id, text: 'Confirm the test' }], link: [],
+  });
+  expect.soft(added.ok).toBe(false);
+  const question = resultValue(await store.dispatch(CreateQuestion, {
+    dealId, text: 'Explain the ratio', linkedFinding: F,
+  })).created!;
+  const session = createCatalogSession(store);
+  try {
+    const result = await session.dispatch({ name: 'ChecklistStanding', input: { dealId } });
+    expect(actionData(result)).toMatchObject({
+      items: [{ standing: 'finding', finding: { id: F }, asked: [{ id: question.id }] }],
+    });
   } finally {
     session.dispose();
     await store.quiesce();

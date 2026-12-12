@@ -22,29 +22,65 @@ interface RoomFile { room: string; size: number }
 /** a file name and size as the match compares them */
 const nameAndSize = (name: string, size: number) => `${name.toLowerCase()}|${size}`;
 const fileName = (filePath: string) => filePath.split(/[\\/]/).pop() ?? '';
+const documentNames = (rec: DocRecord) => [rec.name, ...(rec.copies ?? []).map((copy) => copy.name)];
 
 /** whether a document's only places are files attached in the app: it is in no data-room folder */
 const onlyAttached = (rec: DocRecord) => [rec, ...(rec.copies ?? [])].every((place) => place.folder === ATTACHED);
+
+interface FileMatch {
+  candidates: DocRecord[];
+  rec?: DocRecord;
+}
+
+function applyAugmentingPath(
+  free: DocRecord | undefined, reached: Map<DocRecord, FileMatch>, assigned: Map<DocRecord, FileMatch>,
+) {
+  while (free) {
+    const match: FileMatch = reached.get(free)!;
+    const previous = match.rec;
+    assigned.set(free, match);
+    match.rec = free;
+    free = previous;
+  }
+}
+
+// #2264: Find a free document by following existing assignments.
+function findAugmentingPath(start: FileMatch, assigned: Map<DocRecord, FileMatch>) {
+  const queue = [start];
+  const reached = new Map<DocRecord, FileMatch>();
+  for (const match of queue) {
+    for (const rec of match.candidates) {
+      if (reached.has(rec)) continue;
+      reached.set(rec, match);
+      const occupied = assigned.get(rec);
+      if (occupied) {
+        queue.push(occupied);
+        continue;
+      }
+      applyAugmentingPath(rec, reached, assigned);
+      return;
+    }
+  }
+}
 
 /** which files a deal's documents match, by name and size; each document matches one file at most */
 export function matchesIn<T extends RoomFile>(files: T[], recs: DocRecord[]): { file: T; rec: DocRecord }[] {
   const byKey = new Map<string, DocRecord[]>();
   for (const rec of recs) {
-    const names = new Set([rec.name, ...(rec.copies ?? []).map((copy) => copy.name)]);
+    const names = new Set(documentNames(rec));
     for (const name of names) {
       const key = nameAndSize(name, rec.size);
       byKey.set(key, [...(byKey.get(key) ?? []), rec]);
     }
   }
-  const used = new Set<DocRecord>();
-  const out: { file: T; rec: DocRecord }[] = [];
-  for (const file of files) {
-    const rec = byKey.get(nameAndSize(fileName(file.room), file.size))?.find((r) => !used.has(r));
-    if (!rec) continue;
-    used.add(rec);
-    out.push({ file, rec });
-  }
-  return out;
+  const assigned = new Map<DocRecord, FileMatch>();
+  const matches = files.map((file): FileMatch => {
+    const candidates = byKey.get(nameAndSize(fileName(file.room), file.size)) ?? [];
+    const match = { candidates };
+    findAugmentingPath(match, assigned);
+    return match;
+  });
+  return matches.flatMap(({ rec }, index) => rec ? [{ file: files[index], rec }] : []);
 }
 
 /**
@@ -55,8 +91,19 @@ export function sameRoomAs<T extends RoomFile>(
   dealId: string, files: T[], recs: DocRecord[], hashOf: (file: T) => string | null,
 ): RoomMatch | null {
   const own = recs.filter((r) => !onlyAttached(r));
-  const matched = matchesIn(files, own);
+  // Break size ties by room path so the same file is checked in either listing order (#2264).
+  const ordered = [...files].sort((left, right) => left.room < right.room ? -1 : left.room > right.room ? 1 : 0);
+  const matched = matchesIn(ordered, own);
   if (!own.length || matched.length !== own.length) return null;
   const smallest = matched.reduce((least, m) => (m.file.size < least.file.size ? m : least));
-  return hashOf(smallest.file) === smallest.rec.hash ? { dealId, files: files.length, matched: matched.length } : null;
+  const hash = hashOf(smallest.file);
+  if (hash !== smallest.rec.hash) {
+    // An interchangeable document may own this hash. Its assignment must still leave a complete match.
+    const exact = own.find((rec) => rec.hash === hash);
+    const key = nameAndSize(fileName(smallest.file.room), smallest.file.size);
+    if (!exact || !documentNames(exact).some((name) => nameAndSize(name, exact.size) === key)) return null;
+    const rest = matchesIn(ordered.filter((file) => file !== smallest.file), own.filter((rec) => rec !== exact));
+    if (rest.length !== own.length - 1) return null;
+  }
+  return { dealId, files: files.length, matched: matched.length };
 }

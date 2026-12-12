@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { FindingId } from '../domain/model';
 import { fail, notFound, ok, rejected } from '../domain/result';
 import { findingAskTarget } from './asking';
-import { checklistQuestionTarget } from './checklistQuestion';
+import { checklistQuestionTarget, NO_GAP } from './checklistQuestion';
 import { findingItem, namedItem, type State } from './state';
 
 export const AskOrigin = z.discriminatedUnion('kind', [
@@ -36,10 +36,10 @@ function fromChecklist(state: State, dealId: string, itemId: string, findingId?:
   if (!item) return fail(notFound('That item is not on this deal’s checklist', itemId));
   const rows = state.checklists[dealId];
   const checked = Array.isArray(rows) ? rows.find(({ id }) => id === itemId) : undefined;
-  // A gap draft cannot silently switch to a newly raised finding while its save waits.
   const unchecked = { id: item.id, text: item.text, result: 'unchecked' as const, docs: [] };
-  const row = !findingId && checked?.result !== 'gap' ? unchecked : checked ?? unchecked;
-  const target = checklistQuestionTarget(state, dealId, row, item.off, findingId);
+  const target = checklistQuestionTarget(state, dealId, checked ?? unchecked, item.off, findingId);
+  // A gap draft cannot silently switch to a newly raised finding while its save waits.
+  if (!findingId && target.links.linkedFinding) return fail(rejected(NO_GAP));
   return target.why ? fail(rejected(target.why)) : ok(target.links);
 }
 

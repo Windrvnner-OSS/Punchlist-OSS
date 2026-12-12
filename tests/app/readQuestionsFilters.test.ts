@@ -133,7 +133,7 @@ describe('ListQuestions filters', () => {
       changed: ['response', 'priority'], was: { response: 'Awaiting counsel', priority: 'Low' },
     });
     expect((await marks(second.id))?.was).toEqual({});
-    expect(markQaLogSeen(made.store, first.id)).toMatchObject({ ok: true });
+    expect(markQaLogSeen(made.store, [first.id])).toMatchObject({ ok: true });
     const seen = await marks(first.id);
     expect([seen?.changed, seen?.was]).toEqual([[], {}]);
   });

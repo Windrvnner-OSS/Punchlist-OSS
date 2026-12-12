@@ -2,8 +2,11 @@
 import { expectOk } from '../expectOk';
 import { expect, expectTypeOf, it, vi } from 'vitest';
 import { docsHash, type RLine, type RoundDef, view } from '../../src/backend/rounds';
+import { control } from '../../src/control';
+import { createGate } from '../../src/backend/modelGate';
+import { StandInService } from '../../src/backend/service';
 import { currentStopSignal } from '../../src/backend/signInToken';
-import { checkLines, deal, doc, itemsIn, Mem, OK, sentNames, setup, val } from './reviewKit';
+import { checkLines, deal, doc, itemsIn, Mem, OK, recordsIn, sentNames, setup, val } from './reviewKit';
 import { inMemoryWait } from '../deadlines';
 
 const OFFICE = 'office';
@@ -370,3 +373,43 @@ it('ends its round for an older round of the same kind; the first pass goes on t
     await close();
   }
 });
+
+it.each(['converse', 'complete'] as const)(
+  'blocks a batch write when the peer ends the round during a later %s call (#2268)',
+  async (method) => {
+    const shared = new Mem();
+    const document = doc(1, 'Credit Agreement.pdf');
+    const items = Array.from({ length: control.limits.checkBatch + 1 }, (_, index) => ({
+      id: `item-${index}`, text: `Confirm covenant ${index + 1}`,
+    }));
+    const last = items.at(-1)!;
+    const { log, plan, say } = roundLog(shared, [document.docId], last);
+    const round = plan(SOURCE, OFFICE);
+    round.pieces = items.map(({ id, text }) => ({ key: `item:${id}`, text, reason: 'new', stage: 'check' }));
+    const reply = ({ prompt }: { prompt: string }) => {
+      const asked = recordsIn(prompt).filter(({ tag }) => items.some(({ id }) => id === tag));
+      if (asked.some(({ tag }) => tag === last.id)) say(PEER, { abandoned: { round: SOURCE } });
+      return JSON.stringify({ items: asked.map(({ tag }) => ({ id: tag, result: 'gap' })) });
+    };
+    const service = new StandInService(reply);
+    if (method === 'complete') Object.assign(service, { converse: undefined });
+    const { ai, repo } = setup(() => ({}), { d1: [document] }, {
+      service, shared, installId: OFFICE, now: () => Date.parse(AT), gate: createGate({ max: () => 1 }),
+      checklist: () => ({ broad: items, product: [], sector: [] }),
+    });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      await deal(repo);
+      say(OFFICE, { plan: round });
+      expectOk(await ai.firstPass('d1'));
+      expect(log().some((line) => line.abandoned?.round === SOURCE && line.pc === PEER)).toBe(true);
+      const written = log().filter((line) => line.round === SOURCE && line.item);
+      expect(written.map((line) => line.item)).toEqual(items.slice(0, -1).map(({ id }) => id));
+      expect(service.calls).toHaveLength(2);
+      expect(service.conversations.size).toBe(method === 'converse' ? 2 : 0);
+    } finally {
+      await ai.close();
+      vi.useRealTimers();
+    }
+  },
+);

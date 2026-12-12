@@ -194,7 +194,8 @@ enables its local catalog endpoint. An outside connection has no access to raw p
 The host can start before a Punchlist folder is saved. It has no runtime in that state, and `SignIn` and `TeamFolder`
 are the only operations it can dispatch. Setup can use an empty folder or create a missing folder through the folder
 keeper. Setting the folder boots the runtime for the same connection. Replacing a saved folder requires a target with
-Punchlist records. An unavailable saved folder still refuses startup.
+Punchlist records. The host saves and reloads the folder path exactly as given (#2312).
+An unavailable saved folder still refuses startup.
 
 ## Ports and adapters
 
@@ -505,9 +506,9 @@ transaction waits. Other installs can still recover their work that arrived afte
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
 Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
 If the inverse lands before its journal write succeeds, receipt recovery checks the original revision and settles
-both receipts together when their persisted bases still match. Discard checks the durable revision under the lock it
-shares with Retry. Hosted checklist additions keep Undo. Hosted draft batches run the approved questions while sign-in
-and the question bases hold.
+both receipts together when their persisted bases still match and their schemas are supported. Newer receipts stay
+read-only. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist additions keep
+Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
 
 The host reserves one pending intent per derived target key across callers. Question creation and import use an
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
@@ -548,7 +549,7 @@ original name without replacing a peer. If the disk also refuses restoration, la
 copy instead of treating the missing live name as permission to save defaults. A sole confirmed replacement can
 fill an absent live name, but the retained source and live name never share an inode. The exclusive placement links
 a flushed disposable snapshot where links are available and uses an exclusive copy otherwise. This also keeps
-retained working files for exports and attachments independent of later in-place edits.
+retained working files for exports, attachments, and Q&A publication independent of later in-place edits.
 A retained damaged selection leaves no deal selected. For an unreadable slot being replaced, including a folder
 placement, Punchlist folder setting, kept-text target or carry queue, the host retains the exact original file first.
 Unrelated entries stay in place, including entries the editor cannot read. An unreadable install spare that cannot be
@@ -568,7 +569,8 @@ journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
   split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
-  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
+  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once. The change and check readers
+  use the disk file cursor to detect replacements even when the file size stays the same.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version
   names the versions it was based on. Two current versions that differ are a clash, which is kept for a person to
   resolve; the app never picks one. A question's draft is written by the app, so it folds into a person's change rather
@@ -618,7 +620,7 @@ journal bytes before changing the install metadata.
   links. Selection refuses an overlap. A saved overlap starts in setup without relocating or deleting files.
   Use `punchlist team --folder <path>` to choose a new folder. Exports and Q&A logs stay outside app storage (#2108).
   Startup cleanup never removes the team folder, anything inside it, or an ancestor of it (#2156).
-  Staging that can hold the only complete copy of a failed export is excluded from the sweep.
+  Staging that can hold the only complete copy of a failed export or Q&A publication is excluded from the sweep.
   A leftover that cannot be removed is written to the failure log.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
@@ -685,7 +687,17 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   and prevents any replacement from starting.
 - **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
   directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
-  Shared model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
+  Model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.
+- Decision: Direct workbook reads send the sheet outline and the first page, or the whole workbook if it fits
+  `limits.workbookCells`. Unshown rectangles use inclusive, one-based row and column coordinates (#2248).
+- Decision: Chat and check agents name the workbook and range in the `read` tool. Drafts, memos, finding
+  reassessments, key-information lookups, folder batches, checklist checks, finding verification, descriptions,
+  and report classification use the `ranges` reply field with the same arguments. The read ends when the model
+  requests no new range.
+  Attachments have separate keys for each page, and citations use the workbook ID and all cells shown (#2248).
+- Decision: Issues-list imports and report reads use the same range loop to read every remaining rectangle and
+  join the results. Citations are checked against the grid of their round. Issues-list points are deduplicated by
+  place before numbering. The upload-and-index route receives the full grid and comments (#2248).
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Only changed files are rechecked after the settle interval. Files still changing are named and deferred while
   settled files are indexed and their counts are saved. A deferred file keeps the listing incomplete and is
@@ -777,6 +789,7 @@ recorded for a later command.
   (the converter cannot supply it, the place is not there, or the read fails) gets `quoteUnchecked`. A read that
   throws is asked again up to `limits.aiRetries` times, and each try's error goes to the failure log.
   Spreadsheet quotes are matched against the cell.
+  The app compares spreadsheet citations by deal, document, parsed worksheet name in lowercase, and cell coordinates.
   PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
   PDF text extraction.
   A blackline reading also requires a quote and is exempt from matching.
@@ -905,6 +918,9 @@ refused before any line is written.
 
 Results go into per-PC `checks-<install>-<deal>.jsonl` files, ordered by a running number rather than by the clock, so every PC shows the same results. Each check runs as a round (`src/backend/rounds.ts`): one shared run of checks on one deal, which every PC with the deal can take part in. The PC that starts a round writes the list of pieces of work. Each PC works out its own share from the same lines, using rendezvous hashing over the members that are active. Work that costs a model call is claimed first, and a member that is quiet for 15 minutes has its work taken over. If every member leaves a round, any PC that has the deal open and holds its documents finishes it. Rounds never combine. Every look, a PC whose round has an older open round of the same kind (the lower round id, a recheck of chosen items never counting) ends its own with `abandoned` naming the older one, and the commands waiting on it join the older one as its owners; what the ended round wrote stays in the log, and a batch still out in it writes nothing more.
 
+Before the next result write after a model reply, the batch checks the shared log to see whether its round is still
+open. This includes replies from both standalone requests and kept conversations.
+
 A failed share keeps the cause in the local failure log when the log is on. Only an unreachable model service is
 reported as a service outage. Read failures reported by the Punchlist folder and system errors from its files name
 the folder. Other errors report a failed check part with the exact cause. Sign-in and spend caps keep their own
@@ -963,13 +979,17 @@ A deal's checklist is made up of its own item records, linked to the findings an
   records its item (`itemId`). A check matches a problem to a finding by its item, never by its title, and a reworded
   item is a new item. A finding names its item by that ID or, failing that, by the check line that names it
   (`findingItem` in `src/app/state.ts`).
-- **An item's standing** (`state.ts`) is worked out as follows. Items that are turned off are left out of the counts.
-  - An open finding on the item makes it `finding`.
-  - If that finding is closed, the item is `person`.
-  - If that finding was deleted, the item is `gone`, and it still needs to be resolved.
-  - A resolved mark makes an active item `person` when the check has no finding result. A not-resolved mark makes
-    it a `gap` with the recorded reason.
+- **An item's standing** (`itemStanding.ts`) excludes turned-off items from counts.
+  - An open or conflicted finding makes the item `finding` even when a later row omits the link. The row's
+    own open or conflicted finding takes precedence. A closed or deleted finding affects standing only when
+    the row points to it.
+  - Otherwise, a resolved mark makes an active item `person`. A not-resolved mark makes it a `gap` with the
+    recorded reason.
+  - An unmarked item whose row names a closed finding is `person`. If that finding was deleted, the item is
+    `gone` and still needs to be resolved.
   - An unmarked item with no finding result shows `satisfied`, `gap`, or `open` (not settled or not checked).
+- A direct gap question requires `gap` standing on an active item when saved. A saved finding draft keeps
+  its original finding through a recheck or turn-off.
 - **`mark items`** checks the selected item and source, then writes `Item.resolution` through `ApplyItemResolution`.
   A resolved mark cites one document ID with an optional page, question ID, or note. Clear removes the field.
   The operation records actor and time in the audit and uses the previous field value as the Undo inverse. The
@@ -977,7 +997,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the original reference, and shows the current response text for a response citation.
 - **Answer settlement** runs after a response commits or an answered question is linked. The app checks the
   response against the gap's item and recorded need or the finding's title and detail using the same judgment
-  as `check answers`. It sends only the criterion and response text to the model. A full answer with a reason
+  as `check answers`. It sends only the criterion and response text to the model. A repeated response to the
+  same question and target gets a new judgment when the criterion changes. A full answer with a reason
   writes an `ApplyItemResolution` response citation or closes an open finding through `SetFindingStatus` with a
   note naming the question and quoting the response. Automatic marks use the `person` standing. Both writes
   have Undo, preserve existing marks and closures, and refuse changes to the question or target during judgment.
@@ -1008,7 +1029,35 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Q&A log, imports, and the memo
 
-- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+A linked workbook tab matches by name, ignoring case. The selected heading row and mapped headings still match
+as written (#2311).
+
+- **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet. The deal records its
+  location and selected columns. An update reads the log as it is, works out the cells to change
+  (`logWrite` in `src/domain/logWrite.ts`, using the import's exact row lookup), and writes them into a copy
+  (`editLog` in `src/backend/spreadsheets.ts`). It checks that only those cells changed, moves the live file to a
+  recoverable working name, verifies a dated copy of the replaced bytes, and claims the live name without replacing
+  another writer's file (`src/backend/qaLogFolder.ts`). Once published,
+  the save moves its own aside into the archive's Moved workbooks recovery area only if the dated snapshot
+  still holds its bytes. The original inode stays there because an already-open handle can still write to it.
+  Retained-edit reads check every recognized archive for these originals, as well as workbooks beside the live log.
+  After a refused publication, the verified dated copy stays in the team's archive (`01. Archive` by default).
+  Failed partial copies remain in recovery because a peer may still be writing through an open handle.
+  A peer replacement caught by isolation is restored without replacing another file or reported at its retained
+  path. Before a linkless write, a shared receipt records the complete workbook hashes.
+  The receipt is placed whole. Readers reject changing snapshots and settle only exact full-hash matches.
+  On a share without hard links, an interrupted publish can leave a partial workbook at the live name.
+  The complete staged copy is kept and named alongside the original error. Recovery never moves an occupied name.
+  A usable live workbook needs no staged copy. An authorized restore claims only a free name.
+  Only the publisher removes its own settled metadata and confirmed redundant stage. An unconfirmed stage stays
+  until someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
+  An edit saved just before the move is merged back cell by cell
+  (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
+  (`matchQuestions` in `src/domain/qaMatch.ts`).
+  Import and log updates read the entire table before matching. Spaces count as question text. A date settled by
+  neighboring rows carries through to the saved edit and the next comparison. The workbook responder supplies
+  the author of a new answer. An existing Response origin column follows the export label when a response changes or
+  the app appends a question.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The
   update and `log` list unmatched workbook rows (excluding spacers) and matched rows with a status, priority, or
   response the app cannot hold.
@@ -1016,15 +1065,20 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
   `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
   stays unchanged. The host runs it automatically. `log` shows status and pending placements.
-  `log --folder` creates or relocates a log, `log --adopt` links an existing file, and `log --retry` retries a busy log.
+  `log --folder` creates or relocates a log. `log --adopt --path <path>` links an existing spreadsheet the app can
+  update.
+  `log --retry` retries a busy log.
   `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
-  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
+  through the take and its Undo. `MarkQuestionsSeen` saves all new marks in one local preference update, so it
   does not clear a Changed mark on another PC.
-  The direct Excel writer verifies the decoded values of written cells and hashes the unchanged package parts.
+  The direct Excel writer resolves inherited number formats with the same lookup as the preview. It writes dates as
+  serials in calendar date formats using the workbook's date system. The 1900 system skips serial 60 between
+  February 28 and March 1. The writer verifies decoded cell values and hashes the unchanged package parts.
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
   CSV read-back and refuse a write if its text differs. Excel exports use LibreOffice for the layout, then restore
   cell text the OpenDocument intermediate could not represent.
@@ -1036,6 +1090,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   goes to the failure log.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
+  New question numbers follow the highest number among live questions and all Deleted versions in the deal.
   An Answered cell without a response is reported as unread and leaves the question's status alone.
   The import files displaced nonblank responses under Deleted in the same transaction, except for spacing-only
   differences. The `import questions` receipt returns the handle that `undo imports` checks against the last import.
@@ -1057,10 +1112,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   preview gives the valid position range and explains when suggested wording can be used. Other refusals keep their
   own diagnostics. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
-- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then sorts points by
-  workstream and checks for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
+- **An issues list** is read through `src/app/issuesList.ts`. The import joins points from all workbook ranges
+  before sorting by workstream and checking for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
-  the whole-file read. Sorting and match confirmation can keep entries before the last and ask about the rest.
+  the import. Sorting and match confirmation can keep entries before the last and ask about the rest.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
   Applying previewed points attaches the exact bytes the preview read without another model call and clears the
   paged preview after success.

@@ -9,7 +9,7 @@ import { dealMissing, defineAction } from '../action';
 import { askedLinks, type AskedQuestion } from '../asking';
 import { checklistRowsOf, listedChecklistRows } from '../checklistView';
 import { settled } from '../settled';
-import { itemStanding, type ItemKind, type State } from '../state';
+import type { ItemKind, State } from '../state';
 import type { Store } from '../store';
 import { resolutionDocuments } from './markItems';
 import { pageField, paged, readDeal } from './reads';
@@ -80,14 +80,14 @@ export const ChecklistStanding = defineAction({
     const asked = askedLinks(state, deal.value.id);
     const rows = listedChecklistRows(state, checklist, kept).map((row): StandingRow => {
       const item = state.items[row.id];
-      const kind = checklist.kinds.get(row.id);
+      const standing = checklist.standings.get(row.id);
       const details = {
         section: item?.section, subsection: item?.subsection,
-        asked: asked(row.id, row.findingId, kind === 'gap'),
+        asked: asked(row.id, standing?.finding?.id ?? row.findingId, standing?.kind === 'gap'),
         ...(item?.resolution && { resolution: item.resolution }),
       };
-      if (!kind) return { ...row, ...details, standing: 'off' };
-      const { finding, versions, gone } = itemStanding(state, deal.value.id, row);
+      if (!standing) return { ...row, ...details, standing: 'off' };
+      const { kind, finding, versions, gone } = standing;
       return {
         ...row,
         ...details,

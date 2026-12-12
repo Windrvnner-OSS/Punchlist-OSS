@@ -7,7 +7,6 @@ import { keepImportedLog, logOf } from '../../src/app/qaLog';
 import { lastLogWrite } from '../../src/app/qaLogCommit';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { prepareImport } from '../../src/domain/importExport';
-import { fail } from '../../src/domain/result';
 import { dealQuestions, qaChanged } from '../../src/app/state';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
 import { importedLog, PATH } from './qaLogFixture';
@@ -38,10 +37,13 @@ it('the hosted catalog marks only the named questions seen', async () => {
     const markSeen = () => catalog.dispatch({
       name: 'MarkQuestionsSeen', input: { dealId, questions: [questions[0].id, questions[2].id] },
     });
-    const refusal = fail({ kind: 'failed', message: 'Preferences unavailable' });
-    vi.spyOn(store, 'savePrefs').mockReturnValueOnce(refusal);
-    expect(await markSeen()).toEqual(refusal);
+    const local = store.services.local;
+    const blocked = { qaSeen: { [questions[2].id]: { saved: 'unreadable mark' } } };
+    expect(local.write('prefs', blocked)).toMatchObject({ ok: true });
+    expect(await markSeen()).toMatchObject({ ok: false });
     expect(marks()).toEqual([['response'], ['response'], ['response']]);
+    expect(local.read('prefs')).toEqual(blocked);
+    expect(local.write('prefs', {})).toMatchObject({ ok: true });
     expect(await markSeen()).toMatchObject({ ok: true });
     expect(marks()).toEqual([[], ['response'], []]);
     await markUpdate('2026-11-15T10:01:00.000Z');
@@ -76,18 +78,27 @@ async function updatedLog() {
 
 const scaleTimeout = { timeout: 10_000 };
 
-it('a second update stamped the same time is a new update, so its changes are not seen', scaleTimeout, async () => {
+it('marks 2,000 questions in one save and distinguishes updates stamped at the same time', scaleTimeout, async () => {
   const { app, store, dealId, questions, record, marked } = await updatedLog();
   try {
     await record();
+    expect(questions).toHaveLength(2_000);
     const first = logOf(store, dealId)!.last!.version;
     expect(first).toEqual(expect.any(String));
-    const catalog = createCatalogSession(store);
-    const seen = await catalog.dispatch({
-      name: 'MarkQuestionsSeen', input: { dealId, questions: questions.map(({ id }) => id) },
-    });
-    expect(seen).toMatchObject({ ok: true });
-    expect(marked()).toHaveLength(0);
+    const write = vi.spyOn(store.services.local, 'write');
+    const versions = new Set([store.get().prefs.qaSeen]);
+    const stop = store.subscribe(({ prefs }) => versions.add(prefs.qaSeen));
+    try {
+      const catalog = createCatalogSession(store);
+      const input = { dealId, questions: questions.map(({ id }) => id) };
+      expect(await catalog.dispatch({ name: 'MarkQuestionsSeen', input })).toMatchObject({ ok: true });
+      expect(marked()).toHaveLength(0);
+      expect(await catalog.dispatch({ name: 'MarkQuestionsSeen', input })).toMatchObject({ ok: true });
+      expect(write.mock.calls.filter(([key]) => key === 'prefs')).toHaveLength(1);
+      expect(versions.size).toBe(2);
+    } finally {
+      stop();
+    }
     await record();
     expect(logOf(store, dealId)!.last!.version).not.toBe(first);
     expect(marked()).toHaveLength(questions.length);

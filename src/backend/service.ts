@@ -1,5 +1,7 @@
 
-import { expected } from '../domain/errors';/**
+import { expected } from '../domain/errors';
+import type { directWorkbookReader } from './modelDocuments';
+/**
  * The model service, as much of it as this backend needs. This is the one thing to write against the real API:
  * six small calls. Everything else in src/backend runs on top of them and is tested against the stand-in below.
  *
@@ -55,6 +57,8 @@ export interface ModelService {
    * a store that indexes after upload has to be waited on here.
    */
   upload(file: ModelUpload): Promise<string>;
+  /** Direct routes prepare bounded workbook text before attaching it. */
+  prepareWorkbook?: ReturnType<typeof directWorkbookReader>;
   /**
    * Optional. The most tokens one reply from this model may hold, as far as the connector knows: the control file's
    * limits.outputTokens, or less where the service says the model allows less. The backend sizes its batches to fit.

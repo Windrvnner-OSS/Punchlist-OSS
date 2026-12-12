@@ -8,7 +8,7 @@ import {
 } from '../../domain/model';
 import { isRealDate } from '../../domain/dates';
 import {
-  setResponse, typedResponseEdit, workbookResponseAudit, setQuestionStatus, checkQuestion,
+  setWorkbookResponse, workbookResponseAudit, setQuestionStatus, checkQuestion,
 } from '../../domain/transitions';
 import { numbering } from './questions';
 import { lineOf, matchQuestions, suggestMatches, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
@@ -229,10 +229,7 @@ export const ImportQuestions = define({
       const responseChanged = row.response.trim() && !sameText(row.response, beforeResponse);
       if (responseChanged) {
         const linked = linkedOf(q);
-        // Attribute the response to the worksheet's responder, not the importer (#1215, #262).
-        const responder = row.respondedBy.trim() ? q.respondedBy : row.respondedBy;
-        const edit = typedResponseEdit(q, row.response, { ...c, actor: responder });
-        const r = setResponse(q, edit.response, edit.provenance, linked, c);
+        const r = setWorkbookResponse(q, row.response, row.respondedBy, linked, c);
         if (!r.ok) return r;
         audit.push(...workbookResponseAudit(q, r.value.question.record));
         q = { ...r.value.question.record, text: q.text };
