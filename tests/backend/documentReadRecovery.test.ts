@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
+import { documentJournal } from '../../src/backend/documentJournal';
+import { familyViews } from '../../src/backend/familyRound';
+import { Mem } from '../adapters/memRepo';
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { ReportSweeps } from '../../src/backend/reportsKit';
 import { documentReadState } from '../../src/backend/documentReadState';
 import { control } from '../../src/control';
@@ -62,6 +66,48 @@ it('rebuilds a waiting non-PDF description on startup and retries it without a r
     await fixture.ai.settled();
     expect(fixture.describeCalls).toHaveLength(1);
     expect(fixture.recs.d1[0].summary).toBe('This is Agreement.docx.');
+  } finally {
+    await fixture.ai.close();
+    vi.useRealTimers();
+  }
+});
+
+it('retries a family read on the deal deadline before the next watcher tick', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(start);
+  const clock = () => new Date().toISOString();
+  const journal = documentJournal({ shared: new Mem(), local: new Mem(), installId: 'office', clock });
+  const words = ['one', 'two', 'three', 'four', 'five', 'six'];
+  const records = ['Jan', 'Feb'].map((folder, index) =>
+    doc(index + 1, 'Agreement.pdf', { folder, hash: folder, words }));
+  for (const record of records) journal.append('d1', record);
+  const view = familyViews();
+  let readable = false;
+  const wholeDocumentText = vi.fn(async () => readable ? { text: words.join(' '), pages: null } : null);
+  const fixture = setup(() => ({ decisions: { families: [], comparisons: [] } }), { d1: records }, {
+    clock, timing: { watch: control.timings.describeRest * 2 },
+    docs: withEvidenceDocs({
+      records: () => records, familyJournal: (id) => journal.read(id),
+      attachedRoom: () => 'Attachments', wanted: async () => [],
+      familyView: (id, state) => view(state ?? journal.read(id)),
+      appendFamily: (id, line) => journal.appendFamily(id, line),
+      wholeDocumentText, familyMarkup: async () => null,
+    }),
+  });
+  try {
+    await deal(fixture.repo);
+    fixture.ai.describeSoon('d1', []);
+    await fixture.ai.settled();
+    expect(wholeDocumentText).toHaveBeenCalledTimes(2);
+    expect(view(journal.read('d1')).outcomes).toEqual([]);
+
+    readable = true;
+    await vi.advanceTimersByTimeAsync(control.timings.describeRest - 1);
+    expect(wholeDocumentText).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await fixture.ai.settled();
+    expect(wholeDocumentText).toHaveBeenCalledTimes(4);
+    expect(view(journal.read('d1')).outcomes).toHaveLength(1);
   } finally {
     await fixture.ai.close();
     vi.useRealTimers();

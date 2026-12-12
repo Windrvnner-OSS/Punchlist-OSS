@@ -17,7 +17,7 @@ export const evidenceFields = {
     ...placeFields,
     docId: 'used', hash: 'used', copies: 'used', size: 'used', pages: 'used', tracked: 'used', comments: 'used',
     notes: 'used', words: 'used', summary: 'used', keywords: 'used', stated: 'used', properties: 'used',
-    via: 'excluded: conversion bookkeeping', readError: 'excluded: read failure state',
+    via: 'excluded: conversion bookkeeping', readError: 'used',
     undescribed: 'excluded: description failure state', failedSends: 'excluded: send failure state',
   } satisfies Record<keyof DocRecord, Disposition>,
   line: {
@@ -26,7 +26,7 @@ export const evidenceFields = {
     notes: 'used', words: 'used', summary: 'used', keywords: 'used', stated: 'used', properties: 'used',
     left: 'used',
     pc: 'excluded: observation key only', v: 'excluded: journal format', order: 'excluded: replay bookkeeping',
-    via: 'excluded: conversion bookkeeping', readError: 'excluded: read failure state',
+    via: 'excluded: conversion bookkeeping', readError: 'used',
     tried: 'excluded: description retry state', failedSend: 'excluded: send failure state',
     sentOk: 'excluded: send failure reset', read: 'excluded: folder-read bookkeeping',
     shut: 'excluded: handled by the access boundary', opened: 'excluded: handled by the access boundary',
@@ -99,13 +99,15 @@ export type Evidence = NonNullable<ReturnType<typeof evidenceOf>>;
 export function evidenceOf(doc: DocRecord, journal: EvidenceJournal, roomOrder: RoomDates) {
   if (journal.closed.has(doc.docId)) return null;
   const { docId, hash, folder, rel, name, times, copies, size, pages, tracked, comments, notes,
-    words, summary, keywords, stated, properties } = doc;
+    words, summary, keywords, stated, properties, readError } = doc;
   const record: EvidenceRecord = { docId, hash, folder, rel, name, times, copies, size, pages, tracked, comments,
-    notes, words, summary, keywords, stated, properties };
+    notes, words, summary, keywords, stated, properties, readError };
   const metadata = metadataOf(properties);
   const { lastCompactYear } = roomOrder;
+  const { readError: failure, ...shared } = record;
   return {
-    ...record,
+    ...shared,
+    ...(failure && { readFailed: true }),
     places: placesOf(doc).map((place) => ({
       components: placeComponents(place).map((component) => componentEvidence(component, roomOrder)),
       stem: withoutDates(path.parse(place.name).name, lastCompactYear),

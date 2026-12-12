@@ -52,12 +52,12 @@ export function phrasesOf(words: string[]) {
   return phrases;
 }
 
-async function readEvidence<T>(read: () => Promise<T>, what: string): Promise<T | null> {
+async function readEvidence<T>(read: () => Promise<T>, what: string): Promise<T | undefined> {
   try {
     return await read();
   } catch (error) {
     noted(error, what);
-    return null;
+    return undefined;
   }
 }
 
@@ -83,7 +83,8 @@ export async function readFamilyPairs(
     const markup = await readEvidence(() => sources.markup(doc.docId), 'reading markup for family evidence');
     const comparisonPages = pageEvidence.has(doc.docId) || !!markup?.complete && markup.passages.some(({ changes }) =>
       changes.some(({ kind }) => kind === 'delete' || kind === 'insert'));
-    const text = await readEvidence(() => sources.text(doc.docId, comparisonPages), 'reading text for family evidence');
+    const text = markup === undefined ? null
+      : await readEvidence(() => sources.text(doc.docId, comparisonPages), 'reading text for family evidence') ?? null;
     const extracted = tokens(text?.text ?? '');
     const result = {
       doc, text, markup: markup?.complete ? markup : null,

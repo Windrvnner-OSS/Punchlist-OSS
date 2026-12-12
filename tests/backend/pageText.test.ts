@@ -415,12 +415,15 @@ it.each(['pdf', 'no converter', 'incomplete', 'failed', 'empty complete'])(
     const { docs } = pc(root, 'office', undefined, { convert });
     val(await docs.index('d1', [folder(vdr)]));
     await docs.settled('d1');
-    const result = await docs.familyMarkup('d1', idOf(bytes));
-    expect(result).toEqual(kind === 'empty complete' ? { complete: true, tracked: 0, passages: [] } : null);
+    const result = docs.familyMarkup('d1', idOf(bytes));
     if (kind === 'failed') {
+      await expect(result).rejects.toThrow('converter busy');
       expect(await docs.changes('d1', idOf(bytes))).toMatchObject({
         ok: false, error: { message: expect.stringContaining('converter busy') },
       });
+    } else {
+      const markup = kind === 'empty complete' ? { complete: true, tracked: 0, passages: [] } : null;
+      await expect(result).resolves.toEqual(markup);
     }
   },
 );

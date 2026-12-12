@@ -1570,6 +1570,7 @@ export function nodeAi(o: AiOptions) {
     const run = descriptionWork(dealId, async () => {
       await familyRound({
         read: () => familyJournal(dealId),
+        retries: documentReads.familyRetries(dealId),
         append: (line) => appendFamily(dealId, line),
         visible: async (ids) => {
           const live = ids.filter((id) => !o.docs.goneRecords(dealId).some(({ docId }) => docId === id));
@@ -1596,7 +1597,10 @@ export function nodeAi(o: AiOptions) {
           };
         },
       }, (journal) => familyView(dealId, journal));
-    }).finally(() => familyRuns.delete(dealId));
+    }).finally(() => {
+      familyRuns.delete(dealId);
+      documentReads.request(dealId);
+    });
     familyRuns.set(dealId, run);
   }
   function describeSoon(dealId: string, ids: string[]) {
@@ -1621,8 +1625,10 @@ export function nodeAi(o: AiOptions) {
     readDue: (id) => later(async () => {
       // #434: The deadline can beat the repository watcher's next refresh.
       if (watchAll && o.repo.sync) resultValue(await o.repo.sync());
-      if (!watchAll || (await dealIds()).includes(id)) documentReads.request(id);
-      else forgetReadDeal(id);
+      if (!watchAll || (await dealIds()).includes(id)) {
+        familiesSoon(id);
+        documentReads.request(id);
+      } else forgetReadDeal(id);
     }),
   });
   /** sweep a deal's reports in the background, after a check gets to the end and after a first pass */

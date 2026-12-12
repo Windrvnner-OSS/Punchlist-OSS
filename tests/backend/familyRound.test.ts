@@ -1,3 +1,4 @@
+import { readRetryPolicy, familyReadRetries } from '../../src/backend/documentReadRetry';
 import { expect, it } from 'vitest';
 import { evidenceOf } from '../../src/backend/familyEvidence';
 import {
@@ -7,7 +8,7 @@ import { documentJournal } from '../../src/backend/documentJournal';
 import { families } from '../../src/backend/families';
 import { Mem } from '../adapters/memRepo';
 import { cleanFamilyDecision } from '../../src/backend/familySettlement';
-import type { FamilyOutcome } from '../../src/backend/familyJournal';
+import type { FamilyObservation, FamilyOutcome } from '../../src/backend/familyJournal';
 
 function evidence(docId: string, name = 'Agreement.pdf') {
   return evidenceOf({ docId, name, hash: docId, folder: 'room', rel: name, size: 1 },
@@ -85,11 +86,23 @@ function roundFixture() {
   });
   const view = familyViews();
   const seen: string[] = [];
-  const run = (peer: typeof office, visible = true) => familyRound({
-    read: () => peer.read('deal'), append: (line) => peer.appendFamily('deal', line),
-    claim: async (keys) => keys, release: async () => {}, visible: async () => visible, stopped: () => false,
+  const lines: FamilyObservation[] = [];
+  const reads: string[] = [];
+  let now = Date.parse(clock());
+  const retries = new Map([office, home].map((peer) => [peer, familyReadRetries(() => now)]));
+  const advanceRetry = () => { now += readRetryPolicy.baseDelayMs; };
+  const run = (peer: typeof office, visible: boolean | string = true, failed?: string) => familyRound({
+    read: () => peer.read('deal'), retries: retries.get(peer)!, append: (line) => {
+      lines.push(line);
+      peer.appendFamily('deal', line);
+    },
+    claim: async (keys) => keys, release: async () => {}, stopped: () => false,
+    visible: async (ids) => visible !== false && (visible === true || !ids.includes(visible)),
     sources: {
-      text: async () => ({ text: 'A document with enough shared text for agreement', pages: null }),
+      text: async (id) => {
+        reads.push(id);
+        return id === failed ? null : { text: 'A document with enough shared text for agreement', pages: null };
+      },
       markup: async () => null,
     },
     model: async () => ({
@@ -101,8 +114,80 @@ function roundFixture() {
       },
     }),
   }, view);
-  return { office, home, run, view, seen };
+  return { office, home, run, view, seen, lines, reads, advanceRetry };
 }
+
+function addMarch(office: ReturnType<typeof documentJournal>) {
+  const b = office.read('deal').docs.get('b')!;
+  office.append('deal', { ...b, docId: 'c', hash: 'c', folder: 'Mar' });
+}
+
+it.each(['hidden', 'transient', 'shared'])('settles unchanged %s evidence at most once', async (kind) => {
+  const { office, home, run, seen, lines, reads } = roundFixture();
+  addMarch(office);
+  if (kind === 'shared') {
+    const c = office.read('deal').docs.get('c')!;
+    office.append('deal', { ...c, readError: 'Invalid PDF' });
+  }
+  for (let round = 0; round < 5; round++) {
+    await run(round % 2 ? home : office, kind === 'hidden' ? 'c' : true, kind === 'hidden' ? undefined : 'c');
+  }
+  const settled = kind === 'shared' ? 1 : 0;
+  expect(seen).toHaveLength(settled);
+  expect(lines).toHaveLength(settled);
+  expect(reads.filter((id) => id === 'c')).toHaveLength(kind === 'transient' ? 2 : 0);
+  if (kind === 'hidden') {
+    await run(office);
+    expect(seen).toHaveLength(1);
+    expect(lines).toHaveLength(1);
+  }
+});
+
+it.each(['deadline', 'fingerprint'])('retries a local read after the %s changes', async (trigger) => {
+  const { office, run, seen, lines, reads, advanceRetry } = roundFixture();
+  addMarch(office);
+  await run(office, true, 'c');
+  await run(office, true, 'c');
+  expect(reads.filter((id) => id === 'c')).toHaveLength(1);
+  expect(lines).toEqual([]);
+  expect(seen).toEqual([]);
+
+  if (trigger === 'deadline') advanceRetry();
+  else office.append('deal', { docId: 'c', summary: 'Updated agreement' });
+  await run(office);
+  await run(office);
+  expect(reads.filter((id) => id === 'c')).toHaveLength(2);
+  expect(seen).toEqual(['slice']);
+  expect(lines).toHaveLength(1);
+});
+
+it('preserves the complete decision across alternating PCs with different hidden members', async () => {
+  const { office, home, run, view, lines } = roundFixture();
+  addMarch(office);
+  for (const [docId, month] of [['a', '01'], ['b', '02'], ['c', '03']]) {
+    office.append('deal', { docId, summary: 'Agreement', stated: { date: { quote: `2025-${month}-01`, page: 1 } } });
+  }
+  office.appendFamily('deal', {
+    kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.99], ['a', 'c', 0.99], ['b', 'c', 0.99]],
+  });
+  await run(office, 'c');
+  await run(home, 'a');
+  await run(office, 'c');
+  expect(lines).toEqual([]);
+  await run(office);
+  const complete = view(office.read('deal')).outcomes[0];
+  expect(complete.families[0]).toMatchObject({ latestVersionId: 'c' });
+  expect(complete.families[0].versions.map(({ id }) => id)).toEqual(['a', 'b', 'c']);
+  home.appendFamily('deal', {
+    kind: 'familyScores', model: 'small', scores: [['a', 'b', 0.5], ['a', 'c', 0.5], ['b', 'c', 0.5]],
+  });
+
+  for (const [peer, hidden] of [[office, 'c'], [home, 'a'], [office, 'c']] as const) {
+    await run(peer, hidden);
+    expect(view(peer.read('deal')).outcomes).toEqual([complete]);
+  }
+  expect(lines).toHaveLength(1);
+});
 
 it('settles only the changed component and ignores time-only sightings with unchanged parsed dates', async () => {
   const { office, run, view, seen } = roundFixture();

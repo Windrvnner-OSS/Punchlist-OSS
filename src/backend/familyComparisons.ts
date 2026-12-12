@@ -1,6 +1,7 @@
 /**
  * #2098 Recognition uses only checked evidence to identify a comparison, its original and its clean side.
- * Only evidence about a verified result can erase or defer it. Another file sharing its sides cannot.
+ * Shared read failures leave those files separate and allow other checked pairs to settle.
+ * PC-local unavailability defers publication of the component, preserving any previous outcome.
  * Promotion lets a comparison back latest only when it is the sole copy of the newest version.
  * Resolution chooses a readable rendition on this PC in blacklines.ts. Neither step can erase recognition.
  */

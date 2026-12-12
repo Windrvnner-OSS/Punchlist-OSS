@@ -1347,10 +1347,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const doc = known(dealId, docId);
     if (!doc || !(WORD_XML.test(doc.name) || WORD_OLD.test(doc.name))) return null;
     const result = await converterChanges(dealId, doc);
-    if (!result.ok) {
-      noted(failureText(result.error), 'reading tracked markup for family evidence');
-      return null;
-    }
+    if (!result.ok) throw new Error(failureText(result.error), { cause: result.error });
     return result.value?.complete ? result.value : null;
   }
 

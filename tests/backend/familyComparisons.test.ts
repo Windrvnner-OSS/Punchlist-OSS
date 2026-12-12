@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { cleanDrafts } from '../../src/backend/blacklines';
+import { familyReadRetries, readRetryPolicy } from '../../src/backend/documentReadRetry';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { familyRound, familyViews } from '../../src/backend/familyRound';
 import { Mem } from '../adapters/memRepo';
@@ -22,6 +23,8 @@ type Options = {
   incomplete?: boolean;
   deletionOnly?: boolean;
   fail?: string;
+  failMarkup?: string;
+  sharedReadError?: string;
   closed?: string;
   closeBeforeSlice?: string;
   retry?: boolean;
@@ -57,6 +60,7 @@ function addDocuments(journal: ReturnType<typeof documentJournal>, ids: string[]
       pages: content.length, properties: { Title: 'Facility', Author: 'Counsel' },
       summary: 'Facility agreement', stated: { version: { quote, page: 1 } },
       tracked: tracked.has(id) ? 2 : undefined,
+      readError: id === options.sharedReadError ? 'Invalid document' : undefined,
     });
   }
   return { files, contents };
@@ -72,7 +76,10 @@ async function run(ids: string[], options: Options = {}) {
   const view = familyViews();
   const reads: string[] = [];
   const pageReads: string[] = [];
+  let now = Date.parse('2026-12-09T00:00:00Z');
+  const retries = familyReadRetries(() => now);
   const round = () => familyRound({
+    retries,
     read: () => journal.read('deal'), append: (line) => journal.appendFamily('deal', line),
     claim: async (keys) => keys, release: async () => {}, visible: async (members) =>
       !members.some((id) => id === options.closed || reads.length && id === options.closeBeforeSlice),
@@ -91,15 +98,18 @@ async function run(ids: string[], options: Options = {}) {
         const unavailable = options.missingPages && id === 'A';
         return { text: content.join(' '), pages: deferred || unavailable ? null : content };
       },
-      markup: async (id) => tracked.has(id) ? {
-        tracked: 2, complete: !options.incomplete, passages: [{
-          before, after: options.deletionOnly ? 'repayment months' : after,
-          changes: options.deletionOnly ? [{ kind: 'delete', by: '', at: '', text: 'eighteen' }] : [
-            { kind: 'insert', by: '', at: '', text: after },
-            { kind: 'delete', by: '', at: '', text: before },
-          ],
-        }],
-      } : null,
+      markup: async (id) => {
+        if (id === options.failMarkup) throw new Error('markup unavailable');
+        return tracked.has(id) ? {
+          tracked: 2, complete: !options.incomplete, passages: [{
+            before, after: options.deletionOnly ? 'repayment months' : after,
+            changes: options.deletionOnly ? [{ kind: 'delete', by: '', at: '', text: 'eighteen' }] : [
+              { kind: 'insert', by: '', at: '', text: after },
+              { kind: 'delete', by: '', at: '', text: before },
+            ],
+          }],
+        } : null;
+      },
     },
     model: async () => ({
       retry: { sleep: async () => {} }, input: 100_000, output: 10_000, recordInvented: () => {},
@@ -114,6 +124,11 @@ async function run(ids: string[], options: Options = {}) {
     options.fail = undefined;
     options.closed = undefined;
     options.missingPages = false;
+    now += readRetryPolicy.baseDelayMs;
+    if (options.sharedReadError) {
+      const record = journal.read('deal').docs.get(options.sharedReadError)!;
+      journal.append('deal', { ...record, readError: null });
+    }
     await round();
   }
   const other = documentJournal({
@@ -204,11 +219,19 @@ it.each([{ incomplete: true }, { unknownOrder: true }])('requires complete marku
   expect(cleanDrafts(result.decisions, result.outcomes).get('P')).toBeNull();
 });
 
-it.each([{ fail: 'W' }, { closed: 'W' }])('settles the readable pair and retries W (%j)', async (state) => {
-  const { first, result, peer } = await run(['E', 'C', 'W'], { ...state, retry: true });
+it('settles the clean pair while W has a shared read error', async () => {
+  const { first, result, peer } = await run(['E', 'C', 'W'], { sharedReadError: 'W', retry: true });
   expect(first.decisions).toEqual((await run(['E', 'C'])).result.decisions);
   expect(first.decisions[0].latestVersionId).toBe('C');
   expect(first.outcomes[0].comparisons).toEqual([]);
+  expect(result.outcomes[0].comparisons).toEqual([{ candidate: 'W', scope: 'full', original: 'E', clean: 'C' }]);
+  expect(peer.outcomes).toEqual(result.outcomes);
+});
+
+it.each([{ fail: 'W' }, { closed: 'W' }])('defers the component until W is available (%j)', async (state) => {
+  const { first, result, peer } = await run(['E', 'C', 'W'], { ...state, retry: true });
+  expect(first.outcomes).toEqual([]);
+  expect(result.decisions[0].latestVersionId).toBe('C');
   expect(result.outcomes[0].comparisons).toEqual([{ candidate: 'W', scope: 'full', original: 'E', clean: 'C' }]);
   expect(peer.outcomes).toEqual(result.outcomes);
 });
@@ -232,7 +255,7 @@ it('retains all matching PDF copies of a verified Word comparison', async () => 
 });
 
 it('retains the original without treating an unread clean candidate as absent', async () => {
-  const { result } = await run(['E', 'C', 'W'], { fail: 'C' });
+  const { result } = await run(['E', 'C', 'W'], { sharedReadError: 'C' });
   expect(result.outcomes[0]?.comparisons).toEqual([{ candidate: 'W', scope: 'full', original: 'E', clean: null }]);
   expect(result.decisions[0]?.latestVersionId).toBeUndefined();
 });
@@ -242,11 +265,14 @@ it('retains a verified proposal when a neighboring draft fails on recheck', asyn
   expect(result.outcomes[0].comparisons).toEqual([{ candidate: 'S', scope: 'partial', original: null, clean: 'C' }]);
 });
 
-it('keeps the clean pair when the proposed attachment itself fails on recheck', async () => {
+it('defers when the proposed attachment itself fails on recheck', async () => {
   const { result } = await run(['S', 'C', 'E'], { failRecheck: 'S', reply: () => [proposal] });
-  expect(result.decisions[0].latestVersionId).toBe('C');
-  expect(result.outcomes[0].comparisons).toEqual([]);
-  expect(cleanDrafts(result.decisions, result.outcomes).get('S')).toBeNull();
+  expect(result.outcomes).toEqual([]);
+});
+
+it('defers when a required markup read fails', async () => {
+  const { result } = await run(['E', 'W', 'C'], { failMarkup: 'W' });
+  expect(result.outcomes).toEqual([]);
 });
 
 it('keeps a component pending when a required text read fails', async () => {
@@ -435,9 +461,7 @@ it.each([
 
 it('leaves the round pending when a competing Word original still lacks pages', async () => {
   const { first, result, peer } = await run(['A', 'B', 'D', 'F'], { missingPages: true, retry: true });
-  expect(first.decisions[0]?.versions.map(({ id }) => id)).toEqual(['1', '2', '3']);
-  expect(first.outcomes[0].comparisons).toEqual([]);
-  expect(cleanDrafts(first.decisions, first.outcomes).get('4')).toBeNull();
+  expect(first.outcomes).toEqual([]);
   expect(result.outcomes[0].comparisons).toEqual([{ candidate: '4', scope: 'full', original: '2', clean: '3' }]);
   expect(peer.outcomes).toEqual(result.outcomes);
 });
@@ -468,7 +492,7 @@ it('leaves an unchanged excerpt shared by both drafts separate even when one ver
 });
 
 it('keeps verified backing when a different tracked comparison fails to read', async () => {
-  const { result } = await run(['E', 'W', 'P'], { fail: 'P' });
+  const { result } = await run(['E', 'W', 'P'], { sharedReadError: 'P' });
   expect(result.decisions[0].latestVersionId).toBe('W');
 });
 
@@ -479,8 +503,7 @@ it('checks each matching PDF even with multiple Word witnesses of the same sides
   expect(pairs.get('F')).toMatchObject({ kind: 'comparisonBackedLatest', originalDocId: 'E' });
 });
 
-it('keeps settled revisions when the possible attachment closes before the slice', async () => {
+it('defers the component when the possible attachment closes before the slice', async () => {
   const { result } = await run(['S', 'C', 'E'], { closeBeforeSlice: 'S' });
-  expect(result.decisions[0]?.latestVersionId).toBe('C');
-  expect(result.outcomes[0].comparisons).toEqual([]);
+  expect(result.outcomes).toEqual([]);
 });
