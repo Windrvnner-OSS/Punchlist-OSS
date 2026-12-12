@@ -2063,6 +2063,7 @@ export function nodeAi(o: AiOptions) {
   // The chat search reports which deals it could not read and continues with those it could.
   const live = async <T>(kind: 'finding' | 'question', dealId: string): Promise<T[] | null> => {
     const result = await settled(() => o.repo.list(kind, dealId));
+    if (!result.ok) noted(resultError(result.error), `reading a deal's ${kind} records`);
     return result.ok ? result.value.map((row) => row.envelope.data as T) : null;
   };
   /** The documents in folders this person may not open, each with that folder. */

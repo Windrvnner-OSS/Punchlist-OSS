@@ -1,5 +1,6 @@
 import { readUnits, renderUnits } from './citationUnits';
 import { noted } from '../ports/errorNotes';
+import { errorText } from '../domain/result';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { markerPieces, sourcePlaceKey } from '../domain/cite';
 import { control } from '../control';
@@ -155,7 +156,7 @@ export class FolderPass {
       if (halves.length) await this.readInHalves(reading, halves);
       else {
         noted(e, 'reading a folder batch');
-        this.notRead(reading, whyNotRead(code, batch.recs.length), 'could not be read');
+        this.notRead(reading, whyNotRead(code, batch.recs.length, e), 'could not be read');
       }
     }
   }
@@ -339,9 +340,10 @@ function fitReasons(reasons: string[], room: number): string {
 }
 
 /** why a part is not read: the service's refusal or cut-off, or the read itself failing */
-function whyNotRead(code: string | undefined, records: number): string {
+function whyNotRead(code: string | undefined, records: number, error: unknown): string {
   if (code === 'toolong') return records > 1 ? 'they were too long to send together' : 'it was too long to send';
-  return code === 'cutoff' ? 'the reply on them was cut off' : 'they could not be read';
+  // The failure's own text stays in the result, as in the failure log (audit row 24).
+  return code === 'cutoff' ? 'the reply on them was cut off' : `they could not be read (${errorText(error)})`;
 }
 
 /** whether a batch was read and returned no text or sources */

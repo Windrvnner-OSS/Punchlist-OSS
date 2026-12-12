@@ -2,7 +2,7 @@ import { settled } from './settled';
 import { cell, type KeptAsk } from '../domain/keptMerge';
 import { logWrite, type LogWrite } from '../domain/logWrite';
 import { keptLogColumns, resolveLogMapping } from '../domain/qaLogLayout';
-import { ok, fail, invalid, resultValue, type Result } from '../domain/result';
+import { ok, fail, invalid, resultValue, errorText, type Result } from '../domain/result';
 import type { Mapping } from '../domain/importExport';
 import type { QaLog, Question } from '../domain/model';
 import type { SheetEdit } from '../domain/sheets';
@@ -92,7 +92,11 @@ export async function readLinkedLog(files: QaLogFiles, log: QaLog, includeKept: 
   const { folder, file, sheet, headerRow, headers, mapping } = log;
   const kept = includeKept ? keptLogColumns(mapping) : undefined;
   const layout = { headers, mapping };
-  const table = await settled(() => files.read({ folder, file }, { sheet, headerRow, layout, kept }));
+  const table = await settled(
+    () => files.read({ folder, file }, { sheet, headerRow, layout, kept }),
+    // The thrown error stays as the failure's cause (audit row 78).
+    (error) => fail({ kind: 'failed', message: errorText(error), cause: error }),
+  );
   if (!table.ok) return table;
   const resolved = table.value.mapping ? ok(table.value.mapping) : resolveLogMapping(layout, table.value);
   return resolved.ok ? ok({ table: table.value, mapping: resolved.value }) : resolved;

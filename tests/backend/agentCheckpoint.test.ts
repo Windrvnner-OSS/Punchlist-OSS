@@ -5,6 +5,7 @@ import { AgentRun } from '../../src/backend/agentRun';
 import { KeptConversation, type Turn } from '../../src/backend/agentTalk';
 import type { AgentKit, AgentQuestion, Ask, Run } from '../../src/backend/agentKit';
 import { prepareSources } from '../../src/backend/presentSources';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 
 test('summarizes every original across bounded requests and retains an index by call', async () => {
   const ledger = new RunLedger();
@@ -140,4 +141,29 @@ test('keeps the first fitting checkpoint when further summarizing expands it pas
   expect(summaries).toBe(2);
   expect(run.ledger.checkpoint?.covers).toBe(1);
   expect(Buffer.byteLength(full(true))).toBeLessThan(180_000 * 3);
+});
+
+test('keeps the compaction failure itself when a refused request cannot be shortened (audit row 42)', async () => {
+  const kit = {
+    inputLimit: () => 180_000,
+    summaryTier: async () => ({ model: 'standard', limit: 180_000 }),
+    askJson: async () => {
+      throw Object.assign(new Error('summary service refused'), { code: 'EACCES' });
+    },
+    records: () => [],
+  } as unknown as AgentKit;
+  const { run, full } = compactionRun(kit);
+  run.ledger.add('search documents', 'a'.repeat(1_000));
+  run.ledger.add('search findings', 'b'.repeat(1_000));
+  const turn = { compact: true, full, files: [], preparation: prepareSources([]), system: '' } as unknown as Turn;
+  const notes: string[] = [];
+  installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
+  try {
+    await expect(new KeptConversation(run, () => 125_000).refused(turn, '', new Error('request too long')))
+      .rejects.toThrow('Could not shorten the refused request');
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(notes.join('\n')).toContain('shortening a refused chat request:');
+  expect(notes.join('\n')).toContain('summary service refused');
 });

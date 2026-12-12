@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { processDeadlines } from '../setup/processDeadlines';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 // @vitest-environment node
 import { ordinaryDocumentReply } from './documentReplies';
 import { markedAgainst } from './comparisonFixture';
@@ -620,10 +621,20 @@ describe('the chat agent', () => {
     await finding(unread.repo, 'f_1', lockUpFindingTitle);
     const failed = val(await unread.ai.answer(ask('Catch me up')));
     expect(unread.turns[1].prompt).toContain(
-      `the catch-up could not be written: ${SERVICE}’s reply could not be read.`,
+      `the catch-up could not be written: ${SERVICE}’s reply could not be read `
+      + '(The summary reply had no paragraphs, even after being asked again.).',
     );
     expect(failed.text).toBe('Done.');
     expect(failed.research!.steps[0].result).toBe('could not be written');
+    // the service's own words for a brief it could not write stay in what the answer is told (audit row 23)
+    const refused = setup((c) => {
+      if (!isBrief(c)) return citedSearchReply(c);
+      throw new Error('quota exceeded for this account');
+    }, { d1: [FA] }, { turn: catchUp });
+    await deal(refused.repo);
+    await finding(refused.repo, 'f_1', lockUpFindingTitle);
+    await refused.ai.answer(ask('Catch me up'));
+    expect(refused.turns[1].prompt).toContain('quota exceeded for this account');
     // findings that cannot be read just now: named as such, no brief asked, and the answer goes on
     const repo = memRepo(clock);
     const list = repo.list.bind(repo);
@@ -632,7 +643,15 @@ describe('the chat agent', () => {
       : list(kind, dealId));
     const away = setup(citedSearchReply, { d1: [FA] }, { repo, turn: catchUp });
     await deal(away.repo);
-    expect(val(await away.ai.answer(ask('Catch me up'))).text).toBe('Done.');
+    // the failure behind a deal's unreadable findings is noted, not only reported as unreadable (audit row 36)
+    const notes: string[] = [];
+    installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
+    try {
+      expect(val(await away.ai.answer(ask('Catch me up'))).text).toBe('Done.');
+    } finally {
+      installErrorNotes(undefined);
+    }
+    expect(notes.join('\n')).toContain('The Punchlist folder cannot be read');
     expect(away.turns[1].prompt).toContain('open findings:\nits findings could not be read just now.');
     expect(away.calls.some(isBrief)).toBe(false);
     // findings that drop out between the tool's read and the brief's own are reported
