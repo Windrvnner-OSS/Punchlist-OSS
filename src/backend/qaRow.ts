@@ -18,6 +18,9 @@ const DETAILS = [['askedBy', 'asked by'], ['received', 'received'], ['workstream
 /** A field as the log writes it, as one line. */
 const cell = (q: QaRecord, k: (typeof FIELDS)[number]) => oneLine(cellValue(q as Question, k));
 
+/** The question and the response as the log holds them, with their own line breaks and spacing (#1555). */
+const asWritten = (q: QaRecord, k: 'text' | 'response') => cellValue(q as Question, k).trim();
+
 /** what a response drafted by AI is marked with, so that it is never taken for one received */
 export const AI_DRAFTED = ' (drafted by AI from the data room, not received from anyone)';
 
@@ -64,9 +67,9 @@ export function responseHeader(q: QaRecord): string {
 export function qaRow(q: QaRecord, deal = ''): string {
   const details = DETAILS.map(([k, label]) => (cell(q, k) ? `${label} ${cell(q, k)}` : ''));
   const head = [cell(q, 'status'), ...details, deal].filter(Boolean).join(' · ');
-  const said = cell(q, 'response');
+  const said = asWritten(q, 'response');
   const response = `${responseHeader(q)}: ${said || 'none yet'}`;
-  return asRecord(q.id, `${head ? `${head}\n` : ''}Question: ${cell(q, 'text')}\n${response}`);
+  return asRecord(q.id, `${head ? `${head}\n` : ''}Question: ${asWritten(q, 'text')}\n${response}`);
 }
 
 /** every field of the row, as a search ranks it */
