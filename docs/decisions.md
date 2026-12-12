@@ -8,6 +8,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Command-line interface
 
+- Decision: Commands given conflicting flags or selectors refuse with an error that names them, and nothing runs
+  (#2308).
+- Decision: JSON output of each retryable operation says whether it failed or was interrupted, with its error
+  text (#2310).
+
 - Decision: the old GUI is removed; the CLI is the app. (#1735)
 - Command text uses en-US. Screens show the configured service name and model-content label. CLI output, errors and
   logs keep the provider name and model id.
@@ -170,6 +175,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Matching a row to a question only picks its row and never changes text. When both changed,
   the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
+- Decision: A CSV row written back keeps its exact original text except for the cells that changed. Empty fields
+  keep their original quoting (#2309).
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
   refused, and the memo refuses unrepresentable text with the character and its location (#1153).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays
@@ -615,6 +622,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   provides folder discovery and sync (#111).
 - The `TeamFolder` action reports and changes the shared folder on this PC. Its name defaults to Punchlist
   (`host.sharedFolder`) (#1739).
+- Decision: A saved folder path is stored exactly as given, including leading and trailing spaces (#2312).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
@@ -775,6 +783,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The shared loop shortens its own backoff by a random 0 to 25%. A delay the service names is not jittered.
 - Decision: A 200 reply that is not JSON is retried like any failed call (twice, quietly) and then fails with
   the reply's exact text kept (#453).
+- Decision: After an unreadable or empty file-deletion reply, the app retrieves the file by ID. It treats HTTP
+  404 on lookup as meaning the file is gone. Other outcomes leave the delete failure on its retry path (#2291).
 - Decision: A spend or usage cap shows the provider's own message at once, and the call is retried on the outage
   schedule until the cap is lifted. The app keeps sending calls (#450).
 - Decision: A whole reply that echoes a fence code in a kept conversation is corrected in that conversation

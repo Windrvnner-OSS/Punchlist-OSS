@@ -4,10 +4,11 @@
 import { describe, expect, it } from 'vitest';
 import { asRecord } from '../../src/backend/documentData';
 import { tokensOf } from '../../src/backend/limits';
+import { affectedResponses } from '../../src/backend/presentChecks';
 import type { DocRecord } from '../../src/backend/documents';
 import {
-  affectsShown, deal, doc, expectAskedAgainNaming, finding, itemsIn, recordsIn, Mem, OK, question, setup, val,
-    type Call,
+  affectsShown, checkLines, deal, doc, expectAskedAgainNaming, finding, itemsIn, recordsIn, Mem, OK,
+  question, setup, val, type Call,
 } from './reviewKit';
 
 const FA = doc(1, 'Credit Agreement.pdf', { words: ['facility', 'agreement', 'margin'] });
@@ -204,5 +205,43 @@ describe('the affects prompt size at deal scale (#1162)', () => {
     expect(new Set(tags)).toEqual(new Set([NOTICE.docId, ...findings, ...items]));
     // 300 findings and 500 items under their own ids come to about 25,000 tokens, well within one call's share
     expect(tokensOf(prompt)).toBeLessThan(40_000);
+  });
+});
+
+describe('response impact after a length refusal (#2282)', () => {
+  const tooLong = () => Object.assign(new Error('prompt is too long'), { code: 'toolong' });
+
+  it('splits 50 responses and 500 findings without skipping any pairs', async () => {
+    const covered = new Set<string>();
+    const questions = Array.from({ length: 50 }, (_, index) => ({ id: `q_${index + 1}` }));
+    const findings = Array.from({ length: 500 }, (_, index) => ({ id: `f_${index + 1}` }));
+    await affectedResponses(questions, findings, () => findings, async (group, listed) => {
+      if (group.length > 25 || listed.length > 250) throw tooLong();
+      for (const question of group) {
+        for (const finding of listed) covered.add(`${question.id} ${finding.id}`);
+      }
+      return { affected: [] };
+    });
+    expect(covered.size).toBe(25_000);
+  });
+
+  it('keeps completed pairs when a single response and finding still exceed the limit', async () => {
+    const shared = new Mem();
+    let refuses = true;
+    const s = setup(() => ({}), {}, { shared, hears: (call) => {
+      if (refuses && recordsIn(call.prompt).some(({ tag }) => tag === 'f_2')) throw tooLong();
+      return { affected: [] };
+    } });
+    await deal(s.repo);
+    await question(s.repo, 'q_1', 1, 'What was agreed?', 'The parties agreed.');
+    await finding(s.repo, 'f_1', 'Terms differ');
+    await finding(s.repo, 'f_2', 'Terms missing');
+    expect(await s.ai.responses('d1')).toMatchObject({ ok: false });
+    expect(checkLines(shared).filter(({ heard }) => heard).map(({ heard }) => heard.against))
+      .toEqual([['f_1']]);
+
+    refuses = false;
+    expect(val(await s.ai.responses('d1')).heard).toEqual(['q_1']);
+    expect(recordsIn(s.hearCalls.at(-1)!.prompt).map(({ tag }) => tag)).not.toContain('f_1');
   });
 });

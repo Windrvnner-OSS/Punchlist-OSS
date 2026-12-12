@@ -400,7 +400,9 @@ The gateway uses the OpenAI-compatible connector.
 
 The app keeps up to `limits.storedFiles` (500 by default) of its own files and removes the least recently used.
 
-- Uploaded files live in the provider's file store.
+- Uploaded files live in the provider's file store. If a successful delete reply is empty or has unreadable JSON,
+  the app retrieves the file by ID. It treats HTTP 404 on that lookup as meaning the file is gone.
+  Any other outcome follows the delete retry policy.
 - Documents sent inline are cached in the app instead.
 - Other files in a provider's store are left alone.
 

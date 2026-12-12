@@ -86,14 +86,21 @@ function marksAsImportReadsThem(marks: unknown): unknown {
 }
 
 /** how many versions lie behind a version, itself included, deletes counted */
-function depth(graph: VersionGraph, version: Ver, seen = new Set<string>()): number {
-  if (seen.has(version.ver)) return 1;
-  seen.add(version.ver);
-  // a delete counts as a version too, so a record deleted and then restored carries on from where it was rather than
-  // starting again at 1, and a save based on a copy read before the delete is turned away
+function depth(graph: VersionGraph, version: Ver): number {
+  const seen = new Set<string>();
+  const walk = [{ current: version, level: 1 }];
   let deepest = 0;
-  for (const parent of standingParents(graph, version)) deepest = Math.max(deepest, depth(graph, parent, seen));
-  return deepest + 1;
+  while (walk.length) {
+    const { current, level } = walk.pop()!;
+    deepest = Math.max(deepest, level);
+    if (seen.has(current.ver)) continue;
+    seen.add(current.ver);
+    // #2277: keep the original depth-first parent order without growing the call stack.
+    for (const parent of standingParents(graph, current).reverse()) {
+      walk.push({ current: parent, level: level + 1 });
+    }
+  }
+  return deepest;
 }
 
 /**

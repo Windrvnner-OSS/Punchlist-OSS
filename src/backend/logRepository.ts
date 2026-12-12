@@ -30,7 +30,9 @@ import {
 } from './installPlacement';
 import { LocalChanges } from './localChanges';
 import { Journal } from './operationJournal';
-import { carryJournal, rememberJournalIds, type JournalFolder } from './journalFolder';
+import {
+  carryJournal, rememberJournalIds, sameJournalCursor, type JournalCursor, type JournalFolder,
+} from './journalFolder';
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { dealRecordIds, loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { checkedCitationWrites } from './citationWrites';
@@ -248,7 +250,7 @@ export class LogRepository implements Repository {
   private segment = new Map<string, { n: number; size: number }>();
   private view = new Combined();
   private seq = 0;
-  private read = new Map<string, number>();                 // file name → how much of it has been taken in
+  private read = new Map<string, number | JournalCursor>();
   private ops: Journal;
   private clock: () => string;
   private watchers = new Set<(change: { kind: RecordKind | 'sync'; id: string }) => void>();
@@ -777,9 +779,16 @@ export class LogRepository implements Repository {
     let whole = true;
     const required = (name: string) => requiredScope === undefined || this.scopeOf(name) === requiredScope;
     for (const name of names) {
-      let text: string | null = null;
+      let text: string | null;
+      let cursor: JournalCursor | null | undefined;
       try {
-        if (this.o.shared.size(name) === this.read.get(name)) continue;
+        const previous = this.read.get(name);
+        cursor = this.o.shared.journalCursor?.(name);
+        // #2276: The sync client can replace a peer file without changing its size.
+        // A number is what this PC itself appended: that file is unchanged while its size is.
+        const unchanged = typeof previous === 'object' ? !!cursor && sameJournalCursor(previous, cursor)
+          : previous === (cursor ? cursor.size : this.o.shared.size(name));
+        if (unchanged) continue;
         text = this.o.shared.read(name);
       } catch (error) {
         noted(error, 'reading a shared log file');
@@ -787,7 +796,7 @@ export class LogRepository implements Repository {
         continue;
       }
       if (text == null) continue;
-      if (this.readChangeLines(text, changed, writeReceipts)) this.read.set(name, bytes(text));
+      if (this.readChangeLines(text, changed, writeReceipts)) this.read.set(name, cursor ?? bytes(text));
       else if (required(name)) whole = false;
     }
     return whole;
@@ -1338,7 +1347,8 @@ export class LogRepository implements Repository {
     if (!appended.ok) return appended;
     this.segment.set(scope, { n: segment.n, size: segment.size + size });
     this.view.add(line, true);
-    this.read.set(file, (this.read.get(file) ?? 0) + size);
+    const previous = this.read.get(file);
+    this.read.set(file, (typeof previous === 'number' ? previous : previous?.size ?? 0) + size);
     this.ownLines.add(text.slice(0, -1));
     return ok(undefined);
   }

@@ -194,7 +194,8 @@ enables its local catalog endpoint. An outside connection has no access to raw p
 The host can start before a Punchlist folder is saved. It has no runtime in that state, and `SignIn` and `TeamFolder`
 are the only operations it can dispatch. Setup can use an empty folder or create a missing folder through the folder
 keeper. Setting the folder boots the runtime for the same connection. Replacing a saved folder requires a target with
-Punchlist records. An unavailable saved folder still refuses startup.
+Punchlist records. The host saves and reloads the folder path exactly as given (#2312).
+An unavailable saved folder still refuses startup.
 
 ## Ports and adapters
 
@@ -571,7 +572,8 @@ journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
   split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
-  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
+  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once. The change and check readers
+  use the disk file cursor to detect replacements even when the file size stays the same.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version
   names the versions it was based on. Two current versions that differ are a clash, which is kept for a person to
   resolve; the app never picks one. A question's draft is written by the app, so it folds into a person's change rather
@@ -666,7 +668,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   Rejected complete lines stay in their journal. Replay counts identical occurrences only once across sync copies
   and reuses its last rejection set to avoid repeating failure notes. Chat and check prompts report the count
   without including the rejected text.
-- **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
+- **Meaning indexing reuses extraction.** A single PDF page read keeps PDF.js line breaks for meaning search and
+  separates text items with spaces for the word index. Meaning indexing takes three-line windows with a
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
   individual notes and comments as separate units. Spreadsheets use one unit per worksheet with its name, cell
@@ -791,6 +794,7 @@ recorded for a later command.
   (the converter cannot supply it, the place is not there, or the read fails) gets `quoteUnchecked`. A read that
   throws is asked again up to `limits.aiRetries` times, and each try's error goes to the failure log.
   Spreadsheet quotes are matched against the cell.
+  The app compares spreadsheet citations by deal, document, parsed worksheet name in lowercase, and cell coordinates.
   PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
   PDF text extraction.
   A blackline reading also requires a quote and is exempt from matching.
@@ -929,7 +933,8 @@ messages. The share uses the same retry schedule (#457).
 
 New documents or responses go to the fast model, which says what they could change (and, for the latest drafts among
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is
-marked to reassess.
+marked to reassess. If a response-impact request exceeds the model limit, it splits across responses and findings.
+Only completed pairs are recorded, so later checks can pick up the remaining pairs.
 
 Every issue that an outside advisor raises in a report becomes a finding, whether or not a checklist item covers it
 (`src/backend/reports.ts`, `reportRead.ts`, `reportsKit.ts`). A background sweep runs in two steps after a round or first
@@ -1030,6 +1035,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Q&A log, imports, and the memo
 
+A linked workbook tab matches by name, ignoring case. The selected heading row and mapped headings still match
+as written (#2311).
+
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet. The deal records its
   location and selected columns. An update reads the log as it is, works out the cells to change
   (`logWrite` in `src/domain/logWrite.ts`, using the import's exact row lookup), and writes them into a copy
@@ -1063,7 +1071,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
   `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
   stays unchanged. The host runs it automatically. `log` shows status and pending placements.
-  `log --folder` creates or relocates a log. `log --adopt` links an existing spreadsheet the app can update.
+  `log --folder` creates or relocates a log. `log --adopt --path <path>` links an existing spreadsheet the app can
+  update.
   `log --retry` retries a busy log.
   `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
@@ -1071,7 +1080,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
   displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
-  through the take and its Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  through the take and its Undo. `MarkQuestionsSeen` saves all new marks in one local preference update, so it
   does not clear a Changed mark on another PC.
   The direct Excel writer resolves inherited number formats with the same lookup as the preview. It writes dates as
   serials in calendar date formats using the workbook's date system. The 1900 system skips serial 60 between
@@ -1211,7 +1220,8 @@ Remove the marker and lower the allowance together when migrating a read.
 
 `src/cli/` is a client of the host like any other. `run` (`main.ts`) parses the words and flags (`argv.ts`), resolves
 the typed name to a row of the typed-name table (`resolve.ts`), picks the entry the table names for the words and
-flags typed (`entryFor`), and builds its input (`input.ts`). The `open` row names no catalog entry. The CLI uses
+flags typed (`entryFor`), and builds its input (`input.ts`). Conflicting flags and selectors are refused before
+connecting to the host. The `open` row names no catalog entry. The CLI uses
 the existing deal lookup and saves the selected deal locally. A deal number from `deals` is the deal's place in an
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
 deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
