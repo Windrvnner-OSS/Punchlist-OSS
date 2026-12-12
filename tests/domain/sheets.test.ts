@@ -113,3 +113,15 @@ it('keeps the original decoder cause in an invalid CSV result', () => {
     decode.mockRestore();
   }
 });
+
+it('keeps spaces-only questions in the middle and at the end of a log', () => {
+  const grid = [['Question'], ['   '], ['Terms?'], [' '], ['']];
+  expect(tableFrom([{ name: 'Log', grid }], { preserveWhitespace: true })?.rows)
+    .toEqual([['   '], ['Terms?'], [' ']]);
+});
+
+it('drops interior and trailing spaces-only rows from a checklist read', () => {
+  const grid = [['Requirement'], ['Financials'], ['   '], ['Contracts'], [' ']];
+  const read = tableFrom([{ name: 'Checklist', grid }], { headerRow: 1 });
+  expect(read).toMatchObject({ rows: [['Financials'], ['Contracts']], lines: [2, 4], lastRow: 4 });
+});

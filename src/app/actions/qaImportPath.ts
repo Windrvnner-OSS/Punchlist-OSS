@@ -46,7 +46,7 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   const taken = qaPathRefusal(store, dealId, file);
   if (taken) return fail(rejected(taken));
   const { sheet, headerRow, path, mapping } = input;
-  const where = { sheet, headerRow };
+  const where = { sheet, headerRow, preserveWhitespace: true };
   const read = validateImportLocation(await readImportFile(store, file, where), where);
   if (!read.ok) return read;
   let table = read.value;
