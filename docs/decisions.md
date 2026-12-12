@@ -633,6 +633,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A save that lands after its deal was deleted elsewhere goes to the recovered copy, removed fields included, unless the copy changed those fields or the save left out a field it never saw; then it is refused. A save to a deleted deal's member, or after its recovered copy was deleted, is refused (#664, #222).
 - A change that arrives before a change it builds on is held back without pausing the deal; one more than a day old is let go as a choice. A deal can't be deleted while such changes are on their way.
 - A copied install is detected and stops writing. A build never changes a record written by a newer version.
+- Decision: A PC uses the OS machine ID where available for its identity. A clone with that ID is the same PC (#2313).
 - Decision: Own log copies are compared line by line. The hint expires after one minute or a backward clock move,
   and appends never renew it. Checks and the document journal commit to shared storage first. A shared refusal throws
   without appending locally, and heal repairs a local failure after a shared commit. An append that throws counts as

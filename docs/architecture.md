@@ -540,6 +540,9 @@ was unreachable.
 
 Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
 It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
+A new install derives its per-folder ID from the OS machine ID when available and uses a random ID otherwise.
+After local app data is wiped, the same PC can reuse its derived ID and rebuild its local change-file copies from
+complete shared lines. A clone with the same OS machine ID has the same PC identity.
 A corrupt preference or heartbeat file is set aside rather than overwritten with no record of the failure.
 The local-data recovery boundary also covers folder placements and rules, profile, account sign-in and deal selection.
 A damaged file moves to a named copy before defaults can be saved. The CLI reports the copy's path and decoder
@@ -592,6 +595,7 @@ journal bytes before changing the install metadata.
   from the shared copy. Conversations commit one line at a time locally and heal shares lines that could not be sent.
   Local fragments are cut by bytes before the next append, and shared fragments are marked before lines are restored
   (`src/backend/ownFile.ts`). The pending-attempt sidecar guards refused change lines (`src/backend/localChanges.ts`).
+  Install ID recovery and record replay both consider only newline-terminated change records.
 - **The undo journal never leaves the PC.** One checksummed UTF-8 frame contains each transaction, including both
   sides of an Undo link when they are written together. First placement is staged and flushed. Later transactions
   append to the canonical file and sync it before acknowledging success. A failed append is not acknowledged on
