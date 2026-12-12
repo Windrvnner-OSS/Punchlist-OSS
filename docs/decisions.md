@@ -528,12 +528,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
 - A dated folder without a common name stem nominates no cross-date lineage pair. Its documents stay separate
   unless word, title or text evidence nominates them (#2098).
-- Word evidence nominates a pair through banded MinHash: a pair is a candidate when any band of their top-word or
-  description signatures matches (128 slots, 25 bands of 5 rows, the values datasketch derives for a Jaccard
-  threshold of 0.5). Unrelated documents rarely share a band; documents with near-identical words always do (#2098).
+- Word evidence nominates a pair through banded MinHash over a document's top words: a pair is a candidate when any
+  band of their signatures matches (128 slots, 25 bands of 5 rows, the values datasketch derives for a Jaccard
+  threshold of 0.5). Documents with near-identical top words always match (#2098).
 - Two PCs that each verify a family sharing a draft, neither containing the other, show neither until one PC
   verifies them whole (#2098).
-- A family round starts only when no check is running on the deal and tries again on the next tick (#2098).
+- A family round starts only when no check is running on the deal, and rests for the retry interval after a failure
+  (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file
@@ -554,9 +555,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   switches them off (#1587).
 - Search uses the description's keywords, which include defined abbreviations and their expanded forms when
   supplied by the model. The description keeps every search term the model gives (#1587).
-- Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
-  synonyms are on by default; `search.builtInSynonyms` switches them off (#1587).
-- A document's description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Decision: The earliest waiting description retry wakes each deal. Recovery includes already attempted
@@ -1045,16 +1043,8 @@ These decisions are built and wait to be confirmed:
 - The recovered copy of a deal deleted elsewhere is built, including who sees it, what it holds, and its notice's wording (#220).
 - Reports from different periods, separate instruments and documents for different parties stay independent.
   Revisions of the same report can group on verified evidence. The sweep considers each current report (#432, #2098).
-- Reports with a named cadence in their title or folder stay independent across periods. Dated revisions of
-  the same report within a period still group. A report title can state its period with a full date, an expression
-  for the stated cadence, or an explicitly labeled running period. Skip dates labeled as filing or issuance and
-  dates in an agreement the report discusses. A reporting period after a filing date in the same phrase needs
-  a reporting label.
-  Without a named period, use the filing month for monthly reports and the exact filing date for other cadences.
-  The sweep considers each period's current report (#432).
 - Issues lists and advisor reports are read in full, joining every workbook range for direct reads (#1026, #2248).
   Each issues-list point retains its exact words, spacing and line breaks (#1059). Each report issue cites its place.
-  Non-workbook files are read whole, with no paging or stop rule (#1026).
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
 - Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides

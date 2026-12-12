@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { comparisonKey } from '../domain/names';
-import { distinctWordOverlap, fold, tokens } from '../domain/words';
+import { distinctWordOverlap } from '../domain/words';
 import { withoutDates } from './documentDates';
 import { bandKeys } from './familyBands';
 import type { Evidence } from './familyEvidence';
@@ -84,11 +84,9 @@ function nonWordPostings(docs: readonly Evidence[]): Posting[] {
 
 function wordPostings(docs: readonly Evidence[]): Posting[] {
   const buckets: Buckets = new Map();
-  for (const { docId, words, summary, keywords } of docs) {
-    const description = [summary ?? '', ...keywords ?? []].flatMap(tokens).map(fold);
-    // #2098 The top words and the description are separate signatures, so describing a document adds nominations.
-    for (const key of bandKeys(new Set(words ?? []), 'words')) add(buckets, key, docId);
-    for (const key of bandKeys(new Set(description), 'description')) add(buckets, key, docId);
+  for (const { docId, words } of docs) {
+    // #2098 Only the top words band: model descriptions share their prose across unrelated documents.
+    for (const key of bandKeys(new Set(words ?? []))) add(buckets, key, docId);
   }
   return [...buckets.values()].filter((ids) => ids.size > 1).map((ids) => ({ ids: [...ids] }));
 }

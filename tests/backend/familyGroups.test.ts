@@ -182,15 +182,11 @@ it.each([109, 2000])('nominates all %i same-name revisions across folders', asyn
   expect(pairs).toHaveLength(count * (count - 1) / 2);
 });
 
-it('keeps nominating revisions when only one of them has been described', async () => {
+it('does not nominate unrelated documents because their descriptions share prose', async () => {
   const proposeGroups = await propose();
-  const words = Array.from({ length: 30 }, (_, index) => `shared${index}`);
-  const docs = [
-    doc('a', 'One/a.pdf', { words, summary: 'Credit facility terms and repayment schedule', keywords: ['facility'] }),
-    doc('b', 'Two/b.pdf', { words: [...words.slice(0, 28), 'other1', 'other2'] }),
-    ...Array.from({ length: 18 }, (_, index) => doc(`x${index}`, `Area${index}/x.pdf`, {
-      words: Array.from({ length: 30 }, (_, word) => `x${index}w${word}`),
-    })),
-  ];
-  expect(proposeGroups(docs).pairs).toContainEqual(['a', 'b']);
+  const prose = 'This is an agreement between the parties and it covers the terms dated in the year';
+  const docs = Array.from({ length: 20 }, (_, index) => doc(`x${index}`, `Area${index}/Name${index}.pdf`, {
+    words: Array.from({ length: 30 }, (_, word) => `x${index}w${word}`), summary: `${prose} ${index}`,
+  }));
+  expect(proposeGroups(docs).pairs).toEqual([]);
 });

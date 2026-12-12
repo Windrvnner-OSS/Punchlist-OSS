@@ -1548,12 +1548,13 @@ export function nodeAi(o: AiOptions) {
     deadline: (id, at) => reportSweeps.setReadDeadline(id, at),
   });
   const familyRuns = new Map<string, Promise<void>>();
+  const familyRest = new Map<string, number>();
   function familiesSoon(dealId: string) {
     const { familyJournal, familyView, appendFamily, wholeDocumentText, familyMarkup } = o.docs;
     if (!familyJournal || !appendFamily || !wholeDocumentText || !familyMarkup
       || halted() || o.docs.indexing?.(dealId) || familyRuns.has(dealId)) return;
-    // #2098 An open check still owns the deal between batches and while waiting for sign-in.
-    if (mine.has(dealId) || laneBusy(dealId)) return;
+    // #2098 A family round yields to an active check, and rests after a failure as descriptions do.
+    if (laneBusy(dealId) || (familyRest.get(dealId) ?? 0) > nowMs()) return;
     const run = descriptionWork(dealId, () =>
       familyRound({
         read: () => familyJournal(dealId),
@@ -1582,7 +1583,10 @@ export function nodeAi(o: AiOptions) {
               keptFailure('family slice', dealId, new Error(`Unknown family handle ${handle}`)),
           };
         },
-      }, (journal) => familyView(dealId, journal))).finally(() => {
+      }, (journal) => familyView(dealId, journal)).catch((error) => {
+        familyRest.set(dealId, nowMs() + T.retryEvery);
+        throw error;
+      })).finally(() => {
       familyRuns.delete(dealId);
       documentReads.request(dealId);
     });
