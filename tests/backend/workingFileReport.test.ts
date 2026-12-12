@@ -6,7 +6,9 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
-import { isolateClaim, placeWithoutReplacing, replaceFile, reportWorkingFilesTo } from '../../src/backend/temporaryFile.mjs';
+import {
+  isolateClaim, moveThenCheck, placeWithoutReplacing, replaceFile, reportWorkingFilesTo,
+} from '../../src/backend/temporaryFile.mjs';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { processDeadlines } from '../setup/processDeadlines';
 
@@ -124,6 +126,46 @@ it('restores a concurrent replacement after a transient inspection failure', () 
   expect(fs.readFileSync(live, 'utf8')).toBe('peer work');
   expect(reports).toContainEqual(expect.objectContaining({ code: 'EIO', message: 'Inspection interrupted' }));
 });
+
+it('rethrows the original rename error when both paths still exist', () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'working-file-report-'));
+  const source = path.join(root, 'source.csv');
+  const destination = path.join(root, 'destination.csv');
+  fs.writeFileSync(source, 'source workbook');
+  fs.writeFileSync(destination, 'stale workbook');
+  const busy = Object.assign(new Error('Rename refused'), { code: 'EBUSY' });
+  vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => {
+    throw busy;
+  });
+
+  expect(() => moveThenCheck(source, destination)).toThrow(expect.toSatisfy((error: unknown) => error === busy));
+  expect(fs.readFileSync(source, 'utf8')).toBe('source workbook');
+  expect(fs.readFileSync(destination, 'utf8')).toBe('stale workbook');
+});
+
+it('restores the peer file when isolating it succeeds but reports EBUSY', () => {
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'working-file-report-'));
+  const live = path.join(root, 'live.csv');
+  const peer = path.join(root, 'peer.csv');
+  fs.writeFileSync(live, 'interrupted copy');
+  fs.writeFileSync(peer, 'peer work');
+  const claim = fs.lstatSync(live, { bigint: true });
+  const rename = fs.renameSync;
+  const failure = Object.assign(new Error('Isolation acknowledgment lost'), { code: 'EBUSY' });
+  vi.spyOn(fs, 'renameSync').mockImplementationOnce((from, to) => {
+    rename(live, path.join(root, 'interrupted.csv'));
+    rename(peer, live);
+    rename(from, to);
+    throw failure;
+  });
+  const reports: unknown[] = [];
+  reportWorkingFilesTo((error) => reports.push(error));
+
+  expect(() => isolateClaim(live, claim, (bytes) => bytes.toString() === 'interrupted copy')).not.toThrow();
+  expect(fs.readFileSync(live, 'utf8')).toBe('peer work');
+  expect(reports).toContain(failure);
+});
+
 it.each(['link', 'copy', 'failed save'])(
   'goes to the error sink after the backend is composed, and not to a process warning (%s)',
   async (placement) => {
