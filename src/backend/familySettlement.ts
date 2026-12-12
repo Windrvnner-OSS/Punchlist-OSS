@@ -328,10 +328,11 @@ export function cleanFamilyDecision(versions: readonly Version[], latest?: strin
 type RevisionGroup = {
   edges: (readonly CheckedPair[])[];
   positive: ReadonlySet<string>;
+  confirmed?: ReadonlySet<string>;
   order: ReturnType<typeof familyOrder>;
 };
 
-export function settle({ edges, positive, order }: RevisionGroup): Group['status'] {
+export function settle({ edges, positive, confirmed, order }: RevisionGroup): Group['status'] {
   if (order.conflict) return 'unclear';
   for (const pairs of edges) {
     if (!pairs.some((pair) => positive.has(candidatePairKey(idPair(pair))))) return 'unclear';
@@ -339,7 +340,9 @@ export function settle({ edges, positive, order }: RevisionGroup): Group['status
       if (conflicting(title(a.doc), title(b.doc))) return 'unclear';
       const first = statedVersion(a.doc);
       const second = statedVersion(b.doc);
-      if (conflicting(first, second) && !versionSequence(first, second)) return 'unclear';
+      // #2098 Labels that name no order leave the pair to the model; its confirmation settles it.
+      const modelConfirmed = confirmed?.has(candidatePairKey(idPair([a, b]))) === true;
+      if (conflicting(first, second) && !versionSequence(first, second) && !modelConfirmed) return 'unclear';
     }
   }
   return 'family';
@@ -347,7 +350,7 @@ export function settle({ edges, positive, order }: RevisionGroup): Group['status
 
 function settleGroup(
   ids: readonly string[], versions: ReadonlyMap<string, Version>, edges: ReadonlyMap<string, CheckedPair[]>,
-  byId: ReadonlyMap<string, Evidence>, positive: ReadonlySet<string>,
+  byId: ReadonlyMap<string, Evidence>, positive: ReadonlySet<string>, confirmed?: ReadonlySet<string>,
 ): Group {
   const members = ids.map((id) => versions.get(id)!);
   const groupEdges = ids.flatMap((left, index) =>
@@ -355,7 +358,7 @@ function settleGroup(
   );
   const witnesses = groupEdges.flat().map(([a, b]) => [a.doc, b.doc] as const);
   const order = familyOrder(members, witnesses, byId);
-  const status = settle({ edges: groupEdges, positive, order });
+  const status = settle({ edges: groupEdges, positive, confirmed, order });
   return { versions: members, status, ...(status === 'family' && order.latest ? { latest: order.latest } : {}) };
 }
 
@@ -389,7 +392,7 @@ export function settleFamilies(
       positive.add(key);
     }
   }
-  const checkGroup = (ids: string[]) => settleGroup(ids, versions, edges, byId, positive);
+  const checkGroup = (ids: string[]) => settleGroup(ids, versions, edges, byId, positive, decisions?.confirmed);
   const groups = revisionGroups(nominated, grouped.versions).map(checkGroup);
   // #2098 An unchecked or rejected neighbor cannot undo a revision edge with independent evidence.
   const verified = groups.every(({ status }) => status === 'family') ? groups

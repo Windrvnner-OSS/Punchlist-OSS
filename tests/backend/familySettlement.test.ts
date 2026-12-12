@@ -123,7 +123,9 @@ it('checks only nominated, visible, distinct documents and keeps failed text unk
   expect(settleFamilies(docs, checked, new Map()).groups).toEqual([]);
 });
 
-async function revisions(paths: string[], fields: Record<string, Partial<DocRecord>> = {}) {
+async function revisions(
+  paths: string[], fields: Record<string, Partial<DocRecord>> = {}, confirmed?: ReadonlySet<string>,
+) {
   const { readFamilyPairs, settleFamilies } = await import('../../src/backend/familySettlement');
   // Each revision numbers its own version, the only text-independent order that settles without the model (#2098).
   const docs = paths.map((rel, index) => doc('abcd'[index], rel, {
@@ -134,7 +136,7 @@ async function revisions(paths: string[], fields: Record<string, Partial<DocReco
     text: async (id) => ({ text: body + ' changed provision ' + id, pages: null }),
     markup: async () => null,
   });
-  return settleFamilies(docs, checked, new Map());
+  return settleFamilies(docs, checked, new Map(), { confirmed });
 }
 
 it.each([
@@ -209,4 +211,19 @@ it('keeps different borrowers and amounts separate despite identical boilerplate
     pageTexts: { left: [boilerplate + ' Orion 1000'], right: [boilerplate + ' Atlas 2000'] },
   });
   expect(result.versions).toEqual([['a'], ['b']]);
+});
+
+// #2098 Labels that name no order (a draft and an execution version) leave a pair to the model; once it confirms the
+// pair, code no longer holds the labels against it, and the dates still order the two.
+it('settles a model-confirmed pair whose version labels name no order', async () => {
+  const paths = ['Area/2025-01-01/One.pdf', 'Area/2025-02-01/One.docx'];
+  const labels = {
+    a: { stated: { version: { page: 1, quote: 'Draft version' } } },
+    b: { stated: { version: { page: 1, quote: 'Execution version' } } },
+  };
+  expect((await revisions(paths, labels)).groups).toEqual([{ status: 'unclear', versions: [['a'], ['b']] }]);
+  const confirmed = new Set([candidatePairKey(['a', 'b'])]);
+  expect((await revisions(paths, labels, confirmed)).groups).toContainEqual({
+    status: 'family', versions: [['a'], ['b']], latest: 'b',
+  });
 });

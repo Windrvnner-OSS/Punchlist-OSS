@@ -552,6 +552,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Code settles a revision pair without the model only when the two documents state a version order.
   Documents that share a template agree in text whether or not they are revisions, so any other pair goes to the model,
   and code checks the model's answer against the same text evidence (#2098).
+- Decision: Stated version labels that name no order (a draft and an execution version) do not stop a pair the model
+  confirmed from joining a family; the text evidence and the dates still check it (#2098).
+- Decision: Pairs the model confirmed one at a time, because their whole group did not fit one reply, are one family
+  when code settles the whole group with those pairs confirmed (#2098).
 - Decision: A saved family outcome is current only while the rank of each PC's file times among the group's drafts is
   unchanged. A time that orders no second draft, or a clock that moves every draft equally, does not change it (#2098).
 - Decision: Two file properties order two saves within one day only when both carry a time of day and a zone.
