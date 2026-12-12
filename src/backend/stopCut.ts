@@ -7,7 +7,7 @@ import { SERVICE } from '../control';
 import { errorText } from '../domain/result';
 
 /** A call the stop ended: the service not reached, marked as the stop's. */
-export type StopCut = Error & { code: 'unreachable'; stopCut: true };
+type StopCut = Error & { code: 'unreachable'; stopCut: true };
 
 /** The error a wait throws when the stop ends it: the stop's reason, with what the call said (`cause`) where known. */
 export function stopCut(cause: unknown, reason: unknown): StopCut {

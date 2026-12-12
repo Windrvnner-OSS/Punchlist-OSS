@@ -14,7 +14,7 @@ const WORKING_FILE =
 /** A staging folder (`makeStagingFolder`): `punchlist-staging-[<owner>.]<pid>-<six letters or digits>`. */
 const STAGING_FOLDER = /^punchlist-staging-(?:(.+)\.)?(\d+)-[A-Za-z0-9]{6}$/;
 
-export interface SweepOptions {
+interface SweepOptions {
   /** the install that owns staging folders in a shared folder; without it only this PC's own kinds are removed */
   owner?: string;
   /** Limit a dedicated private sweep to its own working filenames. */
