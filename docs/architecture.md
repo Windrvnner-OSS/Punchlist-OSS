@@ -662,7 +662,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   Rejected complete lines stay in their journal. Replay counts identical occurrences only once across sync copies
   and reuses its last rejection set to avoid repeating failure notes. Chat and check prompts report the count
   without including the rejected text.
-- **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
+- **Meaning indexing reuses extraction.** A single PDF page read keeps PDF.js line breaks for meaning search and
+  separates text items with spaces for the word index. Meaning indexing takes three-line windows with a
   two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
   separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
   individual notes and comments as separate units. Spreadsheets use one unit per worksheet with its name, cell
