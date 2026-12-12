@@ -6,7 +6,7 @@ import type { FailureLog } from '../ports/failures';
 import { writeFailureLine } from './failureLine';
 import { sweepLeftovers } from './leftovers';
 
-export interface StartSweepOptions {
+interface StartSweepOptions {
   localPath: string;
   workPath: string;
   sharedPath: string;

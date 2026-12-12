@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /** The permissions of the app's own folders and files: the owner only (Windows applies the folder's own rules). */
-export const PRIVATE_FOLDER_MODE = 0o700;
+const PRIVATE_FOLDER_MODE = 0o700;
 export const PRIVATE_FILE_MODE = 0o600;
 
 /** Make a folder, and any missing folder above it, readable by its owner only. An existing folder is left as it is. */

@@ -11,8 +11,6 @@ export interface TypedRow {
   by?: TypedName['by'];
   /** A spelling that presets a flag, as the table writes it: `reopen findings` is `--status open`. */
   flags?: Readonly<Record<string, string>>;
-  /** Some of its entries are not public yet: the help leaves the name out until they are. */
-  planned?: true;
 }
 
 type RowIndex = ReadonlyMap<string, TypedRow>;

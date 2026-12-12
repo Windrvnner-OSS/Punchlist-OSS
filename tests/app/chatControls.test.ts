@@ -59,13 +59,15 @@ test('stops a running answer and returns its saved partial reply', async () => {
   await store.boot();
   const { dispatch } = createCatalogSession(store);
   try {
-    expect(await dispatch({
+    const started = await dispatch({
       name: 'Chat', input: { allDeals: true, message: 'What changed?', wait: false },
-    })).toMatchObject({ ok: true, value: { data: { state: 'answering' } } });
+    });
+    expect(started).toMatchObject({ ok: true, value: { data: { state: 'answering' } } });
+    const key = started.ok ? (started.value as { data: { chat: { key: string } } }).data.chat.key : '';
     expect(await dispatch({
-      name: 'Chat', input: { allDeals: true, chat: '1', message: 'What else?', wait: false },
+      name: 'Chat', input: { allDeals: true, chat: key, message: 'What else?', wait: false },
     })).toMatchObject({ ok: true, value: { data: { state: 'answering' } } });
-    const request = { name: 'Chat', input: { allDeals: true, chat: '1', stop: true } };
+    const request = { name: 'Chat', input: { allDeals: true, chat: key, stop: true } };
     expect(await dispatch(request)).toMatchObject({
       ok: true, value: { data: { state: 'done', text: 'Partial answer.' } },
     });
