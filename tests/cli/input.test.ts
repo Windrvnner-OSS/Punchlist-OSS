@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { chained } from '../../src/domain/errors';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { POSITIONALS } from '../../src/cli/positionals';
 import { parseArgv } from '../../src/cli/argv';
@@ -250,4 +250,16 @@ test('remove issues takes the displayed list number as a numeric positional', ()
   expect(chooseRequest(entries, parsed.value, POSITIONALS, {}, 'd_1')).toMatchObject({
     ok: true, value: { input: { list: 7 } },
   });
+});
+
+test('a positional integer is validated once', () => {
+  const integer = vi.spyOn(Number, 'isInteger');
+  try {
+    const result = build(filtered, ['321'], { positionals: ['page'] });
+    const checks = integer.mock.calls.filter(([value]) => value === 321);
+    expect(result).toEqual({ ok: true, value: { page: 321 } });
+    expect(checks).toHaveLength(1);
+  } finally {
+    integer.mockRestore();
+  }
 });

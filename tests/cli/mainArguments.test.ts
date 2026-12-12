@@ -193,3 +193,9 @@ test('conflicts accepts no deal and still accepts an explicit deal number', asyn
     { name: 'Conflicts', input: { deal: 'd_a' }, includeActionPaths: true },
   ]);
 });
+
+test.each([['--deal', ''], ['--file', ''], ['--base', '0']])('open refuses a supplied %s', async (flag, value) => {
+  const { go, calls } = setup();
+  expect(await go('open', '1', flag, value)).toBe(2);
+  expect(calls).toEqual([]);
+});

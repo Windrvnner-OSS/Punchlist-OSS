@@ -10,7 +10,7 @@ import { mappedQaColumns, qaPathRefusal } from './qaImportPath';
 
 export const KeepImportedLog = defineAction({
   name: 'KeepImportedLog',
-  description: 'Adopt a spreadsheet as the deal’s Q&A log. For example, log --adopt C:\\Deal\\Questions.xlsx.',
+  description: 'Adopt a spreadsheet as the deal’s Q&A log. For example, log --adopt --path C:\\Deal\\Questions.xlsx.',
   confirms: false,
   output: z.object({ path: ImportPath }),
   input: z.object({
