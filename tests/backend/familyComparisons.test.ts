@@ -559,3 +559,11 @@ it('recognizes a comparison that only deletes a whole paragraph', async () => {
     candidate: 'W', scope: 'full', original: 'E', clean: 'C',
   });
 });
+
+it('keeps a changed-pages Word comparison pending while its page conversion fails', async () => {
+  const { first, result } = await run(['E', 'P'], { missingPages: 'P', retry: true });
+  expect(first.outcomes.flatMap(({ comparisons }) => comparisons)).toEqual([]);
+  expect(result.outcomes.flatMap(({ comparisons }) => comparisons)).toEqual([
+    { candidate: 'P', scope: 'partial', original: 'E', clean: null },
+  ]);
+});

@@ -275,18 +275,21 @@ export function unresolvedComparisonPairs(
 }
 
 // #2098 An excerpt can have one clean side. Its native text can identify the need for page coverage.
+// A changed-pages comparison is checked against its older original too, whose version differs.
 function possiblePartialScope(candidate: Read, draft: Read) {
   const count = pageCount(candidate);
   const full = pageCount(draft);
   return !!count && !!full && count / full <= PROVISIONAL_CHANGED_PAGE_SHARE
-    && propertiesAgree(candidate, draft) && !conflicts(candidate, draft);
+    && propertiesAgree(candidate, draft) && (!conflicts(candidate, draft) || older(draft, candidate));
 }
 
 function pagesNeeded(candidate: Read, drafts: readonly Read[]) {
   const missing = new Set<string>();
+  const isPdf = candidate.doc.extension.toLowerCase() === '.pdf';
   for (const draft of drafts) {
+    // #2098 Only a PDF can be a rendition of a clean pair; a Word file needs pages only as a changed-pages excerpt.
     const needsPages = possiblePartialScope(candidate, draft)
-      || drafts.some((other) => pdfSides(candidate, draft, other) || pdfSides(candidate, other, draft));
+      || isPdf && drafts.some((other) => pdfSides(candidate, draft, other) || pdfSides(candidate, other, draft));
     if (!needsPages) continue;
     if (!candidate.text?.pages) missing.add(id(candidate));
     if (wordFile(draft.doc) && !draft.text?.pages) missing.add(id(draft));
@@ -298,7 +301,7 @@ function pagesNeeded(candidate: Read, drafts: readonly Read[]) {
 export function missingComparisonPages(checked: readonly CheckedPair[], candidates: ReadonlySet<string>) {
   const missing = new Map<string, Set<string>>();
   for (const [candidate, neighbors] of neighborsOf(checked)) {
-    if (!candidates.has(id(candidate)) || candidate.doc.extension.toLowerCase() !== '.pdf') continue;
+    if (!candidates.has(id(candidate))) continue;
     const required = pagesNeeded(candidate, neighbors.filter((draft) => !hasMarkup(draft)));
     if (required.size) missing.set(id(candidate), required);
   }
