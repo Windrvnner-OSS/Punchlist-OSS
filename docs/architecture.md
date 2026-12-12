@@ -1069,7 +1069,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
   displaced app snapshot share one commit and one Undo. A matching entry already under Deleted keeps its metadata
-  through the take and its Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  through the take and its Undo. `MarkQuestionsSeen` saves all new marks in one local preference update, so it
   does not clear a Changed mark on another PC.
   The direct Excel writer resolves inherited number formats with the same lookup as the preview. It writes dates as
   serials in calendar date formats using the workbook's date system. The 1900 system skips serial 60 between
