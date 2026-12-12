@@ -433,11 +433,12 @@ it.each([11, 12, 30])('settles %i identical revisions into one family with no mo
   const { office, run, view, seen } = roundFixture();
   const template = office.read('deal').docs.get('b')!;
   const ids = ['a', 'b', ...Array.from({ length: count - 2 }, (_, index) => 'd' + String(index).padStart(2, '0'))];
-  // Each draft adds two words of its own, so word agreement is 0.8: enough only with mutual meaning agreement.
+  // Each draft adds two words of its own, so word agreement is 0.8: enough only with a meaning score.
   const shared = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
   for (const docId of ids) {
     const words = [...shared, docId + 'x', docId + 'y'];
-    office.append('deal', { ...template, docId, hash: docId, folder: template.folder + (docId.length > 1 ? docId : ''), words });
+    const folder = template.folder + (docId.length > 1 ? docId : '');
+    office.append('deal', { ...template, docId, hash: docId, folder, words });
   }
   const rows = ids.flatMap((left, index) =>
     ids.slice(index + 1).map((right): [string, string, number] => [left, right, 0.99]));

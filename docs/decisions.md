@@ -540,7 +540,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   band of their signatures matches (128 slots, 25 bands of 5 rows, the values datasketch derives for a Jaccard
   threshold of 0.5). Documents with near-identical top words always match (#2098).
 - Two PCs that each verify a family sharing a draft, neither containing the other, show neither until one PC
-  verifies them whole (#2098).
+  verifies them whole. The same checked family from several PCs is one family with every PC's attachments (#2098).
+- Decision: A tracked passage can insert or delete a whole paragraph, so one side of it is empty. An empty side holds
+  in a draft when the other side's text is absent from it, and a whole inserted paragraph never makes a copy of the
+  comparison out of a clean later draft (#2098).
+- Decision: A wider outcome replaces a narrower one only when it holds every comparison the narrower one verified (#2098).
+- Decision: No count limits which meaning scores count as revision evidence; every scored pair does (#2098).
+- Decision: Two file properties order two saves within one day only when both carry a time of day and a zone.
+  Otherwise their dates decide (#2098).
 - A family round starts only while this PC has no check open on the deal. After a failure it rests for
   `timings.modelRetryEvery`, doubling for each further failure in a row (at most five doublings). One slice the model
   cannot answer does not stop the other slices or groups. An unreachable service ends the round at once and never
