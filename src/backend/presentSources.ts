@@ -1,5 +1,4 @@
 import { uploadNotice, type ExcludedSources, type SourceLoss } from './checklistLosses';
-import { asData } from './documentData';
 import { familyBlock, visibleFamily } from './familyClues';
 import type { DocRecord } from './documents';
 import type { Family } from './families';
@@ -113,7 +112,7 @@ export function familyPresencePart(
   handle: (id: string) => string, room?: string,
 ) {
   const sources = family.drafts.map(({ docId }) => ({ dealId, rec: records.get(docId) ?? { docId } }));
-  const render = (part: Family) => asData(familyBlock(part, records, handle, room));
+  const render = (part: Family) => familyBlock(part, records, handle, room);
   const text = render(family);
   const part: ListingPart = {
     text,

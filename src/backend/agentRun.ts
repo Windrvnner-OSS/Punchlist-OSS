@@ -158,7 +158,7 @@ export class AgentRun {
 
   handlesInListing(text: string): string[] {
     if (!this.formattedHandles.size) return [];
-    return [...text.matchAll(/ \(id: ([^)]+)\)|^  (\S+): /gm)]
+    return [...text.matchAll(/ \(id: ([^)]+)\)|^BEGIN DOCUMENT TEXT (\S+)$/gm)]
       .map(([, pathHandle, familyHandle]) => pathHandle ?? familyHandle)
       .filter((handle) => this.formattedHandles.has(handle));
   }
