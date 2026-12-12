@@ -5,7 +5,7 @@ import type { Evidence } from './familyEvidence';
 import { connectedRoots } from './familyGroups';
 import { cleanFamilyDecision, settleFamilies } from './familySettlement';
 import { isCutOff } from './limits';
-import { candidatePairKey, type MeaningCandidatePair as Pair, mutualMeaningNeighbours } from './meaningSearch';
+import { candidatePairKey, type MeaningCandidatePair as Pair } from './meaningSearch';
 import { retrier, type RetryOptions } from './retry';
 
 type Scope = 'full' | 'partial';
@@ -207,7 +207,6 @@ function checkComparison(
 
 function checkFamily(
   context: SliceCheck, value: unknown, comparisons: ReadonlySet<string>, checked: CheckedPairs,
-  mutualMeaning: ReadonlySet<string>,
 ) {
   if (!Array.isArray(value) || value.length < 2) throw new Error('Invalid family proposal');
   const ids = new Set(value.map((handle) => {
@@ -219,9 +218,7 @@ function checkFamily(
   const witnesses = checked.filter((pair) => pair.every(({ doc }) => ids.has(doc.docId)));
   const evidence = new Map(witnesses.flatMap((pair) => pair.map(({ doc }) => [doc.docId, doc] as const)));
   const confirmed = new Set(witnesses.map(([a, b]) => candidatePairKey([a.doc.docId, b.doc.docId])));
-  const result = settleFamilies([...evidence.values()], witnesses, context.scores, {
-    confirmed, mutualMeaning,
-  });
+  const result = settleFamilies([...evidence.values()], witnesses, context.scores, { confirmed });
   const wholeFamily = result.groups.find(({ versions, status }) =>
     status === 'family' && versions.flat().length === ids.size);
   const wholeVersion = result.versions.find((version) => version.length === ids.size);
@@ -247,8 +244,7 @@ async function validateReply(context: SliceCheck, reply: Reply) {
   const comparisons = proposed.comparisons.map((record) => checkComparison(context, record, shownComparisons));
   const compared = new Set(context.slice.comparisonPairs.map(([id]) => id));
   const checked = context.checked.filter(([a, b]) => shown.has(candidatePairKey([a.doc.docId, b.doc.docId])));
-  const mutual = mutualMeaningNeighbours(context.slice.pairs, context.scores);
-  const families = proposed.families.map((record) => checkFamily(context, record, compared, checked, mutual));
+  const families = proposed.families.map((record) => checkFamily(context, record, compared, checked));
   return { families: separateOverlaps(families), comparisons: await context.checkComparisons(comparisons) };
 }
 

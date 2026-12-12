@@ -6,7 +6,7 @@ import type { FamilyDecision } from './families';
 import type { Evidence } from './familyEvidence';
 import { revisionGroups } from './familyGroups';
 import { familyOrder, strongOrders, versionSequence } from './familyOrder';
-import { candidatePairKey, mutualMeaningNeighbours, type MeaningCandidatePair } from './meaningSearch';
+import { candidatePairKey, type MeaningCandidatePair } from './meaningSearch';
 import { WORD_OLD, WORD_XML } from './officeText';
 import type { WholeDocumentText } from './pageText';
 
@@ -23,7 +23,6 @@ export type Read = {
 export type CheckedPair = readonly [Read, Read];
 type Decisions = {
   confirmed?: ReadonlySet<string>;
-  mutualMeaning?: ReadonlySet<string>;
   excluded?: ReadonlySet<string>;
 };
 
@@ -297,11 +296,11 @@ export function canScoreRevision(pair: CheckedPair) {
 }
 
 function revisionEvidence(
-  pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>, mutual: ReadonlySet<string>,
+  pair: CheckedPair, key: string, scores: ReadonlyMap<string, number>,
 ) {
   const score = scores.get(key);
   if (score !== undefined && score < PROVISIONAL_MEANING_AGREEMENT) return false;
-  const words = score !== undefined && mutual.has(key) ? PROVISIONAL_WORDS_WITH_MEANING : PROVISIONAL_WORDS_ONLY;
+  const words = score !== undefined ? PROVISIONAL_WORDS_WITH_MEANING : PROVISIONAL_WORDS_ONLY;
   return revisionWordAgreement(pair) >= words && revisionTextAgrees(pair);
 }
 
@@ -352,7 +351,7 @@ function settleGroup(
   return { versions: members, status, ...(status === 'family' && order.latest ? { latest: order.latest } : {}) };
 }
 
-// #2098 A failed read cannot join a revision clique or change its mutual meaning neighbors.
+// #2098 A failed read cannot join a revision clique .
 export const readablePairs = (pairs: readonly CheckedPair[]) =>
   pairs.filter((pair) => pair.every(({ phrases }) => phrases.size));
 
@@ -366,7 +365,6 @@ export function settleFamilies(
   const versionsByRendition = new Map(grouped.versions.flatMap((ids) => ids.map((id) => [id, ids[0]] as const)));
   const versions = new Map(grouped.versions.map((ids) => [ids[0], ids]));
   const nominated = checked.map(idPair);
-  const mutual = decisions?.mutualMeaning ?? mutualMeaningNeighbours(nominated, scores);
   const pending = new Set(grouped.pending.map(candidatePairKey));
   const positive = new Set<string>();
   const edges = new Map<string, CheckedPair[]>();
@@ -379,7 +377,7 @@ export function settleFamilies(
     const witnesses = edges.get(versionKey) ?? [];
     witnesses.push(pair);
     edges.set(versionKey, witnesses);
-    if (!pending.has(key) && revisionEvidence(pair, key, scores, mutual)) positive.add(key);
+    if (!pending.has(key) && revisionEvidence(pair, key, scores)) positive.add(key);
   }
   const checkGroup = (ids: string[]) => settleGroup(ids, versions, edges, byId, positive);
   const groups = revisionGroups(nominated, grouped.versions).map(checkGroup);

@@ -20,7 +20,7 @@ import {
 } from './familySettlement';
 import { packSlices, readFamilySlice, type ComparisonProposal, type FamilySlice } from './familySlices';
 import {
-  candidatePairKey, mutualMeaningNeighbours, type KnownMeaningScores, type MeaningCandidatePair as Pair,
+  candidatePairKey, type KnownMeaningScores, type MeaningCandidatePair as Pair,
   type MeaningPairScores,
 } from './meaningSearch';
 
@@ -54,7 +54,6 @@ export function familyScoreTrigger(
   outcome: FamilyOutcome, scores: ReadonlyMap<string, number>,
 ) {
   const pairs = outcome.checkedPairs;
-  const mutual = mutualMeaningNeighbours(pairs, scores);
   const previous = new Map(outcome.scores.map(([left, right, score]) => [candidatePairKey([left, right]), score]));
   const accepted = acceptedEdges(outcome.families);
   const permitted = new Set(outcome.checkedMeaning.map(candidatePairKey));
@@ -66,7 +65,7 @@ export function familyScoreTrigger(
     const cut = PROVISIONAL_MEANING_AGREEMENT;
     return accepted(pair) ? score < cut - PROVISIONAL_MEANING_MARGIN && (prior === undefined || prior >= cut)
       && !hasSupportingRendition(pair, outcome, scores)
-      : mutual.has(key) && score > cut + PROVISIONAL_MEANING_MARGIN && (prior === undefined || prior < cut);
+      : score > cut + PROVISIONAL_MEANING_MARGIN && (prior === undefined || prior < cut);
   });
 }
 
@@ -102,7 +101,7 @@ type Prepared = {
 
 function checkedGuards(component: Component, checked: Checked) {
   const high = new Map(component.pairs.map((pair) => [candidatePairKey(pair), 1]));
-  const possible = settleFamilies(component.evidence, checked, high, { mutualMeaning: new Set(high.keys()) });
+  const possible = settleFamilies(component.evidence, checked, high);
   const accepts = acceptedEdges(removeOverlaps(possible.decisions));
   const rendition = new Set(possible.versions.filter((ids) => ids.length === 2)
     .map(([left, right]) => candidatePairKey([left, right])));

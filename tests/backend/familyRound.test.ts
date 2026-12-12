@@ -428,3 +428,22 @@ it('keeps settling a second oversized group when the first group fails', async (
   const checked = view(office.read('deal')).settled.flatMap(({ checkedPairs }) => checkedPairs);
   expect(checked.some(([id]) => others.includes(id))).toBe(true);
 });
+
+it.each([11, 12, 30])('settles %i identical revisions into one family with no model call', async (count) => {
+  const { office, run, view, seen } = roundFixture();
+  const template = office.read('deal').docs.get('b')!;
+  const ids = ['a', 'b', ...Array.from({ length: count - 2 }, (_, index) => 'd' + String(index).padStart(2, '0'))];
+  // Each draft adds two words of its own, so word agreement is 0.8: enough only with mutual meaning agreement.
+  const shared = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+  for (const docId of ids) {
+    const words = [...shared, docId + 'x', docId + 'y'];
+    office.append('deal', { ...template, docId, hash: docId, folder: template.folder + (docId.length > 1 ? docId : ''), words });
+  }
+  const rows = ids.flatMap((left, index) =>
+    ids.slice(index + 1).map((right): [string, string, number] => [left, right, 0.99]));
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: rows });
+  await run(office);
+  const settled = view(office.read('deal')).decisions.flatMap(({ versions }) => versions.map(({ id }) => id));
+  expect([...settled].sort()).toEqual(ids);
+  expect(seen).toEqual([]);
+});
