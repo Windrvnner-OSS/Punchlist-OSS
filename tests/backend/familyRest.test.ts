@@ -48,3 +48,11 @@ it('does not lengthen the rest while the service is unreachable', () => {
   clock += 1999;
   expect(rest.resting('d1')).toBe(true);
 });
+
+it('sets no rest when the failure came from a stop', () => {
+  const rest = familyRest(() => 1000, () => 0);
+  rest.failed('d1', false, true);
+  expect(rest.resting('d1')).toBe(false);
+  rest.failed('d1', true, true);
+  expect(rest.resting('d1')).toBe(false);
+});
