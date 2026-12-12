@@ -1586,7 +1586,7 @@ export function nodeAi(o: AiOptions) {
           };
         },
       }, (journal) => familyView(dealId, journal)).then(() => void familyRest.succeeded(dealId), (error) => {
-        familyRest.failed(dealId, unreachable(error));
+        if (!halted() && !stoppedNow()) familyRest.failed(dealId, unreachable(error));
         throw error;
       })).finally(() => {
       familyRuns.delete(dealId);

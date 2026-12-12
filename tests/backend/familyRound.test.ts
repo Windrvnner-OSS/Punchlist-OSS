@@ -78,6 +78,7 @@ it('keeps a checked rejection, defers a shut component and rechecks a contradict
 
 function roundFixture(
   output = 10_000, score?: Parameters<typeof familyRound>[0]['score'], reply?: (call: number) => string,
+  stopped: () => boolean = () => false,
 ) {
   const shared = new Mem();
   const clock = () => '2026-12-09T00:00:00Z';
@@ -98,7 +99,7 @@ function roundFixture(
       lines.push(line);
       peer.appendFamily('deal', line);
     },
-    claim: async (keys) => keys, release: async () => {}, stopped: () => false, score,
+    claim: async (keys) => keys, release: async () => {}, stopped, score,
     available: async (ids) => new Set(ids.filter((id) => typeof visible === 'function' ? visible([id])
       : visible !== false && (visible === true || id !== visible))),
     sources: {
@@ -368,8 +369,8 @@ it('shows no family when two PCs verified overlapping groups that neither contai
     .toEqual(['a', 'b', 'c']);
 });
 
-function eightDrafts(output: number, reply?: (call: number) => string) {
-  const fixture = roundFixture(output, undefined, reply);
+function eightDrafts(output: number, reply?: (call: number) => string, stopped?: () => boolean) {
+  const fixture = roundFixture(output, undefined, reply, stopped);
   const { office } = fixture;
   const template = office.read('deal').docs.get('b')!;
   const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -398,4 +399,14 @@ it('stops sending slices at once when the service is unreachable', async () => {
   });
   await expect(run(office)).rejects.toThrow('sign in');
   expect(seen).toHaveLength(1);
+});
+
+it('reports a slice failure even when the host is stopped before the next slice', async () => {
+  let stop = false;
+  const { office, run, seen } = eightDrafts(180, (call) => {
+    if (call === 3) stop = true;
+    return 'not json';
+  }, () => stop);
+  await expect(run(office)).rejects.toThrow('Invalid JSON');
+  expect(seen).toHaveLength(3);
 });

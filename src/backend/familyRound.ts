@@ -209,7 +209,7 @@ async function settleSlices(
   const unserved = new Set(pending);
   let failure: { error: unknown } | undefined;
   for (const slice of slices) {
-    if (port.stopped()) return;
+    if (port.stopped()) break;
     const shown = new Set(slice.primary.values());
     const complete = pending.filter(({ unclear, comparisonCandidates }) =>
       [...unclear.flat(), ...comparisonCandidates.flat()].every((id) => shown.has(id)));
@@ -222,9 +222,10 @@ async function settleSlices(
       failure ??= { error };
     });
   }
-  if (split && unserved.size) {
+  if (split && unserved.size && !port.stopped()) {
     for (const item of unserved) await settleOversized(port, view, item);
   }
+  // #2098 A stop never hides a slice failure: it is thrown here, and the host's stop decides what to do with it.
   if (failure) throw failure.error;
 }
 
@@ -316,7 +317,7 @@ async function settleOversized(port: Port, view: ReturnType<typeof familyViews>,
     failure ??= { error };
   });
   for (const batch of batches.values()) {
-    if (port.stopped()) return;
+    if (port.stopped()) break;
     const pending = batch.filter(({ unclear, canAttach }) => unclear.length || canAttach);
     for (const item of batch) if (!pending.includes(item)) publish(port, view, item);
     await settleBatch(pending);
