@@ -125,7 +125,7 @@ it.skipIf(!hasOffice)('numbers direct workbook rows at source coordinates and pr
     const legacyRows = display.grid.map((row) => row.join('\t'));
     expect(uploads).toEqual([['Sheet "Display"', ...legacyRows].join('\n')]);
   });
-}, 130_000);
+}, processTimeout);
 
 it.skipIf(!hasOffice)('measures sequential display rereads for spreadsheet ranges', async () => {
   const rowCount = 2048;
