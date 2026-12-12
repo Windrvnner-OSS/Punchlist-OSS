@@ -22,6 +22,9 @@ type Options = {
   incomplete?: boolean;
   deletionOnly?: boolean;
   insertOnly?: boolean;
+  // #2098 A whole paragraph inserted or deleted leaves one side of the tracked passage empty.
+  emptyBefore?: boolean;
+  emptyAfter?: boolean;
   fail?: string;
   failMarkup?: string;
   sharedReadError?: string;
@@ -48,8 +51,13 @@ function addDocuments(journal: ReturnType<typeof documentJournal>, ids: string[]
     const source = options.ambiguous && id === 'A' ? 'B' : id;
     const content = options.ambiguous ? [...pages, ...texts[source]] : texts[source];
     const withoutInsertion = options.insertOnly && id === 'E';
-    contents.set(docId, withoutInsertion || options.deletionOnly && id === 'W'
-      ? [...pages, 'repayment months'] : content);
+    // The inserted or deleted paragraph sits on the last page, so every draft keeps the same page count.
+    const body = [...pages, Array.from({ length: 300 }, (_, index) => 'filler' + index).join(' ')];
+    const withParagraph = (text: string) => [...body.slice(0, -1), body[body.length - 1] + ' ' + text];
+    const paragraphDraft = options.emptyBefore ? (id === 'E' ? body : withParagraph(after))
+      : options.emptyAfter ? (id === 'E' ? withParagraph(before) : body) : undefined;
+    const trimmed = withoutInsertion || options.deletionOnly && id === 'W' ? [...pages, 'repayment months'] : content;
+    contents.set(docId, paragraphDraft ?? trimmed);
     const quote = threeDrafts ? 'Edition ' + editions[id]
       : id === 'G' ? 'Edition 3'
       : id === 'E' && !options.unknownOrder ? 'Edition 1' : 'Edition 2';
@@ -102,9 +110,11 @@ async function run(ids: string[], options: Options = {}) {
         if (id === options.failMarkup) throw new Error('markup unavailable');
         return tracked.has(id) ? {
           tracked: 2, complete: !options.incomplete, passages: [{
-            before: options.insertOnly ? 'repayment months' : before,
-            after: options.deletionOnly ? 'repayment months' : after,
-            changes: options.deletionOnly ? [{ kind: 'delete', by: '', at: '', text: 'eighteen' }] : [
+            before: options.emptyBefore ? '' : options.insertOnly ? 'repayment months' : before,
+            after: options.emptyAfter ? '' : options.deletionOnly ? 'repayment months' : after,
+            changes: options.emptyAfter ? [{ kind: 'delete', by: '', at: '', text: before }]
+              : options.emptyBefore ? [{ kind: 'insert', by: '', at: '', text: after }]
+              : options.deletionOnly ? [{ kind: 'delete', by: '', at: '', text: 'eighteen' }] : [
               { kind: 'insert', by: '', at: '', text: after },
               ...options.insertOnly ? [] : [{ kind: 'delete' as const, by: '', at: '', text: before }],
             ],
@@ -534,4 +544,18 @@ it('retries a changed-pages PDF when its one Word side lacks page coverage', asy
   expect(result.outcomes[0].comparisons).toEqual([
     { candidate: 'S', scope: 'partial', original: null, clean: 'D' },
   ]);
+});
+
+it('recognizes a comparison that only inserts a whole paragraph', async () => {
+  const { result } = await run(['E', 'W', 'C'], { emptyBefore: true });
+  expect(result.outcomes.flatMap(({ comparisons }) => comparisons)).toContainEqual({
+    candidate: 'W', scope: 'full', original: 'E', clean: 'C',
+  });
+});
+
+it('recognizes a comparison that only deletes a whole paragraph', async () => {
+  const { result } = await run(['E', 'W', 'C'], { emptyAfter: true });
+  expect(result.outcomes.flatMap(({ comparisons }) => comparisons)).toContainEqual({
+    candidate: 'W', scope: 'full', original: 'E', clean: 'C',
+  });
 });

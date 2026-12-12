@@ -8,6 +8,7 @@ import { distinctWordOverlap, tokens } from '../domain/words';
 import type { StoredComparison } from './familyJournal';
 import type { FamilyDecision, FamilyVersion } from './families';
 import { strongOrders, writtenOrders } from './familyOrder';
+import { changesText, sideHolds } from './familyPassages';
 import {
   adversePages, changedPageSubset, conflicting, containsSide, date, groupRenditions, hasMarkup, matching, nearTotal,
   pageCount, phrasesOf, readFamilyPairs, renditionFormats, statedVersion, textAgreement, title, wordFile,
@@ -47,7 +48,7 @@ function conflicts(left: Pick<Read, 'doc'>, right: Read) {
 function passages(read: Read) {
   return (read.markup?.passages ?? []).flatMap(({ before, after, changes }) =>
     changes.some(({ kind, text }) => (kind === 'delete' || kind === 'insert') && tokens(text).length)
-    && tokens(after).length && tokens(before).join(' ') !== tokens(after).join(' ') ? [[before, after] as const] : []);
+    && changesText(before, after) ? [[before, after] as const] : []);
 }
 
 function signature(read: Read) {
@@ -61,6 +62,8 @@ function changedOriginalPages(candidate: Read, original: Read) {
   const matched = current.map((page) => {
     let prior = ' ' + page + ' ';
     for (const [before, after] of passages(candidate)) {
+      // A whole inserted or deleted paragraph leaves no later text to find in the page.
+      if (!tokens(after).length) continue;
       prior = prior.replace(' ' + tokens(after).join(' ') + ' ', ' ' + tokens(before).join(' ') + ' ');
     }
     if (prior.trim() === page) return [];
@@ -96,7 +99,7 @@ function bySide(candidate: Read, neighbors: readonly Read[], versions: Versions,
     if (!version || conflicting(title(candidate.doc), title(read.doc))) continue;
     const matches = before ? older(read, candidate) : !conflicts(read, candidate);
     if (!matches || !passages(candidate).every(([original, later]) =>
-      containsSide(read, before ? original : later)
+      (before ? sideHolds(read, original, later) : sideHolds(read, later, original))
       && (before ? !containsSide(read, later)
         : !containsSide(read, original) || keepsOriginalContext(original, later)))) continue;
     const scope = scopeAgainst(candidate, read, before);
@@ -126,7 +129,7 @@ function fromMarkup(
   candidate: Read, neighbors: readonly Read[], versions: Versions, comparisonIds: ReadonlySet<string>,
 ): CheckedComparison | undefined {
   if (!wordFile(candidate.doc) || !passages(candidate).length) return;
-  if (!passages(candidate).every(([, after]) => containsSide(candidate, after))) return;
+  if (!passages(candidate).every(([before, after]) => sideHolds(candidate, after, before))) return;
   const early = bySide(candidate, neighbors, versions, true);
   const late = bySide(candidate, neighbors, versions, false);
   if (early.length > 1 || late.length > 1) return;
@@ -157,7 +160,8 @@ function matchingRendition(first: Read, other: Read) {
     && !changedPageSubset(first, other) && !changedPageSubset(other, first)
     && nearTotal(textAgreement(laterText(first, first), laterText(other, first)))
     && passages(first).every(([before, after]) =>
-      (!tokens(before).length || containsSide(other, before)) && containsSide(other, after));
+      // #2098 A whole inserted paragraph leaves nothing to tell a copy of the comparison from the clean later draft.
+      tokens(before).length > 0 && containsSide(other, before) && sideHolds(other, after, before));
 }
 
 function changedDraftPages(original: Read, clean: Read) {
