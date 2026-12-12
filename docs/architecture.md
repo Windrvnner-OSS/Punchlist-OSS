@@ -929,7 +929,8 @@ messages. The share uses the same retry schedule (#457).
 
 New documents or responses go to the fast model, which says what they could change (and, for the latest drafts among
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is
-marked to reassess.
+marked to reassess. If a response-impact request exceeds the model limit, it splits across responses and findings.
+Only completed pairs are recorded, so later checks can pick up the remaining pairs.
 
 Every issue that an outside advisor raises in a report becomes a finding, whether or not a checklist item covers it
 (`src/backend/reports.ts`, `reportRead.ts`, `reportsKit.ts`). A background sweep runs in two steps after a round or first

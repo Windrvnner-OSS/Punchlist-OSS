@@ -4603,7 +4603,7 @@ export function nodeAi(o: AiOptions) {
     /**
      * Follow through the responses received on questions that are linked to no finding. (A response on a question
      * linked to a finding marks that finding in the app, with no model.) Such a response is treated as a new document
-     * is: one call of the fast model, for the responses and the open findings that have not been set against each
+     * is: the fast model, for the responses and the open findings that have not been set against each
      * other, says which findings they could change, knock-on effects included. Each finding it names is looked at with
      * the response beside it, by the fast model first; only what that doubts goes to the standard model, and a finding
      * the standard model agrees no longer stands is marked for a person to reassess, with the question's number as the
@@ -4650,16 +4650,16 @@ export function nodeAi(o: AiOptions) {
       const fresh = (await answered(dealId)).filter((q) => !q.linkedFinding && typeof q.n === 'number'
         && todo(q).length > 0);
       if (!fresh.length) return ok({ heard: [], marked });
-      const bearsOn = await affectedResponses(fresh, findings, todo, askAffects);
-      if (!bearsOn) return fail({ kind: 'failed', message: 'The responses could not be looked at' });
+      const { bearsOn, checked, stopped } = await affectedResponses(fresh, findings, todo, askAffects);
       const { unsure, ...notices } = await judgeAffectedResponses(bearsOn, marked, async (id, responses) => {
         const finding = findings.find((candidate) => candidate.id === id)!;
         return verifyHeard(dealId, finding, responses, await models());
       }, mark);
-      for (const q of fresh) {
-        const heard = responseLook(q, saidOf(q), past.get(keyOf(q)), bearsOn, todo(q), unsure);
+      for (const [q, completed] of checked) {
+        const heard = responseLook(q, saidOf(q), past.get(keyOf(q)), bearsOn, [...completed], unsure);
         await say(dealId, { heard });
       }
+      if (stopped !== undefined) return failure(stopped, 'The responses could not be looked at');
       return ok({ heard: fresh.map((q) => q.id), marked, ...notices });
     } catch (e) {
       return failure(e, 'The responses could not be looked at');

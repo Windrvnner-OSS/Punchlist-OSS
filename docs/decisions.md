@@ -782,6 +782,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The shared loop shortens its own backoff by a random 0 to 25%. A delay the service names is not jittered.
 - Decision: A 200 reply that is not JSON is retried like any failed call (twice, quietly) and then fails with
   the reply's exact text kept (#453).
+- Decision: After an unreadable or empty file-deletion reply, the app retrieves the file by ID. It treats HTTP
+  404 on lookup as meaning the file is gone. Other outcomes leave the delete failure on its retry path (#2291).
 - Decision: A spend or usage cap shows the provider's own message at once, and the call is retried on the outage
   schedule until the cap is lifted. The app keeps sending calls (#450).
 - Decision: A whole reply that echoes a fence code in a kept conversation is corrected in that conversation

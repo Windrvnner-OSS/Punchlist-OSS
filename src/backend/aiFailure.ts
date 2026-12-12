@@ -39,10 +39,10 @@ const shortFailure = (e: unknown, what: string) => {
  */
 export function namedFailure(error: unknown, model: string): unknown {
   const held = (typeof error === 'object' && error !== null ? error : {}) as { provider?: string; model?: string };
-  if (held.provider !== undefined) return error;
+  if (held.provider !== undefined && held.model !== undefined) return error;
   // the tag is defined on the error itself, so an inherited field or setter cannot refuse it or run
   const tag = (carrier: { model?: string }) => Object.defineProperties(carrier, {
-    provider: { value: control.models.service, writable: true, configurable: true, enumerable: true },
+    provider: { value: held.provider ?? control.models.service, writable: true, configurable: true, enumerable: true },
     model: { value: carrier.model ?? model, writable: true, configurable: true, enumerable: true },
   });
   // an error that cannot take the tag is kept inside one that can, never half tagged
