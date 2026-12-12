@@ -6,7 +6,7 @@ import type { State } from './state';
 import { withModelFailure } from './storeBoot';
 
 /** What the offline session's reload needs from the Store. */
-export interface OfflineHost {
+interface OfflineHost {
   get(): State;
   set(state: State): void;
   cancelProbe(): void;
