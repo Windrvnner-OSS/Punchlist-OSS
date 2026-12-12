@@ -1373,17 +1373,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     return ok(read(fs.readFileSync(at)));
   });
 
-  // A folder's listing as the New deal form last counted it, kept for a few minutes so the duplicate check on Create (sameRoom)
-  // does not walk a data room of tens of thousands of files a second time. Only the newest few folders are kept.
-  const listed = new Map<string, { at: number; files: Listed[] }>();
-  const LISTED_MS = 5 * 60_000, LISTED_MAX = 8;
-  const listing = async (p: string) => {
-    const l = listed.get(p); if (l && Date.now() - l.at < LISTED_MS) return l.files;
-    const files = await walk(p); listed.delete(p); listed.set(p, { at: Date.now(), files });
-    if (listed.size > LISTED_MAX) listed.delete(listed.keys().next().value as string);
-    return files;
-  };
-
   /** a run under way for the deal, or one waiting to start */
   const busy = (dealId: string) => { const j = jobs.get(dealId); return (!!j && !j.done) || next.has(dealId); };
   /** looks at a deal's folders under way, so that a timer, a deal opened and a check asked for at once make one look */
@@ -1654,8 +1643,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const checked = checkFolderPaths([p]);
       if (!checked.ok) return checked;
       if (!isDir(p)) return fail({ kind: 'notFound', message: `${p} could not be opened` });
-      listed.delete(p);
-      const files = await listing(p);
+      const files = await walk(p);
       return ok({ files: files.length, size: size(files.reduce((total, file) => total + file.size, 0)) });
     }),
     index: startIndex,
@@ -1759,8 +1747,9 @@ export function nodeDocuments(o: DocumentsOptions) {
      * deals come back, best first. Nothing is recorded and no model is asked.
      */
     sameRoom: safe(async (paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>> => {
-      // the folders' files as the New deal form listed them, each with its path from the folder's own name
-      const withRoom = async (p: string) => (await listing(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
+      // the folders' files as they are now, listed fresh, each with its path from the folder's own name
+      const withRoom = async (p: string) =>
+        (await walk(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
       const files = (await Promise.all(paths.filter(isDir).map(withRoom))).flat().filter((f) => !f.unreadable);
       if (!files.length) return ok([]);
       const out: RoomMatch[] = [];

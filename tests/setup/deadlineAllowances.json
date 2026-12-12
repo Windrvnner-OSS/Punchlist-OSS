@@ -594,6 +594,13 @@
       "count": 1
     }
   ],
+  "tests/backend/duplicateListingFreshness.test.ts": [
+    {
+      "kind": "afterAll",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
   "tests/backend/familyLinksConsumers.test.ts": [
     {
       "kind": "afterAll",
