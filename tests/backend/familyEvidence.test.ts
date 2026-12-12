@@ -229,3 +229,28 @@ it('uses the replay year for compact dates and nominations on both PCs', async (
     vi.useRealTimers();
   }
 });
+
+it('orders two revisions saved on the same day by their time of day', async () => {
+  const { evidenceOf } = await evidenceModule();
+  const { strongOrders } = await import('../../src/backend/familyOrder');
+  const saved = (name: string, time: string) => evidenceOf(doc(name, {
+    properties: core(`<dcterms:modified>2026-10-20T${time}Z</dcterms:modified>`),
+  }), view, mdy)!;
+  const morning = saved('a.docx', '09:00:00');
+  const afternoon = saved('b.docx', '16:00:00');
+  expect(strongOrders(morning, afternoon)).toEqual([-1]);
+  expect(strongOrders(afternoon, morning)).toEqual([1]);
+  // A value with no time of day orders by date only, so mixed precision never orders within one day.
+  const dateOnly = evidenceOf(doc('c.docx', {
+    properties: core('<dcterms:modified>2026-10-20</dcterms:modified>'),
+  }), view, mdy)!;
+  expect(strongOrders(morning, dateOnly)).toEqual([]);
+});
+
+it('reads a PDF modification date with its zone as a moment and ignores one without a zone', async () => {
+  const { orderingMoment } = await evidenceModule();
+  expect(orderingMoment("D:20261020090000-05'00'")).toBe('2026-10-20T14:00:00.000Z');
+  expect(orderingMoment('D:20261020090000Z')).toBe('2026-10-20T09:00:00.000Z');
+  expect(orderingMoment('D:20261020090000')).toBeUndefined();
+  expect(orderingMoment('2026-10-20T09:00:00')).toBeUndefined();
+});

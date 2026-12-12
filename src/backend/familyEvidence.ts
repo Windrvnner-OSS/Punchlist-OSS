@@ -49,6 +49,20 @@ function orderingDate(value: string | undefined, order: RoomDates) {
   return dateIn(text, order)?.date;
 }
 
+/**
+ * #2098 The moment a file property was written, in UTC, when the property gives a time and a zone. A value without
+ * both has no moment, so revisions saved on one day are ordered only by values that carry a time.
+ */
+export function orderingMoment(value: string | undefined) {
+  if (!value) return undefined;
+  const pdf = /^D:(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(Z|[+-]\d{2}'\d{2}'?)$/.exec(value);
+  const zone = pdf?.[7].replace(/'/gu, ':').replace(/:$/u, '');
+  const text = pdf ? `${pdf[1]}-${pdf[2]}-${pdf[3]}T${pdf[4]}:${pdf[5]}:${pdf[6]}${zone}` : value;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/u.test(text)) return undefined;
+  const time = new Date(text).getTime();
+  return Number.isFinite(time) ? new Date(time).toISOString() : undefined;
+}
+
 const CORE = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
 const DC = 'http://purl.org/dc/elements/1.1/';
 const TERMS = 'http://purl.org/dc/terms/';
@@ -114,7 +128,8 @@ export function evidenceOf(doc: DocRecord, journal: EvidenceJournal, roomOrder: 
     extension: path.extname(name),
     statedDate: orderingDate(stated?.date?.quote, roomOrder),
     metadata: { ...metadata, created: orderingDate(metadata.created, roomOrder),
-      modified: orderingDate(metadata.modified, roomOrder) },
+      modified: orderingDate(metadata.modified, roomOrder),
+      createdAt: orderingMoment(metadata.created), modifiedAt: orderingMoment(metadata.modified) },
     firstSeen: [...journal.sight.get(docId)?.firstSeen ?? []],
     gone: isGone(journal.sight, docId),
   };

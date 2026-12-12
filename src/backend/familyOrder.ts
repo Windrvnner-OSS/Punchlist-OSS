@@ -45,9 +45,15 @@ export function writtenOrders(left: Evidence, right: Evidence) {
 export function strongOrders(left: Evidence, right: Evidence) {
   return [
     ...writtenOrders(left, right),
-    compare(left.metadata.created, right.metadata.created),
-    compare(left.metadata.modified, right.metadata.modified),
+    savedOrder(left.metadata, right.metadata, 'created'),
+    savedOrder(left.metadata, right.metadata, 'modified'),
   ].filter((order) => order !== 0);
+}
+
+/** Times of day order two saves only when both properties carry one; otherwise the dates decide. */
+function savedOrder(left: Evidence['metadata'], right: Evidence['metadata'], field: 'created' | 'modified') {
+  const moment = `${field}At` as const;
+  return left[moment] && right[moment] ? compare(left[moment], right[moment]) : compare(left[field], right[field]);
 }
 
 function weakOrders(left: Evidence, right: Evidence) {
