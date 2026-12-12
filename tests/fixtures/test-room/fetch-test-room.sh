@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Rebuild the family test room and check every source file's sha256.
-# Usage: fetch-test-room.sh <empty output dir> [manifest]   (needs git, curl, python3, soffice)
+# Usage: fetch-test-room.sh <empty output dir> [manifest]   (needs git, python3, soffice)
 # SEC_USER_AGENT: sec.gov requires an identifying User-Agent; set your own contact string.
 set -euo pipefail
-OUT=${1:?output dir}; HERE=$(cd "$(dirname "$0")" && pwd); MAN=${2:-$HERE/test-room-manifest.tsv}
+OUT=${1:?output dir}
+HERE=$(cd "$(dirname "$0")" && pwd)
+MAN=${2:-$HERE/test-room-manifest.tsv}
 UA=${SEC_USER_AGENT:-"Punchlist research tool noreply@example.com"}
 COMMIT=88864e665c5afe29f07e0a300a3757eca3a0480b
-mkdir -p "$OUT/room" "$OUT/src"; OUT=$(cd "$OUT" && pwd)
+REPO=$(git -C "$HERE" rev-parse --show-toplevel)
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+case "$OUT/" in "$REPO"/*) echo "output dir must be outside the repo" >&2; exit 2;; esac
+mkdir -p "$OUT/room" "$OUT/src"
 # 1. Harvey LAB "media-recap" data room (MIT), one sparse clone at a pinned commit.
 git clone -q --filter=blob:none --no-checkout https://github.com/harveyai/harvey-labs.git "$OUT/src/harvey"
 git -C "$OUT/src/harvey" sparse-checkout set --cone tasks/diligence/media-recap/documents
@@ -30,17 +36,19 @@ for row in csv.DictReader(open(man), delimiter='\t'):
             try:
                 data = urllib.request.urlopen(req, timeout=60).read()
                 break
-            except urllib.error.URLError:
+            except (urllib.error.URLError, TimeoutError, ConnectionError):
                 if attempt == 3:
                     raise
         html = os.path.join(out, 'src', 'edgar', hashlib.sha1(path.encode()).hexdigest() + '.htm')
         open(html, 'wb').write(data)
-        dest = os.path.join(out, 'room', os.path.dirname(path)); os.makedirs(dest, exist_ok=True)
+        dest = os.path.join(out, 'room', os.path.dirname(path))
+        os.makedirs(dest, exist_ok=True)
         subprocess.run(['soffice', '--headless', '--convert-to', 'docx:MS Word 2007 XML', '--outdir', dest, html],
                        check=True, capture_output=True)
         os.replace(os.path.join(dest, os.path.basename(html)[:-4] + '.docx'), os.path.join(out, 'room', path))
     if hashlib.sha256(data).hexdigest() != sha:
-        bad += 1; print('HASH MISMATCH', path, file=sys.stderr)
+        bad += 1
+        print('HASH MISMATCH', path, file=sys.stderr)
 import json
 key = json.load(open(os.path.join(os.path.dirname(man), 'test-room-answer-key.json')))
 for fam in key['families']:
@@ -52,5 +60,5 @@ for fam in key['families']:
 print('files:', sum(len(f) for _, _, f in os.walk(os.path.join(out, 'room'))), 'hash mismatches:', bad)
 sys.exit(1 if bad else 0)
 PY
-cp "$HERE/test-room-answer-key.json" "$OUT/answer-key.json"
+cp "$(dirname "$MAN")/test-room-answer-key.json" "$OUT/answer-key.json"
 echo "room: $OUT/room  key: $OUT/answer-key.json"
