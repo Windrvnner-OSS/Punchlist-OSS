@@ -1,0 +1,365 @@
+{
+ "families": [
+  {
+   "company": "Agba Acquisition Ltd",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Agba Acquisition Ltd/2019-04-11/Prospectus Agba Acquisition Ltd.docx",
+     "date": "2019-04-11",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Agba Acquisition Ltd/2019-05-03/Prospectus Agba Acquisition Ltd.docx",
+     "date": "2019-05-03",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Agba Acquisition Ltd/2019-05-14/Prospectus Agba Acquisition Ltd.docx",
+     "date": "2019-05-14",
+     "form": "S-1/A",
+     "rendition": "15.0 Registration Statements/Agba Acquisition Ltd/2019-05-14/Prospectus Agba Acquisition Ltd.pdf"
+    }
+   ]
+  },
+  {
+   "company": "Applied Energetics Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Applied Energetics Inc/Applied Energetics Inc S-1 2019-05-31.docx",
+     "date": "2019-05-31",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Applied Energetics Inc/Applied Energetics Inc S-1-A 2019-06-17.docx",
+     "date": "2019-06-17",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Applied Energetics Inc/Applied Energetics Inc S-1-A 2019-06-18.docx",
+     "date": "2019-06-18",
+     "form": "S-1/A",
+     "rendition": "15.0 Registration Statements/Applied Energetics Inc/Applied Energetics Inc S-1-A 2019-06-18.pdf"
+    }
+   ]
+  },
+  {
+   "company": "Artelo Biosciences Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Artelo Biosciences Inc/2019-04-01/Prospectus Artelo Biosciences Inc.docx",
+     "date": "2019-04-01",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Artelo Biosciences Inc/2019-05-29/Prospectus Artelo Biosciences Inc.docx",
+     "date": "2019-05-29",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Artelo Biosciences Inc/2019-05-31/Prospectus Artelo Biosciences Inc.docx",
+     "date": "2019-05-31",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Artelo Biosciences Inc/2019-06-10/Prospectus Artelo Biosciences Inc.docx",
+     "date": "2019-06-10",
+     "form": "S-1/A",
+     "rendition": "15.0 Registration Statements/Artelo Biosciences Inc/2019-06-10/Prospectus Artelo Biosciences Inc.pdf"
+    }
+   ]
+  },
+  {
+   "company": "Chanticleer Holdings Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Chanticleer Holdings Inc/Chanticleer Holdings Inc S-1 2019-04-15.docx",
+     "date": "2019-04-15",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Chanticleer Holdings Inc/Chanticleer Holdings Inc S-1-A 2019-05-28.docx",
+     "date": "2019-05-28",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Chanticleer Holdings Inc/Chanticleer Holdings Inc S-1-A 2019-06-07.docx",
+     "date": "2019-06-07",
+     "form": "S-1/A",
+     "rendition": "15.0 Registration Statements/Chanticleer Holdings Inc/Chanticleer Holdings Inc S-1-A 2019-06-07.pdf"
+    }
+   ]
+  },
+  {
+   "company": "Chewy Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Chewy Inc/2019-04-29/Prospectus Chewy Inc.docx",
+     "date": "2019-04-29",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Chewy Inc/2019-05-17/Prospectus Chewy Inc.docx",
+     "date": "2019-05-17",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Chewy Inc/2019-05-30/Prospectus Chewy Inc.docx",
+     "date": "2019-05-30",
+     "form": "S-1/A",
+     "rendition": "15.0 Registration Statements/Chewy Inc/2019-05-30/Prospectus Chewy Inc.pdf"
+    }
+   ]
+  },
+  {
+   "company": "Churchill Capital Corp Ii",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Churchill Capital Corp Ii/Churchill Capital Corp Ii S-1 2019-06-10.docx",
+     "date": "2019-06-10",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Churchill Capital Corp Ii/Churchill Capital Corp Ii S-1-A 2019-06-25.docx",
+     "date": "2019-06-25",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Churchill Capital Corp Ii/Churchill Capital Corp Ii S-1-A 2019-06-26.docx",
+     "date": "2019-06-26",
+     "form": "S-1/A",
+     "rendition": "15.0 Registration Statements/Churchill Capital Corp Ii/Churchill Capital Corp Ii S-1-A 2019-06-26.pdf"
+    }
+   ]
+  },
+  {
+   "company": "Contravir Pharmaceuticals Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Contravir Pharmaceuticals Inc/2019-04-18/Prospectus Contravir Pharmaceuticals Inc.docx",
+     "date": "2019-04-18",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Contravir Pharmaceuticals Inc/2019-05-20/Prospectus Contravir Pharmaceuticals Inc.docx",
+     "date": "2019-05-20",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Contravir Pharmaceuticals Inc/2019-06-05/Prospectus Contravir Pharmaceuticals Inc.docx",
+     "date": "2019-06-05",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Contravir Pharmaceuticals Inc/2019-06-12/Prospectus Contravir Pharmaceuticals Inc.docx",
+     "date": "2019-06-12",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Diamond Eagle Acquisition Corp  De",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Diamond Eagle Acquisition Corp  De/Diamond Eagle Acquisition Corp  De S-1 2019-04-11.docx",
+     "date": "2019-04-11",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Diamond Eagle Acquisition Corp  De/Diamond Eagle Acquisition Corp  De S-1-A 2019-05-03.docx",
+     "date": "2019-05-03",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Diamond Eagle Acquisition Corp  De/Diamond Eagle Acquisition Corp  De S-1-A 2019-05-09.docx",
+     "date": "2019-05-09",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Gb Sciences Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Gb Sciences Inc/2019-04-17/Prospectus Gb Sciences Inc.docx",
+     "date": "2019-04-17",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Gb Sciences Inc/2019-05-03/Prospectus Gb Sciences Inc.docx",
+     "date": "2019-05-03",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Gb Sciences Inc/2019-05-10/Prospectus Gb Sciences Inc.docx",
+     "date": "2019-05-10",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Gigcapital2 Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Gigcapital2 Inc/Gigcapital2 Inc S-1 2019-05-09.docx",
+     "date": "2019-05-09",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Gigcapital2 Inc/Gigcapital2 Inc S-1-A 2019-05-22.docx",
+     "date": "2019-05-22",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Gigcapital2 Inc/Gigcapital2 Inc S-1-A 2019-05-31.docx",
+     "date": "2019-05-31",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Health Sciences Acquisitions Corp",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Health Sciences Acquisitions Corp/2019-04-16/Prospectus Health Sciences Acquisitions Corp.docx",
+     "date": "2019-04-16",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Health Sciences Acquisitions Corp/2019-04-29/Prospectus Health Sciences Acquisitions Corp.docx",
+     "date": "2019-04-29",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Health Sciences Acquisitions Corp/2019-05-03/Prospectus Health Sciences Acquisitions Corp.docx",
+     "date": "2019-05-03",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Ondas Holdings Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Ondas Holdings Inc/Ondas Holdings Inc S-1 2019-04-12.docx",
+     "date": "2019-04-12",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Ondas Holdings Inc/Ondas Holdings Inc S-1-A 2019-05-24.docx",
+     "date": "2019-05-24",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Ondas Holdings Inc/Ondas Holdings Inc S-1-A 2019-05-29.docx",
+     "date": "2019-05-29",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Ondas Holdings Inc/Ondas Holdings Inc S-1-A 2019-06-06.docx",
+     "date": "2019-06-06",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Proficient Alpha Acquisition Corp",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Proficient Alpha Acquisition Corp/2019-04-26/Prospectus Proficient Alpha Acquisition Corp.docx",
+     "date": "2019-04-26",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Proficient Alpha Acquisition Corp/2019-04-30/Prospectus Proficient Alpha Acquisition Corp.docx",
+     "date": "2019-04-30",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Proficient Alpha Acquisition Corp/2019-05-17/Prospectus Proficient Alpha Acquisition Corp.docx",
+     "date": "2019-05-17",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Sellas Life Sciences Group Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Sellas Life Sciences Group Inc/Sellas Life Sciences Group Inc S-1 2019-05-23.docx",
+     "date": "2019-05-23",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Sellas Life Sciences Group Inc/Sellas Life Sciences Group Inc S-1-A 2019-06-06.docx",
+     "date": "2019-06-06",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Sellas Life Sciences Group Inc/Sellas Life Sciences Group Inc S-1-A 2019-06-13.docx",
+     "date": "2019-06-13",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Sonim Technologies Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Sonim Technologies Inc/2019-04-15/Prospectus Sonim Technologies Inc.docx",
+     "date": "2019-04-15",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Sonim Technologies Inc/2019-04-29/Prospectus Sonim Technologies Inc.docx",
+     "date": "2019-04-29",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Sonim Technologies Inc/2019-05-09/Prospectus Sonim Technologies Inc.docx",
+     "date": "2019-05-09",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Social Life Network Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Social Life Network Inc/Social Life Network Inc S-1 2019-05-02.docx",
+     "date": "2019-05-02",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Social Life Network Inc/Social Life Network Inc S-1-A 2019-05-13.docx",
+     "date": "2019-05-13",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Social Life Network Inc/Social Life Network Inc S-1-A 2019-05-14.docx",
+     "date": "2019-05-14",
+     "form": "S-1/A"
+    }
+   ]
+  },
+  {
+   "company": "Xenetic Biosciences Inc",
+   "versions": [
+    {
+     "path": "15.0 Registration Statements/Xenetic Biosciences Inc/2019-05-15/Prospectus Xenetic Biosciences Inc.docx",
+     "date": "2019-05-15",
+     "form": "S-1"
+    },
+    {
+     "path": "15.0 Registration Statements/Xenetic Biosciences Inc/2019-05-24/Prospectus Xenetic Biosciences Inc.docx",
+     "date": "2019-05-24",
+     "form": "S-1/A"
+    },
+    {
+     "path": "15.0 Registration Statements/Xenetic Biosciences Inc/2019-06-24/Prospectus Xenetic Biosciences Inc.docx",
+     "date": "2019-06-24",
+     "form": "S-1/A"
+    }
+   ]
+  }
+ ]
+}
