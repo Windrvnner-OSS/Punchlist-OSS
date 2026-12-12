@@ -1717,6 +1717,23 @@ describe('when something changes', () => {
     const d = await s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' }); expect(!d.ok && d.error.kind).toBe('unreachable');
   });
 
+  it('concurrent first calls share one model listing, and a failed listing is asked for again (#2275)', async () => {
+    const s = setup(() => ({ status: 'found', text: 'x', sources: [] }));
+    const listing = s.svc.models.bind(s.svc);
+    let asked = 0; let fail = true;
+    s.svc.models = async () => {
+      asked++;
+      if (fail) throw Object.assign(new Error('ECONNREFUSED'), { code: 'unreachable' });
+      return listing();
+    };
+    const call = () => s.ai.draft({ dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' });
+    await Promise.all([call(), call(), call()]);
+    expect(asked).toBe(1);
+    fail = false; asked = 0;
+    await Promise.all([call(), call(), call()]);
+    expect(asked).toBe(1);
+  });
+
   it('the fast model’s doubt alone marks nothing, and when it says nothing is affected a shared word sets off nothing', async () => {
     const recs = { d1: [FA, TS, IM, MODEL] };
     const s = setup(twelve(), recs, { flags: LOCKUP_FLAG, checklist: () => TWELVE,

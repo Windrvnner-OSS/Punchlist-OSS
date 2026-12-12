@@ -693,8 +693,12 @@ export function nodeAi(o: AiOptions) {
   const where = (rec: DocRecord, dealId: string) => whereIn(dealId)(rec);
   const clock = o.clock ?? (() => new Date().toISOString());
   const { width, batch } = initialPartWidths(o);
-  let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
-  const models = async () => (offered ??= await o.service.models());
+  // #2275: Calls made while the first listing is pending share it; a failed listing is asked for again next time.
+  let offered: ReturnType<ModelService['models']> | null = null;
+  const models = () => offered ??= o.service.models().catch((error) => {
+    offered = null;
+    throw error;
+  });
   const search = searchMemo();
   const whereIn = (dealId: string) => search.whereIn(dealId, () => o.docs.attachedRoom(dealId));
   const shortNamesFor = (dealId: string, all?: DocRecord[]) =>
