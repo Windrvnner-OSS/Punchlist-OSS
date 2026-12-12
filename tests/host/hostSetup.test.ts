@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { StandInService } from '../../src/backend/service';
 import { fail, invalid, ok, resultValue, unavailable } from '../../src/domain/result';
+import { createCatalogPeer } from '../../src/host/catalogPeer';
 import { hostSetup } from '../../src/host/hostSetup';
 import { resolveInstall } from '../../src/host/install';
 import { startHost } from '../../src/host/lifecycle';
@@ -227,4 +228,23 @@ test('the host keeps the damaged preference path and cause in the failure log', 
     cause: expect.stringContaining(path.join(install.preferencesPath, 'preferences.json.damaged-')),
   }));
   expect(JSON.stringify(failures)).toContain('Unexpected end of JSON input');
+});
+
+test.each([
+  ['SignIn', 'status'],
+  ['TeamFolder', 'folder'],
+])('%s returns the same CLI diagnostic before and after folder setup', async (name, field) => {
+  const { host, home, setup } = await setupHost();
+  const payload = { name, input: { [field]: 42 }, includeActionPaths: true };
+  const request = { method: 'catalog.dispatch', payload } as const;
+  const before = await setup(request);
+  expect(before).toMatchObject({ ok: false, error: { kind: 'invalid', fields: { [field]: expect.any(String) } } });
+
+  const folder = await setup({
+    method: 'catalog.dispatch',
+    payload: { name: 'TeamFolder', input: { folder: teamFolder(home) } },
+  });
+  expect(folder).toMatchObject({ ok: true });
+  const peer = createCatalogPeer(new AbortController().signal);
+  expect(await peer(host.active()!, request)).toEqual(before);
 });

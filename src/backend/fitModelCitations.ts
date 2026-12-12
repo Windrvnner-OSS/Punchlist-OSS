@@ -1,4 +1,5 @@
-import { invalidMarkers, markerProblem, renumberMarkers } from '../domain/cite';
+import { cellPlace } from '../domain/sheets';
+import { invalidMarkers, markerProblem, renumberMarkers, sourcePlaceKey } from '../domain/cite';
 import type { Source } from '../domain/model';
 import type { Cited, FitAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
@@ -20,7 +21,7 @@ function citationLocation(citation: Cited, sent: Sent, records: CitationContext[
     if (typeof citation.cell !== 'string') return undefined;
     const cell = (citation.cell.includes('!') || typeof citation.sheet !== 'string'
       ? citation.cell : `${citation.sheet}!${citation.cell}`).trim();
-    return /^[^!]+!\$?[A-Za-z]{1,3}\$?\d+$/.test(cell) && projectedCellWasShown(sent, cell) ? cell : undefined;
+    return cellPlace(cell) && projectedCellWasShown(sent, cell) ? cell : undefined;
   }
   // Word and PowerPoint pages can be counted when the file is first sent.
   const pages = sent.rec.pages ?? records(sent.dealId).find((record) => record.docId === sent.rec.docId)?.pages;
@@ -45,7 +46,7 @@ function placeCitation(
 ): void {
   const { dealId, rec } = shown;
   const quote = typeof citation.quote === 'string' ? citation.quote : '';
-  const key = `${dealId}|${rec.docId}|${loc.replace(/\$/g, '').toLowerCase()}`;
+  const key = sourcePlaceKey({ dealId, docId: rec.docId, loc });
   const at = once ? state.placed.get(key) : undefined;
   state.renumber.set(original, at ?? state.sources.length + 1);
   if (at) {
