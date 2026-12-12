@@ -38,6 +38,12 @@ export function sameJournalCursor(left: JournalCursor | undefined, right: Journa
   return !!left && sameJournalIdentity(left, right) && sameJournalMetadata(left, right);
 }
 
+/** A file read before has been swapped for another, or has not grown: its lines must be read whole again (#2276). */
+export function journalReplaced(before: JournalCursor | undefined, now: JournalCursor | undefined): boolean {
+  if (!before || !now) return false;
+  return !sameJournalIdentity(before, now) || now.size <= before.size;
+}
+
 const nameOf = (id: string) => `ops-${id}.json`;
 
 export function rememberJournalIds(

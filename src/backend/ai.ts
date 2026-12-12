@@ -130,7 +130,7 @@ import type { DocRecord, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
-import { sameJournalCursor, sameJournalIdentity, type JournalCursor } from './journalFolder';
+import { journalReplaced, sameJournalCursor, type JournalCursor } from './journalFolder';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
@@ -2435,9 +2435,7 @@ export function nodeAi(o: AiOptions) {
           const size = cursor?.size ?? checkLog.size?.(name) ?? -2;
           if (cursor ? sameJournalCursor(had?.cursor, cursor) : size >= 0 && size === had?.bytes) continue;
           const text = checkLog.read(name) ?? '';
-          const replaced = cursor && had?.cursor
-            && (!sameJournalIdentity(had.cursor, cursor) || cursor.size <= had.cursor.size);
-          if (had && (replaced || text.length < had.len || (had.len > 0 && text.charCodeAt(had.len - 1) !== 10))) {
+          if (had && (journalReplaced(had.cursor, cursor) || text.length < had.len || (had.len > 0 && text.charCodeAt(had.len - 1) !== 10))) {
             whole = true;
             break;
           }
