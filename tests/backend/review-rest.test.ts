@@ -79,7 +79,7 @@ describe('the document service on real folders', () => {
     expect(f).toMatchObject({ updated: true, updatedWhy: 'A document it cites is no longer in the data room' });
     // the first pass's ok, the sample's ok that re-settles it (a pool under five is all sampled), then the gap
     expect(checkLines(shared).filter((l) => l.item).map((l) => l.result)).toEqual(['ok', 'ok', 'gap']);
-    expect(r.gaps).toEqual([{ title: 'The side letter gives step-in rights' }]);
+    expect(r.gaps).toEqual([{ id: 'k1', title: 'The side letter gives step-in rights' }]);
   });
 
   it('a binary Excel model (.xlsb) and an OpenDocument sheet (.ods) are spreadsheets: cells, not pages, and no conversion', async () => {

@@ -2434,7 +2434,13 @@ export function nodeAi(o: AiOptions) {
     }
     return { latest, done, known, full };
   }
-  const gapsOf = (latest: Map<string, CheckLine>, done: string[] | undefined) => (done ?? [...latest.keys()]).map((id) => latest.get(id)).filter((l): l is CheckLine => l?.result === 'gap').map((l) => ({ title: l.text ?? '' }));
+  const gapsOf = (latest: Map<string, CheckLine>, done: string[] | undefined) => {
+    const ids = done ?? [...latest.keys()];
+    return ids.flatMap((id) => {
+      const line = latest.get(id);
+      return line?.result === 'gap' ? [{ id, title: line.text ?? '' }] : [];
+    });
+  };
   /**
    * The items a deal's Checklist shows and counts, in order: its own items that are on, when it has any, so a list swap or
    * an item turned off shows at once, and an item added that no check has reached yet is listed as not checked (linking
@@ -2877,7 +2883,7 @@ export function nodeAi(o: AiOptions) {
       return ok({ ...memo, summary: [...memo.summary, ...evidenceNotes] });
     },
     /** Checklist items with no document behind them, as the first pass left them. No model is asked. */
-    gaps: unreadChecks(async (dealId: string): Promise<Result<{ title: string }[]>> => {
+    gaps: unreadChecks(async (dealId: string): Promise<Result<{ id: string; title: string }[]>> => {
       const { latest, done } = await outcomes(dealId);
       return ok(gapsOf(latest, done));
     }),
@@ -5533,7 +5539,15 @@ export function nodeAi(o: AiOptions) {
     indexed.add(dealId);
     passing.add(dealId);
     return logged('firstPass', dealId, async () => {
-      const c0 = await open(dealId); if (!c0.ok) return c0; const n0 = seen.get(dealId) ?? 0; if (!c0.value.recs.length || (!c0.value.list.length && !c0.value.findings.length)) return ok({ written: [] as string[], gaps: [] as { title: string }[], unsettled: [] as string[], marked: [] as string[] });
+      const c0 = await open(dealId);
+      if (!c0.ok) return c0;
+      const n0 = seen.get(dealId) ?? 0;
+      if (!c0.value.recs.length || (!c0.value.list.length && !c0.value.findings.length)) {
+        return ok({
+          written: [] as string[], gaps: [] as { id: string; title: string }[],
+          unsettled: [] as string[], marked: [] as string[],
+        });
+      }
       let first = true;                                                          // the state read at the start is used to prepare, unless the pass has had to wait
       await lines(dealId); const since = seen.get(dealId) ?? 0;                    // this call's lines come after this
       // what a round joined and finished in this call wrote, added to the result of the pass that follows it

@@ -147,7 +147,7 @@ export interface State {
   members: Record<string, Member>;
   ops: Record<string, Operation>;
   audit: Record<string, AuditEntry[]>;
-  gaps: Record<string, { title: string }[]>;
+  gaps: Record<string, { id: string; title: string }[]>;
   /** per deal: when everything was last checked, the offer of a deeper check if the last one earned it, and a check that is running now */
   /** `at`: the last check that reached everything. `left`: what the latest check could not reach, and when it ran. `failedAt`: when the latest check stopped without finishing. Both are cleared by the next check that completes. */
   checks: Record<string, { at: string | null; offerDeep: { size: number; overturned: number } | null; busy?: 'quick' | 'deep'; left?: { items: number; findings: number; at: string; /** the documents have changed since that check, so only a check of everything will do */ changed?: boolean } | null; failedAt?: string | null; /** who else is in the check this PC is working, and how it is going (see checkingSays) */ checking?: CheckState['checking'] }>;

@@ -1461,7 +1461,10 @@ describe('the first pass', () => {
     const BL = doc(74, 'Credit Agreement (blackline).pdf', { pages: 30, summary: 'The lock-up ratio agreed, as changed.' }); const one = { broad: [{ id: 'k1', text: 'The lock-up ratio is agreed' }], product: [], sector: [] };
     const run = async (cite: (c: Call) => object[]) => { const s = setup((c) => ({ items: itemsIn(c).map((it) => ({ id: it.tag, ...(c.prompt.includes('Add "where"') ? { result: 'ok', where: cite(c) } : { result: 'ok' }) })) }), { d1: [FA, BL] }, { checklist: () => one }); await deal(s.repo); return { r: val(await s.ai.firstPass('d1')), s }; };
     const only = await run((c) => [{ doc: tag(c, BL), page: 2 }]);
-    expect(only.s.calls.every((c) => sentNames(c).includes(BL.name) && sentNames(c).includes(FA.name))).toBe(true); expect(only.r).toEqual({ written: [], gaps: [{ title: 'The lock-up ratio is agreed' }], unsettled: [], marked: [] });
+    expect(only.s.calls.every((c) => sentNames(c).includes(BL.name) && sentNames(c).includes(FA.name))).toBe(true);
+    expect(only.r).toEqual({
+      written: [], gaps: [{ id: 'k1', title: 'The lock-up ratio is agreed' }], unsettled: [], marked: [],
+    });
     const both = await run((c) => [{ doc: tag(c, BL), page: 2 }, { doc: tag(c, FA), page: 14 }]);
     expect(both.r).toEqual({ written: [], gaps: [], unsettled: [], marked: [] });
   });
@@ -1527,7 +1530,14 @@ describe('the first pass', () => {
     // Fast reads the report for the insurance gap, and Standard settles it with the unsettled item.
     expect(s.calls.slice(n2).map((c) => [c.model, itemsIn(c).map((it) => idOf(it.text)).join()]))
       .toEqual([['fast', 'b3'], ['standard', 's3,b3']]);
-    expect(three).toEqual({ written: [], gaps: [{ title: 'Derivatives have been signed off by the directors' }, { title: 'The interconnection permit is in place' }], unsettled: [], marked: [] });   // the insurance report is there now, so that gap has gone; the agent found nothing new for the other two
+    // the insurance report is there now, so that gap has gone; the agent found nothing new for the other two
+    expect(three).toEqual({
+      written: [], unsettled: [], marked: [],
+      gaps: [
+        { id: 'p1', title: 'Derivatives have been signed off by the directors' },
+        { id: 's1', title: 'The interconnection permit is in place' },
+      ],
+    });
     expect((await storedFindings(s.repo)).map((f) => f.title)).toEqual(['Debt sizing in the model departs from the term sheet']);
   });
 
@@ -1565,7 +1575,9 @@ describe('the first pass', () => {
     // flagged, the standard model says other documents would settle it, so it is searched for and settled once more
     expect(s.calls.slice(n2).map((c) => itemsIn(c).map((it) => it.text).join()))
       .toEqual(Array(2).fill('An insurance advisor report covers construction and operation'));
-    expect(val(await s.ai.gaps('d1'))).toEqual([{ title: 'An insurance advisor report covers construction and operation' }]);
+    expect(val(await s.ai.gaps('d1'))).toEqual([
+      { id: 'b3', title: 'An insurance advisor report covers construction and operation' },
+    ]);
   });
 
   it('every PC on the deal shows the same gaps, and a PC that did not run the first pass does not run it again', async () => {
@@ -1618,8 +1630,8 @@ describe('the first pass', () => {
     ]);
     // what is known so far
     expect(val(await s.ai.gaps('d1'))).toEqual([
-      { title: 'An insurance advisor report covers the construction period' },
-      { title: 'Derivatives have been signed off by the directors' },
+      { id: 'b3', title: 'An insurance advisor report covers the construction period' },
+      { id: 'p1', title: 'Derivatives have been signed off by the directors' },
     ]);
     down = false; const n = s.calls.length; const next = val(await s.ai.firstPass('d1'));
     expect(itemsIn(s.calls[n]).map((it) => idOf(it.text))).toEqual(['s1', 's2', 's3']);
@@ -1654,7 +1666,10 @@ describe('the first pass', () => {
     });
     const minor = setup(minorReply, { d1: [SIDE, MINUTES] }, { flags: flagIds(['b3']), checklist: minorList });
     await deal(minor.repo);
-    expect(val(await minor.ai.firstPass('d1'))).toEqual({ written: [], gaps: [{ title: 'An insurance advisor report covers the construction period' }], unsettled: [], marked: [] });
+    expect(val(await minor.ai.firstPass('d1'))).toEqual({
+      written: [], unsettled: [], marked: [],
+      gaps: [{ id: 'b3', title: 'An insurance advisor report covers the construction period' }],
+    });
     // the insurance item is flagged and the standard model says other documents would settle it, so it is settled
     // once more; the hedging item passes, and as the only pass (under five, so all are sampled) it is confirmed
     const minors = 'Board minutes March.pdf,Side letter.pdf';
@@ -1940,7 +1955,11 @@ describe('checking everything again', () => {
       sample: { size: 5, overturned: 1 },
       offerDeep: false,
     });
-    expect(val(await s.ai.gaps('d1'))).toEqual([{ title: `Point ${Math.min(...drawn)} of the finance documents is in order` }]);                       // where they disagree the standard model's answer stands
+    // where they disagree the standard model's answer stands
+    const lowestDrawn = Math.min(...drawn);
+    expect(val(await s.ai.gaps('d1'))).toEqual([
+      { id: `i${lowestDrawn}`, title: `Point ${lowestDrawn} of the finance documents is in order` },
+    ]);
     expect(val(await s.ai.checked('d1'))).toEqual({ at: r.at, offerDeep: null, left: null }); expect((await findingData(s.repo, f1)).updated ?? false).toBe(false);
   });
   const s0 = { done: false };
