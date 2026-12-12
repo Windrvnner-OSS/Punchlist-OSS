@@ -1,7 +1,9 @@
 // @vitest-environment node
+import { linksForAsk } from '../../src/app/askSubmission';
+import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { checklistQuestionTarget } from '../../src/app/checklistQuestion';
-import { initialState } from '../../src/app/state';
+import { initialState, unresolvedTargets } from '../../src/app/state';
 import { derivedId } from '../../src/domain/derivedId';
 import type { ChecklistRow } from '../../src/ports';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -51,10 +53,24 @@ it('uses the original finding after a recheck or turn-off, including when it is 
 
 it('uses the current item result until a draft has an original finding', () => {
   const state = checkedPortfolio();
-  const gap = { ...row, result: 'gap' as const, findingId: undefined };
+  const gap = { ...row, id: 'unflagged', result: 'gap' as const, findingId: undefined };
   expect(checklistQuestionTarget(state, period.dealId, gap, false)).toMatchObject({ title: row.text, why: null });
   expect(checklistQuestionTarget(state, period.dealId, gap, true).why).toBe('This item is turned off');
   expect(checklistQuestionTarget(state, period.dealId, row, false)).toMatchObject({
     title: period.title, why: null, links: { linkedFinding: period.id },
   });
+});
+
+it('a gap draft cannot switch to a finding that names the item after a recheck', () => {
+  const state = checkedPortfolio();
+  const { dealId } = period;
+  state.dealLoad[dealId] = 'loaded';
+  const gap = { ...row, result: 'gap' as const, findingId: undefined };
+  state.checklists[dealId] = [gap];
+  delete state.findings[ratio.id];
+  const origin = { kind: 'checklist' as const, itemId: row.id };
+  expect.soft(linksForAsk(state, dealId, origin).ok).toBe(false);
+  expect.soft(unresolvedTargets(state, dealId).some((point) => point.itemId === row.id)).toBe(false);
+  expect(checklistQuestionTarget(state, dealId, gap, false).links.linkedFinding).toBe(period.id);
+  expectOk(linksForAsk(state, dealId, { ...origin, findingId: period.id }));
 });
