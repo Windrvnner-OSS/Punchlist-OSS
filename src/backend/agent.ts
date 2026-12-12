@@ -32,6 +32,7 @@ import { keepsPlaces, type Fitted } from '../domain/cite';
 import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
+import { readAgentDocuments } from './agentWorkbookRead';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
@@ -145,7 +146,8 @@ class Answering {
     const { width, searchPage } = limits;
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
-    const instructions = Buffer.byteLength(inlineTools(width, !!question.pasted) + kit.rules + DATA_RULE);
+    const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook);
+    const instructions = Buffer.byteLength(tools + kit.rules + DATA_RULE);
     const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
     const chars = Math.max(0, (limit - instructions - context) / 2);
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
@@ -187,7 +189,11 @@ class Answering {
   private async turn(turnNumber: number): Promise<Result<Answered> | null> {
     const ending = this.turnEnding(turnNumber);
     // A turn refused as too long lists fewer tracked changes while it lists any (#1381).
-    const reply = await withFewerChanges((share) => this.reply(turnNumber, ending !== undefined, share));
+    const reply = await withFewerChanges((share) => this.reply(turnNumber, ending !== undefined, share))
+      .catch((error) => {
+        this.run.discardPendingReads();
+        throw error;
+      });
     return reply ? this.handleTurnReply(reply, ending) : this.handleUnreadTurn(ending);
   }
 
@@ -237,17 +243,12 @@ class Answering {
     const { kit, question, run } = this;
     const selected = run.whole;
     const { files, preparation = prepareSources([]), listing, got, listedHandles } =
-      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true)
-        .catch((error) => {
-          run.discardPendingReads();
-          throw error;
-        });
+      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true);
     run.noteListing(listing, listedHandles);
-    // a document that cannot be opened on this PC was not read
-    run.confirmRead(got);
+    run.listRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing, preparation);
     this.turnNow = turn;
-    const reply = await askTurn(kit, question, this.conversation, turn);
+    const reply = await askTurn(kit, question, this.conversation, turn, got);
     run.noteUnavailable(preparation, selected, got);
     return reply;
   }
@@ -280,9 +281,10 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer)}\n\n${kit.rules}`,
+      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n`
+        + kit.rules,
       native: nativeTools(adding, kit.requireSearchAnswer),
-      specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer),
+      specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
       unusable: (text) => this.namesUngiven(text),
@@ -323,7 +325,7 @@ class Answering {
       `Question: ${question.message}\n\n`,
       journalNotice(run.question.deals, run.kit),
       shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      listing ? `${run.whole.length ? 'Given to you whole with this message:\n' : ''}${listing}\n\n` : '',
+      listing ? `${run.readHeading()}${listing}\n\n` : '',
       research ? `What you have done so far:\n${research}` : '',
       run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
       `\n\n${turnLine}`,
@@ -376,22 +378,24 @@ class Answering {
     }
     if (tool === 'read') {
       const named = listOf(reply.docs).map(String);
-      return this.run.read(named, this.limits.width);
+      return readAgentDocuments(this.run, named, this.limits.width, reply);
     }
-    if (tool === 'folder') {
-      const said = modelStrings(reply, 'folder', 'path', 'name').join(' ');
-      const lookFor = modelStrings(reply, 'lookFor', 'lookfor', 'query', 'focus').join(' ')
-        || this.question.message;
-      const agreed = reply.all === true || String(reply.all).toLowerCase() === 'true';
-      if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
-      return this.folders.read(said, lookFor, agreed);
-    }
+    if (tool === 'folder') return this.readFolder(reply);
     if (tool === 'brief') return catchUp(this.run, pageNumber(reply.page));
     if (tool === 'add_questions' && this.question.pasted) return this.addQuestions(reply);
     const names = ['search', 'read', 'folder', 'brief', ...(this.question.pasted ? ['add_questions'] : [])]
       .map((name) => `"${name}"`);
     return this.run.refuse(
       `There is no tool:\n${asData(tool)}\nUse ${names.slice(0, -1).join(', ')} or ${names.at(-1)}, or answer.`);
+  }
+
+  private readFolder(reply: Record<string, unknown>): Promise<string> | string {
+    const said = modelStrings(reply, 'folder', 'path', 'name').join(' ');
+    const lookFor = modelStrings(reply, 'lookFor', 'lookfor', 'query', 'focus').join(' ')
+      || this.question.message;
+    const agreed = reply.all === true || String(reply.all).toLowerCase() === 'true';
+    if (!said) return this.run.refuse('You asked for a folder without naming it: give "folder".');
+    return this.folders.read(said, lookFor, agreed);
   }
 
   private async unfinished(ending: AnswerEnding, notes: string): Promise<Result<Answered>> {

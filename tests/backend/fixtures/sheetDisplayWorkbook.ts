@@ -59,13 +59,14 @@ function workbook(worksheet: string, name = 'Display'): Uint8Array {
 
 const textCell = (address: string, text: string) => `<c r="${address}" t="inlineStr"><is><t>${text}</t></is></c>`;
 
-export function coordinateWorkbook(): Uint8Array {
+export function coordinateWorkbook(multiline = false): Uint8Array {
   return workbook(`
     <cols><col min="4" max="4" width="12" customWidth="1" hidden="1"/></cols>
     <sheetData>
       <row r="3">${textCell('C3', 'Before hidden column')}${textCell('D3', 'In hidden column')}</row>
       <row r="4" hidden="1">${textCell('C4', 'In hidden row')}</row>
       <row r="5">${textCell('E5', 'Merge anchor')}</row>
+      ${multiline ? `<row r="6">${textCell('C6', 'First line\nSecond line')}</row>` : ''}
       <row r="7"><c r="G7" s="1"><v>1234.5</v></c></row>
     </sheetData>
     <mergeCells count="1"><mergeCell ref="E5:F6"/></mergeCells>
