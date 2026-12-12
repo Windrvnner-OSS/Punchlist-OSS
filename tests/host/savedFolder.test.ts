@@ -47,8 +47,8 @@ it.each([
   expect(notes).toEqual([]);
 });
 
-it.skipIf(process.platform === 'win32')('round-trips a shared folder path with a trailing space', () => {
-  const folder = `${localPath}-shared `;
+it('round-trips a shared folder path with a leading space', () => {
+  const folder = ` ${localPath}-shared`;
   saveSharedFolder(localPath, folder);
   expect(JSON.parse(readFileSync(settingsFile, 'utf8')).sharedFolder).toBe(folder);
   expect(savedFolder(localPath)).toBe(folder);
