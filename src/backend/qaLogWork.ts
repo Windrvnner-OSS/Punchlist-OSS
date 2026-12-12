@@ -4,7 +4,9 @@ import path from 'node:path';
 import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
-import { tableFrom, withSteps, type Sheet, type SheetEdit, type SheetReadOptions } from '../domain/sheets';
+import {
+  findSheet, sameSheetName, tableFrom, withSteps, type Sheet, type SheetEdit, type SheetReadOptions,
+} from '../domain/sheets';
 import type { Converter } from './convert';
 import { sha256, type KeptEdit } from './qaLogFolder';
 import { isRefusal, refusal } from './refusal';
@@ -40,13 +42,13 @@ function copyArchivedBase(base: NonNullable<KeptEdit['base']>, target: string): 
 }
 
 export function atLinkedTable(table: SheetTable, { sheet, headerRow }: ReadOptions) {
-  return table.sheet === sheet && table.headerRow === headerRow;
+  return table.sheet !== undefined && sameSheetName(table.sheet, sheet) && table.headerRow === headerRow;
 }
 
 /** Formula cells are neither overwritten nor taken for edits. A CSV contains values only. */
 function workbookFormulas(converter: Converter, extension: string, sheet: string) {
   if (/\.csv$/i.test(extension)) return undefined;
-  const grid = (sheets: Sheet[]) => sheets.find(({ name }) => name === sheet)?.grid ?? [];
+  const grid = (sheets: Sheet[]) => findSheet(sheets, sheet, ({ name }) => name)?.grid ?? [];
   return async (file: string, values: Sheet[]) => {
     if (!converter.sheets) throw new Error('no spreadsheet reader');
     const formulas = grid(await converter.sheets(file, false, true));

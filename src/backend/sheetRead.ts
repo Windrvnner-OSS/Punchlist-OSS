@@ -209,7 +209,7 @@ async function openWorkbook(
     const sheet = data.layout.sheet;
     if (data.cells.length === 0) return ok(data);
     const display = await displayOnce(converter)(bytes, 'display', () => converter.sheets!(staged, true));
-    const exported = display.find(({ name }) => name === sheet);
+    const exported = findSheet(display, sheet, ({ name }) => name);
     if (!exported) return fail({ kind: 'failed', message: `Could not read display text for ${sheet}.` });
     return ok(joinDisplayText(data, displayGridCells(exported.grid)));
   } finally {

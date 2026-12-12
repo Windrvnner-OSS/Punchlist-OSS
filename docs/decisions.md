@@ -622,6 +622,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   provides folder discovery and sync (#111).
 - The `TeamFolder` action reports and changes the shared folder on this PC. Its name defaults to Punchlist
   (`host.sharedFolder`) (#1739).
+- Decision: A saved folder path is stored exactly as given, including leading and trailing spaces (#2312).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.

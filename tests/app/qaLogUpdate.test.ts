@@ -364,7 +364,7 @@ it('retains current seen marks and prunes older and missing ones when a change i
   expect(version).not.toBe(earlier);
   store.setPrefs({ qaSeen: { [current.id]: version, [stale.id]: earlier, removed: version } });
   expect(qaChanged(store.get(), first)).toEqual(['response']);
-  markQaLogSeen(store, first.id);
+  markQaLogSeen(store, [first.id]);
   const seen = { [current.id]: version, [first.id]: version };
   expect(store.get().prefs.qaSeen).toEqual(seen);
   expect(store.services.local.read('prefs')).toMatchObject({ qaSeen: seen });

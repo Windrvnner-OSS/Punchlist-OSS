@@ -54,25 +54,28 @@ export { editJob, readChangeList, type ChangeList } from './officeMacro';
  * evenly through a long one, which is enough to count its words by and keeps indexing quick. A page with no text layer
  * (a scan) gives no text. Throws when the PDF cannot be opened (corrupt, or locked with a password). `texts`, the text
  * of each page read (the first is page one), is undefined when a page's text could not be read: a failed read is
- * not "no text", and no part of the text stands in for the whole (#1056).
+ * not "no text", and no part of the text stands in for the whole (#1056). `lineTexts` keeps PDF.js line breaks.
  */
 export async function pdfLook(
   bytes: Uint8Array, sample = 40,
-): Promise<{ pages: number; texts: string[] | undefined }> {
+): Promise<{ pages: number; texts: string[] | undefined; lineTexts: string[] | undefined }> {
   const doc = await openPdf(bytes);
   try {
     const n = doc.numPages;
     const which = evenSample(Array.from({ length: n }, (_, i) => i + 1), sample);
     const text: string[] = [];
+    const lineTexts: string[] = [];
     for (const i of which) {
       try {
-        text.push(await readPdfPageText(await doc.getPage(i), true));
+        const page = await readPdfPageText(await doc.getPage(i));
+        text.push(page.wordText);
+        lineTexts.push(page.text);
       } catch (error) {
         noted(error, 'reading the text of a page');
-        return { pages: n, texts: undefined };
+        return { pages: n, texts: undefined, lineTexts: undefined };
       }
     }
-    return { pages: n, texts: text };
+    return { pages: n, texts: text, lineTexts };
   } finally { await doc.destroy(); }
 }
 
