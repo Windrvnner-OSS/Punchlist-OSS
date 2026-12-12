@@ -11,7 +11,7 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, failedAs, failedWith, invalid, type Result } from '../domain/result';
 import {
-  CSV_SHEET, isWritableLogName, parseCsvPaced, writtenAsMeant, writableLogFormats,
+  CSV_SHEET, findSheet, isWritableLogName, parseCsvPaced, writtenAsMeant, writableLogFormats,
   type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
@@ -240,7 +240,9 @@ async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, 
   const resolved = mappingForRead(table, opts);
   if (!resolved.ok) return resolved;
   const read = fileSnapshot(table, bytes, resolved.value);
-  return includeRetainedEdits(conv, sheets, at, bytes, choice, opts.kept, read);
+  if (opts.kept && table.sheet === undefined) return fail(logLayoutChanged());
+  const keptChoice = opts.kept && table.sheet !== undefined ? { ...choice, sheet: table.sheet } : choice;
+  return includeRetainedEdits(conv, sheets, at, bytes, keptChoice, opts.kept, read);
 }
 
 async function saveQaLog(
@@ -258,11 +260,14 @@ async function saveQaLog(
     });
     if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
 
-    const edited = await prepareLogEdit(conv, base, req);
+    const direct = directXlsx(ext, baseBytes);
+    const before = !direct && conv.sheets && !/\.csv$/i.test(ext) ? await sheets(base, true) : undefined;
+    const sheet = before && findSheet(before, req.sheet, ({ name }) => name)?.name || req.sheet;
+    const edited = await prepareLogEdit(conv, base, { ...req, sheet });
     if (!edited.ok) return edited;
     const bytes = edited.value;
     const out = path.join(work, `out${ext}`);
-    const wrong = await checkConvertedLog(sheets, base, out, baseBytes, bytes, req.sheet, req.steps);
+    const wrong = await checkConvertedLog(sheets, base, out, baseBytes, bytes, sheet, req.steps);
     if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
 
     return publishLogEdit(o, req, bytes, baseBytes);

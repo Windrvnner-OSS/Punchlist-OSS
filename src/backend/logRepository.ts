@@ -760,8 +760,10 @@ export class LogRepository implements Repository {
         const previous = this.read.get(name);
         cursor = this.o.shared.journalCursor?.(name);
         // #2276: The sync client can replace a peer file without changing its size.
-        if (cursor ? sameJournalCursor(typeof previous === 'object' ? previous : undefined, cursor)
-          : this.o.shared.size(name) === previous) continue;
+        // A number is what this PC itself appended: that file is unchanged while its size is.
+        const unchanged = typeof previous === 'object' ? !!cursor && sameJournalCursor(previous, cursor)
+          : previous === (cursor ? cursor.size : this.o.shared.size(name));
+        if (unchanged) continue;
         text = this.o.shared.read(name);
       } catch (error) {
         noted(error, 'reading a shared log file');
