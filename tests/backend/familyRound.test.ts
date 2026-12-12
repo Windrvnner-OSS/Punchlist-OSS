@@ -490,14 +490,16 @@ it('settles two documents that share a template without the model when they stat
   expect(view(office.read('deal')).decisions[0].versions.map(({ id }) => id)).toEqual(['a', 'b']);
 });
 
+/** A model that confirms every two-document group it is shown and no other. */
+const confirmPairs = (_call: number, prompt: string) => {
+  const components: { docs: { handle: string }[] }[] = JSON.parse(prompt.split('\nComponents:\n')[1]);
+  const handles = components.flatMap(({ docs }) => docs.map(({ handle }) => handle));
+  return JSON.stringify({ decisions: { families: handles.length === 2 ? [handles] : [], comparisons: [] } });
+};
+
 // #2098 Pairs a model confirmed one at a time, because the whole group did not fit a reply, are one family in the end.
 it('keeps one family when the model confirmed each pair of an oversized group separately', async () => {
-  const confirmPair = (_call: number, prompt: string) => {
-    const components: { docs: { handle: string }[] }[] = JSON.parse(prompt.split('\nComponents:\n')[1]);
-    const handles = components.flatMap(({ docs }) => docs.map(({ handle }) => handle));
-    return JSON.stringify({ decisions: { families: handles.length === 2 ? [handles] : [], comparisons: [] } });
-  };
-  const { office, run, view } = roundFixture(100, undefined, confirmPair);
+  const { office, run, view } = roundFixture(100, undefined, confirmPairs);
   addMarch(office);
   for (const [index, docId] of ['a', 'b', 'c'].entries()) {
     office.append('deal', { docId, summary: 'Agreement', stated: { date: { quote: `2025-0${index + 1}-01`, page: 1 } } });
@@ -508,4 +510,18 @@ it('keeps one family when the model confirmed each pair of an oversized group se
   const shown = view(office.read('deal')).decisions;
   expect(shown.flatMap(({ versions }) => versions.flatMap(({ renditions }) => renditions)).sort())
     .toEqual(['a', 'b', 'c']);
+});
+
+// #2098 A pair batch the model could not answer leaves the group pending, so a later round asks again.
+it('keeps an oversized group pending when one of its pair batches failed', async () => {
+  const answers = (call: number, prompt: string) => call === 1 ? confirmPairs(call, prompt) : 'not json';
+  const { office, run, view } = roundFixture(100, undefined, answers);
+  addMarch(office);
+  for (const [index, docId] of ['a', 'b', 'c'].entries()) {
+    office.append('deal', { docId, summary: 'Agreement', stated: { date: { quote: `2025-0${index + 1}-01`, page: 1 } } });
+  }
+  const rows = [['a', 'b', 0.99], ['a', 'c', 0.99], ['b', 'c', 0.99]] as [string, string, number][];
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: rows });
+  await expect(run(office)).rejects.toThrow();
+  expect(view(office.read('deal')).settled.filter(({ input }) => input.length === 3)).toEqual([]);
 });

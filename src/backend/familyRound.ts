@@ -341,7 +341,8 @@ async function settleOversized(port: Port, view: ReturnType<typeof familyViews>,
     for (const item of batch) if (!pending.includes(item)) publish(port, view, item);
     await settleBatch(pending);
   }
-  publishReconciledPairs(port, view, item);
+  // a pair batch that failed leaves the group pending, so a later round asks again
+  if (!failures.first) publishReconciledPairs(port, view, item);
   for (const candidate of new Set(item.comparisonCandidates.map(([id]) => id))) {
     const ids = new Set(item.comparisonCandidates.filter(([id]) => id === candidate).flat());
     const [comparison] = narrower(item, ids);
