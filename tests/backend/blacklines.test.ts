@@ -13,3 +13,18 @@ it('distinguishes a retained clean dependency, a standalone comparison and an un
     paired: 'gone', standalone: false, unresolved: null,
   });
 });
+
+it('uses the readable original rendition for context without changing the backed version', () => {
+  const outcome = storedOutcome(['word', 'pdf', 'marked'].map((docId) => ({ docId })));
+  outcome.gone = ['word'];
+  outcome.families = [{
+    versions: [
+      { id: 'word', renditions: ['word', 'pdf'], completeness: 'complete' },
+      { id: 'marked', renditions: ['marked'], completeness: 'complete', backing: { scope: 'full', original: 'word' } },
+    ],
+    latestVersionId: 'marked',
+  }];
+  expect(cleanDrafts(outcome.families, [outcome]).get('marked')).toEqual({
+    kind: 'comparisonBackedLatest', versionId: 'marked', scope: 'full', originalDocId: 'pdf',
+  });
+});

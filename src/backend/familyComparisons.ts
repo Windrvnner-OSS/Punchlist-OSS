@@ -1,3 +1,8 @@
+/**
+ * #2098 Recognition uses only checked evidence to identify a comparison, its original and its clean side.
+ * Promotion lets a comparison back latest only when it is the sole copy of the newest version.
+ * Resolution chooses a readable rendition on this PC in blacklines.ts. Neither step can erase recognition.
+ */
 import { distinctWordOverlap, tokens } from '../domain/words';
 import type { StoredComparison } from './familyJournal';
 import type { FamilyDecision, FamilyVersion } from './families';
@@ -324,10 +329,8 @@ function backedFamily(
     if (covered.length) version.backing!.originalPages = covered;
   }
   const attachments = group.map(({ read }) => id(read));
-  const history = family.versions.map((older) => older.id === first.original
-    ? { ...older, attachments: [...older.attachments ?? [], ...attachments] } : older);
   return {
-    versions: [...history, version], latestVersionId: version.id, attachments,
+    versions: [...family.versions, version], latestVersionId: version.id, attachments,
     lastCompleteVersionId: first.scope === 'full' ? version.id
       : family.lastCompleteVersionId ?? first.original ?? undefined,
   };
@@ -383,15 +386,13 @@ export function applyComparisons(
   for (const record of uniqueScopes(compared)) {
     const { read, original, clean, mayBackLatest } = record;
     if (original && clean && !sameFamily(decisions, original, clean)) continue;
-    if (clean) attach(families, record, id(read));
-    if (original && !clean) {
-      if (!mayBackLatest) continue;
+    accepted.push(record);
+    if (original || clean) attach(families, record, id(read));
+    if (original && !clean && mayBackLatest) {
       const group = backing.get(original) ?? [];
       group.push(record);
       backing.set(original, group);
-      continue;
     }
-    accepted.push(record);
   }
   for (const [original, group] of backing) {
     if (new Set(group.map(({ signature }) => signature)).size !== 1) continue;
@@ -400,9 +401,8 @@ export function applyComparisons(
     const family = backedFamily(group, prior, reads);
     if (!family) continue;
     replaceFamily(families, prior, family);
-    accepted.push(...group);
   }
-  return { families, comparisons: storedScopes(accepted.sort(scopeOrder)) };
+  return { families, comparisons: storedScopes(accepted) };
 }
 
 function storedScopes(accepted: readonly CheckedComparison[]): StoredComparison[] {

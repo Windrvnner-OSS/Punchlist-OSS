@@ -153,7 +153,7 @@ async function askAboutComparison(linksNow: () => LinkRead[] | null) {
 it('recomputes blacklines once after a link changes, at 2,000 documents and 150 links', async () => {
   let links = withChoice();
   const fixture = await askAboutComparison(() => links);
-  const pair = vi.spyOn(blacklines, 'cleanDrafts');
+  const pair = vi.spyOn(blacklines, 'comparisonReads');
   try {
     await fixture.run();
     await fixture.run();

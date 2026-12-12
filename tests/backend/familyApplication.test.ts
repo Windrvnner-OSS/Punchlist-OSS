@@ -197,7 +197,8 @@ it('honors a choice on either comparison side and rejects a pairing vetoed by an
   const { familyCleanDraft } = await import('../../src/backend/blacklines');
   const pairing = { kind: 'paired' as const, original: ['old'], clean: ['pdf', 'word'] };
   expect(familyCleanDraft('attachment', pairing, [])).toBe('pdf');
-  expect(familyCleanDraft('attachment', pairing, [link('word', 'auto', true)])).toBe('word');
+  const chosen = [link('word', 'auto', true)];
+  expect(familyCleanDraft('attachment', pairing, chosen, { readable: new Set(['pdf']) })).toBe('word');
   expect(familyCleanDraft('attachment', pairing, [link('old', 'auto', true)])).toBe('old');
   expect(familyCleanDraft('attachment', pairing, [link('pdf', 'alone')])).toBeNull();
 });

@@ -16,8 +16,16 @@ export type ComparisonPairs = ReadonlyMap<string, ComparisonPair>;
 export const cleanIdOf = (pair: ComparisonPair | undefined) => typeof pair === 'string' ? pair : undefined;
 type FamilyPairing = { kind: 'paired'; original: readonly string[]; clean: readonly string[] };
 
+type Copies = { readable?: ReadonlySet<string>; loaded?: ReadonlySet<string> };
+
+// #1430 Retain the known dependency for the missing-draft notice if no rendition is readable.
+function rendition(ids: readonly string[], { loaded, readable }: Copies) {
+  return ids.find((id) => loaded?.has(id)) ?? ids.find((id) => readable?.has(id)) ?? ids[0] ?? null;
+}
+
 export function familyCleanDraft(
   comparison: string, storedPairing: FamilyPairing, links: readonly LinkRead[],
+  copies: Copies = {},
 ): string | null {
   const { original, clean } = storedPairing;
   const sides = new Set([...original, ...clean]);
@@ -31,47 +39,59 @@ export function familyCleanDraft(
     sides.has(docId) && mode === 'linked' && !!group && group === family);
   if (choices.length > 1) return null;
   if (choices.length === 1) return choices[0].docId;
-  return group ? null : clean[0] ?? null;
+  return group ? null : rendition(clean, copies);
 }
 
 export type Against = 'own' | 'unknown';
 
 /** Keep known dependencies even if the revised draft is unavailable on this PC (#1430). */
-export function cleanDrafts(
+export function cleanDrafts(...args: Parameters<typeof comparisonReads>) {
+  return comparisonReads(...args).pairs;
+}
+
+export function comparisonReads(
   decisions: readonly FamilyDecision[] = [], outcomes: readonly FamilyOutcome[] = [], links: readonly LinkRead[] = [],
+  { readable, loaded }: Copies = {},
 ) {
   const pairs = new Map<string, ComparisonPair>();
+  const comparisons: ReturnType<typeof comparisonEntries> = [];
+  const live = readable ?? new Set(outcomes.flatMap(({ input, gone }) => input.filter((id) => !gone.includes(id))));
+  const available = { loaded, readable: live };
   for (const outcome of outcomes) {
     for (const candidate of outcome.unresolvedComparisons ?? []) pairs.set(candidate, null);
     for (const [candidate] of outcome.comparisonCandidates) pairs.set(candidate, null);
-    for (const { candidate, clean, original } of comparisonEntries([outcome])) {
-      const side = (sideId: string | null) => outcome.families.flatMap(({ versions }) => versions)
-        .find(({ id }) => id === sideId)?.renditions ?? (sideId ? [sideId] : []);
-      pairs.set(candidate, clean
-        ? familyCleanDraft(candidate, { kind: 'paired', original: side(original), clean: side(clean) }, links)
-        : false);
+    const copies = new Map(outcome.families.flatMap(({ versions }) =>
+      versions.map(({ id, renditions }) => [id, renditions] as const)));
+    const side = (id: string | null) => id ? copies.get(id) ?? [id] : [];
+    for (const record of comparisonEntries([outcome])) {
+      const { candidate, clean, original } = record;
+      const pairing = { kind: 'paired' as const, original: side(original), clean: side(clean) };
+      comparisons.push({ ...record, original: rendition(pairing.original, available) });
+      pairs.set(candidate, clean ? familyCleanDraft(candidate, pairing, links, available) : false);
     }
   }
-  addBackingPairs(pairs, decisions, outcomes, links);
-  return pairs;
+  addBackingPairs(pairs, decisions, comparisons, links, available);
+  return { pairs, comparisons };
 }
 
 function addBackingPairs(
   pairs: Map<string, ComparisonPair>, decisions: readonly FamilyDecision[],
-  outcomes: readonly FamilyOutcome[], links: readonly LinkRead[],
+  comparisons: ReturnType<typeof comparisonEntries>, links: readonly LinkRead[], available: Copies,
 ) {
   const explicit = new Set(links.filter(({ inConflict, link }) => !inConflict && link.mode !== 'auto')
     .map(({ link }) => link.docId));
-  const scopes = new Map(comparisonEntries(outcomes).map(({ candidate, scope }) => [candidate, scope]));
+  const scopes = new Map(comparisons.map(({ candidate, scope }) => [candidate, scope]));
   for (const { versions, latestVersionId, attachments } of decisions) {
     const version = versions.find(({ id }) => id === latestVersionId);
     if (!version?.backing) continue;
     const { scope, original } = version.backing;
     if (versions.some(({ renditions }) => renditions.some((id) => explicit.has(id)))) continue;
+    const prior = versions.find(({ id }) => id === original);
+    const originalDocId = prior ? rendition(prior.renditions, available) : original;
     for (const id of new Set([...version.renditions, ...attachments ?? version.attachments ?? []])) {
       if (explicit.has(id)) continue;
       pairs.set(id, {
-        kind: 'comparisonBackedLatest', versionId: version.id, scope: scopes.get(id) ?? scope, originalDocId: original,
+        kind: 'comparisonBackedLatest', versionId: version.id, scope: scopes.get(id) ?? scope, originalDocId,
       });
     }
   }

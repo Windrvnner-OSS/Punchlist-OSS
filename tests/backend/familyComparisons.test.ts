@@ -9,6 +9,7 @@ const before = 'repayment eighteen months';
 const after = 'repayment twenty months';
 const pages = ['definitions and interpretation', common.join(' '), 'execution and signatures'];
 const texts: Record<string, string[]> = {
+  G: [...pages, 'repayment thirty months'],
   A: [...pages, 'repayment twelve months'], B: [...pages, before],
   E: [...pages, before], C: [...pages, after], W: [...pages, after], F: [...pages, before + ' ' + after],
   D: [...pages, after], P: [after], S: [after], Q: [before + ' ' + after],
@@ -17,6 +18,7 @@ const texts: Record<string, string[]> = {
 type Options = {
   reply?: (prompt: string) => unknown[];
   incomplete?: boolean;
+  deletionOnly?: boolean;
   fail?: string;
   unknownOrder?: boolean;
   changed?: boolean;
@@ -36,8 +38,9 @@ function addDocuments(journal: ReturnType<typeof documentJournal>, ids: string[]
     const name = fileNames[id];
     const source = options.ambiguous && id === 'A' ? 'B' : id;
     const content = options.ambiguous ? [...pages, ...texts[source]] : texts[source];
-    contents.set(docId, content);
+    contents.set(docId, options.deletionOnly && id === 'W' ? [...pages, 'repayment months'] : content);
     const quote = threeDrafts ? 'Edition ' + editions[id]
+      : id === 'G' ? 'Edition 3'
       : id === 'E' && !options.unknownOrder ? 'Edition 1' : 'Edition 2';
     const words = ['P', 'Q', 'S'].includes(id) ? ['repayment'] : [...common, 'repayment'];
     if (options.ambiguous && id === 'A') words.push('eighteen', 'months');
@@ -79,7 +82,8 @@ async function run(ids: string[], options: Options = {}) {
       },
       markup: async (id) => ['W', 'P'].includes(id) ? {
         tracked: 2, complete: !options.incomplete, passages: [{
-          before, after, changes: [
+          before, after: options.deletionOnly ? 'repayment months' : after,
+          changes: options.deletionOnly ? [{ kind: 'delete', by: '', at: '', text: 'eighteen' }] : [
             { kind: 'insert', by: '', at: '', text: after },
             { kind: 'delete', by: '', at: '', text: before },
           ],
@@ -112,6 +116,23 @@ it.each([
   })));
   expect(result.decisions[0]).toMatchObject({ latestVersionId: latest, lastCompleteVersionId: complete });
   expect(reads.sort()).toEqual([...ids].sort());
+});
+
+it('keeps the Edition 2 comparison attached to Edition 1 when Edition 3 is latest', async () => {
+  const { result } = await run(['E', 'W', 'G']);
+  expect(result.decisions[0].latestVersionId).toBe('G');
+  expect(result.outcomes[0].comparisons).toEqual([
+    { candidate: 'W', scope: 'full', original: 'E', clean: null },
+  ]);
+  expect(result.decisions[0].versions).toMatchObject([{ id: 'E', attachments: ['W'] }, { id: 'G' }]);
+  expect(cleanDrafts(result.decisions, result.outcomes).get('W')).toBe(false);
+});
+
+it('keeps a verified original even when markup cannot establish a newer version', async () => {
+  const { result } = await run(['E', 'W'], { deletionOnly: true });
+  expect(result.decisions).toMatchObject([{ versions: [{ id: 'E', attachments: ['W'] }] }]);
+  expect(result.decisions[0].latestVersionId).toBeUndefined();
+  expect(cleanDrafts(result.decisions, result.outcomes).get('W')).toBe(false);
 });
 
 it('retains both verified standalone scopes without making a latest version', async () => {
@@ -188,7 +209,7 @@ it.each(['full', 'partial'] as const)('retains a verified %s latest without its 
 });
 
 const fileNames: Record<string, string> = {
-  A: 'first.docx', B: 'second.docx',
+  G: 'g.pdf', A: 'first.docx', B: 'second.docx',
   E: 't.pdf', C: 'k.pdf', D: 'aa.docx', W: 'x.docx', F: 'm.pdf', P: 'j.docx', Q: 'b.pdf', S: 's.pdf',
 };
 const subsets = Array.from({ length: 64 }, (_, mask) => ['D', 'C', 'W', 'F', 'P', 'Q']

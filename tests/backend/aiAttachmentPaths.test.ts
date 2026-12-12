@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { cleanFamilyDecision } from '../../src/backend/familySettlement';
 import { markedAgainst } from './comparisonFixture';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
@@ -11,6 +12,55 @@ import { absentReply, quotedPage } from './citedReplyKit';
 import { itemsIn, sentNames } from './reviewKit';
 
 describe('answers', () => {
+  const states = ['gone', 'closed', 'unsighted', 'unavailable', 'closed and PDF fails', 'original'];
+  it.each(states)('resolves comparison sides with two renditions (%s)', async (state) => {
+    const word = doc(220, 'a.docx');
+    const pdf = doc(221, 'b.pdf');
+    const clean = doc(222, 'c.pdf');
+    const comparison = doc(223, 'd.pdf');
+    const original = state === 'original';
+    const failed = state === 'closed and PDF fails';
+    const gone = original || state === 'gone';
+    const versions = [[word.docId, pdf.docId]];
+    if (original) versions.push([clean.docId]);
+    Object.assign(comparison, original ? markedAgainst(clean, word) : markedAgainst(word));
+    Object.assign(pdf, { decision: cleanFamilyDecision(versions, original ? clean.docId : word.docId) });
+    const available = original ? [comparison, clean, pdf] : [comparison, pdf];
+    const records = gone ? available : [...available, word];
+    const session = setup(() => absentReply('Finished.'), { d1: records }, {
+      docs: withEvidenceDocs({
+        attachedRoom: () => 'Attachments',
+        records: () => records,
+        goneRecords: () => gone ? [word] : [],
+        shut: (_deal, ids) => (failed || state === 'closed') && ids.includes(word.docId)
+          ? new Map([[word.docId, 'room']]) : new Map(),
+        sightedForModel: (_deal, ids) => new Set(ids.filter((id) => state !== 'unsighted' || id !== word.docId)),
+        wanted: async (_deal, ids) => available.filter((rec) => ids.includes(rec.docId) && !(failed && rec === pdf))
+          .map(({ docId, name }) => ({ docId, name, read: () => new Uint8Array() })),
+      }),
+      turn: () => absentReply('Finished.'),
+    });
+    const named = original || state === 'unavailable' ? available : [comparison];
+    const result = await session.ai.answer(ask('Read the changes', {
+      attachments: named.map(({ name, docId }) => ({ doc: name, docId })),
+    }));
+    expectOk(result);
+    const { prompt, files } = session.turns[0];
+    if (failed) {
+      expect(prompt).toContain('Comparison not read:');
+      expect(prompt.split('Unavailable clean draft:')[1]).toContain('vdr/b.pdf');
+      expect(prompt).not.toContain('vdr/a.docx');
+      return;
+    }
+    expect(prompt).not.toContain('Comparison not read:');
+    expect(prompt).toContain('Full comparison');
+    expect(prompt).toContain('its clean draft is ' + (original ? clean : pdf).docId);
+    const listing = prompt.split('Given to you whole with this message:')[1];
+    const order = original ? ['vdr/b.pdf', 'vdr/c.pdf', 'vdr/d.pdf'] : ['vdr/b.pdf', 'vdr/d.pdf'];
+    expect(listing.match(/vdr\/\w\.pdf/g)?.slice(0, order.length)).toEqual(order);
+    expect(files).toHaveLength(order.length);
+  });
+
   it.each([
     { readClean: true, action: 'read' },
     { readClean: false, action: 'mention' },

@@ -18,6 +18,7 @@ interface Kinds {
   pairs: ComparisonPairs;
   against: ReadonlyMap<string, Against>;
   comparisons?: readonly StoredComparison[];
+  resolve?(loaded: ReadonlySet<string>): Pick<Kinds, 'pairs' | 'comparisons'>;
 }
 
 type RetryPath = (doc: DealDoc) => string;
@@ -100,7 +101,7 @@ async function listDeal(
 ) {
   const { id, mine, model, chatEvidence, spansDeals, retryPath, share } = input;
   const known = port.records(id);
-  const kinds = port.kinds(id, known);
+  let kinds = port.kinds(id, known);
   const records = new Map([...(port.gone?.(id) ?? []), ...known].map((rec) => [rec.docId, rec]));
   const originals = comparisonContext(mine, kinds.pairs);
   const cleanIds = mine.flatMap(({ rec }) => cleanIdOf(kinds.pairs.get(rec.docId)) ?? []);
@@ -110,10 +111,16 @@ async function listDeal(
   const context = known.filter(({ docId }) => originals.has(docId) && !shut?.has(docId));
   const first = new Map(context.map((rec) => [rec.docId, { dealId: id, rec }]));
   for (const doc of requested) first.set(doc.rec.docId, doc);
-  const visible = comparisonOrder(first, kinds);
+  let visible = comparisonOrder(first, kinds);
   const ids = await port.load(id, visible.map(({ rec }) => rec), model, 'model', (source, reason) => {
     out.unavailable.set(sourceKey(source.dealId, source.rec.docId), reason);
   });
+  // #2098 A failed load can leave another verified rendition in this request.
+  if (kinds.resolve && visible.some(({ rec }) => !ids[rec.docId])) {
+    const loaded = new Set(visible.filter(({ rec }) => ids[rec.docId]).map(({ rec }) => rec.docId));
+    kinds = { ...kinds, ...kinds.resolve(loaded) };
+    visible = comparisonOrder(new Map(visible.map((doc) => [doc.rec.docId, doc])), kinds);
+  }
   // Retain unopened identities so dispatch can name them and refuse a read with no evidence (#417).
   out.sources.push(...visible.filter(({ rec }) => !ids[rec.docId]));
   const loaded = visible.filter(({ rec }) => ids[rec.docId]);
@@ -142,9 +149,13 @@ function comparisonOrder(docs: Map<string, Sent>, kinds: Kinds): Sent[] {
   const ordered: Sent[] = [];
   const byComparison = new Map(kinds.comparisons?.map((comparison) => [comparison.candidate, comparison]));
   const groups = new Map<string, StoredComparison[]>();
+  const originals = new Map<string, string>();
   for (const comparison of byComparison.values()) {
     const { original, clean, bundle } = comparison;
     if (!original && !clean && !bundle) continue;
+    // #2098 The batch may already have put the clean dependency ahead of its comparison.
+    const dependency = cleanIdOf(kinds.pairs.get(comparison.candidate));
+    if (original && dependency && docs.has(comparison.candidate)) originals.set(dependency, original);
     const group = JSON.stringify([original, clean, bundle]);
     const items = groups.get(group) ?? [];
     items.push(comparison);
@@ -155,8 +166,10 @@ function comparisonOrder(docs: Map<string, Sent>, kinds: Kinds): Sent[] {
     if (!doc) return;
     docs.delete(id);
     const details = byComparison.get(id);
-    const cleanId = cleanIdOf(kinds.pairs.get(id));
-    if (details?.original) add(details.original);
+    const pair = kinds.pairs.get(id);
+    const cleanId = cleanIdOf(pair);
+    const original = details?.original ?? originals.get(id);
+    if (original) add(original);
     if (cleanId) add(cleanId);
     const group = details && groups.get(JSON.stringify([details.original, details.clean, details.bundle]));
     if (paired && group) {
