@@ -111,12 +111,13 @@ function checkedGuards(component: Component, checked: Checked) {
 
 function prepare(
   component: Component, checked: Checked, scores: Map<string, number>, unread: Evidence[],
+  confirmed?: ReadonlySet<string>,
 ): Prepared {
   const snapshot = scoreRows(component.pairs, scores);
   const renditions = groupRenditions(component.evidence, checked);
   const { comparisons, marked } = checkComparisons(checked, renditions);
   const excluded = new Set([...marked, ...comparisons.map(({ read }) => read.doc.docId)]);
-  const result = settleFamilies(component.evidence, checked, scores, { excluded });
+  const result = settleFamilies(component.evidence, checked, scores, { excluded, confirmed });
   const comparisonCandidates = new Set(result.comparisonPairs.map(([id]) => id));
   const families = removeOverlaps(result.decisions);
   const revisionIds = families.filter(({ versions }) => versions.length > 1);
@@ -288,6 +289,19 @@ function publishOversizedCleanGroups(port: Port, view: ReturnType<typeof familyV
   }
 }
 
+// #2098 Pairs the model confirmed one at a time overlap, so none would show. When code settles the whole group with
+// those pairs as confirmed, which still needs every pair of the group checked and agreeing, the group is one family.
+function publishReconciledPairs(port: Port, view: ReturnType<typeof familyViews>, item: Prepared) {
+  const input = new Set(item.component.input);
+  const confirmed = new Set(view(port.read()).settled
+    .filter((outcome) => outcome.input.length === 2 && outcome.input.every((id) => input.has(id))
+      && outcome.families.some(({ versions }) => versions.length === 2))
+    .map(({ input: pair }) => candidatePairKey([pair[0], pair[1]])));
+  if (!confirmed.size || port.stopped()) return;
+  const { component, checked, scores, unread } = item;
+  publish(port, view, prepare(component, checked, scores, unread, confirmed));
+}
+
 // #2098 Only the serving model's limits split a slice. Disjoint pairs can share a prompt and settle independently.
 async function settleOversized(port: Port, view: ReturnType<typeof familyViews>, item: Prepared) {
   const { component, checked, scores, unread } = item;
@@ -327,6 +341,7 @@ async function settleOversized(port: Port, view: ReturnType<typeof familyViews>,
     for (const item of batch) if (!pending.includes(item)) publish(port, view, item);
     await settleBatch(pending);
   }
+  publishReconciledPairs(port, view, item);
   for (const candidate of new Set(item.comparisonCandidates.map(([id]) => id))) {
     const ids = new Set(item.comparisonCandidates.filter(([id]) => id === candidate).flat());
     const [comparison] = narrower(item, ids);

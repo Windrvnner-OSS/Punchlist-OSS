@@ -83,7 +83,7 @@ it('keeps a checked rejection, defers a shut component and rechecks a contradict
 });
 
 function roundFixture(
-  output = 10_000, score?: Parameters<typeof familyRound>[0]['score'], reply?: (call: number) => string,
+  output = 10_000, score?: Parameters<typeof familyRound>[0]['score'], reply?: (call: number, prompt: string) => string,
   stopped: () => boolean = () => false,
 ) {
   const shared = new Mem();
@@ -123,9 +123,9 @@ function roundFixture(
     model: async () => ({
       input: 100_000, output, retry: { sleep: async () => {} },
       recordInvented: (handle) => { throw new Error(handle); },
-      send: async () => {
+      send: async (prompt: string) => {
         seen.push('slice');
-        return { text: reply?.(seen.length) ?? '{"decisions":{"families":[],"comparisons":[]}}' };
+        return { text: reply?.(seen.length, prompt) ?? '{"decisions":{"families":[],"comparisons":[]}}' };
       },
     }),
   }, view);
@@ -488,4 +488,24 @@ it('settles two documents that share a template without the model when they stat
   await run(office);
   expect(seen).toEqual([]);
   expect(view(office.read('deal')).decisions[0].versions.map(({ id }) => id)).toEqual(['a', 'b']);
+});
+
+// #2098 Pairs a model confirmed one at a time, because the whole group did not fit a reply, are one family in the end.
+it('keeps one family when the model confirmed each pair of an oversized group separately', async () => {
+  const confirmPair = (_call: number, prompt: string) => {
+    const components: { docs: { handle: string }[] }[] = JSON.parse(prompt.split('\nComponents:\n')[1]);
+    const handles = components.flatMap(({ docs }) => docs.map(({ handle }) => handle));
+    return JSON.stringify({ decisions: { families: handles.length === 2 ? [handles] : [], comparisons: [] } });
+  };
+  const { office, run, view } = roundFixture(100, undefined, confirmPair);
+  addMarch(office);
+  for (const [index, docId] of ['a', 'b', 'c'].entries()) {
+    office.append('deal', { docId, summary: 'Agreement', stated: { date: { quote: `2025-0${index + 1}-01`, page: 1 } } });
+  }
+  const rows = [['a', 'b', 0.99], ['a', 'c', 0.99], ['b', 'c', 0.99]] as [string, string, number][];
+  office.appendFamily('deal', { kind: 'familyScores', model: 'small', scores: rows });
+  await run(office);
+  const shown = view(office.read('deal')).decisions;
+  expect(shown.flatMap(({ versions }) => versions.flatMap(({ renditions }) => renditions)).sort())
+    .toEqual(['a', 'b', 'c']);
 });

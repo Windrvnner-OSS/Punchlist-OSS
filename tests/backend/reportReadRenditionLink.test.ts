@@ -2,7 +2,7 @@
 // #2098 A finding the report's own document raised keeps the evidence a later read cites for it, also when the
 // version has another rendition; only a finding raised in another rendition needs a shared confirmed quote.
 import { expect, it } from 'vitest';
-import type { Source } from '../../src/domain/cite';
+import type { Source } from '../../src/domain/model';
 import { ReportRead } from '../../src/backend/reportRead';
 import type { Known, SentDoc } from '../../src/backend/reportTypes';
 import { kit, room } from './reportsFixtures';
