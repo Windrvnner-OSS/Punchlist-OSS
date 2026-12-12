@@ -76,7 +76,7 @@ function syncFolder(dir: string) {
  * `private` (the default) is this PC's own app folder: made and written for its owner only. `shared` is the team folder
  * the person's sync client owns: made and written with the default modes, as any other file of theirs.
  */
-export type FolderAccess = 'private' | 'shared';
+type FolderAccess = 'private' | 'shared';
 
 function truncateFile(file: string, size: number, mode?: number): void {
   const fd = fs.openSync(file, 'r+', mode);

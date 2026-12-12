@@ -5,7 +5,7 @@
 import { docsHash, type RoundKind, type RoundState } from './rounds';
 
 /** the part of a deal's check context a refusal reads */
-export interface RefusalContext<I> {
+interface RefusalContext<I> {
   recs: unknown[];
   list: I[];
   findings: unknown[];
