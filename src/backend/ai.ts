@@ -130,6 +130,7 @@ import type { DocRecord, Review } from './documents';
 import { unreadableMark } from './placeTimes';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
+import { sameJournalCursor, sameJournalIdentity, type JournalCursor } from './journalFolder';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
@@ -331,7 +332,7 @@ export interface AiOptions {
   /** The deal's checklist, in its four layers. Without it the first pass checks nothing and there are no gaps. */
   checklist?: (deal: { id: string; name: string; product: string; sector: string } & Record<string, unknown>) => Checklist | Promise<Checklist>;
   /** where the outcome of each checklist item is kept, so that every PC on the deal shows the same gaps; in memory without it */
-  shared?: Pick<Folder, 'list' | 'read' | 'append'> & Partial<Pick<Folder, 'size'>>;
+  shared?: Pick<Folder, 'list' | 'read' | 'append' | 'journalCursor'> & Partial<Pick<Folder, 'size'>>;
   /** this PC's own folder: a copy of its check log is kept there, so lines the sync client loses can be put back */
   local?: Folder;
   installId?: string;
@@ -2379,17 +2380,12 @@ export function nodeAi(o: AiOptions) {
   }
   const checkLog = o.shared && punchlistJournal(o.shared);
   const checksName = (dealId: string) => `checks-${o.installId ?? 'local'}-${dealId}.jsonl`;
-  /**
-   * One cached reader per deal (docs/architecture.md, Checks, and how PCs share them): a file whose size has not changed is not read; one that has
-   * grown is parsed only from where the last read stopped. A file that has shrunk, or whose last read did not stop at
-   * the end of a line (as after the sync client put back an older copy and the lines were healed), is read whole again,
-   * and with it the deal's whole log, so nothing is lost or counted twice.
-   */
+  // #2276: Keep one reader per deal and replay it when a shared file is replaced.
   const readers = new Map<string, ReturnType<typeof freshReader>>();
   /** what a reader keeps of each line it has read: a hash, not the line, which could hold the whole text of the file */
   const lineKey = (l: string) => createHash('sha256').update(l).digest('base64');
   const freshReader = () => ({
-    files: new Map<string, { len: number; bytes: number }>(),
+    files: new Map<string, { len: number; bytes: number; cursor?: JournalCursor }>(),
     rows: [] as { l: CheckLine; i: number }[],
     once: new Set<string>(),
     ended: new Set<string>(),                      // the rounds a `done` or `abandoned` line has ended
@@ -2434,11 +2430,20 @@ export function nodeAi(o: AiOptions) {
       for (let pass = 0; pass < 2; pass++) {
         let whole = [...r.files.keys()].some((n) => !names.includes(n));          // a file gone (a conflict copy cleared away): its lines must go too
         for (const name of whole ? [] : names) {
-          const had = r.files.get(name); const size = checkLog.size?.(name) ?? -2;
-          if (had && size >= 0 && size === had.bytes) continue;                    // unchanged: not read
+          const had = r.files.get(name);
+          const cursor = checkLog.journalCursor?.(name) ?? undefined;
+          const size = cursor?.size ?? checkLog.size?.(name) ?? -2;
+          if (cursor ? sameJournalCursor(had?.cursor, cursor) : size >= 0 && size === had?.bytes) continue;
           const text = checkLog.read(name) ?? '';
-          if (had && (text.length < had.len || (had.len > 0 && text.charCodeAt(had.len - 1) !== 10))) { whole = true; break; }
-          const upto = text.lastIndexOf('\n') + 1; take(text, had?.len ?? 0); r.files.set(name, { len: upto, bytes: upto === text.length ? size : -1 });   // with a line still being written, read again next time
+          const replaced = cursor && had?.cursor
+            && (!sameJournalIdentity(had.cursor, cursor) || cursor.size <= had.cursor.size);
+          if (had && (replaced || text.length < had.len || (had.len > 0 && text.charCodeAt(had.len - 1) !== 10))) {
+            whole = true;
+            break;
+          }
+          const len = text.lastIndexOf('\n') + 1;
+          take(text, had?.len ?? 0);
+          r.files.set(name, len === text.length ? { len, bytes: size, cursor } : { len, bytes: -1 });
         }
         if (!whole) break;
         r = freshReader(); readers.set(dealId, r);                                // read the deal's whole log again

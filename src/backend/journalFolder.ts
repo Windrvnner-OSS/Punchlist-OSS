@@ -34,6 +34,10 @@ export function sameJournalMetadata(left: JournalCursor, right: JournalCursor): 
   return left.size === right.size && left.mtimeNs === right.mtimeNs && left.ctimeNs === right.ctimeNs;
 }
 
+export function sameJournalCursor(left: JournalCursor | undefined, right: JournalCursor): boolean {
+  return !!left && sameJournalIdentity(left, right) && sameJournalMetadata(left, right);
+}
+
 const nameOf = (id: string) => `ops-${id}.json`;
 
 export function rememberJournalIds(

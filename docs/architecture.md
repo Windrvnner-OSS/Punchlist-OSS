@@ -568,7 +568,8 @@ journal bytes before changing the install metadata.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files
   split per deal. An append that would take a nonempty file over 1 MB of UTF-8 starts a new file. No file is written
-  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
+  by two PCs, so OneDrive never has to reconcile one. A line read twice counts once. The change and check readers
+  use the disk file cursor to detect replacements even when the file size stays the same.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version
   names the versions it was based on. Two current versions that differ are a clash, which is kept for a person to
   resolve; the app never picks one. A question's draft is written by the app, so it folds into a person's change rather
