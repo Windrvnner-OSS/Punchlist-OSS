@@ -10,7 +10,7 @@
  */
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
-import { citedFromModel, splitPieces } from './cite';
+import { citedFromModel, sourcePlaceKey, splitPieces } from './cite';
 import { plainCited, type Cited } from './citedValue';
 import { num, plural } from './counts';
 import { longDate, parseYmdParts, shortDate } from './dates';
@@ -166,7 +166,7 @@ function footnoteNumbering() {
   const refs: string[] = [];
   const numbers = new Map<string, number>();
   const refOf = (s: Source) => {
-    const key = JSON.stringify([s.docId, s.loc]);
+    const key = sourcePlaceKey(s);
     const known = numbers.get(key);
     if (known) return known;
     refs.push(`${s.doc.replace(/\.[a-z0-9]{2,5}$/i, '')}${s.loc ? `, ${s.loc}` : ''}`);

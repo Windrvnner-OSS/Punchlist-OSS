@@ -349,3 +349,14 @@ it('keeps a person’s bracketed prose searchable after attaching a source', asy
   }
   expect(made.store.get().findings[findingId].body).toEqual(body);
 });
+
+it('returns one search hit per cited worksheet cell in a finding (#2253)', async () => {
+  const made = await twoDeals();
+  const doc = 'Revenue.xlsx';
+  const docId = mockDocId(made.first, doc);
+  const sources = ['Sales!A1', "'sales'!$A$1", 'Sales$!A1'].map((loc) => ({ doc, docId, loc }));
+  const input = { dealId: made.first, title: 'Totals', workstream: 'Finance', sources };
+  expectOk(await made.store.dispatch(CreateFinding, input, { quiet: true }));
+  const hits = resultValue(await search(made, { query: doc })).hits;
+  expect(hits.map((hit) => hit.at)).toEqual(['Sales!A1', 'Sales$!A1']);
+});

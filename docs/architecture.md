@@ -787,6 +787,7 @@ recorded for a later command.
   (the converter cannot supply it, the place is not there, or the read fails) gets `quoteUnchecked`. A read that
   throws is asked again up to `limits.aiRetries` times, and each try's error goes to the failure log.
   Spreadsheet quotes are matched against the cell.
+  The app compares spreadsheet citations by deal, document, parsed worksheet name in lowercase, and cell coordinates.
   PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both use
   PDF text extraction.
   A blackline reading also requires a quote and is exempt from matching.
