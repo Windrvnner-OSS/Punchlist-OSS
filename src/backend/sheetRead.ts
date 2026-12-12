@@ -65,7 +65,7 @@ function inRectangle(rectangle: SheetRectangle, row: number, column: number): bo
 }
 
 function validRange(range: SheetRange, extent: number): boolean {
-  return Number.isInteger(range.first) && Number.isInteger(range.last)
+  return !!range && Number.isInteger(range.first) && Number.isInteger(range.last)
     && range.first >= 1 && range.first <= range.last && range.last <= extent;
 }
 
@@ -119,20 +119,31 @@ function outsideMergeAnchors(data: WorkbookSheet, merges: SheetRectangle[], rect
   });
 }
 
-export function selectSheetRectangle(data: WorkbookSheet, options: SheetPreviewOptions): Result<SheetReadResult> {
-  const { layout } = data;
-  const { rowCount, columnCount } = layout;
-  if (options.rows && !validRange(options.rows, rowCount)) return fail(invalid('Invalid sheet row range.'));
-  if (options.columns && !validRange(options.columns, columnCount)) {
+export function sheetRectangle(
+  { rowCount, columnCount }: Pick<WorkbookSheet['layout'], 'rowCount' | 'columnCount'>,
+  options: SheetPreviewOptions,
+): Result<SheetRectangle | null> {
+  if (options.rows !== undefined && !validRange(options.rows, rowCount)) {
+    return fail(invalid('Invalid sheet row range.'));
+  }
+  if (options.columns !== undefined && !validRange(options.columns, columnCount)) {
     return fail(invalid('Invalid sheet column range.'));
   }
-  const cited = readCitation(data, options);
-  if (!cited.ok) return cited;
-  if (!rowCount || !columnCount) return ok({ ...layout, rectangle: null, cells: [], mergeAnchors: [] });
-  const rectangle = {
+  if (!rowCount || !columnCount) return ok(null);
+  return ok({
     rows: options.rows ?? { first: 1, last: rowCount },
     columns: options.columns ?? { first: 1, last: columnCount },
-  };
+  });
+}
+
+export function selectSheetRectangle(data: WorkbookSheet, options: SheetPreviewOptions): Result<SheetReadResult> {
+  const { layout } = data;
+  const selected = sheetRectangle(layout, options);
+  if (!selected.ok) return selected;
+  const cited = readCitation(data, options);
+  if (!cited.ok) return cited;
+  const rectangle = selected.value;
+  if (!rectangle) return ok({ ...layout, rectangle: null, cells: [], mergeAnchors: [] });
   const cells = data.cells.filter(({ row, column }) => inRectangle(rectangle, row, column));
   const merges = layout.merges.filter(({ rows, columns }) =>
     intersects(rows, rectangle.rows) && intersects(columns, rectangle.columns));
@@ -174,6 +185,12 @@ function displayOnce(converter: Converter) {
   return displayConversions.get(converter)!;
 }
 
+/** Select and open the native worksheet before joining its display values. */
+export function openWorkbookSheet(bytes: Uint8Array, options: SheetPreviewOptions): Result<WorkbookSheet> {
+  const sheet = selectSheetName(sheetNames(readZip(bytes)), options);
+  return sheet.ok ? ok(readWorkbookSheet(bytes, sheet.value)) : sheet;
+}
+
 async function openWorkbook(
   bytes: Uint8Array, ext: string, options: SheetPreviewOptions, legacy: boolean, converter: Converter,
 ): Promise<Result<WorkbookSheet>> {
@@ -186,13 +203,14 @@ async function openWorkbook(
       staged = path.join(directory, 'preview.xlsx');
       await fs.writeFile(staged, bytes);
     }
-    const sheet = selectSheetName(sheetNames(readZip(bytes)), options);
-    if (!sheet.ok) return sheet;
-    const data = readWorkbookSheet(bytes, sheet.value);
+    const opened = openWorkbookSheet(bytes, options);
+    if (!opened.ok) return opened;
+    const data = opened.value;
+    const sheet = data.layout.sheet;
     if (data.cells.length === 0) return ok(data);
     const display = await displayOnce(converter)(bytes, 'display', () => converter.sheets!(staged, true));
-    const exported = display.find(({ name }) => name === sheet.value);
-    if (!exported) return fail({ kind: 'failed', message: `Could not read display text for ${sheet.value}.` });
+    const exported = display.find(({ name }) => name === sheet);
+    if (!exported) return fail({ kind: 'failed', message: `Could not read display text for ${sheet}.` });
     return ok(joinDisplayText(data, displayGridCells(exported.grid)));
   } finally {
     await fs.rm(directory, { recursive: true, force: true });

@@ -51,7 +51,7 @@ export function toolCall(tool: string, args: Record<string, unknown>): string {
 
 const ARGUMENTS = new Map<string, string[]>([
   ['search', ['what', 'query', 'page']],
-  ['read', ['docs']],
+  ['read', ['docs', 'sheet', 'rows', 'columns']],
   ['folder', ['folder', 'path', 'name', 'lookFor', 'lookfor', 'query', 'focus', 'all']],
   ['brief', ['page']],
   ['open_folder', ['folder']],
