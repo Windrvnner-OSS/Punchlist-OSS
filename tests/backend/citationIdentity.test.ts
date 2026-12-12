@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { fitModelCitations } from '../../src/backend/fitModelCitations';
+import { wholeWorkbookPage } from '../../src/backend/modelWorkbook';
 import { citeFinding } from '../../src/backend/reportsKit';
 import { resultValue } from '../../src/domain/result';
 import { memRepo } from '../adapters/memRepo';
@@ -17,7 +18,7 @@ it('fits qualified cells once per tab and keeps the first label and nonblank quo
   });
   const cells = ['Sales$!A1', 'Sales!A1', "'SALES'!$a$1", "'Revenue!2026'!A1", 'A1'];
   const cited = cells.map((cell, index) => ({ doc: rec.docId, cell, quote: index === 2 ? 'Total' : '' }));
-  const workbook = { text: '', remaining: [], partial: false, whole: true };
+  const workbook = wholeWorkbookPage();
   const sent = [{ dealId: 'd1', rec, workbook }];
   const fitted = fitAnswer('A [^1] B [^2] C [^3] D [^4]', cited, sent, { once: true });
   expect(fitted.sources).toEqual([cell(cells[0]), { ...cell(cells[1]), quote: 'Total' }, cell(cells[3])]);
