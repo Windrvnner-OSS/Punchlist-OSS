@@ -77,7 +77,7 @@ type KeyInformationService = {
 export const keyInformationReader = (service: KeyInformationService) =>
   (dealId: string) => readKeyInformation(dealId, service);
 
-export async function readKeyInformation(
+async function readKeyInformation(
   dealId: string, service: KeyInformationService,
 ): Promise<Result<KeyInformationResult>> {
   const empty = { sent: 0, parties: [], details: '' };
