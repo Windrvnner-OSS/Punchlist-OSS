@@ -26,7 +26,7 @@ export const KeepImportedLog = defineAction({
     if (!logChoice(store, dealId, path)) {
       return fail(rejected('This file cannot be kept as the deal’s Q&A log'));
     }
-    const read = await readImportFile(store, intakeSource(input));
+    const read = await readImportFile(store, intakeSource(input), { preserveWhitespace: true });
     if (!read.ok) return read;
     const settledRead = await settleLayout(store, read.value);
     if (!settledRead.ok) return settledRead;
