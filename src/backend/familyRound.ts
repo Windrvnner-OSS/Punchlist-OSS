@@ -1,4 +1,5 @@
 import { noted } from '../ports/errorNotes';
+import { unreachable } from './aiFailure';
 import type { Journal } from './documentJournal';
 import {
   applyComparisons, checkAttachments, checkComparisons, partialAttachments,
@@ -216,6 +217,7 @@ async function settleSlices(
     for (const item of complete) unserved.delete(item);
     // #2098 One slice the model cannot answer must not stop the other slices; the first failure ends the round.
     await settleSlice(port, view, model, slice, complete, checked).catch((error) => {
+      if (unreachable(error)) throw error;
       noted(error, 'settling one family slice');
       failure ??= { error };
     });
@@ -306,17 +308,25 @@ async function settleOversized(port: Port, view: ReturnType<typeof familyViews>,
     batch.push(prepare(scope, [pair], scores, unread));
     batches.set(index, batch);
   }
+  // #2098 A batch the model cannot answer must not stop the other batches; the first failure ends the round.
+  let failure: { error: unknown } | undefined;
+  const settleBatch = (work: Prepared[]) => settleSlices(port, view, work, false).catch((error) => {
+    if (unreachable(error)) throw error;
+    noted(error, 'settling one oversized family batch');
+    failure ??= { error };
+  });
   for (const batch of batches.values()) {
     if (port.stopped()) return;
     const pending = batch.filter(({ unclear, canAttach }) => unclear.length || canAttach);
     for (const item of batch) if (!pending.includes(item)) publish(port, view, item);
-    await settleSlices(port, view, pending, false);
+    await settleBatch(pending);
   }
   for (const candidate of new Set(item.comparisonCandidates.map(([id]) => id))) {
     const ids = new Set(item.comparisonCandidates.filter(([id]) => id === candidate).flat());
     const [comparison] = narrower(item, ids);
-    if (comparison?.canAttach) await settleSlices(port, view, [comparison], false);
+    if (comparison?.canAttach) await settleBatch([comparison]);
   }
+  if (failure) throw failure.error;
 }
 
 function sharedScores(journal: Journal) {

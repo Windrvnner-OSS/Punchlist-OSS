@@ -33,3 +33,18 @@ it('stops doubling after five doublings', () => {
   clock += 1;
   expect(rest.resting('d1')).toBe(false);
 });
+
+it('does not lengthen the rest while the service is unreachable', () => {
+  let clock = 0;
+  const rest = familyRest(() => 1000, () => clock);
+  for (let outage = 0; outage < 6; outage++) rest.failed('d1', true);
+  clock = 1000;
+  expect(rest.resting('d1')).toBe(false);
+  rest.failed('d1');
+  clock = 2000;
+  expect(rest.resting('d1')).toBe(false);
+  clock = 2999;
+  rest.failed('d1');
+  clock += 1999;
+  expect(rest.resting('d1')).toBe(true);
+});

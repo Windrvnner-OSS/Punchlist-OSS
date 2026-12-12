@@ -367,3 +367,35 @@ it('shows no family when two PCs verified overlapping groups that neither contai
   expect(whole.flatMap(({ versions }) => versions.flatMap(({ renditions }) => renditions)).sort())
     .toEqual(['a', 'b', 'c']);
 });
+
+function eightDrafts(output: number, reply?: (call: number) => string) {
+  const fixture = roundFixture(output, undefined, reply);
+  const { office } = fixture;
+  const template = office.read('deal').docs.get('b')!;
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+  for (const docId of ids.slice(2)) office.append('deal', { ...template, docId, hash: docId, folder: docId });
+  const pairs = ids.flatMap((left, index) => ids.slice(index + 1).map((right): [string, string] => [left, right]));
+  office.appendFamily('deal', {
+    kind: 'familyScores', model: 'small', scores: pairs.map(([left, right]) => [left, right, 0.5]),
+  });
+  return { ...fixture, pairs };
+}
+
+it('keeps sending the other oversized batches when the model cannot answer one, then reports the failure', async () => {
+  const { office, run, view, seen, pairs } = eightDrafts(180, (call) =>
+    call <= 3 ? 'not json' : '{"decisions":{"families":[],"comparisons":[]}}');
+  await expect(run(office)).rejects.toThrow();
+  const checked = view(office.read('deal')).settled.flatMap(({ checkedPairs }) => checkedPairs);
+  expect(seen.length).toBeGreaterThan(3);
+  expect(checked.length).toBeGreaterThan(0);
+  expect(checked.length).toBeLessThan(pairs.length);
+});
+
+it('stops sending slices at once when the service is unreachable', async () => {
+  const unreachable = Object.assign(new Error('Waiting for someone to sign in.'), { code: 'unreachable' });
+  const { office, run, seen } = eightDrafts(180, () => {
+    throw unreachable;
+  });
+  await expect(run(office)).rejects.toThrow('sign in');
+  expect(seen).toHaveLength(1);
+});
