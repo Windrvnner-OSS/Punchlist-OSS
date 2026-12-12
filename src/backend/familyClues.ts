@@ -1,6 +1,7 @@
 import type { DocPlace, DocRecord } from './documents';
 import type { DraftFamily, DraftRef } from '../ports';
 import { type Family, type FamilyDraft, type FamilyVersion, familyName } from './families';
+import { asRecord } from './documentData';
 import { shownFolder, shownPath } from './roomPath';
 
 interface DraftClue { kind: string; text: string }
@@ -98,18 +99,23 @@ export function familyBlock(
     'Consider all the evidence listed for each draft. Some clues may be missing.',
     ...latestClues(family, handle),
   ];
-  for (const draft of family.drafts) {
-    const record = records.get(draft.docId);
-    const path = record ? shownPath(record, room ?? 'Attachments') : draft.path;
-    const chosen = family.chosen && draft.docId === family.selectedDocId ? ' (current chosen)' : '';
-    heading.push(`  ${handle(draft.docId)}: ${path}${chosen}`);
-    const missing = missingDraft(draft, family.latestVersionId ? null : family.selectedDocId);
-    if (missing) heading.push(`    ${missing}`);
-    for (const { kind, text } of draftClues(draft, record, room)) {
-      heading.push(`    ${kind}: ${text}`);
-    }
-  }
+  for (const draft of family.drafts) heading.push(draftEntry(family, draft, records, handle, room));
   return heading.join('\n');
+}
+
+/** One draft as a record whose code is its own handle, so the model sees that id once (#2020). */
+function draftEntry(
+  family: Family, draft: FamilyDraft, records: ReadonlyMap<string, DocRecord>,
+  handle: (docId: string) => string, room?: string,
+): string {
+  const record = records.get(draft.docId);
+  const path = record ? shownPath(record, room ?? 'Attachments') : draft.path;
+  const chosen = family.chosen && draft.docId === family.selectedDocId ? ' (current chosen)' : '';
+  const lines = [`${path}${chosen}`];
+  const missing = missingDraft(draft, family.latestVersionId ? null : family.selectedDocId);
+  if (missing) lines.push(`  ${missing}`);
+  for (const { kind, text } of draftClues(draft, record, room)) lines.push(`  ${kind}: ${text}`);
+  return asRecord(handle(draft.docId), lines.join('\n'));
 }
 
 function historyDrafts(family: Family) {
