@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
-import { selectSheetRectangle } from '../../src/backend/sheetRead';
+import type { Converter } from '../../src/backend/convert';
+import { openSheet, selectSheetRectangle } from '../../src/backend/sheetRead';
 import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet } from '../../src/backend/xlsxPreview';
 import { hasOffice, soffice } from './officePrerequisites';
@@ -64,6 +65,18 @@ it('reads file styles and types independently of display text', () => {
   expect(empty.layout).toMatchObject({ rowCount: 0, columnCount: 0 });
   expect(empty.layout).not.toHaveProperty('defaultRowHeight');
   expect(empty.layout).not.toHaveProperty('defaultColumnWidth');
+});
+
+it('joins display text when the exported tab name differs only in case', async () => {
+  const sheets = async () => [{ name: 'QUARTER 1', grid: [[], [], ['', '', '123.00']] }];
+  const convert: Converter = Object.assign(async () => '', { id: 'stand-in', sheets });
+  const bytes = readFileSync(fixture('xlsx'));
+  const result = await openSheet(bytes, 'SheetFormatting.xlsx', { sheet: 'quarter 1' }, convert);
+  expect(result).toMatchObject({
+    ok: true, value: { layout: { sheet: 'Quarter 1' }, cells: expect.arrayContaining([
+      expect.objectContaining({ row: 3, column: 3, text: '123.00' }),
+    ]) },
+  });
 });
 
 it('returns sparse default styles for rows and columns without stored cells', () => {

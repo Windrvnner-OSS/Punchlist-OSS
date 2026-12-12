@@ -12,12 +12,15 @@ const SHEETS: Sheet[] = [
     ['', 'A1', 'Is the EPC wrap fixed price?', 'Yes']] },
 ];
 
-it('a hosted preview names every sheet and says the model proposed the layout', async () => {
+it.each(['Log', 'LOG'])('a hosted preview accepts a layout proposal for tab %s', async (sheet) => {
   const read = async (_bytes: Uint8Array, _name: string, options?: { sheet?: string; headerRow?: number }) => {
     const table = tableFrom(SHEETS, options);
     return table ? ok(table) : { ok: false as const, error: { kind: 'invalid' as const, message: 'No rows' } };
   };
-  const made = make({ read });
+  const layout = async () => ok({
+    sheet, headerRow: 5, fields: { n: 'Ref', text: 'Lender query', response: 'Sponsor reply' },
+  });
+  const made = make({ read, ai: { layout } });
   const dealId = await emptyDeal(made);
   const peer = createCatalogSession(made.store);
   const staged = { name: 'odd.xlsx', arrayBuffer: async () => new Uint8Array([0x50, 0x4b, 3, 4]).buffer };
