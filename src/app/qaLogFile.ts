@@ -94,7 +94,7 @@ export async function readLinkedLog(files: QaLogFiles, log: QaLog, includeKept: 
   const layout = { headers, mapping };
   const table = await settled(
     () => files.read({ folder, file }, { sheet, headerRow, layout, kept }),
-    // The thrown error stays as the failure's cause (audit row 78).
+    // The thrown error stays as the failure's cause.
     (error) => fail({ kind: 'failed', message: errorText(error), cause: error }),
   );
   if (!table.ok) return table;

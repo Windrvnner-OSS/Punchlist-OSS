@@ -626,7 +626,7 @@ describe('the chat agent', () => {
     );
     expect(failed.text).toBe('Done.');
     expect(failed.research!.steps[0].result).toBe('could not be written');
-    // the service's own words for a brief it could not write stay in what the answer is told (audit row 23)
+    // the service's own words for a brief it could not write stay in what the answer is told
     const refused = setup((c) => {
       if (!isBrief(c)) return citedSearchReply(c);
       throw new Error('quota exceeded for this account');
@@ -643,7 +643,7 @@ describe('the chat agent', () => {
       : list(kind, dealId));
     const away = setup(citedSearchReply, { d1: [FA] }, { repo, turn: catchUp });
     await deal(away.repo);
-    // the failure behind a deal's unreadable findings is noted, not only reported as unreadable (audit row 36)
+    // the failure behind a deal's unreadable findings is noted, not only reported as unreadable
     const notes: string[] = [];
     installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
     try {

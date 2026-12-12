@@ -342,7 +342,7 @@ function fitReasons(reasons: string[], room: number): string {
 /** why a part is not read: the service's refusal or cut-off, or the read itself failing */
 function whyNotRead(code: string | undefined, records: number, error: unknown): string {
   if (code === 'toolong') return records > 1 ? 'they were too long to send together' : 'it was too long to send';
-  // The failure's own text stays in the result, as in the failure log (audit row 24).
+  // The failure's own text stays in the result, as in the failure log.
   return code === 'cutoff' ? 'the reply on them was cut off' : `they could not be read (${errorText(error)})`;
 }
 

@@ -143,7 +143,7 @@ test('keeps the first fitting checkpoint when further summarizing expands it pas
   expect(Buffer.byteLength(full(true))).toBeLessThan(180_000 * 3);
 });
 
-test('keeps the compaction failure itself when a refused request cannot be shortened (audit row 42)', async () => {
+test('keeps the compaction failure itself when a refused request cannot be shortened', async () => {
   const kit = {
     inputLimit: () => 180_000,
     summaryTier: async () => ({ model: 'standard', limit: 180_000 }),

@@ -38,7 +38,7 @@ it('Folder result keeps fitting not-read reasons', async () => {
   expect(counted).not.toContain(first);
 });
 
-it('Folder result keeps the failure text the batch read raised (audit row 24)', async () => {
+it('Folder result keeps the failure text the batch read raised', async () => {
   const docs = [{ dealId: 'd1', rec: doc('Permits/one.pdf') }];
   const batches = [{ first: 1, last: 1, recs: docs, units: [] }];
   const kit = {

@@ -34,7 +34,7 @@ function publishLog(
       throw error;
     }
     expected(error, 'EEXIST', ...busyCodes);
-    // #21: A busy or refused name is retried later; its code stays in the failure log.
+    // A busy or refused name is retried later; its code stays in the failure log.
     noted(error, `publishing ${at} was refused`);
     return false;
   }
@@ -86,7 +86,7 @@ export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'd
     return moveThenCheck(at, aside) ? 'moved' : 'defer';
   } catch (error) {
     expected(error, ...busyCodes, 'ENOENT');
-    // #21: The live name was refused; the code stays in the failure log.
+    // The live name was refused; the code stays in the failure log.
     noted(error, `moving ${at} aside was refused`);
     return 'refused';
   }
