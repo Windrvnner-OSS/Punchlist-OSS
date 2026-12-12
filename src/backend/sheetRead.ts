@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { control } from '../control';
 import { fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
-import { citedCellPlace, CSV_SHEET, findSheet, parseCsvPaced, type Sheet } from '../domain/sheets';
+import { citedCellPlace, CSV_SHEET, findSheet, isWorkbookName, parseCsvPaced, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import type { SheetCell, SheetPreviewOptions, SheetRange, SheetReadResult, SheetRectangle } from '../ports/sheetRead';
 import { shortExt, type Converter } from './convert';
@@ -164,8 +164,8 @@ export async function openSheet(
       return failedWith(`Could not read ${name}`, error);
     }
   }
-  const legacy = ['.xls', '.xlsb', '.ods'].includes(ext);
-  if (!legacy && ext !== '.xlsx' && ext !== '.xlsm') return fail(invalid('The document is not a spreadsheet.'));
+  if (!isWorkbookName(ext)) return fail(invalid('The document is not a spreadsheet.'));
+  const legacy = ext !== '.xlsx' && ext !== '.xlsm';
   if (!converter?.sheets || (legacy && !converter.previewWorkbook)) {
     return unavailable('Spreadsheet display conversion is unavailable.');
   }

@@ -186,7 +186,7 @@ export function trackedChangesPrompt(
       const wording = change.kind === 'comment' ? change.text : oneLine(change.text);
       const text = wording ? ` "${wording}"` : '';
       const by = change.by ? ` by ${change.by}` : '';
-      const date = change.at ? ` on ${change.at.slice(0, 10)}` : '';
+      const date = change.at ? ` on ${change.at}` : '';
       return `${change.kind}${text}${by}${date}`;
     }).join('; ');
     const was = oneLine(passage.before);
