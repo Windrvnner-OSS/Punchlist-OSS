@@ -7,7 +7,7 @@ import { memoryLines, parseParty, partyRoles } from '../domain/dealMemory';
  */
 type Party = { role: string; name: string };
 export type Place = { doc: string; about: unknown };
-export type OtherParty = { doc: string; party: string };
+type OtherParty = { doc: string; party: string };
 
 const TARGET_ROLE = 'target';
 

@@ -25,10 +25,9 @@ test('a typed name or alias is at most two plain words', () => {
   for (const spelling of spellings) expect(spelling, spelling).toMatch(/^[a-z][a-z-]*( [a-z][a-z-]*)?$/);
 });
 
-test('a planned row has an entry that is not public yet, and every other row has none', () => {
-  for (const { name, entries, planned } of TYPED_NAMES) {
-    const notYet = entries.filter((entry) => !policyNames.has(entry));
-    expect(notYet.length > 0, name).toBe(planned === true);
+test('every entry a row names is a public command', () => {
+  for (const { name, entries } of TYPED_NAMES) {
+    expect(entries.filter((entry) => !policyNames.has(entry)), name).toEqual([]);
   }
 });
 
@@ -60,13 +59,12 @@ const rowNamed = (name: string) => TYPED_NAMES.find((row) => row.name === name)!
 
 test('open is available locally and does not name a catalog entry', () => {
   const open = rowNamed('open');
-  expect(open.planned).toBeUndefined();
   expect(open.entries).toEqual([]);
 });
 
 test('a row that names several public entries says which one each call runs, and none shadows another', () => {
   for (const row of TYPED_NAMES) {
-    if (row.entries.length < 2 || row.planned) continue;
+    if (row.entries.length < 2) continue;
     const picked = [...new Set(row.by?.map(({ entry }) => entry))].sort();
     expect(picked, row.name).toEqual([...row.entries].sort());
     for (const pick of row.by ?? []) {

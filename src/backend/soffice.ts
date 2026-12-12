@@ -3,7 +3,7 @@ import path from 'node:path';
 import { notedUnless } from '../ports/errorNotes';
 
 /** Where to look for LibreOffice; every part is replaceable so tests need no installed copy. */
-export interface SofficeSearch {
+interface SofficeSearch {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   exists?: (path: string) => boolean;

@@ -298,9 +298,7 @@ export function editXlsx(bytes: Uint8Array, sheet: string, steps: SheetEdit[]): 
     }
   }
   let out = spliceXlsxGrid(xml, grid);
-  const lastRow = Math.max(0, ...rows.keys());
-  const dimension = new RegExp(`(<${prefix}dimension\\b[^>]*\\sref="[A-Z]+\\d+:[A-Z]+)(\\d+)"`);
-  out = out.replace(dimension, (whole, start, row) => (Number(row) < lastRow ? `${start}${lastRow}"` : whole));
+  out = out.replace(dimensionRef(prefix), (whole, ...parts) => grownDimension(whole, parts as DimensionParts, rows));
   setPart(zip, part, growSheetParts(out, grownRows, merges, prefix));
   const changed = new Set([part]);
   growNames(zip, sheet, grownRows, changed);
@@ -308,6 +306,25 @@ export function editXlsx(bytes: Uint8Array, sheet: string, steps: SheetEdit[]): 
   const edited = writeZip(zip);
   verifyXlsxEdit(original, edited, changed, part, wanted);
   return edited;
+}
+
+/** The sheet's dimension reference: a range such as `A1:C40`, or a single cell such as `A1`. */
+const dimensionRef = (prefix: string) =>
+  new RegExp(`(<${prefix}dimension\\b[^>]*\\sref=")([A-Z]+)(\\d+)(?::([A-Z]+)(\\d+))?"`);
+
+type DimensionParts = [head: string, firstColumn: string, firstRow: string, lastColumn?: string, lastRow?: string];
+
+/**
+ * The dimension tag text, grown to the sheet's actual last row and last column. A single cell becomes a range.
+ * The text is returned unchanged when the grid already fits inside it.
+ */
+function grownDimension(whole: string, parts: DimensionParts, rows: Map<number, Row>): string {
+  const [head, firstColumn, firstRow, lastColumn = firstColumn, lastRow = firstRow] = parts;
+  const gridColumn = [...rows.values()].reduce((widest, { cells }) => Math.max(widest, ...cells.keys()), 0);
+  const column = Math.max(colOf(lastColumn), gridColumn);
+  const row = [...rows.keys()].reduce((last, number) => Math.max(last, number), Number(lastRow));
+  if (column === colOf(lastColumn) && row === Number(lastRow)) return whole;
+  return `${head}${firstColumn}${firstRow}:${letters(column)}${row}"`;
 }
 
 /**
