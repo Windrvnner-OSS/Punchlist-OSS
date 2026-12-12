@@ -191,7 +191,7 @@ async function openWorkbook(
     const data = readWorkbookSheet(bytes, sheet.value);
     if (data.cells.length === 0) return ok(data);
     const display = await displayOnce(converter)(bytes, 'display', () => converter.sheets!(staged, true));
-    const exported = display.find(({ name }) => name === sheet.value);
+    const exported = findSheet(display, sheet.value, ({ name }) => name);
     if (!exported) return fail({ kind: 'failed', message: `Could not read display text for ${sheet.value}.` });
     return ok(joinDisplayText(data, displayGridCells(exported.grid)));
   } finally {

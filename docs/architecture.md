@@ -194,7 +194,8 @@ enables its local catalog endpoint. An outside connection has no access to raw p
 The host can start before a Punchlist folder is saved. It has no runtime in that state, and `SignIn` and `TeamFolder`
 are the only operations it can dispatch. Setup can use an empty folder or create a missing folder through the folder
 keeper. Setting the folder boots the runtime for the same connection. Replacing a saved folder requires a target with
-Punchlist records. An unavailable saved folder still refuses startup.
+Punchlist records. The host saves and reloads the folder path exactly as given (#2312).
+An unavailable saved folder still refuses startup.
 
 ## Ports and adapters
 
@@ -1007,6 +1008,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   is absent, the keyword ranking is used.
 
 ## Q&A log, imports, and the memo
+
+A linked workbook tab matches by name, ignoring case. The selected heading row and mapped headings still match
+as written (#2311).
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   The linked-log lookup also recognizes the last-written wording and sender and the workbook's own row number. The

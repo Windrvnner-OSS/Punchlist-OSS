@@ -21,7 +21,7 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { sameSheetName } from '../domain/sheets';
+import { findSheet, sameSheetName } from '../domain/sheets';
 import { ok, fail, failureText, rejected, type Result } from '../domain/result';
 
 type Destination = { to: string };
@@ -267,11 +267,11 @@ const DATE_FIELDS = ['received', 'responded'] as const;
 export async function settleDateColumns(store: Store, table: ImportTable): Promise<Result<ImportTable>> {
   const layout = store.services.ai.layout;
   if (!layout) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
-  const shown = table.previews.filter((preview) => preview.name === table.sheet);
+  const shown = table.previews.filter((preview) => sameSheetName(preview.name, table.sheet));
   const r = await layout({ fileName: table.name, bytes: table.bytes, sheets: shown, fields: [...DATE_FIELDS] });
   if (!r.ok) return r;
   // an answer about another table of the sheet says nothing about this one
-  if (r.value.sheet !== table.sheet || r.value.headerRow !== table.headerRow) return ok(table);
+  if (!sameSheetName(r.value.sheet, table.sheet) || r.value.headerRow !== table.headerRow) return ok(table);
   const bare = bareDateColumns(table.columns);
   const mapping = { ...table.mapping };
   const [receivedSaid, respondedSaid] = DATE_FIELDS.map((field) => r.value.fields?.[field]);
@@ -329,8 +329,12 @@ export async function proposeLayout(store: Store, table: ImportTable): Promise<R
   if (!layout) return fail({ kind: 'rejected', message: 'The backend does not offer this' });
   const r = await layout({ fileName: table.name, bytes: table.bytes, sheets: table.previews, fields: IMPORT_FIELDS.map(([k]) => k) });
   if (!r.ok) return r;
-  if (!table.sheets.includes(r.value.sheet) || !Number.isInteger(r.value.headerRow)) return fail({ kind: 'invalid', message: 'The proposal did not fit the file' });
-  const again = await readImportBytes(store, table.name, table.bytes, { sheet: r.value.sheet, headerRow: r.value.headerRow });
+  const { sheet: proposed, headerRow } = r.value;
+  const sheet = findSheet(table.sheets, proposed, (name) => name);
+  if (sheet === undefined || !Number.isInteger(headerRow)) {
+    return fail({ kind: 'invalid', message: 'The proposal did not fit the file' });
+  }
+  const again = await readImportBytes(store, table.name, table.bytes, { sheet, headerRow });
   if (!again.ok) return again;
   const norm = (x: string) => x.trim().toLowerCase(); const mapping = { ...again.value.mapping };
   for (const [k] of IMPORT_FIELDS) {

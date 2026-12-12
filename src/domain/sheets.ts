@@ -24,13 +24,17 @@ const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}( \d.*)?$/;
  * first. `plain` and `shown` are the same workbook read both ways, so their sheets and cells line up.
  */
 export function cellsAsShown(plain: Sheet[], shown: Sheet[]): Sheet[] {
-  return plain.map((sheet, s) => ({
-    name: sheet.name,
-    grid: sheet.grid.map((row, r) => row.map((cell, c) => {
-      const seen = shown[s]?.name === sheet.name ? shown[s].grid[r]?.[c] : undefined;
-      return seen === undefined || PLAIN_DATE.test(cell) ? cell : seen;
-    })),
-  }));
+  return plain.map((sheet, index) => {
+    const display = shown[index];
+    const grid = display && sameSheetName(display.name, sheet.name) ? display.grid : undefined;
+    return {
+      name: sheet.name,
+      grid: sheet.grid.map((row, r) => row.map((cell, c) => {
+        const seen = grid?.[r]?.[c];
+        return seen === undefined || PLAIN_DATE.test(cell) ? cell : seen;
+      })),
+    };
+  });
 }
 
 type CsvParseOptions = { preserveLineBreaks?: boolean };
@@ -252,7 +256,7 @@ ${sh.rows.map((r, i) => `<table:table-row>${widths[t].map((_, c) => cell(r[c], i
 /** `all` as it reads once `steps` are made in `sheet` (a copy; null when there is no such sheet) */
 export function withSteps(all: Sheet[], sheet: string, steps: SheetEdit[]): Sheet[] | null {
   const want = all.map((s) => ({ name: s.name, grid: s.grid.map((r) => [...r]) }));
-  const target = want.find((entry) => entry.name === sheet);
+  const target = findSheet(want, sheet, (entry) => entry.name);
   if (!target) return null;
   for (const step of steps) {
     if (step.kind === 'rows') {

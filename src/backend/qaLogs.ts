@@ -11,7 +11,8 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, failedAs, failedWith, type Result } from '../domain/result';
 import {
-  CSV_SHEET, parseCsvPaced, writtenAsMeant, withSteps, tableFrom, type Sheet, type SheetEdit, type SheetReadOptions,
+  CSV_SHEET, findSheet, parseCsvPaced, sameSheetName, writtenAsMeant, withSteps, tableFrom,
+  type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
@@ -64,7 +65,7 @@ async function readLogTable(
 }
 
 function atLinkedTable(table: SheetTable, { sheet, headerRow }: ReadOptions) {
-  return table.sheet === sheet && table.headerRow === headerRow;
+  return table.sheet !== undefined && sameSheetName(table.sheet, sheet) && table.headerRow === headerRow;
 }
 
 function mappingForRead(table: SheetTable, opts: ReadOptions): Result<Mapping | undefined> {
@@ -101,7 +102,7 @@ function fileSnapshot(table: SheetTable, bytes: Uint8Array, mapping: Mapping | u
 /** Formula cells are neither overwritten nor taken for edits. A CSV contains values only. */
 function workbookFormulas(converter: Converter, extension: string, sheet: string) {
   if (/\.csv$/i.test(extension)) return undefined;
-  const grid = (sheets: Sheet[]) => sheets.find(({ name }) => name === sheet)?.grid ?? [];
+  const grid = (sheets: Sheet[]) => findSheet(sheets, sheet, ({ name }) => name)?.grid ?? [];
   return async (file: string, values: Sheet[]) => {
     if (!converter.sheets) throw new Error('no spreadsheet reader');
     const formulas = grid(await converter.sheets(file, false, true));
@@ -227,11 +228,10 @@ export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
   };
   /** Direct Excel edits check their written cells and untouched parts in editLog (#1152). */
   const checkConvertedLog = async (
-    base: string, out: string, baseBytes: Uint8Array, bytes: Uint8Array, sheet: string, steps: SheetEdit[],
+    out: string, before: Sheet[], bytes: Uint8Array, sheet: string, steps: SheetEdit[],
   ): Promise<string | null> => {
-    if (directXlsx(path.extname(base), baseBytes)) return null;
     fs.writeFileSync(out, bytes);
-    return writtenAsMeant(await sheets(base, true), await sheets(out, true), sheet, steps);
+    return writtenAsMeant(before, await sheets(out, true), sheet, steps);
   };
   /** the log's place, or why it can't be used */
   const where = (folder: string, file: string) => {
@@ -354,13 +354,14 @@ export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
       const read = fileSnapshot(t, bytes, mapping);
       const kept = opts.kept && mapping ? keptLogColumns(mapping) : opts.kept;
       if (!kept) return ok(read);
+      if (t.sheet === undefined) return fail(logLayoutChanged());
       let retainedRetryAfter: number | undefined;
       const found = keptEdits(at.folder, at.file, (delay) => {
         retainedRetryAfter = Math.max(retainedRetryAfter ?? 0, delay);
       });
       if (!found.length) return ok({ ...read, retainedRetryAfter });
       retainedRetryAfter ??= RETAINED_EDIT_AGE;
-      const merged = await bringIn(w.value, bytes, at.folder, found, choice, kept, read);
+      const merged = await bringIn(w.value, bytes, at.folder, found, { ...choice, sheet: t.sheet }, kept, read);
       const after = mappingAfterKept(mapping, read.cols, merged.cols);
       return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter }) : after;
     },
@@ -376,12 +377,18 @@ export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
         const baseBytes = fs.readFileSync(base);
         if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
 
-        const edited = await prepareLogEdit(conv, base, req.sheet, req.steps);
+        const direct = directXlsx(ext, baseBytes);
+        const before = !direct && conv.sheets && !/\.csv$/i.test(ext) ? await sheets(base, true) : undefined;
+        const selected = before && findSheet(before, req.sheet, ({ name }) => name);
+        const sheet = selected?.name ?? req.sheet;
+        const edited = await prepareLogEdit(conv, base, sheet, req.steps);
         if (!edited.ok) return edited;
         const bytes = edited.value;
-        const out = path.join(work, `out${ext}`);
-        const wrong = await checkConvertedLog(base, out, baseBytes, bytes, req.sheet, req.steps);
-        if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
+        if (!direct) {
+          const out = path.join(work, `out${ext}`);
+          const wrong = await checkConvertedLog(out, before ?? await sheets(base, true), bytes, sheet, req.steps);
+          if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
+        }
 
         const overlap = logStorageProblem(o, req.folder, req.file);
         if (overlap) return overlap;

@@ -133,6 +133,13 @@ describe('the read-back check of a written log', () => {
   it('passes a file that is the old one with the steps made, blank edges aside', () => {
     expect(writtenAsMeant(before, [{ name: 'Log', grid: [['No.', 'Question', 'Response', ''], ['1', 'DSCR?', '1.20x'], ['2'], []] }, { name: 'Notes', grid: [['x']] }], 'Log', steps)).toBeNull();
   });
+  it('simulates the edit using a case-insensitive tab selector', () => {
+    const after = [
+      { name: 'Log', grid: [['No.', 'Question', 'Response'], ['1', 'DSCR?', '1.20x'], ['2']] },
+      { name: 'Notes', grid: [['x']] },
+    ];
+    expect(writtenAsMeant(before, after, 'LOG', steps)).toBeNull();
+  });
   it('names the first cell that changed when it should not have, and a sheet that went', () => {
     expect(writtenAsMeant(before, [{ name: 'Log', grid: [['No.', 'Question?', 'Response'], ['1', 'DSCR?', '1.20x'], ['2']] }, { name: 'Notes', grid: [['x']] }], 'Log', steps)).toBe('Log!B1 reads "Question?", not "Question"');
     expect(writtenAsMeant(before, [{ name: 'Log', grid: [['No.', 'Question', 'Response'], ['1', 'DSCR?', '1.20x'], ['2']] }], 'Log', steps)).toBe('the sheets are not the same');
