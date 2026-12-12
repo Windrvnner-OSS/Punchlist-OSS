@@ -33,6 +33,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's name rule (#262) trims edge spaces, ignores capitals and accents, and keeps inner spaces and punctuation
   as written. It compares Greek sigma consistently across letter forms and removes Latin and Greek accents and
   Cyrillic stress without compatibility folding (#1889).
+- Checklist items match by the same name rule: a wording's item id and its duplicates are found by trimmed text with
+  capitals and accents ignored, and inner spaces, punctuation, a final period and invisible characters as written (#262,
+  #1889).
 - Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
   when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
 - Labels distinguish same-name deals by counterparty, then by creation date, when listing matches (#27).

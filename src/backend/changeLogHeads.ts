@@ -7,7 +7,7 @@
 import { appendAll } from '../domain/appendAll';
 import { namesMatch } from '../domain/names';
 import { sameContent } from '../domain/versions';
-import { key } from '../domain/checklist';
+import { foldedWordingKey } from '../domain/checklist';
 import type { RecordKind } from '../domain/model';
 import type { Ver } from './changeLines';
 
@@ -70,7 +70,7 @@ function asImportReadsIt(data: unknown): unknown {
   };
 }
 
-const words = (value: unknown) => (typeof value === 'string' ? key(value) : value);
+const words = (value: unknown) => (typeof value === 'string' ? foldedWordingKey(value) : value);
 
 /**
  * A finding an issues list made is read the same way: counsel's words in its detail and on its marks, as its id

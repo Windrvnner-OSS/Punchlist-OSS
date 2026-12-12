@@ -161,13 +161,13 @@ describe('the checklist as it stands', () => {
     expect(after.map((r) => [r.id, r.result, r.sources])).toEqual(before.map((r) => [r.id, r.result, r.sources]));       // nothing lost by being looked at again
     expect(after.some((r, i) => r.at !== before[i].at)).toBe(true);                                                       // and it was written down again, not skipped
   });
-  it('layers merge on the checklist’s own key: wording differing only in quotes, case or a period is one', async () => {
+  it('layers merge on the checklist’s own key: wording differing only in case or accents is one', async () => {
     const list = () => ({
       broad: [{ id: 'b1', text: 'Permits obtained.' }, { id: 'b2', text: 'The “permits” are obtained.' }],
       product: [],
       sector: [
-        { id: 's1', text: 'permits obtained' },
-        { id: 's2', text: 'The "permits" are obtained' },
+        { id: 's1', text: 'PERMITS obtained.' },
+        { id: 's2', text: 'The “PERMITS” are obtained.' },
         { id: 's3', text: 'Lenders consent is given' },
       ],
     });

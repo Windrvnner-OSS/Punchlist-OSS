@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
 import { createHash } from 'node:crypto';
-import { norm, key, itemId, itemsFor, orderItems, dealLayers, Item, firmOf, listId } from '../../src/domain/checklist';
+import {
+  norm, key, foldedWordingKey, itemId, itemsFor, orderItems, dealLayers, Item, firmOf, listId,
+} from '../../src/domain/checklist';
 
 const D = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const list = (lists: any[]) => firmOf(lists.map((l) => ({ ...l, id: listId(l.layer, l.name), rev: 1, createdAt: '2026-11-14T10:00:00.000Z', updatedAt: '2026-11-14T10:00:00.000Z', file: '', fileDate: '' })));
@@ -19,19 +21,31 @@ describe('wording', () => {
     expect(norm('ofﬁce')).toBe('office');
     expect(norm('co­operation')).toBe('cooperation');
   });
-  it('key folds case fully and drops a final period', () => {
-    expect(key('Straße')).toBe(key('STRASSE'));
-    expect(key('Insurance is in place.')).toBe(key('insurance is in place'));
+  it('key ignores capitals and accents and keeps spaces and punctuation as written', () => {
+    expect(key('Insurance is IN place')).toBe(key('insurance is in place'));
+    expect(key('Crédit agreement')).toBe(key('credit AGREEMENT'));
+    expect(key('Insurance is in place.')).not.toBe(key('insurance is in place'));
+    expect(key('The sponsor’s “equity”')).not.toBe(key('The sponsor\'s "equity"'));
+    expect(key('Term – five years')).not.toBe(key('Term - five years'));
+    expect(key('two  spaces')).not.toBe(key('two spaces'));
+    expect(key('  edge spaces ')).toBe(key('edge spaces'));
     expect(key('a.b')).toBe('a.b');
   });
-  it('wording that normalizes to nothing has no key', () => {
-    expect(key(' ​  ')).toBe('');
+  it('wording of only spaces has no key, and an invisible character is content', () => {
+    expect(key('   ')).toBe('');
+    expect(key('\u200b')).not.toBe('');
+  });
+  it('foldedWordingKey keeps the earlier comparison for wording outside the checklist', () => {
+    expect(foldedWordingKey('Insurance is in place.')).toBe(foldedWordingKey('insurance is in place'));
+    expect(foldedWordingKey('The sponsor’s “equity”')).toBe(foldedWordingKey('The sponsor\'s "equity"'));
+    expect(foldedWordingKey('Term – five years')).toBe(foldedWordingKey('Term - five years'));
   });
 });
 
 describe('ids', () => {
   it('an item id is the deal plus the key of its wording', () => {
-    expect(itemId(D, 'Insurance is in place.')).toBe(itemId(D, '  insurance IS in place'));
+    expect(itemId(D, 'Insurance is in place')).toBe(itemId(D, '  insurance IS in place'));
+    expect(itemId(D, 'Insurance is in place.')).not.toBe(itemId(D, 'Insurance is in place'));
     expect(itemId(D, 'Insurance is in place')).not.toBe(itemId('d_01HYYYYYYYYYYYYYYYYYYYYYYY', 'Insurance is in place'));
     expect(itemId(D, 'x')).toMatch(/^i_[0-9a-f]{24}$/);
     expect(itemId(D, 'x')).toBe('i_' + createHash('sha256').update(`${D}\0x`).digest('hex').slice(0, 24));
@@ -41,7 +55,7 @@ describe('ids', () => {
 describe('what a deal should hold', () => {
   const firm = list([
     layer('broad', '', ['Insurance is in place', 'The model is audited']),
-    layer('product', 'Construction-to-term loan', ['Completion tests are defined', 'insurance is in place.']),
+    layer('product', 'Construction-to-term loan', ['Completion tests are defined', 'INSURANCE is in place']),
     layer('technology', 'Solar', ['Module warranties are at least 10 years']),
   ]);
   it('takes the general list and the lists named by the deal, each wording once, naming every layer that holds it', () => {
@@ -74,7 +88,7 @@ describe('an item\'s matched workstream', () => {
   it('goes to the deal with the item, and the first list that holds the wording gives it', () => {
     const firm = list([
       withWorkstream('', [{ text: 'Leases are signed', workstream: 'Real Estate' }, { text: 'No match here' }]),
-      { ...layer('product', 'Loan', []), items: [{ text: 'leases are signed.', workstream: 'Legal' }] },
+      { ...layer('product', 'Loan', []), items: [{ text: 'LEASES are signed', workstream: 'Legal' }] },
     ]);
     const got = itemsFor(firm, { product: 'Loan' });
     expect(got.map((x) => x.workstream)).toEqual(['Real Estate', undefined]);
