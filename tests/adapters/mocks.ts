@@ -1,10 +1,10 @@
 import { namesMatch } from '../../src/domain/names';
 import { plainCited } from '../../src/domain/citedValue';
 import { citedParagraphsFromModel, pageOf, renderPieces } from '../../src/domain/cite';
-import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../../src/domain/relink';
+import { topsOf } from '../../src/domain/relink';
 import { ulid } from 'ulid';
 import type {
-  AiService, DocumentService, Session, SessionValue, Repository, ChecklistRow, ResearchStep, CheckState, IssuePoint,
+  AiService, DocumentService, Session, SessionValue, Repository, ChecklistRow, ResearchStep, CheckState,
 } from '../../src/ports';
 import {
   CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind, type Source,
@@ -148,15 +148,6 @@ export function mockSession(opts: MockOptions = {}): Session {
 }
 
 export function mockDocuments(opts: MockOptions = {}): DocumentService {
-  type Away = { folders?: { dealId: string; folder: string }[]; dirs?: string[]; back?: number; empty?: { dealId: string; folder: string }[] };
-  const away = (): Away => (globalThis as { __away?: Away }).__away ?? {};
-  const awayDirs = () => away().dirs ?? [];
-  const awayNow = () => { const a = away(); return a.back !== undefined && Date.now() >= a.back ? [] : a.folders ?? []; };
-  /** folders that open where recorded but hold nothing, located as a missing one is */
-  const emptyNow = () => away().empty ?? [];
-  const opens = (p: string) => awayDirs().some((d) => pathKey(d) === pathKey(p));
-  const placeKey = (f: { dealId: string; folder: string }) => `${f.dealId}\u0000${pathKey(f.folder)}`;
-  const placed = new Map<string, string>(); let rules: Rule[] = [];
   const progress = new Map<string, { folders: Folder[]; log: string[]; announced?: boolean }>();
   type Given = Record<string, { folder: string; name: string }[]>;
   const givenPlaces = () => (globalThis as { __places?: Given }).__places ?? {};
@@ -220,33 +211,13 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       ...[...attached].filter(([, file]) => file.dealId === dealId)
         .map(([docId, file]) => ({ docId, name: file.name, folder: ATTACHED_ROOM })),
     ]),
-    /*
-     * Deal folders not at their recorded paths: window.__away = { folders: [{ dealId, folder }], empty?: [{ dealId, folder }] (open, with nothing in them), dirs: [paths that open on
-     * this PC], back?: a time (ms) after which every folder opens where it is recorded, as a slow network drive does once it answers }.
-     * Without it every folder is where its deal says. Located places and what they teach are kept in memory, as the real backend keeps them in its local folder.
-     */
-    findFolders: () => gate(opts, 'findFolders', () => {
-      const missing = awayNow().filter((f) => !placed.has(placeKey(f))); let n = 0;
-      const still = missing.filter((f) => { const at = candidates(f.folder, rules).find(opens); if (at) { placed.set(placeKey(f), at); n++; } return !at; });
-      const empty = emptyNow().filter((f) => !placed.has(placeKey(f)));
-      return { placed: n, missing: still.length, tops: topsOf([...still, ...empty]), ...(empty.length ? { empty } : {}) };
-    }),
-    locateTop: (_dealIds, top, picked) => opens(picked) || awayDirs().some((d) => under(d, picked)) ? gate(opts, 'locateTop', () => {
-      const find = (from: string) => { const taught = ruleFrom(top, from);
-        return [...awayNow(), ...emptyNow()].filter((f) => !placed.has(placeKey(f))).flatMap((f) => { const at = [rewrite(f.folder, top, from), taught && rewrite(f.folder, taught.from, taught.to)].find((c) => !!c && opens(c)); return at ? [{ ...f, local: at }] : []; }); };
-      for (const from of [picked, ...deeper(top, picked)]) { const out = find(from); if (out.length) return out; }   // as the backend: the picked folder, else one above the top folder
-      return [];
-    }) : mockLatency(opts)().then(() => fail({ kind: 'notFound' as const, message: `${picked} could not be opened` })),
-    placeFolders: (list) => gate(opts, 'placeFolders', () => {
-      let n = 0; for (const p of list) if (opens(p.local)) { placed.set(placeKey(p), p.local); n++; const r = ruleFrom(p.folder, p.local); if (r) rules = [...rules.filter((x) => pathKey(x.from) !== pathKey(r.from)), r]; }
-      return n;
-    }),
-    // a folder holds another deal's data room only when window.__sameRoom = { [folder path]: deal id } says so
-    sameRoom: (paths, dealIds) => gate(opts, 'sameRoom', () => {
-      const given = (globalThis as { __sameRoom?: Record<string, string> }).__sameRoom ?? {};
-      const held = paths.map((p) => given[p]).filter((id): id is string => !!id && dealIds.includes(id));
-      return [...new Set(held)].map((dealId) => ({ dealId, files: 2100, matched: 1840 }));
-    }),
+    // Every folder is where its deal says, so none is missing and none can be located or placed.
+    findFolders: () => gate(opts, 'findFolders', () => ({ placed: 0, missing: 0, tops: topsOf([]) })),
+    locateTop: (_dealIds, _top, picked) =>
+      mockLatency(opts)().then(() => fail({ kind: 'notFound' as const, message: `${picked} could not be opened` })),
+    placeFolders: () => gate(opts, 'placeFolders', () => 0),
+    // no folder holds another deal's data room
+    sameRoom: () => gate(opts, 'sameRoom', () => []),
     // the demo's credit agreement has three drafts in dated folders; every other document is in no family
     drafts: (dealId, docId) => gate(opts, 'drafts', () => {
       const name = 'Credit agreement (draft 1).pdf';
@@ -427,12 +398,9 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
       : { verdict: 'no' as const, why: 'It does not give what the question asks for.' };
   }),
   askedAlready: (i) => gate(opts, 'askedAlready', () => i.questions.find((q) => q.text === i.point)?.id ?? null),
-  // Stand-in for the model proposing the open questions an answer addresses (#1120): those whose text is listed in
-  // `__addressed` on the window (screens and tests), else none. The real one is a model's judgment.
-  suggestQuestion: (i) => gate(opts, 'suggestQuestion', () => {
-    const listed = (globalThis as { __addressed?: string[] }).__addressed ?? [];
-    return i.questions.filter((q) => listed.includes(q.text)).map((q) => q.id);
-  }),
+  // Stand-in for the model proposing the open questions an answer addresses (#1120): none.
+  // The real one is a model's judgment.
+  suggestQuestion: () => gate(opts, 'suggestQuestion', () => []),
   // Stand-ins for the fast model as a checklist is brought in. Rewording spells out a few common abbreviations and turns
   // "a / b" into a sentence; the real one is a model's judgment. Same meaning is two items sharing most of
   // their telling words and the same figures.
@@ -471,21 +439,15 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     };
     const mine = i.items.map(read); const theirs = i.against.map(read); const out: { a: number; b: number; inAgainst: boolean; why: string }[] = [];
     mine.forEach((m, a) => { for (let b = a + 1; b < mine.length; b++) if (like(m, mine[b]) >= 0.8) out.push({ a, b, inAgainst: false, why: 'Asks for the same thing' }); theirs.forEach((t, b) => { if (like(m, t) >= 0.8) out.push({ a, b, inAgainst: true, why: 'Already in the general list' }); }); });
-    // `__sameMissed` on the window (tests): the first ask leaves out its last N items, as a part the service did not
-    // answer would, and asking about just those (`only`) answers for them
-    const missN = (globalThis as any).__sameMissed as number | undefined; const only = i.only ? new Set(i.only) : null;
+    const only = i.only ? new Set(i.only) : null;
     if (only) return { pairs: out.filter((p) => only.has(p.a) || (!p.inAgainst && only.has(p.b))) };
-    if (!missN) return { pairs: out };
-    const at = Array.from({ length: Math.min(missN, i.items.length) }, (_, k) => i.items.length - Math.min(missN, i.items.length) + k);
-    return { pairs: out.filter((p) => p.a < at[0]), missed: { kind: 'unreachable' as const, at } };
+    return { pairs: out };
   }),
   // Stand-in for the model reading an issues list: a text file's lines that start with a number ("12." "12)" "12<tab>")
   // are its points, a line that does not carries the point above it on. The title is the point's first words; the
   // workstream is found by a word or two. A point repeats a finding or an earlier point as `sameMeaning` pairs items:
   // most of their telling words, and the same figures. A file that is not text, or has no numbered lines, has no points.
   issuesList: (i) => gate(opts, 'issuesList', () => {
-    // `__issues` on the window (screens and tests): the points as the model would give them, whatever the file
-    const given = (globalThis as any).__issues as IssuePoint[] | undefined; if (given) return { points: given };
     const text = i.bytes ? new TextDecoder().decode(i.bytes) : attachedText(i.doc.docId);
     const read: { n: string; text: string }[] = [];
     for (const line of text.split(/\r?\n/)) { const m = /^\s*(\d+(?:\.\d+)*)[.)\t]\s*(.+)$/.exec(line); if (m) read.push({ n: m[1], text: m[2].trim() }); else if (line.trim() && read.length) read[read.length - 1].text += ` ${line.trim()}`; }
