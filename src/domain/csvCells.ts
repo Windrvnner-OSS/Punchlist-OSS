@@ -5,10 +5,9 @@
  */
 export class CsvCells {
   private field = '';
-  private quoted = false;
   private wasQuoted = false;        // the cell being read has had quotes
-  private pendingQuote = false;     // a quote that ended a piece: a second one after it is a doubled quote
   private cellsInRow = 0;
+  private readonly scan = new QuoteScan();
   // the last character outside quotes was a carriage return: a line feed after it is the same break
   private returned = false;
 
@@ -25,33 +24,29 @@ export class CsvCells {
 
   /** the text has ended: what is left of the last cell and row is theirs */
   end(): void {
-    if (this.field || this.cellsInRow) {
+    if (this.field || this.cellsInRow || this.wasQuoted) {
       this.endCell();
       this.onRow();
     }
   }
 
   private take(c: string): void {
-    if (this.pendingQuote) {
-      this.pendingQuote = false;
-      if (c === '"') {
-        this.field += '"';
-        return;
-      }
-      this.quoted = false;
-    }
-    if (this.quoted) {
-      if (c === '"') this.pendingQuote = true;
-      else this.field += c;
+    const insideQuotes = this.scan.quoted;
+    const part = this.scan.step(c);
+    if (part === 'open') this.wasQuoted = true;
+    else if (part === 'doubled') this.field += '"';
+    else if (part === 'text') this.takeText(c, insideQuotes);
+  }
+
+  private takeText(c: string, insideQuotes: boolean): void {
+    if (insideQuotes) {
+      this.field += c;
       return;
     }
     const secondOfBreak = this.returned && c === '\n';
     this.returned = c === '\r';
     if (secondOfBreak) return;
-    if (c === '"') {
-      this.quoted = true;
-      this.wasQuoted = true;
-    } else if (c === ',') {
+    if (c === ',') {
       this.endCell();
     } else if (c === '\n' || c === '\r') {
       this.endCell();
@@ -68,5 +63,41 @@ export class CsvCells {
     this.field = '';
     this.wasQuoted = false;
     this.cellsInRow++;
+  }
+}
+
+/** what one character is: a quote that opens or closes a quoted cell, the second quote of a doubled one, or text */
+export type CsvPart = 'open' | 'close' | 'doubled' | 'text';
+
+/**
+ * The one rule for quotes in raw CSV text, used by the reader (`CsvCells`) and the in-place writer: a quote opens a
+ * quoted cell only at the start of a cell, or right after a closing quote (a doubled quote). Anywhere else it is text,
+ * as in 12" pipe. Ask `quoted` before giving a character to `step`: it says whether the character is inside quotes.
+ */
+export class QuoteScan {
+  quoted = false;
+  private atStart = true;
+  private justClosed = false;
+
+  step(c: string): CsvPart {
+    const afterClose = this.justClosed;
+    this.justClosed = false;
+    if (this.quoted) {
+      if (c !== '"') return 'text';
+      this.quoted = false;
+      this.justClosed = true;
+      return 'close';
+    }
+    if (c === '"' && afterClose) {
+      this.quoted = true;
+      return 'doubled';
+    }
+    if (c === '"' && this.atStart) {
+      this.quoted = true;
+      this.atStart = false;
+      return 'open';
+    }
+    this.atStart = c === ',' || c === '\n' || c === '\r';
+    return 'text';
   }
 }
