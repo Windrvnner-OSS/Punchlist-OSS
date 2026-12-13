@@ -8,11 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
+import { teamFolderProblem } from '../../src/host/hostPlace';
 import { SHARED_FOLDER } from '../../src/host/platform';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { resolveInstall } from '../../src/host/install';
 import * as localSocket from '../../src/host/localSocket';
-import { ownershipEndpoint, startOwned } from '../../src/host/ownership';
+import { installIdentity, ownershipAddress, ownershipEndpoint, startOwned } from '../../src/host/ownership';
 
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
@@ -90,6 +91,17 @@ it.each([
   const home = path.join(root, 'Punchlist');
   const install = resolveInstall({ appData: root, env: { PUNCHLIST_HOME: home }, platform });
   expect(await ownershipEndpoint(install)).toMatch(expected);
+}, processTimeout);
+
+it('derives the install identity and the ownership endpoint together (#2275)', async () => {
+  const root = temporaryProfile();
+  const install = resolveInstall({
+    appData: root, env: { PUNCHLIST_HOME: path.join(root, 'Punchlist') }, platform: 'linux',
+  });
+  const address = await ownershipAddress(install);
+  expect(address).toEqual({
+    installId: await installIdentity(install), endpoint: await ownershipEndpoint(install),
+  });
 }, processTimeout);
 
 it('reuses saved places and discovers installed Office', () => {
@@ -325,3 +337,15 @@ it('startOwned destroys peers by default', async () => {
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;
+
+it('lists a shared folder once to check it can be used (#2275)', () => {
+  const root = temporaryProfile();
+  fs.writeFileSync(path.join(root, 'changes-pc-_-0001.jsonl'), '');
+  const listing = vi.spyOn(fs, 'readdirSync');
+  try {
+    expect(teamFolderProblem(root)).toBeNull();
+    expect(listing).toHaveBeenCalledTimes(1);
+  } finally {
+    listing.mockRestore();
+  }
+});

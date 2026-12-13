@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { readdirSync } from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import { hasTeamRecords, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { errorText, fail, invalid, ok, rejected, settled, unavailable, type Result } from '../domain/result';
@@ -14,9 +14,9 @@ type ChangeFolder = (folder: string) => Promise<Result<void>>;
 
 export function teamFolderProblem(folder: string, allowEmpty = false): string | null {
   try {
-    const entries = readdirSync(folder, { withFileTypes: true });
+    const entries = fs.readdirSync(folder, { withFileTypes: true });
     if (!(allowEmpty && entries.length === 0) && !hasTeamRecords(entries)) return 'it does not hold Punchlist records';
-    return unusable(folder);
+    return unusable(folder, true);
   } catch (error) {
     return errorText(error);
   }
