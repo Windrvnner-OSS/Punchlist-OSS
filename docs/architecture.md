@@ -448,7 +448,9 @@ The catalog passes resolved deal IDs to actions. The chat's deal pointer (#1054)
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
-operation ID and any unchanged marker. A deal, question or finding creation also returns the identity from its
+operation ID, any unchanged marker and an `affected` list. Each entry names a record the committed write plan wrote
+or removed, with the revision the write gave it (a removed record has no revision and `removed: true`); a command that
+changes nothing returns an empty list. A deal, question or finding creation also returns the identity from its
 committed write plan, including the assigned number for a question. Actions return their own data, including any
 receipts they produce.
 Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
