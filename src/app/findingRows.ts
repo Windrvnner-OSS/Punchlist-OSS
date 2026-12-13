@@ -1,11 +1,11 @@
 /** The Findings list as data: the rows a filter lists in finding order, their marks, and the status counts. */
 import type { Finding } from '../domain/model';
 import { askedLinks, type AskedQuestion } from './asking';
-import { findingItem, findingListed, groupFindings, type State } from './state';
+import {
+  findingItem, findingListed, groupFindings, type FindingFilter as FindingFilterState, type State,
+} from './state';
 import { tallyFindings } from './dealCounts';
 import { paged } from './actions/reads';
-
-type FindingFilterState = State['ui']['findingFilter'];
 
 interface FindingFilter {
   status?: FindingFilterState['status'];
