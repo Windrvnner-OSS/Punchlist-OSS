@@ -1,6 +1,5 @@
 /** A folder on disk. An append is forced to disk before it returns. */
 import fs from 'node:fs';
-import path from 'node:path';
 import { sameJournalFileFields, sameJournalIdentity, sameJournalMetadata } from './journalFolder';
 import type { JournalCursor, JournalFolder, JournalRead, ObserveAppend } from './journalFolder';
 import type { LockableFolder } from './folder';
@@ -11,6 +10,7 @@ import {
   type StageAndPlace,
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
+import { insideRoot } from './insideRoot';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { makePrivateFolder, placeWithoutReplacing, PRIVATE_FILE_MODE, replaceFile } from './temporaryFile.mjs';
 
@@ -173,12 +173,21 @@ function folderStaging(
   };
 }
 
+/** #757: A file name stays inside its folder; '../x' and absolute names are refused, never followed. */
+function insideFolder(dir: string): (name: string) => string {
+  return (name) => {
+    const file = insideRoot(dir, name);
+    if (file === null) throw new Error(`The file name ${JSON.stringify(name)} is outside its folder: ${dir}`);
+    return file;
+  };
+}
+
 function publishedOperations(
   dir: string, access: FolderAccess, mode: number | undefined, stageAndPlace: StageAndPlace,
   readWhenFree: <T>(name: string, read: (file: string) => T) => T | null,
 ): Pick<NodeFolder, 'publishExclusiveBytes' | 'sweepWorkingFiles' | 'publishedHint' |
   'retryWriterFlush' | 'releaseWriterFlush' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable'> {
-  const at = (name: string) => path.join(dir, name);
+  const at = insideFolder(dir);
   const flushes = new WriterFlushes();
   return {
     publishExclusiveBytes: (name, bytes) => publishExclusiveBytes(dir, name, bytes, stageAndPlace, mode, flushes),
@@ -336,7 +345,7 @@ export function openNodeFolder(
 ): NodeFolder {
   const mode = access === 'private' ? PRIVATE_FILE_MODE : undefined;
   const { budget, whenFree } = folderRetry(waits);
-  const at = (name: string) => path.join(dir, name);
+  const at = insideFolder(dir);
   const stageAndPlace = folderStaging(at, mode, budget, whenFree);
   const readWhenFree = <T,>(name: string, read: (file: string) => T): T | null =>
     whenFree(name, budget(name), () => readIfPresent(at(name), read));
@@ -346,7 +355,7 @@ export function openNodeFolder(
     writeJournalBytes: (name, bytes) => stageAndPlace(name, bytes),
     syncJournalFile: (name, cursor) => whenFree(name, budget(name), () => syncJournal(at(name), cursor)),
     ...publishedOperations(dir, access, mode, stageAndPlace, readWhenFree),
-    pathOf: (name) => path.resolve(dir, name),
+    pathOf: (name) => at(name),
     publishExclusive: (name, text) => {
       stageAndPlace(name, text, fs.linkSync);
       syncFolder(dir);
