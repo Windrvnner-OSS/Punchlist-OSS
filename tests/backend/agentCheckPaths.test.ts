@@ -23,7 +23,8 @@ describe('a check run', () => {
     const { kit, seen } = kitWith((turn, seen) => {
       if (turn === 1) return tool;
       if (turn === 2) {
-        const handle = /^BEGIN DOCUMENT TEXT (d2\/doc_[0-9a-f]{24})\nAttachments\/SPA v2\.pdf$/m.exec(resultOf(seen, 2))?.[1];
+        const entry = /^BEGIN DOCUMENT TEXT (d2\/doc_[0-9a-f]{24})\nAttachments\/SPA v2\.pdf$/m;
+        const handle = entry.exec(resultOf(seen, 2))?.[1];
         return { tool: 'read', docs: handle ? [handle] : [] };
       }
       return answerOf({ id: ITEM, result: 'gap' });
