@@ -43,7 +43,8 @@ describe('coveringFinding', () => {
 
   it('returns the id the model names among the findings it was shown', async () => {
     const candidates = [{ id: 'f_1', title: 'X' }, { id: 'f_2', title: 'Y' }];
-    const found = await coveringFinding(deps(() => ({ points: [{ p: 1, workstream: 'Legal', same: 'f_2' }] }), candidates), point);
+    const reply = () => ({ points: [{ p: 1, workstream: 'Legal', same: 'f_2' }] });
+    const found = await coveringFinding(deps(reply, candidates), point);
     expect(found).toBe('f_2');
   });
 

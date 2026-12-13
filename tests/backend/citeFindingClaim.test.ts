@@ -5,13 +5,15 @@ import { takeCoveringFinding } from '../../src/backend/findingCoverage';
 import { citeFinding, raiseFinding } from '../../src/backend/reportsKit';
 import { deal, setup, val } from './reviewKit';
 
-const source = (page: number) => ({ doc: `doc_${String(page).padStart(24, '0')}`, docId: `doc_${String(page).padStart(24, '0')}`, loc: `p. ${page}`, quote: 'q' });
+const docOf = (page: number) => `doc_${String(page).padStart(24, '0')}`;
+const source = (page: number) => ({ doc: docOf(page), docId: docOf(page), loc: `p. ${page}`, quote: 'q' });
 
 async function repoWithReportFinding() {
   const { repo } = setup(() => ({}), {});
   await deal(repo);
   const writes = { repo, clock: () => '2025-01-01T00:00:00Z' };
-  const issue = { title: 'Relied on document missing', workstream: 'Legal', body: ['A relied-on document is not in the room.[^1]'],
+  const issue = { title: 'Relied on document missing', workstream: 'Legal',
+    body: ['A relied-on document is not in the room.[^1]'],
     sources: [source(1)], report: 'doc_r' } as never;
   expect(await raiseFinding(writes, 'd1', 'f_1', issue)).toBe(true);
   return { repo, writes };
@@ -46,7 +48,8 @@ describe('citeFinding with an item that takes the finding', () => {
 
 describe('takeCoveringFinding when the take cannot be made', () => {
   const body = { title: 'Missing', body: ['Words. [^1]'], sources: [source(2)] };
-  const base = (askSort: (...a: never[]) => Promise<unknown[]>, extra: { writes: never; keep?: (e: unknown) => unknown; unreachable?: (e: unknown) => boolean }) => ({
+  type Extra = { writes: never; keep?: (e: unknown) => unknown; unreachable?: (e: unknown) => boolean };
+  const base = (askSort: (...a: never[]) => Promise<unknown[]>, extra: Extra) => ({
     fast: 'm', budget: 1_000_000, limit: 2_000_000, workstreams: ['Legal'], askSort: askSort as never,
     keep: () => {}, unreachable: () => false, ...extra,
   });
@@ -56,7 +59,8 @@ describe('takeCoveringFinding when the take cannot be made', () => {
   it('keeps a failed reply and takes nothing, so the item raises its own', async () => {
     const { repo, writes } = await repoWithReportFinding();
     const kept: unknown[] = [];
-    const d = base(async () => { throw new Error('model said no'); }, { writes: writes as never, keep: (e: unknown) => kept.push(e) });
+    const keep = (e: unknown) => kept.push(e);
+    const d = base(async () => { throw new Error('model said no'); }, { writes: writes as never, keep });
     expect(await takeCoveringFinding(d, await rows(repo), [], 'i1', body)).toBeUndefined();
     expect(String(kept[0])).toContain('model said no');
     expect((await stored(repo)).itemId).toBeUndefined();

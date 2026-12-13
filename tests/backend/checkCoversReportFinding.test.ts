@@ -31,7 +31,9 @@ const idOf = (text: string) => `b${/Point (\d+)/.exec(text)![1]}`;
 const findings = async (repo: Repository) =>
   val(await repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding & { report?: string; itemId?: string });
 
-async function run(n: number, flags: string[], reports: { id: string; extra?: object }[], pick: Parameters<typeof script>[0]) {
+async function run(
+  n: number, flags: string[], reports: { id: string; extra?: object }[], pick: Parameters<typeof script>[0],
+) {
   flagged.clear();
   for (const f of flags) flagged.add(f);
   const covers: Call[] = [];
