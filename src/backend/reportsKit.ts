@@ -74,13 +74,14 @@ function draftResults(drafts: ReadLine[], before: ReadIssue[]) {
     const key = issue.finding ?? issue.covered;
     return before.findIndex((x) => x === issue || (key !== undefined && (x.finding ?? x.covered) === key)) + 1;
   }).filter((n) => n > 0).map(earlierHandle);
-  return drafts.map((draft) => `${draft.doc}: ${labels(draft).join(', ') || 'no issues'}`).join('\n');
+  // each draft is a record under its own id, as in the family block (#2020)
+  return asRecords(drafts.map((draft) => ({ id: draft.doc, text: labels(draft).join(', ') || 'no issues' })));
 }
 
 /** The issues seen so far in the family's other drafts, and what each draft raised. */
 function earlierAsk(id: string, before: ReadIssue[] | undefined, drafts: ReadLine[], allowDrops: boolean) {
   if (!drafts.length) return '';
-  const results = `\n\nWhat each other draft raised:\n${asData(draftResults(drafts, before ?? []))}`;
+  const results = `\n\nWhat each other draft raised. ${ID_ON_MARKERS}\n${draftResults(drafts, before ?? [])}`;
   if (!before?.length) return results;
   // an earlier draft's issue is no saved record with an id of its own: it keeps its per-prompt label (#1162)
   const listed = before.map((x, i) => `${earlierHandle(i + 1)}: ${x.title}`).join('\n');
