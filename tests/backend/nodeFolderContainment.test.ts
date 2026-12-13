@@ -43,5 +43,5 @@ it('a plain name and a name in a subfolder work as before', () => {
   const folder = nodeFolder(dir, []);
   folder.write('ok.txt', 'hello');
   expect(folder.read('ok.txt')).toBe('hello');
-  expect(folder.pathOf('ok.txt')).toBe(path.join(dir, 'ok.txt'));
+  expect(folder.pathOf!('ok.txt')).toBe(path.join(dir, 'ok.txt'));
 });
