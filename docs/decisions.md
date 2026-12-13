@@ -151,6 +151,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - No person in the app is named in a prompt, export, spreadsheet, or the memo.
   An accepted AI draft exports in the Q&A log as "AI draft, accepted on" a UTC date, without naming who accepted it.
   Who responded from outside the firm is kept. (#1779)
+- A prompt assumes no kind of deal and no role in it: it says "deal", "transaction" and "outside advisor",
+  never a sector, a financing form or a worked example from one deal type. The sponsor lookup in key information is a
+  recorded input and stays (#2366).
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
   imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
