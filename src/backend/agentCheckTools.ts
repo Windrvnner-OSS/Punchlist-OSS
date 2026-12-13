@@ -5,7 +5,7 @@ import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
  * a time and neither ever giving a document's text. `read` is the chat agent's (agentRun.ts), over the documents this
  * person may open.
  */
-import { asData } from './documentData';
+import { asData, ID_ON_MARKERS, type ListedLine, listedEntries } from './documentData';
 import type { ToolSpec } from './service';
 import type { AgentRun } from './agentRun';
 import type { DealDoc } from './agentKit';
@@ -28,7 +28,8 @@ const FIND_HELP = 'Search the whole data room by words in file names, folder pat
   + '"page" for the next page.';
 const READ_HELP = (width: number, workbooks: boolean) =>
   `Have up to ${width} documents attached to your next turn, by path or id, so that `
-  + 'you can read them yourself. Name them as a listing or a search gave them.' + (workbooks ? WORKBOOK_READ_HELP : '');
+  + `you can read them yourself. Name them as a listing or a search gave them. ${ID_ON_MARKERS}`
+  + (workbooks ? WORKBOOK_READ_HELP : '');
 const ANSWER_HELP = 'Your answer for the items, once you have what you need: for each item its id exactly as listed '
   + 'and its result: "ok" when the documents you read satisfy it, "finding" when they show a problem or a difference, '
   + '"gap" when the data room has no document for it after you searched. An "ok" or a "finding" names its places in '
@@ -109,12 +110,12 @@ export const checkToolSpecs = (width: number, workbooks = true): ToolSpec[] => [
   },
 ];
 
-/** a document as a listing shows it: its path, what is said of it, and its draft family */
-function lineOf(run: AgentRun, doc: DocLine, dealId: string): string {
+/** a document as a listing shows it: path, what is said of it, draft family, and its id when the path is shared */
+function lineOf(run: AgentRun, doc: DocLine, dealId: string): ListedLine {
   const said = doc.summary ?? doc.words?.join(' ');
   const family = familyNoteFor(doc);
-  const path = run.listedPath(doc.path, { dealId, rec: doc });
-  return `${path}${said ? ` — ${oneLine(said)}` : ''}${family}`;
+  const { path, handle } = run.listedRef(doc.path, { dealId, rec: doc });
+  return { text: `  ${path}${said ? ` — ${oneLine(said)}` : ''}${family}`, handle };
 }
 
 const documents = (count: number) => `${count} ${noun(count, 'document')}`;
@@ -133,9 +134,9 @@ function folderText(run: AgentRun, view: FolderView, dealId: string): string {
     for (const folder of view.folders.items) out.push(`  ${folder.path} — ${documents(folder.docs)}`);
   }
   if (view.files.items.length) {
-    const files = view.files.items.map((d) => `  ${lineOf(run, d, dealId)}`).join('\n');
+    const files = view.files.items.map((d) => lineOf(run, d, dealId));
     const refs = view.files.items.map((rec) => ({ dealId, rec }));
-    out.push('Files:', asData(files) + run.familyBlocks(refs));
+    out.push('Files:', listedEntries(files) + run.familyBlocks(refs));
   }
   if (!view.folders.items.length && !view.files.items.length) out.push('Nothing is directly in it.');
   return out.join('\n');
@@ -186,11 +187,11 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
   const lineFor = (d: DealDoc) => lineOf(run, tree.docsById.get(d.rec.docId) ?? {
     docId: d.rec.docId, path: run.kit.where(d.rec, d.dealId),
   }, d.dealId);
-  const lines = shown.items.map((d) => `  ${lineFor(d)}`);
+  const lines = shown.items.map(lineFor);
   const noSuchPage = pageAsked > 1 && !shown.items.length;
   const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
   const out = [`You searched for ${searched}: ${documents(shown.total)}.${pageNote(shown)}`];
-  if (lines.length) out.push(asData(lines.join('\n')) + run.familyBlocks(shown.items));
+  if (lines.length) out.push(listedEntries(lines) + run.familyBlocks(shown.items));
   if (!shown.total) out.push('No document answers to these words.');
   if (closed.length) out.push(`Folders you cannot open hold documents that answer to them: ${closed.join('; ')}.`);
   return noSuchPage ? declined(run, key, out.join('\n')) : out.join('\n');

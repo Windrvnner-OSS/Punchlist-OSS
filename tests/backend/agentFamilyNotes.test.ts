@@ -186,7 +186,7 @@ it('shows the family block on a search result', async () => {
   const prompt = await chatPrompt(chat);
   expect(headings(prompt)).toHaveLength(1);
   expect(prompt).toMatch(draftLine(third));
-  expect(prompt).toMatch(new RegExp(`^${second.docId} p\\. 2[^\\n]*\\[one of 3 drafts`, 'm'));
+  expect(prompt).toMatch(new RegExp(`^BEGIN DOCUMENT TEXT ${second.docId}\\np\\. 2[^\\n]*\\[one of 3 drafts`, 'm'));
 });
 
 it('answers a read of a non-chosen draft with the note and the full document', async () => {
