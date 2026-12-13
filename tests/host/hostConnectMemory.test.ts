@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
@@ -45,7 +46,7 @@ test('a quiet in-memory connection reports busy and is closed', async () => {
     remote.destroy();
     await rm(home, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 const hostHello = { kind: 'publicHostHello', version: WIRE_VERSION, epoch: 'example epoch' } as const;
 type TestHello = typeof hostHello & { installId: string };

@@ -46,4 +46,4 @@ test('startup sweep reports both failures to stderr without appending again', as
     stderr.mockRestore();
     readdir.mockRestore();
   }
-});
+}, processTimeout);

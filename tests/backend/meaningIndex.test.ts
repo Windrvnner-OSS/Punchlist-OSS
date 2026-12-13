@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { expectOk } from '../expectOk';
 import fs from 'node:fs';
 import { processDeadlines } from '../setup/processDeadlines';
@@ -117,7 +118,7 @@ it('reopens a published generation and resumes interrupted retirement', async ()
   expect((await switchBack.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('small');
   await fill(switchBack);
   expect((await switchBack.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('medium');
-});
+}, processTimeout);
 
 it('retries failed and empty query encodes and returns a typed failure with pinned counts on exhaustion', async () => {
   const encoder = fakeEncoder();

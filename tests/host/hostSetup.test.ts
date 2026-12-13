@@ -65,7 +65,7 @@ test('a host without allowNoFolder still refuses to start with no saved folder',
     install: profile.install, backendOptions: profile.backendOptions, storeServices: hostServices,
   });
   expect(started).toMatchObject({ ok: false });
-});
+}, processTimeout);
 
 test('with allowNoFolder the host starts with no runtime and serves sign-in and the folder', async () => {
   const { host, setup } = await setupHost();
@@ -98,7 +98,7 @@ test.each(['empty', 'missing'])('setup starts the runtime in a(n) %s team folder
   expect(existsSync(folder)).toBe(true);
   expect(host.active()?.folder).toBe(folder);
   expect(install.places().sharedPath).toBe(folder);
-});
+}, processTimeout);
 
 test('setup refuses a file or a nonempty folder without Punchlist records', async () => {
   const { host, home, install, setup } = await setupHost();
@@ -112,7 +112,7 @@ test('setup refuses a file or a nonempty folder without Punchlist records', asyn
   }
   expect(host.active()).toBeNull();
   expect(install.places().sharedPath).toBeNull();
-});
+}, processTimeout);
 
 test('a pasted key reaches sign-in and never comes back in a reply', async () => {
   const { setup } = await setupHost();
@@ -141,7 +141,7 @@ test('unreadable saved settings stop the start instead of looking like a fresh i
     install: profile.install, backendOptions: profile.backendOptions, storeServices: hostServices, allowNoFolder: true,
   });
   expect(started).toMatchObject({ ok: false });
-});
+}, processTimeout);
 
 test('the setup route checks a request like the catalog does', async () => {
   const { setup } = await setupHost();
@@ -228,7 +228,7 @@ test('the host keeps the damaged preference path and cause in the failure log', 
     cause: expect.stringContaining(path.join(install.preferencesPath, 'preferences.json.damaged-')),
   }));
   expect(JSON.stringify(failures)).toContain('Unexpected end of JSON input');
-});
+}, processTimeout);
 
 test.each([
   ['SignIn', 'status'],

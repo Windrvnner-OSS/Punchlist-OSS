@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
@@ -17,7 +18,7 @@ test('open reports the preserved damaged selection on the command error stream',
   expect(err.join('')).toContain(path.join(home, backup!));
   expect(err.join('')).toContain('Unexpected end of JSON input');
   expect(JSON.parse(out.join(''))).toMatchObject({ ok: true });
-});
+}, processTimeout);
 
 test.each(['questions', 'delete'])('%s explains how to choose a deal after recovery', async (command) => {
   const { go, home, err, wrote } = setup();
@@ -34,4 +35,4 @@ test.each(['questions', 'delete'])('%s explains how to choose a deal after recov
   expect(wrote(command === 'questions' ? 'ListQuestions' : 'DeleteQuestion')).toHaveLength(0);
   expect(await go('questions', '--deal', '1')).toBe(0);
   expect(readFileSync(path.join(home, backup!), 'utf8')).toBe(original);
-});
+}, processTimeout);

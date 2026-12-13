@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { expectOk } from '../expectOk';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -53,4 +54,4 @@ it('paces CSV log verification and preserves the plain parser grid (#444)', asyn
     await Promise.all(observations.map(({ done }) => done));
     fs.rmSync(folder, { recursive: true, force: true });
   }
-});
+}, processTimeout);

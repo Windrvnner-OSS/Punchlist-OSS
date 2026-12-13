@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { once } from 'node:events';
 import { copyFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,7 +37,7 @@ test('settles waiting requests after worker exit and restarts on the next reques
   await expect(search.put('deal', 'second interruption', batches('exit'))).rejects.toThrow('worker stopped');
   await expect(search.needs('deal', 'second interruption')).resolves.toBe(true);
   expect(spawn).toHaveBeenCalledTimes(3);
-});
+}, processTimeout);
 
 test('a rank that exhausts its restart budget leaves later calls free to share a replacement', async () => {
   const { search, spawn } = start('rank-recovery', 1);
@@ -53,7 +54,7 @@ test('a rank that exhausts its restart budget leaves later calls free to share a
   expect(spawn).toHaveBeenCalledTimes(2);
   await expect(Promise.all([rank, needs])).resolves.toEqual([{ result: { ok: true, value: new Map() }, status }, true]);
   expect(spawn).toHaveBeenCalledTimes(3);
-});
+}, processTimeout);
 
 async function checkSilentWorker() {
   const { search, gate, spawn } = start('deadline', 0, 300);
@@ -187,7 +188,7 @@ test('a rank still times out while a producer is waiting for its next batch', as
     close.mockRestore();
     toWorker.mockRestore();
   }
-});
+}, processTimeout);
 
 test('an incomplete cover does not wait on the host batch producer', async () => {
   vi.useFakeTimers();
@@ -264,7 +265,7 @@ test.each(['replay', 'close', 'timeout'])('a timed-out rank waits for worker exi
     exiting.resolve(undefined);
     stop.mockRestore();
   }
-});
+}, processTimeout);
 
 test('a protocol error with the worker-stop message is not replayed', async () => {
   const stoppedMessage = 'The meaning search worker stopped.';
@@ -289,7 +290,7 @@ test('a protocol error with the worker-stop message is not replayed', async () =
   await expect(search.needs('deal', 'healthy')).resolves.toBe(true);
   expect(send).toHaveBeenCalledTimes(2);
   expect(spawn).toHaveBeenCalledTimes(1);
-});
+}, processTimeout);
 
 test('interrupted puts never replay their streams and leave each document pending', async () => {
   const { search, spawn } = start('put-recovery', 1);
@@ -301,7 +302,7 @@ test('interrupted puts never replay their streams and leave each document pendin
     true, true,
   ]);
   expect(spawn).toHaveBeenCalledTimes(3);
-});
+}, processTimeout);
 
 test('closing during replacement backoff prevents another worker from opening', async () => {
   const { search, spawn } = start('close-during-replacement', 1);
@@ -310,7 +311,7 @@ test('closing during replacement backoff prevents another worker from opening', 
   await search.close();
   await needs;
   expect(spawn).toHaveBeenCalledTimes(1);
-});
+}, processTimeout);
 
 test('close drains a pending encode before disposing the worker', async () => {
   vi.useFakeTimers();
@@ -335,7 +336,7 @@ test('close drains a pending encode before disposing the worker', async () => {
   const reopened = start('drain').search;
   expect(await reopened.needs('deal', 'document')).toBe(false);
   expect(await reopened.needs('deal', 'queued')).toBe(false);
-});
+}, processTimeout);
 
 test('close terminates a stuck encode and leaves no incomplete frame', async () => {
   const { search, gate } = start('close');
@@ -356,7 +357,7 @@ test('separate backend roots keep their frames separate and unused clients spawn
   await first.put('deal', 'doc', batches('signed purchase agreement'));
   expect(await first.needs('deal', 'doc')).toBe(false);
   expect(await second.needs('deal', 'doc')).toBe(true);
-});
+}, processTimeout);
 
 test('enabled unstaged search uses keywords and records the missing model error', async () => {
   const encoderEntry = path.join(root, 'local-worker.mjs');
@@ -370,7 +371,7 @@ test('enabled unstaged search uses keywords and records the missing model error'
   searches.push(search);
   await checkUnstagedReads(search);
   await checkMissingServingModel(search);
-});
+}, processTimeout);
 
 test('the host starts the worker with the models folder beside the program', async () => {
   const spawn = vi.fn(() => { throw new Error('stop here'); });
@@ -380,7 +381,7 @@ test('the host starts the worker with the models folder beside the program', asy
   await search.needs('deal', 'doc').catch((error) => noted(error, 'a failure this test lets happen'));
   expect(bundledMeaningModels(root)).toBe(path.join(root, 'meaning-models'));
   expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ modelPath: path.join(root, 'meaning-models') }));
-});
+}, processTimeout);
 async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
   const { ai, add, docs, service } = rankingKit(search);
   const score = vi.spyOn(docs.wordIndex!, 'score');

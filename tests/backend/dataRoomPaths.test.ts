@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { readFileSync, symlinkSync, unlinkSync } from 'node:fs';
@@ -32,14 +33,14 @@ it('requires a native absolute path before scanning a data room', async () => {
   const { docs } = pc(root, 'office');
   expect(await docs.scanFolder('Room')).toEqual(refusal);
   expect(await docs.scanFolder(room)).toMatchObject({ ok: true, value: { files: 1 } });
-});
+}, processTimeout);
 
 it('refuses a relative local copy before looking for missing folders', async () => {
   const root = tmp();
   const { docs } = pc(root, 'office');
   expect(await docs.locateTop(['d1'], root, 'Room')).toEqual(refusal);
   expect(await docs.locateTop(['d1'], root, root)).toEqual({ ok: true, value: [] });
-});
+}, processTimeout);
 
 it('refuses a mixed list before saving any local placement', async () => {
   const root = tmp();
@@ -51,7 +52,7 @@ it('refuses a mixed list before saving any local placement', async () => {
   expect(await docs.placeFolders([good, { ...good, local: 'Room' }])).toEqual(refusal);
   expect(localStore.read('folder-rules.json')).toBeNull();
   expect(await docs.placeFolders([good])).toEqual({ ok: true, value: 1 });
-});
+}, processTimeout);
 
 function symlinkParentRoom() {
   const root = tmp();
@@ -86,7 +87,7 @@ it('scans and indexes the actual files in an absolute folder with a parent segme
   const separator = path.sep;
   unlinkSync(`${selected}${separator}child${separator}Appendix.pdf`);
   expect(await indexRoom()).toEqual([indexed[0]]);
-});
+}, processTimeout);
 
 it('reopens a retained citation in an absolute folder with a parent segment', async () => {
   const { root, selected, lease } = symlinkParentRoom();
@@ -99,7 +100,7 @@ it('reopens a retained citation in an absolute folder with a parent segment', as
   const { docs } = pc(root, 'office', undefined, { folders: [] });
   const reopened = resultValue(await docs.readDocumentFile('d1', { doc: name, docId }));
   expect(readFileSync(reopened.path)).toEqual(Buffer.from(lease));
-});
+}, processTimeout);
 
 it('Placing one folder keeps other saved rules', async () => {
   const root = tmp();

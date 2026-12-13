@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -57,7 +58,7 @@ it('keeps a complete attachment when a partial copy cannot be moved and retries 
   }
   expect(await pc(root, 'office').docs.attach('d1', file)).toMatchObject({ ok: true });
   expect(fs.readFileSync(target)).toEqual(Buffer.from(file.bytes));
-});
+}, processTimeout);
 
 it('keeps the staged attachment when a peer takes the destination during a linkless copy', async () => {
   const root = tmp();
@@ -102,7 +103,7 @@ it('keeps the staged attachment when a peer takes the destination during a linkl
     openFault.mockRestore();
     linkFault.mockRestore();
   }
-});
+}, processTimeout);
 
 it('keeps the staged attachment independent if the share refuses cleanup after publication', async () => {
   const root = tmp();
@@ -127,4 +128,4 @@ it('keeps the staged attachment independent if the share refuses cleanup after p
   expect(retained).toBeDefined();
   fs.writeFileSync(target, 'peer edited the attachment');
   expect(fs.readFileSync(retained!)).toEqual(Buffer.from(file.bytes));
-});
+}, processTimeout);

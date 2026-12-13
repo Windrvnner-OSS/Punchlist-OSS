@@ -1,3 +1,4 @@
+import { processTimeout } from '../../deadlines';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -47,7 +48,7 @@ test.each(['terminal', 'started CLI'])('%s timeout kills a child that ignores SI
     await cleanProbe(probe);
     rmSync(folder, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 const posix = test.skipIf(process.platform === 'win32');
 

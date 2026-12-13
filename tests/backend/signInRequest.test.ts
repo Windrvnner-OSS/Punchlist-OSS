@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
@@ -92,7 +93,7 @@ it('does not let background indexing wait for its caller’s replacement credent
   } finally {
     holder.giveUp();
   }
-});
+}, processTimeout);
 
 it('resumes an active request when its credential expires locally', async () => {
   let now = 0;

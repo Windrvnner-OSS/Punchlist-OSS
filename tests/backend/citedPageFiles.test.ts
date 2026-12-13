@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import path from 'node:path';
@@ -29,4 +30,4 @@ it('returns usable local PDF paths after reading more than 500 cited documents',
   }
   expect(new Set(paths).size).toBe(files.length);
   expect(paths[0]).toBe(path.join(vdr, files[0].name));
-});
+}, processTimeout);

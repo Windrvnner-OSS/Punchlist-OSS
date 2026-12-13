@@ -170,7 +170,7 @@ it('reports a departed clean draft when reading the surviving comparison', async
   });
   expectOk(result);
   expect(notice).toHaveBeenCalledWith([expect.stringContaining(clean.name)]);
-});
+}, processTimeout);
 
 it('withholds a memo rating while a cited comparison’s clean draft is unavailable', async () => {
   const { root, room, records } = roomAtScale(['Comparison.pdf', 'Clean.pdf'], 2);
@@ -183,7 +183,7 @@ it('withholds a memo rating while a cited comparison’s clean draft is unavaila
   }];
   expect(await memoEvidenceAvailable(docs, 'd1', findings, () => {}, () => {},
     new Map([[comparison.docId, clean.docId]]))).toEqual([]);
-});
+}, processTimeout);
 
 it('shows a finding with a saved rating as unrated while its cited evidence is withheld', async () => {
   const { root, room, records } = roomAtScale(['Agreement.pdf', 'Amendment.pdf'], 2);
@@ -228,7 +228,7 @@ it('shows a finding with a saved rating as unrated while its cited evidence is w
   } finally {
     await reopened.close();
   }
-});
+}, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;

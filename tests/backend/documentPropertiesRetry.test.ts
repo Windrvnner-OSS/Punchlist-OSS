@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { indexAll, pdf, pc, put, tmp, val } from './docsKit';
@@ -84,7 +85,7 @@ it('keeps readable Office properties and reads the replacements when the bytes c
   await office.docs.settled('d1');
   expect(properties()).toEqual(parts);
   expect(val(await office.docs.freshen!('d1'))).toBe('same');
-});
+}, processTimeout);
 
 it('keeps both errors when PDF metadata reading and cleanup fail', async () => {
   const bytes = pdf('Facility agreement');

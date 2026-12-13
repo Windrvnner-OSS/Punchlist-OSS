@@ -16,7 +16,7 @@ it('recovers a complete generation when its manifest is corrupt', async () => {
   fs.writeFileSync(path.join(localPath, `meaning-manifest-${dealId}.json`), 'garbage');
   const replacement = start('small');
   expect((await replacement.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('medium');
-});
+}, processTimeout);
 
 it('publishes a replacement with unreadable documents still pending', async () => {
   const original = start();
@@ -111,7 +111,7 @@ it('reports no serving index when a corrupt manifest only has a partial candidat
   });
   await fill(replacement);
   expect((await replacement.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('small');
-});
+}, processTimeout);
 
 it('recovers the latest complete generation when both files survive retirement', async () => {
   const original = start();
@@ -140,7 +140,7 @@ it('recovers the latest complete generation when both files survive retirement',
   });
   // The formerly serving model is requested again and can reuse its surviving rows.
   expect(fs.existsSync(oldFile)).toBe(true);
-});
+}, processTimeout);
 
 it('keeps a held previous generation if the published replacement is damaged', async () => {
   const original = start();
@@ -170,7 +170,7 @@ it('keeps a held previous generation if the published replacement is damaged', a
   expect(fs.existsSync(oldFile)).toBe(true);
   await fill(restarted);
   expect(fs.existsSync(oldFile)).toBe(false);
-});
+}, processTimeout);
 
 it('keeps the serving generation when every candidate document is locked and the model is missing', async () => {
   const original = start();
@@ -222,7 +222,7 @@ it('recovers and retires the older model after compacting a serving generation',
     status: { serving: 'small', indexed: 1, total: 2, unembedded: 1 },
   });
   expect(fs.existsSync(oldFile)).toBe(false);
-});
+}, processTimeout);
 
 it.each(['medium', 'small'] as const)('keeps the serving file on an empty listing requesting %s', async (model) => {
   const original = start();

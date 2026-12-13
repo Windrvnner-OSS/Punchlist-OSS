@@ -476,6 +476,6 @@ it('records a disappeared file when confirming a planned read', async () => {
   fs.unlinkSync(path.join(room, removed.rel));
   await wanted.confirm!([removed.docId]);
   expect(office.docs.goneRecords('d1').map(({ docId }) => docId)).toEqual([removed.docId]);
-});
+}, processTimeout);
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

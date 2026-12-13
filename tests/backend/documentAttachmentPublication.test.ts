@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -62,4 +63,4 @@ it('Attachment refuses different unregistered occupant', async () => {
   ]);
   expect(office.docs.records('d1')).toHaveLength(501);
   expect(fs.readFileSync(retryPath)).toEqual(Buffer.from(retryBytes));
-});
+}, processTimeout);

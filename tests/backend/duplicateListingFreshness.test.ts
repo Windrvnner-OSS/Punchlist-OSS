@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -20,7 +21,7 @@ it('a duplicate check reads the folder as it is now, not as the New deal form la
   const after = val(await office.docs.sameRoom!([copy], ['d1']));
   expect(after[0].files).toBe(before[0].files + 40);
   expect(after[0].matched).toBe(before[0].matched);
-});
+}, processTimeout);
 
 it('counts a folder afresh on every scan', async () => {
   const { root, vdr } = room();
@@ -28,4 +29,4 @@ it('counts a folder afresh on every scan', async () => {
   const first = val(await office.docs.scanFolder(vdr));
   put(vdr, 'Late/Added.pdf', 'late');
   expect(val(await office.docs.scanFolder(vdr)).files).toBe(first.files + 1);
-});
+}, processTimeout);

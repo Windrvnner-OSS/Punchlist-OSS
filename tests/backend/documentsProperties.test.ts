@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
@@ -71,7 +72,7 @@ it.each(['room file', 'attachment'])('retries a failed metadata byte read for a 
   expect(val(await office.docs.freshen!('d1'))).toBe('running');
   await office.docs.settled('d1');
   expect(properties()).toEqual(parts);
-});
+}, processTimeout);
 
 it('does not retry an attachment after its properties settle empty', async () => {
   const root = tmp();
@@ -80,7 +81,7 @@ it('does not retry an attachment after its properties settle empty', async () =>
   const { docId } = val(await office.docs.attach('d1', { name, bytes: encryptedOfficePackage() }));
   expect(office.docs.records('d1').find((doc) => doc.docId === docId)?.properties).toEqual({});
   expect(val(await office.docs.freshen!('d1'))).toBe('unknown');
-});
+}, processTimeout);
 
 it('does not settle properties for a different file that replaced the listed bytes', async () => {
   const root = tmp();
@@ -106,7 +107,7 @@ it('does not settle properties for a different file that replaced the listed byt
   } finally {
     replace.mockRestore();
   }
-});
+}, processTimeout);
 
 it('does not queue metadata work for an attachment with different bytes at its saved path', async () => {
   const root = tmp();
@@ -125,4 +126,4 @@ it('does not queue metadata work for an attachment with different bytes at its s
     blocked.mockRestore();
     await office.docs.settled('d1');
   }
-});
+}, processTimeout);

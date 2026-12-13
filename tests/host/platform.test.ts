@@ -75,7 +75,7 @@ it('dedupes OneDrive folder candidates by case even without Windows registry dis
   const env = { OneDriveCommercial: path.dirname(first), OneDrive: path.dirname(alias) };
   const install = resolveInstall({ appData: root, env, platform: 'linux' });
   expect(await install.findTeamFolders()).toEqual([first]);
-});
+}, processTimeout);
 
 it('reads the Windows machine id and user SID, and gives nothing rather than fail', () => {
   const run = (file: string) => file === 'reg' ? '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    1b2c-33\r\n' : '"pc\\jdoe","S-1-5-21-1-2-3-1001"\r\n';
@@ -136,4 +136,4 @@ it('rejects an incomplete team folder list when a candidate cannot be read', asy
   } finally {
     read.mockRestore();
   }
-});
+}, processTimeout);

@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { keepFamily } from './docsKit';
 import { describe, it, expect, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
@@ -322,4 +323,4 @@ it('distinguishes readable scans, protected PDFs and undescribed documents', asy
   });
   const restarted = pc(root, 'office');
   expect(val(await restarted.docs.list!('d1'))).toEqual(listed);
-});
+}, processTimeout);

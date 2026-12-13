@@ -115,7 +115,7 @@ it.each(['xls', 'ods'])('refuses a %s log read-back that lost a character withou
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 it('restores export text that OpenDocument cannot carry', async () => {
   const converter = Object.assign(async () => '', { id: 'test', workbook: async () => book() });
