@@ -154,7 +154,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A prompt assumes no kind of deal and no role in it: it says "deal", "transaction" and "outside advisor",
   never a sector, a financing form or a worked example from one deal type. The sponsor lookup in key information is a
   recorded input and stays (#2366).
-- Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
+- Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38). Where two deals come to share one file (two PCs linked it before syncing), only the deal with the lowest id updates it; an update for another deal is refused and asks for a different file (#742).
 - `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
   imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
   folder or records a move of the linked log (#1739).

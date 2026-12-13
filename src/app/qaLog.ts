@@ -27,6 +27,7 @@ import { qaLogFolderKey, qaLogPath, qaLogPlace, sameLogFile } from '../domain/qa
 import { questionsSheet, suggestMapping, type Mapping } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
+import { fileOwnedByOther } from './commands/qaLogs';
 import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
 /** a log's name: its file's name without the extension */
@@ -212,6 +213,9 @@ async function writeQaLog(
   // Read a fresh baseline on each retry, including any export recorded while the workbook was busy.
   const log = logOf(store, dealId);
   if (!log || !sameLogLink(log, linked)) return ok(changedLog);
+  // #742: a file two deals came to share is written only by the one that keeps it
+  const owned = fileOwnedByOther(store.get(), dealId, log);
+  if (owned) return fail(rejected(owned));
   return writeLogFile(store, dealId, place, files, log, control.limits.recordTries);
 }
 
