@@ -9,8 +9,14 @@ const unused = () => { throw new Error('not used by a recheck'); };
 it('asks the meaning index once however many documents the deal holds', async () => {
   const calls = { needs: 0, missing: 0 };
   const search = {
-    needs: async () => { calls.needs++; return false; },
-    missing: async (_deal: string, docIds: readonly string[]) => { calls.missing++; return docIds.slice(0, 1); },
+    needs: async () => {
+      calls.needs++;
+      return false;
+    },
+    missing: async (_deal: string, docIds: readonly string[]) => {
+      calls.missing++;
+      return docIds.slice(0, 1);
+    },
   } as unknown as MeaningSearch;
   const inventory = Array.from({ length: 2000 }, (_, n) => ({
     docId: `doc_${n}`, folder: n === 0 ? '/vdr/Open' : '/vdr/Done', rel: `f${n}.pdf`, name: `f${n}.pdf`,
