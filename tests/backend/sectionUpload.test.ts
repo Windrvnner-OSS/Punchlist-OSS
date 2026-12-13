@@ -23,7 +23,7 @@ it('#49 a section is stored as its own file, cut from the verified bytes of the 
     docs: { wanted: async () => [source] }, keeper: keeper as never,
   }, () => undefined);
   await load('d1', [{ docId: 'doc_a', section: { from: 191, to: 390 } }], 'model');
-  expect(stored.map((doc) => doc.variant)).toEqual(['p191-390']);
+  expect(stored).toHaveLength(1);
   const cut = await PDFDocument.load(await stored[0].read());
   expect(cut.getPageCount()).toBe(200);
   expect(cut.getPage(0).getWidth()).toBe(291);
@@ -31,4 +31,18 @@ it('#49 a section is stored as its own file, cut from the verified bytes of the 
   stored.length = 0;
   await load('d1', [{ docId: 'doc_a' }], 'model');
   expect(stored.map((doc) => doc.variant)).toEqual([undefined]);
+});
+
+it('#49 a section is stored under a name the store keeper recognizes', async () => {
+  const whole = await numberedPdf(450);
+  const source: WantedDoc = { docId: 'doc_a', name: 'Report.pdf', read: async () => whole };
+  const stored: WantedDoc[] = [];
+  const keeper = { ensure: async (docs: WantedDoc[]) => {
+    stored.push(...docs);
+    return Object.fromEntries(docs.map((doc) => [doc.docId, `file:${doc.docId}`]));
+  } };
+  const docs = { wanted: async () => [source] };
+  const { load } = modelSourceLoading({ docs, keeper: keeper as never }, () => undefined);
+  await load('d1', [{ docId: 'doc_a', section: { from: 191, to: 390 } }], 'model');
+  expect(stored[0].variant).toMatch(/^[0-9a-f]{64}$/);
 });

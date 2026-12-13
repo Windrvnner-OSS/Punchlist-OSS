@@ -66,10 +66,11 @@ export const MarkItems = defineAction({
   input: inputSchema,
   async run(store, input) {
     const { dealId, itemId } = input;
-    const mark = selectedResolution(input, store.get().questions);
-    if (!mark.ok) return mark;
+    // The deal is loaded first: a response's mark is read from the question, which is there once its deal is.
     const deal = await readDeal(store, dealId);
     if (!deal.ok) return deal;
+    const mark = selectedResolution(input, store.get().questions);
+    if (!mark.ok) return mark;
     const item = resolutionItem(store.get(), dealId, itemId);
     if (!item.ok) return item;
     const source = mark.value?.status === 'resolved' ? mark.value.source : undefined;

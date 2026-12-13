@@ -29,11 +29,11 @@ function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
   };
 }
 
-/** #49: A section of a PDF is its own stored file, keyed by its pages, cut from the same verified bytes. */
+/** #49: A section of a PDF is its own stored file, keyed by a hash of its pages, cut from the verified bytes. */
 function wantedSection(doc: WantedDoc, section?: PageRange): WantedDoc {
   if (!section) return doc;
   return {
-    ...doc, variant: `p${section.from}-${section.to}`,
+    ...doc, variant: sha256(new TextEncoder().encode(`pages ${section.from}-${section.to}`)),
     read: async () => cutPages(await doc.read(), section.from, section.to),
   };
 }

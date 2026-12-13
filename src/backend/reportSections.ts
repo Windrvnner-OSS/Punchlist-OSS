@@ -2,15 +2,19 @@ import type { Cited } from './agentKit';
 import { isTooLong } from './limits';
 import { noted } from '../ports/errorNotes';
 import type { DocRecord } from './documents';
-import { pageSpanOf } from './lenient';
+import { list, pageSpanOf } from './lenient';
 import { SECTION_PAGES, sectionRanges, type PageRange } from './pdfSections';
 import { read } from './reportRead';
 import type { ReadIssue, ReadLine, ReportKit } from './reportTypes';
 
-/** The same page, or range of pages, as the model counted it from 1 in a section, counted in the whole report. */
-function inWholeReport(page: unknown, before: number): unknown {
+/**
+ * The same page, or range of pages, as the model counted it from 1 in a section of `length` pages, counted in the
+ * whole report. A page outside the section is no page of the report, so it is left out for the check to refuse.
+ */
+function inWholeReport(page: unknown, before: number, length: number): unknown {
   const span = pageSpanOf(page);
   if (!span) return page;
+  if (span.from < 1 || span.to < span.from || span.to > length) return undefined;
   return span.from === span.to ? span.from + before : `${span.from + before}-${span.to + before}`;
 }
 
@@ -20,7 +24,10 @@ export function sectionKit(k: ReportKit, section: PageRange): ReportKit {
     ...k,
     send: (rec, share, tier) => k.send(rec, share, tier, { dealId: k.dealId, rec, section }),
     fit: (text, cited, sent) => {
-      const counted = cited?.map((c: Cited) => ({ ...c, page: inWholeReport(c.page, section.from - 1) }));
+      const length = section.to - section.from + 1;
+      const counted = (list(cited) as Cited[]).map((c) => ({
+        ...c, page: inWholeReport(c.page, section.from - 1, length),
+      }));
       return k.fit(text, counted, sent);
     },
   };
@@ -64,8 +71,9 @@ export async function readInSections(k: ReportKit, rec: DocRecord, before: ReadL
   const lines: ReadLine[] = [];
   for (const section of sectionRanges(rec.pages ?? 0)) {
     const got = await read(sectionKit(k, section), rec, before, last).catch((e) => tooLongIsNull(e, rec, section));
-    if (got === null || got === 'lost' || got === 'not') return got;
-    lines.push(got);
+    if (got === null || got === 'lost') return got;
+    // A section that is no report (a cover, a table of contents) does not decide for the sections that are one.
+    if (got !== 'not') lines.push(got);
   }
-  return joined(rec, lines);
+  return lines.length ? joined(rec, lines) : 'not';
 }

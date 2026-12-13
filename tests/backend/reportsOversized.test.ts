@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 import { processDeadlines } from '../setup/processDeadlines';
+import { sectionKit } from '../../src/backend/reportSections';
 import { sweep, type Issue, type Known, type ReportLine } from '../../src/backend/reports';
 import { ISSUES, kit, raisedTitles, room } from './reportsFixtures';
 
@@ -15,7 +16,9 @@ const tooLong = () => Object.assign(new Error(message), { code: 'toolong' });
  * A report of 450 pages that the service refuses when it is sent whole and reads when it is sent in sections.
  * `refuse` says which sections it refuses as well.
  */
-function oversized(refuse: (section: string) => boolean = () => false, name = NAME) {
+function oversized(
+  refuse: (section: string) => boolean = () => false, name = NAME, say: (section: string) => unknown = () => undefined,
+) {
   const docs = room().filter((d) => d.name === name).map((d) => ({ ...d, pages: PAGES }));
   const log: ReportLine[] = [];
   const findings = new Map<string, Known & { issue?: Issue }>();
@@ -24,7 +27,7 @@ function oversized(refuse: (section: string) => boolean = () => false, name = NA
     if (kind !== 'report' && kind !== 'reportLook') return undefined;
     const section = /pages (\d+-\d+) of \d+/.exec(prompt)?.[1] ?? 'whole';
     asked.push(kind === 'reportLook' ? `look ${section}` : section);
-    return section === 'whole' || refuse(section) ? tooLong() : undefined;
+    return section === 'whole' || refuse(section) ? tooLong() : say(section);
   };
   const made = kit(docs, { log, findings, answer });
   const send = made.k.send;
@@ -83,5 +86,37 @@ describe('#49 an advisor report too long for the model is read in sections, not 
     expect(raisedTitles(findings).length).toBeGreaterThan(0);
     expect(log.filter((line) => line.read)).toHaveLength(0);
     expect(log.filter((line) => line.tried)).toHaveLength(1);
+  });
+
+  it('a section that is not a report does not decide for the others', async () => {
+    const { k, findings, log } = oversized(() => false, NAME, (s) => s === '1-200' ? { report: false } : undefined);
+    await sweep(k);
+    expect(raisedTitles(findings).length).toBeGreaterThan(0);
+    // the first section is no report, so two sections were read as one
+    expect(log.flatMap((line) => line.read ? [line.read.sections] : [])).toEqual([2]);
+  });
+});
+
+describe('#49 a section\'s citations are counted back into the whole report', () => {
+  const section = { from: 191, to: 390 };
+  const fitted: unknown[] = [];
+  const whole = {
+    dealId: 'd1', send: async () => null,
+    fit: async (text: string, cited: { page?: unknown }[] | undefined) => {
+      fitted.push(...(cited ?? []).map((c) => c.page));
+      return { text, sources: [], invalid: [] };
+    },
+  } as never;
+
+  it('a single citation, not in a list, is counted like any other', async () => {
+    fitted.length = 0;
+    await sectionKit(whole, section).fit('t', { doc: 'd', page: 30 } as never, [] as never);
+    expect(fitted).toEqual([220]);
+  });
+
+  it('a page outside the section is not a page of the whole report', async () => {
+    fitted.length = 0;
+    await sectionKit(whole, section).fit('t', [{ page: 0 }, { page: 201 }, { page: '5-250' }] as never, [] as never);
+    expect(fitted).toEqual([undefined, undefined, undefined]);
   });
 });
