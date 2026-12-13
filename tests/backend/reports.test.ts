@@ -325,6 +325,21 @@ describe('third-party reports at deal scale', () => {
     expect(ask).not.toContain(SCOPE);
   });
 
+  it('tells the model a term the advisor only records is a description, not an issue, in general words', async () => {
+    const docs = room().filter((d) => d.name === 'Phase I Environmental Site Assessment.pdf');
+    const { k, calls } = kit(docs);
+    await sweep(k);
+    const ask = calls.find((c) => c.kind === 'report')!.prompt;
+    const from = ask.indexOf('A term, figure');
+    const rule = ask.slice(from, ask.indexOf('it is an issue.', from) + 'it is an issue.'.length);
+    expect(rule).toContain('only records')
+    expect(rule).toContain('is a description, not an issue');
+    expect(rule).toContain('limits, ends or exposes the deal');
+    // general to any deal: no figures, dates or months from any test deal
+    expect(rule).not.toMatch(/\d|January|February|March|April|June|July|August|September|October|November|December/);
+    expect(ask).toContain('Where it is unclear whether something is an issue, list it.');
+  });
+
   it('keeps the issue title, body and advisor as the model wrote them, spacing and all (#1215)', async () => {
     const docs = room().filter((d) => d.name === 'Legal Due Diligence Report.pdf');
     const issue = (prompt: string) => ({

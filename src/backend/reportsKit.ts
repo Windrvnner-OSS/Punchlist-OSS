@@ -30,6 +30,13 @@ import type { Known, Issue } from './reports';
 /** sentences of one paragraph, written out for the model */
 const sentences = (...parts: string[]) => parts.join(' ');
 
+/** a term the advisor only records is a description, not an issue; one they say bites is still raised */
+const RECORDED_TERMS = sentences(
+  'A term, figure, date or condition the advisor only records, with no problem, risk, concern, consequence or',
+  'action attached by the advisor, is a description, not an issue.',
+  'If the advisor says it limits, ends or exposes the deal, or needs a response, it is an issue.',
+);
+
 /** the opening of the prompt: what to list, and what to leave out */
 function issuesAsk(k: ReportKit, id: string) {
   const what = sentences(
@@ -40,6 +47,7 @@ function issuesAsk(k: ReportKit, id: string) {
     'Leave out notes on the limits of the advisor’s own work, such as what they could not verify because of their',
     'scope or method ("as this was desktop research we could not verify the soil quality"),',
     'and their plain description of the deal.',
+    RECORDED_TERMS,
   );
   const how = sentences(
     'Write each issue up as a finding: a one-line "title",',
