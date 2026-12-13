@@ -39,7 +39,7 @@ function issuesAsk(k: ReportKit, id: string) {
     'Where it is unclear whether something is an issue, list it.',
     'Leave out notes on the limits of the advisor’s own work, such as what they could not verify because of their',
     'scope or method ("as this was desktop research we could not verify the soil quality"),',
-    'and their plain description of the project.',
+    'and their plain description of the deal.',
   );
   const how = sentences(
     'Write each issue up as a finding: a one-line "title",',
@@ -120,7 +120,7 @@ export function readAsk(
   { k, s, rec, prior, before }: ReadAt, known: Known[], family: ReturnType<NonNullable<ReportKit['family']>>,
 ) {
   const id = rec.docId;
-  const block = family && (family.prepared?.part.text ?? asData(family.text));
+  const block = family && (family.prepared?.part.text ?? family.text);
   const resolved = !!family?.currentRenditions || !!family?.selected;
   const instructions = resolved
     ? 'Use the current renditions listed in the family block. Issues raised in any listed rendition are current.'

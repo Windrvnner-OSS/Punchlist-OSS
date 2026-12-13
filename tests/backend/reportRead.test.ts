@@ -148,7 +148,7 @@ it.each([false, true])('report and direct check save pieces (rewrite report word
     const complete = s.svc.complete.bind(s.svc);
     s.svc.complete = (input, ...rest) => {
       const prompt = input.prompt
-        .replaceAll('reports by a third-party advisor', 'external advisor reports')
+        .replaceAll('reports by an outside advisor', 'external advisor reports')
         .replaceAll('is a report by an outside advisor', 'was prepared by an external advisor');
       return complete({ ...input, prompt }, ...rest);
     };

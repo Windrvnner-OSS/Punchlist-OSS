@@ -36,7 +36,7 @@ function shownItems(part: WorkstreamItem[]): string {
 
 function workstreamPrompt(part: WorkstreamItem[], workstreams: readonly string[]): string {
   return [
-    'These are items of a due diligence checklist for project-finance deals, each under the heading it sits in.',
+    'These are items of a due diligence checklist for deals, each under the heading it sits in.',
     'Each item starts with its handle in square brackets, such as [W12]; the handle is not part of the item.',
     asData(shownItems(part)),
     '',

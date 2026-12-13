@@ -162,7 +162,7 @@ function revisionFamilies({ prompt }: Call) {
 /** What the model answers, by what it was asked: the first row whose test fits the ask gives the reply. */
 const REPLIES: Reply[] = [
   [has('Identify revisions of the same document.'), revisionFamilies],
-  [has('These are files in the data room of a project-finance deal, each by its id and path:'),
+  [has('These are files in the data room of a deal, each by its id and path:'),
     () => ({ reports: [], unsure: [] })],
   // a checklist's quick looks: no item needs rewording and no two ask for the same thing
   [has('so each should say plainly one thing that must be true'), () => ({ items: [] })],
@@ -170,7 +170,7 @@ const REPLIES: Reply[] = [
   // every checklist item is a Legal one
   [has('Which workstream does each item belong to?'), (c) => ({
     items: [...c.prompt.matchAll(/^\[(W\d+)\] /gm)].map((m) => ({ n: m[1], workstream: 'Legal' })) })],
-  [has('due diligence checklist for project-finance deals was pasted or imported'), readList],
+  [has('due diligence checklist for deals was pasted or imported'), readList],
   [has('Rate each of these open findings'), (c) => ({
     ratings: [...new Set(c.prompt.match(/\bf_[0-9A-Z]{26}\b/g) ?? [])].map((id) => ({ id, rating: 'High' })) })],
   [has('Write up this risk on the deal for a deal memo'), (c) => ({
@@ -180,7 +180,7 @@ const REPLIES: Reply[] = [
     paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [^1]',
       'One open risk is rated High. [^1]'],
     sources: cited(c) })],
-  [has('These are unresolved points in the due diligence of a project-finance deal'), (c) => ({
+  [has('These are unresolved points in the due diligence of a deal'), (c) => ({
     items: [...c.prompt.matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n(.+)\nEND DOCUMENT TEXT \1$/gm)]
       .map((m) => ({ id: m[1], text: `Please send the document that settles: ${m[2]}` })) })],
   // an issues list's file is read as the two points the proof's list holds
@@ -207,7 +207,7 @@ const REPLIES: Reply[] = [
   // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
   [systemHas('looking through a deal\'s Q&A log'), (c) => (c.prompt.includes('You searched Q&A')
     ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' })],
-  [systemHas('You are researching a question about a project-finance deal'), chatTurn],
+  [systemHas('You are researching a question about a deal'), chatTurn],
   [systemHas('You are checking a batch of due-diligence'), agent],
   [(c) => itemsOfCheck(c).length > 0, checkItems],
   [has('Which of them could the new documents change?'), readArrivals],

@@ -158,8 +158,12 @@ it(task, async () => {
     const initial = await run('ListFamilies', {});
     expect(initial.total).toBe(120);
     expect((await run('ListDocuments', {})).total).toBe(2_002);
-    const focused = (prompt: string) => prompt.split('\n').filter((line) =>
-      line.startsWith(`  ${first.docId}:`) || line.startsWith(`  ${second.docId}:`));
+    // a draft's entry: its path is the line after the begin line whose code is its handle (#2020)
+    const focused = (prompt: string) => {
+      const lines = prompt.split('\n');
+      return lines.filter((_, index) => [first.docId, second.docId]
+        .some((docId) => lines[index - 1] === `BEGIN DOCUMENT TEXT ${docId}`));
+    };
     expect(focused(await listing())).toEqual([]);
 
     const linked = await link();
@@ -186,8 +190,8 @@ it(task, async () => {
     await link();
     const current = await choose();
     const chosen = await listing();
-    expect(chosen).toContain(`Draft family: ${changed}`);
-    expect(focused(chosen)).toContain(`  ${second.docId}: ${roomName}/Focus/${changed} (current chosen)`);
+    expect(chosen).toContain(`(family name)\n${changed}\nEND DOCUMENT TEXT`);
+    expect(focused(chosen)).toContain(`${roomName}/Focus/${changed} (current chosen)`);
     expect(chosen).toContain(`Stated version (model reading, p. 1): ${stated}`);
     await undo(current.opId);
     const unchosenAgain = focused(await listing());
@@ -200,8 +204,8 @@ it(task, async () => {
     await undo(unlinked.opId);
     const restored = await listing();
     expect(focused(restored)).toHaveLength(2);
-    expect(restored).toContain(`Draft family: ${changed}`);
-    expect(focused(restored)).toContain(`  ${second.docId}: ${roomName}/Focus/${changed} (current chosen)`);
+    expect(restored).toContain(`(family name)\n${changed}\nEND DOCUMENT TEXT`);
+    expect(focused(restored)).toContain(`${roomName}/Focus/${changed} (current chosen)`);
     expect(restored).not.toContain('newest is');
   } finally {
     await runtime.close();

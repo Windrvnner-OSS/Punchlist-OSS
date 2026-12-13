@@ -195,7 +195,7 @@ describe('answers', () => {
       // plain symbols, no LaTeX
       expect(s.turns[0].system).toContain(
         'A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out ' +
-          'in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX',
+          'in words, like this: "revenue − costs = 41.2m − 31.2m = 10.0m". No LaTeX',
       );
     },
   );
