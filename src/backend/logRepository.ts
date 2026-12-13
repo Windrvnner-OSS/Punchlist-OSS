@@ -381,20 +381,6 @@ export class LogRepository implements Repository {
     return /-[A-Za-z0-9_]+-\d{4}$/.test(pc) ? GLOBAL : m[1];       // (an install id ends in 12 characters, never in a number of 4)
   }
   private isRead(scope: string) { return this.allRead || this.readScopes.has(scope); }
-  /**
-   * The shared folder's names, listed once for a background pass over the deals instead of once for each deal (#2275).
-   * A pass that stops, or finishes, drops them, and the next pass lists again; a file that appears meanwhile is read
-   * at the next look. Null when the folder cannot be listed: each deal then lists it for itself and fails as before.
-   */
-  private passNames: string[] | null = null;
-  private listNames(): string[] | null {
-    try {
-      return this.o.shared.list();
-    } catch (error) {
-      noted(error, 'listing the Punchlist folder for a background read'); /* each deal lists it for itself */
-      return null;
-    }
-  }
   /** Read one deal's files in the background, then the next, until every deal has been read. */
   private nextStep() {
     if (this.stepTimer || this.closed) return;
@@ -402,13 +388,12 @@ export class LogRepository implements Repository {
     this.stepTimer = setTimeout(() => {
       this.stepTimer = null; if (this.closed) return;
       const scope = this.pending[0];
-      this.passNames ??= this.listNames();
       // A deal that cannot be read just now (the folder cannot be listed, or one of its files will not open) goes to the back
       // and the next is read. Once every deal left has failed in a row, they are tried again on the next look (the watch, or
       // a read that needs one), not in a busy loop.
-      if (scope !== undefined && !this.readScope(scope, this.passNames ?? undefined)) {
+      if (scope !== undefined && !this.readScope(scope)) {
         this.pending = [...this.pending.filter((x) => x !== scope), scope];
-        if (++this.misses >= this.pending.length) { this.misses = 0; this.passNames = null; return; }
+        if (++this.misses >= this.pending.length) { this.misses = 0; return; }
       } else this.misses = 0;
       if (this.watchers.size) this.tellSync();                          // a clash in that deal shows as soon as it is read
       this.nextStep();
@@ -417,7 +402,7 @@ export class LogRepository implements Repository {
   }
   private finishReading() {
     if (this.allRead) return;
-    this.allRead = true; this.pending = []; this.passNames = null;
+    this.allRead = true; this.pending = [];
     const released = this.letGoStuck();                                // a line is judged once the deals it touches are read (see judged)
     this.doneReading();
     this.tell(released);
