@@ -29,6 +29,15 @@ test('no Undo handle is offered for a write that has none or changed nothing', (
   expect(json(unchanged).data).toEqual({ opId: 'op_2', unchanged: true });
 });
 
+test('a write shows every record it affected, with revisions, in the JSON data', () => {
+  const affected = [
+    { kind: 'finding' as const, id: 'f_1', rev: 3 },
+    { kind: 'question' as const, id: 'q_1', rev: null, removed: true as const },
+  ];
+  const written = ok({ kind: 'command' as const, opId: 'op_1', affected });
+  expect(json(written).data).toMatchObject({ opId: 'op_1', affected });
+});
+
 test('text keeps nested values of a row as JSON instead of dropping them', () => {
   const data = { items: [{ id: 'c_1', alternatives: [{ by: 'A' }, { by: 'B' }] }], page: 1, pages: 1, total: 1 };
   const text = render('conflicts', deal, ok({ kind: 'action' as const, data }), 'text').text;
