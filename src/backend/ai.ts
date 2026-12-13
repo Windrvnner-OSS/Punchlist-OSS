@@ -535,6 +535,8 @@ interface MarkEvidence {
 interface Owed extends MarkEvidence {
   finding: string;
   why: string;
+  /** the mark is for a finding a person closed, which a check of it may mark (#54) */
+  closedToo?: true;
 }
 /** That everything on a deal was checked: by the first pass getting to the end for the first time, or by a check of everything, quick or deep. */
 interface FullCheck { mode: 'first' | 'quick' | 'deep'; items: number; findings: number; sample?: { size: number; overturned: number } }
@@ -3454,7 +3456,7 @@ export function nodeAi(o: AiOptions) {
   async function mark(id: string, why: string, evidence: MarkEvidence = {}, closedToo = false): Promise<boolean> {
     const r = await tryMark(id, why, evidence, true, closedToo);
     if (r.kind === 'waits') {
-      await owe(r.dealId, { finding: id, why, ...evidence });
+      await owe(r.dealId, { finding: id, why, ...evidence, ...(closedToo ? { closedToo } : {}) });
       return false;
     }
     return r.kind === 'marked';
@@ -3486,7 +3488,7 @@ export function nodeAi(o: AiOptions) {
   async function payOwed(dealId: string, marked: string[]) {
     for (const owed of owedOf(await lines(dealId))) {
       const { finding, why, round } = owed;
-      const result = await tryMark(finding, why, owed);
+      const result = await tryMark(finding, why, owed, true, owed.closedToo === true);
       if (result.kind === 'waits') continue;
       if (result.kind === 'marked' && !marked.includes(finding)) marked.push(finding);
       await say(dealId, { paid: { finding, why, ...(round ? { round } : {}) } });
@@ -3714,21 +3716,25 @@ export function nodeAi(o: AiOptions) {
       // In a round the finding's id is fixed by the round, so two PCs that raise it write one record. One
       // already there (raised by another PC, or by this one before a restart) is named, not written again.
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
+      let closedAtFixedId: string | undefined;
       if (fixed) {
         const mine = latest.get(it.id);
         if (mine?.result === 'finding' && mine.finding && mine.round && round!.def.id === mine.round) {
           return write(mine.finding);
         }
         const had = checkedRecords(await settled(() => o.repo.get('finding', fixed)));
-        if (had) return write(fixed);
+        // #53: a closed finding keeps its issue, so a new problem is raised beside it, not attached to it.
+        if (had && (had.envelope.data as { status?: string }).status !== 'closed') return write(fixed);
+        if (had) closedAtFixedId = fixed;
       }
       await guards.get(dealId)?.();
-      const id = fixed ?? `f_${(o.newId ?? ulid)()}`;
+      const id = (closedAtFixedId ? undefined : fixed) ?? `f_${(o.newId ?? ulid)()}`;
       // A closed finding keeps its issue. The new one names the earlier finding.
+      const earlier = same?.state === 'closed' ? same.id : closedAtFixedId;
       const data = {
         ...aiFindingData(dealId, id, clock(), { ...f, workstream: f.workstream || checklistWorkstream(it) }),
         itemId: it.id,
-        ...(same?.state === 'closed' ? { earlier: same.id } : {}),
+        ...(earlier ? { earlier } : {}),
       };
       const w = await o.repo.transaction({
         writes: [{ kind: 'finding', id, data, expectedRev: null }], index: { dealId, add: [{ kind: 'finding', id }] },
