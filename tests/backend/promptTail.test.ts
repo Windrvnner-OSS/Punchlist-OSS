@@ -6,7 +6,8 @@ import { promptTail } from '../../src/backend/agentPrompts';
 import type { AgentKit, Ask, Sent } from '../../src/backend/agentKit';
 import { ITEM, agent, answerOf, find, folder, kitWith, question } from './agentCheckToolsKit';
 
-const unfenced = (text: string) => text.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<fence>');
+const FENCE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+const unfenced = (text: string) => text.replace(FENCE, '<fence>');
 
 /** a stand-in for the part of an answer's run that the prompt tail reads */
 const runWith = (opened: string[], whole: boolean, notes = '') => ({
@@ -49,13 +50,90 @@ describe('promptTail', () => {
     const heading = promptTail(runWith([], true) as never, {
       docLine: () => '', listing: '', showListing: true, research: '', turnLine: 'Turn.',
     });
-    expect(heading).toBe('2 document journal lines could not be read.\n\nGiven to you whole with this message:\n\n\n\n\nTurn.');
+    expect(heading).toBe(
+      '2 document journal lines could not be read.\n\nGiven to you whole with this message:\n\n\n\n\nTurn.',
+    );
   });
 });
 
 describe('the chat and check prompts are what they were', () => {
-  const CHECK = ["Items:\ni_aaaaaaaaaaaaaaaaaaaaaaaa: Credit agreement\n\n\n\nThis is turn 1 of at most 6.", "Items:\ni_aaaaaaaaaaaaaaaaaaaaaaaa: Credit agreement\n\nWhat you have done so far:\n1. You searched for “lock-up”: 0 documents.\nNo document answers to these words.\n\nThis is turn 2 of at most 6.", "Items:\ni_aaaaaaaaaaaaaaaaaaaaaaaa: Credit agreement\n\nWhat you have done so far:\n1. You searched for “lock-up”: 0 documents.\nNo document answers to these words.\n\n2. Folder “Finance”.\nSubfolders:\n  Finance/Facilities — 2 documents\nFiles:\nBEGIN DOCUMENT TEXT <fence>\n  Finance/Credit Agreement.pdf — Senior facility, lock-up ratio 1.25x\nEND DOCUMENT TEXT <fence>\n\nThis is turn 3 of at most 6."];
-  const CHAT = ["About the deal.\nEarlier in this conversation:\nEarlier talk.\n\nQuestion: What is open?\n\n\n\nThis is turn 1 of at most 6.", "About the deal.\nEarlier in this conversation:\nEarlier talk.\n\nQuestion: What is open?\n\nWhat you have done so far:\n1. There is no tool:\nBEGIN DOCUMENT TEXT <fence>\nfind\nEND DOCUMENT TEXT <fence>\nUse \"search\", \"read\", \"folder\" or \"brief\", or answer.\n\nThis is turn 2 of at most 6.", "About the deal.\nEarlier in this conversation:\nEarlier talk.\n\nQuestion: What is open?\n\nWhat you have done so far:\n1. There is no tool:\nBEGIN DOCUMENT TEXT <fence>\nfind\nEND DOCUMENT TEXT <fence>\nUse \"search\", \"read\", \"folder\" or \"brief\", or answer.\n\n2. There is no tool:\nBEGIN DOCUMENT TEXT <fence>\nopen_folder\nEND DOCUMENT TEXT <fence>\nUse \"search\", \"read\", \"folder\" or \"brief\", or answer.\n\nThis is turn 3 of at most 6."];
+  const CHECK = [
+    'Items:\n'
+    + 'i_aaaaaaaaaaaaaaaaaaaaaaaa: Credit agreement\n'
+    + '\n'
+    + '\n'
+    + '\n'
+    + 'This is turn 1 of at most 6.',
+    'Items:\n'
+    + 'i_aaaaaaaaaaaaaaaaaaaaaaaa: Credit agreement\n'
+    + '\n'
+    + 'What you have done so far:\n'
+    + '1. You searched for “lock-up”: 0 documents.\n'
+    + 'No document answers to these words.\n'
+    + '\n'
+    + 'This is turn 2 of at most 6.',
+    'Items:\n'
+    + 'i_aaaaaaaaaaaaaaaaaaaaaaaa: Credit agreement\n'
+    + '\n'
+    + 'What you have done so far:\n'
+    + '1. You searched for “lock-up”: 0 documents.\n'
+    + 'No document answers to these words.\n'
+    + '\n'
+    + '2. Folder “Finance”.\n'
+    + 'Subfolders:\n'
+    + '  Finance/Facilities — 2 documents\n'
+    + 'Files:\n'
+    + 'BEGIN DOCUMENT TEXT <fence>\n'
+    + '  Finance/Credit Agreement.pdf — Senior facility, lock-up ratio 1.25x\n'
+    + 'END DOCUMENT TEXT <fence>\n'
+    + '\n'
+    + 'This is turn 3 of at most 6.',
+  ];
+  const CHAT = [
+    'About the deal.\n'
+    + 'Earlier in this conversation:\n'
+    + 'Earlier talk.\n'
+    + '\n'
+    + 'Question: What is open?\n'
+    + '\n'
+    + '\n'
+    + '\n'
+    + 'This is turn 1 of at most 6.',
+    'About the deal.\n'
+    + 'Earlier in this conversation:\n'
+    + 'Earlier talk.\n'
+    + '\n'
+    + 'Question: What is open?\n'
+    + '\n'
+    + 'What you have done so far:\n'
+    + '1. There is no tool:\n'
+    + 'BEGIN DOCUMENT TEXT <fence>\n'
+    + 'find\n'
+    + 'END DOCUMENT TEXT <fence>\n'
+    + 'Use "search", "read", "folder" or "brief", or answer.\n'
+    + '\n'
+    + 'This is turn 2 of at most 6.',
+    'About the deal.\n'
+    + 'Earlier in this conversation:\n'
+    + 'Earlier talk.\n'
+    + '\n'
+    + 'Question: What is open?\n'
+    + '\n'
+    + 'What you have done so far:\n'
+    + '1. There is no tool:\n'
+    + 'BEGIN DOCUMENT TEXT <fence>\n'
+    + 'find\n'
+    + 'END DOCUMENT TEXT <fence>\n'
+    + 'Use "search", "read", "folder" or "brief", or answer.\n'
+    + '\n'
+    + '2. There is no tool:\n'
+    + 'BEGIN DOCUMENT TEXT <fence>\n'
+    + 'open_folder\n'
+    + 'END DOCUMENT TEXT <fence>\n'
+    + 'Use "search", "read", "folder" or "brief", or answer.\n'
+    + '\n'
+    + 'This is turn 3 of at most 6.',
+  ];
 
   it('the check agent\'s three turns', async () => {
     const { kit, seen } = kitWith((n) => (n === 1 ? find('lock-up') : n === 2 ? folder('Finance')
@@ -69,7 +147,11 @@ describe('the chat and check prompts are what they were', () => {
     const base = kitWith(() => null).kit as AgentKit;
     const reply = (n: number) => (n === 1 ? { tool: 'find', query: 'lock-up' } : n === 2
       ? { tool: 'open_folder', folder: 'Finance' } : { text: [[{ sentence: 'Done.', absent: true }]], sources: [] });
-    const kit = { ...base, askJson: async (ask: Ask) => { prompts.push(ask.prompt); return reply(prompts.length); } } as AgentKit;
+    const askJson = async (ask: Ask) => {
+      prompts.push(ask.prompt);
+      return reply(prompts.length);
+    };
+    const kit = { ...base, askJson } as AgentKit;
     await chatAgent(kit, { turns: 6 }).answer({
       deals: ['d1'], withDeal: false, model: 'standard', message: 'What is open?', about: 'About the deal.',
       history: 'Earlier talk.', must: {},
