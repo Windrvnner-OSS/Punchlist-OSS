@@ -19,7 +19,7 @@ it('a gap whose need changed after the preview is not logged with the obsolete D
   const gap = (need: string) => async () => ok([{ id, text, need, result: 'gap' as const, docs: [] }]);
   store.services.ai.checklist = gap('A signed December insurance certificate');
   await store.refreshChecklist(dealId, true);
-  store.services.ai.phrase = vi.fn(async ({ items }) => ok(items.map((p) => `Please provide: ${p.need}`)));
+  store.services.ai.phrase = vi.fn(async ({ items }) => ok(items.map((p: { need: string }) => `Please provide: ${p.need}`)));
   store.services.ai.askedAlready = async () => ok(null);
   const preview = resultValue(await PreviewUnresolved.run(store, { dealId }));
   expect(preview.points.map((p) => p.text)).toEqual(['Please provide: A signed December insurance certificate']);
@@ -43,7 +43,7 @@ it('control: with the gap unchanged the previewed question is logged', async () 
     { id, text, need: 'A signed December insurance certificate', result: 'gap' as const, docs: [] },
   ]);
   await store.refreshChecklist(dealId, true);
-  store.services.ai.phrase = vi.fn(async ({ items }) => ok(items.map((p) => `Please provide: ${p.need}`)));
+  store.services.ai.phrase = vi.fn(async ({ items }) => ok(items.map((p: { need: string }) => `Please provide: ${p.need}`)));
   store.services.ai.askedAlready = async () => ok(null);
   const preview = resultValue(await PreviewUnresolved.run(store, { dealId }));
   resultValue(await ApplyUnresolved.run(store, { dealId, points: preview.points, links: [] }));

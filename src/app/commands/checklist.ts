@@ -351,6 +351,20 @@ export function missingItems(state: Pick<State, 'items' | 'firmList' | 'conflict
 }
 
 /**
+ * #91: The deal's items that a swap turned off and a list the deal now uses holds, so a bring-in turns them on.
+ * An item a person turned off has no `offBySwap` mark and stays off (linking design, section 5).
+ */
+export function swappedOffNowWanted(
+  state: Pick<State, 'items' | 'firmList' | 'conflicts'>,
+  deal: { id: string; product?: string; sector?: string; technology?: string },
+): string[] {
+  const wanted = new Set(itemsFor(usableFirm(state), deal).map((w) => key(w.text)));
+  return Object.values(state.items)
+    .filter((it) => it.dealId === deal.id && it.off && it.offBySwap && wanted.has(key(it.text)))
+    .map((it) => it.id);
+}
+
+/**
  * What "Add them" would add on opening a deal's Checklist (section 5, "On opening a deal"): the firm's items the deal is
  * missing. Not offered on a deal marked Closed, one whose items are not loaded in this Store, or one in two versions.
  */
