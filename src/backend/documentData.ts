@@ -61,6 +61,23 @@ export const asRecords = (items: readonly { id: string; text: string }[]): strin
 /** A listed document: its line, and its id when the line alone cannot tell it from another (#2020). */
 export type ListedLine = { text: string; handle?: string };
 
+/** One line per document: the lines that share a handle become one, in the order of the first, their texts joined. */
+export function mergedByHandle(lines: readonly ListedLine[]): ListedLine[] {
+  const merged: ListedLine[] = [];
+  const byHandle = new Map<string, ListedLine>();
+  for (const line of lines) {
+    const same = line.handle === undefined ? undefined : byHandle.get(line.handle);
+    if (same) {
+      same.text += `\n${line.text}`;
+      continue;
+    }
+    const copy = { ...line };
+    if (copy.handle !== undefined) byHandle.set(copy.handle, copy);
+    merged.push(copy);
+  }
+  return merged;
+}
+
 /**
  * Listed documents in order. A document with an id is an entry fenced by that id (`asRecord`), so the id is shown once
  * and under no random code; each run of lines without an id shares one fence, as a whole listing did before (#2020).
