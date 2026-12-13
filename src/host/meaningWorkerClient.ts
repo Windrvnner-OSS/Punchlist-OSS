@@ -8,6 +8,7 @@ import { control, type Control } from '../control';
 import type { MeaningModel } from '../domain/meaningSearch';
 import type { MeaningCandidatePair, MeaningCoverage, MeaningRanking, MeaningSearch } from '../backend/meaningSearch';
 import { errorText, fail } from '../domain/result';
+import { LATE, settledWithin } from './boundedWait';
 
 export interface MeaningWorkerOptions {
   localPath: string;
@@ -161,15 +162,10 @@ class WorkerConnection {
   async close(): Promise<void> {
     this.closing = true;
     this.clearDeadline();
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
     try {
-      const timeout = new Promise<false>((resolve) => {
-        timer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS);
-      });
-      closed = await Promise.race([this.closeGracefully(), timeout]);
+      closed = (await settledWithin(this.closeGracefully(), CLOSE_TIMEOUT_MS)) !== LATE;
     } finally {
-      clearTimeout(timer);
       if (!closed) await this.terminate(searchClosed());
     }
   }
