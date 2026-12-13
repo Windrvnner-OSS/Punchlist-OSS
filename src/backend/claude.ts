@@ -9,6 +9,7 @@
  * The key is given by the caller and never written anywhere. Each tier goes to its own model (`models`); the
  * live tests alone send every tier to the fast model (liveModels in src/backend/model.ts).
  */
+import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
@@ -374,9 +375,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     // restart the conversation is gone, and the app carries on in a new one with the transcript attached.
     async converse(input, report) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
-      let id = input.conversation; let c = id ? talks.get(id) : undefined;
-      if (id && !c) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' });
-      if (!c || !id) { id = `talk_${++talkN}_${Date.now().toString(36)}`; c = { system: input.system, messages: [] }; talks.set(id, c); }
+      const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
+      const fresh = () => ({ system: input.system, messages: [] });
+      const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
       // every tool the model called on the turn before is answered first, as the API requires: with its result, or pointing to
@@ -399,9 +400,14 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
+      talks.set(id, c);
       return {
         text, conversation: id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}),
       };
+    },
+    /** #2275: a conversation the app has finished with is dropped */
+    release(id) {
+      talks.delete(id);
     },
     async upload(file) {
       if (o.transport) return o.transport.upload(file);

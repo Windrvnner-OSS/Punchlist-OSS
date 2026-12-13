@@ -406,7 +406,8 @@ it.each(['converse', 'complete'] as const)(
       const written = log().filter((line) => line.round === SOURCE && line.item);
       expect(written.map((line) => line.item)).toEqual(items.slice(0, -1).map(({ id }) => id));
       expect(service.calls).toHaveLength(2);
-      expect(service.conversations.size).toBe(method === 'converse' ? 2 : 0);
+      // a batch's conversation is released when the batch ends (#2275), so the route shows in how many were begun
+      expect(service.conversationsBegun).toBe(method === 'converse' ? 2 : 0);
     } finally {
       await ai.close();
       vi.useRealTimers();

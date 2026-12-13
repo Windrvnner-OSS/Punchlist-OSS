@@ -51,7 +51,7 @@ it.each([false, true])('supplies permitted original context before backing, orig
   });
   const picks = ['source', 'clean', 'paired', 'standalone', 'unresolved', 'full', 'partial'].map(record);
   const got = await send(picks.map((rec) => ({ dealId: 'deal', rec })), false,
-    { halvings: 0, listed: 0 }, ({ rec }) => rec.rel, 'standard', true);
+    { halvings: 0, listed: 0 }, ({ rec }) => ({ path: rec.rel }), 'standard', true);
   expect(docIds(got.got)).toEqual([
     ...(closed ? [] : ['original']), 'source', 'clean', 'paired', 'standalone', 'full', 'partial',
   ]);

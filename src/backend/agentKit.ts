@@ -1,10 +1,12 @@
 /** What the chat agent (agent.ts) is given: the AI runners it works through, its options and the question. */
+import { control } from '../control';
 import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
+import type { ListedRef } from './recordIds';
 import type { ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
@@ -132,14 +134,14 @@ export interface AgentKit {
   words(text: string): Set<string>;
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
-   * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryPath` to name a clean
-   * draft that was not attached, adding its handle when the displayed path is shared (#1685).
+   * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryRef` to name a clean
+   * draft that was not attached: its path, and its handle when the displayed path is shared (#1685).
    */
   prepareWorkbook?(
     doc: DealDoc, options?: SheetPreviewOptions,
   ): Promise<Result<WorkbookPage>>;
   send(
-    sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, retryRef: (doc: DealDoc) => ListedRef, model: string,
     chatEvidence?: boolean, projectWorkbook?: WorkbookProjection,
   ):
     Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[];
@@ -177,6 +179,8 @@ export interface AgentKit {
    * longer has it.
    */
   talk?(input: TalkAsk, keys: string[], shape: string): Promise<Talked>;
+  /** Optional: the run has finished with a conversation `talk` began, so the service can drop it (#2275). */
+  release?(conversation: string): void;
   /** how to call tools for this model; a turn with tools or results the model refuses throws with `code: 'tools'` */
   toolMode?(model: string): ToolMode;
   /**
@@ -215,6 +219,19 @@ export interface AgentOptions {
    * a conversation never outgrows what one call may send
    */
   compactAt?: number | ((model: string) => number);
+}
+/**
+ * The limits both the chat loop and the check loop run under: what the caller gave, else the control file's (#2275).
+ * The chat adds its own `folderDocs` to them.
+ */
+export function agentLimits(opts: Omit<AgentOptions, 'folderDocs'>) {
+  return {
+    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
+    width: Math.max(1, opts.width ?? control.limits.docsPerCall),
+    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
+    compactAt: (model: string) => (typeof opts.compactAt === 'function'
+      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
+  };
 }
 /**
  * `history` is the conversation's last messages as text; `transcript` all of it, for a compaction; `thread` the

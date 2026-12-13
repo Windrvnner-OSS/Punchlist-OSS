@@ -20,7 +20,7 @@ import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 
 export function conversationTools(
-  service: Partial<Pick<ModelService, 'converse' | 'upload' | 'remove'>>,
+  service: Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'release'>>,
   talk: AgentKit['talk'], stepped: Map<string, ToolMode>, doubted: Set<string>,
   retries: AgentKit['retries'], configured?: ToolMode,
 ): Partial<AgentKit> {
@@ -42,6 +42,7 @@ export function conversationTools(
       transcript: true,
     }) } : {}),
     ...(service.remove ? { drop: (fileId: string) => service.remove!(fileId) } : {}),
+    ...(service.release ? { release: (id: string) => service.release!(id) } : {}),
   };
 }
 
@@ -149,6 +150,8 @@ export class KeptConversation {
     const { thread } = question;
     const was = kit.talk && thread?.model === question.model ? thread : undefined;
     this.id = was && was.tokens < compactAt(question.model) ? was.id : undefined;
+    // #2275: a saved conversation this question does not carry on is finished with
+    if (thread && thread.id !== this.id) kit.release?.(thread.id);
     this.count = new RequestCount(this.id ? was!.tokens : 0);
     this.transcript = kit.talk ? thread?.transcript : undefined;
     this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
@@ -171,7 +174,7 @@ export class KeptConversation {
     const { kit, question } = this.run;
     const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
     if (turn.compact) await this.fit(turn, system, true);
-    else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.forget();
+    else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.release();
     const fresh = !this.id;
     const now = JSON.stringify(turn.files);
     if (fresh) await this.keepTranscript();
@@ -230,7 +233,7 @@ export class KeptConversation {
 
   async refused(turn: Turn, system: string, error: unknown): Promise<void> {
     const fresh = !this.id;
-    this.forget();
+    this.release();
     const fixed = this.fixedTokens(turn, system);
     const entries = this.run.ledger.entries;
     if (entries.length - (this.run.ledger.checkpoint?.covers ?? 0) > 1) {
@@ -259,7 +262,7 @@ export class KeptConversation {
     const trigger = Math.min(this.compactAt(question.model), inputLimit);
     const now = JSON.stringify(turn.files);
     if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
-    this.forget();
+    this.release();
     if (kept) await this.keepTranscript();
     const freshSize = () => systemTokens(system) + this.messageTokens(this.message(turn, true, now));
     const fresh = freshSize();
@@ -416,11 +419,11 @@ export class KeptConversation {
     if (code === SOURCE_GONE) {
       this.alreadyMissing = new Set(turn.preparation.missing.keys());
       if ((error as { allGone?: boolean }).allGone) {
-        this.forget();
+        this.release();
         this.unreadWhy = error as Error;
         return null;
       }
-      this.forget();
+      this.release();
       return this.ask(turn, tried);
     }
     // tool results refused: sent as a message, in the same conversation. A 500 may be a passing error rather than a
@@ -436,25 +439,27 @@ export class KeptConversation {
       // tool calls refused: the JSON block, in a new conversation
       this.mode = 'inline';
       kit.steppedDown?.(question.model, this.mode);
-      this.forget();
+      this.release();
       return this.ask(turn, tried);
     }
     if (!fresh && curable(error) && tried < (kit.retries?.() ?? 0)) {
       // a passing failure inside the conversation (decisions: Retries): the service may already hold the failed turn,
       // so it is asked again as a new conversation, in full, as when the service has lost one; that one is retried as
       // any call is, counting the tries made here, and only while the retry policy has retries (none when set to 0)
-      this.forget();
+      this.release();
       return this.ask(turn, tried + 1, (error as { reason?: string } | null)?.reason);
     }
     if ((code !== 'gone' && code !== 'toolong') || fresh) throw error;
     // no longer kept, or grown past what one call may send: compacted into a new one
-    this.forget();
+    this.release();
     return this.ask(turn, tried);
   }
 
-  /** start a new conversation at the next turn */
-  private forget(): void {
+  /** the run has finished with the conversation: the service may drop it, and the next turn starts a new one */
+  release(): void {
+    const finished = this.id;
     this.id = undefined;
+    if (finished) this.run.kit.release?.(finished);
     this.count.reset();
     this.calls = [];
   }

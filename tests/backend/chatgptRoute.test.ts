@@ -77,6 +77,17 @@ describe('the ChatGPT account route', () => {
     expect(posts(server).at(-1)!.body.instructions).toBe('Reply as JSON.');
   });
 
+  it('a released conversation is gone, and releasing one it does not hold does nothing (#2275)', async () => {
+    const { s } = service([]);
+    const first = await s.converse!({ model: 'standard', prompt: 'one' });
+    s.release!('talk_unknown');
+    const again = s.converse!({ model: 'standard', prompt: 'two', conversation: first.conversation });
+    await expect(again).resolves.toBeTruthy();
+    s.release!(first.conversation);
+    await expect(s.converse!({ model: 'standard', prompt: 'three', conversation: first.conversation }))
+      .rejects.toMatchObject({ code: 'gone' });
+  });
+
   it('says a conversation is gone when this app does not hold it, so the app starts a new one', async () => {
     const { s } = service([]);
     await expect(s.converse!({ model: 'standard', prompt: 'hi', conversation: 'talk_unknown' }))

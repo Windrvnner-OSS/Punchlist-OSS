@@ -7,7 +7,7 @@ import { sharedLists } from './affectsText';
 import { checkText, HEADINGS_NOTE } from './agentCheck';
 import { UNIT_RULE, UNIT_SHAPE } from './citationUnits';
 import type { ChangeList } from './convert';
-import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
+import { asData, asRecords, asStableData, ID_ON_MARKERS, listedEntries, mergedByHandle } from './documentData';
 import { AI_DRAFTED } from './qaRow';
 import { checklistPlaces, type Seen } from './ownReads';
 
@@ -26,13 +26,20 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
     + `Put each right. ${ID_ON_MARKERS}\n${fixes}`;
 }
 
+const earlierSourceText = (source: Source) => {
+  const quote = source.quote ? ` — ${source.quote}` : '';
+  return `${source.doc}, ${source.loc}${quote}`;
+};
+
+/** Sources as plain lines, each with its document's id first, for text that is already a record's own. */
 export function earlierSourceListing(sources: Source[]): string {
-  if (!sources.length) return '';
-  const listed = sources.map((source, index) => {
-    const quote = source.quote ? ` — ${source.quote}` : '';
-    return `[^${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
-  });
-  return listed.join('\n');
+  return sources.map((source, index) => `[^${index + 1}] ${source.docId}: ${earlierSourceText(source)}`).join('\n');
+}
+
+/** Sources a model must cite by document id: one entry per document, the id as its code (#2020). */
+function earlierSourceEntries(sources: Source[]): string {
+  return listedEntries(mergedByHandle(sources.map((source, index) => (
+    { text: `[^${index + 1}] ${earlierSourceText(source)}`, handle: source.docId }))));
 }
 
 /** #417: A later part revisits the earlier conclusion on the same item. */
@@ -235,10 +242,10 @@ export function answerHistory(list: { role: 'me' | 'ai'; text: string }[]): stri
     message.role === 'me' ? `Person: ${message.text}` : `You:\n${asData(message.text)}`).join('\n');
 }
 
-export function reassessPrompt(title: string, body: string[], responses: string, sourceLines = ''): string {
+export function reassessPrompt(title: string, body: string[], responses: string, cited: Source[] = []): string {
   const details = `Title: ${title}\nAs written: ${body.join(' ')}`;
-  const sources = sourceLines
-    ? `\nSources for the text above (cite by document id):\n${asData(sourceLines)}`
+  const sources = cited.length
+    ? `\nSources for the text above (cite by document id): ${ID_ON_MARKERS}\n${earlierSourceEntries(cited)}`
     : '';
   return 'Reassess this finding against the documents as they stand now.\n'
     + `${asData(details)}${sources}${responses ? findingResponsesPrompt(responses) : ''}`;
@@ -297,17 +304,8 @@ export function issuesListPrompt(
     + '"same": the id of the finding, or the earlier point (P2), that raises the same issue, so that settling '
     + 'one settles the other, or "" when none does. Be strict: only when you are sure. Two points on the same '
     + 'clause that ask for different things are not the same.\n'
+    + '"p" is the number after P in the point\'s label.\n'
     + 'Reply as JSON: {"points": [{"p": 1, "workstream": "Legal", "same": ""}]}';
-}
-
-export function issuesListPairsPrompt(part: { a: string; b: string }[]): string {
-  const shownPairs = part.map((pair, index) => `Pair ${index + 1}\nA: ${pair.a}\nB: ${pair.b}`);
-  return 'Each pair below is a point of an issues list brought in on a deal (A), and a finding '
-    + 'already raised on the deal or an earlier point of the same list (B), each in full.\n\n'
-    + `${asData(shownPairs.join('\n\n'))}\n\n`
-    + 'Which pairs raise the same issue, so that settling one settles the other? Be strict: only when you '
-    + 'are sure. Two points on the same clause that ask for different things are not the same.\n'
-    + 'Reply as JSON: {"same": [1, 3]}';
 }
 
 export function spreadsheetLayoutPrompt(

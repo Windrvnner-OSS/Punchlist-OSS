@@ -11,7 +11,7 @@ import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { pairedBatchesOf, splitBatch } from './agentBatches';
 import type { Cited, DealDoc, FittedAnswer, Sent } from './agentKit';
 import type { DocRecord } from './documents';
-import { earlierSourceListing, reassessPrompt } from './fencedPrompts';
+import { reassessPrompt } from './fencedPrompts';
 import { PARAGRAPH_SEAM, prose } from './lenient';
 import { notRead } from './aiFailure';
 import { isTooLong } from './limits';
@@ -90,7 +90,7 @@ export async function readReassessment(
   for (let batch = queue.shift(); batch; batch = queue.shift()) {
     const { recs } = batch;
     const body = carried.text.split(PARAGRAPH_SEAM).join('\n\n');
-    const prompt = reassessPrompt(title, [body], responses, earlierSourceListing(carried.sources));
+    const prompt = reassessPrompt(title, [body], responses, carried.sources);
     const r = await read(prompt, shape, { ...again, earlier: [...earlier.values()] }, recs).catch((error: unknown) => {
       const halves = isTooLong(error) ? splitBatch(batch) : [];
       if (!halves.length) throw error;

@@ -17,7 +17,6 @@ vi.mock('../../src/control', async (original) => {
 type P = { n: string; text: string };
 const isRead = (c: Call) => c.prompt.includes('is an issues list');
 const isSort = (c: Call) => c.prompt.startsWith('These are the findings already raised');
-const isConfirm = (c: Call) => c.prompt.includes('Each pair below is a point');
 const POINTS = Array.from({ length: 164 }, (_, k) => `Clause ${k + 1}.${k % 7} should be changed to the agreed position ${k * 3}.`);
 const LIST: P[] = POINTS.map((text, k) => ({ n: String(k + 1), text }));
 const FINDINGS = Array.from({ length: 126 }, (_, index) => ({
@@ -53,19 +52,16 @@ function sorter(o: { cutSortOver?: number; skip?: number } = {}) {
 }
 /**
  * The stand-in model for the list L. The read gives every point in one reply (`edit` changes what it sends, `cut`
- * cuts it off at the length limit); the sorter titles points; a join named from opening words is confirmed.
+ * cuts it off at the length limit); the sorter titles points and says what each repeats.
  */
 type Opts = {
   edit?: (pts: P[]) => unknown;
   cut?: boolean;
   sort?: (c: Call) => unknown;
-  confirm?: (c: Call) => unknown;
 };
 function stand(L: P[], o: Opts = {}) {
   return (c: Call) => {
     if (isSort(c)) return (o.sort ?? sorter())(c);
-    // a join named from opening words or titles is confirmed with both in full: by default, every pair is the same
-    if (isConfirm(c)) return o.confirm ? o.confirm(c) : { same: [...c.prompt.matchAll(/^Pair (\d+)$/gm)].map((m) => +m[1]) };
     if (!isRead(c)) return {};
     if (o.cut) throw cutOff('cut off', '{"points":[{"n":"1","text":"A complete point."},{"n":"2"');
     return o.edit ? o.edit(L) : { points: L };
@@ -241,7 +237,8 @@ describe('reading an issues list', () => {
       expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
     }
   });
-  it('a long list against 5,000 findings is compared with the findings a share at a time, each call within the budget', async () => {
+  it('a long list against 5,000 findings is compared with the findings and earlier points a share at a time, '
+    + 'each call within the budget', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     const F = Array.from({ length: 5000 }, (_, k) => ({ id: `f${k}`, title: `Finding ${k} on the credit agreement security package`, text: 'The security package does not include an equity pledge over the holding company and the account bank has not signed. '.repeat(3).trim() }));
     let biggest = 0, sent = 0; const base = stand(L);
@@ -250,27 +247,40 @@ describe('reading an issues list', () => {
     expect(r.ok ? r.value.points.length : r.error.message).toBe(1200);
     expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
     expect(biggest).toBeLessThanOrEqual(108_000);                                       // the budget: 60% of the 180,000 input limit
-    expect(s.calls.filter(isSort).length).toBeLessThan(30); expect(sent).toBeLessThan(3_000_000);   // not one call per point (15 calls, 1.8M tokens)
+    // every point meets every finding and earlier point in full: about 4 x points x candidates / budget tokens
+    // (85 calls and 9.0M tokens)
+    expect(s.calls.filter(isSort).length).toBeLessThan(100);
+    expect(sent).toBeLessThan(10_000_000);
   });
-  it('a join named from opening words or titles is kept only when a call with both in full confirms it', async () => {
+  it('a join the model names is kept as it says, from a call that showed both sides in full, with no confirming call',
+    async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
-    // the sorter names a finding for point 900 and an earlier point for point 1000; the confirmation says only the first is the same
-    const sort = (c: Call) => { const named = /For each of points ([P\d, ]+):/.exec(c.prompt); const asked = named ? named[1].split(', ').map((x) => +x.slice(1)) : [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
-      const same = (p: number) => (p === 900 ? 'f2' : p === 1000 ? 'P2' : '');
-      return { points: asked.map((p) => ({ p, title: `T${p}`, workstream: 'Legal', same: same(p) })) }; };
-    let pairs = '';
-    const confirm = (c: Call) => { pairs += c.prompt; return { same: [...c.prompt.matchAll(/^Pair (\d+)\nA: Point (\d+):/gm)].filter((m) => m[2] === '900').map((m) => +m[1]) }; };
-    const { r } = await read(stand(L, { sort, confirm }));
+    // the sorter names a finding for point 900 and an earlier point for point 1000
+    const sort = (c: Call) => {
+      const shows = (what: string) => c.prompt.includes(what);
+      const same = (p: number) => {
+        if (p === 900 && shows('BEGIN DOCUMENT TEXT f2\n')) return 'f2';
+        return p === 1000 && shows('\nP2: ') ? 'P2' : '';
+      };
+      return { points: pointsAsked(c).map((p) => ({ p, title: `T${p}`, workstream: 'Legal', same: same(p) })) };
+    };
+    const { r, s } = await read(stand(L, { sort }));
+    if (!r.ok) throw new Error(JSON.stringify(r.error));
     const pts = r.ok ? r.value.points : [];
-    expect(pts[899].same).toEqual({ finding: 'f2' }); expect(pts[999].same).toBeUndefined();   // not confirmed: a finding of its own
-    expect(pairs).toContain(`B: the earlier point ${L[1].text}`);                             // both in full
+    expect(pts[899].same).toEqual({ finding: 'f2' });
+    expect(pts[999].same).toEqual({ point: 1 });
+    // the earlier point was shown in full to the call that named it
+    expect(s.calls.filter(isSort).some((c) => c.prompt.includes(`P2: ${L[1].text}\n`))).toBe(true);
+    expect(s.calls.filter(isSort).every((c) => !c.prompt.includes('opening words'))).toBe(true);
   });
-  it('a call the service refuses as too long, though counted to fit, is asked again in a shorter form, not failed', async () => {
+  it('a call the service refuses as too long, though counted to fit, is asked again with fewer points, '
+    + 'not failed', async () => {
     const L = Array.from({ length: 1200 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}: ${'The borrower shall deliver the executed direct agreement with the offtaker and the EPC contractor before financial close, in a form satisfactory to the lenders. '.repeat(4).trim()}` }));
     const base = stand(L);
     const s = setup((c: Call) => { if (tokensOf(c.prompt) > 60_000) throw tooLong('prompt is too long'); return base(c); }, { d1: rec }, { shared: new Mem(), installId: 'pc' });
     const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: FINDINGS, workstreams: ['Legal', 'Financial'] });
     expect(r.ok ? r.value.points.length : r.error.message).toBe(1200);
+    expect(s.calls.filter(isSort).every((c) => !c.prompt.includes('opening words'))).toBe(true);
   });
   it('compares each finding by its whole text, so a point differing only past character 400 is joined to the right '
     + 'finding without a confirming call (#1108)', async () => {
@@ -287,7 +297,6 @@ describe('reading an issues list', () => {
     const sorts = s.calls.filter(isSort);
     expect(sorts.length).toBe(1);
     expect(sorts[0].prompt).toContain(F[2].text);                                // the whole text, past character 240
-    expect(s.calls.filter(isConfirm).length).toBe(0);                           // nothing was shown shortened
     expect(r.ok && r.value.points[3].same).toEqual({ finding: 'f2' });
   });
 });
@@ -382,53 +391,135 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     const sorts = s.calls.filter(isSort);
     expect(val(r).points.length).toBe(10);
     expect(sorts.length).toBeGreaterThan(1);
-    expect(sorts[0].prompt).toMatch(/^These are the findings already raised on a deal, \d+ of 2000, by their titles\./);
+    expect(sorts[0].prompt).toMatch(/^These are the findings already raised on a deal\./);
     for (const c of sorts) expect(tokensOf(c.prompt)).toBeLessThanOrEqual(LIMIT * 0.6);
+    // every finding was shown, in full, to the call that asked about the points
+    const idsIn = (c: Call) => [...c.prompt.matchAll(/BEGIN DOCUMENT TEXT (f_\w+)\n/g)].map((m) => m[1]);
+    const shown = new Set(sorts.flatMap(idsIn));
+    expect(shown.size).toBe(2000);
   });
 });
 
-describe('confirming issues-list matches when findings were shown by title', () => {
-  const list = plain(2);
-  const findings = [
-    ...FINDINGS.slice(0, 2),
-    { id: 'f2', title: 'Other finding', text: 'The borrower retains the proceeds. '.repeat(200) },
-  ];
-  const withPairs = async (confirm: (c: Call) => unknown, retries?: number) => {
-    const sort = (call: Call) => ({
-      points: pointsAsked(call).map((p) => ({ p, workstream: 'Legal', same: 'f' + (p - 1) })),
-    });
-    const s = issueSetup(stand(list, { sort, confirm }), retries);
-    s.svc.inputLimit = () => 2000;
-    const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] });
-    return { r, s, confirms: s.calls.filter(isConfirm) };
+describe('an issues list whose earlier points and findings go in shares that fit', () => {
+  const LIMIT = 6_000;
+  const CEILING = 1_000;
+  const many = plain(60);
+  const named = (label: string) => (c: Call) => ({
+    points: pointsAsked(c).map((p) => ({
+      p, workstream: 'Legal', same: p === 60 && c.prompt.includes(`${label}: `) ? label : '',
+    })),
+  });
+  const run = async (sort: (c: Call) => unknown) => {
+    setting.issuesBatch = 4;
+    try {
+      const s = issueSetup(stand(many, { sort }));
+      s.svc.inputLimit = () => LIMIT;
+      const findings = Array.from({ length: 40 }, (_, k) => ({
+        id: `f${k}`, title: `Finding ${k}`, text: 'Terms of the finding. '.repeat(30),
+      }));
+      return { s, r: await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] }) };
+    } finally {
+      setting.issuesBatch = 400;
+    }
   };
-
-  it.each([
-    { retries: 0, tries: 1, reply: { same: 1 } },
-    { retries: 2, tries: 3, reply: 'Here are the matches, in prose.' },
-  ])(
-    'uses $tries attempts for an unusable confirmation reply when retries are set to $retries',
-    async ({ retries, tries, reply }) => {
-      const { r, s, confirms } = await withPairs(() => reply, retries);
-      expect(r).toEqual({
-        ok: false, error: { kind: 'failed', message: UNREAD_REPLY,
-          cause: expect.stringMatching(/^\S+ \(.+\): .*could not be used/) },
-      });
-      expect(confirms).toHaveLength(tries);
-      expect(s.fixCalls).toEqual([]);
-    },
-  );
-
-  it('keeps a positive pair from a cutoff and asks only about unconfirmed pairs', async () => {
-    let tries = 0;
-    const { r, s, confirms } = await withPairs(() => (++tries === 1 ? '{"same":[0,99,1,2' : { same: [] }));
-    const points = val(r).points;
-    expect(points.map((p) => p.same)).toEqual([{ finding: 'f0' }, undefined]);
-    expect(confirms).toHaveLength(2);
-    expect(confirms[0].prompt).toContain('Pair 2\nA: ' + list[1].text);
-    expect(confirms[1].prompt).toContain('Pair 1\nA: ' + list[1].text);
-    expect(confirms[1].prompt).not.toContain(list[0].text);
-    expect(s.fixCalls).toEqual([]);
+  it('shows every earlier point and finding in full to each part, within the budget, and keeps the first same',
+    async () => {
+    const { s, r } = await run(named('P3'));
+    const sorts = s.calls.filter(isSort);
+    for (const c of sorts) expect(tokensOf(c.prompt)).toBeLessThanOrEqual(LIMIT * 0.6);
+    const lastPart = sorts.filter((c) => pointsAsked(c).includes(60));
+    expect(lastPart.length).toBeGreaterThan(1);
+    const seen = new Set(lastPart.flatMap((c) => [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1])));
+    for (let k = 1; k <= 59; k++) {
+      expect(seen.has(k)).toBe(true);
+    }
+    expect(val(r).points[59].same).toEqual({ point: 2 });
+  });
+  it('fails, naming what was asked, when every reply names an earlier point its call did not show', async () => {
+    const { r } = await run((c: Call) => ({
+      points: pointsAsked(c).map((p) => ({ p, workstream: 'Legal', same: p === 60 ? 'P3' : '' })),
+    }));
+    expect(r.ok).toBe(false);
+  });
+  it('asks again when a cut-off reply names a label its call did not show, keeping none of that reply', async () => {
+    let n = 0;
+    const sort = (c: Call) => {
+      const rows = pointsAsked(c).map((p) => ({ p, workstream: 'Legal', same: '' }));
+      if (++n > 1) return { points: rows };
+      const first = JSON.stringify({ points: [{ p: 1, workstream: 'Legal', same: 'P40' }] });
+      throw cutOff('cut off', `${first.slice(0, -2)},{"p":2,"wor`);
+    };
+    const { r } = await run(sort);
+    expect(val(r).points.length).toBe(60);
+  });
+  it('asks again when a reply names the point itself as what it repeats', async () => {
+    let n = 0;
+    const sort = (c: Call) => ({
+      points: pointsAsked(c).map((p) => ({ p, workstream: 'Legal', same: ++n === 1 && p === 60 ? 'P60' : '' })),
+    });
+    const { s, r } = await run(sort);
+    expect(val(r).points.length).toBe(60);
+    expect(s.calls.filter(isSort).length).toBeGreaterThan(1);
+  });
+  it('takes a label written P03 as the third point', async () => {
+    const sort = (c: Call) => ({ points: pointsAsked(c).map((p) => ({
+      p, workstream: 'Legal', same: p === 60 && c.prompt.includes('\nP3: ') ? 'P03' : '',
+    })) });
+    const { r } = await run(sort);
+    expect(val(r).points[59].same).toEqual({ point: 2 });
+  });
+  it('keeps the service\'s own refusal when one point is too long for any call', async () => {
+    const s = issueSetup((c: Call) => {
+      if (isSort(c)) throw tooLong('SERVICE-TEXT: input too long');
+      return stand(plain(3))(c);
+    });
+    const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams: ['Legal'] });
+    expect(r.ok).toBe(false);
+    expect(JSON.stringify(r)).toContain('SERVICE-TEXT');
+  });
+  it('halves points that alone do not fit when there are no findings', async () => {
+    const s = issueSetup(stand(plain(40)));
+    s.svc.inputLimit = () => 600;
+    const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams: ['Legal'] });
+    expect(val(r).points.length).toBe(40);
+    expect(s.calls.filter(isSort).length).toBeGreaterThan(1);
+  });
+  it('tries a share of one candidate before it gives up on a point the service refuses with several', async () => {
+    const big = [{ n: '1', text: `Point one. ${'The borrower shall deliver the executed agreement. '.repeat(30)}` }];
+    const findings = Array.from({ length: 4 }, (_, k) => ({
+      id: `f${k}`, title: `Finding ${k}`, text: 'The security package is incomplete. '.repeat(9),
+    }));
+    const base = stand(big);
+    let biggest = 0;
+    const s = issueSetup((c: Call) => {
+      if (!isSort(c)) return base(c);
+      const tokens = tokensOf(c.prompt);
+      if (tokens > CEILING) throw tooLong('prompt is too long');
+      biggest = Math.max(biggest, tokens);
+      return base(c);
+    });
+    s.svc.inputLimit = () => 1800;
+    const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] });
+    expect(val(r).points.length).toBe(1);
+    expect(biggest).toBeLessThanOrEqual(CEILING);
+  });
+  it('fails when one finding is too long for any call', async () => {
+    setting.issuesBatch = 4;
+    try {
+      const s = issueSetup(stand(plain(3)));
+      s.svc.inputLimit = () => LIMIT;
+      const findings = [{ id: 'f0', title: 'Huge', text: 'A very long finding. '.repeat(3000) }];
+      const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] });
+      expect(r.ok).toBe(false);
+    } finally {
+      setting.issuesBatch = 400;
+    }
+  });
+  it('asks a part with no findings and no earlier points in one call', async () => {
+    const s = issueSetup(stand(plain(3)));
+    const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams: ['Legal'] });
+    expect(val(r).points.length).toBe(3);
+    expect(s.calls.filter(isSort).length).toBe(1);
   });
 });
 

@@ -12,7 +12,7 @@ import { backingLabel } from './familyClues';
 import type { ChangeShare } from './limits';
 import { cleanIdOf, type Against, type ComparisonPairs } from './blacklines';
 import type { StoredComparison } from './familyJournal';
-import { docHandle } from './recordIds';
+import { docHandle, type ListedRef, pathWithHandle } from './recordIds';
 import {
   prepareSources, presentSources, sourceKey,
   type ListingPart, type ConfirmPresent, type MissingSource, type PreparedSource,
@@ -27,7 +27,7 @@ interface Kinds {
 }
 
 type ListingDoc = DocRecord & { workbook?: WorkbookPage };
-type RetryPath = (doc: DealDoc) => string;
+type RetryRef = (doc: DealDoc) => ListedRef;
 interface ListingPort {
   confirm?: ConfirmPresent;
   projectWorkbook?: WorkbookProjection;
@@ -62,7 +62,7 @@ interface DealListing {
   kinds: Kinds;
   gone: Set<string>;
   handle: (id: string) => string;
-  retryPath: RetryPath;
+  retryRef: RetryRef;
   share: ChangeShare;
   chatEvidence: boolean;
   shut?: ReadonlyMap<string, string>;
@@ -80,7 +80,7 @@ function byDeal(sent: Sent[]): Map<string, Sent[]> {
 }
 
 export function modelDocumentListing(port: ListingPort) {
-  return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: RetryPath, model: string,
+  return async (sent: Sent[], spansDeals: boolean, share: ChangeShare, retryRef: RetryRef, model: string,
     chatEvidence = false, projectWorkbook?: WorkbookProjection) => {
     const comparisonNotices: string[] = [];
     const out: Listing = { files: [], lines: [], got: [], sources: [], parts: [], handles: [], unavailable: new Map() };
@@ -88,7 +88,7 @@ export function modelDocumentListing(port: ListingPort) {
     share.listed = 0;
     for (const [id, mine] of byDeal(sent)) {
       await listDeal(port, {
-        id, mine, model, chatEvidence, spansDeals, retryPath, share, projectWorkbook,
+        id, mine, model, chatEvidence, spansDeals, retryRef, share, projectWorkbook,
       }, out, comparisonNotices);
     }
     const listing = [...out.lines, ...comparisonNotices].join('\n');
@@ -125,12 +125,12 @@ async function listDeal(
   port: ListingPort,
   input: {
     id: string; mine: Sent[]; model: string; chatEvidence: boolean;
-    spansDeals: boolean; retryPath: RetryPath; share: ChangeShare; projectWorkbook?: WorkbookProjection;
+    spansDeals: boolean; retryRef: RetryRef; share: ChangeShare; projectWorkbook?: WorkbookProjection;
   },
   out: Listing,
   comparisonNotices: string[],
 ) {
-  const { id, mine, model, chatEvidence, spansDeals, retryPath, share } = input;
+  const { id, mine, model, chatEvidence, spansDeals, retryRef, share } = input;
   const known = port.records(id);
   let kinds = port.kinds(id, known);
   const records = new Map([...(port.gone?.(id) ?? []), ...known].map((rec) => [rec.docId, rec]));
@@ -172,13 +172,13 @@ async function listDeal(
   if (loaded.length) port.describe(id, loaded.map(({ rec }) => rec.docId));
   const gone = port.gone?.(id) ?? [];
   const attached = chatEvidence
-    ? chatAttachments(visible, ids, kinds.pairs, retryPath, records, comparisonNotices, shut)
+    ? chatAttachments(visible, ids, kinds.pairs, retryRef, records, comparisonNotices, shut)
     : loaded;
   if (!attached.length) return;
   const deal: DealListing = {
     id, ids, attached, records, kinds, gone: new Set(gone.map(({ docId }) => docId)),
     handle: (docId) => docHandle({ dealId: id, rec: { docId } }, spansDeals),
-    retryPath, share, chatEvidence, shut, workbookRanges: !!input.projectWorkbook,
+    retryRef, share, chatEvidence, shut, workbookRanges: !!input.projectWorkbook,
   };
   for (const doc of attached) await listDocument(port, deal, doc, out);
 }
@@ -350,7 +350,7 @@ function blacklineSource(deal: DealListing, clean: DocRecord | undefined): strin
       + 'say so wherever you rely on it';
   }
   if (!deal.attached.some(({ rec }) => rec.docId === clean.docId)) {
-    const path = deal.retryPath({ dealId: deal.id, rec: clean });
+    const path = pathWithHandle(deal.retryRef({ dealId: deal.id, rec: clean }));
     return `its clean draft is ${path}, which is not given here. The terms are what that clean draft says`;
   }
   const handle = deal.handle(clean.docId);

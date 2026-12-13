@@ -57,7 +57,7 @@ import {
 } from './aiRecordProjections';
 import { estimateTokens } from './agentBudget';
 import { checklistWorkstream, workstreamOf } from '../domain/workstreams';
-import { foldWhitespace, oneLine } from '../domain/whitespace';
+import { foldWhitespace } from '../domain/whitespace';
 import { sleep as wait, sleepUnlessStopped } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { draftOverTarget } from './draftReply';
@@ -134,7 +134,7 @@ import { issuesListFile, modelSourceLoading, sightedRecords, workbookSource } fr
 import { modelDocumentListing } from './modelDocumentListing';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
-import { findingWithText, issuesListSortPrompt } from './issuesListSortPrompt';
+import { issuesListSorter, type SortedPoint } from './issuesListSorter';
 import { meaningRecords } from './meaningRecords';
 import type { MeaningSearch } from './meaningSearch';
 import {
@@ -161,8 +161,8 @@ import {
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems } from './workstreamMatchAi';
-import { issuesListReplies, type PairPart, type SortedIssuePoint } from './issuesListReplies';
-import { cutOff, isCutOff, isTooLong, tokensOf, tooLong, TOO_LONG_ASK, UNREAD_REPLY, UNREACHED,
+import { issuesListReplies } from './issuesListReplies';
+import { cutOff, isCutOff, isTooLong, tokensOf, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
 import {
@@ -344,7 +344,8 @@ export interface AiOptions {
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService,
-    'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes' | 'prepareWorkbook'>>;
+    'converse' | 'release' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'
+    | 'prepareWorkbook'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -628,11 +629,6 @@ const unasked = (mine: number[], total: number) => {
   const own = new Set(mine);
   return range(mine[0] + 1, total).filter((g) => !own.has(g));
 };
-/** the size of a part of the issues check's pair comparisons (`limits.issuesBatch`, fewer when the limits are small) */
-const pairSize = (pairs: PairPart[], each: (texts: string[]) => number, outLimit: number, inLimit: number) =>
-  partSize({
-    cap: control.limits.issuesBatch, out: 8, outLimit, in: each(pairs.map((p) => `${p.a} ${p.b}`)), inLimit,
-  });
 /** `items` in consecutive batches of at most `size` */
 const inBatches = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, k) => items.slice(k * size, (k + 1) * size));
@@ -1081,32 +1077,8 @@ export function nodeAi(o: AiOptions) {
     run.queue.push(...phraseByKind(run.points, run.leftOut));
     run.leftOut = [];
   };
-  /** a reply's text with its white space collapsed */
-  const clean = (t: unknown) => oneLine(String(t ?? ''));
-  /** the findings an issues-list call shows, from and to: a share of them, or all when there is no share */
-  type FindingShare = [number, number];
-  /** the ids of the findings an issues-list call shows (#1162) */
-  const shownFindingIds = (findings: { id: string }[], share?: FindingShare) =>
-    findings.slice(...(share ?? [0, findings.length])).map((f) => f.id);
-  /** what a point repeats: an earlier point, or a finding by its id, exactly, among those its call showed (#1162) */
-  const sameOf = (findings: { id: string }[], said: unknown, k: number, share?: FindingShare) => {
-    const point = /^P\s*(\d+)$/i.exec(clean(said));
-    if (point) return +point[1] >= 1 && +point[1] <= k ? { point: +point[1] - 1 } : undefined;
-    return typeof said === 'string' && shownFindingIds(findings, share).includes(said) ? { finding: said } : undefined;
-  };
-  /**
-   * An issues-list reply whose "same" names a finding its call did not show, asked again (#1162); none ("") and an
-   * earlier point are not finding ids
-   */
-  const sameUnusable = (findings: { id: string }[], share?: FindingShare) => (text: string) => {
-    const shown = shownFindingIds(findings, share);
-    const rows = listOf(json<{ points?: unknown }>(text, 'points')?.points).filter(isObject);
-    const named = rows.map((row) => row.same).filter((v) => clean(v) !== '' && !/^P\s*\d+$/i.test(clean(v)));
-    return unshownIdsReason(text, shown, named);
-  };
-
   // Issues-list replies use the shared retry path without a separate model repair (#1887).
-  const { askIssueArray, askIssueSort, askIssuePairs } = issuesListReplies((input, keys) =>
+  const { askIssueArray, askIssueSort } = issuesListReplies((input, keys) =>
     askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false),
     (reply, said, model) => keptRejection('rejected reply (cut off)', 'issuesList', model, reply, said));
 
@@ -3296,88 +3268,16 @@ export function nodeAi(o: AiOptions) {
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
       // a point the list numbers nothing is known by its place
       const points = read.map(numberedByPlace);
-      const fs = i.findings.map(findingWithText);
-      const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
-      // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
-      // it grows with the list and the deal. It is sized to the input limit, in steps taken only when the fuller
-      // form does not fit: the earlier points by their opening words (level 1), the findings by their titles (2), then
-      // the findings a share at a time, one call for each share (3), with the part's own points halved when even that
-      // leaves too little room. The part's own points are always given whole, so a part fits whatever the list's length
-      // and the deal's, and the calls grow only with the words sent.
+      const sorted = new Map<number, SortedPoint>();
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
-      const titles = i.findings.map((f) => foldWhitespace(f.title));
-      type Share = [number, number];                                                       // findings from, to (level 3)
-      const promptOf = (mine: number[], level: number, share?: Share) => issuesListSortPrompt(
-        { findings: i.findings, titles, fs, points, workstreams: i.workstreams }, mine, level, share,
-      );
-      // a finding's line in a share, counted with the id it is shown by (#1162)
-      const lineTokens = (f: number) => tokensOf(`${asRecord(i.findings[f].id, titles[f])}\n`);
-      // the points whose "same" came from a call that showed either side shorter than it is: each is confirmed below
-      const loose = new Set<number>();
-      // `from`: the fullest form still to try, raised when the service refused a fuller one as too long though it was
-      // counted to fit. A part that fits in no form is halved; one point that fits in none ends the import.
-      const ask = async (mine: number[], halves: number, from = 0, share?: Share): Promise<boolean> => {
-        const halved = async () => { const h = Math.ceil(mine.length / 2); return (await ask(mine.slice(0, h), halves, from, share)) && ask(mine.slice(h), halves, from, share); };
-        const level = share ? 3 : [0, 1, 2].find((l) => l >= from && tokensOf(promptOf(mine, l)) <= budget);
-        if (level === undefined) {
-          // the findings a share at a time, each share as many titles as the room left beside the points allows
-          const room = budget - tokensOf(promptOf(mine, 3, [0, 0]));
-          if (room < budget / 4) { if (mine.length > 1) return halved(); throw tooLong(TOO_LONG_ASK); }
-          let at = 0;
-          while (at < titles.length) {
-            let to = at, used = 0;
-            while (to < titles.length && (to === at || used + lineTokens(to) <= room)) used += lineTokens(to++);
-            if (!(await ask(mine, halves, 3, [at, to]))) return false;
-            at = to;
-          }
-          return true;
-        }
-        let rows: SortedIssuePoint[];
-        const own = new Set(mine);
-        const prompt = promptOf(mine, level, share);
-        const input = { model: fast, prompt };
-        try {
-          rows = await askIssueSort(input, sameUnusable(i.findings, share));
-        } catch (error) {
-          if (!isTooLong(error)) throw error;
-          if (level < 2) return ask(mine, halves, level + 1);
-          if (mine.length > 1) return halved();
-          throw error;
-        }
-        const missing = new Set(mine);
-        for (const row of rows) {
-          const k = (int(row?.p) ?? 0) - 1;
-          // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const workstream = workstreamOf(row?.workstream, i.workstreams);
-          if (!own.has(k)) continue;
-          // the finding's title is the point's own text, never a model's wording (#1026)
-          const title = points[k].text;
-          const same = sameOf(i.findings, row?.same, k, share);
-          // a point asked about with several shares keeps its first title, and the first thing any share says it repeats
-          const had = sorted.get(k);
-          if (!had) sorted.set(k, { title, workstream, ...(same ? { same } : {}) }); else if (!had.same && same) had.same = same;
-          // confirmed below whenever either side was shown shorter than it is: a point or finding by opening words or title
-          if (same && level >= 1 && sorted.get(k)!.same === same) loose.add(k);
-          missing.delete(k);
-        }
-        if (!missing.size) return true;
-        // a reply cut off, or one that left points out: those points are asked about again, half as many at a time
-        if (halves <= 0) return false;
-        const left = [...missing]; const h = Math.ceil(left.length / 2);
-        return (await ask(left.slice(0, h), halves - 1, from, share)) && (left.length > h ? ask(left.slice(h), halves - 1, from, share) : true);
-      };
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
-        if (!await allAsked(control.limits.sameAtOnce, parts, (part) => ask(part, 3))) {
+        const sort = issuesListSorter({ ...i, points, fast, budget, limit: inLimit(fast) }, sorted, askIssueSort);
+        if (!await allAsked(control.limits.sameAtOnce, parts, (part) => sort(part, 3))) {
           const left = 'Points of the list were left out of the replies, even when asked about a few at a time.';
           return fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
         }
       } catch (e) { return failure(e, UNREAD_REPLY); }
-      // A "same" named from opening words or titles may be the wrong one: two points can open
-      // alike and ask opposite things, as can a revised point and the finding its first version made. Each is confirmed in a call that shows both in full, a part at a time (parts.ts); one not confirmed, or
-      // cut off even alone, is not joined, and its point becomes a finding of its own. A call that fails fails the import.
-      const unconfirmed = await confirmLoose(i.findings, points, sorted, loose, fast);
-      if (unconfirmed) return unconfirmed;
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });
     },
     async layout(i) {
@@ -4429,29 +4329,6 @@ export function nodeAi(o: AiOptions) {
     } catch (e) {
       return failure(e, `${SERVICE} did not answer`);
     }
-  }
-  type SortedPoint = { title: string; workstream: string; same?: { finding: string } | { point: number } };
-  /**
-   * The "same" of each loose point (named from opening words or titles, so it may be the wrong one: two points can open
-   * alike and ask opposite things, as can a revised point and the finding its first version made) is confirmed in a
-   * call that shows both in full, a part at a time (parts.ts). One not confirmed, or cut off even alone, is not
-   * joined, and its point becomes a finding of its own. A call that fails fails the import: that failure is returned.
-   */
-  async function confirmLoose(
-    findings: { id: string; title: string; text?: string }[], points: { text: string }[],
-    sorted: Map<number, SortedPoint>, loose: Set<number>, fast: string,
-  ) {
-    const byId = new Map(findings.map((f) => [f.id, f]));
-    const shownIn = (same: NonNullable<SortedPoint['same']>) => ('finding' in same
-      ? `the finding ${findingWithText(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}`);
-    const pairs = [...loose].sort((a, b) => a - b)
-      .map((k) => ({ k, a: points[k].text, b: shownIn(sorted.get(k)!.same!) }));
-    if (!pairs.length) return undefined;
-    const size = pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast));
-    const done = await inParts(pairs, size, (part) => askIssuePairs(part, fast));
-    if (done.stopped && !isCutOff(done.stopped)) return failure(done.stopped, UNREAD_REPLY);
-    pairs.forEach((p, n) => { if (done.got.get(n) !== true) delete sorted.get(p.k)!.same; });
-    return undefined;
   }
   /** an issues-list point that the list numbers nothing is known by its place */
   const numberedByPlace = <P extends { n: string }>(p: P, k: number): P => (

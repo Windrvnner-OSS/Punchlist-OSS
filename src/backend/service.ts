@@ -86,6 +86,12 @@ export interface ModelService {
    */
   converse?(input: ConverseInput, report?: ReportUse): Promise<Conversed>;
   /**
+   * Optional. The app has finished with a conversation it began with `converse`: a service that keeps conversations in
+   * this process drops it (a later turn on it is then `gone`); one that keeps them on its own side has nothing to do.
+   * Releasing a conversation the service does not hold does nothing.
+   */
+  release?(conversation: string): void;
+  /**
    * Optional. One small call that needs a sign-in and costs nothing (no model is run), so a key can be checked before it
    * is taken (decisions: "Intelligence sign-in"). Resolves when the service accepts the token; a refused token goes to
    * the token holder's `refused`, as on any call; no connection throws with `code: 'unreachable'`.
@@ -177,6 +183,12 @@ export class StandInService implements ModelService {
   async list() { return [...this.files.entries()].map(([id, f]) => ({ id, name: f.name })); }
   /** the conversations it keeps: their system as they started, and each turn's prompt and reply in order */
   conversations = new Map<string, { system?: string; said: string[] }>();
+  /** how many conversations it has begun: a released one's number is not handed out again */
+  conversationsBegun = 0;
+  /** #2275: the conversation is dropped, so a later turn on it finds it gone */
+  release(conversation: string): void {
+    this.conversations.delete(conversation);
+  }
   /** about how many tokens a conversation holds: a character is counted as a quarter of a token */
   tokensPerChar = 0.25;
   /** set to make tool calls fail, as a service or model without them does; `noToolResults`, tool results, as North does */
@@ -207,7 +219,7 @@ export class StandInService implements ModelService {
       if (!conversation) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
       return { id, conversation };
     }
-    const id = `conv_${this.conversations.size + 1}`;
+    const id = `conv_${++this.conversationsBegun}`;
     const conversation = { ...(input.system ? { system: input.system } : {}), said: [] as string[] };
     this.conversations.set(id, conversation);
     return { id, conversation };
