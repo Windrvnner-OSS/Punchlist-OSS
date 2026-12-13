@@ -8,7 +8,8 @@ import { plainCited } from '../domain/citedValue';
 import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int } from './lenient';
-import { asData } from './documentData';
+import type { Source } from '../domain/model';
+import { asData, type ListedLine, listedEntries } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
 import { failureParts, failureText, resultError, type Failure } from '../domain/result';
 import { interleave } from './meaningRanking';
@@ -161,6 +162,31 @@ function recordEmptyDocumentPage(
   report.said.push(ranked.meaning ? '0 opened · 0 passages' : `${shown.total} listed · none opened`);
 }
 
+/**
+ * The passages a helper's answer cites. A passage of a document the helper opened sits in that document's entry, with
+ * its other passages, so the id is the code on the entry's lines and is shown once (#2020); one of a document no model
+ * was given has no id and stays a plain line.
+ */
+function passageLines(run: AgentRun, sources: Source[], ids: string[]): ListedLine[] {
+  const lines: ListedLine[] = [];
+  const entryOf = new Map<string, ListedLine>();
+  sources.forEach((source, index) => {
+    const note = source.dealId ? run.familyNote({ dealId: source.dealId, rec: source }) : '';
+    const quote = source.quote ? `: “${oneLine(source.quote)}”` : '';
+    const text = `${source.loc}${quote}${note}`;
+    const id = ids[index];
+    const entry = id === '?' ? undefined : entryOf.get(id);
+    if (entry) {
+      entry.text += `\n${text}`;
+      return;
+    }
+    const line: ListedLine = id === '?' ? { text } : { text, handle: id };
+    if (line.handle) entryOf.set(id, line);
+    lines.push(line);
+  });
+  return lines;
+}
+
 /** A page of the shared document ranking, read by the search helper. */
 async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const { kit, question } = run;
@@ -199,15 +225,11 @@ async function searchDocuments(run: AgentRun, asked: Asked, report: Report): Pro
     return opened;
   });
   const ids = run.idsOf(sources);
-  const lines = sources.map((s, i) => {
-    const note = s.dealId ? run.familyNote({ dealId: s.dealId, rec: s }) : '';
-    const quote = s.quote ? `: “${oneLine(s.quote)}”` : '';
-    return `${ids[i]} ${s.loc}${quote}${note}`;
-  });
+  const lines = passageLines(run, sources, ids);
   for (const s of sources) report.found.push(foundAt(s));
   const opens = openedDocs.map((doc) => run.idOf(doc));
   const says = text ? ` It says:\n${asData(withPlaces(text, ids, sources))}` : ' They say nothing about it.';
-  const passages = lines.length ? `\nPassages:\n${asData(lines.join('\n'))}` : '';
+  const passages = lines.length ? `\nPassages:\n${listedEntries(lines)}` : '';
   const page = pageLine('documents', asked, shown);
   const unread = notOpened(run, shown.items, sent);
   const families = run.familyBlocks(shown.items);

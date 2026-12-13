@@ -303,6 +303,8 @@ describe('a check run', () => {
       ? { tool: 'read', docs: ['Permits/Permit.pdf'] } : answerOf({ id: ITEM, result: 'gap' })));
     await agent(kit).check(question());
     expect(resultOf(seen, 2)).toContain('Not found:');
+    const naming = 'Name a document by its path as listed, or by the code on the lines that open and close its entry.';
+    expect(resultOf(seen, 2)).toContain(naming);
     expectFencedEvidence(resultOf(seen, 2), 'Permits/Permit.pdf');
   });
 

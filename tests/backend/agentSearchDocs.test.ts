@@ -150,6 +150,19 @@ describe('searching documents from the chat, a page at a time', () => {
     expect(result.sources.map(({ docId }) => docId)).toEqual([later.sources[0].doc]);
   });
 
+  it('shows a document id once, as the code on its entry, with all its passages inside (#2020)', async () => {
+    const [first] = ROOM;
+    const reply = { text: [[{ sentence: 'It applies twice.', cites: [1, 2] }]],
+      sources: [quotedPage(first.docId, 1, 'It applies.'), quotedPage(first.docId, 2, 'Again.')] };
+    const s = setupIn([first], [docs(), reply], 1, () => reply);
+    expectOk(await s.ai.answer(ask('What does the turbine warranty say?')));
+    const passages = s.turns[1].prompt.split('Passages:\n')[1];
+    const entry = new RegExp(`BEGIN DOCUMENT TEXT ${first.docId}\\n([\\s\\S]*?)\\nEND DOCUMENT TEXT ${first.docId}`);
+    expect(passages.match(new RegExp(`BEGIN DOCUMENT TEXT ${first.docId}`, 'g'))).toHaveLength(1);
+    expect(entry.exec(passages)?.[1]).toMatch(/It applies\.[\s\S]*Again\./);
+    expect(passages).not.toMatch(new RegExp(`^${first.docId} `, 'm'));
+  });
+
   it('can be asked for the last page first: it holds the last 7', async () => {
     const s = setup(docs(4));
     expectOk(await s.ai.answer(ask('Hello')));

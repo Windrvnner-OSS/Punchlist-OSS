@@ -58,6 +58,32 @@ export function asRecord(id: string, text: string): string {
 export const asRecords = (items: readonly { id: string; text: string }[]): string =>
   items.map((item) => asRecord(item.id, item.text)).join('\n');
 
+/** A listed document: its line, and its id when the line alone cannot tell it from another (#2020). */
+export type ListedLine = { text: string; handle?: string };
+
+/**
+ * Listed documents in order. A document with an id is an entry fenced by that id (`asRecord`), so the id is shown once
+ * and under no random code; each run of lines without an id shares one fence, as a whole listing did before (#2020).
+ */
+export function listedEntries(lines: readonly ListedLine[]): string {
+  const parts: string[] = [];
+  let plain: string[] = [];
+  const flush = () => {
+    if (plain.length) parts.push(asData(plain.join('\n')));
+    plain = [];
+  };
+  for (const line of lines) {
+    if (line.handle === undefined) {
+      plain.push(line.text);
+      continue;
+    }
+    flush();
+    parts.push(asRecord(line.handle, line.text));
+  }
+  flush();
+  return parts.join('\n');
+}
+
 /** Said wherever items are listed by `asRecords`, so the id is named once, where it is. */
 export const ID_ON_MARKERS = 'Each item sits between a begin line and an end line, '
   + 'and its id is the code at the end of both.';
