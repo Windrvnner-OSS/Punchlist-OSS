@@ -86,6 +86,12 @@ export interface ModelService {
    */
   converse?(input: ConverseInput, report?: ReportUse): Promise<Conversed>;
   /**
+   * Optional. The app has finished with a conversation it began with `converse`: a service that keeps conversations in
+   * this process drops it (a later turn on it is then `gone`); one that keeps them on its own side has nothing to do.
+   * Releasing a conversation the service does not hold does nothing.
+   */
+  release?(conversation: string): void;
+  /**
    * Optional. One small call that needs a sign-in and costs nothing (no model is run), so a key can be checked before it
    * is taken (decisions: "Intelligence sign-in"). Resolves when the service accepts the token; a refused token goes to
    * the token holder's `refused`, as on any call; no connection throws with `code: 'unreachable'`.
@@ -177,6 +183,10 @@ export class StandInService implements ModelService {
   async list() { return [...this.files.entries()].map(([id, f]) => ({ id, name: f.name })); }
   /** the conversations it keeps: their system as they started, and each turn's prompt and reply in order */
   conversations = new Map<string, { system?: string; said: string[] }>();
+  /** #2275: the conversation is dropped, so a later turn on it finds it gone */
+  release(conversation: string): void {
+    this.conversations.delete(conversation);
+  }
   /** about how many tokens a conversation holds: a character is counted as a quarter of a token */
   tokensPerChar = 0.25;
   /** set to make tool calls fail, as a service or model without them does; `noToolResults`, tool results, as North does */

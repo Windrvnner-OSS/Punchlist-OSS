@@ -247,6 +247,15 @@ describe('conversations', () => {
     expect((api.sent[1].messages as { content: unknown }[])[1].content).toEqual([{ type: 'text', text: 'one' }]);
     expect(b.tokens).toBe(12);
   });
+  it('a released conversation is gone, and releasing one it does not hold does nothing (#2275)', async () => {
+    const s = svc(fakeApi([{ text: 'one' }, { text: 'two' }]));
+    const first = await s.converse!({ model: 'fast', prompt: 'first' });
+    s.release!('talk_unknown');
+    await expect(s.converse!({ model: 'fast', prompt: 'again', conversation: first.conversation })).resolves.toBeTruthy();
+    s.release!(first.conversation);
+    await expect(s.converse!({ model: 'fast', prompt: 'later', conversation: first.conversation }))
+      .rejects.toMatchObject({ code: 'gone' });
+  });
   it('a conversation it does not have (after a restart) is "gone"; a failed turn is not kept', async () => {
     const api = fakeApi([{ status: 400 }, { text: 'ok' }]); const s = svc(api);
     await expect(s.converse!({ model: 'fast', prompt: 'q', conversation: 'talk_lost' })).rejects.toMatchObject({ code: 'gone' });
