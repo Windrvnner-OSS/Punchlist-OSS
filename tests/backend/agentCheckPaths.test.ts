@@ -7,7 +7,6 @@ import { ATTACHED, roomPath, shownPath } from '../../src/backend/roomPath';
 import type { DocRecord } from '../../src/backend/documents';
 import { NOT_GIVEN } from './reviewKit';
 import { documentDescription } from './documentReplies';
-import { fenced } from './fence';
 import { ITEM, rec, kitWith, question, agent, folder, find, answerOf, resultOf } from './agentCheckToolsKit';
 
 describe('a check run', () => {
@@ -40,7 +39,7 @@ describe('a check run', () => {
     const shown = resultOf(seen, 2);
     expect(shown).toContain(`BEGIN DOCUMENT TEXT d2/${records[0].docId}\nAttachments/SPA v1.pdf`);
     expect(shown).toContain(`BEGIN DOCUMENT TEXT d2/${records[1].docId}\nAttachments/SPA v2.pdf`);
-    expect(shown).not.toContain(`BEGIN DOCUMENT TEXT d2/${records[2].docId}\n`);
+    expect(shown.split('Draft family:')[1]).not.toContain(`d2/${records[2].docId}`);
     expect(shown).not.toContain('newest is');
     expect(shown).not.toContain('d1/doc_');
     expect(shown).not.toMatch(/@attachments|d2\/office|d2\/laptop/);
@@ -62,7 +61,7 @@ describe('a check run', () => {
       const { kit, seen } = kitWith((turn, seen) => {
         if (turn === 1) return listingTool;
         if (turn === 2) {
-          const handles = [...resultOf(seen, 2).matchAll(/Attachments\/SPA\.pdf \(id: ([^)]+)\)/g)];
+          const handles = [...resultOf(seen, 2).matchAll(/^BEGIN DOCUMENT TEXT (\S+)\n  Attachments\/SPA\.pdf$/gm)];
           const handle = handles[1]?.[1];
           return { tool: 'read', docs: handle ? [handle] : [] };
         }
@@ -76,7 +75,8 @@ describe('a check run', () => {
       const done = await agent(kit).check(question({ withDeal, deals: withDeal ? ['d1', 'd2'] : ['d1'] }));
       for (const attachment of attachments) {
         const handle = withDeal ? `d1/${attachment.docId}` : attachment.docId;
-        expect(resultOf(seen, 2)).toContain(`Attachments/SPA.pdf (id: ${handle})`);
+        const entry = `BEGIN DOCUMENT TEXT ${handle}\n  Attachments/SPA.pdf\nEND DOCUMENT TEXT ${handle}`;
+        expect(resultOf(seen, 2)).toContain(entry);
       }
       expect(done.docs).toEqual([attachments[1].docId]);
     });
@@ -89,7 +89,7 @@ describe('a check run', () => {
     const { kit, seen } = kitWith((turn, seen) => {
       if (turn === 1) return tool;
       if (turn === 2) {
-        const handle = /Room\/Legal\/spa\.pdf \(id: ([^)]+)\)/.exec(resultOf(seen, 2))?.[1];
+        const handle = /^BEGIN DOCUMENT TEXT (\S+)\n  Room\/Legal\/spa\.pdf$/m.exec(resultOf(seen, 2))?.[1];
         return { tool: 'read', docs: handle ? [handle] : [] };
       }
       return answerOf({ id: ITEM, result: 'gap' });
@@ -100,11 +100,12 @@ describe('a check run', () => {
       }),
     });
     const done = await agent(kit).check(question());
-    const listing = [
-      `  Room/Legal/SPA.pdf (id: ${records[0].docId})`,
-      `  Room/Legal/spa.pdf (id: ${records[1].docId})`,
-    ].join('\n');
-    expect(resultOf(seen, 2)).toMatch(fenced(listing));
+    for (const [index, name] of ['SPA', 'spa'].entries()) {
+      const handle = records[index].docId;
+      const entry = `BEGIN DOCUMENT TEXT ${handle}\n  Room/Legal/${name}.pdf\nEND DOCUMENT TEXT ${handle}`;
+      expect(resultOf(seen, 2)).toContain(entry);
+    }
+    expect(resultOf(seen, 2)).not.toContain('(id:');
     expect(done.docs).toEqual([records[1].docId]);
   });
 
@@ -125,12 +126,12 @@ describe('a check run', () => {
     });
     await checkAgent(kit, { turns: 6, width: 2, searchPage: 2_000 }).check(question());
     const listing = resultOf(seen, 2);
-    expect(listing.match(/ \(id: /g)).toHaveLength(200);
-    expect(listing).toContain('Attachments/Shared 99.pdf (id: ');
-    expect(listing).toContain('Attachments/Unique 1999.pdf');
-    expect(listing).not.toContain('Attachments/Unique 1999.pdf (id: ');
-    expect(resultOf(seen, 3)).toContain('Attachments/Unique 201.pdf');
-    expect(resultOf(seen, 3)).not.toContain('Attachments/Unique 201.pdf (id: ');
+    const entries = [...listing.matchAll(/^BEGIN DOCUMENT TEXT (doc_\S+)\n  Attachments\/(Shared \d+)\.pdf$/gm)];
+    expect(entries).toHaveLength(200);
+    expect(listing).not.toContain('(id:');
+    expect(listing).toMatch(/^  Attachments\/Unique 1999\.pdf$/m);
+    expect(resultOf(seen, 3)).toMatch(/^  Attachments\/Unique 201\.pdf$/m);
+    expect(resultOf(seen, 3).split('You searched for')[1]).not.toContain('BEGIN DOCUMENT TEXT doc_');
     expect(where).toHaveBeenCalledTimes(records.length);
   });
 

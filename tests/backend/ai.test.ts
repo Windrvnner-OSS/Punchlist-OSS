@@ -2349,11 +2349,10 @@ describe('documents by their permanent id (#1162)', () => {
       }),
     );
     expect(listedIds(s.calls[0])).toEqual([`d1/${FA.docId}`, `d2/${FA.docId}`]);
-    const passages = [
-      `d1/${FA.docId} p. 1: “${fixtureQuote}”`,
-      `d2/${FA.docId} p. 1: “${fixtureQuote}”`,
-    ];
-    expect(s.turns[1].prompt).toMatch(fenced(passages.join('\n')));
+    for (const handle of [`d1/${FA.docId}`, `d2/${FA.docId}`]) {
+      const entry = `BEGIN DOCUMENT TEXT ${handle}\np. 1: “${fixtureQuote}”\nEND DOCUMENT TEXT ${handle}`;
+      expect(s.turns[1].prompt).toContain(entry);
+    }
   });
 });
 

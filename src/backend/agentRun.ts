@@ -11,7 +11,7 @@ import { oneLine } from '../domain/whitespace';
 import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { questionIdsIn } from './qaRow';
-import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
+import { docHandle, documentHandlesIn, listedDocumentRef, pathWithHandle } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
@@ -35,6 +35,9 @@ export const cites = (source: Source, doc: Sent) => source.dealId === doc.dealId
 /** a source as a step shows it: where it is and the words it quotes */
 export const foundAt = (source: Source) =>
   ({ where: `${source.doc}, ${source.loc}`, quote: source.quote ? `“${oneLine(source.quote)}”` : '' });
+const NAME_A_DOCUMENT = 'Name a document by its path as listed, '
+  + 'or by the code on the lines that open and close its entry.';
+
 /** a text's [^n] markers as the main session reads them: the id and place of the source each one names */
 export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
   renderCited(parseCited(text).map((token) => {
@@ -132,8 +135,8 @@ export class AgentRun {
     return docHandle(doc, this.spansDeals);
   }
 
-  /** The displayed path with its handle when shared. Track it in case the main model sees the listing. */
-  readonly listedPath = listedDocumentPath(
+  /** The displayed path, and its handle when shared. Track it in case the main model sees the listing. */
+  readonly listedRef = listedDocumentRef(
     () => this.readRecords(),
     (rec, dealId) => this.kit.where(rec, dealId),
     (doc) => {
@@ -142,6 +145,11 @@ export class AgentRun {
       return handle;
     },
   );
+
+  /** The displayed path with `(id: handle)` when shared. */
+  listedPath(path: string, doc: DealDocRef): string {
+    return pathWithHandle(this.listedRef(path, doc));
+  }
 
   /** the displayed path and, if shared, the handle a read can use */
   retryPath(doc: DealDoc): string {
@@ -416,9 +424,7 @@ export class AgentRun {
     const notAttached = left.length
       ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`
       : '';
-    const notFound = missing.length
-      ? ` Not found:\n${asData(missing.join('; '))}\nName a document by its id or its path as listed.`
-      : '';
+    const notFound = missing.length ? ` Not found:\n${asData(missing.join('; '))}\n${NAME_A_DOCUMENT}` : '';
     return `${this.chosenReadNotes()}${requested}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
   }
 

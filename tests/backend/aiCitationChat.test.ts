@@ -430,7 +430,7 @@ describe('the chat agent', () => {
     expect(s.turns[0].prompt).not.toContain('You searched');
     expect(s.turns[1].prompt).toContain(`You searched documents, findings and Q&A for “${firstQuery}”`);
     expect(s.turns[1].prompt).toMatch(new RegExp(`^${FA.docId}: vdr/Credit Agreement\\.pdf \\(40 pages\\)$`, 'm'));
-    expect(s.turns[1].prompt).toContain(`\n${listedIds(s.calls[0])[0]} p. 1: “words 1”`);
+    expect(s.turns[1].prompt).toContain(`BEGIN DOCUMENT TEXT ${listedIds(s.calls[0])[0]}\np. 1: “words 1”`);
     expect(s.turns[2].prompt).toContain('You searched documents for “board minutes hedging”');
     expect(s.turns[2].prompt).toMatch(fencedPattern('FA p\\. 1 has the ratio'));
     expect(sentNames(s.turns[3])).toEqual(['Board minutes March.pdf', 'Credit Agreement.pdf']);

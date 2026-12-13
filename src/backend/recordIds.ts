@@ -122,17 +122,31 @@ function sharedDocumentPaths(records: readonly ShownDoc[], where: (rec: DocRecor
   return shared;
 }
 
-/** Show a handle when the displayed path alone cannot distinguish the document (#1685). */
-export function listedDocumentPath(
+/** A document's displayed path, with its handle when the path alone cannot distinguish it (#1685). */
+export function listedDocumentRef(
   records: () => readonly ShownDoc[],
   where: (rec: DocRecord, dealId: string) => string,
   identify: (doc: DocumentRef) => string,
 ) {
   let shared: Set<string> | undefined;
-  return (path: string, doc: DocumentRef) => {
+  return (path: string, doc: DocumentRef): { path: string; handle?: string } => {
     shared ??= sharedDocumentPaths(records(), where);
-    return shared.has(displayedPathKey(path)) ? `${path} (id: ${identify(doc)})` : path;
+    return shared.has(displayedPathKey(path)) ? { path, handle: identify(doc) } : { path };
   };
+}
+
+/** A listed document as one text: the path, then `(id: handle)` when it has one. */
+export const pathWithHandle = ({ path, handle }: { path: string; handle?: string }) =>
+  (handle === undefined ? path : `${path} (id: ${handle})`);
+
+/** The same as a text for plain listings. */
+export function listedDocumentPath(
+  records: () => readonly ShownDoc[],
+  where: (rec: DocRecord, dealId: string) => string,
+  identify: (doc: DocumentRef) => string,
+) {
+  const ref = listedDocumentRef(records, where, identify);
+  return (path: string, doc: DocumentRef) => pathWithHandle(ref(path, doc));
 }
 
 /** the values a reply gives under "doc" or "document", at any depth: the documents its citations name */
