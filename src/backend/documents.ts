@@ -1501,7 +1501,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED)!;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       // what is known of the file goes with it, so the copy need not read it again
-      say(toDealId, { ...line, ...fileReadingFields(d) });
+      say(toDealId, { ...line, ...fileReadingFields(d), ...readErrorField(d) });
       written++;
     }
     // nothing written: the first check still stands, so the files are not checked again

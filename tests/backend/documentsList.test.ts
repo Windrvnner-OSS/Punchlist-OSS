@@ -130,7 +130,6 @@ describe('list: every document of a deal still on it', () => {
     const confirmed = await a.docs.confirmPresent('d1', [credit.docId]);
     expect(confirmed.present).toEqual([]);
     expect(after.state?.present).toBe(false);
-    expect(after.state?.present).toBe(false);
   });
 
   it('lists 10,000 documents in one call, each with only the listing keys', async () => {
