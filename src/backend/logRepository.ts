@@ -1384,8 +1384,12 @@ export class LogRepository implements Repository {
     if ((!now && this.view.known(write.kind, to)) || now?.conflict || write.resolves || write.beside || reopened) {
       return fail({ kind: 'rejected', message: DEAL_DELETED });
     }
-    const before = this.view.lastHad(write.kind, write.id)[0]?.data;
-    if (this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
+    // A save sent on the rev an earlier forwarded save returned was prepared on the copy's record (#774). A rev the
+    // original shares with the copy cannot tell them apart, so it stays on the original, as before.
+    const onCopy = !!now && typeof write.expectedRev === 'number' && write.expectedRev === now.rev
+      && write.expectedRev !== this.view.state(write.kind, write.id, true).rev;
+    const before = onCopy ? now.envelope.data : this.view.lastHad(write.kind, write.id)[0]?.data;
+    if (!onCopy && this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
     const heads = this.view.state(write.kind, to).tips.map((id) => this.view.version(id)!);
     if (recoveredWriteClashes({
       originalId: write.id, had: before, wrote: write.data, heads, version: (id) => this.view.version(id),
