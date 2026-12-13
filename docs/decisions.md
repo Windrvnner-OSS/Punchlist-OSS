@@ -870,7 +870,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
   the fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
-  The advisor-report read does this (#49): a PDF refused as too long is cut in code into sections, each is read in
+- Decision: The advisor-report read does this (#49): a PDF refused as too long is cut in code into sections, each is read in
   turn, a citation counts its pages in the whole report, and an issue raised in the pages two sections share is one
   finding.
 - Decision: A scanned PDF is sent to the model when the model or service can read it (#1661). No text is

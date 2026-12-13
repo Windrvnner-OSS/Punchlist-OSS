@@ -1,4 +1,4 @@
-import { it } from 'vitest';
+import { expect, it } from 'vitest';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -24,7 +24,8 @@ it('#2 marking an item resolved by a response works as the first operation on a 
   const session = createCatalogSession(later.store);
   try {
     const input = { dealId, itemId: id, status: 'resolved', questionId };
-    resultValue(await session.dispatch({ name: 'MarkItems', input }));
+    const marked = resultValue(await session.dispatch({ name: 'MarkItems', input }));
+    expect(marked).toBeDefined();
   } finally {
     session.dispose();
     await later.store.quiesce();
