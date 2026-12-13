@@ -1,8 +1,8 @@
-import { key } from './checklist';
+import { foldedWordingKey } from './checklist';
 import { RESPONSE_ORIGIN, responseOrigin, STATUS_LABEL, type ImportRow } from './importExport';
 import type { Question } from './model';
 
-export const namesSomeone = (value: string): boolean => key(value) !== '';
+export const namesSomeone = (value: string): boolean => foldedWordingKey(value) !== '';
 
 /** Keep the file number, mapped cells, and unmapped columns (#1779). */
 export function withImportedCells(question: Question, row: ImportRow): Question {

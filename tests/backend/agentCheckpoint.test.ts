@@ -5,6 +5,7 @@ import { AgentRun } from '../../src/backend/agentRun';
 import { KeptConversation, type Turn } from '../../src/backend/agentTalk';
 import type { AgentKit, AgentQuestion, Ask, Run } from '../../src/backend/agentKit';
 import { prepareSources } from '../../src/backend/presentSources';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 
 test('summarizes every original across bounded requests and retains an index by call', async () => {
   const ledger = new RunLedger();
@@ -98,7 +99,7 @@ function compactionRun(kit: AgentKit, fixed = 0) {
     system: '', native: '', specs: [], keys: [], shape: '', unusable: () => false,
   };
   const fitRequest = () => new KeptConversation(run, () => 125_000).fit(turn, '');
-  return { run, full, fitRequest };
+  return { run, full, fitRequest, turn };
 }
 
 test.each([7_000, 40_000])('compacts older research with a 90k newest result and %i fixed tokens', async (fixed) => {
@@ -140,4 +141,53 @@ test('keeps the first fitting checkpoint when further summarizing expands it pas
   expect(summaries).toBe(2);
   expect(run.ledger.checkpoint?.covers).toBe(1);
   expect(Buffer.byteLength(full(true))).toBeLessThan(180_000 * 3);
+});
+
+test('keeps the compaction failure itself when a refused request cannot be shortened', async () => {
+  const kit = {
+    inputLimit: () => 180_000,
+    summaryTier: async () => ({ model: 'standard', limit: 180_000 }),
+    askJson: async () => {
+      throw Object.assign(new Error('summary service refused'), { code: 'EACCES' });
+    },
+    records: () => [],
+  } as unknown as AgentKit;
+  const { run, full } = compactionRun(kit);
+  run.ledger.add('search documents', 'a'.repeat(1_000));
+  run.ledger.add('search findings', 'b'.repeat(1_000));
+  const turn = { compact: true, full, files: [], preparation: prepareSources([]), system: '' } as unknown as Turn;
+  const notes: string[] = [];
+  installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
+  try {
+    await expect(new KeptConversation(run, () => 125_000).refused(turn, '', new Error('request too long')))
+      .rejects.toThrow('Could not shorten the refused request');
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(notes.join('\n')).toContain('shortening a refused chat request:');
+  expect(notes.join('\n')).toContain('summary service refused');
+});
+
+test('tries the transcript upload again after a failed one, not once per run', async () => {
+  const uploads: string[] = [];
+  const kit = {
+    inputLimit: () => 180_000,
+    records: () => [],
+    keepTranscript: async (text: string) => {
+      uploads.push(text);
+      if (uploads.length === 1) throw new Error('upload refused');
+      return 'file_1';
+    },
+  } as unknown as AgentKit;
+  const { run, turn } = compactionRun(kit);
+  run.question.transcript = 'Person: What is the lock-up?';
+  const talk = new KeptConversation(run, () => 125_000);
+  installErrorNotes(() => undefined);
+  try {
+    await talk.fit(turn, '', true);
+    await talk.fit(turn, '', true);
+  } finally {
+    installErrorNotes(undefined);
+  }
+  expect(uploads).toHaveLength(2);
 });

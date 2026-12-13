@@ -140,9 +140,9 @@ are read and applied in batches, with one state publication per batch.
   An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
-  Each public command has one typed name in `src/app/typedNames.ts` (a noun works singular or plural; a row is
-  `planned` until every command it names is public; `entryFor` picks the entry a call runs from the ids and flags typed,
-  never one that is not public yet), and an `mcp` flag in the policy list. A caller may send the `rev`
+  Each public command has one typed name in `src/app/typedNames.ts` (a noun works singular or plural;
+  `entryFor` picks the entry a call runs from the ids and flags typed, never one that is not public yet), and an
+  `mcp` flag in the policy list. A caller may send the `rev`
   a read returned as `base`; `src/app/staleBase.ts` compares it inside the record queue, right before planning, and
   refuses a command that cannot compare it. `EditDeal` compares it when its preview observes the deal, so a deal edit whose deal this host has seen change is refused before a receipt is issued, and the receipt's own guard refuses a write over a change that arrives later. `tests/app/coverage/` lists public workflow coverage.
   `ACTIONS` (`src/app/actions/all.ts`) lists actions. `src/app/catalog.ts` collects commands and actions into
@@ -448,7 +448,9 @@ The catalog passes resolved deal IDs to actions. The chat's deal pointer (#1054)
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
-operation ID and any unchanged marker. A deal, question or finding creation also returns the identity from its
+operation ID, any unchanged marker and an `affected` list. Each entry names a record the committed write plan wrote
+or removed, with the revision the write gave it (a removed record has no revision and `removed: true`); a command that
+changes nothing returns an empty list. A deal, question or finding creation also returns the identity from its
 committed write plan, including the assigned number for a question. Actions return their own data, including any
 receipts they produce.
 Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
@@ -981,7 +983,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
 - **A deal's items** (kind `item`) are added and kept in the record store. An item's ID is `i_` derived from the deal
-  and its wording's `key()` (`norm()`, with case folded and any trailing period removed). The wording, `from` (the
+  and its wording's `key()` (the app's name rule: edge spaces trimmed, capitals and accents ignored, inner spaces and
+  punctuation as written). The wording, `from` (the
   list and its `rev`), and the section are bookkeeping. Turning an item off or on and marking its resolution are
   content changes. A bookkeeping write or a base-free re-creation of the original content gives way to a concurrent
   edit of that item. Diverging content changes keep competing versions for a person to choose (#2, #19).
@@ -1196,10 +1199,11 @@ research and carries `waitingForSignIn` while signed out. Host activity records 
 answer version, and question. A check shows `asking` until it ends, or `failed` until retried. Its verdict lives in the
 log.
 
-`Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
-finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which
-is false if the finding is gone or already has the file. The private `Ask` action only calls the model for the
-worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
+`Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. `Chat`
+writes (a message, `stop`, `retry`) name their chat by key only, because a number can point at another chat after
+chats sync from another PC. A finding or question has one unnumbered chat. On a finding chat, sent attachments carry
+`canAddToSources`, which is false if the finding is gone or already has the file. The private `Ask` action only calls
+the model for the worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open

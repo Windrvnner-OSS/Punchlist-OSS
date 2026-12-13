@@ -173,7 +173,7 @@ describe('each list of the firm’s is a record of its own', () => {
     await syncAll(A, B); await B.store.boot();
     // B brings the list in again without Proseware loaded: the list changes, the deal does not
     expectOk(await B.store.dispatch(BringInList,
-      { list: list('broad', '', ['insurance is in place.', 'Model is audited', 'Lenders’ counsel opinion',
+      { list: list('broad', '', ['INSURANCE is in place', 'Model is audited', 'Lenders’ counsel opinion',
       'Security is perfected']) }));
     await syncAll(A, B);
     const offered = () => offeredItems(A.store.get(), a).map((w) => w.text);

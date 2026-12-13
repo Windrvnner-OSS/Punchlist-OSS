@@ -148,7 +148,7 @@ import { journalReplaced, sameJournalCursor, type JournalCursor } from './journa
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
 import { expected, whenSettled, chained } from '../domain/errors';
-import { noted, notedUnless } from '../ports/errorNotes';
+import { noted, notedFailure, notedUnless } from '../ports/errorNotes';
 import { inWorkers } from './workerFanIn';
 import {
   checkedRecords, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
@@ -464,7 +464,9 @@ List the sources in citation order:
 For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
 Cite pages only: no clause, section or paragraph numbers. ${DOCUMENT_CITATION_RULE}
 Never refer to a finding by an id or a code: say what it is about in words.
-A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
+A calculation may use plain symbols (+ − × ÷ * / = %) \
+without writing them out in words, like this: "revenue − costs = 41.2m − 31.2m = 10.0m". \
+No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
 Keep any one piece of text you write (a response, a finding's detail) under \
 ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: each goes into one spreadsheet cell.`;
 
@@ -2062,7 +2064,7 @@ export function nodeAi(o: AiOptions) {
   /** a deal's findings or questions; null when they cannot be read just now (a deal not read yet while the folder is out of reach) */
   // The chat search reports which deals it could not read and continues with those it could.
   const live = async <T>(kind: 'finding' | 'question', dealId: string): Promise<T[] | null> => {
-    const result = await settled(() => o.repo.list(kind, dealId));
+    const result = notedFailure(await settled(() => o.repo.list(kind, dealId)), `reading a deal's ${kind} records`);
     return result.ok ? result.value.map((row) => row.envelope.data as T) : null;
   };
   /** The documents in folders this person may not open, each with that folder. */
@@ -2381,7 +2383,8 @@ export function nodeAi(o: AiOptions) {
       const readSummary = (
         ask: string, required: ReadonlySet<string>, must: string[], page?: DealDoc[], again: ReadAgain = options,
       ) => read('memoSummary', [dealId], tiers.standard, ask,
-        `What the project is, its capacity, sponsor, offtake and financing structure. The deal: ${facts}`,
+        'What the transaction is, its parties, material figures, key terms and timing, as the documents support. '
+          + `The deal: ${facts}`,
         { [dealId]: must }, '{"paragraphs": ["…", "…"], "sources": [...]}', again, { page, required });
       const fromDocs = explicit.length ? await readWithEvidence({
         docs: o.docs, dealId, explicit, ask: prompt, width,
@@ -3442,6 +3445,7 @@ export function nodeAi(o: AiOptions) {
         throw e;
       }
       noted(e, 'searching for finding documents');
+      foundFor.delete(key);                                                        // the next look asks the agent again
       return [] as string[];
     });
     foundFor.set(key, found);

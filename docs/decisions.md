@@ -33,6 +33,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's name rule (#262) trims edge spaces, ignores capitals and accents, and keeps inner spaces and punctuation
   as written. It compares Greek sigma consistently across letter forms and removes Latin and Greek accents and
   Cyrillic stress without compatibility folding (#1889).
+- Checklist items match by the same name rule: a wording's item id and its duplicates are found by trimmed text with
+  capitals and accents ignored, and inner spaces, punctuation, a final period and invisible characters as written (#262,
+  #1889).
 - Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
   when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
 - Labels distinguish same-name deals by counterparty, then by creation date, when listing matches (#27).
@@ -148,6 +151,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - No person in the app is named in a prompt, export, spreadsheet, or the memo.
   An accepted AI draft exports in the Q&A log as "AI draft, accepted on" a UTC date, without naming who accepted it.
   Who responded from outside the firm is kept. (#1779)
+- A prompt assumes no kind of deal and no role in it: it says "deal", "transaction" and "outside advisor",
+  never a sector, a financing form or a worked example from one deal type. The sponsor lookup in key information is a
+  recorded input and stays (#2366).
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
   imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
@@ -183,6 +189,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - Decision: A CSV row written back keeps its exact original text except for the cells that changed. Empty fields
   keep their original quoting (#2309).
+- Decision: In a CSV file a quote opens a quoted cell only at the start of the cell, or as the second quote of a doubled
+  one. Anywhere else it is cell text, as in 12" pipe. The reader and the in-place writer share this one rule.
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
   refused, and the memo refuses unrepresentable text with the character and its location (#1153).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays

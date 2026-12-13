@@ -139,7 +139,7 @@ export function riskWriteUpPrompt(
     + 'what the issue is; the evidence, with the figures, terms and dates the documents give, '
     + 'each sentence cited; '
     + "and which figures, terms or dates elsewhere in the deal's documents it touches "
-    + '(the base case, the financing terms, the timetable, or closing), '
+    + '(the other figures, terms or dates the documents set), '
     + 'named as the documents give them. Facts only: no advice, no recommendation, '
     + 'no next steps, no mitigants, '
     + 'no judging or comparative words (such as weak, loose, overstated or adequate), '
@@ -154,7 +154,7 @@ export function highRiskInstructions(lines: string[]): string {
 
 /** what one `phrase` call asks, each point named by its record id */
 export const phrasePrompt = (points: { id: string; text: string }[]) => [
-  'These are unresolved points in the due diligence of a project-finance deal: checklist items no document'
+  'These are unresolved points in the due diligence of a deal: checklist items no document'
     + ` settles yet ("gap"), and open findings ("finding"). ${ID_ON_MARKERS}`,
   asRecords(points),
   '',
@@ -264,7 +264,7 @@ export function memoRatingsPrompt(d: RiskDefinitions, findings: { id: string; te
 
 export function addressesPrompt(question: string, answer: string, whyWords: number): string {
   return [
-    `This question was asked on a project-finance deal:\n${asData(question)}\n\n`,
+    `This question was asked on a deal:\n${asData(question)}\n\n`,
     `${answerFromDocs(answer)}\n\n`,
     `Does the answer address the question: ${GIVES_WHAT_ASKED} `,
     'Say "yes" if it does, "partly" if it gives some of it, "no" if it does not. ',
@@ -279,7 +279,7 @@ export function suggestPrompt(answer: string, questions: { id: string; text: str
   const listed = asRecords(questions.map((q) => ({ id: q.id, text: q.text.trim() })));
   // an id's block is the same from call to call, so the list's prefix stays identical (#1721)
   return [
-    `These open questions were asked on a project-finance deal. ${ID_ON_MARKERS}\n${listed}\n`,
+    `These open questions were asked on a deal. ${ID_ON_MARKERS}\n${listed}\n`,
     `${answerFromDocs(answer)}\n`,
     `Which one of these open questions does the answer address: for which ${GIVES_WHAT_ASKED} Name the one it`
       + ' addresses most fully by its id, or "none" if it addresses none of them.',
@@ -352,7 +352,7 @@ export function documentImpactPrompt(
   attached: { listing: string; descriptionFields: string; ranges?: boolean } | undefined,
 ): { shared: string; prompt: string } {
   const shared = sharedLists(findings, items, hasClosed);
-  const documents = 'These documents have just arrived in the data room of a project-finance deal. '
+  const documents = 'These documents have just arrived in the data room of a deal. '
     + `${ID_ON_MARKERS}\n${arrivals}`;
   const question = 'Which of them could the new documents change? Think of knock-on effects, not only of matching '
     + `words: a contract that ends changes everything that rested on it. ${HEADINGS_NOTE} Name each by its id, `
@@ -369,7 +369,7 @@ export function documentImpactPrompt(
 }
 
 export function responseImpactPrompt(responses: string, open: string): string {
-  const intro = 'These responses have been received to questions asked on a project-finance deal. '
+  const intro = 'These responses have been received to questions asked on a deal. '
     + 'None of the questions is tied to a finding.';
   const question = 'Which findings could a response change? Think of knock-on effects, not only of matching words. '
     + 'Pair each finding with the question whose response bears on it; if no finding is touched, give an empty list.';

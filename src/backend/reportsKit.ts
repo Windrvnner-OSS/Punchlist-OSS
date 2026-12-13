@@ -39,7 +39,7 @@ function issuesAsk(k: ReportKit, id: string) {
     'Where it is unclear whether something is an issue, list it.',
     'Leave out notes on the limits of the advisor’s own work, such as what they could not verify because of their',
     'scope or method ("as this was desktop research we could not verify the soil quality"),',
-    'and their plain description of the project.',
+    'and their plain description of the deal.',
   );
   const how = sentences(
     'Write each issue up as a finding: a one-line "title",',

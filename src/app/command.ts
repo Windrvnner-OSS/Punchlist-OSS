@@ -6,7 +6,7 @@
 import type { z } from 'zod';
 import type { State } from './state';
 import { fail, invalid, type Result } from '../domain/result';
-import type { RecordKind, AuditEntry } from '../domain/model';
+import type { RecordKind, AuditEntry, Operation } from '../domain/model';
 import type { Seen, Services, Transaction } from '../ports';
 import type { Store } from './store';
 import { closestIssues } from './parseIssues';
@@ -34,11 +34,30 @@ export interface Remove { kind: RecordKind; id: string; rev: number | null; reso
 export type AuditDraft = Omit<AuditEntry, 'at' | 'actor' | 'opId'>;
 
 type CreatedRecord = { id: string; number?: number };
-export type CommandReceipt = { opId: string; unchanged?: boolean; message?: string; created?: CreatedRecord };
+/** One record a committed command wrote or removed, with the revision the write gave it (#2358). */
+export type AffectedRecord = NonNullable<Operation['affected']>[number];
+export type CommandReceipt = {
+  opId: string; unchanged?: boolean; message?: string; created?: CreatedRecord; affected?: AffectedRecord[];
+};
+
+/**
+ * The records an operation wrote or removed, read from its recorded results (the journal's own records are not
+ * listed). A deleted deal is listed once; the records filed under it go with it.
+ */
+export function affectedOf(results: Operation['results']): AffectedRecord[] {
+  return Object.entries(results ?? {}).map(([key, result]): AffectedRecord => {
+    const slash = key.indexOf('/');
+    const kind = key.slice(0, slash);
+    const id = key.slice(slash + 1);
+    return result === null ? { kind, id, rev: null, removed: true } : { kind, id, rev: result.rev ?? null };
+  });
+}
 
 /** Describe the successful command without another read of mutable records. */
-export function receiptOf(opId: string, created: CreatedRecord | undefined): CommandReceipt {
-  return created ? { opId, created } : { opId };
+export function receiptOf(
+  opId: string, created: CreatedRecord | undefined, affected: AffectedRecord[],
+): CommandReceipt {
+  return created ? { opId, created, affected } : { opId, affected };
 }
 
 export interface Plan {

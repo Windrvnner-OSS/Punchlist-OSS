@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { familyLinkId } from '../../domain/familyLink';
 import { fail, ok, rejected } from '../../domain/result';
+import { notedFailure } from '../../ports/errorNotes';
 import type { DraftFamily, FamilyLinkProblem } from '../../ports';
 import type { Store } from '../store';
 import { defineAction } from '../action';
@@ -71,7 +72,10 @@ export const ListFamilies = defineAction({
     const families = dated.value;
     const live = families.flatMap(({ drafts }) => drafts.filter(({ gone }) => !gone).map(({ docId }) => docId));
     const queue = docs.queueFamilyDescriptions?.bind(docs);
-    if (queue && live.length) void settled(() => queue(deal.value.id, live));
+    if (queue && live.length) {
+      // the queue runs on its own; its failure is kept in the failure log, not dropped with the result
+      void settled(() => queue(deal.value.id, live)).then((r) => notedFailure(r, 'queuing family descriptions'));
+    }
     return ok({ ...page, families, problems: withConflictVersions(store, deal.value.id, listed.value.problems) });
   },
 });

@@ -55,17 +55,9 @@ export function unknownInPairs(values: readonly unknown[], firsts: readonly stri
   });
 }
 
-/** how much of one offending value a retry quotes back: a reply's own text is never sent back whole (#1665) */
-const QUOTED_AT_MOST = 100;
-
-/** a value a reply named, as written and in quotes, cut when long; once each */
-const quotedValues = (values: readonly unknown[]): string[] => [...new Set(values.map((value) => {
-  const text = JSON.stringify(value) ?? 'undefined';
-  if (text.length <= QUOTED_AT_MOST) return oneLineQuote(text);
-  // cut before quoting, at a whole character, so the closing quote is always there
-  const raw = typeof value === 'string' ? value : text;
-  return `${oneLineQuote(JSON.stringify(Array.from(raw).slice(0, QUOTED_AT_MOST).join('')))}…`;
-}))];
+/** a value a reply named, as written and in quotes, once each: the whole value, so each one stays tellable apart */
+const quotedValues = (values: readonly unknown[]): string[] =>
+  [...new Set(values.map((value) => oneLineQuote(JSON.stringify(value) ?? 'undefined')))];
 
 /** a quoted value on one line: the two Unicode line separators JSON leaves as they are are written out */
 const oneLineQuote = (text: string): string => text.replace(

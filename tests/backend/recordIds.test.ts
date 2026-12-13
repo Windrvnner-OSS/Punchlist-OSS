@@ -227,8 +227,16 @@ describe('escapeRegExp, for the test stand-ins that find a listed document by it
 });
 
 describe('idsNotGiven quotes', () => {
-  it('a long value cut at 100 characters keeps its closing quote', () => {
-    expect(idsNotGiven(['x'.repeat(110)])).toContain(`"${'x'.repeat(100)}"…`);
+  it('long values that share their first 100 characters are each quoted whole', () => {
+    const shared = 'x'.repeat(100);
+    const said = idsNotGiven([`${shared}-one`, `${shared}-two`]) as string;
+    expect(said).toContain(`"${shared}-one", "${shared}-two"`);
+    expect(said).not.toContain('…');
+  });
+
+  it('a long object a reply put where an id belongs is quoted whole too', () => {
+    const object = { id: 'y'.repeat(150) };
+    expect(idsNotGiven([object]) as string).toContain(JSON.stringify(object));
   });
 
   it('a value with a Unicode line separator stays on one line', () => {

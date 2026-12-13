@@ -36,7 +36,9 @@ import {
 } from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
+import {
+  commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx,
+} from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
@@ -306,7 +308,7 @@ export class Store {
     const update = typeof patch === 'function' ? patch(this.state.activity) : patch;
     this.set({ ...this.state, activity: { ...this.state.activity, ...update } });
   }
-  /** UI-only state (route, selection, filters, toasts). Never touches records. */
+  /** Transient state (toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
     this.set({ ...this.state, ui: { ...this.state.ui, ...p } });
@@ -422,7 +424,7 @@ export class Store {
       if (prepared) return prepared;
       if (this.draftReplyIsWaiting(command.name, input)) return commandBusy();
       const resumed = resume?.(input);
-      if (resumed) return ok({ opId: resumed });
+      if (resumed) return ok(this.receiptOfRecorded(resumed));
       const numbered = this.prepareNumberedCommand(command, input, opts);
       if (numbered) {
         const refused = await numbered;
@@ -569,7 +571,7 @@ export class Store {
       finishAudit?.();
     }
     await this.finishTarget(plan, receiptState, command.name, input, opts);
-    return ok(receiptOf(opId, plan.created));
+    return ok(receiptOf(opId, plan.created, receiptState.operation.affected ?? []));
   }
 
   /** Compare what a field was typed over when its save reaches the head of the queue. */
@@ -1438,7 +1440,12 @@ export class Store {
   private reconcileRetryReceipt(operation: Operation) {
     if (!isInterrupted(this.state.ops[operation.id])) return;
     const reconciled = this.reconcileRetainedRevision(operation);
-    if (reconciled) return reconciled.ok ? ok({ opId: operation.id }) : reconciled;
+    if (reconciled) return reconciled.ok ? ok(this.receiptOfRecorded(operation.id)) : reconciled;
+  }
+
+  /** The receipt of an operation that already committed: what it wrote is in its recorded results. */
+  private receiptOfRecorded(opId: string): CommandReceipt {
+    return { opId, affected: this.state.ops[opId]?.affected ?? [] };
   }
 
   private async loadRetryDeal(dealId: string, opts: DispatchOptions): Promise<Result<void>> {
@@ -1483,7 +1490,7 @@ export class Store {
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.message && !opts.quiet) this.toast(plan.message, 'done');
-    return ok({ opId, unchanged: true, ...(plan.message ? { message: plan.message } : {}) });
+    return ok({ opId, unchanged: true, affected: [], ...(plan.message ? { message: plan.message } : {}) });
   }
 
   private readonly journalPending = pendingJournalWriter(this, {
@@ -1508,7 +1515,7 @@ export class Store {
     if (!retained.ok) return retained;
     const revision = retained.value;
     // #1739: A caller may be recovering an uncertain commit whose final receipt already exists.
-    if (revision === 'succeeded') return ok({ opId });
+    if (revision === 'succeeded') return ok(this.receiptOfRecorded(opId));
     const fresh = await opts.validateFreshRetry?.();
     if (fresh && !fresh.ok) return fresh;
     const refused = opts.admit?.();
@@ -2137,7 +2144,7 @@ export class Store {
     this.signInLook ??= this.lookOnceAtSignIn().finally(() => { this.signInLook = undefined; });
     return this.signInLook;
   }
-  /** the screen state follows the look, and a changed sign-in starts the session's reload */
+  /** a changed sign-in starts the session's reload */
   private async lookOnceAtSignIn() {
     const { signin } = this.services;
     if (!signin) return;

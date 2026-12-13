@@ -6,8 +6,8 @@ import { preparedPresent } from './presentSources';
 import { unreachable } from './aiFailure';
 /**
  * Third-party reports: every issue an outside advisor raises in a report in the data room is a finding
- * (docs/decisions.md, Findings). An independent or technical engineer, an environmental, legal, insurance,
- * model audit, market or any other advisor: anything they flag as an issue is raised, whether or not a checklist item
+ * (docs/decisions.md, Findings). A legal, insurance, tax, environmental, model audit, market or any other advisor:
+ * anything they flag as an issue is raised, whether or not a checklist item
  * covers it. Where it is unclear whether something is an issue, it is raised; a note on the limits of the advisor's own
  * work is not.
  *
@@ -97,15 +97,14 @@ const SORT_KEYS = ['reports', 'unsure'];
 
 /** what a report by an outside advisor is, as every prompt that names one words it */
 export const ADVISOR_REPORTS = [
-  'reports by a third-party advisor or consultant: an outside firm’s report, review, assessment,',
-  'opinion or memo on the project, such as an independent or technical engineer’s report, an environmental or social',
-  'assessment, a legal due diligence report, an insurance advisor’s report, a model audit, a market study, or a tax',
-  'or accounting review',
+  'reports by an outside advisor or consultant: independent work prepared to advise on the transaction, such as a',
+  'firm’s report, review, assessment, opinion or memo (legal, insurance, tax, environmental, a model audit, a market',
+  'study or any other)',
 ].join(' ');
 /** what is not one */
 export const NOT_ADVISOR_REPORTS = [
-  'Not the deal’s own documents (agreements, permits, the financial model, board papers, the',
-  'information memorandum), and not the project company’s own reports.',
+  'Not the parties’ own records or the underlying deal documents (agreements, permits, models, board papers, the',
+  'information memorandum).',
 ].join(' ');
 
 const SORT_ASK = `Which of them are ${ADVISOR_REPORTS}? ${NOT_ADVISOR_REPORTS}`;
@@ -114,7 +113,7 @@ const SORT_ASK = `Which of them are ${ADVISOR_REPORTS}? ${NOT_ADVISOR_REPORTS}`;
 function sortAsk(k: ReportKit, part: DocRecord[]) {
   const paths = part.map((r) => `${r.docId}: ${k.where(r)}`).join('\n');
   return [
-    `These are files in the data room of a project-finance deal, each by its id and path:\n${paths}\n`,
+    `These are files in the data room of a deal, each by its id and path:\n${paths}\n`,
     SORT_ASK,
     'List under "unsure" any whose path does not say either way.',
     'Reply as JSON: {"reports": ["an id", "another id"], "unsure": ["an id"]} with the ids of the files, or empty '

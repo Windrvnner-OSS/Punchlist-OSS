@@ -12,8 +12,6 @@ export type TypedName = {
   flags?: Readonly<Record<string, string>>;
   /** Which entry a call runs, when the row names several: the first pick whose `when` fits (see `entryFor`). */
   by?: readonly Pick[];
-  /** Some entry is not public yet (or does not exist yet); the step that opens it removes this mark. */
-  planned?: true;
 };
 
 /** What a call looks like to the table: the record ids typed and the flags given (without dashes). */
@@ -26,11 +24,10 @@ const idsFit = (want: NonNullable<Pick['when']>['ids'], have: Use['ids']) =>
   want === undefined || want === have || (want === 'some' && have !== 'none');
 
 /**
- * The entry a call runs: the first pick that fits, else the row's single entry. Nothing is returned for a row that is
- * planned or whose pick is not public yet, so a call never resolves to an entry that cannot run.
+ * The entry a call runs: the first pick that fits, else the row's single entry. Nothing is returned for a row whose
+ * pick is not public, so a call never resolves to an entry that cannot run.
  */
 export function entryFor(row: TypedName, use: Use): string | undefined {
-  if (row.planned) return undefined;
   if (!row.by) return row.entries.length === 1 ? row.entries[0] : undefined;
   const fits = ({ when }: Pick) => idsFit(when?.ids, use.ids) && (!when?.flag || use.flags.includes(when.flag));
   return row.by.find(fits)?.entry;
@@ -43,7 +40,7 @@ const SINGULAR: Readonly<Record<string, string>> = {
   conflicts: 'conflict', notices: 'notice', texts: 'text', versions: 'version', imports: 'import', edits: 'edit',
 };
 
-type Extra = { aliases?: string[]; flags?: Record<string, string>; by?: Pick[]; planned?: true };
+type Extra = { aliases?: string[]; flags?: Record<string, string>; by?: Pick[] };
 
 /** A spelling with its last word made singular, when that word is a noun in the table. */
 function singularOf(spelling: string): string | undefined {
@@ -62,7 +59,6 @@ function row(name: string, entries: string[], extra: Extra = {}): TypedName {
   return {
     name, aliases, entries, ...(extra.by && { by: extra.by }),
     ...(flags.length && { flags: Object.fromEntries(flags) }),
-    ...(extra.planned && { planned: true }),
   };
 }
 

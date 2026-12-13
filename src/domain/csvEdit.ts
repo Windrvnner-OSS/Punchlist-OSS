@@ -3,16 +3,24 @@
  * quoting; every other line, the line endings and the byte-order mark stay as they were. The text encoding is kept by
  * the caller. Commas only, as the reader (parseCsv) reads them.
  */
+import { QuoteScan } from './csvCells';
 import { maxOf } from './extrema';
 import { parseCsv, type SheetEdit } from './sheets';
 
 /** each record's text as it is in the file, and the line ending after it ('' for a last line with none) */
 function records(text: string): { raw: string; end: string }[] {
-  const out: { raw: string; end: string }[] = []; let start = 0; let quoted = false;
+  const out: { raw: string; end: string }[] = [];
+  let start = 0;
+  const scan = new QuoteScan();
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
-    if (c === '"') quoted = !quoted;                                                  // "" inside quotes flips twice, so it changes nothing
-    else if (!quoted && (c === '\n' || c === '\r')) { const end = c === '\r' && text[i + 1] === '\n' ? '\r\n' : c; out.push({ raw: text.slice(start, i), end }); i += end.length - 1; start = i + 1; }
+    if (!scan.quoted && (c === '\n' || c === '\r')) {
+      const end = c === '\r' && text[i + 1] === '\n' ? '\r\n' : c;
+      out.push({ raw: text.slice(start, i), end });
+      i += end.length - 1;
+      start = i + 1;
+    }
+    scan.step(c);
   }
   if (start < text.length) out.push({ raw: text.slice(start), end: '' });
   return out;
@@ -20,9 +28,18 @@ function records(text: string): { raw: string; end: string }[] {
 
 /** a record's fields as they are written in the file, quotes and all */
 function rawFields(raw: string): string[] {
-  const out: string[] = []; let start = 0; let quoted = false;
-  for (let i = 0; i < raw.length; i++) { if (raw[i] === '"') quoted = !quoted; else if (raw[i] === ',' && !quoted) { out.push(raw.slice(start, i)); start = i + 1; } }
-  out.push(raw.slice(start)); return raw ? out : [];
+  const out: string[] = [];
+  let start = 0;
+  const scan = new QuoteScan();
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === ',' && !scan.quoted) {
+      out.push(raw.slice(start, i));
+      start = i + 1;
+    }
+    scan.step(raw[i]);
+  }
+  out.push(raw.slice(start));
+  return raw ? out : [];
 }
 
 /** `text` with the steps made; `text` is the file decoded, without its byte-order mark */

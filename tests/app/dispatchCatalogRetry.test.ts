@@ -29,7 +29,9 @@ test('failed draft write releases intake and Retry keeps the original operation'
     expect(draft).not.toHaveBeenCalled();
     const window = createCatalogSession(store);
     const retried = await window.dispatch({ name: 'Retry', input: { opId: operation.id } });
-    expect(retried).toEqual(ok({ kind: 'command', opId: operation.id }));
+    expect(retried).toEqual(ok({
+      kind: 'command', opId: operation.id, affected: [{ kind: 'question', id: input.questionId, rev: 2 }],
+    }));
     await store.settled(operation.id);
     expect(draft).toHaveBeenCalledTimes(1);
     const saved = resultValue(await backend.repo.get('op', operation.id));
@@ -74,7 +76,9 @@ test('an outside caller retries the write behind a public wrapper', async () => 
     expect(await outside.dispatch({ name: 'RequestDraft', input })).toMatchObject({ ok: false });
     expect(outside.describe().map(({ name }) => name)).not.toContain('RequestDraft');
     expect(await outside.dispatch({ name: 'Retry', input: { opId: operation.id } }))
-      .toEqual(ok({ kind: 'command', opId: operation.id }));
+      .toEqual(ok({
+        kind: 'command', opId: operation.id, affected: [{ kind: 'question', id: input.questionId, rev: 2 }],
+      }));
   }, async (options) => { input = await seed(options); }, repo.services);
 }, processTimeout);
 

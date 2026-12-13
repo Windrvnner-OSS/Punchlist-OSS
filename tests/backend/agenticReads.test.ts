@@ -84,7 +84,7 @@ describe('a memo summary reads what the agent chose', () => {
     val(await s.ai.memo!('d1'));
     const finds = s.agentCalls.filter(isFind);
     expect(finds.length).toBeGreaterThan(0);
-    expect(finds[0].prompt).toContain('What the project is, its capacity, sponsor, offtake and financing structure');
+    expect(finds[0].prompt).toContain('What the transaction is, its parties, material figures, key terms and timing');
     expect(s.calls.map(sentNames)).toEqual([[CREDIT.name]]);
   });
 });
