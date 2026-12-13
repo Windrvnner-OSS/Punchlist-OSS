@@ -20,8 +20,12 @@ export async function retainDocumentPdf(file: string, convert: (directory: strin
   }
 }
 
+/** #2265: the one refusal for a page a PDF does not have, for opening the file and for opening a citation */
+export const pageOutside = (page: number, pages: number) =>
+  fail({ kind: 'invalid', message: `Page ${page} is outside this ${pages}-page PDF` });
+
 export async function documentFileView(file: string, page: number): Promise<Result<DocumentFileView>> {
   const pages = await pdfPages(await fs.promises.readFile(file));
-  if (page > pages) return fail({ kind: 'invalid', message: `Page ${page} is outside this ${pages}-page PDF` });
+  if (page > pages) return pageOutside(page, pages);
   return ok({ path: path.resolve(file), pages, page });
 }

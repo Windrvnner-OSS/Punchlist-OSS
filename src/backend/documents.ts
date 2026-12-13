@@ -49,7 +49,7 @@ import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
-import { documentFileView, retainDocumentPdf } from './documentFile';
+import { documentFileView, pageOutside, retainDocumentPdf } from './documentFile';
 import {
   CSV_SHEET, sheetPart, type Sheet,
 } from '../domain/sheets';
@@ -1723,7 +1723,9 @@ export function nodeDocuments(o: DocumentsOptions) {
         const i = open.indexOf(d.docId); if (i >= 0) open.splice(i, 1); open.push(d.docId);
         while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
       }
-      return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page: pageOf(loc) ?? 1,
+      const page = pageOf(loc) ?? 1;
+      if (d.pages !== undefined && page > d.pages) return pageOutside(page, d.pages);
+      return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });
     }),
     attach: (dealId, file, options) => meaning.attach(dealId, () => attach(dealId, file, options)),

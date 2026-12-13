@@ -1178,7 +1178,7 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const id = idOf(FA);
     const ref = { doc: 'Credit Agreement.pdf', docId: id };
     const fileOf = (page: unknown) => fileURLToPath((page as { url: string }).url);
-    const first = val(await a.docs.page('d1', ref, 'p. 14')); expect(first).toMatchObject({ kind: 'pdf', page: 14 }); expect((first as { pages?: number }).pages).toBe(3);   // with the file's page count, for stepping through pages
+    const first = val(await a.docs.page('d1', ref, 'p. 3')); expect(first).toMatchObject({ kind: 'pdf', page: 3 }); expect((first as { pages?: number }).pages).toBe(3);   // with the file's page count, for stepping through pages
     expect(fileOf(first)).toBe(path.join(vdr, '01 Legal/Credit Agreement.pdf'));
     // The same file keeps the same URL across page reads.
     expect(val(await a.docs.page('d1', ref, 'p. 2'))).toMatchObject({ url: (first as { url: string }).url });
@@ -1194,6 +1194,14 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     fs.writeFileSync(path.join(vdr, '09 Superseded/CA (signed).pdf'), pdf('credit agreement, amended', 4));
     const gone = await a.docs.page('d1', ref, 'p. 2'); expect(!gone.ok && gone.error).toEqual({ kind: 'notFound', message: 'Credit Agreement.pdf could not be found in the deal’s folders' });
     const never = await a.docs.page('d1', { doc: 'No such file.pdf', docId: 'doc_000000000000000000000000' }, 'p. 1'); expect(!never.ok && never.error.kind).toBe('notFound');
+  });
+
+  it('a citation to a page the PDF does not have is refused, as opening the file at that page is (#2265)', async () => {
+    const { root, vdr } = room(); const a = pc(root, 'office'); await indexAll(a, vdr);
+    const ref = { doc: 'Credit Agreement.pdf', docId: idOf(FA) };
+    const past = await a.docs.page('d1', ref, 'p. 900');
+    expect(!past.ok && past.error).toEqual({ kind: 'invalid', message: 'Page 900 is outside this 3-page PDF' });
+    expect(val(await a.docs.page('d1', ref, 'p. 3'))).toMatchObject({ kind: 'pdf', page: 3, pages: 3 });
   });
 
   it('a Word file opens as the PDF made from it; only the last few opened are kept, and a PC with no converter says so', async () => {
