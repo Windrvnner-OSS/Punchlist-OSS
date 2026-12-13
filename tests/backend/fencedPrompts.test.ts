@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest';
+import type { Source } from '../../src/domain/model';
 import { asRecord } from '../../src/backend/documentData';
 import {
   priorResponses, remainingEvidencePrompt, riskWriteUpPrompt, spreadsheetLayoutPrompt, suggestPrompt,
-  trackedChangesPrompt,
+  reassessPrompt, trackedChangesPrompt,
 } from '../../src/backend/fencedPrompts';
 
 it('gives the question and the remaining evidence as one plain request for the search to fence once', () => {
@@ -95,4 +96,17 @@ it('leaves a reassessed human finding\'s citation markers out of a risk write-up
   const asked = (f: object) => riskWriteUpPrompt('High', none, [f as typeof finding], 100);
   expect(asked({ ...finding, body: [['The rate is 5%.', { cite: 1, before: ' ' }]] })).not.toContain('[^1]');
   expect(asked(finding)).toContain('[^1]');
+});
+
+it('lists the sources of a reassessed finding as one entry per document, by the document id (#2020)', () => {
+  const sources = [
+    { docId: 'doc_a', doc: 'Finance/Loan.pdf', loc: 'p. 1', quote: 'First.' },
+    { docId: 'doc_b', doc: 'Legal/SPA.pdf', loc: 'p. 4' },
+    { docId: 'doc_a', doc: 'Finance/Loan.pdf', loc: 'p. 7', quote: 'Second.' },
+  ] as Source[];
+  const prompt = reassessPrompt('Title', ['Body'], '', sources);
+  const loan = '[^1] Finance/Loan.pdf, p. 1 — First.\n[^3] Finance/Loan.pdf, p. 7 — Second.';
+  expect(prompt).toContain(asRecord('doc_a', loan));
+  expect(prompt).toContain(asRecord('doc_b', '[^2] Legal/SPA.pdf, p. 4'));
+  expect(prompt.match(/BEGIN DOCUMENT TEXT doc_a$/gm)).toHaveLength(1);
 });

@@ -7,7 +7,7 @@ import { sharedLists } from './affectsText';
 import { checkText, HEADINGS_NOTE } from './agentCheck';
 import { UNIT_RULE, UNIT_SHAPE } from './citationUnits';
 import type { ChangeList } from './convert';
-import { asData, asRecords, asStableData, ID_ON_MARKERS } from './documentData';
+import { asData, asRecords, asStableData, ID_ON_MARKERS, listedEntries, mergedByHandle } from './documentData';
 import { AI_DRAFTED } from './qaRow';
 import { checklistPlaces, type Seen } from './ownReads';
 
@@ -26,13 +26,20 @@ function secondLook(items: CheckPromptItem[], redo?: Redo) {
     + `Put each right. ${ID_ON_MARKERS}\n${fixes}`;
 }
 
+const earlierSourceText = (source: Source) => {
+  const quote = source.quote ? ` — ${source.quote}` : '';
+  return `${source.doc}, ${source.loc}${quote}`;
+};
+
+/** Sources as plain lines, each with its document's id first, for text that is already a record's own. */
 export function earlierSourceListing(sources: Source[]): string {
-  if (!sources.length) return '';
-  const listed = sources.map((source, index) => {
-    const quote = source.quote ? ` — ${source.quote}` : '';
-    return `[^${index + 1}] ${source.docId}: ${source.doc}, ${source.loc}${quote}`;
-  });
-  return listed.join('\n');
+  return sources.map((source, index) => `[^${index + 1}] ${source.docId}: ${earlierSourceText(source)}`).join('\n');
+}
+
+/** Sources a model must cite by document id: one entry per document, the id as its code (#2020). */
+export function earlierSourceEntries(sources: Source[]): string {
+  return listedEntries(mergedByHandle(sources.map((source, index) => (
+    { text: `[^${index + 1}] ${earlierSourceText(source)}`, handle: source.docId }))));
 }
 
 /** #417: A later part revisits the earlier conclusion on the same item. */
@@ -235,10 +242,10 @@ export function answerHistory(list: { role: 'me' | 'ai'; text: string }[]): stri
     message.role === 'me' ? `Person: ${message.text}` : `You:\n${asData(message.text)}`).join('\n');
 }
 
-export function reassessPrompt(title: string, body: string[], responses: string, sourceLines = ''): string {
+export function reassessPrompt(title: string, body: string[], responses: string, cited: Source[] = []): string {
   const details = `Title: ${title}\nAs written: ${body.join(' ')}`;
-  const sources = sourceLines
-    ? `\nSources for the text above (cite by document id):\n${asData(sourceLines)}`
+  const sources = cited.length
+    ? `\nSources for the text above (cite by document id): ${ID_ON_MARKERS}\n${earlierSourceEntries(cited)}`
     : '';
   return 'Reassess this finding against the documents as they stand now.\n'
     + `${asData(details)}${sources}${responses ? findingResponsesPrompt(responses) : ''}`;
