@@ -9,7 +9,7 @@ import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int } from './lenient';
 import type { Source } from '../domain/model';
-import { asData, type ListedLine, listedEntries } from './documentData';
+import { asData, type ListedLine, listedEntries, mergedByHandle } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
 import { failureParts, failureText, resultError, type Failure } from '../domain/result';
 import { interleave } from './meaningRanking';
@@ -168,23 +168,11 @@ function recordEmptyDocumentPage(
  * was given has no id and stays a plain line.
  */
 function passageLines(run: AgentRun, sources: Source[], ids: string[]): ListedLine[] {
-  const lines: ListedLine[] = [];
-  const entryOf = new Map<string, ListedLine>();
-  sources.forEach((source, index) => {
+  return mergedByHandle(sources.map((source, index) => {
     const note = source.dealId ? run.familyNote({ dealId: source.dealId, rec: source }) : '';
     const quote = source.quote ? `: “${oneLine(source.quote)}”` : '';
-    const text = `${source.loc}${quote}${note}`;
-    const id = ids[index];
-    const entry = id === '?' ? undefined : entryOf.get(id);
-    if (entry) {
-      entry.text += `\n${text}`;
-      return;
-    }
-    const line: ListedLine = id === '?' ? { text } : { text, handle: id };
-    if (line.handle) entryOf.set(id, line);
-    lines.push(line);
-  });
-  return lines;
+    return { text: `${source.loc}${quote}${note}`, handle: ids[index] === '?' ? undefined : ids[index] };
+  }));
 }
 
 /** A page of the shared document ranking, read by the search helper. */

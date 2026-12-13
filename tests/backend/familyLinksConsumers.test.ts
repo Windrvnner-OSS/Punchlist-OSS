@@ -327,7 +327,8 @@ it('marks an older-only finding when the chosen current is read first', async ()
   expect(await fixture.calls[1].unusable!(namesCurrent)).toBe(false);
   expect(fixture.calls[1].prompt).toContain('Draft family: Independent Engineer Report.pdf');
   // the current draft's read raised nothing: that is told, so "pastOnly" can be judged against it
-  expect(fixture.calls[1].prompt).toContain(`${fresh.docId}: no issues`);
+  const none = `BEGIN DOCUMENT TEXT ${fresh.docId}\nno issues\nEND DOCUMENT TEXT ${fresh.docId}`;
+  expect(fixture.calls[1].prompt).toContain(none);
   const finding = [...fixture.findings.values()].find(({ title }) => title === 'Substation timetable')!;
   expect(fixture.marks).toEqual([{
     id: finding.id, why: 'No longer raised in Independent Engineer Report.pdf',
@@ -387,8 +388,8 @@ it('tells each draft only the issues it raised itself, not those carried from ot
   await sweep(fixture.k);
   const thirdPrompt = fixture.calls.filter((call) => call.kind === 'report')
     .map(({ prompt }) => prompt).find((prompt) => prompt.includes(`Documents:\n${v3.docId}:`))!;
-  expect(thirdPrompt).toContain(`${v2.docId}: no issues`);
-  expect(thirdPrompt).toContain(`${v1.docId}: E1`);
+  expect(thirdPrompt).toContain(`BEGIN DOCUMENT TEXT ${v2.docId}\nno issues\nEND DOCUMENT TEXT ${v2.docId}`);
+  expect(thirdPrompt).toContain(`BEGIN DOCUMENT TEXT ${v1.docId}\nE1\nEND DOCUMENT TEXT ${v1.docId}`);
 });
 
 const closedDraftTest = 'keeps membership and the current choice behind a closed folder (copy: $copy)';
