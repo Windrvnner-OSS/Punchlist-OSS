@@ -1,4 +1,4 @@
-import { cellPlace } from '../domain/sheets';
+import { CSV_SHEET, cellPlace, isCsvName } from '../domain/sheets';
 import { invalidMarkers, markerProblem, renumberMarkers, sourcePlaceKey } from '../domain/cite';
 import type { Source } from '../domain/model';
 import type { Cited, FitAnswer, Sent } from './agentKit';
@@ -15,13 +15,18 @@ type CitationContext = {
   reportInvalid: (dealId: string, problem: string) => void;
 };
 
+/** #42 #114: a .csv has one sheet, so a cell citing any other sheet names a place that is not in the file. */
+function csvCellOnItsSheet(sent: Sent, cell: string): boolean {
+  return !isCsvName(sent.rec.name) || cellPlace(cell)?.sheet.toLowerCase() === CSV_SHEET.toLowerCase();
+}
+
 /** Resolve a model location against the document as sent or its page count after sending. */
 function citationLocation(citation: Cited, sent: Sent, records: CitationContext['records']): string | undefined {
   if (isModelSheet(sent.rec.name)) {
     if (typeof citation.cell !== 'string') return undefined;
     const cell = (citation.cell.includes('!') || typeof citation.sheet !== 'string'
       ? citation.cell : `${citation.sheet}!${citation.cell}`).trim();
-    return cellPlace(cell) && projectedCellWasShown(sent, cell) ? cell : undefined;
+    return cellPlace(cell) && projectedCellWasShown(sent, cell) && csvCellOnItsSheet(sent, cell) ? cell : undefined;
   }
   // Word and PowerPoint pages can be counted when the file is first sent.
   const pages = sent.rec.pages ?? records(sent.dealId).find((record) => record.docId === sent.rec.docId)?.pages;

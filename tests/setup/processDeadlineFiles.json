@@ -201,6 +201,7 @@
   "tests/backend/ownReadsStandardPooling.test.ts",
   "tests/backend/pageRanking.test.ts",
   "tests/backend/pageText.test.ts",
+  "tests/backend/missingSheetCitation.test.ts",
   "tests/backend/presentSources.test.ts",
   "tests/backend/presentSourcesChat.test.ts",
   "tests/backend/presentSourcesChecklist.test.ts",

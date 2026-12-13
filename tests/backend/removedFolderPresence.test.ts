@@ -27,6 +27,6 @@ describe('#2263 presence never comes from a folder removed from the deal', () =>
     const confirmed = await office.docs.confirmPresent('d1', [docId]);
     const listed = val(await office.docs.list!('d1')).filter((d) => d.docId === docId);
     expect(confirmed.present).toEqual([]);
-    expect(listed.map((d) => d.state.present)).toEqual([false]);
+    expect(listed.map((d) => d.state?.present)).toEqual([false]);
   }, processTimeout);
 });
