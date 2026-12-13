@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { opendir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { hostBuildId } from './buildId';
 import { control } from '../control';
 import {
   errorText, fail, failedWith, failureText, invalid, ok, settled, unavailable, type Result,
@@ -38,6 +39,8 @@ type StageFile = (file: { name: string; bytes: Uint8Array }) => Promise<Result<{
 export interface HostConnection {
   installId: string;
   epoch: string;
+  /** #1958: the build of the host answering (`hostBuildId`) */
+  build: string;
   catalog: {
     describe(): Promise<Result<CatalogDescription[]>>;
     stageFile: StageFile;
@@ -143,7 +146,7 @@ const endedUnconfirmed = (logFolder: string, cause?: string) => unavailable(
   + `its log is in ${logFolder}, in the files host.<id>.log.`);
 
 function catalogConnection(
-  remote: Pick<PublicHostHello, 'installId' | 'epoch'>, channel: Channel, logFolder: () => string,
+  remote: Pick<PublicHostHello, 'installId' | 'epoch' | 'build'>, channel: Channel, logFolder: () => string,
   onSignInWait?: () => void,
 ): HostConnection {
   let lost: { cause: unknown; failure: Result<never> } | undefined;
@@ -174,6 +177,7 @@ function catalogConnection(
   return {
     installId: remote.installId,
     epoch: remote.epoch,
+    build: remote.build,
     catalog: {
       describe: () => request('catalog.describe', null) as Promise<Result<CatalogDescription[]>>,
       stageFile: fileStager(request),
@@ -386,7 +390,7 @@ async function launchPastLingeringName(
 async function launch(
   args: string[], endpoint: string, install: Install, local: Hello, onSignInWait?: () => void,
 ): Promise<Result<HostConnection> | { lingeringCause: string }> {
-  const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
+  const entry = hostEntry();
   // What the host writes from its first instruction is kept in its own log file, so a start that fails shows why.
   const started = beginHostLog(install.places().localPath, control.debug.hostLogBytes, startingMs());
   let child: ChildProcess;
@@ -467,6 +471,22 @@ async function endWedgedStart(install: Install): Promise<boolean> {
   return true;
 }
 
+/** The entry file a started host runs, whose bytes name its build (#1958). */
+const hostEntry = () => fileURLToPath(new URL('./host.mjs', import.meta.url));
+
+/**
+ * #1958: A host left running by another build is stopped, as Turborepo's connector stops a daemon whose version
+ * differs, so the command is served by this build. The stop drains the host's pending writes. True when the host was
+ * from another build and has stopped, so a host of this build is started; a stop that did not finish is an error.
+ */
+async function fromOtherBuild(attached: Result<HostConnection>): Promise<boolean> {
+  if (!attached.ok || attached.value.build === hostBuildId(hostEntry())) return false;
+  const stopped = await attached.value.stop();
+  if (!stopped.ok) throw new Error(`A host from another build did not stop: ${failureText(stopped.error)}`);
+  await attached.value.close();
+  return true;
+}
+
 export async function connectOrStart(
   install: Install, onSignInWait?: () => void,
 ): Promise<Result<HostConnection>> {
@@ -479,7 +499,7 @@ export async function connectOrStart(
     if (isBusy(attached) && await endWedgedStart(install)) {
       attached = await probeSettled(endpoint, install, local.installId, { onSignInWait });
     }
-    if (attached) return attached;
+    if (attached && !(await fromOtherBuild(attached))) return attached;
     const args = await settled(async () => ok(await launchArgs(install)), (error) => unavailable(errorText(error)));
     if (!args.ok) return args;
     if (!args.value) return unavailable('Install LibreOffice.');

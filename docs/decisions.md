@@ -462,6 +462,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Wide Standard work reads its surviving selected files when a selection loss is known before the ask,
   and names the exact loss (#417).
 - Decision: Standard work keeps readable peer selections when another selected file is unavailable (#417).
+- Decision: A host reports the build it runs in its hello; a command that finds a host from another build stops it and starts its own (#1958).
 - Decision: A folder's `indexed` count holds only the files indexed. A file tried and not readable is counted in `unread`, a run is through with a folder when `indexed + unread` reaches its files, and an unreadable file is still read again by later runs (#428, #427).
 - Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
 - Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,

@@ -199,6 +199,7 @@ test.each([
       version: field === 'version' ? WIRE_VERSION + 1 : WIRE_VERSION,
       installId: field === 'install ID' ? 'wrong' : endpoint.match(/[a-f0-9]{64}/)![0],
       epoch: 'epoch',
+      build: 'unbuilt',
       proof: 'ab'.repeat(32),
     } as const;
     void writeFrame(peer, hello).catch((error) => { noted(error, 'a frame to a peer'); peer.destroy(); });

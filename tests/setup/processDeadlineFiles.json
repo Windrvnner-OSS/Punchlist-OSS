@@ -318,6 +318,7 @@
   "tests/host/folderSwitchReply.test.ts",
   "tests/host/folderWriteDrain.test.ts",
   "tests/host/hostConfirmation.test.ts",
+  "tests/host/hostBuildReplace.test.ts",
   "tests/host/hostConnect.test.ts",
   "tests/host/hostConnectMemory.test.ts",
   "tests/host/hostFailureRelease.test.ts",

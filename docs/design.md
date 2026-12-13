@@ -226,6 +226,7 @@ to identify a stalled host.
 - A startup discovery error shows the actual folder or LibreOffice discovery failure. The CLI suggests installing
   LibreOffice only when the search completes and finds no copy.
 - A host with a different catalog wire version can still be stopped, if it supports the lifecycle request.
+- A command that finds a host left running from another build stops it (its pending writes are saved first) and starts its own, so no command is served by an older build. A build is named by the hash of its host file and of the `host.build` file written beside it.
 
 `team` reports failed folder discovery as an error, not an empty list. The CLI shows the underlying diagnostic when
 folder review or the write probe fails. A replacement reports success after old work drains and
