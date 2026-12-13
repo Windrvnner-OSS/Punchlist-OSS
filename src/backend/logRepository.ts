@@ -831,6 +831,8 @@ export class LogRepository implements Repository {
   }
   /** when this run of the app first found each held line held, by its PC and number */
   private heldSince = new Map<string, number>();
+  /** The copy rev each forwarded save returned, by the record asked for: tells the next save's baseline (#774). */
+  private forwardedReceipts = new Map<string, number>();
   /**
    * Let go of the held lines that are stuck: the change was made more than a day ago and is still waiting here, so what it
    * was built on is lost (its PC's file put back to an older copy after that PC stopped being used, say), not slow. Each
@@ -1357,6 +1359,7 @@ export class LogRepository implements Repository {
     const revs: Record<string, number> = {};
     for (const { kind, id } of writes) {
       revs[id] = this.view.state(kind, moved.get(id) ?? id, had(kind, id)).rev;
+      if (moved.has(id)) this.forwardedReceipts.set(recKey(kind, id), revs[id]);
     }
     return revs;
   }
@@ -1384,10 +1387,9 @@ export class LogRepository implements Repository {
     if ((!now && this.view.known(write.kind, to)) || now?.conflict || write.resolves || write.beside || reopened) {
       return fail({ kind: 'rejected', message: DEAL_DELETED });
     }
-    // A save sent on the rev an earlier forwarded save returned was prepared on the copy's record (#774). A rev the
-    // original shares with the copy cannot tell them apart, so it stays on the original, as before.
+    // A save sent on the rev this PC's earlier forwarded save returned was prepared on the copy's record (#774).
     const onCopy = !!now && typeof write.expectedRev === 'number' && write.expectedRev === now.rev
-      && write.expectedRev !== this.view.state(write.kind, write.id, true).rev;
+      && write.expectedRev === this.forwardedReceipts.get(recKey(write.kind, write.id));
     const before = onCopy ? now.envelope.data : this.view.lastHad(write.kind, write.id)[0]?.data;
     if (!onCopy && this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
     const heads = this.view.state(write.kind, to).tips.map((id) => this.view.version(id)!);

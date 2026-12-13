@@ -334,3 +334,21 @@ it('puts back a field a forwarded save removed, sent on the rev that save return
     expect(draftOf(after)?.text).toBe(lateDraft.text);
   }, { draft: lateDraft });
 });
+
+it('still refuses a removal sent on a returned rev after a direct edit in the copy (#774)', async () => {
+  await withRecoveredQuestion(async ({ B, copyId, copied, lateTransaction }) => {
+    const original = lateTransaction({}).writes[0].data as Question;
+    const first = okd(await B.repo.transaction(lateTransaction({ response: 'R1' })));
+    okd(await B.store.dispatch(EditQuestionField, {
+      dealId: copyId, questionId: copied.id, field: 'text', value: 'Direct edit in the copy',
+    }));
+    const second = await B.repo.transaction({
+      writes: [{
+        kind: 'question', id: original.id, data: withoutDraft(original, { response: 'R1' }),
+        expectedRev: returnedRev(first.value),
+      }],
+    });
+    expect(second.ok).toBe(false);
+    expect(draftOf(await B.repo.get('question', copied.id))?.text).toBe(lateDraft.text);
+  }, { draft: lateDraft });
+});
