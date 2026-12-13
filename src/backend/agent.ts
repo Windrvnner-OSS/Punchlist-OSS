@@ -30,7 +30,7 @@ import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
-import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
+import { agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
 import { readAgentDocuments } from './agentWorkbookRead';
@@ -63,13 +63,7 @@ type Answered = {
   questions?: string[];
 };
 /** the agent's limits, its options with their defaults */
-type Limits = {
-  turns: number;
-  width: number;
-  folderDocs: number;
-  searchPage: number;
-  compactAt: (model: string) => number;
-};
+type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
 const replyShape = (idsOnly: boolean) =>
@@ -79,12 +73,8 @@ const REPLY_KEYS = ['tool', 'text'];
 
 export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const limits: Limits = {
-    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
-    width: Math.max(1, opts.width ?? control.limits.docsPerCall),
+    ...agentLimits(opts),
     folderDocs: Math.max(1, opts.folderDocs ?? control.limits.folderDocs),
-    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
-    compactAt: (model) => (typeof opts.compactAt === 'function'
-      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
   };
   /**
    * the steps of answers being worked on now, by run id, for the catalog to read; dropped when the answer is
