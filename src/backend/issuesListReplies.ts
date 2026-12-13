@@ -1,17 +1,14 @@
 import { errorText } from '../domain/result';
 import type { Ask } from './agentKit';
-import { issuesListPairsPrompt } from './fencedPrompts';
-import { int, readJson } from './lenient';
+import { readJson } from './lenient';
 import { causeOf, unreadBecause } from './aiFailure';
 import { isCutOff } from './limits';
-import type { PartReply } from './parts';
 
 type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'preparation' | 'unusable' | 'why'> & { strict?: boolean };
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
-type IssueArrayField = 'points' | 'same';
+type IssueArrayField = 'points';
 type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };
 export type SortedIssuePoint = { p?: unknown; workstream?: unknown; same?: unknown };
-export type PairPart = { a: string; b: string };
 
 function issueArray<Row>(
   reply: Record<string, unknown> | null | undefined, field: IssueArrayField,
@@ -27,20 +24,7 @@ function cutIssueArray<Row>(
   return issueArray<Row>(partial, field)?.slice(0, -1) ?? [];
 }
 
-function pairReply(reply: unknown[], pairCount: number, cut: boolean): PartReply<boolean> {
-  const yes = new Set(reply.map(int));
-  const got = new Map<number, boolean>();
-  const pending: number[] = [];
-  // An unmentioned pair is a negative only in a complete reply.
-  for (let index = 0; index < pairCount; index++) {
-    if (yes.has(index + 1)) got.set(index, true);
-    else if (cut) pending.push(index);
-    else got.set(index, false);
-  }
-  return cut ? { got, cut: pending } : { got };
-}
-
-/** Read the three issues-list reply shapes through the caller's shared JSON retry policy (#1887). */
+/** Read the issues-list reply shapes through the caller's shared JSON retry policy (#1887). */
 export function issuesListReplies(
   askJson: AskJson, kept: (reply: string, said: boolean | string, model: string) => void,
 ) {
@@ -75,18 +59,5 @@ export function issuesListReplies(
     }
   }
 
-  async function askIssuePairs(part: PairPart[], model: string): Promise<PartReply<boolean>> {
-    // A pair is not a saved record, so the pairs are numbered per prompt (#1162).
-    const prompt = issuesListPairsPrompt(part);
-    try {
-      const reply = await askIssueArray<unknown>({ model, prompt }, 'same');
-      return pairReply(reply, part.length, false);
-    } catch (error) {
-      if (!isCutOff(error)) throw error;
-      const reply = cutIssueArray((error as IssueCutoff).partial, 'same');
-      return pairReply(reply, part.length, true);
-    }
-  }
-
-  return { askIssueArray, askIssueSort, askIssuePairs };
+  return { askIssueArray, askIssueSort };
 }

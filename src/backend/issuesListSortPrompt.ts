@@ -1,42 +1,69 @@
-// The issues-list sort call's prompt, by level of detail (#1162, #1026): what it shows of the findings and the points.
+// The issues-list sort call's prompt (#1162, #1026): every point and finding shown in full, the findings and the
+// earlier points in shares that fit the call, as LangChain's split_list_of_docs keeps whole items (B11).
 import { foldWhitespace, oneLine } from '../domain/whitespace';
 import { issuesListPrompt } from './fencedPrompts';
+import { asRecord } from './documentData';
+import { control } from '../control';
 
 /** a finding as an issues-list call shows it in full: its title, then its words */
-export const findingWithText = (f: { title: string; text?: string }) =>
+const findingWithText = (f: { title: string; text?: string }) =>
   `${foldWhitespace(f.title)}${f.text ? `: ${oneLine(f.text)}` : ''}`;
-/** a point's first twelve words, for a point not asked about in a call */
-const openingWords = (t: string) => {
-  const words = t.split(' ');
-  return words.length > 12 ? `${words.slice(0, 12).join(' ')}…` : t;
-};
-/** what an issues-list sort call says of the findings it shows, by level of detail and the share of them (#1162) */
-const findingsHeadFor = (level: number, share: [number, number] | undefined, total: number) => {
-  const head = 'These are the findings already raised on a deal';
-  if (level >= 3) return `${head}, ${share![1] - share![0]} of ${total}, by their titles`;
-  return level >= 2 ? `${head}, by their titles` : head;
-};
-/** the issues-list sort prompt for the points `mine`, at a level of detail: fuller levels first (#1162) */
-export function issuesListSortPrompt(
-  c: {
-    findings: { id: string }[]; titles: string[]; fs: string[]; points: { text: string }[];
-    workstreams: readonly string[];
-  },
-  mine: number[], level: number, share?: [number, number],
-): string {
-  const upto = mine[mine.length - 1] + 1;
+
+/** what a point may repeat beyond the part's own points: a finding by its id, or an earlier point by its place */
+export type IssueCandidate = { kind: 'finding'; id: string; text: string } | { kind: 'point'; k: number; text: string };
+
+/** the findings, then the earlier points that are not the part's own: each whole, to be split into shares */
+export function issueCandidates(
+  findings: { id: string; title: string; text?: string }[], points: { text: string }[], mine: number[],
+): IssueCandidate[] {
   const own = new Set(mine);
-  // each finding by its id (#1162)
-  const byId = (t: string, k: number) => ({ id: c.findings[k].id, text: t });
-  const shown = level >= 3
-    ? c.titles.slice(share![0], share![1]).map((t, k) => byId(t, share![0] + k))
-    : (level >= 2 ? c.titles : c.fs).map(byId);
-  const pointsHead = `These are points of an issues list brought in${level >= 1 && upto > mine.length
-    ? ', those not asked about here by their opening words' : ''}`;
-  // a point read from the list is no saved record: it keeps its per-prompt label (#1162)
-  const pointLines = Array.from({ length: upto }, (_, k) => k)
-    .map((k) => `P${k + 1}: ${level === 0 || own.has(k) ? c.points[k].text : openingWords(c.points[k].text)}`);
-  const asked = mine.length === upto ? 'the points' : `points ${mine.map((k) => `P${k + 1}`).join(', ')}`;
-  const findingsHead = findingsHeadFor(level, share, c.titles.length);
-  return issuesListPrompt(findingsHead, shown, pointsHead, pointLines, asked, c.workstreams);
+  const earlier = points.slice(0, mine[mine.length - 1] + 1)
+    .map((p, k): IssueCandidate => ({ kind: 'point', k, text: p.text }))
+    .filter((c) => c.kind === 'point' && !own.has(c.k));
+  const whole = findings.map((f): IssueCandidate => ({ kind: 'finding', id: f.id, text: findingWithText(f) }));
+  return [...whole, ...earlier];
+}
+
+/** a point as the prompt shows it: its place in the list, which is no saved record (#1162) */
+const pointLine = (k: number, text: string) => `P${k + 1}: ${text}`;
+
+/** what a candidate takes of the prompt, as shown; unrounded, so a share's sum is not over-counted */
+export const candidateTokens = (c: IssueCandidate) =>
+  `${c.kind === 'finding' ? asRecord(c.id, c.text) : pointLine(c.k, c.text)}\n`.length / control.limits.charsPerToken;
+
+/**
+ * The candidates cut into shares that each fit `room`, whole items in order; a share holds at least one, so one too
+ * big for the room is left to the caller to refuse. No candidates: one empty share, the call still made.
+ */
+export function candidateShares(all: IssueCandidate[], room: number): IssueCandidate[][] {
+  const shares: IssueCandidate[][] = [[]];
+  let used = 0;
+  for (const c of all) {
+    const tokens = candidateTokens(c);
+    const share = shares[shares.length - 1];
+    if (share.length && used + tokens > room) {
+      shares.push([c]);
+      used = tokens;
+      continue;
+    }
+    share.push(c);
+    used += tokens;
+  }
+  return shares;
+}
+
+/** the sort prompt: the part's own points `mine` whole, a share of the candidates, and the points `asked` */
+export function issuesListSortPrompt(
+  c: { points: { text: string }[]; workstreams: readonly string[] }, mine: number[], share: IssueCandidate[],
+  asked: number[] = mine,
+): string {
+  const findings = share.flatMap((s) => (s.kind === 'finding' ? [{ id: s.id, text: s.text }] : []));
+  const lines = [...mine, ...share.flatMap((s) => (s.kind === 'point' ? [s.k] : []))]
+    .sort((a, b) => a - b).map((k) => pointLine(k, c.points[k].text));
+  // the whole list is asked about, or the points named: the same words whichever share is shown, so counted once
+  const label = asked.length === c.points.length ? 'the points' : `points ${asked.map((k) => `P${k + 1}`).join(', ')}`;
+  return issuesListPrompt(
+    'These are the findings already raised on a deal', findings, 'These are points of an issues list brought in',
+    lines, label, c.workstreams,
+  );
 }
