@@ -37,8 +37,7 @@ import {
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import {
-  affectedOf, commandParseFailure, receiptOf, type AffectedRecord, type Command, type CommandReceipt, type Plan,
-  type PlanCtx,
+  commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx,
 } from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
@@ -48,7 +47,7 @@ import {
 import { admissionFailure, needsSignInToRun, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
-import { conflictOf, resultsOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
+import { conflictOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
 import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
@@ -555,7 +554,6 @@ export class Store {
     );
     const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
     let receiptState: ReturnType<typeof settle>;
-    let affected: AffectedRecord[] = [];
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
       if (!receipt.ok) return await this.crashed(resultError(receipt.error), command.name, opId, targets, opts);
@@ -567,14 +565,13 @@ export class Store {
         return fail(error);
       }
       receiptState = settle(res.value);
-      affected = affectedOf(resultsOf(plan, res.value));
       this.applyReceipt(plan, res.value, receiptState.operation, tx.audit ?? []);
       if (key) this.noteFieldReceipt(key, command.name, input);
     } finally {
       finishAudit?.();
     }
     await this.finishTarget(plan, receiptState, command.name, input, opts);
-    return ok(receiptOf(opId, plan.created, affected));
+    return ok(receiptOf(opId, plan.created, receiptState.operation.affected ?? []));
   }
 
   /** Compare what a field was typed over when its save reaches the head of the queue. */
@@ -1448,7 +1445,7 @@ export class Store {
 
   /** The receipt of an operation that already committed: what it wrote is in its recorded results. */
   private receiptOfRecorded(opId: string): CommandReceipt {
-    return { opId, affected: affectedOf(this.state.ops[opId]?.results) };
+    return { opId, affected: this.state.ops[opId]?.affected ?? [] };
   }
 
   private async loadRetryDeal(dealId: string, opts: DispatchOptions): Promise<Result<void>> {
