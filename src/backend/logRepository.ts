@@ -824,13 +824,15 @@ export class LogRepository implements Repository {
     if (this.changes.sharedIsPending(raw)) {
       if (!this.changes.confirm(raw)) return false;
       this.ownLines.add(raw);
-      if (line.op) this.ops.landed([line.op], writeReceipt);
+      if (line.op) this.ops.landed([line.op], writeReceipt, this.settledOps);
     }
     if (!this.ownLines.has(raw)) this.copiedHere();
     return true;
   }
   /** when this run of the app first found each held line held, by its PC and number */
   private heldSince = new Map<string, number>();
+  /** Each operation's settled record while its change line is being appended, by operation id (#1425). */
+  private settledOps: Record<string, unknown> = {};
   /**
    * Let go of the held lines that are stuck: the change was made more than a day ago and is still waiting here, so what it
    * was built on is lost (its PC's file put back to an older copy after that PC stopped being used, say), not slow. Each
@@ -1185,11 +1187,16 @@ export class LogRepository implements Repository {
     const refused = local ? this.ops.refusal(opTx) : null;
     if (refused) return fail(refused);
     const line = built.value;
+    // Kept until the receipt is saved, so a change line that lands with its acknowledgment lost still settles with
+    // its Undo data when recovery confirms it (#1425).
+    const settledOp = opTx.writes.at(-1);
+    if (settledOp && line.op) this.settledOps[line.op] = settledOp.data;
     const appended = this.appendLine(this.transactionScope(change), line);
     if (!appended.ok) return appended;
 
     const revs = this.committedRevs(writes, change.moved, had);
     if (local) await noteAppendedOperation(this.ops, opTx, line.op, revs, asked.completeReceipt);
+    if (line.op) delete this.settledOps[line.op];
     this.lastSync = JSON.stringify(this.syncNow());
     this.tellForwarded(change);
     return ok(revs);

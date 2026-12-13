@@ -31,7 +31,8 @@ export class Journal {
   private file: JournalFile;
   private readOnce = false;
   private failedWrite?: FailedWrite;
-  private confirmed = new Set<string>();
+  /** Operations whose change line is confirmed, with the settled record that line carries (#1425). */
+  private confirmed = new Map<string, unknown>();
   private debts = new Set<Debt[]>();
   private owed = new Map<string, Debt[]>();
   private invalidated = new Map<string, Invalidated>();
@@ -112,9 +113,9 @@ export class Journal {
   }
 
   /** Settle a pending operation once this PC's change line is confirmed. */
-  landed(ids: string[], writeNow = true): void {
+  landed(ids: string[], writeNow = true, settled: Record<string, unknown> = {}): void {
     for (const id of ids) {
-      this.confirmed.add(id);
+      this.confirmed.set(id, settled[id]);
     }
     if (this.refresh() && writeNow && this.debts.size) {
       void this.transaction({ writes: [] });
@@ -123,7 +124,7 @@ export class Journal {
 
   private oweConfirmed(): void {
     const now = this.clock();
-    for (const id of this.confirmed) {
+    for (const [id, settled] of this.confirmed) {
       if (this.owed.has(id) || this.invalidated.has(id)) {
         continue;
       }
@@ -131,7 +132,8 @@ export class Journal {
       if (!base || !Journal.needsReceipt(base.data)) {
         continue;
       }
-      const data = { ...(base.data as object), state: 'succeeded', settledAt: now };
+      // The confirmed line holds the operation as it settled, with its Undo data (#1425).
+      const data = { ...((settled ?? base.data) as object), state: 'succeeded', settledAt: now };
       const receipt = debtOf(id, base, base.rev, data, now);
       if (!receipt) {
         continue;
