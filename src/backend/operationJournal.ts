@@ -115,7 +115,8 @@ export class Journal {
   /** Settle a pending operation once this PC's change line is confirmed. */
   landed(ids: string[], writeNow = true, settled: Record<string, unknown> = {}): void {
     for (const id of ids) {
-      this.confirmed.set(id, settled[id]);
+      // A later confirmation without the record must not drop the one already held (#1425).
+      this.confirmed.set(id, settled[id] ?? this.confirmed.get(id));
     }
     if (this.refresh() && writeNow && this.debts.size) {
       void this.transaction({ writes: [] });
