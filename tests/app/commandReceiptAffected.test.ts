@@ -2,7 +2,9 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { CreateFinding, DeleteFinding, SetFindingStatus } from '../../src/app/commands/findings';
-import { affectedOf } from '../../src/app/command';
+import { settledTarget } from '../../src/app/applyTarget';
+import { affectedOf, type Plan } from '../../src/app/command';
+import type { Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { withCatalogHost } from '../host/dispatchCatalogFixture';
 import { processTimeout, seed } from '../host/hostLifecycleHarness';
@@ -30,6 +32,21 @@ test('a recorded operation lists its written and removed records for a recovered
     { kind: 'deal', id: 'd_1', rev: null },
   ]);
   expect(affectedOf(undefined)).toEqual([]);
+});
+
+test('an operation whose Undo records no results still records what it wrote', () => {
+  const plan = {
+    undoesSafely: true,
+    upserts: [{ kind: 'finding', record: { id: 'f_1' }, expectedRev: 1 }],
+    removes: [{ kind: 'finding', id: 'f_2', rev: 3 }],
+  } as unknown as Plan;
+  const op = { id: 'op_1', command: 'RemoveIssuesList', input: {} } as unknown as Operation;
+  const settled = settledTarget(plan, { f_1: 4 }, op, '2026-12-13T00:00:00.000Z');
+  expect(settled.results).toEqual({});
+  expect(settled.affected).toEqual([
+    { kind: 'finding', id: 'f_2', rev: null, removed: true },
+    { kind: 'finding', id: 'f_1', rev: 4 },
+  ]);
 });
 
 test('a command that changes nothing returns an empty affected list', async () => {

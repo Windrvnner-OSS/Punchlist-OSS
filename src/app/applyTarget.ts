@@ -5,7 +5,7 @@ import {
 } from '../domain/model';
 import { firstReadableVersionData } from '../domain/versions';
 import type { Transaction, Version } from '../ports';
-import type { Plan } from './command';
+import { affectedOf, type Plan } from './command';
 import { bucketKey, clearConflict, putConflict } from './recordBuckets';
 import type { RecordConflict, State } from './state';
 import { resultsOf } from './storeRecords';
@@ -184,6 +184,8 @@ export function settledTarget(plan: Plan, revs: Record<string, number>, op: Oper
       return typeof updatedAt === 'string' ? [[record.id, updatedAt]] : [];
     })),
     results: plan.undoesSafely ? {} : resultsOf(plan, revs),
+    // listed for every plan: the receipt reports it even where Undo records no results to check
+    affected: affectedOf(resultsOf(plan, revs)),
   };
 }
 

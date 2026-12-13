@@ -35,7 +35,7 @@ export type AuditDraft = Omit<AuditEntry, 'at' | 'actor' | 'opId'>;
 
 type CreatedRecord = { id: string; number?: number };
 /** One record a committed command wrote or removed, with the revision the write gave it (#2358). */
-export type AffectedRecord = { kind: RecordKind; id: string; rev: number | null; removed?: true };
+export type AffectedRecord = NonNullable<Operation['affected']>[number];
 export type CommandReceipt = {
   opId: string; unchanged?: boolean; message?: string; created?: CreatedRecord; affected?: AffectedRecord[];
 };
@@ -47,7 +47,7 @@ export type CommandReceipt = {
 export function affectedOf(results: Operation['results']): AffectedRecord[] {
   return Object.entries(results ?? {}).map(([key, result]): AffectedRecord => {
     const slash = key.indexOf('/');
-    const kind = key.slice(0, slash) as RecordKind;
+    const kind = key.slice(0, slash);
     const id = key.slice(slash + 1);
     return result === null ? { kind, id, rev: null, removed: true } : { kind, id, rev: result.rev ?? null };
   });
