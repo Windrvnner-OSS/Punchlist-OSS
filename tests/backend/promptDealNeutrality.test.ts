@@ -9,6 +9,9 @@ const framing = /offtake|sponsor|project company|project.finance|base case|debt 
 test('no prompt in the backend assumes a kind of deal or a role in it', () => {
   const found = readdirSync(dir).filter((name) => name.endsWith('.ts'))
     .flatMap((name) => readFileSync(new URL(name, dir), 'utf8').split('\n')
-      .flatMap((line, index) => framing.test(line) && !recordedInput.test(line) ? [`${name}:${index + 1}: ${line.trim()}`] : []));
+      .flatMap((line, index) => {
+        const framed = framing.test(line) && !recordedInput.test(line);
+        return framed ? [`${name}:${index + 1}: ${line.trim()}`] : [];
+      }));
   expect(found).toEqual([]);
 });

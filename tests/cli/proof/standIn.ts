@@ -207,7 +207,7 @@ const REPLIES: Reply[] = [
   // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
   [systemHas('looking through a deal\'s Q&A log'), (c) => (c.prompt.includes('You searched Q&A')
     ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' })],
-  [systemHas('You are researching a question about a project-finance deal'), chatTurn],
+  [systemHas('You are researching a question about a deal'), chatTurn],
   [systemHas('You are checking a batch of due-diligence'), agent],
   [(c) => itemsOfCheck(c).length > 0, checkItems],
   [has('Which of them could the new documents change?'), readArrivals],
