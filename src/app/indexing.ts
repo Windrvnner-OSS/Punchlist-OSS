@@ -14,7 +14,7 @@ import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
 import { windowsPath } from '../domain/sheets';
-import type { Deal, Folder } from '../domain/model';
+import { handledFiles, type Deal, type Folder } from '../domain/model';
 import type { State } from './state';
 import { control } from '../control';
 
@@ -36,7 +36,7 @@ function watchers(store: Store): Watchers {
  */
 export function withProgress(own: Folder[], polled: Folder[]): Folder[] {
   const by = new Map(polled.map((f) => [f.path, f]));
-  return own.map((f) => { const p = by.get(f.path); return p ? { ...f, files: p.files, size: p.size, indexed: p.indexed, reviewed: p.reviewed } : f; });
+  return own.map((f) => { const p = by.get(f.path); return p ? { ...f, files: p.files, size: p.size, indexed: p.indexed, unread: p.unread, reviewed: p.reviewed } : f; });
 }
 /** A deal's folders as they stand now: with live progress while indexing is under way. */
 export const liveFolders = (s: { indexing: Record<string, { folders: Folder[] }> }, d: { id: string; folders: Folder[] }): Folder[] =>
@@ -142,7 +142,7 @@ export async function startIndexing(store: Store, dealId: string, folders: Folde
 
 /** The folders that have not finished, or all of the deal's folders when each has. */
 export function foldersToResume(store: Store, deal: Deal): Folder[] {
-  const left = liveFolders(store.get(), deal).filter((f) => f.indexed < f.files);
+  const left = liveFolders(store.get(), deal).filter((f) => handledFiles(f) < f.files);
   return left.length ? left : deal.folders;
 }
 
@@ -231,7 +231,7 @@ async function retryStoppedIndexing(
   }
   if (!unknown) store.setIndexing(dealId, { folders: poll.folders, log: deal.log });
   said(store, dealId, poll.why ?? null);
-  const got = poll.folders.reduce((total, folder) => total + folder.indexed, 0);
+  const got = poll.folders.reduce((total, folder) => total + handledFiles(folder), 0);
   if (retry.lastGot >= 0 && got > retry.lastGot) retry.tries = 0;
   retry.lastGot = got;
   if (retry.waitFirst) {
@@ -241,7 +241,7 @@ async function retryStoppedIndexing(
     await sleep(store, dealId, retryWait(retry.tries++));
     return true;
   }
-  const left = liveFolders(store.get(), deal).filter((folder) => folder.indexed < folder.files);
+  const left = liveFolders(store.get(), deal).filter((folder) => handledFiles(folder) < folder.files);
   const folders = unknown ? options.wanted! : left.length ? left : deal.folders;
   const started = await startCommittedIndexing(store, dealId, folders,
     (committed) => settled(() => store.services.docs.index(dealId, committed)),

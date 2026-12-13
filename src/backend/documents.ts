@@ -1177,6 +1177,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       folder.files = files.length;
       folder.size = size(files.reduce((total, file) => total + file.size, 0));
       folder.indexed = 0;
+      folder.unread = 0;
       folder.reviewed = 0;
       await tick();
     }
@@ -1249,6 +1250,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         const { hash, local, broke, read, size: bytesRead, unreadableId, changing } = await coming[i];
         const name = path.basename(f.abs);
         const src = local ?? f.abs;
+        let notRead = false; // #428: the file could not be read, so it is not counted as indexed
         if (broke) throw new Broken(broke);
         try {
           if (unreadableId) noteMeaningRead(meaningReads, unreadableId, false);
@@ -1256,8 +1258,10 @@ export function nodeDocuments(o: DocumentsOptions) {
             deferChangingFile({ folder, f }, { deferred, deferredPlaces, deferredFolders, unreadAt });
             continue;
           }
-          if (!hash) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
-          else {
+          if (!hash) {
+            noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
+            notRead = true;
+          } else {
             if (!bytesRead) skipped.empty.push(f.rel);
             const docId = docIdFor(hash);
             const had = known(dealId, docId);
@@ -1270,6 +1274,7 @@ export function nodeDocuments(o: DocumentsOptions) {
             const asPages = !stuck || pages !== undefined;
             if (!asPages) {
               if (bytesRead > 0) noteUnread(skipped.unpaged, unreadAt, folder.path, f.rel);
+              notRead = bytesRead > 0;
             } else if ((stuck || textUnread) && bytesRead > 0) {
               // Keep pages already known, but retry the failed read (#427, #1056).
               noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
@@ -1290,7 +1295,9 @@ export function nodeDocuments(o: DocumentsOptions) {
         } finally {
           workFiles.removeFile(local);
         }
-        folder.indexed++; saveHashes(); (stoppedAt[dealId] ??= {})[folder.path] = { ...folder }; if (read || Date.now() - savedAt >= 250) { saveStopped(); savedAt = Date.now(); } await tick();
+        if (notRead) folder.unread = (folder.unread ?? 0) + 1;
+        else folder.indexed++;
+        saveHashes(); (stoppedAt[dealId] ??= {})[folder.path] = { ...folder }; if (read || Date.now() - savedAt >= 250) { saveStopped(); savedAt = Date.now(); } await tick();
       }
     } finally {
       saveStopped();                                                         // however the run ends, where it got to is on disk
@@ -1605,7 +1612,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     for (const folder of folders) {
       const was = stoppedAt[dealId]?.[folder.path];
       if (was && !was.finished && !was.deferred) continue;
-      (stoppedAt[dealId] ??= {})[folder.path] = { ...folder, indexed: 0, reviewed: 0 };
+      (stoppedAt[dealId] ??= {})[folder.path] = { ...folder, indexed: 0, unread: 0, reviewed: 0 };
     }
     saveStopped();
     const refused = refusedStart(dealId, folders);
@@ -1616,7 +1623,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       // #2009: a start waiting for the run under way does not begin once the host is stopping
       if (stoppingNow()) return;
       const job: Job = {
-        folders: list.map((f) => ({ ...f, indexed: 0, reviewed: 0 })),
+        folders: list.map((f) => ({ ...f, indexed: 0, unread: 0, reviewed: 0 })),
         log: [`Indexing ${list.length} folder${list.length === 1 ? '' : 's'}`],
         done: false,
         run: Promise.resolve(),

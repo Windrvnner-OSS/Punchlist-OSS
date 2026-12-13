@@ -67,7 +67,7 @@ export function recoveredDeal(o: { dealId: string; copyId: string; deal: Record<
   }
   // the deal itself; versions of it nobody had chosen between stand beside it as a choice in the copy too
   const asCopy = (d: Record<string, unknown>) => {
-    const folders = Array.isArray(d.folders) ? d.folders.flatMap((f) => { const p = Folder.safeParse(f); return p.success ? [{ ...p.data, indexed: 0, reviewed: 0 }] : []; }) : [];
+    const folders = Array.isArray(d.folders) ? d.folders.flatMap((f) => { const p = Folder.safeParse(f); return p.success ? [{ ...p.data, indexed: 0, unread: 0, reviewed: 0 }] : []; }) : [];
     return remap({ ...d, id: o.copyId, rev: 0, createdAt: o.at, updatedAt: o.at, name: o.name, stage: folders.length ? 'indexing' : 'ready', folders,
       log: folders.length ? [`Indexing ${folders.length} folder${folders.length > 1 ? 's' : ''}`] : [] }, ids);
   };

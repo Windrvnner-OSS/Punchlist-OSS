@@ -203,6 +203,7 @@
   "tests/backend/pageText.test.ts",
   "tests/backend/missingSheetCitation.test.ts",
   "tests/backend/presentSources.test.ts",
+  "tests/backend/protectedFolderCount.test.ts",
   "tests/backend/presentSourcesChat.test.ts",
   "tests/backend/presentSourcesChecklist.test.ts",
   "tests/backend/presentSourcesChecklistLosses.test.ts",

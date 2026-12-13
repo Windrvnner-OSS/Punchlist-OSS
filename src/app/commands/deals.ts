@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { control } from '../../control';
 import { define, type PlanCtx } from '../command';
 import { typedDeleteNameMatches } from '../dealDeleteName';
-import { Deal, DealGroup, DealId, DealMemory, Folder, Tombstone, memberId } from '../../domain/model';
+import { Deal, DealGroup, DealId, DealMemory, Folder, Tombstone, handledFiles, memberId } from '../../domain/model';
 import { firstMember } from './members';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { DEAL_LAYERS, ItemId, LAYER_NAMES, leftBehind, turnedOffIn } from '../../domain/checklist';
@@ -93,7 +93,7 @@ export const CreateDeal = define({
       // The selected lists contribute items alongside the general list.
       product: input.product ?? '', sector: input.sector ?? '', technology: input.technology ?? '',
       stage: input.folders.length ? 'indexing' : 'ready',
-      folders: input.folders.map((f) => Folder.parse({ ...f, indexed: 0, reviewed: 0 })),
+      folders: input.folders.map((f) => Folder.parse({ ...f, indexed: 0, unread: 0, reviewed: 0 })),
       log: input.folders.length ? [`Indexing ${input.folders.length} folder${input.folders.length > 1 ? 's' : ''}`] : [],
     });
     return ok({
@@ -155,7 +155,7 @@ export const AddFolders = define({
     for (const [i, f] of input.folders.entries()) { const o = overlap([...d.folders, ...input.folders.slice(0, i).map((x) => Folder.parse(x))], f); if (o) return fail(rejected(o)); }
     // a removed folder added again is indexed again, in its own row: it is no longer listed as removed, and no row moves
     const folders = [...d.folders]; let removed = d.removed;
-    for (const f of input.folders.map((x) => Folder.parse({ ...x, indexed: 0, reviewed: 0 }))) {
+    for (const f of input.folders.map((x) => Folder.parse({ ...x, indexed: 0, unread: 0, reviewed: 0 }))) {
       const was = removed.find((r) => windowsPath(r.path) === windowsPath(f.path));
       if (!was) { folders.push(f); continue; }
       removed = removed.filter((r) => r !== was);
@@ -272,7 +272,7 @@ export const RestoreFolder = define({
     const folders = [...d.folders];
     folders.splice(liveAt(d, at, folder.path, folders.length), 0, folder);
     // Only the unread files remain when an unfinished folder is put back.
-    const unfinished = folder.indexed < folder.files;
+    const unfinished = handledFiles(folder) < folder.files;
     const stage = unfinished ? 'indexing' : d.stage;
     const removed = d.removed.filter((r) => windowsPath(r.path) !== folderKey);
     const deal: Deal = { ...d, folders, stage, removed, updatedAt: ctx.at };
