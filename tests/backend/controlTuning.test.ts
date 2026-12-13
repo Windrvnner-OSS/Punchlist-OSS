@@ -120,6 +120,7 @@ it('sends all windows across configured acknowledgments', async () => {
   };
   const search: MeaningSearch = {
     needs: async () => true,
+    missing: async (_deal: string, docIds: readonly string[]) => [...docIds],
     put: async (_dealId, _docId, windows) => {
       for await (const batch of windows) {
         batches.push(batch);

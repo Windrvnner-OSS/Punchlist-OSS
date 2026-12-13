@@ -14,6 +14,7 @@
  */
 import type { RoundKind } from '../domain/checkRounds';
 import { sha256 } from '../domain/sha256';
+import { crockford26 } from '../domain/derivedId';
 import { expected } from '../domain/errors';
 import type { Source } from '../domain/model';
 import { inPool, isOpenGap } from './roundsLook';
@@ -115,7 +116,6 @@ export interface RLine {
 /** rendezvous weight of a PC for a unit of work: the live member with the highest weight owns it */
 const weight = (pc: string, unit: string) => sha256(`${pc}\u0000${unit}`);
 export const docsHash = (ids: string[]) => sha256([...ids].sort().join(','), 'hex', 16);
-const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /**
  * A finding raised in a round has a fixed id, from the deal, the round's documents and the item: two PCs that raise the
  * same item over the same documents write the same record, whichever round is kept. ULID-shaped, so it passes as one.
@@ -124,8 +124,7 @@ export function findingIdFor(dealId: string, docs: string, item: string): string
   const hash = sha256(`${dealId}\u0000${docs}\u0000${item}`, 'raw');
   let bits = '';
   for (const byte of hash) bits += byte.toString(2).padStart(8, '0');
-  let out = '';
-  for (let i = 0; i < 26; i++) out += CROCKFORD[parseInt(bits.slice(i * 5, i * 5 + 5), 2)];
+  const out = crockford26(bits);
   // a ULID's first character is 0–7
   return `f_${'01234567'[parseInt(bits.slice(0, 3), 2)]}${out.slice(1)}`;
 }

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sameFolder, unusable } from '../backend/teamFolderFiles';
+import { LATE, settledWithin } from './boundedWait';
 import { makePrivateFolder, PRIVATE_FILE_MODE, replaceFile } from '../backend/temporaryFile.mjs';
 import { errorText, fail, ok, settled, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
@@ -11,21 +12,15 @@ import { decodeSavedText, retainLocalData } from '../backend/localDataFile';
 import { nodeFolder } from '../backend/nodeFolder';
 
 /** Close a backend, waiting at most `ms`; resolves true when it closed in time, false when the wait ran out. */
-export function closeWithin(backend: { close(): Promise<unknown> }, ms: number): Promise<boolean> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<boolean>((done) => {
-    timer = setTimeout(() => done(false), ms);
-  });
-  return Promise.race([
-    backend.close().then(
-      () => true,
-      (error) => {
-        noted(error, 'closing the data');
-        return true;
-      },
-    ),
-    late,
-  ]).finally(() => clearTimeout(timer));
+export async function closeWithin(backend: { close(): Promise<unknown> }, ms: number): Promise<boolean> {
+  const closed = backend.close().then(
+    () => true,
+    (error) => {
+      noted(error, 'closing the data');
+      return true;
+    },
+  );
+  return (await settledWithin(closed, ms)) !== LATE;
 }
 /**
  * The settings in a file, or none when the file is missing (#1118). A file that is there but cannot be read as an

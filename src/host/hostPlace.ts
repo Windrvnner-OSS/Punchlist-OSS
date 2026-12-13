@@ -16,7 +16,7 @@ export function teamFolderProblem(folder: string, allowEmpty = false): string | 
   try {
     const entries = readdirSync(folder, { withFileTypes: true });
     if (!(allowEmpty && entries.length === 0) && !hasTeamRecords(entries)) return 'it does not hold Punchlist records';
-    return unusable(folder);
+    return unusable(folder, true);
   } catch (error) {
     return errorText(error);
   }

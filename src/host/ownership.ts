@@ -14,11 +14,18 @@ export async function installIdentity(install: Install): Promise<string> {
   return sha256(hostPathCaseKey(home, install.platform));
 }
 
+/** The install's identity and its ownership endpoint, derived together from one look at the install home (#2275). */
+export async function ownershipAddress(install: Install): Promise<{ installId: string; endpoint: string }> {
+  const installId = await installIdentity(install);
+  // #1739: A fixed Linux location keeps launchers with different TMPDIR values on the same endpoint.
+  const endpoint = install.platform === 'win32'
+    ? `\\\\.\\pipe\\punchlist-${installId}` : `/tmp/punchlist-${installId}/host.sock`;
+  return { installId, endpoint };
+}
+
 /** The Linux endpoint directory is left empty after shutdown for reuse (#1739). */
 export async function ownershipEndpoint(install: Install): Promise<string> {
-  const digest = await installIdentity(install);
-  // #1739: A fixed Linux location keeps launchers with different TMPDIR values on the same endpoint.
-  return install.platform === 'win32' ? `\\\\.\\pipe\\punchlist-${digest}` : `/tmp/punchlist-${digest}/host.sock`;
+  return (await ownershipAddress(install)).endpoint;
 }
 
 /** Startup must stop any work it initialized before rejecting. The caller closes the owner after shutdown. */
