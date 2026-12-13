@@ -49,7 +49,7 @@ import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
-import { documentFileView, retainDocumentPdf } from './documentFile';
+import { documentFileView, pageOutside, pagesOfPdf, retainDocumentPdf } from './documentFile';
 import {
   CSV_SHEET, sheetPart, type Sheet,
 } from '../domain/sheets';
@@ -517,7 +517,10 @@ export function nodeDocuments(o: DocumentsOptions) {
     now !== undefined && (saved === undefined || (now.length > 0 && !sameList(saved, now)));
   const roomIn = roomCache();
   /** the name the deal's attached folder is shown by (#1678) */
-  const roomOf = (dealId: string) => roomIn(both(dealId), () => records(dealId).values());
+  const roomOf = (dealId: string) => {
+    const journal = both(dealId);
+    return roomIn(journal, journal.applied, () => records(dealId).values());
+  };
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
   /** whether this PC has said it sees the document at this place, and still does */
@@ -616,9 +619,13 @@ export function nodeDocuments(o: DocumentsOptions) {
       [doc, ...(doc.copies ?? [])], (place, failed) => matchingPlace(dealId, place, doc.hash, failed),
     )?.at ?? null;
   }
+  /** #2263: only places still on the deal count, as in `confirmPresent` (documentPresence.ts) */
   function listedPresent(dealId: string, doc: DocRecord, locallySighted: boolean): boolean {
-    if (!locallySighted) return matchingSharedCopy(dealId, doc) !== null;
-    return [doc, ...(doc.copies ?? [])].some((place) => matchingPlace(dealId, place, doc.hash) !== null);
+    const [first, ...copies] = placesOnDeal(dealId)(doc);
+    if (!first) return false;
+    const onDeal = { ...doc, ...first, copies };
+    if (!locallySighted) return matchingSharedCopy(dealId, onDeal) !== null;
+    return [onDeal, ...copies].some((place) => matchingPlace(dealId, place, doc.hash) !== null);
   }
   /** #1804: A readable app attachment supplies the draft even when its data-room folders are closed. */
   function closedFamilyDrafts(dealId: string, docIds: string[]): Map<string, string> {
@@ -922,6 +929,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     textUnread: boolean;
   }
   type ReadingFields = 'pages' | 'via' | 'tracked' | 'comments' | 'notes' | 'words' | 'properties';
+  /** #2269: a file's read error, said by every writer of its reading; null clears one a later read fixed */
+  const readErrorField = (read: { readError?: string }) => ({ readError: read.readError ?? null });
   function fileReadingFields(record: Pick<DocRecord, ReadingFields>) {
     const { pages, via, words, properties } = record;
     return {
@@ -956,7 +965,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       // A retry that found nothing new does not add another copy of the same observation (#1800).
       if (changed || timeChanged || properties !== undefined) {
         say(dealId, {
-          ...line, ...fileReadingFields({ ...read, properties }), readError: read.readError ?? null, ...times,
+          ...line, ...fileReadingFields({ ...read, properties }), ...readErrorField(read), ...times,
         });
       }
     }
@@ -1100,7 +1109,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (wordsChanged(d.words, read.words) || read.pages !== d.pages
         || read.comments !== d.comments || read.notes !== d.notes) {
         const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
-        say(dealId, { ...line, ...fileReadingFields(read) });
+        say(dealId, { ...line, ...fileReadingFields(read), ...readErrorField(read) });
       }
       await read.embedSheet?.();
     }
@@ -1492,7 +1501,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED)!;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       // what is known of the file goes with it, so the copy need not read it again
-      say(toDealId, { ...line, ...fileReadingFields(d) });
+      say(toDealId, { ...line, ...fileReadingFields(d), ...readErrorField(d) });
       written++;
     }
     // nothing written: the first check still stands, so the files are not checked again
@@ -1538,7 +1547,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const placed = place();
       if (!placed.ok) return placed;
       // A journal refusal can be retried against these exact bytes.
-      say(dealId, record);
+      say(dealId, { ...record, ...readErrorField(read) });
       keepAttachmentWords(writes);
       await meaning.ingest(dealId, docId, units);
       await read.embedSheet?.(at);
@@ -1719,8 +1728,10 @@ export function nodeDocuments(o: DocumentsOptions) {
         const i = open.indexOf(d.docId); if (i >= 0) open.splice(i, 1); open.push(d.docId);
         while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
       }
-      return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page: pageOf(loc) ?? 1,
-        ...(d.pages !== undefined ? { pages: d.pages } : {}) });
+      const page = pageOf(loc) ?? 1;
+      const pages = d.pages ?? await pagesOfPdf(shown.value);
+      if (page > pages) return pageOutside(page, pages);
+      return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page, pages });
     }),
     attach: (dealId, file, options) => meaning.attach(dealId, () => attach(dealId, file, options)),
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
