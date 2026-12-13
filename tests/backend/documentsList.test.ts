@@ -52,6 +52,18 @@ describe('list: every document of a deal still on it', () => {
     expect(mine.folder).toBe(val(await a.docs.places('d1', mine.docId))[0].folder);
   });
 
+  it('renames the attachments folder once an indexed folder named Attachments appears (#2266)', async () => {
+    const { root, vdr } = room();
+    const a = await indexed(root, vdr);
+    const attached = val(await a.docs.attach('d1', { name: 'Budget.pdf', bytes: pdf('budget') }));
+    const shown = async () => val(await a.docs.list!('d1')).find((d) => d.docId === attached.docId)!.folder;
+    expect(await shown()).toBe(ATTACHED_ROOM);
+    put(vdr, 'Attachments/Side Letter.pdf', pdf('side letter'));
+    val(await a.docs.index('d1', [folder(vdr)]));
+    await a.docs.settled('d1');
+    expect(await shown()).toBe(IN_APP);
+  });
+
   it('lists a document that is in two places once, at its first place', async () => {
     const { root, vdr } = room();
     put(vdr, '07 Archive/Credit Agreement (copy).pdf', FA);
@@ -97,6 +109,27 @@ describe('list: every document of a deal still on it', () => {
     const after = val(await a.docs.list!('d1')).filter((d) => d.docId === credit.docId);
     expect(after.map((d) => d.folder)).toEqual(['extra']);
     expect(after[0].name).toBe('Credit Copy.pdf');
+  });
+
+  it('lists a copy as missing when its only folder still on the deal lost the file (#2263)', async () => {
+    const { root, vdr } = room();
+    const extra = path.join(root, 'extra');
+    put(extra, 'Credit Copy.pdf', FA);
+    let now: string[] | null = [vdr, extra];
+    const options = { folders: [vdr, extra], foldersNow: () => now };
+    const a = pc(root, 'office', undefined, options);
+    val(await a.docs.index('d1', [folder(vdr)]));
+    await a.docs.settled('d1');
+    val(await a.docs.index('d1', [folder(extra)]));
+    await a.docs.settled('d1');
+    const credit = val(await a.docs.list!('d1')).find((d) => d.name === 'Credit Agreement.pdf')!;
+    now = [extra];
+    options.folders = [extra];
+    fs.rmSync(path.join(extra, 'Credit Copy.pdf'));
+    const after = val(await a.docs.list!('d1')).find((d) => d.docId === credit.docId)!;
+    const confirmed = await a.docs.confirmPresent('d1', [credit.docId]);
+    expect(confirmed.present).toEqual([]);
+    expect(after.state?.present).toBe(false);
   });
 
   it('lists 10,000 documents in one call, each with only the listing keys', async () => {

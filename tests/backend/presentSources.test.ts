@@ -328,6 +328,7 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
   const scores = new Map([[scored.docId, 1], [local.docId, 0.5]]);
   const meaning: MeaningSearch = {
     async needs() { return false; },
+    async missing() { return []; },
     async put() {},
     async cover() {},
     async endIngestion() {},

@@ -23,7 +23,7 @@ import { beginHostLog, clearStarting, closeHostLog, startFailureText, wedgedStar
 import { LATE, settledWithin } from './boundedWait';
 import { endProcess } from './endProcess';
 import { holdsProcess } from '../backend/processIdentity';
-import { installIdentity, ownershipEndpoint } from './ownership';
+import { ownershipAddress } from './ownership';
 import { receivePublicHello } from './publicHello';
 import { readPublicHostKey } from './publicHostKey';
 import {
@@ -433,10 +433,8 @@ async function launch(
 }
 
 async function connectionAddress(install: Install) {
-  const endpoint = await ownershipEndpoint(install);
-  const local: Hello = {
-    kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
-  };
+  const { endpoint, installId } = await ownershipAddress(install);
+  const local: Hello = { kind: 'hello', version: WIRE_VERSION, installId, epoch: null };
   return { endpoint, local };
 }
 
