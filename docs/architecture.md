@@ -1141,7 +1141,10 @@ as written (#2311).
 - **An issues list** is read through `src/app/issuesList.ts`. The import joins points from all workbook ranges
   before sorting by workstream and checking for matches (`issuesList` in `src/backend/ai.ts`). The reply handlers in
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
-  the import. Sorting and match confirmation can keep entries before the last and ask about the rest.
+  the import. Sorting can keep entries before the last and ask about the rest. The sort (`src/backend/issuesListSorter.ts`)
+  shows every point and finding in full: a call holds a part's own points and one share of the findings and earlier
+  points, shares are cut by estimated size so no item is split, and a point keeps the first match any share names. A
+  call the service refuses as too long is asked again with a smaller share, then fewer points.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
   Applying previewed points attaches the exact bytes the preview read without another model call and clears the
   paged preview after success.
