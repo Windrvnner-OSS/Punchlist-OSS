@@ -118,17 +118,21 @@ export function issuesListSorter(d: Deps, sorted: Sorted, askSort: AskSort) {
     // one point alone that no call takes ends the import with the service's own refusal when there was one
     const smaller = () => (mine.length > 1 ? halved() : Promise.reject(refused ?? tooLong(TOO_LONG_ASK)));
     const room = budget - tokens(mine, []);
-    if (room < 0) return smaller();
-    const shares = candidateShares(issueCandidates(d.findings, d.points, mine), room);
-    // little room beside the points, or one candidate no call takes, is met by asking about fewer points
+    // points that alone fill the budget are asked about in fewer; one that does is asked with a candidate at a time
+    if (room < 0 && mine.length > 1) return halved();
+    if (room < 0 && tokens(mine, []) > d.limit) return Promise.reject(refused ?? tooLong(TOO_LONG_ASK));
+    const shares = candidateShares(issueCandidates(d.findings, d.points, mine), Math.max(room, 0));
+    // little room beside the points is met by asking about fewer of them
     if (mine.length > 1 && shares.length > 1 && room < budget / 4) return halved();
     if (shares.some((share) => share.length === 1 && tokens(mine, share) > d.limit)) return smaller();
     try {
       for (const share of shares) if (!(await answer(mine, share, mine, halves))) return false;
       return true;
     } catch (error) {
-      // the service refused a call counted to fit: the same points in smaller shares, then fewer points at a time
+      // the service refused a call counted to fit: the same points in smaller shares, then fewer points; one point
+      // alone with a candidate at a time that is refused ends the import with the refusal
       if (!isTooLong(error)) throw error;
+      if (room <= 0 && mine.length === 1) return Promise.reject(error);
       return sort(mine, halves, Math.floor(budget / 2), error);
     }
   }

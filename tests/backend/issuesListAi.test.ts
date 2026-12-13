@@ -402,6 +402,7 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
 
 describe('an issues list whose earlier points and findings go in shares that fit', () => {
   const LIMIT = 6_000;
+  const CEILING = 1_000;
   const many = plain(60);
   const named = (label: string) => (c: Call) => ({
     points: pointsAsked(c).map((p) => ({
@@ -482,6 +483,25 @@ describe('an issues list whose earlier points and findings go in shares that fit
     const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams: ['Legal'] });
     expect(val(r).points.length).toBe(40);
     expect(s.calls.filter(isSort).length).toBeGreaterThan(1);
+  });
+  it('tries a share of one candidate before it gives up on a point the service refuses with several', async () => {
+    const big = [{ n: '1', text: `Point one. ${'The borrower shall deliver the executed agreement. '.repeat(30)}` }];
+    const findings = Array.from({ length: 4 }, (_, k) => ({
+      id: `f${k}`, title: `Finding ${k}`, text: 'The security package is incomplete. '.repeat(9),
+    }));
+    const base = stand(big);
+    let biggest = 0;
+    const s = issueSetup((c: Call) => {
+      if (!isSort(c)) return base(c);
+      const tokens = tokensOf(c.prompt);
+      if (tokens > CEILING) throw tooLong('prompt is too long');
+      biggest = Math.max(biggest, tokens);
+      return base(c);
+    });
+    s.svc.inputLimit = () => 1800;
+    const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] });
+    expect(val(r).points.length).toBe(1);
+    expect(biggest).toBeLessThanOrEqual(CEILING);
   });
   it('fails when one finding is too long for any call', async () => {
     setting.issuesBatch = 4;
