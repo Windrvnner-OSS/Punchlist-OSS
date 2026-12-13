@@ -222,6 +222,7 @@ function targetTransaction(
   // Keep result identities in the first receipt, so losing its reply cannot lose Import Undo.
   if (op.command === 'ImportQuestions' && op.idempotencyKey?.startsWith('qa-import:')) {
     settled.results = resultsOf(plan, {});
+    settled.affected = affectedOf(settled.results);
   }
   return {
     writes: [

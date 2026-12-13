@@ -44,5 +44,9 @@ function withImportResultRevisions(
     const id = key.slice(key.indexOf('/') + 1);
     return [key, result && typeof revs[id] === 'number' ? { ...result, rev: revs[id] } : result];
   }));
-  return { ...write, data: { ...operation, results } };
+  const affected = operation.affected?.map((entry) => {
+    const rev = revs[entry.id];
+    return entry.removed || typeof rev !== 'number' ? entry : { ...entry, rev };
+  });
+  return { ...write, data: { ...operation, results, ...(affected ? { affected } : {}) } };
 }

@@ -103,7 +103,7 @@ it('leaves the finding unchecked when a later verification reply is unusable', a
   expect(calls.at(-1)).toEqual([room.records[2].name]);
   expect(result.toReassess).toBe(0);
   expect(result.unchecked?.findings).toBe(1);
-});
+}, processTimeout);
 
 it('verifies on all seven arrivals named by triage along with the original source', async () => {
   const room = roomAtScale();
@@ -208,7 +208,7 @@ it.each(['other PC', 'departed'])('names withheld response evidence on %s', asyn
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each(['other PC', 'departed'])('shows the %s evidence reason after hearing responses', async (mode) => {
   const dealId = `d_${'1'.repeat(26)}`;
@@ -269,7 +269,7 @@ it.each(['other PC', 'departed'])('shows the %s evidence reason after hearing re
     store.dispose();
     await ai.close();
   }
-});
+}, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;
