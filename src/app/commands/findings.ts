@@ -315,7 +315,8 @@ export const ApplyReassessment = define({
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
-    if (!f) return ok({ upserts: [], audit: [] });
+    // #556: a finding deleted while the update ran is said, not skipped without a word
+    if (!f) return fail({ kind: 'failed', message: 'Not updated: the finding was deleted meanwhile' });
     if ('error' in input.result) return fail({ kind: 'failed', message: input.result.error });
     // Only an open finding is updated from the documents.
     // One a person closed while the update ran stays as they closed it
