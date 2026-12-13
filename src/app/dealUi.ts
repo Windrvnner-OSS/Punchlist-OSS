@@ -1,13 +1,6 @@
 import { isMine } from './commands/members';
 import type { State } from './state';
 
-const DEAL_UI_DEFAULTS = {
-  findingFilter: { status: 'open', workstream: '', reviewed: '' },
-  qaFilter: { status: 'open', workstream: '', text: '' },
-} as const;
-
-// Each deal starts with its own mutable filters.
-export const freshDealUi = () => structuredClone(DEAL_UI_DEFAULTS);
 export function myDeals(state: Pick<State, 'deals' | 'members' | 'user'>) {
   return Object.values(state.deals).filter((deal) => isMine(state, deal.id));
 }
