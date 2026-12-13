@@ -306,7 +306,7 @@ export class Store {
     const update = typeof patch === 'function' ? patch(this.state.activity) : patch;
     this.set({ ...this.state, activity: { ...this.state.activity, ...update } });
   }
-  /** UI-only state (route, selection, filters, toasts). Never touches records. */
+  /** Transient state (toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
     this.set({ ...this.state, ui: { ...this.state.ui, ...p } });
@@ -2137,7 +2137,7 @@ export class Store {
     this.signInLook ??= this.lookOnceAtSignIn().finally(() => { this.signInLook = undefined; });
     return this.signInLook;
   }
-  /** the screen state follows the look, and a changed sign-in starts the session's reload */
+  /** a changed sign-in starts the session's reload */
   private async lookOnceAtSignIn() {
     const { signin } = this.services;
     if (!signin) return;
