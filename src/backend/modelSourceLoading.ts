@@ -10,13 +10,14 @@ import { sha256 } from '../domain/sha256';
 import type { WantedDoc } from './storeKeeper';
 import { MissingSourceRead, unavailableSource } from './presence';
 import type { AgentKit, Sent } from './agentKit';
+import { cutPages, type PageRange } from './pdfSections';
 import type { ModelService } from './service';
 import { projectsWorkbook } from './workbookReads';
 import { isStorableWorkbook } from './modelDocuments';
 import type { WorkbookPage } from './modelWorkbook';
 import { prepareSources, sourceKey, type MissingSource } from './presentSources';
 
-type ModelSource = Pick<DocRecord, 'docId'> & { workbook?: WorkbookPage };
+type ModelSource = Pick<DocRecord, 'docId'> & { workbook?: WorkbookPage; section?: PageRange };
 type KeepFailure = (what: string, id: string, error: unknown) => void;
 
 function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
@@ -25,6 +26,15 @@ function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
   const bytes = new TextEncoder().encode(page.text);
   return {
     ...doc, ...(page.partial && { variant: sha256(bytes) }), uploadName: `${doc.name}.txt`, read: () => bytes,
+  };
+}
+
+/** #49: A section of a PDF is its own stored file, keyed by its pages, cut from the same verified bytes. */
+function wantedSection(doc: WantedDoc, section?: PageRange): WantedDoc {
+  if (!section) return doc;
+  return {
+    ...doc, variant: `p${section.from}-${section.to}`,
+    read: async () => cutPages(await doc.read(), section.from, section.to),
   };
 }
 
@@ -66,7 +76,9 @@ export function modelSourceLoading(
       if (!ids.length) return {};
       const workbooks = new Map(docs.map(({ docId, workbook }) => [docId, workbook]));
       const sources = await o.docs.wanted(dealId, ids, mode);
-      const wanted = sources.map((doc) => wantedWorkbook(doc, workbooks.get(doc.docId)));
+      const sections = new Map(docs.map(({ docId, section }) => [docId, section]));
+      const wanted = sources.map((doc) =>
+        wantedSection(wantedWorkbook(doc, workbooks.get(doc.docId)), sections.get(doc.docId)));
       return await o.keeper.ensure(wanted, losses && ((doc, reason) => {
         recordUploadLoss(losses, sourceKey(dealId, doc.docId), { kind: 'upload', name: doc.name, reason });
         keptFailure('sending documents', dealId, reason);

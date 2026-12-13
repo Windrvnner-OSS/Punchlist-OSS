@@ -7,6 +7,7 @@ import { chatAttachments } from './chatAttachments';
 import { noted } from '../ports/errorNotes';
 import type { DealDoc, Sent, WorkbookProjection } from './agentKit';
 import type { WorkbookPage } from './modelWorkbook';
+import type { PageRange } from './pdfSections';
 import type { DocRecord } from './documents';
 import { backingLabel } from './familyClues';
 import type { ChangeShare } from './limits';
@@ -26,7 +27,7 @@ interface Kinds {
   resolve?(loaded: ReadonlySet<string>): Pick<Kinds, 'pairs' | 'comparisons'>;
 }
 
-type ListingDoc = DocRecord & { workbook?: WorkbookPage };
+type ListingDoc = DocRecord & { workbook?: WorkbookPage; section?: PageRange };
 type RetryRef = (doc: DealDoc) => ListedRef;
 interface ListingPort {
   confirm?: ConfirmPresent;
@@ -146,7 +147,8 @@ async function listDeal(
   const first = new Map(context.map((rec) => [rec.docId, { dealId: id, rec }]));
   for (const doc of requested) first.set(doc.rec.docId, doc);
   let visible = comparisonOrder(first, kinds);
-  const wanted = new Map(visible.map(({ rec, workbook }) => [rec.docId, workbook ? { ...rec, workbook } : rec]));
+  const wanted = new Map(visible.map(({ rec, workbook, section }) =>
+    [rec.docId, { ...rec, ...(workbook && { workbook }), ...(section && { section }) }]));
   for (const rec of known) {
     if (copies.has(rec.docId) && !shut?.has(rec.docId) && !wanted.has(rec.docId)) wanted.set(rec.docId, rec);
   }
@@ -228,6 +230,15 @@ function comparisonOrder(docs: Map<string, Sent>, kinds: Kinds): Sent[] {
   return ordered;
 }
 
+/** #49: a section is listed with its pages, and the model is told its pages count from 1 in the file it has. */
+function pagesText(rec: DocRecord, section?: PageRange): string {
+  if (section) {
+    const range = `pages ${section.from}-${section.to} of ${rec.pages}`;
+    return ` (${range}; the file holds only these, and its pages are numbered from 1)`;
+  }
+  return rec.pages ? ` (${rec.pages} pages)` : '';
+}
+
 async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out: Listing) {
   const rec = deal.records.get(doc.rec.docId) ?? doc.rec;
   const id = deal.handle(rec.docId);
@@ -241,7 +252,7 @@ async function listDocument(port: ListingPort, deal: DealListing, doc: Sent, out
     out.sources.push(doc);
     return;
   }
-  const pages = rec.pages ? ` (${rec.pages} pages)` : '';
+  const pages = pagesText(rec, doc.section);
   const lines = [`${id}: ${port.path(deal.id)(rec)}${pages}`];
   // A draft's pages show its tracked changes as markup.
   if (rec.tracked) {

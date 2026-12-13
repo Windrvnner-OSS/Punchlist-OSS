@@ -38,6 +38,7 @@ import type { DocRecord } from './documents';
 import { list as listOf, readJson, word } from './lenient';
 import { unknownValuesReason } from './recordIds';
 import { read } from './reportRead';
+import { canReadInSections, readInSections } from './reportSections';
 import { isCutOff, isTooLong, withFewerChanges, type ChangeShare } from './limits';
 import { noted } from '../ports/errorNotes';
 import {
@@ -198,6 +199,17 @@ async function askReportType(k: ReportKit, rec: DocRecord, s: SentDoc, prior?: R
   return { sent, reply };
 }
 
+/**
+ * A read the service refused as too long (#49): a PDF of more pages than one section holds is read in sections
+ * (docs/decisions.md); any other counts as the document's try, with the refusal kept in the notes.
+ */
+async function readTooLong(k: ReportKit, rec: DocRecord, before: ReadLine[], last: boolean, e: unknown) {
+  if (!isTooLong(e)) throw e;
+  if (canReadInSections(rec)) return readInSections(k, rec, before, last);
+  noted(e, `reading ${rec.name}, which the service refused as too long`);
+  return null;
+}
+
 /** a step's failure that is the document's own and counts as its try at once; any other is thrown */
 function tooLongIsNull(e: unknown): null {
   if (isTooLong(e)) return null;
@@ -296,7 +308,7 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
     const before = (k.earlier.get(rec.docId) ?? []).map((id) => now.read.get(id))
       .filter((draft): draft is ReadLine => draft !== undefined);
     const last = now.tries('read', rec.docId) >= control.limits.describeTries - 1;
-    const got = await read(k, rec, before, last).catch(tooLongIsNull);
+    const got = await read(k, rec, before, last).catch((e) => readTooLong(k, rec, before, last, e));
     if (got === 'lost') return false;          // another PC took the read over, or this PC cannot send it
     return await readDone(k, rec, got, before, count, last);
   } finally {
