@@ -272,6 +272,7 @@ import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
 import { asData, asRecord, asRecords, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
+import { takeCoveringFinding, type StoredRow } from './findingCoverage';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
 import {
@@ -3702,6 +3703,17 @@ export function nodeAi(o: AiOptions) {
       };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
     };
+    /** an advisor-report finding this item's new finding repeats, taken for the item (findingCoverage.ts) */
+    const takeReportFinding = async (
+      it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>, rows: StoredRow[], tombstones: StoredRow[],
+    ) => {
+      const fast = (await models()).fast;
+      const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
+      return takeCoveringFinding({
+        fast, budget, limit: inLimit(fast), workstreams: WORKSTREAMS, askSort: askIssueSort, writes,
+        keep: (error) => keptFailure('finding coverage', dealId, error), unreachable,
+      }, rows, tombstones, it.id, f);
+    };
     const raise = async (it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>, standardSelection?: true) => {
       const write = (finding?: string) => note(it, 'finding', finding, { standardSelection });
       // Another PC may have deleted or raised this finding while the model was checking it.
@@ -3711,6 +3723,11 @@ export function nodeAi(o: AiOptions) {
       if (deleted.has(it.id)) return write(); // A deleted finding is not recreated.
       const same = taken.get(it.id);
       if (same?.state === 'open') return write(same.id); // Name the open finding on this row.
+      const covering = await takeReportFinding(it, f, findings, tombstones);
+      if (covering) {
+        know(it.id, covering, 'open');
+        return write(covering);
+      }
       // In a round the finding's id is fixed by the round, so two PCs that raise it write one record. One
       // already there (raised by another PC, or by this one before a restart) is named, not written again.
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
