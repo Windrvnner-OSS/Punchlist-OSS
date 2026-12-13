@@ -332,7 +332,7 @@ describe('third-party reports at deal scale', () => {
     const ask = calls.find((c) => c.kind === 'report')!.prompt;
     const from = ask.indexOf('A term, figure');
     const rule = ask.slice(from, ask.indexOf('it is an issue.', from) + 'it is an issue.'.length);
-    expect(rule).toContain('only records')
+    expect(rule).toContain('only records');
     expect(rule).toContain('is a description, not an issue');
     expect(rule).toContain('limits, ends or exposes the deal');
     // general to any deal: no figures, dates or months from any test deal
@@ -1161,13 +1161,14 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
 
   it('tells the model to raise a document the advisor relied on that is not listed once, as resting on the report',
     async () => {
-      const { k, calls } = kit(docs(), {});
+      const { k, calls } = kit(docs(), { room: ['Deal/Lease.pdf', 'Deal/Legal Due Diligence Report.pdf'] });
       await sweep(k);
       const ask = calls.find((c) => c.kind === 'report')!.prompt;
+      expect(ask).toContain('not to cite):\nDeal/Lease.pdf\nDeal/Legal Due Diligence Report.pdf\n\n');
       const from = ask.indexOf('If the report relied on');
       const rule = ask.slice(from, ask.indexOf('may not apply.', from) + 'may not apply.'.length);
       expect(from).toBeGreaterThan(-1);
-      expect(rule).toContain('not among the documents listed above');
+      expect(rule).toContain('not among the data room’s documents listed above');
       expect(rule).toContain('is not in the data room');
       expect(rule).not.toMatch(/\d/);
     });

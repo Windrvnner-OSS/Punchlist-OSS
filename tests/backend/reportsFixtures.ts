@@ -124,6 +124,7 @@ export function kit(
     log?: ReportLine[];
     findings?: Map<string, Known & { issue?: Issue }>;
     citeFails?: boolean;
+    room?: string[];
   } = {},
 ) {
   const log: ReportLine[] = o.log ?? [];
@@ -138,6 +139,7 @@ export function kit(
   const k: ReportKit = {
     dealId: 'd1',
     docs,
+    room: o.room ?? docs.map(where),
     earlier: o.earlier ?? new Map(),
     where,
     models: { fast: 'fast', standard: 'standard' },

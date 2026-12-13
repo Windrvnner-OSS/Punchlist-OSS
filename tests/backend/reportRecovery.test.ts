@@ -324,7 +324,7 @@ it('keeps the repository failure as the cause when findings cannot be listed', a
   await expect(knownFindings(repo, 'd1')).rejects.toMatchObject({ cause: refusal });
 });
 
-it('gives an open finding no report raised its words, as a checklist check\'s is, and a closed one none', async () => {
+it('gives an open finding its words, a checklist finding\'s included, and a closed one none', async () => {
   const { repo } = setup(() => ({}), {});
   await finding(repo, 'f_item', 'Item finding', { body: ['The room lacks the requested agreement. [^1]'] });
   await finding(repo, 'f_done', 'Done finding', { status: 'closed', body: ['Settled elsewhere.'] });

@@ -37,12 +37,17 @@ const RECORDED_TERMS = sentences(
   'If the advisor says it limits, ends or exposes the deal, or needs a response, it is an issue.',
 );
 
-/** a document the advisor relied on that the room lacks is raised once, worded as resting on the report (#68) */
+/** a document the advisor relied on that the room lacks is raised once, worded as resting on the report */
 const RELIED_DOCUMENT = sentences(
-  'If the report relied on or reviewed a document that is not among the documents listed above, list one issue for it:',
+  'If the report relied on or reviewed a document that is not among the data room’s documents listed above,',
+  'list one issue for it:',
   'say in its body that it rests on the named advisor’s report, that the document is not in the data room,',
   'and that it may not apply.',
 );
+
+/** the data room's documents by path, so what the room lacks is read from the list and not guessed */
+const roomAsk = (k: ReportKit) => `The data room's documents, by path (to see what the room holds; not to cite):\n${
+  k.room.join('\n')}\n\n`;
 
 /** the opening of the prompt: what to list, and what to leave out */
 function issuesAsk(k: ReportKit, id: string) {
@@ -155,7 +160,7 @@ export function readAsk(
   const clues = block ? `${block}\n${instructions} ${coverage}\n\n` : '';
   const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior, before, allowDrops);
   const shape = replyAsk(id, prior, !!family, !!family && !resolved, allowDrops);
-  return `Documents:\n${s.listing}\n\n${clues}${body}${shape}`;
+  return `Documents:\n${s.listing}\n\n${roomAsk(k)}${clues}${body}${shape}`;
 }
 
 /** what the finding writes need beside the store */
@@ -166,8 +171,8 @@ interface FindingWrites {
   announce?: (kind: 'finding', id: string) => void;
 }
 
-/** a finding's body as plain text, one paragraph to a line */
-const wordsOf = (body: Finding['body']) => body.map((part) => stripMarkers(renderPieces(part))).join('\n');
+/** a finding's body as plain paragraphs */
+const paragraphsOf = (body: Finding['body']) => body.map((part) => stripMarkers(renderPieces(part)));
 
 /** The deal's findings, open, closed and deleted, as a report's issues are compared with them. Throws when unread. */
 export async function knownFindings(repo: Repository, dealId: string): Promise<Known[]> {
@@ -184,9 +189,10 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
     const d = l.envelope.data as Held;
     if (typeof d.title !== 'string') continue;
     const open = d.status !== 'closed';
+    const words = open ? { text: paragraphsOf(d.body).join('\n') } : { closed: true };
     live.push({
-      id: d.id, title: d.title, ...reportOf(d), ...(open ? { text: wordsOf(d.body) } : { closed: true }),
-      ...(d.report ? { evidence: { body: d.body.map((part) => stripMarkers(renderPieces(part))), sources: d.sources } }
+      id: d.id, title: d.title, ...reportOf(d), ...words,
+      ...(d.report ? { evidence: { body: paragraphsOf(d.body), sources: d.sources } }
         : {}),
     });
   }

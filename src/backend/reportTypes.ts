@@ -111,6 +111,8 @@ export interface ReportKit {
   dealId: string;
   /** The documents that may be reports, excluding blacklines and closed folders. */
   docs: DocRecord[];
+  /** every document in the data room by its path as the model is shown it, so a read can tell what the room lacks */
+  room: readonly string[];
   /** The other drafts of a document, by id. */
   earlier: Map<string, string[]>;
   /** The shared family clues for the report read. */
