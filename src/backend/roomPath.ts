@@ -65,12 +65,18 @@ export function attachedRoomFor(places: Iterable<Place>): string {
   return ATTACHED_ROOM;
 }
 
-/** `attachedRoomFor`, found once for each snapshot of a deal's lines and kept until the lines change */
+/**
+ * `attachedRoomFor`, found once for each snapshot of a deal's lines and kept until the lines change. A snapshot can
+ * change in place, so `version` (how many lines it has applied) is part of the key (#2266).
+ */
 export function roomCache() {
-  const rooms = new WeakMap<object, string>();
-  return (snapshot: object, places: () => Iterable<Place>) => {
-    if (!rooms.has(snapshot)) rooms.set(snapshot, attachedRoomFor(places()));
-    return rooms.get(snapshot)!;
+  const rooms = new WeakMap<object, { version: number; room: string }>();
+  return (snapshot: object, version: number, places: () => Iterable<Place>) => {
+    const kept = rooms.get(snapshot);
+    if (kept?.version === version) return kept.room;
+    const room = attachedRoomFor(places());
+    rooms.set(snapshot, { version, room });
+    return room;
   };
 }
 
