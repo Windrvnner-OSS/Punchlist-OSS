@@ -926,6 +926,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   verifies them against checksums, and fails if they are missing or wrong (#1739).
   Builds that share the download folder leave each other's working folders alone, except one older than an hour,
   which counts as abandoned.
+- Decision: Each document keeps a saved list of its 30 most-used words, used for document-family matching and the
+  new-arrivals check; the model still reads whole documents and search indexes every word (#NNNN).
 - Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
