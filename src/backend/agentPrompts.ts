@@ -113,21 +113,23 @@ export const nativeTools = (adding = false, idsOnly = false) => [
   '"notes" carry what you have learned from one turn to the next.',
 ].join('\n');
 
-const notes = { type: 'string', description: 'What you have learned so far, with document and page.' };
-const text = (description: string) => ({ type: 'string', description });
-
-/** one source of the answer tool */
-const answerSource = {
+/** schema pieces both loops' tools share (#2275): the notes field, a text field and a cited source */
+export const notes = { type: 'string', description: 'What you have learned so far, with document and page.' };
+export const text = (description: string) => ({ type: 'string', description });
+export const sourceShape = (docDescription: string) => ({
   type: 'object',
   properties: {
-    doc: text('The document\'s tag.'),
+    doc: text(docDescription),
     page: { type: 'integer' },
     sheet: { type: 'string' },
     cell: { type: 'string' },
     quote: text('A few words from that page.'),
   },
   required: ['doc'],
-};
+});
+
+/** one source of the answer tool */
+const answerSource = sourceShape('The document\'s tag.');
 
 /** An action the answer tool may offer with its answer (#1054). */
 const answerOffer = {
