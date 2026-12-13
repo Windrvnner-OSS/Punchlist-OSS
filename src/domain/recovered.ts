@@ -27,8 +27,10 @@ interface Copied { kind: RecordKind; id: string; data: unknown; alongside: unkno
 /** the kinds of record a deal's copy holds: its members are not copied (the copy is in the list of the person who keeps it) */
 const COPIED: ReadonlySet<RecordKind> = new Set<RecordKind>(['question', 'finding', 'item', 'tombstone', 'familyLink']);
 
-/** the fields that hold a person's or the model's own words: a copy keeps them exactly, even when they equal an id (#2255) */
-const WORDING_FIELDS: ReadonlySet<string> = new Set(['text', 'response', 'title', 'body', 'note', 'sentence', 'updatedWhy']);
+/** the fields that hold a person's or the model's own words: a copy keeps them exactly, even if equal to an id (#2255) */
+const WORDING_FIELDS: ReadonlySet<string> = new Set([
+  'text', 'response', 'title', 'body', 'note', 'sentence', 'updatedWhy',
+]);
 
 /**
  * every string in `value` that is an old id, changed to its new one: values, and keys (a Q&A log's cells sent, by

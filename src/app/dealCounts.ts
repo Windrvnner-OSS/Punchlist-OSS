@@ -45,7 +45,7 @@ export function tallyFindings(findings: Finding[]) {
   return counts;
 }
 
-/** #196: The ids of the deal's findings and questions that exist in two versions, which a person must choose between. */
+/** #196: The ids of the deal's findings and questions in two versions, which a person must choose between. */
 export function competingVersions(state: Pick<State, 'findings' | 'questions' | 'conflicts'>, dealId: string) {
   const inTwo = (records: Record<string, { dealId: string }>) => Object.entries(records)
     .filter(([id, record]) => record.dealId === dealId && state.conflicts[id]).map(([id]) => id);

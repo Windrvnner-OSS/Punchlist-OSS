@@ -8,7 +8,8 @@ import { settled } from './settled';
 import { cutByStop, stoppedFailure } from '../backend/stopped';
 import type { Store } from './store';
 import {
-  BringInList, AddDealItems, RegroupDealItems, dealsForBringIn, missingItems, SetItemsOff, swappedOffNowWanted, regrouped, LIST_CHANGED_SINCE_REVIEW,
+  BringInList, AddDealItems, RegroupDealItems, dealsForBringIn, missingItems, SetItemsOff, swappedOffNowWanted, regrouped,
+  LIST_CHANGED_SINCE_REVIEW,
   type ListReviewRevisions,
 } from './commands/checklist';
 import {

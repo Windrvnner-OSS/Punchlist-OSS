@@ -6,7 +6,8 @@ import { documentCounts } from '../documentCounts';
 import { ok } from '../../domain/result';
 import { defineAction } from '../action';
 import {
-  checkLine, checklistStandingCounts, competingVersions, dealLockReason, findingCounts, firmListRows, firmListTotals, indexingTotals,
+  checkLine, checklistStandingCounts, competingVersions, dealLockReason, findingCounts, firmListRows, firmListTotals,
+  indexingTotals,
   questionCounts,
 } from '../dealCounts';
 import { keyInformationError } from '../keyInformationStatus';

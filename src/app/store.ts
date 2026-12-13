@@ -914,7 +914,7 @@ export class Store {
     this.toast(text, 'warn', kept ? this.keptRetryNotice() : this.reassessmentRetryNotice(follow));
   }
 
-  /** #556: An update refused for versions or a newer write on another PC says it did not write, as a closed one does. */
+  /** #556: An update refused for versions or a newer write on another PC says it did not write. */
   private sayRefusedReassessment(follow: { command: string }, error: Failure) {
     if (follow.command !== 'ApplyReassessment') return;
     this.toast(`Not updated: ${failureText(error)}`, 'warn');
