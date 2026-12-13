@@ -127,7 +127,8 @@ async function chatPrompt(fixture: ReturnType<typeof chatRoom>, dealIds = [DEAL]
   return fixture.turns[1].prompt;
 }
 
-const headings = (prompt: string) => [...prompt.matchAll(/^Draft family: (.+)$/gm)];
+const headings = (prompt: string) =>
+  [...prompt.matchAll(/^Draft family:\nBEGIN DOCUMENT TEXT \S+ \(family name\)\n(.+)\nEND DOCUMENT TEXT /gm)];
 const familyLine = (handle: string, count: number) =>
   new RegExp(`^${escaped(handle)}: .*\\[one of ${count} drafts of this document;`, 'm');
 /** a draft's entry: a record whose code is its handle, with its path on the first line (#2020) */
@@ -302,7 +303,7 @@ it('lists a draft with no inside-the-document clue without it', async () => {
 it('lists 120 families of up to 20 drafts in a 2,000-document room', async () => {
   const prompt = await checkPrompt(checkRoom(room, open('vdr/Portfolio')));
   expect(headings(prompt)).toHaveLength(120);
-  const blocks = prompt.split(/^Draft family: /m).slice(1);
+  const blocks = prompt.split(/^Draft family:$/m).slice(1);
   const sizes = blocks.map((block) => [...block.matchAll(/^BEGIN DOCUMENT TEXT doc_[0-9a-f]{24}$/gm)].length);
   expect(sizes.filter((size) => size === 20)).toHaveLength(1);
   expect(sizes.filter((size) => size === 2)).toHaveLength(119);

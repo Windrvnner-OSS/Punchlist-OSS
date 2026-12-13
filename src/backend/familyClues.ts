@@ -1,7 +1,7 @@
 import type { DocPlace, DocRecord } from './documents';
 import type { DraftFamily, DraftRef } from '../ports';
 import { type Family, type FamilyDraft, type FamilyVersion, familyName } from './families';
-import { asRecord } from './documentData';
+import { asRecord, asStableData } from './documentData';
 import { shownFolder, shownPath } from './roomPath';
 
 interface DraftClue { kind: string; text: string }
@@ -95,7 +95,8 @@ export function familyBlock(
   family: Family, records: ReadonlyMap<string, DocRecord>, handle: (docId: string) => string, room?: string,
 ): string {
   const heading = [
-    `Draft family: ${family.name}`,
+    // The name comes from file names, so it is fenced as document data like every other document-derived text.
+    `Draft family:\n${asStableData(family.name, 'family name')}`,
     'Consider all the evidence listed for each draft. Some clues may be missing.',
     ...latestClues(family, handle),
   ];

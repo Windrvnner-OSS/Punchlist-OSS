@@ -190,7 +190,7 @@ it(task, async () => {
     await link();
     const current = await choose();
     const chosen = await listing();
-    expect(chosen).toContain(`Draft family: ${changed}`);
+    expect(chosen).toContain(`(family name)\n${changed}\nEND DOCUMENT TEXT`);
     expect(focused(chosen)).toContain(`${roomName}/Focus/${changed} (current chosen)`);
     expect(chosen).toContain(`Stated version (model reading, p. 1): ${stated}`);
     await undo(current.opId);
@@ -204,7 +204,7 @@ it(task, async () => {
     await undo(unlinked.opId);
     const restored = await listing();
     expect(focused(restored)).toHaveLength(2);
-    expect(restored).toContain(`Draft family: ${changed}`);
+    expect(restored).toContain(`(family name)\n${changed}\nEND DOCUMENT TEXT`);
     expect(focused(restored)).toContain(`${roomName}/Focus/${changed} (current chosen)`);
     expect(restored).not.toContain('newest is');
   } finally {
