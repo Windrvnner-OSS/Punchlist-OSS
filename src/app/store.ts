@@ -36,7 +36,10 @@ import {
 } from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import { commandParseFailure, receiptOf, type Command, type CommandReceipt, type Plan, type PlanCtx } from './command';
+import {
+  affectedOf, commandParseFailure, receiptOf, type AffectedRecord, type Command, type CommandReceipt, type Plan,
+  type PlanCtx,
+} from './command';
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
@@ -45,7 +48,7 @@ import {
 import { admissionFailure, needsSignInToRun, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import type { SuggestedEntry } from '../domain/suggested';
-import { conflictOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
+import { conflictOf, resultsOf, schemaOfKind, shownLoadedRecord } from './storeRecords';
 import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
@@ -422,7 +425,7 @@ export class Store {
       if (prepared) return prepared;
       if (this.draftReplyIsWaiting(command.name, input)) return commandBusy();
       const resumed = resume?.(input);
-      if (resumed) return ok({ opId: resumed });
+      if (resumed) return ok(this.receiptOfRecorded(resumed));
       const numbered = this.prepareNumberedCommand(command, input, opts);
       if (numbered) {
         const refused = await numbered;
@@ -552,6 +555,7 @@ export class Store {
     );
     const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
     let receiptState: ReturnType<typeof settle>;
+    let affected: AffectedRecord[] = [];
     try {
       const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
       if (!receipt.ok) return await this.crashed(resultError(receipt.error), command.name, opId, targets, opts);
@@ -563,13 +567,14 @@ export class Store {
         return fail(error);
       }
       receiptState = settle(res.value);
+      affected = affectedOf(resultsOf(plan, res.value));
       this.applyReceipt(plan, res.value, receiptState.operation, tx.audit ?? []);
       if (key) this.noteFieldReceipt(key, command.name, input);
     } finally {
       finishAudit?.();
     }
     await this.finishTarget(plan, receiptState, command.name, input, opts);
-    return ok(receiptOf(opId, plan.created));
+    return ok(receiptOf(opId, plan.created, affected));
   }
 
   /** Compare what a field was typed over when its save reaches the head of the queue. */
@@ -1438,7 +1443,12 @@ export class Store {
   private reconcileRetryReceipt(operation: Operation) {
     if (!isInterrupted(this.state.ops[operation.id])) return;
     const reconciled = this.reconcileRetainedRevision(operation);
-    if (reconciled) return reconciled.ok ? ok({ opId: operation.id }) : reconciled;
+    if (reconciled) return reconciled.ok ? ok(this.receiptOfRecorded(operation.id)) : reconciled;
+  }
+
+  /** The receipt of an operation that already committed: what it wrote is in its recorded results. */
+  private receiptOfRecorded(opId: string): CommandReceipt {
+    return { opId, affected: affectedOf(this.state.ops[opId]?.results) };
   }
 
   private async loadRetryDeal(dealId: string, opts: DispatchOptions): Promise<Result<void>> {
@@ -1483,7 +1493,7 @@ export class Store {
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
     if (plan.message && !opts.quiet) this.toast(plan.message, 'done');
-    return ok({ opId, unchanged: true, ...(plan.message ? { message: plan.message } : {}) });
+    return ok({ opId, unchanged: true, affected: [], ...(plan.message ? { message: plan.message } : {}) });
   }
 
   private readonly journalPending = pendingJournalWriter(this, {
@@ -1508,7 +1518,7 @@ export class Store {
     if (!retained.ok) return retained;
     const revision = retained.value;
     // #1739: A caller may be recovering an uncertain commit whose final receipt already exists.
-    if (revision === 'succeeded') return ok({ opId });
+    if (revision === 'succeeded') return ok(this.receiptOfRecorded(opId));
     const fresh = await opts.validateFreshRetry?.();
     if (fresh && !fresh.ok) return fresh;
     const refused = opts.admit?.();

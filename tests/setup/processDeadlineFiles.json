@@ -12,6 +12,7 @@
   "tests/app/checklistImport.test.ts",
   "tests/app/checklistRewordKept.test.ts",
   "tests/app/checklistTemplate.test.ts",
+  "tests/app/commandReceiptAffected.test.ts",
   "tests/app/connection.test.ts",
   "tests/app/connectionLiveness.test.ts",
   "tests/app/coreWorkflows.test.ts",
