@@ -397,6 +397,10 @@ export const Operation = z.object({
    * so a key of id alone cannot tell the two apart. Undo refuses when any of them is not as it was.
    */
   results: z.record(z.string(), z.object({ rev: z.number().optional(), at: z.string().optional(), sig: z.string().optional() }).nullable()).optional(),
+  /** every record this operation wrote or removed, with the revision it gave each, as its receipt reported them */
+  affected: z.array(z.object({
+    kind: z.string(), id: z.string(), rev: z.number().nullable(), removed: z.literal(true).optional(),
+  })).optional(),
   undoneBy: OpId.optional(),
   /** a key derived from the UI gesture; a duplicate while pending is dropped */
   idempotencyKey: z.string().optional(),
