@@ -51,6 +51,8 @@ export interface Journal {
   familyScores: Map<string, SharedFamilyScore>;
   familyScoreModels: Map<string, Map<string, number>>;
   rejectedLines: number;
+  /** counts lines applied to this object, so what is derived from it can tell it changed in place (#2266) */
+  applied: number;
 }
 
 type Observation = Omit<DocLine, 'v' | 'pc' | 'at' | 'order'>;
@@ -272,7 +274,7 @@ function replay(
   const { lines, own, rejected: current } = readLines(shared, files, dealId, ownNames, rejected);
   const journal: Journal = {
     docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
-    rejectedLines: current.size, lastFamilyOrder: -Infinity,
+    rejectedLines: current.size, lastFamilyOrder: -Infinity, applied: 0,
     familyOutcomes: new Map(), familyScores: new Map(), familyScoreModels: new Map(),
   };
   for (const entry of lines) applyReplayLine(journal, entry);
@@ -280,6 +282,7 @@ function replay(
 }
 
 function applyReplayLine(journal: Journal, entry: ReplayLine) {
+  journal.applied++;
   if (entry.kind === 'docs') {
     applyObservation(journal, entry.line);
     journal.lastOrder = journalOrder(entry.line);

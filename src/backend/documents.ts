@@ -517,7 +517,10 @@ export function nodeDocuments(o: DocumentsOptions) {
     now !== undefined && (saved === undefined || (now.length > 0 && !sameList(saved, now)));
   const roomIn = roomCache();
   /** the name the deal's attached folder is shown by (#1678) */
-  const roomOf = (dealId: string) => roomIn(both(dealId), () => records(dealId).values());
+  const roomOf = (dealId: string) => {
+    const journal = both(dealId);
+    return roomIn(journal, journal.applied, () => records(dealId).values());
+  };
   /** every line about a deal's documents, from every copy of the app, put in one order and combined */
   function all(dealId: string): Map<string, DocRecord> { return both(dealId).docs; }
   /** whether this PC has said it sees the document at this place, and still does */

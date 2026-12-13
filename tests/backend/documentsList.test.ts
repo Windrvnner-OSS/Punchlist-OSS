@@ -52,6 +52,18 @@ describe('list: every document of a deal still on it', () => {
     expect(mine.folder).toBe(val(await a.docs.places('d1', mine.docId))[0].folder);
   });
 
+  it('renames the attachments folder once an indexed folder named Attachments appears (#2266)', async () => {
+    const { root, vdr } = room();
+    const a = await indexed(root, vdr);
+    const attached = val(await a.docs.attach('d1', { name: 'Budget.pdf', bytes: pdf('budget') }));
+    const shown = async () => val(await a.docs.list!('d1')).find((d) => d.docId === attached.docId)!.folder;
+    expect(await shown()).toBe(ATTACHED_ROOM);
+    put(vdr, 'Attachments/Side Letter.pdf', pdf('side letter'));
+    val(await a.docs.index('d1', [folder(vdr)]));
+    await a.docs.settled('d1');
+    expect(await shown()).toBe(IN_APP);
+  });
+
   it('lists a document that is in two places once, at its first place', async () => {
     const { root, vdr } = room();
     put(vdr, '07 Archive/Credit Agreement (copy).pdf', FA);
