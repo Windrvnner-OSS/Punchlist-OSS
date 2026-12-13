@@ -99,6 +99,27 @@ describe('list: every document of a deal still on it', () => {
     expect(after[0].name).toBe('Credit Copy.pdf');
   });
 
+  it('lists a copy as missing when its only folder still on the deal lost the file (#2263)', async () => {
+    const { root, vdr } = room();
+    const extra = path.join(root, 'extra');
+    put(extra, 'Credit Copy.pdf', FA);
+    let now: string[] | null = [vdr, extra];
+    const options = { folders: [vdr, extra], foldersNow: () => now };
+    const a = pc(root, 'office', undefined, options);
+    val(await a.docs.index('d1', [folder(vdr)]));
+    await a.docs.settled('d1');
+    val(await a.docs.index('d1', [folder(extra)]));
+    await a.docs.settled('d1');
+    const credit = val(await a.docs.list!('d1')).find((d) => d.name === 'Credit Agreement.pdf')!;
+    now = [extra];
+    options.folders = [extra];
+    fs.rmSync(path.join(extra, 'Credit Copy.pdf'));
+    const after = val(await a.docs.list!('d1')).find((d) => d.docId === credit.docId)!;
+    const confirmed = await a.docs.confirmPresent('d1', [credit.docId]);
+    expect({ listed: after.state?.present, confirmed: confirmed.present.length }).toEqual({ listed: false, confirmed: 0 });
+    expect(after.state?.present).toBe(false);
+  });
+
   it('lists 10,000 documents in one call, each with only the listing keys', async () => {
     const root = room().root;
     const vdr = path.join(root, 'vdr');

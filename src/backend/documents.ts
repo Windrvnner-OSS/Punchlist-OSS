@@ -616,9 +616,13 @@ export function nodeDocuments(o: DocumentsOptions) {
       [doc, ...(doc.copies ?? [])], (place, failed) => matchingPlace(dealId, place, doc.hash, failed),
     )?.at ?? null;
   }
+  /** #2263: only places still on the deal count, as in `confirmPresent` (documentPresence.ts) */
   function listedPresent(dealId: string, doc: DocRecord, locallySighted: boolean): boolean {
-    if (!locallySighted) return matchingSharedCopy(dealId, doc) !== null;
-    return [doc, ...(doc.copies ?? [])].some((place) => matchingPlace(dealId, place, doc.hash) !== null);
+    const [first, ...copies] = placesOnDeal(dealId)(doc);
+    if (!first) return false;
+    const onDeal = { ...doc, ...first, copies };
+    if (!locallySighted) return matchingSharedCopy(dealId, onDeal) !== null;
+    return [onDeal, ...copies].some((place) => matchingPlace(dealId, place, doc.hash) !== null);
   }
   /** #1804: A readable app attachment supplies the draft even when its data-room folders are closed. */
   function closedFamilyDrafts(dealId: string, docIds: string[]): Map<string, string> {
