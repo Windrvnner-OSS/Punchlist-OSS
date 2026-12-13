@@ -2,7 +2,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { expect, test, vi } from 'vitest';
 import { CreateFinding, DeleteFinding, SetFindingStatus } from '../../src/app/commands/findings';
-import { settledTarget } from '../../src/app/applyTarget';
+import { prepareTargetReceipt, settledTarget } from '../../src/app/applyTarget';
 import { affectedOf, type Plan } from '../../src/app/command';
 import type { Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
@@ -47,6 +47,18 @@ test('an operation whose Undo records no results still records what it wrote', (
     { kind: 'finding', id: 'f_2', rev: null, removed: true },
     { kind: 'finding', id: 'f_1', rev: 4 },
   ]);
+});
+
+test('the first durable receipt of a Q&A import already names the records it wrote', () => {
+  const plan = {
+    upserts: [{ kind: 'question', record: { id: 'q_1' }, expectedRev: null }], removes: [], audit: [],
+  } as unknown as Plan;
+  const op = {
+    id: 'op_1', command: 'ImportQuestions', input: {}, idempotencyKey: 'qa-import:one',
+  } as unknown as Operation;
+  const { tx } = prepareTargetReceipt(plan, op, '2026-12-13T00:00:00.000Z', 'actor', 1, () => ({}), () => 'now');
+  const saved = tx.writes.find((write) => write.id === 'op_1')?.data as Operation;
+  expect(saved.affected).toEqual([{ kind: 'question', id: 'q_1', rev: null }]);
 });
 
 test('a command that changes nothing returns an empty affected list', async () => {
