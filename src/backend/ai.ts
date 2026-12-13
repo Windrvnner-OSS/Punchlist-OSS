@@ -153,6 +153,7 @@ import { inWorkers } from './workerFanIn';
 import {
   checkedRecords, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
   type DealContext,
+  openFindingIdsByItem,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
@@ -4628,7 +4629,7 @@ export function nodeAi(o: AiOptions) {
         // a document the service rejected on every try, or whose file would not open, was given but not read (#1661)
         const unreadable = new Set(recs.filter((r) => unreadableMark(r)).map((r) => r.docId));
         const items = await shownItems(dealId, latest, done);
-        const flagged = await openFindingIdsByItem(dealId);
+        const flagged = await openFindingIdsByItem(o.repo, dealId);
         if (!flagged.ok) return flagged;
         return ok(items.map((item) => {
           const row = checklistRow(item, latest.get(item.id), name, unreadable);
@@ -4657,19 +4658,6 @@ export function nodeAi(o: AiOptions) {
     /** responses set against only these findings (#1739) */
     responsesAbout(input: { dealId: string; findings: string[] }) { return hear(input.dealId, input.findings); },
   };
-  /** the open finding each checklist item has, by item id: the first one a deal lists for it */
-  async function openFindingIdsByItem(dealId: string): Promise<Result<Map<string, string>>> {
-    const found = await o.repo.list('finding', dealId);
-    if (!found.ok) return found;
-    const byItem = new Map<string, string>();
-    for (const { envelope } of found.value) {
-      const data = envelope.data as { id?: string; itemId?: string; status?: string };
-      if (data.itemId && data.id && (data.status ?? 'open') === 'open' && !byItem.has(data.itemId)) {
-        byItem.set(data.itemId, data.id);
-      }
-    }
-    return ok(byItem);
-  }
   /**
    * The fast model's question on responses tied to no finding: which of the open findings `listed` each could change.
    * Each question is named by its id, never by its number (#1105), and each finding by its id (#1162).
