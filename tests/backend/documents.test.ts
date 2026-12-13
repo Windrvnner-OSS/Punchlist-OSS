@@ -1206,6 +1206,13 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(val(await a.docs.page('d1', ref, 'p. 3'))).toMatchObject({ kind: 'pdf', page: 3, pages: 3 });
   });
 
+  it('refuses a page past the end the first time a Word file opens (#2265)', async () => {
+    const root = tmp(); const vdr = path.join(root, 'vdr'); put(vdr, 'Notes.docx', NOTES);
+    const a = pc(root, 'office'); await indexAll(a, vdr);
+    const past = await a.docs.page('d1', { doc: 'Notes.docx', docId: idOf(NOTES) }, 'p. 900');
+    expect(!past.ok && past.error).toEqual({ kind: 'invalid', message: 'Page 900 is outside this 3-page PDF' });
+  });
+
   it('a Word file opens as the PDF made from it; only the last few opened are kept, and a PC with no converter says so', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const names = Array.from({ length: 23 }, (_, i) => `Memo ${String(i + 1).padStart(2, '0')}.docx`); for (const n of names) put(vdr, n, `memo ${n}`);
     const a = pc(root, 'office'); await indexAll(a, vdr); expect(a.work()).toEqual([]);

@@ -24,8 +24,13 @@ export async function retainDocumentPdf(file: string, convert: (directory: strin
 export const pageOutside = (page: number, pages: number) =>
   fail({ kind: 'invalid', message: `Page ${page} is outside this ${pages}-page PDF` });
 
+/** The page count of the PDF as it is on disk now, for a page check made before the count is saved (#2265) */
+export async function pagesOfPdf(file: string): Promise<number> {
+  return pdfPages(await fs.promises.readFile(file));
+}
+
 export async function documentFileView(file: string, page: number): Promise<Result<DocumentFileView>> {
-  const pages = await pdfPages(await fs.promises.readFile(file));
+  const pages = await pagesOfPdf(file);
   if (page > pages) return pageOutside(page, pages);
   return ok({ path: path.resolve(file), pages, page });
 }

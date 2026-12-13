@@ -49,7 +49,7 @@ import type { SendOutcome, StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
 import { openSheet, selectSheetRectangle } from './sheetRead';
-import { documentFileView, pageOutside, retainDocumentPdf } from './documentFile';
+import { documentFileView, pageOutside, pagesOfPdf, retainDocumentPdf } from './documentFile';
 import {
   CSV_SHEET, sheetPart, type Sheet,
 } from '../domain/sheets';
@@ -1729,9 +1729,9 @@ export function nodeDocuments(o: DocumentsOptions) {
         while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
       }
       const page = pageOf(loc) ?? 1;
-      if (d.pages !== undefined && page > d.pages) return pageOutside(page, d.pages);
-      return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page,
-        ...(d.pages !== undefined ? { pages: d.pages } : {}) });
+      const pages = d.pages ?? await pagesOfPdf(shown.value);
+      if (page > pages) return pageOutside(page, pages);
+      return ok({ kind: 'pdf', url: pathToFileURL(shown.value).href, page, pages });
     }),
     attach: (dealId, file, options) => meaning.attach(dealId, () => attach(dealId, file, options)),
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
