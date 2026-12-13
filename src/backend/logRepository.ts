@@ -391,7 +391,7 @@ export class LogRepository implements Repository {
     try {
       return this.o.shared.list();
     } catch (error) {
-      noted(error, 'listing the shared folder for a background read'); /* each deal lists it for itself */
+      noted(error, 'listing the Punchlist folder for a background read'); /* each deal lists it for itself */
       return null;
     }
   }

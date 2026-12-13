@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { teamFolderProblem } from '../../src/host/hostPlace';
+import { unusable } from '../../src/backend/teamFolderFiles';
 import { SHARED_FOLDER } from '../../src/host/platform';
 import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { resolveInstall } from '../../src/host/install';
@@ -338,12 +338,13 @@ it('startOwned destroys peers by default', async () => {
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;
 
-it('lists a shared folder once to check it can be used (#2275)', () => {
+it('does not list a folder again that its caller has listed, to check it can be used (#2275)', () => {
   const root = temporaryProfile();
-  fs.writeFileSync(path.join(root, 'changes-pc-_-0001.jsonl'), '');
   const listing = vi.spyOn(fs, 'readdirSync');
   try {
-    expect(teamFolderProblem(root)).toBeNull();
+    expect(unusable(root, true)).toBeNull();
+    expect(listing).not.toHaveBeenCalled();
+    expect(unusable(root)).toBeNull();
     expect(listing).toHaveBeenCalledTimes(1);
   } finally {
     listing.mockRestore();
