@@ -550,6 +550,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Word evidence nominates a pair through banded MinHash over a document's top words: a pair is a candidate when any
   band of their signatures matches (128 slots, 25 bands of 5 rows, the values datasketch derives for a Jaccard
   threshold of 0.5). Documents with near-identical top words always match (#2098).
+- Decision: Each document keeps a saved list of its 30 most-used words, used for document-family matching and the
+  new-arrivals check; the model still reads whole documents and search indexes every word (#2378).
 - Two PCs that each verify a family sharing a draft, neither containing the other, show neither until one PC
   verifies them whole. The same checked family from several PCs is one family with every PC's attachments (#2098).
 - Decision: A tracked passage can insert or delete a whole paragraph, so one side of it is empty. An empty side holds
