@@ -149,12 +149,14 @@ const ResolutionSource = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('response').describe('The source is a question\'s response'),
     questionId: QuestionId.describe('The id of the question whose response settles the item'),
+    response: z.string().min(1).describe('The content mark of the response when it settled the item'),
   }),
   z.strictObject({
     kind: z.literal('note').describe('The source is a typed note'),
     text: nonblank.describe('The note, as typed'),
   }),
 ]);
+export type ResolutionSource = z.infer<typeof ResolutionSource>;
 export const ItemResolution = z.discriminatedUnion('status', [
   z.strictObject({
     status: z.literal('resolved').describe('The item was marked resolved'),
