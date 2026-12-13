@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expected } from '../domain/errors';
+import { sha256 } from '../domain/sha256';
 
 /** The bytes of a file beside the host, or nothing when the build did not write it. */
 function beside(entry: string, name: string): Buffer {
@@ -21,7 +21,7 @@ function beside(entry: string, name: string): Buffer {
  */
 export function hostBuildId(entry: string): string {
   try {
-    return createHash('sha256').update(readFileSync(entry)).update(beside(entry, 'host.build')).digest('hex');
+    return sha256(Buffer.concat([readFileSync(entry), beside(entry, 'host.build')]));
   } catch (error) {
     expected(error, 'ENOENT');
     return 'unbuilt';

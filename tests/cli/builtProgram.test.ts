@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { processDeadlines } from '../setup/processDeadlines';
 import { runChild, startChild } from '../processChild';
-import { closeSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync, cpSync, existsSync, mkdirSync, openSync, mkdtempSync, readFileSync, rmSync, writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import manifest from '../../package.json';
@@ -26,10 +28,23 @@ beforeAll(async () => {
 afterAll(() => {
   cleanFixture(host);
   if (program) rmSync(program, { recursive: true, force: true });
+  if (program) rmSync(`${program}-fixture-host`, { recursive: true, force: true });
 }, processTimeout);
 
+/** The built program with the fixture host's files laid over it: the CLI replaces a host from another build (#1958). */
+function programWithFixtureHost(): string {
+  const dir = `${program}-fixture-host`;
+  cpSync(program as string, dir, { recursive: true });
+  cpSync(host, dir, { recursive: true, force: true, filter: (file) => !file.endsWith('connect.mjs') });
+  return dir;
+}
+
 function punchlist(home: string, ...argv: string[]) {
-  const file = path.join(program as string, 'punchlist.mjs');
+  return punchlistIn(program as string, home, ...argv);
+}
+
+function punchlistIn(directory: string, home: string, ...argv: string[]) {
+  const file = path.join(directory, 'punchlist.mjs');
   return runChild({
     name: `the built CLI command ${argv[0]}`, file: process.execPath, args: [file, ...argv],
     options: { env: { ...process.env, PUNCHLIST_HOME: home } },
@@ -82,18 +97,20 @@ test('a receipt printed by one run is approved by the next, a separate process',
   const options = fixture();
   const { questionId } = await seed(options);
   await processHost(options, undefined, {}, undefined, host);
+  const same = programWithFixtureHost();
+  const punchlist = (...argv: string[]) => punchlistIn(same, options.home, ...argv);
 
   const described = await punchlist(
-    options.home, 'delete', 'questions', questionId, '--deal', '1', '--format', 'json',
+    'delete', 'questions', questionId, '--deal', '1', '--format', 'json',
   );
   expect(described.code).toBe(3);
   const { data } = JSON.parse(described.stdout);
   expect(data).toMatchObject({ kind: 'confirmation', affected: [{ id: questionId }] });
 
-  const approved = await punchlist(options.home, '--approve', data.receipt, '--format', 'json');
+  const approved = await punchlist('--approve', data.receipt, '--format', 'json');
   expect(approved.code).toBe(0);
   expect(JSON.parse(approved.stdout).data).toMatchObject({ undo: { command: 'undo' } });
-  const again = await punchlist(options.home, '--approve', data.receipt);
+  const again = await punchlist('--approve', data.receipt);
   expect(again.code).toBe(1);
   expect(again.stderr).toContain('without --approve');
 }, processTimeout);
