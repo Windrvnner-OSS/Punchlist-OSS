@@ -9,7 +9,6 @@ import { WORKSTREAMS } from '../domain/model';
 import { initialHostActivity, type HostActivity } from './hostActivity';
 import type { VersionConflict } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
-import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
 import { dealTwinGroups, dealTwins } from './dealNameKeys';
 import type { FamilyLink } from '../domain/familyLink';
@@ -111,10 +110,21 @@ export interface Toast {
 }
 
 interface UiState {
-  /** `changed`: only questions with unseen changes taken from the Q&A log */
-  qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
-  findingFilter: { status: 'open' | 'reassess' | 'closed' | 'all'; workstream: string; reviewed: '' | 'yes' | 'no' };
+}
+
+/** What a Q&A list is asked for. `changed`: only questions with unseen changes taken from the Q&A log */
+export interface QaFilter {
+  status: 'open' | 'answered' | 'closed' | 'all' | 'changed';
+  workstream: string;
+  text: string;
+}
+
+/** What the Findings list is asked for. */
+export interface FindingFilter {
+  status: 'open' | 'reassess' | 'closed' | 'all';
+  workstream: string;
+  reviewed: '' | 'yes' | 'no';
 }
 
 export interface State {
@@ -210,7 +220,6 @@ export const initialState = (can = capabilities()): State => ({
   sync: null,
   indexing: {},
   ui: {
-    ...freshDealUi(),
     toasts: [],
   },
 });
@@ -269,12 +278,12 @@ export function qaVersions(s: Pick<State, 'conflicts'>, q: Question): string {
   return conflict ? versionsWord(conflict.versions.length) : '';
 }
 /** The Q&A statuses a list can be asked for: including questions in two versions. */
-export type QaListStatus = State['ui']['qaFilter']['status'] | 'versions';
+export type QaListStatus = QaFilter['status'] | 'versions';
 /** Whether a question matches the requested Q&A filter. */
 export function qaListed(
   s: Pick<State, 'conflicts' | 'deals' | 'prefs'>,
   r: Question,
-  F: Omit<State['ui']['qaFilter'], 'status'> & { status: QaListStatus },
+  F: Omit<QaFilter, 'status'> & { status: QaListStatus },
 ): boolean {
   const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0
     : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
@@ -463,12 +472,12 @@ export function offFindingCount(s: Pick<State, 'items' | 'findings'>, dealId: st
 }
 
 /** Whether the Findings filter shows this finding. A finding with two versions needs a decision, so no filter hides it. */
-export const findingListed = (s: Pick<State, 'conflicts'>, f: Finding, FF: State['ui']['findingFilter']): boolean =>
+export const findingListed = (s: Pick<State, 'conflicts'>, f: Finding, FF: FindingFilter): boolean =>
   !!s.conflicts[f.id] || (findingStatusListed(f, FF.status)
     && (!FF.workstream || namesMatch(workstreamHead(f), FF.workstream))
     && (!FF.reviewed || (FF.reviewed === 'yes') === !!f.reviewed));
 /** Whether the Findings status filter shows this finding: "to update" is an open finding the documents changed. */
-const findingStatusListed = (f: Finding, status: State['ui']['findingFilter']['status']) => (
+const findingStatusListed = (f: Finding, status: FindingFilter['status']) => (
   status === 'all' || (status === 'reassess' ? f.status === 'open' && !!f.updated : f.status === status)
 );
 

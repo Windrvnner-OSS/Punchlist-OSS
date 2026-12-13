@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  findingListed, groupedFindings, initialState, workstreamHead, type State,
+  findingListed, groupedFindings, initialState, workstreamHead, type FindingFilter, type State,
 } from '../../src/app/state';
 import type { Finding } from '../../src/domain/model';
 
@@ -12,7 +12,7 @@ const f = (n: number, patch: Partial<Finding> = {}): Finding => ({
 } as unknown as Finding);
 const state = (list: Finding[]): State => ({ ...initialState(), findings: Object.fromEntries(list.map((x) => [x.id, x])) });
 const listedFindings = (s: State, dealId: string) => groupedFindings(s, dealId).findings;
-const FF = (patch: Partial<State['ui']['findingFilter']> = {}) => ({
+const FF = (patch: Partial<FindingFilter> = {}): FindingFilter => ({
   status: 'all' as const, workstream: '', reviewed: '' as const, ...patch,
 });
 
@@ -33,8 +33,6 @@ describe('the Findings list and the queue beside an open finding use one order a
     expect(shown(FF({ workstream: 'Tax' }))).toEqual(['Finding 3']);
     expect(shown(FF({ reviewed: 'yes' }))).toEqual(['Finding 3']);
     expect(shown(FF({ reviewed: 'no' }))).toEqual(['Finding 2', 'Finding 1']);
-    // the filter menu holds Workstream and Reviewed, and no word filter (#1068)
-    expect(Object.keys(initialState().ui.findingFilter).sort()).toEqual(['reviewed', 'status', 'workstream']);
     const clash = { ...s, conflicts: { [a.id]: { id: a.id, dealId: D, kind: 'finding', versions: [] } } } as unknown as State;
     expect(listedFindings(clash, D).filter((x) => findingListed(clash, x, FF({ status: 'closed' }))).map((x) => x.title)).toEqual(['Finding 1', 'Finding 3']);
   });
