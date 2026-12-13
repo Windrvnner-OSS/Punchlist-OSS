@@ -316,6 +316,12 @@ export async function settleLayout(store: Store, table: ImportTable): Promise<Re
   return ok({ ...read, unplaced: cause });
 }
 
+/** The one column whose heading is exactly the text the model named; none when two columns carry it (#2358). */
+function columnNamed(columns: string[], said: string): number | undefined {
+  const named = columns.flatMap((heading, index) => heading.trim() === said.trim() ? [index] : []);
+  return named.length === 1 ? named[0] : undefined;
+}
+
 /**
  * Ask the model where the table is. Its answer is treated as a proposal and checked against the file: the sheet must exist,
  * the row must be in range, and a field is taken only when the heading it names is really in that row. Anything else is
@@ -333,11 +339,14 @@ export async function proposeLayout(store: Store, table: ImportTable): Promise<R
   }
   const again = await readImportBytes(store, table.name, table.bytes, { sheet, headerRow, preserveWhitespace: true });
   if (!again.ok) return again;
-  const norm = (x: string) => x.trim().toLowerCase(); const mapping = { ...again.value.mapping };
+  const mapping = { ...again.value.mapping };
   for (const [k] of IMPORT_FIELDS) {
     const said = r.value.fields?.[k]; if (typeof said !== 'string' || !said.trim()) continue;
-    const i = again.value.columns.findIndex((c) => norm(c) === norm(said));
-    if (i >= 0) { for (const [o] of IMPORT_FIELDS) if (o !== k && mapping[o] === i) mapping[o] = null; mapping[k] = i; }   // one column, one field
+    const i = columnNamed(again.value.columns, said);
+    if (i === undefined) continue;
+    // one column, one field
+    for (const [o] of IMPORT_FIELDS) if (o !== k && mapping[o] === i) mapping[o] = null;
+    mapping[k] = i;
   }
   if (mapping.text == null) return fail({ kind: 'invalid', message: 'No question column was proposed' });
   return ok({ ...again.value, mapping, proposedByAi: true });
