@@ -625,7 +625,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   method as every other workbook. This is a known limit (#2248).
 - Decision: The issues-list sort shows every point and finding to the model in full. What does not fit one call is
   split into shares of whole items, each compared with the part's own points, and a point keeps the first match any
-  share names (#NNNN).
+  share names (#2376).
 - Decision: Spreadsheets are read by the outline, a first range and ranges the model names. There is no code
   sandbox for spreadsheets and no full-text send of a large workbook (#2248).
 - Decision: Every limit on what the app or model reads at once, retries, writes or keeps is a control-file setting,
