@@ -24,6 +24,7 @@ async function* receiveBatches(port: MessagePort): AsyncIterable<readonly string
 async function handle(search: MeaningSearch, request: MeaningRequest): Promise<unknown> {
   switch (request.kind) {
     case 'needs': return search.needs(request.dealId, request.docId);
+    case 'missing': return search.missing(request.dealId, request.docIds);
     case 'put': {
       try {
         await search.put(request.dealId, request.docId, receiveBatches(request.port));

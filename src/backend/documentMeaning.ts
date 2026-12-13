@@ -52,6 +52,16 @@ export class DocumentMeaning {
 
   constructor(private readonly options: Options) {}
 
+  /** The documents among `docIds` that need indexing, asked once for all of them (#2275). */
+  async missing(dealId: string, docIds: readonly string[]): Promise<string[]> {
+    try {
+      return await this.options.search?.missing(dealId, docIds) ?? [];
+    } catch (error) {
+      noted(error, 'asking which documents need indexing');
+      return []; // A worker that cannot answer can be retried on the next scheduled look.
+    }
+  }
+
   async needs(dealId: string, docId: string): Promise<boolean> {
     try {
       return await this.options.search?.needs(dealId, docId) ?? false;
@@ -135,8 +145,9 @@ export class DocumentMeaning {
     const listed: Listing = new Map();
     const missing = new Set<string>();
     const inventory = search ? this.options.inventory(dealId) : [];
+    const needed = new Set(await this.missing(dealId, inventory.map((doc) => doc.docId)));
     for (const doc of inventory) {
-      if (!await this.needs(dealId, doc.docId)) continue;
+      if (!needed.has(doc.docId)) continue;
       for (const place of [doc, ...(doc.copies ?? [])]) missing.add(place.folder);
     }
     return {

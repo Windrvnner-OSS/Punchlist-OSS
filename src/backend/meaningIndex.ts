@@ -157,6 +157,17 @@ class LocalMeaningIndex implements MeaningSearch {
     return this.retire(dealId, recovered);
   }
 
+  async missing(dealId: string, docIds: readonly string[]): Promise<string[]> {
+    return this.state(async () => {
+      this.checkOpen();
+      const { model } = this.options;
+      if (this.session.missing(model)) return [];
+      await this.manifest(dealId);
+      const indexed = await this.file(dealId, model);
+      return docIds.filter((docId) => !indexed.has(docId));
+    });
+  }
+
   async needs(dealId: string, docId: string): Promise<boolean> {
     return this.state(async () => {
       this.checkOpen();

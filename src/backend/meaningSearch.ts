@@ -41,6 +41,8 @@ export function candidatePairKey([left, right]: MeaningCandidatePair): string {
 
 export interface MeaningSearch {
   needs(dealId: string, docId: string): Promise<boolean>;
+  /** the documents among `docIds` that need indexing: `needs` for each, with the manifest and file read once (#2275) */
+  missing(dealId: string, docIds: readonly string[]): Promise<string[]>;
   put(dealId: string, docId: string, batches: AsyncIterable<readonly string[]>): Promise<void>;
   cover(dealId: string, coverage: MeaningCoverage): Promise<void>;
   rank(dealId: string, query: string, docIds: readonly string[]): Promise<MeaningRanking>;
