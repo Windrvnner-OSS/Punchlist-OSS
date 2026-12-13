@@ -181,7 +181,7 @@ export class FolderPass {
     const projectWorkbook = rangedWorkbookProjection(kit.prepareWorkbook);
     delete reading.attempt;
     const send = async (docs: Sent[]) => {
-      const dispatch = await kit.send(docs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
+      const dispatch = await kit.send(docs, this.run.spansDeals, share, (doc) => this.run.retryRef(doc),
         this.fast, true, projectWorkbook);
       reading.outcome.failures.push(...(dispatch.comparisonNotices ?? []));
       return dispatch;

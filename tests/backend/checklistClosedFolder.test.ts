@@ -32,7 +32,7 @@ it('carries a closed folder and a separately missing file from store preparation
     fs.unlinkSync(path.join(room, 'Permit.pdf'));
     const selected = records.map((rec) => ({ dealId: 'd1', rec }));
     const { preparation, got, files, listing } =
-      await send(selected, false, { listed: 0, halvings: 0 }, () => '', 'standard');
+      await send(selected, false, { listed: 0, halvings: 0 }, () => ({ path: '' }), 'standard');
     expect(got.map(({ rec }) => rec.name)).toEqual(['Survivor.pdf']);
     expect(heldChecklistSources([{ id: 'required' }], selected, got, preparation, true)?.get('required'))
       .toMatchObject({
@@ -142,7 +142,8 @@ it('keeps the omission when annotations could not be read but the folder reopene
     pipeline: 'A', kinds: () => ({ pairs: new Map(), against: new Map(), candidates: new Map() }),
   });
   const selected = [annotated, survivor].map((rec) => ({ dealId: 'd1', rec }));
-  const { preparation, files, listing } = await send(selected, false, { listed: 0, halvings: 0 }, () => '', 'standard');
+  const share = { listed: 0, halvings: 0 };
+  const { preparation, files, listing } = await send(selected, false, share, () => ({ path: '' }), 'standard');
   closed = false;
   const request = await confirmPrepared({ preparation, files, prompt: listing }, confirm, () => {});
   expect(request.files).toEqual(['permit-file']);

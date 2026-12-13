@@ -176,7 +176,7 @@ class CheckLoop {
     requireRunningChecklist();
     const { kit, question, run } = this;
     const { files, preparation = prepareSources([]), listing, got, listedHandles } =
-      await kit.send(run.whole, false, share, (doc) => run.retryPath(doc), question.model);
+      await kit.send(run.whole, false, share, (doc) => run.retryRef(doc), question.model);
     run.noteListing(listing, listedHandles);
     if (got.length < run.whole.length) this.dropUnread(got);
     run.listRead(got);
