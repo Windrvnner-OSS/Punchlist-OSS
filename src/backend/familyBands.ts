@@ -19,7 +19,6 @@ const SEEDS = (() => {
   return seeds;
 })();
 
-
 function mixed(hash: number, seed: number): number {
   let mix = hash ^ seed;
   mix = Math.imul(mix ^ (mix >>> 16), 0x85ebca6b);
