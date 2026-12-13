@@ -200,6 +200,7 @@ describe('what the search helper writes is kept as written', () => {
 function meaningFake(scores: ReadonlyMap<string, number>, zeroTextId?: string): MeaningSearch {
   return {
     async needs() { return false; },
+    async missing() { return []; },
     async put() {},
     async cover() {},
     async endIngestion() {},

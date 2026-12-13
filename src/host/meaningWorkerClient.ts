@@ -20,6 +20,7 @@ export interface MeaningWorkerOptions {
 
 export type MeaningRequest =
   | { kind: 'needs'; dealId: string; docId: string }
+  | { kind: 'missing'; dealId: string; docIds: readonly string[] }
   | { kind: 'put'; dealId: string; docId: string; port: MessagePort }
   | { kind: 'cover'; dealId: string; coverage: MeaningCoverage }
   | { kind: 'rank'; dealId: string; query: string; docIds: readonly string[] }
@@ -251,6 +252,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
 
   return {
     needs: (dealId, docId) => request({ kind: 'needs', dealId, docId }),
+    missing: (dealId, docIds) => request({ kind: 'missing', dealId, docIds }),
     put: (dealId, docId, batches) => request({ kind: 'put', dealId, docId, batches }),
     cover: (dealId, coverage) => request({ kind: 'cover', dealId, coverage }),
     scoreCandidatePairs: (dealId, pairs, known) => request({ kind: 'scoreCandidatePairs', dealId, pairs, known }),
