@@ -17,7 +17,7 @@ import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { unknownValuesReason } from './recordIds';
 import type { ReadIssue, ReadLine, ReportKit, SentDoc } from './reportTypes';
 import type { Repository } from '../ports';
-import type { Source } from '../domain/model';
+import type { Finding, Source } from '../domain/model';
 import type { DocRecord } from './documents';
 import { draftOf, families, type Family, type FamilyDecision } from './families';
 import { familyBlock, latestFamilyVersion, visibleFamily } from './familyClues';
@@ -37,6 +37,13 @@ const RECORDED_TERMS = sentences(
   'If the advisor says it limits, ends or exposes the deal, or needs a response, it is an issue.',
 );
 
+/** a document the advisor relied on that the room lacks is raised once, worded as resting on the report (#68) */
+const RELIED_DOCUMENT = sentences(
+  'If the report relied on or reviewed a document that is not among the documents listed above, list one issue for it:',
+  'say in its body that it rests on the named advisor’s report, that the document is not in the data room,',
+  'and that it may not apply.',
+);
+
 /** the opening of the prompt: what to list, and what to leave out */
 function issuesAsk(k: ReportKit, id: string) {
   const what = sentences(
@@ -48,6 +55,7 @@ function issuesAsk(k: ReportKit, id: string) {
     'scope or method ("as this was desktop research we could not verify the soil quality"),',
     'and their plain description of the deal.',
     RECORDED_TERMS,
+    RELIED_DOCUMENT,
   );
   const how = sentences(
     'Write each issue up as a finding: a one-line "title",',
@@ -64,7 +72,8 @@ function issuesAsk(k: ReportKit, id: string) {
 function knownAsk(id: string, known: Known[]) {
   if (!known.length) return '';
   const mark = (f: Known) => (f.deleted ? ' (deleted)' : f.closed ? ' (closed)' : '');
-  const listed = asRecords(known.map((f) => ({ id: f.id, text: `${f.title}${mark(f)}` })));
+  const words = (f: Known) => (f.text ? `\n${f.text}` : '');
+  const listed = asRecords(known.map((f) => ({ id: f.id, text: `${f.title}${mark(f)}${words(f)}` })));
   const rule = sentences(
     'An issue an open finding, or one marked (deleted), already covers is given as {"covered": "<finding id>"}',
     `with its "sources", the page of ${id} where it is raised, and nothing else.`,
@@ -157,6 +166,9 @@ interface FindingWrites {
   announce?: (kind: 'finding', id: string) => void;
 }
 
+/** a finding's body as plain text, one paragraph to a line */
+const wordsOf = (body: Finding['body']) => body.map((part) => stripMarkers(renderPieces(part))).join('\n');
+
 /** The deal's findings, open, closed and deleted, as a report's issues are compared with them. Throws when unread. */
 export async function knownFindings(repo: Repository, dealId: string): Promise<Known[]> {
   const held = await settled(() => repo.list('finding', dealId));
@@ -165,14 +177,15 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
   const notes = await settled(() => repo.list('tombstone', dealId));
   // biome-ignore lint/plugin: render-error allowance, area PR 16
   if (!notes.ok) throw chained(notes.error.message, notes.error);
-  type Finding = Pick<import('../domain/model').Finding, 'id' | 'title' | 'status' | 'report' | 'body' | 'sources'>;
+  type Held = Pick<Finding, 'id' | 'title' | 'status' | 'report' | 'body' | 'sources'>;
   const reportOf = (d: { report?: unknown }) => (typeof d.report === 'string' ? { report: d.report } : {});
   const live: Known[] = [];
   for (const l of held.value) {
-    const d = l.envelope.data as Finding;
+    const d = l.envelope.data as Held;
     if (typeof d.title !== 'string') continue;
+    const open = d.status !== 'closed';
     live.push({
-      id: d.id, title: d.title, ...reportOf(d), ...(d.status === 'closed' ? { closed: true } : {}),
+      id: d.id, title: d.title, ...reportOf(d), ...(open ? { text: wordsOf(d.body) } : { closed: true }),
       ...(d.report ? { evidence: { body: d.body.map((part) => stripMarkers(renderPieces(part))), sources: d.sources } }
         : {}),
     });

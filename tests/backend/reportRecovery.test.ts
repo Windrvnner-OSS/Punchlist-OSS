@@ -8,6 +8,7 @@ import { knownFindings, raiseFinding, citeFinding } from '../../src/backend/repo
 import type { Finding } from '../../src/domain/model';
 import { room, readReply, kit, raisedTitles } from './reportsFixtures';
 import { setup, deal, val, recordsIn } from './reviewKit';
+import { finding } from './findingFixture';
 import { asRecord } from '../../src/backend/documentData';
 
 type Held = Map<string, Known & { issue?: Issue }>;
@@ -321,4 +322,13 @@ it('keeps the repository failure as the cause when findings cannot be listed', a
   const refusal = { kind: 'failed', message: 'Could not list findings', cause: 'EIO: read failed' } as const;
   vi.spyOn(repo, 'list').mockResolvedValueOnce({ ok: false, error: refusal });
   await expect(knownFindings(repo, 'd1')).rejects.toMatchObject({ cause: refusal });
+});
+
+it('gives an open finding no report raised its words, as a checklist check\'s is, and a closed one none', async () => {
+  const { repo } = setup(() => ({}), {});
+  await finding(repo, 'f_item', 'Item finding', { body: ['The room lacks the requested agreement. [^1]'] });
+  await finding(repo, 'f_done', 'Done finding', { status: 'closed', body: ['Settled elsewhere.'] });
+  const known = await knownFindings(repo, 'd1');
+  expect(known.find((f) => f.id === 'f_item')?.text).toBe('The room lacks the requested agreement.');
+  expect(known.find((f) => f.id === 'f_done')?.text).toBeUndefined();
 });

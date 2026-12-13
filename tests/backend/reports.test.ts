@@ -1145,6 +1145,33 @@ describe('a report read names the deal\'s findings by their ids (#1162)', () => 
     ['f_closed', { id: 'f_closed', title: 'Two lease parcels lack recorded memoranda', closed: true }],
   ]);
 
+  it('shows an open finding\'s words with its title, so one worded differently can still be seen to cover an issue',
+    async () => {
+      const findings = new Map<string, Known & { issue?: Issue }>([
+        ['f_item', {
+          id: 'f_item', title: 'Founding documents are not addressed', text: 'The agreement on share transfers is absent.',
+        }],
+      ]);
+      const { k, calls } = kit(docs(), { findings });
+      await sweep(k);
+      const prompt = calls.find((c) => c.kind === 'report')!.prompt;
+      expect(prompt).toContain(asRecord('f_item',
+        'Founding documents are not addressed\nThe agreement on share transfers is absent.'));
+    });
+
+  it('tells the model to raise a document the advisor relied on that is not listed once, as resting on the report',
+    async () => {
+      const { k, calls } = kit(docs(), {});
+      await sweep(k);
+      const ask = calls.find((c) => c.kind === 'report')!.prompt;
+      const from = ask.indexOf('If the report relied on');
+      const rule = ask.slice(from, ask.indexOf('may not apply.', from) + 'may not apply.'.length);
+      expect(from).toBeGreaterThan(-1);
+      expect(rule).toContain('not among the documents listed above');
+      expect(rule).toContain('is not in the data room');
+      expect(rule).not.toMatch(/\d/);
+    });
+
   it('lists each finding by its id and asks for "covered" and "earlier" by id', async () => {
     const { k, calls } = kit(docs(), { findings: known() });
     await sweep(k);
