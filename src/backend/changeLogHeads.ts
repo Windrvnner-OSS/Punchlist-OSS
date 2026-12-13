@@ -103,6 +103,9 @@ function depth(graph: VersionGraph, version: Ver): number {
   return deepest;
 }
 
+/** Two versions say the same: both delete, or both write the same content (#2275) */
+export const sameVersion = (a: Ver, b: Ver) => !!a.del === !!b.del && (!!a.del || sameContent(a.data, b.data));
+
 /**
  * Versions that say the same thing are one version, and the oldest stands for them (the rev, counted in state(), never
  * goes back when an equal version written with less history arrives). For a question or a finding the furthest
@@ -112,7 +115,7 @@ function depth(graph: VersionGraph, version: Ver): number {
 export function oneOfEqual(heads: Ver[], kind: RecordKind, graph: VersionGraph): Ver[] {
   const distinct: Ver[] = [];
   for (const head of heads) {
-    const i = distinct.findIndex((d) => !!d.del === !!head.del && (head.del || sameContent(d.data, head.data)));
+    const i = distinct.findIndex((d) => sameVersion(d, head));
     if (i < 0) {
       distinct.push(head);
       continue;
