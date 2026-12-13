@@ -4624,7 +4624,14 @@ export function nodeAi(o: AiOptions) {
         // a document the service rejected on every try, or whose file would not open, was given but not read (#1661)
         const unreadable = new Set(recs.filter((r) => unreadableMark(r)).map((r) => r.docId));
         const items = await shownItems(dealId, latest, done);
-        return ok(items.map((item) => checklistRow(item, latest.get(item.id), name, unreadable)));
+        const flagged = await openFindingIdsByItem(dealId);
+        if (!flagged.ok) return flagged;
+        return ok(items.map((item) => {
+          const row = checklistRow(item, latest.get(item.id), name, unreadable);
+          const open = flagged.value.get(item.id);
+          // #2150: an open finding on the item outranks a later line from a round that ended (linking design, 12)
+          return open && row.result !== 'finding' ? { ...row, result: 'finding' as const, findingId: open } : row;
+        }));
     }),
     /** When everything on the deal was last checked, and whether that check's sample suggests a deeper one. No model is asked. */
     checked: unreadChecks(readCheckStatus),
@@ -4646,6 +4653,19 @@ export function nodeAi(o: AiOptions) {
     /** responses set against only these findings (#1739) */
     responsesAbout(input: { dealId: string; findings: string[] }) { return hear(input.dealId, input.findings); },
   };
+  /** the open finding each checklist item has, by item id: the first one a deal lists for it */
+  async function openFindingIdsByItem(dealId: string): Promise<Result<Map<string, string>>> {
+    const found = await o.repo.list('finding', dealId);
+    if (!found.ok) return found;
+    const byItem = new Map<string, string>();
+    for (const { envelope } of found.value) {
+      const data = envelope.data as { id?: string; itemId?: string; status?: string };
+      if (data.itemId && data.id && (data.status ?? 'open') === 'open' && !byItem.has(data.itemId)) {
+        byItem.set(data.itemId, data.id);
+      }
+    }
+    return ok(byItem);
+  }
   /**
    * The fast model's question on responses tied to no finding: which of the open findings `listed` each could change.
    * Each question is named by its id, never by its number (#1105), and each finding by its id (#1162).
@@ -5445,9 +5465,18 @@ export function nodeAi(o: AiOptions) {
       ];
     }
     const items = x.list.filter((it) => !x.owned(it)); const findings = [...x.findings, ...x.closed].map((f) => ({ key: `finding:${f.id}` }));   // closed findings are checked too
-    if (kind === 'deep') return [...items.map((it) => item(it, 'check', 'deep')), ...findings];
+    // #62: documents indexed since the last check are named for the items they bear on, as a first pass names them
+    // (before any run got to the end every document is fresh, and the checks read them all anyway)
+    const arrivals = x.known && x.fresh.length
+      ? (await affectedPieces(dealId, x, marked)).items : new Map<string, DocRecord[]>();
+    const named = (it: ChecklistItem, piece: Piece): Piece => {
+      const also = arrivals.get(it.id)?.map((record) => record.docId);
+      return also?.length ? { ...piece, also } : piece;
+    };
+    if (kind === 'deep') return [...items.map((it) => named(it, item(it, 'check', 'deep'))), ...findings];
     // every item starts at the fast look; what it has no usable record for is looked for by the agent (#1553)
-    return [...items.map((it) => item(it, 'glance', x.latest.get(it.id) ? 'settled' : 'unsettled')), ...findings];
+    const glance = (it: ChecklistItem) => item(it, 'glance', x.latest.get(it.id) ? 'settled' : 'unsettled');
+    return [...items.map((it) => named(it, glance(it))), ...findings];
   }
   /** the size of the sample a round starts with, written into its plan so every PC draws the same (#1553) */
   const sampleSetting = () => ({

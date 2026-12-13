@@ -71,6 +71,8 @@ export type Failure =
     kind: 'failed'; message: string; reason?: Reason | 'keyDisabled' | 'stopped'; meaningIndex?: MeaningIndexStatus;
     /** The underlying error or what the service said, kept beside the short message. */
     cause?: unknown;
+    /** The checklist rows as they stood when a whole check was stopped part-way (#2186). */
+    standing?: readonly unknown[];
   };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
