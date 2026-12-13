@@ -16,11 +16,14 @@ export function sameFolder(first: string, second: string): boolean {
   return resolvedHostPathKey(first) === resolvedHostPathKey(second);
 }
 
-/** Check that the folder can be listed and written before changing the active folder. */
-export function unusable(folder: string): string | null {
+/**
+ * Check that the folder can be listed and written before changing the active folder. A caller that has just listed it
+ * says so with `listed`, and the folder is not listed a second time (#2275).
+ */
+export function unusable(folder: string, listed = false): string | null {
   const probe = path.join(folder, `.punchlist-${randomUUID()}.tmp`);
   try {
-    fs.readdirSync(folder);
+    if (!listed) fs.readdirSync(folder);
     fs.writeFileSync(probe, '');
     return null;
   } catch (error) {

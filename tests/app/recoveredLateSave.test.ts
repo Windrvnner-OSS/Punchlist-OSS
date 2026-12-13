@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A save prepared before recovery must not overwrite a later edit made in the copy.
 import { expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { DiscardDraft } from '../../src/app/commands/drafts';
 import { EditQuestionField } from '../../src/app/commands/questions';
@@ -283,4 +284,90 @@ it('keeps a draft that arrived after a late save was prepared (#664)', async () 
     expect.soft(after.value.envelope.data).toMatchObject({ draft: lateDraft });
     expect(released.ok, 'a stale save that omits the newer draft is refused, not applied as a discard').toBe(false);
   }, {}, { draft: lateDraft });
+});
+
+/** What a late save of the original question returns: the rev its caller sends the next save on. */
+const returnedRev = (revs: Record<string, number>) => Object.values(revs)[0];
+
+/** The draft a read of the recovered copy returns, if it holds one. */
+const draftOf = (read: Awaited<ReturnType<LogRepository['get']>>) => {
+  if (!read.ok || !read.value) return undefined;
+  return (read.value.envelope.data as Question).draft;
+};
+
+const withoutDraft = (data: Question, changes: Partial<Question> = {}) => {
+  const { draft: _draft, ...rest } = data;
+  return { ...rest, ...changes } as Question;
+};
+
+it('applies a removal sent on the rev the first forwarded save returned (#774)', async () => {
+  await withRecoveredQuestion(async ({ B, copied, lateTransaction }) => {
+    const original = lateTransaction({}).writes[0].data as Question;
+    const first = okd(await B.repo.transaction(lateTransaction({ response: 'R1' })));
+    const second = await B.repo.transaction({
+      writes: [{
+        kind: 'question', id: original.id, data: withoutDraft(original, { response: 'R1' }),
+        expectedRev: returnedRev(first.value),
+      }],
+    });
+    expectOk(second);
+    const after = await B.repo.get('question', copied.id);
+    expect(draftOf(after)).toBeUndefined();
+  }, { draft: lateDraft });
+});
+
+it('puts back a field a forwarded save removed, sent on the rev that save returned (#774)', async () => {
+  await withRecoveredQuestion(async ({ B, copied, lateTransaction }) => {
+    const original = lateTransaction({}).writes[0].data as Question;
+    const first = okd(await B.repo.transaction({
+      writes: [{
+        kind: 'question', id: original.id, data: withoutDraft(original), expectedRev: original.rev,
+      }],
+    }));
+    const gone = await B.repo.get('question', copied.id);
+    expect(draftOf(gone)).toBeUndefined();
+    const second = await B.repo.transaction({
+      writes: [{ kind: 'question', id: original.id, data: original, expectedRev: returnedRev(first.value) }],
+    });
+    expectOk(second);
+    const after = await B.repo.get('question', copied.id);
+    expect(draftOf(after)?.text).toBe(lateDraft.text);
+  }, { draft: lateDraft });
+});
+
+it('still refuses a removal sent on a returned rev after a direct edit in the copy (#774)', async () => {
+  await withRecoveredQuestion(async ({ B, copyId, copied, lateTransaction }) => {
+    const original = lateTransaction({}).writes[0].data as Question;
+    const first = okd(await B.repo.transaction(lateTransaction({ response: 'R1' })));
+    okd(await B.store.dispatch(EditQuestionField, {
+      dealId: copyId, questionId: copied.id, field: 'text', value: 'Direct edit in the copy',
+    }));
+    const second = await B.repo.transaction({
+      writes: [{
+        kind: 'question', id: original.id, data: withoutDraft(original, { response: 'R1' }),
+        expectedRev: returnedRev(first.value),
+      }],
+    });
+    expect(second.ok).toBe(false);
+    expect(draftOf(await B.repo.get('question', copied.id))?.text).toBe(lateDraft.text);
+  }, { draft: lateDraft });
+});
+
+it('keeps a field the copy preserved when a next save sent on the returned rev leaves it (#774)', async () => {
+  await withRecoveredQuestion(async ({ B, copied, lateWrite, lateTransaction }) => {
+    okd(await lateWrite({ response: 'Reply from another old window' }));
+    const original = lateTransaction({}).writes[0].data as Question;
+    const first = okd(await B.repo.transaction(lateTransaction({ workstream: 'Legal' })));
+    const second = await B.repo.transaction({
+      writes: [{
+        kind: 'question', id: original.id, data: { ...original, workstream: 'Tax' },
+        expectedRev: returnedRev(first.value),
+      }],
+    });
+    expectOk(second);
+    const after = await B.repo.get('question', copied.id);
+    expect(after.ok && after.value?.envelope.data).toMatchObject({
+      workstream: 'Tax', response: 'Reply from another old window',
+    });
+  });
 });

@@ -36,6 +36,7 @@ import {
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { dealRecordIds, loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { checkedCitationWrites } from './citationWrites';
+import { ForwardedReceipts } from './forwardedReceipts';
 import { noteAppendedOperation } from './logRepositoryReceipts';
 import { recoveredWriteClashes } from './recoveredWrite';
 import { heldChangeExpired } from './heldChangeAge';
@@ -137,6 +138,8 @@ function linesOf(text: string, id: string): { l: string; at: string }[] {
 const CHANGE_FILE = /^changes-.+\.jsonl$/;
 /** a change file's deal (or `_`), from its name; a name of any other shape (a sync client's conflict copy, say) is null */
 const SCOPE = /^changes-.+-([A-Za-z0-9_]+)-(\d{4,})\.jsonl$/;
+/** The scope a deal's changes are written under: its id when it can go in a file name, else the shared `_` (#2275) */
+export const fileScopeOf = (dealId: string) => /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(dealId) ? dealId : GLOBAL;
 /**
  * Records that are only ever written with the deals, in `_`, which is read at start: the deals themselves, who has which deal
  * (members are indexed under `_`, so start-up reads them together) and the firm's checklist (it names no deal).
@@ -481,7 +484,7 @@ export class LogRepository implements Repository {
     return deals.every((d) => this.readScope(this.scopeName(d)));
   }
   /** the file scope a deal's changes are written under (as `commit` names it): an id that cannot go in a file name is kept in `_` */
-  private scopeName(dealId: string) { return /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(dealId) ? dealId : GLOBAL; }
+  private scopeName(dealId: string) { return fileScopeOf(dealId); }
 
   /** Rebuild the local copies of this PC's complete change records before publishing its identity (#2313). */
   private newInstallId(): string {
@@ -833,6 +836,7 @@ export class LogRepository implements Repository {
   private heldSince = new Map<string, number>();
   /** Each operation's settled record while its change line is being appended, by operation id (#1425). */
   private settledOps: Record<string, unknown> = {};
+  private forwardedReceipts = new ForwardedReceipts();
   /**
    * Let go of the held lines that are stuck: the change was made more than a day ago and is still waiting here, so what it
    * was built on is lost (its PC's file put back to an older copy after that PC stopped being used, say), not slow. Each
@@ -1331,8 +1335,7 @@ export class LogRepository implements Repository {
       ?? writes.map(({ kind, id, data }) => this.dealOfChange(kind, id, data)).find(Boolean)
       ?? deletes.map(({ kind, id }) => this.dealOfChange(kind, id, null)).find(Boolean)
       ?? tx.audit?.[0]?.dealId ?? GLOBAL;
-    // The scope is used in a file name.
-    return /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(deal) ? deal : GLOBAL;
+    return fileScopeOf(deal);
   }
 
   private dealOfChange(kind: RecordKind, id: string, data: unknown): string | undefined {
@@ -1362,8 +1365,9 @@ export class LogRepository implements Repository {
 
   private committedRevs(writes: Write[], moved: Map<string, string>, had: HadRecord): Record<string, number> {
     const revs: Record<string, number> = {};
-    for (const { kind, id } of writes) {
+    for (const { kind, id, data } of writes) {
       revs[id] = this.view.state(kind, moved.get(id) ?? id, had(kind, id)).rev;
+      if (moved.has(id)) this.forwardedReceipts.note(recKey(kind, id), revs[id], data);
     }
     return revs;
   }
@@ -1391,8 +1395,11 @@ export class LogRepository implements Repository {
     if ((!now && this.view.known(write.kind, to)) || now?.conflict || write.resolves || write.beside || reopened) {
       return fail({ kind: 'rejected', message: DEAL_DELETED });
     }
-    const before = this.view.lastHad(write.kind, write.id)[0]?.data;
-    if (this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
+    // A save sent on the rev this PC's earlier forwarded save returned was prepared on what that save sent (#774).
+    const asked = { rev: write.expectedRev, original: this.view.state(write.kind, write.id, true).rev, copy: now?.rev };
+    const receipt = this.forwardedReceipts.baseline(recKey(write.kind, write.id), asked);
+    const before = receipt ? receipt.sent : this.view.lastHad(write.kind, write.id)[0]?.data;
+    if (!receipt && this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
     const heads = this.view.state(write.kind, to).tips.map((id) => this.view.version(id)!);
     if (recoveredWriteClashes({
       originalId: write.id, had: before, wrote: write.data, heads, version: (id) => this.view.version(id),

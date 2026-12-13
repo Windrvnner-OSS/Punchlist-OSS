@@ -20,7 +20,6 @@
  */
 import { waitingFor, type HeldLine, type Waiting } from './changeLogWaiting';
 import { appendAll } from '../domain/appendAll';
-import { sameContent } from '../domain/versions';
 import type { AuditEntry, RecordKind } from '../domain/model';
 import { byFirstFiled, ChangeLogListings, type FiledRecord } from './changeLogListings';
 import { ChangeLogAttention } from './changeLogAttention';
@@ -29,6 +28,7 @@ import { basesForBesideWrite } from './changeLogBases';
 import {
   itemHeads,
   restoredTwiceGivesWay,
+  sameVersion,
   mayBeOneImport,
   oneImport,
   oneOfEqual,
@@ -446,8 +446,9 @@ export class Combined {
    * shown: a creation set aside above as the same as another PC's shares no history to fold.
    */
   private withDraftFolded(heads: Ver[], tips: Ver[]): Ver[] {
-    const same = (a: Ver, b: Ver) => !!a.del === !!b.del && (!!a.del || sameContent(a.data, b.data));
-    const folding = tips.filter((v) => heads.includes(v) || (v.base.length > 0 && heads.some((h) => same(h, v))));
+    const folding = tips.filter(
+      (v) => heads.includes(v) || (v.base.length > 0 && heads.some((h) => sameVersion(h, v))),
+    );
     return this.drafts.fold(folding, new Set(heads))?.heads ?? heads;
   }
 
