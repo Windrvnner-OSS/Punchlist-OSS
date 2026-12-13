@@ -6,7 +6,7 @@ import { documentCounts } from '../documentCounts';
 import { ok } from '../../domain/result';
 import { defineAction } from '../action';
 import {
-  checkLine, checklistStandingCounts, dealLockReason, findingCounts, firmListRows, firmListTotals, indexingTotals,
+  checkLine, checklistStandingCounts, competingVersions, dealLockReason, findingCounts, firmListRows, firmListTotals, indexingTotals,
   questionCounts,
 } from '../dealCounts';
 import { keyInformationError } from '../keyInformationStatus';
@@ -65,6 +65,7 @@ function dealStatus(store: Store, deal: Deal) {
       findings: findingCounts(state, deal.id),
       checklist: checklistStandingCounts(state, deal.id),
     },
+    competingVersions: competingVersions(state, deal.id),
     check: checkOf(state, deal),
     keyInformationError: keyInformationError(store.services.local, deal),
     draftAll: activity.batch?.dealId === deal.id

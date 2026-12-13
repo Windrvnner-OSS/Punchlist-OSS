@@ -45,6 +45,13 @@ export function tallyFindings(findings: Finding[]) {
   return counts;
 }
 
+/** #196: The ids of the deal's findings and questions that exist in two versions, which a person must choose between. */
+export function competingVersions(state: Pick<State, 'findings' | 'questions' | 'conflicts'>, dealId: string) {
+  const inTwo = (records: Record<string, { dealId: string }>) => Object.entries(records)
+    .filter(([id, record]) => record.dealId === dealId && state.conflicts[id]).map(([id]) => id);
+  return { findings: inTwo(state.findings), questions: inTwo(state.questions) };
+}
+
 /** The Overview and tab count each question once, by its saved status. */
 export function questionCounts(state: Pick<State, 'questions'>, dealId: string) {
   const counts = { total: 0, open: 0, answered: 0, closed: 0 };

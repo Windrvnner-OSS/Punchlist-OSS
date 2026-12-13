@@ -1892,12 +1892,16 @@ export class Store {
     if (this.state.checklists[dealId] !== undefined) this.track(this.refreshChecklist(dealId, true));
   }
 
+  private readonly progressRequests = new Map<string, number>();
   /** Refreshes the deal’s read-only review progress when the backend reports it. */
   async refreshProgress(dealId: string) {
     const progress = this.services.ai.progress;
     if (!progress) return;
+    // #372: a reply to an older request never replaces what a newer one found
+    const request = (this.progressRequests.get(dealId) ?? 0) + 1;
+    this.progressRequests.set(dealId, request);
     const progressResult = await settleResult(() => progress.call(this.services.ai, dealId));
-    if (!progressResult.ok) return;
+    if (!progressResult.ok || this.progressRequests.get(dealId) !== request) return;
     this.set({ ...this.state, progress: { ...this.state.progress, [dealId]: progressResult.value } });
   }
   /** When everything on the deal was last checked. Read-only; a check that is running keeps its place. */

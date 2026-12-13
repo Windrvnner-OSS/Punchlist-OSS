@@ -119,7 +119,8 @@ Text you have not sent stays on this PC.
 - `discard texts <target>` removes it and returns what it removed.
 
 `status` reads the app: notices, sign-in, models and the firm's checklist lists. `status --deal <deal>` reads one deal's
-status, even when a deal is open.
+status, even when a deal is open. `competingVersions` lists the IDs of the deal's findings and questions that are in
+two versions, and `conflicts` shows the versions.
 `status --indexing` shows the same document counts. The `indexing.documents` counts come from the document records,
 not from the last check. Documents here count as read, unreadable, or undescribed. Documents not here count
 separately as `notHere`.
