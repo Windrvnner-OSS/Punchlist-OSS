@@ -128,7 +128,8 @@ describe('list: every document of a deal still on it', () => {
     fs.rmSync(path.join(extra, 'Credit Copy.pdf'));
     const after = val(await a.docs.list!('d1')).find((d) => d.docId === credit.docId)!;
     const confirmed = await a.docs.confirmPresent('d1', [credit.docId]);
-    expect({ listed: after.state?.present, confirmed: confirmed.present.length }).toEqual({ listed: false, confirmed: 0 });
+    expect(confirmed.present).toEqual([]);
+    expect(after.state?.present).toBe(false);
     expect(after.state?.present).toBe(false);
   });
 

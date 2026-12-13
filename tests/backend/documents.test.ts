@@ -1178,7 +1178,9 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     const id = idOf(FA);
     const ref = { doc: 'Credit Agreement.pdf', docId: id };
     const fileOf = (page: unknown) => fileURLToPath((page as { url: string }).url);
-    const first = val(await a.docs.page('d1', ref, 'p. 3')); expect(first).toMatchObject({ kind: 'pdf', page: 3 }); expect((first as { pages?: number }).pages).toBe(3);   // with the file's page count, for stepping through pages
+    const first = val(await a.docs.page('d1', ref, 'p. 3'));
+    expect(first).toMatchObject({ kind: 'pdf', page: 3 });
+    expect((first as { pages?: number }).pages).toBe(3);   // with the file's page count, for stepping through pages
     expect(fileOf(first)).toBe(path.join(vdr, '01 Legal/Credit Agreement.pdf'));
     // The same file keeps the same URL across page reads.
     expect(val(await a.docs.page('d1', ref, 'p. 2'))).toMatchObject({ url: (first as { url: string }).url });

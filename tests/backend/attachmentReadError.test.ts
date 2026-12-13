@@ -15,7 +15,8 @@ it('saves the read error of an attached sheet and clears it once the sheet reads
     if (broken) throw new Error('not a spreadsheet');
     return base.convert.sheets!(file);
   };
-  const a = pc(root, 'office', undefined, { convert: Object.assign(base.convert.bind(null), { id: 'stand-in', sheets }) });
+  const convert = Object.assign(base.convert.bind(null), { id: 'stand-in', sheets });
+  const a = pc(root, 'office', undefined, { convert });
   val(await a.docs.attach('d1', { name: 'Model.xlsx', bytes: MODEL }));
   expect(a.docs.records('d1')[0].readError).toMatch(/not a spreadsheet/);
   broken = false;
