@@ -88,6 +88,20 @@ describe('a check finding that repeats an advisor-report finding', () => {
       .toEqual(['f_21:b50', 'f_39:b110', 'f_7:b0']);
   });
 
+  it('two items on one issue both name the one finding, and a second check asks nothing more', async () => {
+    const { s, covers } = await run(12, ['b1', 'b2'], [{ id: 'f_adv' }], () => 'f_adv');
+    const stored = await findings(s.repo);
+    expect(stored.map((f) => f.id)).toEqual(['f_adv']);
+    expect(stored[0].itemId).toBe('b1');
+    const lines = val(await s.ai.checklist('d1'));
+    expect(lines.filter((l) => ['b1', 'b2'].includes(l.id))).toMatchObject(
+      [{ findingId: 'f_adv' }, { findingId: 'f_adv' }]);
+    const before = covers.length;
+    val(await s.ai.firstPass('d1'));
+    expect(covers).toHaveLength(before);
+    expect((await findings(s.repo)).map((f) => f.id)).toEqual(['f_adv']);
+  });
+
   it('a later check of the same item raises nothing more and asks nothing more', async () => {
     const { s, covers } = await run(12, ['b1'], [{ id: 'f_adv' }], () => 'f_adv');
     const before = covers.length;

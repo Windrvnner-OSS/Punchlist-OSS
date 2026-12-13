@@ -30,13 +30,13 @@ describe('citeFinding with an item that takes the finding', () => {
     expect(data.sources.map((s) => s.loc)).toEqual(['p. 1', 'p. 2']);
   });
 
-  it('refuses a finding another item already took, adding nothing', async () => {
+  it('adds the sources of a second item and leaves the finding with the first', async () => {
     const { repo, writes } = await repoWithReportFinding();
     expect(await citeFinding(writes, 'f_1', [source(2)], { itemId: 'i1' })).toBe(true);
-    expect(await citeFinding(writes, 'f_1', [source(3)], { itemId: 'i2' })).toBe(false);
+    expect(await citeFinding(writes, 'f_1', [source(3)], { itemId: 'i2' })).toBe(true);
     const data = await stored(repo);
     expect(data.itemId).toBe('i1');
-    expect(data.sources).toHaveLength(2);
+    expect(data.sources).toHaveLength(3);
   });
 
   it('accepts the same item again (two PCs)', async () => {
@@ -73,13 +73,23 @@ describe('takeCoveringFinding when the take cannot be made', () => {
     await expect(takeCoveringFinding(d, await rows(repo), [], 'i1', body)).rejects.toBe(down);
   });
 
-  it('takes nothing when another item took the finding while the model was asked', async () => {
+  it('takes a finding another item took while the model was asked, which stays with that item', async () => {
     const { repo, writes } = await repoWithReportFinding();
     const d = base(async () => {
       expect(await citeFinding(writes, 'f_1', [], { itemId: 'i9' })).toBe(true);
       return [{ p: 1, workstream: 'Legal', same: 'f_1' }];
     }, { writes: writes as never });
-    expect(await takeCoveringFinding(d, await rows(repo), [], 'i1', body)).toBeUndefined();
+    expect(await takeCoveringFinding(d, await rows(repo), [], 'i1', body)).toBe('f_1');
     expect((await stored(repo)).itemId).toBe('i9');
+  });
+
+  it('takes nothing when the finding was deleted while the model was asked', async () => {
+    const { repo, writes } = await repoWithReportFinding();
+    const d = base(async () => {
+      const row = val(await repo.get('finding', 'f_1'))!;
+      val(await repo.transaction({ writes: [], deletes: [{ kind: 'finding', id: 'f_1', expectedRev: row.rev }] }));
+      return [{ p: 1, workstream: 'Legal', same: 'f_1' }];
+    }, { writes: writes as never });
+    expect(await takeCoveringFinding(d, await rows(repo), [], 'i1', body)).toBeUndefined();
   });
 });

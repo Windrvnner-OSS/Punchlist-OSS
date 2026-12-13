@@ -222,8 +222,8 @@ const unconfirmedPlace = (source: Source) => JSON.stringify([sourcePlaceKey(sour
  * did (an advisor's report is always a source). The record is written as it is stored, with only the
  * sources added, as a mark is. True when they are there, or the finding is gone; false when they cannot be added now
  * (a finding in two versions waits for a person, a store that failed): the sweep owes them and adds them later.
- * `takenBy`: a checklist item takes the finding as its own in the same write; false too when another item has it or it
- * is gone, so the item raises its own.
+ * `takenBy`: a checklist item takes the finding in the same write: the first item to do so is recorded on it (later
+ * items name it and add their sources); false too when it is gone, so the item raises its own.
  */
 export async function citeFinding(
   w: FindingWrites, id: string, add: Source[], takenBy?: { itemId: string },
@@ -234,8 +234,6 @@ export async function citeFinding(
     if (!r.value) return !takenBy;             // gone: nothing to add to, and nothing for an item to take
     if (r.value.conflict?.length) return false;
     const d = r.value.envelope.data as Record<string, unknown> & { sources?: Source[]; itemId?: string };
-    // a checklist item takes the finding for its own (findingCoverage.ts); one another item took is not taken again
-    if (takenBy && d.itemId && d.itemId !== takenBy.itemId) return false;
     const had = d.sources ?? [];
     const have = new Set(had.map(sourcePlaceKey));
     const flagged = new Set(had.filter((source) => source.quoteUnconfirmed).map(unconfirmedPlace));

@@ -965,7 +965,7 @@ own ID and the ID of the report that raised it, so two issues of one title never
 as its report's. A read that stops partway keeps the issues it raised, and the next read lists them as covered. A
 report is claimed while it is read, and the claim is renewed for as long as the read runs.
 The other order is the same job: when an item's check raises a finding, `src/backend/findingCoverage.ts` asks the
-issues-list sort (`issuesListSorter`) whether an open report finding no item has taken is the same issue. If so,
+issues-list sort (`issuesListSorter`) whether an open report finding is the same issue. If so,
 `citeFinding` gives that finding the item's id and the check's sources, the item names it, and its line keeps the
 check's own words. Otherwise the item's own finding is written.
 

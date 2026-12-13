@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coverageCandidates, coveringFinding } from '../../src/backend/findingCoverage';
+import { coverageCandidates, coveringFinding, namedReportFinding } from '../../src/backend/findingCoverage';
 
 type Row = { envelope: { data: Record<string, unknown> } };
 const finding = (id: string, more: Record<string, unknown> = {}): Row => ({
@@ -8,13 +8,13 @@ const finding = (id: string, more: Record<string, unknown> = {}): Row => ({
 const gone = (id: string) => ({ envelope: { data: { kind: 'finding', snapshot: { id } } } });
 
 describe('coverageCandidates', () => {
-  it('offers only open advisor-report findings no item has claimed', () => {
+  it('offers open advisor-report findings, one an item took included, and nothing else', () => {
     const rows = [
-      finding('a'), finding('closed', { status: 'closed' }), finding('mine', { itemId: 'i1' }),
-      finding('checklist', { report: undefined }), finding('deleted'),
+      finding('a'), finding('closed', { status: 'closed' }), finding('taken', { itemId: 'i1' }),
+      finding('checklist', { report: undefined, itemId: 'i2' }), finding('deleted'),
     ];
     const ids = coverageCandidates(rows, [gone('deleted')]).map((c) => c.id);
-    expect(ids).toEqual(['a']);
+    expect(ids).toEqual(['a', 'taken']);
   });
 
   it('does not offer a finding in two versions: it waits for a person and cannot be taken', () => {
@@ -88,5 +88,19 @@ describe('coveringFinding', () => {
     await coveringFinding(d, point);
     expect(prompt).toContain('checklist item');
     expect(prompt).not.toMatch(/issues list/i);
+  });
+});
+
+describe('namedReportFinding', () => {
+  const rows = [finding('rep'), finding('shut', { status: 'closed' }), finding('own', { report: undefined })];
+  it('is the open report finding a row already names', () => {
+    expect(namedReportFinding(rows, { result: 'finding', finding: 'rep' })).toBe('rep');
+  });
+  it('is nothing for a closed one, a checklist one, a row that names none, or another result', () => {
+    expect(namedReportFinding(rows, { result: 'finding', finding: 'shut' })).toBeUndefined();
+    expect(namedReportFinding(rows, { result: 'finding', finding: 'own' })).toBeUndefined();
+    expect(namedReportFinding(rows, { result: 'finding' })).toBeUndefined();
+    expect(namedReportFinding(rows, { result: 'ok', finding: 'rep' })).toBeUndefined();
+    expect(namedReportFinding(rows, undefined)).toBeUndefined();
   });
 });

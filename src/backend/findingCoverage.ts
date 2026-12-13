@@ -15,9 +15,9 @@ type StoredFinding = {
 };
 
 /**
- * The open findings an advisor report raised that no checklist item has taken, each with its words. One in two
- * versions waits for a person and cannot be taken, so it is not offered. The only ones a check's finding is compared
- * with.
+ * The open findings an advisor report raised, each with its words, one an item took included (several items may
+ * name one finding). One in two versions waits for a person and cannot be taken, so it is not offered. The only ones a
+ * check's finding is compared with.
  */
 export function coverageCandidates(findings: StoredRow[], tombstones: StoredRow[]): Candidate[] {
   const deleted = new Set(tombstones.flatMap(({ envelope }) => {
@@ -27,7 +27,7 @@ export function coverageCandidates(findings: StoredRow[], tombstones: StoredRow[
   return findings.flatMap(({ envelope, conflict }) => {
     const f = envelope.data as StoredFinding;
     const open = (f.status ?? 'open') === 'open' && !conflict?.length;
-    return f.report && !f.itemId && open && !deleted.has(f.id) && typeof f.title === 'string'
+    return f.report && open && !deleted.has(f.id) && typeof f.title === 'string'
       ? [{ id: f.id, title: f.title, text: plainWords(f.body) }] : [];
   });
 }
@@ -39,6 +39,16 @@ const plainWords = (body: unknown[] = []) => body.filter((p): p is string => typ
 /** what an item's row says when it takes a report finding: the check's own words stay in the check log */
 export const coveredNote = (f: { title: string; body: string[] }) =>
   `Covered by an advisor-report finding. The check found: ${f.title}: ${plainWords(f.body)}`;
+
+/** the open advisor-report finding a check line already names, so a second check of the item asks nothing */
+export function namedReportFinding(
+  rows: StoredRow[], line: { result?: string; finding?: string } | undefined,
+): string | undefined {
+  if (line?.result !== 'finding' || !line.finding) return undefined;
+  const row = rows.find(({ envelope }) => (envelope.data as StoredFinding).id === line.finding);
+  const f = row?.envelope.data as StoredFinding | undefined;
+  return f?.report && ((f.status ?? 'open') === 'open' || row?.conflict?.length) ? line.finding : undefined;
+}
 
 const HEADS = {
   findings: 'These are findings an advisor\'s report raised on a deal',
