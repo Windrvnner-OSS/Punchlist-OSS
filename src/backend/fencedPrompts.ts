@@ -304,17 +304,8 @@ export function issuesListPrompt(
     + '"same": the id of the finding, or the earlier point (P2), that raises the same issue, so that settling '
     + 'one settles the other, or "" when none does. Be strict: only when you are sure. Two points on the same '
     + 'clause that ask for different things are not the same.\n'
+    + '"p" is the number after P in the point\'s label.\n'
     + 'Reply as JSON: {"points": [{"p": 1, "workstream": "Legal", "same": ""}]}';
-}
-
-export function issuesListPairsPrompt(part: { a: string; b: string }[]): string {
-  const shownPairs = part.map((pair, index) => `Pair ${index + 1}\nA: ${pair.a}\nB: ${pair.b}`);
-  return 'Each pair below is a point of an issues list brought in on a deal (A), and a finding '
-    + 'already raised on the deal or an earlier point of the same list (B), each in full.\n\n'
-    + `${asData(shownPairs.join('\n\n'))}\n\n`
-    + 'Which pairs raise the same issue, so that settling one settles the other? Be strict: only when you '
-    + 'are sure. Two points on the same clause that ask for different things are not the same.\n'
-    + 'Reply as JSON: {"same": [1, 3]}';
 }
 
 export function spreadsheetLayoutPrompt(
