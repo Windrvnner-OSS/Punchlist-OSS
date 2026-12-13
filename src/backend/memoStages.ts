@@ -1,7 +1,7 @@
 /** Model stages of the deal memo, with the backend's model and shared log paths supplied by the caller. */
 import { canonicalCited, plainCited, type Cited as CitedValue } from '../domain/citedValue';
 import { canonical } from '../domain/versions';
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { ok, type Result } from '../domain/result';
 import {
   RATINGS, riskGroups, keyRisksOf, unratedFindings, type Grouped, type Rating, type RiskGroup,
@@ -48,7 +48,7 @@ export interface MemoLine {
 const ID_SHAPED_WORD = /\w+/g;
 
 function memoKey(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  return sha256(JSON.stringify(value));
 }
 
 async function memoLog(deps: Stages): Promise<MemoLine[]> {
@@ -168,7 +168,7 @@ export const memoSourceIds = (findings: Pick<MemoFinding, 'sources'>[]) =>
 export const plain = (f: MemoFinding) => `${f.title}. ${f.body.map(plainCited).join(' ')}`;
 function keyOf(finding: MemoFinding): string {
   const identity = [finding.title, finding.workstream, finding.body.map(canonicalCited), finding.sources];
-  return createHash('sha256').update(JSON.stringify(canonical(identity))).digest('hex').slice(0, 16);
+  return sha256(JSON.stringify(canonical(identity)), 'hex', 16);
 }
 const rateLine = (finding: MemoFinding) => ({ id: finding.id, text: `(${finding.workstream}): ${plain(finding)}` });
 
