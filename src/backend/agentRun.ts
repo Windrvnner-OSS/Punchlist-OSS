@@ -11,7 +11,7 @@ import { oneLine } from '../domain/whitespace';
 import type { DocRecord } from './documents';
 import type { AgentKit, AgentQuestion, DealDoc, Run, Sent } from './agentKit';
 import { questionIdsIn } from './qaRow';
-import { docHandle, documentHandlesIn, listedDocumentRef, pathWithHandle } from './recordIds';
+import { docHandle, documentHandlesIn, type ListedRef, listedDocumentRef, pathWithHandle } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
@@ -146,16 +146,16 @@ export class AgentRun {
     },
   );
 
-  /** The displayed path with `(id: handle)` when shared. */
-  listedPath(path: string, doc: DealDocRef): string {
-    return pathWithHandle(this.listedRef(path, doc));
+  /** the displayed path and, if shared, the handle a read can use */
+  retryRef(doc: DealDoc): ListedRef {
+    const { dealId, rec } = doc;
+    if (this.kit.shut?.(dealId, [rec.docId]).has(rec.docId)) return { path: 'A document in a closed folder' };
+    return this.listedRef(this.kit.where(doc.rec, doc.dealId), doc);
   }
 
-  /** the displayed path and, if shared, the handle a read can use */
+  /** the same as one text: the path, then `(id: handle)` when shared */
   retryPath(doc: DealDoc): string {
-    const { dealId, rec } = doc;
-    if (this.kit.shut?.(dealId, [rec.docId]).has(rec.docId)) return 'A document in a closed folder';
-    return this.listedPath(this.kit.where(doc.rec, doc.dealId), doc);
+    return pathWithHandle(this.retryRef(doc));
   }
 
   /** remember only formatted handles that survived into the text the model gets */

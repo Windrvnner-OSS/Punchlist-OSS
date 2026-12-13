@@ -8,6 +8,7 @@ import { docsUnusable } from '../../src/backend/recordIds';
 import { displayedPathFixtures } from './fixtures/displayedPaths';
 import { doc, NOT_GIVEN } from './reviewKit';
 import type { Preparation } from '../../src/backend/presentSources';
+import { pathWithHandle } from '../../src/backend/recordIds';
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
@@ -76,7 +77,7 @@ describe('the read tool finds a document by the name it has', () => {
   it('accepts a formatted handle only after the tool result shows it', () => {
     const path = 'Attachments/SPA.pdf';
     const run = runOver([path, path]);
-    const label = run.listedPath(path, { dealId: 'deal', rec: { docId: 'd1' } });
+    const label = pathWithHandle(run.listedRef(path, { dealId: 'deal', rec: { docId: 'd1' } }));
     const reply = JSON.stringify({ tool: 'read', docs: ['d1'] });
     const keys = ['tool', 'text'];
     run.addToolResult('Read', 'Two files were unavailable.');

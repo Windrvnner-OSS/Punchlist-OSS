@@ -109,7 +109,7 @@ describe('answers', () => {
         if (turn === 1) {
           available = true;
           const notice = call.prompt.split('Unavailable clean draft:')[1];
-          const handle = /Attachments\/SPA\.pdf \(id: ([^)]+)\)/.exec(notice ?? '')?.[1];
+          const handle = /^BEGIN DOCUMENT TEXT (\S+)\nAttachments\/SPA\.pdf$/m.exec(notice ?? '')?.[1];
           return { tool: 'read', docs: [handle ?? 'Attachments/SPA.pdf'] };
         }
         return { text: 'The clean draft confirms signing. [^1]', sources: [quotedPage(clean.docId, 1,
@@ -120,7 +120,9 @@ describe('answers', () => {
       attachments: [{ doc: blackline.name, docId: blackline.docId }],
     }));
     expect(s.turns[0].prompt).toContain('Comparison not read:');
-    expect(s.turns[0].prompt).toContain(`Attachments/SPA.pdf (id: ${clean.docId})`);
+    const entry = `BEGIN DOCUMENT TEXT ${clean.docId}\nAttachments/SPA.pdf\nEND DOCUMENT TEXT ${clean.docId}`;
+    expect(s.turns[0].prompt).toContain(entry);
+    expect(s.turns[0].prompt).not.toContain('(id:');
     expect(s.turns[0].prompt).not.toContain('they are attached to this message.');
     expect(s.turns[0].prompt).not.toContain(`${blackline.docId}: Attachments/`);
     expect(s.turns[0].prompt).not.toContain(`${clean.docId}: Attachments/SPA.pdf`);

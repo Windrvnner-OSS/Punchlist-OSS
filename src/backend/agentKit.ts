@@ -5,6 +5,7 @@ import type { ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
+import type { ListedRef } from './recordIds';
 import type { ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
@@ -132,14 +133,14 @@ export interface AgentKit {
   words(text: string): Set<string>;
   /**
    * put documents in the store and list them for a prompt, each by its id (`spansDeals`: with its deal), a draft's
-   * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryPath` to name a clean
-   * draft that was not attached, adding its handle when the displayed path is shared (#1685).
+   * tracked changes as `share` leaves them (#1381); `got` are those really there. Use `retryRef` to name a clean
+   * draft that was not attached: its path, and its handle when the displayed path is shared (#1685).
    */
   prepareWorkbook?(
     doc: DealDoc, options?: SheetPreviewOptions,
   ): Promise<Result<WorkbookPage>>;
   send(
-    sent: Sent[], spansDeals: boolean, share: ChangeShare, retryPath: (doc: DealDoc) => string, model: string,
+    sent: Sent[], spansDeals: boolean, share: ChangeShare, retryRef: (doc: DealDoc) => ListedRef, model: string,
     chatEvidence?: boolean, projectWorkbook?: WorkbookProjection,
   ):
     Promise<{ files: string[]; preparation?: Preparation; listing: string; got: Sent[];

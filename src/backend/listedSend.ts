@@ -1,6 +1,6 @@
 import type { AgentKit, Sent, WorkbookProjection } from './agentKit';
 import type { ChangeShare } from './limits';
-import { listedDocumentPath, type docHandle } from './recordIds';
+import { listedDocumentRef, type docHandle } from './recordIds';
 
 type Send = AgentKit['send'];
 type ListingDependencies<Result> = Pick<AgentKit, 'records' | 'where'> & {
@@ -17,7 +17,7 @@ export function createListedSend<Result extends Awaited<ReturnType<Send>>>(
     deals = sent.map((doc) => doc.dealId), chatEvidence = false, projectWorkbook?: WorkbookProjection,
   ) {
     const listedHandles: string[] = [];
-    const listed = listedDocumentPath(
+    const listed = listedDocumentRef(
       () => [...new Set(deals)].flatMap((dealId) => records(dealId).map((rec) => ({ dealId, rec }))),
       where,
       (doc) => {
