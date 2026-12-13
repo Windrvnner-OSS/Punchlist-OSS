@@ -25,6 +25,15 @@ const serialFiles = [
   'tests/backend/quoteSendBackScale.test.ts', // its first 5 s stage sends 1,000 findings and misses it on a busy shard
   'tests/backend/searchRelevance.test.ts', // ranks 2,000 questions, about 90 seconds on its own
   'tests/host/localSocket.test.ts',
+  // Each used 60% or more of its own deadline in a passing run, and timed out in others beside heavy files (#95).
+  'tests/app/hostedChecklistScale.test.ts', // 208 tests of 5 s each, 84 s together; one took 4.3 s of its 5 s
+  'tests/app/deletedTwice.test.ts',
+  'tests/app/draftReplyKeptNotices.test.ts',
+  'tests/backend/folderRead.test.ts',
+  'tests/backend/unattendedDraftAll.test.ts',
+  'tests/cli/openaiProvider.test.ts', // four provider proofs of 42 to 47 s against a 60 s deadline
+  'tests/e2e/data-room-away-midway.test.ts', // 31 to 51 s against 60 s, by what ran beside it
+  'tests/e2e/data-room-shut.test.ts',
   // The proof-stop Windows job hit simultaneous pipe-restriction timeouts during host startup.
   ...(process.platform === 'win32' ? [
     'tests/host/cliProofStopEvery.test.ts',
