@@ -3,7 +3,8 @@ import { sameVersion } from '../../src/backend/changeLogHeads';
 import { fileScopeOf } from '../../src/backend/logRepository';
 import type { Ver } from '../../src/backend/changeLines';
 
-const version = (data: unknown, del?: true) => ({ ver: 'v', base: [], data, ...(del ? { del } : {}) }) as unknown as Ver;
+const version = (data: unknown, del?: true) =>
+  ({ ver: 'v', base: [], data, ...(del ? { del } : {}) }) as unknown as Ver;
 
 /** #2275: one rule says two versions are the same, and one names the file scope of a deal */
 describe('sameVersion', () => {

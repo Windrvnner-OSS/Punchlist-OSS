@@ -4822,7 +4822,8 @@ export function nodeAi(o: AiOptions) {
   function pickBatch(R: RoundState, todo: Todo[], facts: Map<string, PieceFacts>, owners: number): Todo[] {
     // a finding's two looks come one after the other, as today: the fast model, and the standard where it doubts
     const rank = (t: Todo) => t.nd === 'check' ? (t.p.stage === 'check' || R.def.kind === 'deep' ? 1 : 3) : t.nd === 'glance' ? 2 : t.nd === 'fast' ? 4 : t.nd === 'standard' ? (R.def.kind === 'quick' && facts.get(t.p.key)?.fast?.stands === true ? 7 : 4) : t.nd === 'sample' ? 6 : 9;
-    const n = Math.max(1, ...todo.map((t) => t.block + 1)); const from = owners > 1 ? Buffer.from(sha256(`${me}\u0000${R.def.id}`, 'raw', 4)).readUInt32BE(0) % n : 0;
+    const n = Math.max(1, ...todo.map((t) => t.block + 1));
+    const from = owners > 1 ? Buffer.from(sha256(`${me}\u0000${R.def.id}`, 'raw', 4)).readUInt32BE(0) % n : 0;
     const sorted = [...todo].sort((a, b) => rank(a) - rank(b) || (isItem(a.p) ? (a.block - from + n) % n - (b.block - from + n) % n : 0) || a.i - b.i);
     const first = sorted[0]; const r = rank(first);
     if (first.nd === 'glance') return sorted.filter((t) => t.nd === 'glance' && t.u === first.u);
