@@ -34,7 +34,7 @@ import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inline
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
 import { unknownValuesReason, docsUnusable, sentAs } from './recordIds';
-import { journalNotice } from './agentPrompts';
+import { promptTail } from './agentPrompts';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
@@ -246,16 +246,11 @@ class CheckLoop {
 
   private prompt(listing: string, turnLine: string, docLine: (s: Sent) => string): string {
     const { question, run } = this;
-    const shown = run.shown();
-    const done = run.ledger.numbered();
     return [
       `${question.message}\n\n`,
-      journalNotice(run.question.deals, run.kit),
-      shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      run.whole.length ? `${run.readHeading()}${listing}\n\n` : '',
-      done ? `What you have done so far:\n${done}` : '',
-      run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
-      `\n\n${turnLine}`,
+      promptTail(run, {
+        docLine, listing, showListing: run.whole.length > 0, research: run.ledger.numbered(), turnLine,
+      }),
     ].join('');
   }
 

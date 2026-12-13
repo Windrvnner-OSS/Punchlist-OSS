@@ -39,7 +39,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, journalNotice, nativeTools, toolSpecs } from './agentPrompts';
+import { inlineTools, nativeTools, promptTail, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -312,7 +312,6 @@ class Answering {
   ): string {
     const { question, run } = this;
     const transcript = this.conversation.transcript;
-    const shown = run.shown();
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
     return [
       question.about ? `${question.about}\n` : '',
@@ -322,12 +321,7 @@ class Answering {
           + 'something said earlier.\n\n'
         : '',
       `Question: ${question.message}\n\n`,
-      journalNotice(run.question.deals, run.kit),
-      shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      listing ? `${run.readHeading()}${listing}\n\n` : '',
-      research ? `What you have done so far:\n${research}` : '',
-      run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
-      `\n\n${turnLine}`,
+      promptTail(run, { docLine, listing, showListing: listing !== '', research, turnLine }),
     ].join('');
   }
 

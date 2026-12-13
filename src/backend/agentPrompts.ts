@@ -6,7 +6,8 @@ import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
  */
 import { UNIT_RULE, UNIT_SCHEMA, UNIT_SHAPE } from './citationUnits';
 import { asData } from './documentData';
-import type { AgentKit } from './agentKit';
+import type { AgentKit, Sent } from './agentKit';
+import type { AgentRun } from './agentRun';
 import type { ToolSpec } from './service';
 import { oneLine } from '../domain/whitespace';
 
@@ -24,6 +25,25 @@ export function journalNotice(deals: readonly string[], kit: Pick<AgentKit, 'rej
     (total, dealId) => total + (kit.rejectedJournalLines?.(dealId) ?? 0), 0,
   );
   return count ? `${count} document journal ${noun(count, 'line')} could not be read.\n\n` : '';
+}
+
+/**
+ * How the chat prompt and the check prompt both end (#2275): the journal notice, the documents opened so far, what was
+ * given with this message (when the loop says so), what the run has done and noted, and the turn line.
+ */
+export function promptTail(
+  run: Pick<AgentRun, 'question' | 'kit' | 'notes' | 'shown' | 'readHeading'>,
+  parts: { docLine: (sent: Sent) => string; listing: string; showListing: boolean; research: string; turnLine: string },
+): string {
+  const shown = run.shown();
+  return [
+    journalNotice(run.question.deals, run.kit),
+    shown.length ? `Documents opened so far (cite them by id):\n${shown.map(parts.docLine).join('\n')}\n\n` : '',
+    parts.showListing ? `${run.readHeading()}${parts.listing}\n\n` : '',
+    parts.research ? `What you have done so far:\n${parts.research}` : '',
+    run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
+    `\n\n${parts.turnLine}`,
+  ].join('');
 }
 
 const ROLE = 'You are researching a question about a deal from its data room, its findings and its Q&A '
