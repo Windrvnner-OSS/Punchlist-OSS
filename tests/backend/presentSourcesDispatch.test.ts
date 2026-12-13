@@ -439,7 +439,7 @@ it.each([
     const original = fs.readFileSync(cleanPath);
     if (annotations) fs.unlinkSync(cleanPath);
     const { files, preparation, listing: prompt } = await listing(
-      docs, false, { listed: 0 } as Parameters<typeof listing>[2], ({ rec }) => rec.name, 'standard', chat,
+      docs, false, { listed: 0 } as Parameters<typeof listing>[2], ({ rec }) => ({ path: rec.name }), 'standard', chat,
     );
     const missing: string[] = [];
     if (annotations) fs.writeFileSync(cleanPath, original);

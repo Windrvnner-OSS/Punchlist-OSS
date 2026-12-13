@@ -242,7 +242,7 @@ class Answering {
     const { kit, question, run } = this;
     const selected = run.whole;
     const { files, preparation = prepareSources([]), listing, got, listedHandles } =
-      await kit.send(selected, run.spansDeals, share, (doc) => run.retryPath(doc), question.model, true);
+      await kit.send(selected, run.spansDeals, share, (doc) => run.retryRef(doc), question.model, true);
     run.noteListing(listing, listedHandles);
     run.listRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing, preparation);

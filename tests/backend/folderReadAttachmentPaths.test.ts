@@ -33,7 +33,8 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
     const answer = await s.ai.answer(ask('Review the attached draft marks'));
     expectOk(answer);
     expect(s.batches[0]?.prompt).toContain('Unavailable clean draft:');
-    expect(s.batches[0]?.prompt).toContain(`Attachments/SPA.pdf (id: ${clean.docId})`);
+    const entry = `BEGIN DOCUMENT TEXT ${clean.docId}\nAttachments/SPA.pdf\nEND DOCUMENT TEXT ${clean.docId}`;
+    expect(s.batches[0]?.prompt).toContain(entry);
     expect(s.batches[0]?.prompt).not.toContain(`${marked.docId}: Attachments/`);
   });
 

@@ -1,8 +1,12 @@
 import { cleanIdOf, type ComparisonPairs } from './blacklines';
-import { asData } from './documentData';
+import { asData, listedEntries } from './documentData';
 import { missingCleanDraft } from './agentBatches';
 import type { DealDoc, Sent } from './agentKit';
 import type { DocRecord } from './documents';
+import type { ListedRef } from './recordIds';
+
+/** a listed document: its fenced path, as an entry by its id when the path is shared (#2020) */
+const listedPath = ({ path, handle }: ListedRef) => listedEntries([{ text: path, handle }]);
 
 /**
  * The documents of one deal that chat sends: those the store holds, less a comparison paired with an unavailable
@@ -10,7 +14,7 @@ import type { DocRecord } from './documents';
  */
 export function chatAttachments(
   mine: Sent[], ids: Record<string, string>, pairs: ComparisonPairs,
-  retryPath: (doc: DealDoc) => string, records: Map<string, DocRecord>, comparisonNotices: string[],
+  retryRef: (doc: DealDoc) => ListedRef, records: Map<string, DocRecord>, comparisonNotices: string[],
   shut?: ReadonlyMap<string, string>,
 ): Sent[] {
   return mine.filter((doc) => {
@@ -19,10 +23,10 @@ export function chatAttachments(
     const clean = cleanIdOf(pair);
     if (!missingCleanDraft(clean, (id) => !!ids[id])) return !!ids[doc.rec.docId];
     const record = records.get(clean);
-    const name = retryPath(doc);
-    const draft = shut?.has(clean) ? 'The clean draft is in a closed folder.'
-      : record ? retryPath({ dealId: doc.dealId, rec: record }) : clean;
-    comparisonNotices.push(`Comparison not read:\n${asData(name)}\nUnavailable clean draft:\n${asData(draft)}`);
+    const name = listedPath(retryRef(doc));
+    const draft = shut?.has(clean) ? asData('The clean draft is in a closed folder.')
+      : listedPath(record ? retryRef({ dealId: doc.dealId, rec: record }) : { path: clean });
+    comparisonNotices.push(`Comparison not read:\n${name}\nUnavailable clean draft:\n${draft}`);
     return false;
   });
 }
