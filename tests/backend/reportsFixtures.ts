@@ -82,7 +82,8 @@ export function readReply(prompt: string, name: string, issues = ISSUES[name] ??
   const listed = prompt.split('These findings are already on the deal.')[1]?.split('\nAn issue an open finding')[0];
   const known = recordsIn(listed ?? '').map((r) => ({
     f: r.tag,
-    title: r.text.replace(/ \((?:closed|deleted)\)$/, ''),
+    // the record is the title, then an open finding's words on the lines after it
+    title: r.text.split('\n')[0].replace(/ \((?:closed|deleted)\)$/, ''),
   }));
   const earlier = [...prompt.matchAll(/^E(\d+): (.*)$/gm)].map((m) => ({ e: `E${m[1]}`, title: m[2] }));
   const fresh = issues.filter((t) => !earlier.some((e) => e.title === t));
@@ -123,6 +124,7 @@ export function kit(
     log?: ReportLine[];
     findings?: Map<string, Known & { issue?: Issue }>;
     citeFails?: boolean;
+    room?: string[];
   } = {},
 ) {
   const log: ReportLine[] = o.log ?? [];
@@ -137,6 +139,7 @@ export function kit(
   const k: ReportKit = {
     dealId: 'd1',
     docs,
+    room: o.room ?? docs.map(where),
     earlier: o.earlier ?? new Map(),
     where,
     models: { fast: 'fast', standard: 'standard' },
