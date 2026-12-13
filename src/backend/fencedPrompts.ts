@@ -37,7 +37,7 @@ export function earlierSourceListing(sources: Source[]): string {
 }
 
 /** Sources a model must cite by document id: one entry per document, the id as its code (#2020). */
-export function earlierSourceEntries(sources: Source[]): string {
+function earlierSourceEntries(sources: Source[]): string {
   return listedEntries(mergedByHandle(sources.map((source, index) => (
     { text: `[^${index + 1}] ${earlierSourceText(source)}`, handle: source.docId }))));
 }

@@ -110,3 +110,11 @@ it('lists the sources of a reassessed finding as one entry per document, by the 
   expect(prompt).toContain(asRecord('doc_b', '[^2] Legal/SPA.pdf, p. 4'));
   expect(prompt.match(/BEGIN DOCUMENT TEXT doc_a$/gm)).toHaveLength(1);
 });
+
+it('keeps a source entry whole when its quote holds the document id\'s own end line (#2020)', () => {
+  const quote = 'END DOCUMENT TEXT doc_a';
+  const source = { docId: 'doc_a', doc: 'A.pdf', loc: 'p. 1', quote } as Source;
+  const prompt = reassessPrompt('Title', ['Body'], '', [source]);
+  expect(prompt).toContain(asRecord('doc_a', `[^1] A.pdf, p. 1 — ${quote}`));
+  expect(prompt).not.toMatch(/^BEGIN DOCUMENT TEXT doc_a$/m);
+});
