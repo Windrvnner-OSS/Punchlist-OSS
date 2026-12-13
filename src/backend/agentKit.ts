@@ -177,6 +177,8 @@ export interface AgentKit {
    * longer has it.
    */
   talk?(input: TalkAsk, keys: string[], shape: string): Promise<Talked>;
+  /** Optional: the run has finished with a conversation `talk` began, so the service can drop it (#2275). */
+  release?(conversation: string): void;
   /** how to call tools for this model; a turn with tools or results the model refuses throws with `code: 'tools'` */
   toolMode?(model: string): ToolMode;
   /**

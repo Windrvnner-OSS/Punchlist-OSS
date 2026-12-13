@@ -793,7 +793,9 @@ describe('a kept conversation', () => {
     const two = val(await s.ai.answer(ask('And since?', later)));
     expect(two.text).toBe('The response to Q3 says it fell.');
     expect(s.turns.length).toBe(4);
-    expect(s.svc.conversations.size).toBe(2);
+    // the conversation it left is released (#2275); only the new one is kept
+    expect([...s.svc.conversations.keys()]).toEqual([two.thread!.id]);
+    expect(two.thread!.id).not.toBe(one.thread!.id);
     // the new conversation's turn says which id was wrong; the failed turn before it does not (#1665)
     expect(s.turns[3].prompt).toMatch(namedUngiven(qid(99)));
     expect(s.turns[2].prompt).not.toContain('which you were not given');

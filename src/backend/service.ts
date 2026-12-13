@@ -183,6 +183,8 @@ export class StandInService implements ModelService {
   async list() { return [...this.files.entries()].map(([id, f]) => ({ id, name: f.name })); }
   /** the conversations it keeps: their system as they started, and each turn's prompt and reply in order */
   conversations = new Map<string, { system?: string; said: string[] }>();
+  /** how many conversations it has begun: a released one's number is not handed out again */
+  conversationsBegun = 0;
   /** #2275: the conversation is dropped, so a later turn on it finds it gone */
   release(conversation: string): void {
     this.conversations.delete(conversation);
@@ -217,7 +219,7 @@ export class StandInService implements ModelService {
       if (!conversation) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
       return { id, conversation };
     }
-    const id = `conv_${this.conversations.size + 1}`;
+    const id = `conv_${++this.conversationsBegun}`;
     const conversation = { ...(input.system ? { system: input.system } : {}), said: [] as string[] };
     this.conversations.set(id, conversation);
     return { id, conversation };

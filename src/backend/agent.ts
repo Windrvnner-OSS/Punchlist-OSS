@@ -171,7 +171,14 @@ class Answering {
     return this.run.progress.stopped;
   }
 
+  /** the answer; a conversation it does not hand on in its thread is released (#2275) */
   async work(): Promise<Result<Answered>> {
+    const result = await this.turns();
+    if (!result.ok || !result.value.thread) this.conversation.release();
+    return result;
+  }
+
+  private async turns(): Promise<Result<Answered>> {
     try {
       this.given = await openChatAttachments(this.kit, this.question, this.run, this.limits.width);
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {

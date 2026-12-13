@@ -135,6 +135,9 @@ class CheckLoop {
       const done = this.afterFailedCorrection('failed', causeOf(e));
       if (refusal && refusal !== e) noted(e, 'in-flight checklist search');
       return refusal ? { ...done, refusal } : done;
+    } finally {
+      // #2275: a batch's conversation does not outlive the batch
+      this.conversation.release();
     }
   }
 
