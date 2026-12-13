@@ -352,3 +352,22 @@ it('still refuses a removal sent on a returned rev after a direct edit in the co
     expect(draftOf(await B.repo.get('question', copied.id))?.text).toBe(lateDraft.text);
   }, { draft: lateDraft });
 });
+
+it('keeps a field the copy preserved when a next save sent on the returned rev leaves it (#774)', async () => {
+  await withRecoveredQuestion(async ({ B, copied, lateWrite, lateTransaction }) => {
+    okd(await lateWrite({ response: 'Reply from another old window' }));
+    const original = lateTransaction({}).writes[0].data as Question;
+    const first = okd(await B.repo.transaction(lateTransaction({ workstream: 'Legal' })));
+    const second = await B.repo.transaction({
+      writes: [{
+        kind: 'question', id: original.id, data: { ...original, workstream: 'Tax' },
+        expectedRev: returnedRev(first.value),
+      }],
+    });
+    expectOk(second);
+    const after = await B.repo.get('question', copied.id);
+    expect(after.ok && after.value?.envelope.data).toMatchObject({
+      workstream: 'Tax', response: 'Reply from another old window',
+    });
+  });
+});
