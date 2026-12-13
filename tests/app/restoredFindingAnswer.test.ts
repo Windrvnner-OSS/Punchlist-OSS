@@ -29,7 +29,8 @@ async function reviewedFinding(status: 'open' | 'closed') {
 }
 
 describe('#90 restore applies the response-marking rule to a response saved while the finding was deleted', () => {
-  it.each(['open', 'closed'] as const)('%s reviewed finding: the response saved while live marks it', async (status) => {
+  const statuses = ['open', 'closed'] as const;
+  it.each(statuses)('%s reviewed finding: the response saved while live marks it', async (status) => {
     const w = await reviewedFinding(status);
     resultValue(await w.store.dispatch(SetResponse, { dealId: w.dealId, questionId: w.questionId, response }));
     expect(w.store.get().findings[w.findingId].updated).toBe(true);

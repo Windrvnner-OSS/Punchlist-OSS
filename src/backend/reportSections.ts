@@ -15,7 +15,7 @@ function inWholeReport(page: unknown, before: number): unknown {
 }
 
 /** #49: A section's kit asks for its pages only, and its citations are counted back into the whole report's pages. */
-function sectionKit(k: ReportKit, section: PageRange): ReportKit {
+export function sectionKit(k: ReportKit, section: PageRange): ReportKit {
   return {
     ...k,
     send: (rec, share, tier) => k.send(rec, share, tier, { dealId: k.dealId, rec, section }),
@@ -38,7 +38,7 @@ function joined(rec: DocRecord, lines: ReadLine[]): ReadLine {
   const [first] = lines;
   // What an earlier draft raised and this one does not is not known from a part of it, so nothing is dropped.
   return {
-    doc: rec.docId, advisor: first.advisor, issues: [...issues.values()],
+    doc: rec.docId, advisor: first.advisor, issues: [...issues.values()], sections: lines.length,
     ...(first.current ? { current: first.current } : {}), ...(unplaced ? { unplaced } : {}),
     ...(lines.some((line) => line.owe) ? { owe: lines.flatMap((line) => line.owe ?? []) } : {}),
   };
@@ -55,10 +55,10 @@ function tooLongIsNull(e: unknown, rec: DocRecord, section: PageRange): null {
 export const canReadInSections = (rec: DocRecord) => /\.pdf$/i.test(rec.name) && (rec.pages ?? 0) > SECTION_PAGES;
 
 /**
- * Read a report a service refused whole, a section at a time. A section that could not finish ends the read: what the
- * earlier ones raised stands as findings, and the next sweep reads the report again, as for any read that did not
- * finish. A repeated issue in the pages two sections share is one finding, as the later section is shown the findings
- * the earlier one wrote.
+ * Read a report a service refused whole, a section at a time. A section that could not finish ends the read: the
+ * findings the earlier sections already wrote stand, and the next sweep reads the report again, as for any read that
+ * did not finish. Each section's read lists the deal's findings as they are then, so an issue the pages two sections
+ * share raise twice is covered by the finding the first wrote, not raised again.
  */
 export async function readInSections(k: ReportKit, rec: DocRecord, before: ReadLine[], last: boolean) {
   const lines: ReadLine[] = [];

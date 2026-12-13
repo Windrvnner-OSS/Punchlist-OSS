@@ -1,6 +1,6 @@
 import { PDFDocument } from 'pdf-lib';
 
-/** Decision (#119): a PDF a service refuses as too long is sent in sections of up to 200 pages, 10 pages overlapping. */
+/** Decision (#119): a PDF a service refuses as too long goes in sections of up to 200 pages, 10 pages overlapping. */
 export const SECTION_PAGES = 200;
 export const SECTION_OVERLAP = 10;
 

@@ -1,4 +1,4 @@
-import { CSV_SHEET, cellPlace, isCsvName } from '../domain/sheets';
+import { CSV_SHEET, cellPlace, isCsvName, sameSheetName } from '../domain/sheets';
 import { invalidMarkers, markerProblem, renumberMarkers, sourcePlaceKey } from '../domain/cite';
 import type { Source } from '../domain/model';
 import type { Cited, FitAnswer, Sent } from './agentKit';
@@ -17,7 +17,8 @@ type CitationContext = {
 
 /** #42 #114: a .csv has one sheet, so a cell citing any other sheet names a place that is not in the file. */
 function csvCellOnItsSheet(sent: Sent, cell: string): boolean {
-  return !isCsvName(sent.rec.name) || cellPlace(cell)?.sheet.toLowerCase() === CSV_SHEET.toLowerCase();
+  const sheet = cellPlace(cell)?.sheet;
+  return !isCsvName(sent.rec.name) || (sheet !== undefined && sameSheetName(sheet, CSV_SHEET));
 }
 
 /** Resolve a model location against the document as sent or its page count after sending. */

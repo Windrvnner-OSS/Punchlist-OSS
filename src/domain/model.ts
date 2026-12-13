@@ -85,7 +85,8 @@ export const Folder = z.object({
 export type Folder = z.infer<typeof Folder>;
 
 /** #428: the files a run is through with: indexed, or tried and not readable (they are read again later, #427). */
-export const handledFiles = (folder: Pick<Folder, 'indexed' | 'unread'>): number => folder.indexed + (folder.unread ?? 0);
+export const handledFiles = (folder: Pick<Folder, 'indexed' | 'unread'>): number =>
+  folder.indexed + (folder.unread ?? 0);
 
 export const UnreadLogRow = z.object({
   row: z.number().int().positive().describe('The row number in the worksheet, counted from one'),

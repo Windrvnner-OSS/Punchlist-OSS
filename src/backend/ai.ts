@@ -4584,7 +4584,9 @@ export function nodeAi(o: AiOptions) {
           }
         }
         // #429: a document the service rejected on every try was given but not read, as the checklist rows say
-        for (const record of o.docs.records(dealId)) if (unreadableMark(record)) read.delete(record.docId);
+        for (const record of o.docs.records(dealId)) {
+          if (unreadableMark(record)) read.delete(record.docId);
+        }
         const folders = new Map<string, DealProgress['folders'][number]>();
         const entry = (folder: string) => {
           const counts = folders.get(folder) ?? { folder, files: 0, read: 0 };

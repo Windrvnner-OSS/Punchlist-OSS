@@ -1297,7 +1297,13 @@ export function nodeDocuments(o: DocumentsOptions) {
         }
         if (notRead) folder.unread = (folder.unread ?? 0) + 1;
         else folder.indexed++;
-        saveHashes(); (stoppedAt[dealId] ??= {})[folder.path] = { ...folder }; if (read || Date.now() - savedAt >= 250) { saveStopped(); savedAt = Date.now(); } await tick();
+        saveHashes();
+        (stoppedAt[dealId] ??= {})[folder.path] = { ...folder };
+        if (read || Date.now() - savedAt >= 250) {
+          saveStopped();
+          savedAt = Date.now();
+        }
+        await tick();
       }
     } finally {
       saveStopped();                                                         // however the run ends, where it got to is on disk

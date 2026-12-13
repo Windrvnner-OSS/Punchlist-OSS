@@ -76,7 +76,7 @@ describe('#53 a resumed check does not re-link a closed finding to a new problem
     const open = all.filter((f) => f.status === 'open');
     expect(all.find((f) => f.id === old).status).toBe('closed');
     expect(open).toHaveLength(1);
-    expect(open[0].earlier ?? open[0].earlierId ?? JSON.stringify(open[0])).toContain(old);
+    expect(open[0].earlier).toBe(old);
   });
 });
 

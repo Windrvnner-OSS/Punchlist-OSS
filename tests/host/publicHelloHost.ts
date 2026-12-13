@@ -12,7 +12,8 @@ export async function answerAsHost(
 ) {
   const { value } = await frames.next();
   if (value?.kind !== 'publicClientHello') throw new Error('Expected a public client hello');
-  const hello = { kind: 'publicHostHello', version: host.version, installId, epoch: host.epoch, build: 'unbuilt' } as const;
+  const { version, epoch } = host;
+  const hello = { kind: 'publicHostHello', version, installId, epoch, build: 'unbuilt' } as const;
   const proof = createHmac('sha256', key)
     .update(JSON.stringify([value.challenge, hello.version, installId, hello.epoch, hello.build]))
     .digest('hex');

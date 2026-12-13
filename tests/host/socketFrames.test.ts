@@ -14,7 +14,8 @@ const client = {
   kind: 'publicClientHello', version: WIRE_VERSION, installId: 'install', challenge: 'ab'.repeat(32),
 } as const;
 const host = {
-  kind: 'publicHostHello', version: WIRE_VERSION, installId: 'install', epoch: 'epoch', build: 'unbuilt', proof: 'ac'.repeat(32),
+  kind: 'publicHostHello', version: WIRE_VERSION, installId: 'install', epoch: 'epoch', build: 'unbuilt',
+  proof: 'ac'.repeat(32),
 } as const;
 const hostProof = { installId: host.installId, epoch: host.epoch, build: host.build, key };
 

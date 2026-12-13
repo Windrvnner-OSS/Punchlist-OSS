@@ -36,16 +36,22 @@ function watchers(store: Store): Watchers {
  */
 export function withProgress(own: Folder[], polled: Folder[]): Folder[] {
   const by = new Map(polled.map((f) => [f.path, f]));
-  return own.map((f) => { const p = by.get(f.path); return p ? { ...f, files: p.files, size: p.size, indexed: p.indexed, unread: p.unread, reviewed: p.reviewed } : f; });
+  return own.map((f) => {
+    const p = by.get(f.path);
+    if (!p) return f;
+    return { ...f, files: p.files, size: p.size, indexed: p.indexed, unread: p.unread, reviewed: p.reviewed };
+  });
 }
 /** A deal's folders as they stand now: with live progress while indexing is under way. */
 export const liveFolders = (s: { indexing: Record<string, { folders: Folder[] }> }, d: { id: string; folders: Folder[] }): Folder[] =>
   s.indexing[d.id] ? withProgress(d.folders, s.indexing[d.id].folders) : d.folders;
 
-export function folderIndexCounts(folders: Pick<Folder, 'files' | 'indexed'>[]) {
+export function folderIndexCounts(folders: Pick<Folder, 'files' | 'indexed' | 'unread'>[]) {
   return {
     files: folders.reduce((sum, folder) => sum + folder.files, 0),
     indexed: folders.reduce((sum, folder) => sum + folder.indexed, 0),
+    // #428: files tried and not readable are shown beside the indexed ones, never counted in them
+    unread: folders.reduce((sum, folder) => sum + (folder.unread ?? 0), 0),
   };
 }
 

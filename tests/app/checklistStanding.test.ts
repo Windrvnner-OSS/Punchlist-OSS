@@ -104,7 +104,8 @@ it('shows exact gap answers, current marks, and unavailable citations', async ()
     expect(await read()).toMatchObject({ standing: 'gap', resolution: { status: 'not-resolved', reason } });
     const questionId = asked[0].id;
     const response = store.get().questions[questionId].response;
-    const resolution = { status: 'resolved', source: { kind: 'response', questionId, response: contentMark(response) } };
+    const source = { kind: 'response', questionId, response: contentMark(response) };
+    const resolution = { status: 'resolved', source };
     await mark({ status: 'resolved', questionId });
     expect(await read()).toMatchObject({ standing: 'person', resolution });
     resultValue(await store.dispatch(SetResponse, { dealId, questionId, response: '' }));

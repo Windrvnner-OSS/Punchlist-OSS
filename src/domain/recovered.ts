@@ -27,7 +27,7 @@ interface Copied { kind: RecordKind; id: string; data: unknown; alongside: unkno
 /** the kinds of record a deal's copy holds: its members are not copied (the copy is in the list of the person who keeps it) */
 const COPIED: ReadonlySet<RecordKind> = new Set<RecordKind>(['question', 'finding', 'item', 'tombstone', 'familyLink']);
 
-/** the fields that hold a person's or the model's own words: a copy keeps them exactly, even if equal to an id (#2255) */
+/** the fields holding a person's or the model's own words: a copy keeps them exactly, even if equal to an id (#2255) */
 const WORDING_FIELDS: ReadonlySet<string> = new Set([
   'text', 'response', 'title', 'body', 'note', 'sentence', 'updatedWhy',
 ]);
@@ -67,7 +67,10 @@ export function recoveredDeal(o: { dealId: string; copyId: string; deal: Record<
   }
   // the deal itself; versions of it nobody had chosen between stand beside it as a choice in the copy too
   const asCopy = (d: Record<string, unknown>) => {
-    const folders = Array.isArray(d.folders) ? d.folders.flatMap((f) => { const p = Folder.safeParse(f); return p.success ? [{ ...p.data, indexed: 0, unread: undefined, reviewed: 0 }] : []; }) : [];
+    const folders = Array.isArray(d.folders) ? d.folders.flatMap((f) => {
+      const p = Folder.safeParse(f);
+      return p.success ? [{ ...p.data, indexed: 0, unread: undefined, reviewed: 0 }] : [];
+    }) : [];
     return remap({ ...d, id: o.copyId, rev: 0, createdAt: o.at, updatedAt: o.at, name: o.name, stage: folders.length ? 'indexing' : 'ready', folders,
       log: folders.length ? [`Indexing ${folders.length} folder${folders.length > 1 ? 's' : ''}`] : [] }, ids);
   };

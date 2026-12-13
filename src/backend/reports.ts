@@ -38,7 +38,8 @@ import type { DocRecord } from './documents';
 import { list as listOf, readJson, word } from './lenient';
 import { unknownValuesReason } from './recordIds';
 import { read } from './reportRead';
-import { canReadInSections, readInSections } from './reportSections';
+import { sectionRanges } from './pdfSections';
+import { canReadInSections, readInSections, sectionKit } from './reportSections';
 import { isCutOff, isTooLong, withFewerChanges, type ChangeShare } from './limits';
 import { noted } from '../ports/errorNotes';
 import {
@@ -210,6 +211,19 @@ async function readTooLong(k: ReportKit, rec: DocRecord, before: ReadLine[], las
   return null;
 }
 
+/**
+ * #49: A look the service refused as too long reads the report's first section, as it asks about its first pages.
+ * Any other refusal counts as the document's try, with the refusal kept in the notes.
+ */
+async function lookTooLong(k: ReportKit, rec: DocRecord, e: unknown) {
+  if (!isTooLong(e)) throw e;
+  if (!canReadInSections(rec)) {
+    noted(e, `looking at ${rec.name}, which the service refused as too long`);
+    return null;
+  }
+  return look(sectionKit(k, sectionRanges(rec.pages ?? 0)[0]), rec).catch(tooLongIsNull);
+}
+
 /** a step's failure that is the document's own and counts as its try at once; any other is thrown */
 function tooLongIsNull(e: unknown): null {
   if (isTooLong(e)) return null;
@@ -238,7 +252,7 @@ async function lookUnclear(k: ReportKit) {
     const held = await k.claim([`reports:look:${rec.docId}`]);
     if (!held.length) continue;
     try {
-      const is = await look(k, rec).catch(tooLongIsNull);
+      const is = await look(k, rec).catch((e) => lookTooLong(k, rec, e));
       if (is === null) await k.say({ tried: { doc: rec.docId, step: 'look' } });
       else await k.say({ looked: { doc: rec.docId, report: is } });
     } finally {

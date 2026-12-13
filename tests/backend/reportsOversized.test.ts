@@ -15,15 +15,15 @@ const tooLong = () => Object.assign(new Error(message), { code: 'toolong' });
  * A report of 450 pages that the service refuses when it is sent whole and reads when it is sent in sections.
  * `refuse` says which sections it refuses as well.
  */
-function oversized(refuse: (section: string) => boolean = () => false) {
-  const docs = room().filter((d) => d.name === NAME).map((d) => ({ ...d, pages: PAGES }));
+function oversized(refuse: (section: string) => boolean = () => false, name = NAME) {
+  const docs = room().filter((d) => d.name === name).map((d) => ({ ...d, pages: PAGES }));
   const log: ReportLine[] = [];
   const findings = new Map<string, Known & { issue?: Issue }>();
   const asked: string[] = [];
   const answer = ({ kind, prompt }: { kind: string; prompt: string }) => {
-    if (kind !== 'report') return undefined;
+    if (kind !== 'report' && kind !== 'reportLook') return undefined;
     const section = /pages (\d+-\d+) of \d+/.exec(prompt)?.[1] ?? 'whole';
-    asked.push(section);
+    asked.push(kind === 'reportLook' ? `look ${section}` : section);
     return section === 'whole' || refuse(section) ? tooLong() : undefined;
   };
   const made = kit(docs, { log, findings, answer });
@@ -48,6 +48,19 @@ describe('#49 an advisor report too long for the model is read in sections, not 
     const { k, asked } = oversized();
     await sweep(k);
     expect(asked).toEqual(['whole', '1-200', '191-390', '381-450']);
+  });
+
+  it('says in the log how many sections the report was read in', async () => {
+    const { k, log } = oversized();
+    await sweep(k);
+    expect(log.flatMap((line) => line.read ? [line.read.sections] : [])).toEqual([3]);
+  });
+
+  it('a report whose first look is refused whole is looked at in its first section', async () => {
+    const { k, asked, log } = oversized(() => false, 'Tax Opinion.pdf');
+    await sweep(k);
+    expect(asked.filter((a) => a.startsWith('look'))).toEqual(['look whole', 'look 1-200']);
+    expect(log.flatMap((line) => line.looked ? [line.looked.report] : [])).toEqual([true]);
   });
 
   it('its issues become findings, and one raised in two sections is one finding', async () => {
