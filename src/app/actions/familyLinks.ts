@@ -78,7 +78,7 @@ async function changeFamilies(store: Store, dealId: string, references: string[]
   if (!changes.ok) return changes;
   const basis = Object.fromEntries(records.map(({ id, rev }) => [id, rev]));
   const written = await store.dispatch(WriteFamilyLinks, { dealId, links: changes.value, basis });
-  return written.ok ? ok({ opId: written.value.opId }) : written;
+  return written.ok ? ok({ opId: written.value.opId, affected: written.value.affected }) : written;
 }
 
 const linked = (docId: string, family: string, current = false): FamilyLinkFields => ({
