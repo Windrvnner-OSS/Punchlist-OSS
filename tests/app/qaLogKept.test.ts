@@ -449,4 +449,4 @@ it('reports a clash on an unmatched log row without assigning it a question numb
     store.closing();
     fs.rmSync(folder, { recursive: true, force: true });
   }
-});
+}, processTimeout);

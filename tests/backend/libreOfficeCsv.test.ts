@@ -40,7 +40,7 @@ it('reports a failed LibreOffice initialization that still leaves a usable profi
     installErrorNotes(undefined);
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 it('paces LibreOffice CSV output while preserving dates and line breaks (#444)', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-office-csv-'));

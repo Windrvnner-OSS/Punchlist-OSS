@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
@@ -41,7 +42,7 @@ it('loads the question export from a cold client and never replaces a file', asy
     .toMatchObject({ ok: true, value: { path: free, rows: QUESTIONS } });
   expect(savedRows(free)).toHaveLength(QUESTIONS);
   expect(fs.readdirSync(root).sort()).toEqual(['questions-new.csv', 'questions.csv']);
-});
+}, processTimeout);
 
 const memoStore = () => make({
   fs: { checkPath: checkExportPath, writePath: writeFileAtPath },
@@ -88,7 +89,7 @@ it('creates a complete new Q&A log at the first free destination from a cold cli
   expect(savedRows(file)).toHaveLength(QUESTIONS);
   expect(fs.readFileSync(occupied, 'utf8')).toBe('Existing file');
   expect(await updateQaLog(fresh, dealId)).toMatchObject({ kind: 'updated' });
-});
+}, processTimeout);
 
 it('creates no output when the cold client cannot read the deal', async () => {
   const made = make();

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -141,7 +142,7 @@ it('refuses a different spreadsheet revision with the same size and mtime', asyn
   fs.writeFileSync(file, 'first');
   fs.utimesSync(file, time, time);
   expect(resultValue(await read()).cells[0].text).toBe('first');
-});
+}, processTimeout);
 
 it('refuses changed spreadsheet bytes after the indexed revision is located', async () => {
   const { file, read } = indexedSheet('Revision.csv', Buffer.from('first'));
@@ -158,7 +159,7 @@ it('refuses changed spreadsheet bytes after the indexed revision is located', as
   } finally {
     swap.mockRestore();
   }
-});
+}, processTimeout);
 
 it.skipIf(!hasOffice)('reads complete workbooks and caller-selected ranges with LibreOffice', async () => {
   const root = tmp();

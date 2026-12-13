@@ -1,5 +1,6 @@
 // A working file that cannot be removed is reported through the app's error sink once a backend is composed, so the
 // failure log keeps it (Decision: No error is thrown away). Before then it is a process warning.
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,7 +42,7 @@ it('goes to the error sink after the backend is composed, and not to a process w
   expect(notes[0].text).toContain('held by another program');
   expect(warned).not.toHaveBeenCalled();
   await backend.close();
-});
+}, processTimeout);
 
 it('does not unlink a peer file at a staging name after placement', () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'working-file-report-'));

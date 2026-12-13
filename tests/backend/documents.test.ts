@@ -2516,7 +2516,7 @@ it('keeps comment and note counts across indexing, attaching, copying and a seco
   for (const file of files) {
     expect(home.docs.records('d3').find((doc) => doc.name === file.name)).toMatchObject(file.counts);
   }
-});
+}, processTimeout);
 
 it('decodes comment line breaks, tabs and literal backslashes from the macro list', () => {
   const line = ['C', 'Comment', '', '', String.raw`Review\nFirst\tSecond\\nLast`].join('\t');
@@ -2543,7 +2543,7 @@ it('indexes comments from converter-only Word files without adding them to the c
   const page = await office.docs.pageText('d1', record.docId, 'p. 1');
   expect(page).toContain('Terms.odt');
   expect(page).not.toContain('Convertiblemargin');
-});
+}, processTimeout);
 
 describe('a document the service rejects, or whose file cannot be opened, is marked unreadable (#1661)', () => {
   const refused = { ok: false, error: 'Provider could not read Scan.pdf: file is damaged' } as const;
@@ -2628,7 +2628,7 @@ it('refuses bytes swapped after locating a document for upload', async () => {
   await expect(wanted.read()).rejects.toMatchObject({
     kind: 'conflict', cause: { kind: 'conflict', message: 'Agreement.pdf changed since it was indexed.' },
   });
-});
+}, processTimeout);
 
 it.each([20, 2_000])('defers a growing file without blocking %i siblings during an explicit index', async (count) => {
   const root = tmp();

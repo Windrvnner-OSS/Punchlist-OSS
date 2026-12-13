@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A reworded checklist item keeps both wordings, so importing the original wording again finds the stored item and
 // never adds a second one (decision: reworded items are not duplicated by a re-import).
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
@@ -71,7 +72,7 @@ it('imports the original wording again from a worksheet without adding a second 
   const bytes = new Uint8Array(fs.readFileSync(file));
   attachIntake(parsed, { name: 'again.csv', arrayBuffer: async () => bytes.buffer });
   expect(await applyPreview(store, await PreviewChecklistImport.runParsed(store, parsed))).toEqual(before);
-});
+}, processTimeout);
 
 it('imports the original wording again from a model-read list without adding a second item', async () => {
   const store = await dealWithRewordedItems();

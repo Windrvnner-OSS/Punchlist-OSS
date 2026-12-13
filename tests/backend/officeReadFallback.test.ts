@@ -67,7 +67,7 @@ it('keeps a malformed comment unread without converting and logs the parser diag
   } finally {
     installErrorNotes(undefined);
   }
-});
+}, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

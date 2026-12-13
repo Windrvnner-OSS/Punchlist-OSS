@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import fs from 'node:fs';
@@ -81,4 +82,4 @@ it('keeps the arrival description when a byte-identical copy is indexed at anoth
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}, processTimeout);

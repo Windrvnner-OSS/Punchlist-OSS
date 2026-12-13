@@ -83,7 +83,7 @@ it('reports the original cause of a saved-folder start failure', async () => {
   } finally {
     await keeper.drain();
   }
-});
+}, processTimeout);
 
 it('reports a settings read error with its system cause', () => {
   const root = tmp();
@@ -112,7 +112,7 @@ it('reports a failed folder creation with the system diagnostic', async () => {
     mkdir.mockRestore();
     await keeper.drain();
   }
-});
+}, processTimeout);
 
 it('keeps the saved folder and reports the cause when the earlier runtime cannot drain', async () => {
   const root = tmp();
@@ -142,7 +142,7 @@ it('keeps the saved folder and reports the cause when the earlier runtime cannot
     await keeper.drain();
     vi.useRealTimers();
   }
-});
+}, processTimeout);
 
 
 it('gives the missing-folder remedy before a stale start failure', async () => {
@@ -164,7 +164,7 @@ it('gives the missing-folder remedy before a stale start failure', async () => {
   } finally {
     await keeper.drain();
   }
-});
+}, processTimeout);
 
 it.each(['saved choice', 'reopen'])('retries a failed path inspection for the %s without waiting', async (stage) => {
   const root = tmp();
@@ -200,7 +200,7 @@ it.each(['saved choice', 'reopen'])('retries a failed path inspection for the %s
     inspect.mockRestore();
     await keeper.drain();
   }
-});
+}, processTimeout);
 
 it('keeps the exact settings before replacing a malformed shared-folder slot', () => {
   const local = tmp();

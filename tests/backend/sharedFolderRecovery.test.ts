@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
 import { processDeadlines } from '../setup/processDeadlines';
 import path from 'node:path';
@@ -341,7 +342,7 @@ it('requires flush proof if an exact target appears during a Windows pending ret
   expect(result.save.target).not.toBe(target);
   expect(result.save.unflushedTargets).toContain(target);
   expect(fs.readFileSync(path.join(shared, target))).toEqual(sealed.bytes);
-});
+}, processTimeout);
 
 it('retries under a fresh name when the staged read failed after exclusive creation', () => {
   const { adapter, pending, shared, folder } = fixture();

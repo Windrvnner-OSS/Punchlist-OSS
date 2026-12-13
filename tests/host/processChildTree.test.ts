@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -93,7 +94,7 @@ test('failed fixture work still stops its detached host before removal', async (
     rmSync(folder, { recursive: true, force: true });
     rmSync(stopWitness, { force: true });
   }
-});
+}, processTimeout);
 
 test('proof host cleanup stops only the host whose profile is under the named folder', async () => {
   const base = mkdtempSync(path.join(os.tmpdir(), 'proof-host-profile-'));
@@ -112,4 +113,4 @@ test('proof host cleanup stops only the host whose profile is under the named fo
     await Promise.all([target.stop('hard'), other.stop('hard')]);
     rmSync(base, { recursive: true, force: true });
   }
-});
+}, processTimeout);

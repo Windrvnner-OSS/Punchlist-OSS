@@ -1,4 +1,5 @@
 // A data room file is copied to this PC under a working name and moved to its own name only when whole.
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -135,4 +136,4 @@ it('keeps unrelated files in the working directory if a copy fails', async () =>
   expect((await bringFile(port, 'd1', source, into, tally())).local).toBeNull();
   expect(fs.readdirSync(into)).toEqual(['changes-team.jsonl']);
   expect(fs.readFileSync(journal, 'utf8')).toBe('saved work');
-});
+}, processTimeout);

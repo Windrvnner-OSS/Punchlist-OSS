@@ -185,4 +185,4 @@ it('notes the queued filename and the original transient read failure without se
     installErrorNotes(undefined);
     fs.rmSync(folder, { recursive: true, force: true });
   }
-});
+}, processTimeout);

@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -65,7 +66,7 @@ test('stages each typed file separately and sends both in one hosted chat', asyn
     close();
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 test.each(['pdf', 'xlsx'])('refuses a corrupt %s and does not leave an attachment or turn', async (extension) => {
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
@@ -87,7 +88,7 @@ test.each(['pdf', 'xlsx'])('refuses a corrupt %s and does not leave an attachmen
     close();
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 test('refuses foreign and deleted attachments without saving the question', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
@@ -111,7 +112,7 @@ test('refuses foreign and deleted attachments without saving the question', asyn
     close();
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 test('a refused upload does not publish the document or leave its copy', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
@@ -135,7 +136,7 @@ test('a refused upload does not publish the document or leave its copy', async (
     close();
     rmSync(root, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 test.each([['xlsx', 'xlsx'], ['csv', 'xlsx'], ['csv', 'pdf']])(
   'does not reuse bytes previously attached as %s when unreadable as %s', async (previousFormat, format) => {
@@ -158,4 +159,4 @@ test.each([['xlsx', 'xlsx'], ['csv', 'xlsx'], ['csv', 'pdf']])(
       close();
       rmSync(root, { recursive: true, force: true });
     }
-});
+}, processTimeout);

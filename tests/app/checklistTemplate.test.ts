@@ -112,7 +112,7 @@ it('reads the three-column template, except when worksheet options are explicit'
   fs.writeFileSync(file, 'No.,Section,request\n1,Legal,Lease\n');
   expect(await previewTemplate(store, input)).toMatchObject({ ok: true });
   expect(readList).toHaveBeenCalledTimes(3);
-});
+}, processTimeout);
 
 it.each(['text', 'section', 'subsection'] as const)('refuses an over-limit %s without writing', async (field) => {
   const store = await checklist([{ text: 'Lease', [field]: 'x'.repeat(EXCEL_CELL_MAX + 1) }]);
@@ -178,7 +178,7 @@ it('treats a request that is only spaces as padding, not an item, and keeps a lo
   expect(await previewTemplate(store, { ...choices, path: file })).toMatchObject({
     ok: true, value: { items: [{ text: 'Lease', section: 'Legal' }, { text: '.', section: 'Legal' }], skipped: 1 },
   });
-});
+}, processTimeout);
 
 it('keeps requests as written when one item\'s text is another item\'s earlier wording', async () => {
   const store = await checklist([
@@ -191,7 +191,7 @@ it('keeps requests as written when one item\'s text is another item\'s earlier w
   expect(preview).toMatchObject({ ok: true, value: { useReword: [] } });
   expect(preview.ok && preview.value.items.map((item) => item.text))
     .toEqual(['Provide all executed leases.', 'Provide leases.']);
-});
+}, processTimeout);
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { chained } from '../../src/domain/errors';
@@ -217,7 +218,7 @@ it('reads and reviews the captured checklist through the public catalog after th
   } finally {
     controller.abort();
   }
-});
+}, processTimeout);
 
 it('returns unread cells when a Q&A file contains only skipped rows', async () => {
   const made = importApp();

@@ -40,7 +40,7 @@ it('returns the original PDF and validates the cited page', async () => {
     .toMatchObject({ error: { kind: 'notFound' } });
   expect(await docs.readDocumentFile('d1', { doc: sheet.name, docId: sheet.docId }))
     .toMatchObject({ error: { kind: 'invalid' } });
-});
+}, processTimeout);
 
 it('refuses an indexed PDF replaced with different bytes of the same size and mtime', async () => {
   const root = tmp();
@@ -63,7 +63,7 @@ it('refuses an indexed PDF replaced with different bytes of the same size and mt
   expect(await docs.readDocumentFile('d1', ref)).toEqual({
     ok: false, error: { kind: 'notFound', message: 'Original.pdf could not be found in the deal’s folders' },
   });
-});
+}, processTimeout);
 
 it('locates a moved original without updating shared document records', async () => {
   const root = tmp();
@@ -77,7 +77,7 @@ it('locates a moved original without updating shared document records', async ()
   const result = resultValue(await docs.readDocumentFile('d1', { doc: original.name, docId: original.docId }));
   expect(result.path).toBe(moved);
   expect(shared.read(log)).toBe(before);
-});
+}, processTimeout);
 
 it('refuses a document indexed with a different converter', async () => {
   const root = tmp();
@@ -88,7 +88,7 @@ it('refuses a document indexed with a different converter', async () => {
     error: { kind: 'notFound', message: expect.stringContaining('indexed with a different converter') },
   });
   expect(converted).toEqual([]);
-});
+}, processTimeout);
 
 it('retries a conversion that produced a corrupt PDF', async () => {
   const root = tmp();
@@ -106,7 +106,7 @@ it('retries a conversion that produced a corrupt PDF', async () => {
   const ref = { doc: original.name, docId: original.docId };
   expect(await docs.readDocumentFile('d1', ref)).toMatchObject({ ok: false });
   expect(resultValue(await docs.readDocumentFile('d1', ref)).pages).toBe(3);
-});
+}, processTimeout);
 
 it('converts the verified bytes, not a later save of the source file', async () => {
   const root = tmp();
@@ -123,7 +123,7 @@ it('converts the verified bytes, not a later save of the source file', async () 
   const { docs } = pc(root, 'office', undefined, { convert });
   resultValue(await docs.readDocumentFile('d1', { doc: original.name, docId: original.docId }));
   expect(converted).toEqual(['Source']);
-});
+}, processTimeout);
 
 async function expectStyledPage(file: string, placement: 'word-margin' | 'slide-center') {
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -228,7 +228,7 @@ it('keeps converted reads through analysis discard and viewer eviction until sta
   const [view] = await exerciseRetainedFiles(root, convert, [source(root, 'Source.docx', fixtureBytes('Notes.docx'))]);
   pc(root, 'office', undefined, { convert });
   expect(fs.existsSync(view.path)).toBe(false);
-});
+}, processTimeout);
 
 it.skipIf(!hasOffice || !hasImpress())('returns styled converted pages that survive viewer eviction', async () => {
   const root = tmp();

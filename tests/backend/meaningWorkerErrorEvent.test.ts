@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import type { Worker } from 'node:worker_threads';
 import { expect, test } from 'vitest';
 import { errorText } from '../../src/domain/result';
@@ -14,7 +15,7 @@ test('keeps the worker error event cause on an in-flight request', async () => {
   releaseEncode(gate);
   const result = await pending;
   expect(result.result.ok ? '' : errorText(result.result.error)).toContain('encoder access denied');
-});
+}, processTimeout);
 
 test.each([0, 1])('replays an interrupted pair batch within restart budget %i', async (retries) => {
   const { search, gate, spawn } = start(`pair-restart-${retries}`, retries);
@@ -35,4 +36,4 @@ test.each([0, 1])('replays an interrupted pair batch within restart budget %i', 
     status: 'rejected', reason: expect.objectContaining({ message: 'The meaning search worker stopped.' }),
   }]);
   expect(spawn).toHaveBeenCalledTimes(1 + retries);
-});
+}, processTimeout);

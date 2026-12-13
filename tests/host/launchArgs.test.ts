@@ -68,7 +68,7 @@ test('a saved folder starts a normal host, and one that cannot be opened starts 
   expect(await launchArgs(install)).toHaveLength(2);
   rmSync(folder, { recursive: true });
   await expect(launchArgs(install)).rejects.toMatchObject({ code: 'ENOENT' });
-});
+}, processTimeout);
 
 test.each(['chosen elsewhere', 'suggested OneDrive'])('a saved %s folder launches normally', async (location) => {
   const { home: root } = profile();
@@ -85,7 +85,7 @@ test.each(['chosen elsewhere', 'suggested OneDrive'])('a saved %s folder launche
   mkdirSync(folder);
   saveSharedFolder(localPath, folder);
   expect(await launchArgs(install)).toEqual([home, install.soffice()]);
-});
+}, processTimeout);
 
 test('a saved overlap launches setup and reports the selected path and private folder', async () => {
   const { home, install } = profile();
@@ -102,7 +102,7 @@ test('a saved overlap launches setup and reports the selected path and private f
   expect(notes[0]?.text).toContain(folder);
   expect(notes[0]?.text).toContain(localPath);
   expect(notes[0]?.text).toContain('punchlist team --folder <path>');
-});
+}, processTimeout);
 
 test('no LibreOffice starts nothing', async () => {
   const { install } = profile();
@@ -308,4 +308,4 @@ test('a saved folder whose path cannot be inspected refuses launch with its caus
   const keeper = folderKeeper({ localPath, start() { throw new Error('Unexpected runtime start'); } });
   expect(await keeper.openReady()).toBe(false);
   expect(keeper.state()).toEqual({ path: folder, missing: expect.stringContaining(denied.message) });
-});
+}, processTimeout);

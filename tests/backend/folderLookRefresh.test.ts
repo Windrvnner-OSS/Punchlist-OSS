@@ -42,7 +42,7 @@ it('continues checking folders when the write for an unchanged folder is refused
     office.shared.append = append;
     setSkew(0);
   }
-});
+}, processTimeout);
 
 it(
   'at deal scale: an unchanged data room of 3,000 files opens nothing; one added, one changed and one ' +

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { chained } from '../../src/domain/errors';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -138,7 +139,7 @@ it.each(cases)('uses a verified base (%s)', async (change) => {
   const archive = path.join(folder, '01. Archive');
   const filed = fs.readdirSync(archive).find((name) => name.includes(' saved meanwhile'));
   expect(filed && sha256(fs.readFileSync(path.join(archive, filed)))).toBe(sha256(kept));
-});
+}, processTimeout);
 
 function workbookVersion(note: string): Buffer {
   const zip = readZip(fs.readFileSync(path.resolve('tests/fixtures/excel-1900.xlsx')));
@@ -214,7 +215,7 @@ it('An archive uses the checked workbook bytes after a peer saves before the arc
   const archive = path.join(folder, '01. Archive');
   const archived = datedWorkbookNames(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name))));
   expect(archived).toEqual([sha256(base)]);
-});
+}, processTimeout);
 
 it('keeps the peer workbook that takes an earlier retry baseline at cleanup', () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-cleanup-peer-'));

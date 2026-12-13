@@ -202,7 +202,7 @@ test.each([true, false])('the real shard rejects padded deadlines (isolation: %s
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
-});
+}, processTimeout);
 
 test('held credits are exact and reset for each file collection', () => {
   const name = 'tests/app/decisions.test.ts';
@@ -264,4 +264,4 @@ test.each([true, false])('launch entry and admission through colored Vitest (iso
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
-});
+}, processTimeout);

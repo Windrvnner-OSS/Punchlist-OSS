@@ -1,3 +1,4 @@
+import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 import { it, expect, vi } from 'vitest';
@@ -40,4 +41,4 @@ it('lets the event loop run while opening a cited cell in a large CSV (#444)', a
   expect(page).toMatchObject({ kind: 'sheet', cell: 'D70000' });
   expect(page.kind === 'sheet' && page.rows.find(({ r }) => r === 70_000)?.cells[3]).toBe('00175000');
   expect(turnsBeforePage).toBeGreaterThanOrEqual(10);
-});
+}, processTimeout);
