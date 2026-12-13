@@ -407,14 +407,16 @@ describe('more decisions', () => {
     expect(prepareImport(p.value.rows, p.value.mapping, p.value.lines).rows.map((r) => [r.text, r.response, r.line])).toEqual([['Is the EPC wrap fixed price?', 'Yes', 6]]);
   });
 
-  it('a proposed heading is placed on the column with exactly that text, not an earlier one that differs in capitals', async () => {
+  it('places a proposed heading on the column with exactly that text, not on an earlier one', async () => {
     const bytes = new TextEncoder().encode('Ref,Date,date,Lender query\nA1,1 Mar,2 Mar,Is the EPC wrap fixed price?\n');
     const layout = async (i: { sheets: { name: string }[] }) => ({
       ok: true as const,
       value: { sheet: i.sheets[0].name, headerRow: 1, fields: { text: 'Lender query', received: 'date' } },
     });
-    const m = make(new MemoryLocal(), { layout }); await m.store.boot();
-    const first = await readImportBytes(m.store, 'odd.csv', bytes); if (!first.ok) throw new Error('read');
+    const m = make(new MemoryLocal(), { layout });
+    await m.store.boot();
+    const first = await readImportBytes(m.store, 'odd.csv', bytes);
+    expectOk(first);
     const p = await proposeLayout(m.store, first.value);
     expectOk(p);
     expect(p.value.mapping).toMatchObject({ text: 3, received: 2 });
