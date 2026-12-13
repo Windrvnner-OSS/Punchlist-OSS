@@ -2106,11 +2106,8 @@ export function nodeAi(o: AiOptions) {
   const compactAt = (model: string) =>
     Math.min(o.compactAt ?? control.limits.compactAt, Math.floor((inLimit(model) * control.limits.compactShare) / 100));
   const agentOpts = {
-    turns: o.turns,
-    width,
-    compactAt,
-    folderDocs: o.folderDocs,
-    searchPage: o.searchPage,
+    turns: o.turns ?? control.limits.chatTurns, width, compactAt,
+    folderDocs: o.folderDocs ?? control.limits.folderDocs, searchPage: o.searchPage ?? control.limits.searchPage,
   };
   /** the chat agent */
   const agent = chatAgent(agentKit, agentOpts);
