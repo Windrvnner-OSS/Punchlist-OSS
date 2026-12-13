@@ -21,6 +21,7 @@
  * (control: timings.modelCall) or one that cannot be repeated counts as `unreachable` immediately. A refused key from
  * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
  */
+import { openTalk } from './talkStore';
 import { toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
@@ -366,9 +367,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const model = tier(input.model);
       const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       if (o.api === 'chat') {
-        let id = input.conversation; let c = id ? talks.get(id) : undefined;
-        if (id && !c) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' });
-        if (!c || !id) { id = `talk_${++talkN}_${Date.now().toString(36)}`; c = input.system ? [{ role: 'system', content: input.system }] : []; talks.set(id, c); }
+        const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
+        const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);
+        const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
         const before = c.at(-1)?.tool_calls?.map((x) => x.id) ?? [];
         const messages: ChatMessage[] = [...c, ...answer(before).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: chatParts(input.files, input.prompt) }];
         const tools = input.tools?.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
@@ -388,6 +389,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
       } catch (e) { if (last && gone(e)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
       return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
+    },
+    /** #2275: a conversation the app has finished with is dropped, on the routes that keep it here */
+    release(id) {
+      talks.delete(id);
+      planTalk.release(id);
     },
     async upload(file) {
       if (inline) return inline.upload(file);

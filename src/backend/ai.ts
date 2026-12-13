@@ -344,7 +344,8 @@ export interface AiOptions {
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService,
-    'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes' | 'prepareWorkbook'>>;
+    'converse' | 'release' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'
+    | 'prepareWorkbook'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;

@@ -30,7 +30,7 @@ import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
-import { codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
+import { agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
 import { readAgentDocuments } from './agentWorkbookRead';
@@ -39,7 +39,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, journalNotice, nativeTools, toolSpecs } from './agentPrompts';
+import { inlineTools, nativeTools, promptTail, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -63,13 +63,7 @@ type Answered = {
   questions?: string[];
 };
 /** the agent's limits, its options with their defaults */
-type Limits = {
-  turns: number;
-  width: number;
-  folderDocs: number;
-  searchPage: number;
-  compactAt: (model: string) => number;
-};
+type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
 const replyShape = (idsOnly: boolean) =>
@@ -79,12 +73,8 @@ const REPLY_KEYS = ['tool', 'text'];
 
 export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const limits: Limits = {
-    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
-    width: Math.max(1, opts.width ?? control.limits.docsPerCall),
+    ...agentLimits(opts),
     folderDocs: Math.max(1, opts.folderDocs ?? control.limits.folderDocs),
-    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
-    compactAt: (model) => (typeof opts.compactAt === 'function'
-      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
   };
   /**
    * the steps of answers being worked on now, by run id, for the catalog to read; dropped when the answer is
@@ -171,7 +161,14 @@ class Answering {
     return this.run.progress.stopped;
   }
 
+  /** the answer; a conversation it does not hand on in its thread is released (#2275) */
   async work(): Promise<Result<Answered>> {
+    const result = await this.turns();
+    if (!result.ok || !result.value.thread) this.conversation.release();
+    return result;
+  }
+
+  private async turns(): Promise<Result<Answered>> {
     try {
       this.given = await openChatAttachments(this.kit, this.question, this.run, this.limits.width);
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
@@ -315,7 +312,6 @@ class Answering {
   ): string {
     const { question, run } = this;
     const transcript = this.conversation.transcript;
-    const shown = run.shown();
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
     return [
       question.about ? `${question.about}\n` : '',
@@ -325,12 +321,7 @@ class Answering {
           + 'something said earlier.\n\n'
         : '',
       `Question: ${question.message}\n\n`,
-      journalNotice(run.question.deals, run.kit),
-      shown.length ? `Documents opened so far (cite them by id):\n${shown.map(docLine).join('\n')}\n\n` : '',
-      listing ? `${run.readHeading()}${listing}\n\n` : '',
-      research ? `What you have done so far:\n${research}` : '',
-      run.notes ? `\n\nYour notes so far:\n${asData(run.notes)}` : '',
-      `\n\n${turnLine}`,
+      promptTail(run, { docLine, listing, showListing: listing !== '', research, turnLine }),
     ].join('');
   }
 

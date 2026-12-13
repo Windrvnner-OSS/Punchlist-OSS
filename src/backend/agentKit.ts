@@ -1,4 +1,5 @@
 /** What the chat agent (agent.ts) is given: the AI runners it works through, its options and the question. */
+import { control } from '../control';
 import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
@@ -178,6 +179,8 @@ export interface AgentKit {
    * longer has it.
    */
   talk?(input: TalkAsk, keys: string[], shape: string): Promise<Talked>;
+  /** Optional: the run has finished with a conversation `talk` began, so the service can drop it (#2275). */
+  release?(conversation: string): void;
   /** how to call tools for this model; a turn with tools or results the model refuses throws with `code: 'tools'` */
   toolMode?(model: string): ToolMode;
   /**
@@ -216,6 +219,19 @@ export interface AgentOptions {
    * a conversation never outgrows what one call may send
    */
   compactAt?: number | ((model: string) => number);
+}
+/**
+ * The limits both the chat loop and the check loop run under: what the caller gave, else the control file's (#2275).
+ * The chat adds its own `folderDocs` to them.
+ */
+export function agentLimits(opts: Omit<AgentOptions, 'folderDocs'>) {
+  return {
+    turns: Math.max(1, opts.turns ?? control.limits.chatTurns),
+    width: Math.max(1, opts.width ?? control.limits.docsPerCall),
+    searchPage: Math.max(1, opts.searchPage ?? control.limits.searchPage),
+    compactAt: (model: string) => (typeof opts.compactAt === 'function'
+      ? opts.compactAt(model) : opts.compactAt ?? control.limits.compactAt),
+  };
 }
 /**
  * `history` is the conversation's last messages as text; `transcript` all of it, for a compaction; `thread` the

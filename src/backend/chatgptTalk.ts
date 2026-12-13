@@ -18,7 +18,7 @@ export function planConversations(deps: {
 }) {
   const talks = new Map<string, { items: Item[]; instructions?: string }>();
   let count = 0;
-  return async function converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
+  async function converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
     if (input.tools) {
       const message = `${SERVICE} does not take tool calls on this service`;
       throw Object.assign(new Error(message), { status: 400, param: 'tools' });
@@ -38,5 +38,8 @@ export function planConversations(deps: {
     const items = [...said, { role: 'assistant', content: [{ type: 'output_text', text: reply.text }] }];
     talks.set(id, { items, ...(instructions ? { instructions } : {}) });
     return { text: reply.text, conversation: id, ...(reply.tokens !== undefined ? { tokens: reply.tokens } : {}) };
-  };
+  }
+  /** #2275: a conversation the app has finished with is dropped here too. */
+  const release = (id: string) => { talks.delete(id); };
+  return Object.assign(converse, { release });
 }

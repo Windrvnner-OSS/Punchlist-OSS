@@ -12,7 +12,7 @@ import type { DealDoc } from './agentKit';
 import type { TreeKit } from './agentTreeKit';
 import { familyNoteFor, openFolder, type DocLine, type FolderView } from './agentTree';
 import { findPage } from './agentBatches';
-import { noun, quoted } from './agentPrompts';
+import { noun, notes, quoted, sourceShape, text } from './agentPrompts';
 import { oneLine } from '../domain/whitespace';
 
 const ROLE = 'You are checking a batch of due-diligence checklist items against a deal\'s data room. '
@@ -64,17 +64,8 @@ export const CHECK_NATIVE = [
   '"notes" carry what you have learned from one turn to the next.',
 ].join('\n');
 
-const notes = { type: 'string', description: 'What you have learned so far, with document and page.' };
-const text = (description: string) => ({ type: 'string', description });
 const page = { type: 'integer', minimum: 1, description: 'Which page of the results: 1 if left out.' };
-const place = {
-  type: 'object',
-  properties: {
-    doc: text('The document\'s id.'), page: { type: 'integer' }, sheet: { type: 'string' }, cell: { type: 'string' },
-    quote: text('A few words from that page.'),
-  },
-  required: ['doc'],
-};
+const place = sourceShape('The document\'s id.');
 const answered = {
   type: 'object',
   properties: {
