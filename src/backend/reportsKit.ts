@@ -233,7 +233,10 @@ export async function citeFinding(
     if (!r.ok) return false;
     if (!r.value) return !takenBy;             // gone: nothing to add to, and nothing for an item to take
     if (r.value.conflict?.length) return false;
-    const d = r.value.envelope.data as Record<string, unknown> & { sources?: Source[]; itemId?: string };
+    type Stored = Record<string, unknown> & { sources?: Source[]; itemId?: string; status?: string };
+    const d = r.value.envelope.data as Stored;
+    // closed since the item's check found its issue: the item raises its own, a person's close is not its answer
+    if (takenBy && d.status === 'closed') return false;
     const had = d.sources ?? [];
     const have = new Set(had.map(sourcePlaceKey));
     const flagged = new Set(had.filter((source) => source.quoteUnconfirmed).map(unconfirmedPlace));

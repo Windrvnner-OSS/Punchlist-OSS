@@ -39,6 +39,17 @@ describe('citeFinding with an item that takes the finding', () => {
     expect(data.sources).toHaveLength(3);
   });
 
+  it('refuses a finding closed since it was offered, so the item raises its own', async () => {
+    const { repo, writes } = await repoWithReportFinding();
+    const row = val(await repo.get('finding', 'f_1'))!;
+    val(await repo.transaction({
+      writes: [{ kind: 'finding', id: 'f_1', expectedRev: row.rev,
+        data: { ...(row.envelope.data as object), status: 'closed' } }],
+    }));
+    expect(await citeFinding(writes, 'f_1', [source(2)], { itemId: 'i1' })).toBe(false);
+    expect((await stored(repo)).itemId).toBeUndefined();
+  });
+
   it('accepts the same item again (two PCs)', async () => {
     const { writes } = await repoWithReportFinding();
     expect(await citeFinding(writes, 'f_1', [source(2)], { itemId: 'i1' })).toBe(true);

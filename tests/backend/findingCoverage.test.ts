@@ -22,6 +22,11 @@ describe('coverageCandidates', () => {
     expect(coverageCandidates([row], [])).toEqual([]);
   });
 
+  it('shows the words of a finding stored with cited paragraphs', () => {
+    const row = finding('c', { body: [['The transaction requires lender consent.', { cite: 1, before: ' ' }]] });
+    expect(coverageCandidates([row], [])[0].text).toBe('The transaction requires lender consent.');
+  });
+
   it('shows each finding with its words, without source markers', () => {
     const row = finding('w', { body: ['It rests on a report. [^1]', 'Not in the room.'] });
     expect(coverageCandidates([row], [])[0].text).toBe('It rests on a report. Not in the room.');

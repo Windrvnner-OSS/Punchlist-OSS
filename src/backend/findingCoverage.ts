@@ -2,6 +2,7 @@
 // takes that finding instead of raising a second one (same job as the issues-list import: the model names a finding by
 // its id among those shown, and code checks the id, issuesListSorter.ts).
 import { stripMarkers } from '../domain/cite';
+import { plainCited, type Cited } from '../domain/citedValue';
 import type { Source } from '../domain/model';
 import { citeFinding } from './reportsKit';
 import { issuesListSorter, type AskSort, type SortedPoint } from './issuesListSorter';
@@ -11,7 +12,7 @@ export type Candidate = { id: string; title: string; text?: string };
 
 export type StoredRow = { envelope: { data: unknown }; conflict?: readonly unknown[] };
 type StoredFinding = {
-  id: string; title?: string; body?: unknown[]; status?: string; report?: string; itemId?: string;
+  id: string; title?: string; body?: (string | Cited)[]; status?: string; report?: string; itemId?: string;
 };
 
 /**
@@ -33,8 +34,8 @@ export function coverageCandidates(findings: StoredRow[], tombstones: StoredRow[
 }
 
 /** a finding's words as the model reads them, without its source markers */
-const plainWords = (body: unknown[] = []) => body.filter((p): p is string => typeof p === 'string')
-  .map(stripMarkers).join(' ');
+const plainWords = (body: (string | Cited)[] = []) =>
+  body.map((paragraph) => (typeof paragraph === 'string' ? stripMarkers(paragraph) : plainCited(paragraph))).join(' ');
 
 /** what an item's row says when it takes a report finding: the check's own words stay in the check log */
 export const coveredNote = (f: { title: string; body: string[] }) =>
