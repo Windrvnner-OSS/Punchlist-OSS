@@ -186,6 +186,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - Decision: A CSV row written back keeps its exact original text except for the cells that changed. Empty fields
   keep their original quoting (#2309).
+- Decision: In a CSV file a quote opens a quoted cell only at the start of the cell, or as the second quote of a doubled
+  one. Anywhere else it is cell text, as in 12" pipe. The reader and the in-place writer share this one rule.
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
   refused, and the memo refuses unrepresentable text with the character and its location (#1153).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays

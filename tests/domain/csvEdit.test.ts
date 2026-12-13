@@ -100,3 +100,14 @@ it('keeps empty field quoting and line endings when filling a blank tail row', (
     { kind: 'cell', row: 1, col: 1, value: 'Tax equity?' },
   ])).toBe('No.,Question,Response\r\n"",Tax equity?,""\n');
 });
+
+describe('writing into a CSV log whose fields hold bare quotes', () => {
+  it('changes only the one cell asked for in a 2,000-row log, every other byte staying as it was', () => {
+    const rows = Array.from({ length: 2000 }, (_, n) => `${n + 1},Pipe 5" run ${n + 1},"multi,\nline",x`);
+    const lines = ['No.,Question,Notes,Response', ...rows];
+    const out = editCsv(`${lines.join('\r\n')}\r\n`, [{ kind: 'cell', row: 1500, col: 3, value: 'done' }]);
+    const expected = [...lines];
+    expected[1500] = '1500,Pipe 5" run 1500,"multi,\nline",done';
+    expect(out).toBe(`${expected.join('\r\n')}\r\n`);
+  });
+});
