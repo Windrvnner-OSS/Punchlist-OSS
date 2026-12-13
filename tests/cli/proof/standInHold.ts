@@ -16,18 +16,18 @@ type Call = Parameters<typeof scripted>[0];
 const KINDS: Record<string, (call: Call) => boolean> = {
   MEMO: (call) => call.prompt.includes('Write the summary of a deal memo'),
   BRIEF: (call) => call.prompt.includes('These are the open findings on a deal.'),
-  CHAT: (call) => Boolean(call.system?.includes('You are researching a question about a project-finance deal')),
+  CHAT: (call) => Boolean(call.system?.includes('You are researching a question about a deal')),
   CHECK: (call) => call.prompt.includes('Check each of these checklist items against the documents.'),
   // Only the first search turn counts as a draft submission. Later turns repeat the same request.
   DRAFT: (call) => call.prompt.includes('Find the documents that answer the request below')
     && /This is turn 1 of/.test(call.prompt) && !call.prompt.includes('What has been read does not settle it.'),
   // new documents in a deal are weighed against its open findings
   AFFECTS: (call) => call.prompt.includes('Which of them could the new documents change?'),
-  CHECKLIST: (call) => call.prompt.includes('due diligence checklist for project-finance deals was pasted or imported'),
+  CHECKLIST: (call) => call.prompt.includes('due diligence checklist for deals was pasted or imported'),
   ISSUES: (call) => call.prompt.includes('is an issues list: the points one party raises'),
   // an issues list's points are each given a workstream as the list is previewed
   POINTS: (call) => call.prompt.includes('{"points": [{"p": 1, "workstream"'),
-  UNRESOLVED: (call) => call.prompt.includes('These are unresolved points in the due diligence of a project-finance'),
+  UNRESOLVED: (call) => call.prompt.includes('These are unresolved points in the due diligence of a deal'),
   VERDICT: (call) => call.prompt.includes('{"verdict": "yes" | "partly" | "no"'),
   // a key-information lookup, whether it reads the documents whole or searches them as an agent
   KEYINFO: (call) => call.prompt.includes('Find the sponsor, the buyer, the seller, the target,'),

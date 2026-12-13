@@ -464,7 +464,7 @@ List the sources in citation order:
 For a spreadsheet give "cell": "Sheet name!B12" in place of "page".
 Cite pages only: no clause, section or paragraph numbers. ${DOCUMENT_CITATION_RULE}
 Never refer to a finding by an id or a code: say what it is about in words.
-A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "CFADS / debt service = 41.2m / 31.2m = 1.32x". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
+A calculation may use plain symbols (+ − × ÷ * / = %) without writing them out in words, like this: "revenue − costs = 41.2m − 31.2m = 10.0m". No LaTeX or other math markup: no \\frac, \\times, ^{…} or _{…}, and no $ around a formula.
 Keep any one piece of text you write (a response, a finding's detail) under \
 ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters: each goes into one spreadsheet cell.`;
 
@@ -2381,7 +2381,8 @@ export function nodeAi(o: AiOptions) {
       const readSummary = (
         ask: string, required: ReadonlySet<string>, must: string[], page?: DealDoc[], again: ReadAgain = options,
       ) => read('memoSummary', [dealId], tiers.standard, ask,
-        `What the project is, its capacity, sponsor, offtake and financing structure. The deal: ${facts}`,
+        'What the transaction is, its parties, material figures, key terms and timing, as the documents support. '
+          + `The deal: ${facts}`,
         { [dealId]: must }, '{"paragraphs": ["…", "…"], "sources": [...]}', again, { page, required });
       const fromDocs = explicit.length ? await readWithEvidence({
         docs: o.docs, dealId, explicit, ask: prompt, width,

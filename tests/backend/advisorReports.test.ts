@@ -105,7 +105,7 @@ describe('the re-checks and the memo carry it too', () => {
 it('uses the ordinary script for untagged requests that quote report instructions', async () => {
   const service = new StandInService(() => 'ordinary reply');
   service.reports = () => 'report fixture';
-  const prompt = 'Explain the phrase "reports by a third-party advisor".';
+  const prompt = 'Explain the phrase "reports by an outside advisor".';
   await expect(service.complete({ model: 'fast', prompt })).resolves.toBe('ordinary reply');
 });
 

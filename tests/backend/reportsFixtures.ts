@@ -263,7 +263,7 @@ export const recs = () => {
   ];
 };
 export const script = (c: Call) => {
-  if (c.prompt.includes('Which of them are reports by a third-party advisor'))
+  if (c.prompt.includes('Which of them are reports by an outside advisor'))
     return c.files.length ? { report: false } : sortReply(c.prompt);
   if (c.prompt.includes('is a report by an outside advisor'))
     return readReply(c.prompt, fromStoreName(c.files[0].name)!.name);

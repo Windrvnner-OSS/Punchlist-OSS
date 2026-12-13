@@ -62,7 +62,7 @@ export function halveForCutOff({ mine, rest, cross }: Compare): Compare[] {
 /** what a call asks of the model: `texts` are the items asked about, then those shown beside them */
 export function samePrompt(count: number, texts: string[], cross: boolean): string {
   const only = cross ? ` Only a pair of one item from 1 to ${count} and one from outside that range counts.` : '';
-  return 'These are items of a due diligence checklist for project-finance deals. '
+  return 'These are items of a due diligence checklist for deals. '
     + `Items 1 to ${count} are being brought in; the others are already listed.\n`
     + `${asData(texts.map((text, k) => `${k + 1}: ${text}`).join('\n'))}\n\n`
     + `Which of items 1 to ${count} ask for exactly the same thing as another item, so that checking one settles the `

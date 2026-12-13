@@ -155,8 +155,8 @@ function memoSummaryPrompt(
   const ratingInstructions = unratedCount ? 'Describe the issues in facts. Leave rating labels to the counts. ' : '';
   return `Write the summary of a deal memo for a managing director at an investment bank, about this deal${deal}: `
     + `two paragraphs, at most ${control.memo.summaryWords} words in all. `
-    + 'First what the project and the financing are, '
-    + 'with the figures the documents give (size, capacity, location, sponsor, offtake, structure, timetable). '
+    + 'First what the transaction is and how it is structured, '
+    + 'with the figures the documents give (the parties, material figures, key terms, location, timing). '
     + `Then ${riskInstructions}${ratingInstructions}`
     + 'Facts only: no advice, no recommendation, no next steps, and no judgment of how the deal or the work is going. '
     + 'Name no person. Never write an id.';
