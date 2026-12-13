@@ -34,7 +34,13 @@ describe('the CSV reader reads a quote as a quote only at the start of a field',
     const whole = parseCsv(text);
     const rows: string[][] = [];
     let row: string[] = [];
-    const cells = new CsvCells((cell) => row.push(cell), () => { rows.push(row); row = []; });
+    const cells = new CsvCells(
+      (cell) => row.push(cell),
+      () => {
+        rows.push(row);
+        row = [];
+      },
+    );
     for (const piece of text) cells.push(piece);
     cells.end();
     expect(rows).toEqual(whole);
