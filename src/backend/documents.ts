@@ -929,6 +929,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     textUnread: boolean;
   }
   type ReadingFields = 'pages' | 'via' | 'tracked' | 'comments' | 'notes' | 'words' | 'properties';
+  /** #2269: a file's read error, said by every writer of its reading; null clears one a later read fixed */
+  const readErrorField = (read: { readError?: string }) => ({ readError: read.readError ?? null });
   function fileReadingFields(record: Pick<DocRecord, ReadingFields>) {
     const { pages, via, words, properties } = record;
     return {
@@ -963,7 +965,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       // A retry that found nothing new does not add another copy of the same observation (#1800).
       if (changed || timeChanged || properties !== undefined) {
         say(dealId, {
-          ...line, ...fileReadingFields({ ...read, properties }), readError: read.readError ?? null, ...times,
+          ...line, ...fileReadingFields({ ...read, properties }), ...readErrorField(read), ...times,
         });
       }
     }
@@ -1107,7 +1109,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (wordsChanged(d.words, read.words) || read.pages !== d.pages
         || read.comments !== d.comments || read.notes !== d.notes) {
         const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
-        say(dealId, { ...line, ...fileReadingFields(read) });
+        say(dealId, { ...line, ...fileReadingFields(read), ...readErrorField(read) });
       }
       await read.embedSheet?.();
     }
@@ -1545,7 +1547,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const placed = place();
       if (!placed.ok) return placed;
       // A journal refusal can be retried against these exact bytes.
-      say(dealId, record);
+      say(dealId, { ...record, ...readErrorField(read) });
       keepAttachmentWords(writes);
       await meaning.ingest(dealId, docId, units);
       await read.embedSheet?.(at);
