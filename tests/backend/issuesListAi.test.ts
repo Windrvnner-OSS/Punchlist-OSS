@@ -249,7 +249,8 @@ describe('reading an issues list', () => {
     expect(biggest).toBeLessThanOrEqual(108_000);                                       // the budget: 60% of the 180,000 input limit
     // every point meets every finding and earlier point in full: about 4 x points x candidates / budget tokens
     // (85 calls and 9.0M tokens)
-    expect(s.calls.filter(isSort).length).toBeLessThan(100); expect(sent).toBeLessThan(10_000_000);
+    expect(s.calls.filter(isSort).length).toBeLessThan(100);
+    expect(sent).toBeLessThan(10_000_000);
   });
   it('a join the model names is kept as it says, from a call that showed both sides in full, with no confirming call',
     async () => {
@@ -416,7 +417,9 @@ describe('an issues list whose earlier points and findings go in shares that fit
         id: `f${k}`, title: `Finding ${k}`, text: 'Terms of the finding. '.repeat(30),
       }));
       return { s, r: await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] }) };
-    } finally { setting.issuesBatch = 400; }
+    } finally {
+      setting.issuesBatch = 400;
+    }
   };
   it('shows every earlier point and finding in full to each part, within the budget, and keeps the first same',
     async () => {
@@ -426,7 +429,9 @@ describe('an issues list whose earlier points and findings go in shares that fit
     const lastPart = sorts.filter((c) => pointsAsked(c).includes(60));
     expect(lastPart.length).toBeGreaterThan(1);
     const seen = new Set(lastPart.flatMap((c) => [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1])));
-    for (let k = 1; k <= 59; k++) expect(seen.has(k)).toBe(true);
+    for (let k = 1; k <= 59; k++) {
+      expect(seen.has(k)).toBe(true);
+    }
     expect(val(r).points[59].same).toEqual({ point: 2 });
   });
   it('fails, naming what was asked, when every reply names an earlier point its call did not show', async () => {
@@ -486,7 +491,9 @@ describe('an issues list whose earlier points and findings go in shares that fit
       const findings = [{ id: 'f0', title: 'Huge', text: 'A very long finding. '.repeat(3000) }];
       const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] });
       expect(r.ok).toBe(false);
-    } finally { setting.issuesBatch = 400; }
+    } finally {
+      setting.issuesBatch = 400;
+    }
   });
   it('asks a part with no findings and no earlier points in one call', async () => {
     const s = issueSetup(stand(plain(3)));
