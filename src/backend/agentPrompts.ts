@@ -26,7 +26,7 @@ export function journalNotice(deals: readonly string[], kit: Pick<AgentKit, 'rej
   return count ? `${count} document journal ${noun(count, 'line')} could not be read.\n\n` : '';
 }
 
-const ROLE = 'You are researching a question about a project-finance deal from its data room, its findings and its Q&A '
+const ROLE = 'You are researching a question about a deal from its data room, its findings and its Q&A '
   + 'log. You work in turns.';
 export const DOCUMENT_JSON_RULE = 'Answer only from the documents you are given. '
   + 'Reply with one JSON object and nothing else.';

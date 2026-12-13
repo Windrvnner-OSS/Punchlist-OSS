@@ -23,7 +23,8 @@ describe('a check run', () => {
     const { kit, seen } = kitWith((turn, seen) => {
       if (turn === 1) return tool;
       if (turn === 2) {
-        const handle = /^  (d2\/doc_[0-9a-f]{24}): Attachments\/SPA v2\.pdf$/m.exec(resultOf(seen, 2))?.[1];
+        const entry = /^BEGIN DOCUMENT TEXT (d2\/doc_[0-9a-f]{24})\nAttachments\/SPA v2\.pdf$/m;
+        const handle = entry.exec(resultOf(seen, 2))?.[1];
         return { tool: 'read', docs: handle ? [handle] : [] };
       }
       return answerOf({ id: ITEM, result: 'gap' });
@@ -37,9 +38,9 @@ describe('a check run', () => {
     });
     const done = await agent(kit).check(question({ withDeal: true, deals: ['d2', 'd1'] }));
     const shown = resultOf(seen, 2);
-    expect(shown).toContain(`  d2/${records[0].docId}: Attachments/SPA v1.pdf`);
-    expect(shown).toContain(`  d2/${records[1].docId}: Attachments/SPA v2.pdf`);
-    expect(shown).not.toContain(`  d2/${records[2].docId}: Attachments/SPA v2.pdf`);
+    expect(shown).toContain(`BEGIN DOCUMENT TEXT d2/${records[0].docId}\nAttachments/SPA v1.pdf`);
+    expect(shown).toContain(`BEGIN DOCUMENT TEXT d2/${records[1].docId}\nAttachments/SPA v2.pdf`);
+    expect(shown).not.toContain(`BEGIN DOCUMENT TEXT d2/${records[2].docId}\n`);
     expect(shown).not.toContain('newest is');
     expect(shown).not.toContain('d1/doc_');
     expect(shown).not.toMatch(/@attachments|d2\/office|d2\/laptop/);

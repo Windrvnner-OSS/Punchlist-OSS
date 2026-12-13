@@ -26,7 +26,7 @@ export function listReadPrompt(lines: string[], span: ListSpan = { from: 0, to: 
   const tagged = (line: string, k: number) => `[${handleOf(span.from + k + 1)}] ${line.replace(/\s+$/, '')}`;
   const shown = own.flatMap((line, k) => (line.trim() ? [tagged(line, k)] : [])).join('\n');
   return [
-    'A firm\'s due diligence checklist for project-finance deals was pasted or imported as the lines below.',
+    'A firm\'s due diligence checklist for deals was pasted or imported as the lines below.',
     'Each line starts with its handle in square brackets, such as [L12]; the handle is not part of the line.',
     'A table\'s row has its cells joined by " | ".',
     asData(shown),
