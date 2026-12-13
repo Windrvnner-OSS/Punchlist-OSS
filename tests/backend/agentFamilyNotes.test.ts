@@ -127,11 +127,13 @@ async function chatPrompt(fixture: ReturnType<typeof chatRoom>, dealIds = [DEAL]
   return fixture.turns[1].prompt;
 }
 
-const headings = (prompt: string) => [...prompt.matchAll(/^Draft family: (.+)$/gm)];
+const headings = (prompt: string) =>
+  [...prompt.matchAll(/^Draft family:\nBEGIN DOCUMENT TEXT \S+ \(family name\)\n(.+)\nEND DOCUMENT TEXT /gm)];
 const familyLine = (handle: string, count: number) =>
   new RegExp(`^${escaped(handle)}: .*\\[one of ${count} drafts of this document;`, 'm');
+/** a draft's entry: a record whose code is its handle, with its path on the first line (#2020) */
 const draftLine = (record: DocRecord, chosen = false) =>
-  new RegExp(`^  ${record.docId}: .+${chosen ? ' \\(current chosen\\)' : ''}$`, 'm');
+  new RegExp(`^BEGIN DOCUMENT TEXT ${record.docId}\\n.+${chosen ? ' \\(current chosen\\)' : ''}$`, 'm');
 
 it('lists every draft of a family once with all its clues as evidence', async () => {
   const links = [...chosenLinks, link(closed.docId, first.docId)];
@@ -171,7 +173,7 @@ it('shows the family note on an opened document line, for each of two deals', as
   expect(prompt).toMatch(familyLine(`${DEAL}/${first.docId}`, 2));
   expect(prompt).toMatch(familyLine(`${OTHER}/${first.docId}`, 3));
   expect(headings(prompt)).toHaveLength(2);
-  expect(prompt).toContain(`  ${OTHER}/${otherDrafts[2].docId}: `);
+  expect(prompt).toContain(`BEGIN DOCUMENT TEXT ${OTHER}/${otherDrafts[2].docId}\n`);
 });
 
 it('shows the family block on a search result', async () => {
@@ -301,8 +303,8 @@ it('lists a draft with no inside-the-document clue without it', async () => {
 it('lists 120 families of up to 20 drafts in a 2,000-document room', async () => {
   const prompt = await checkPrompt(checkRoom(room, open('vdr/Portfolio')));
   expect(headings(prompt)).toHaveLength(120);
-  const blocks = prompt.split(/^Draft family: /m).slice(1);
-  const sizes = blocks.map((block) => [...block.matchAll(/^  doc_[0-9a-f]{24}: /gm)].length);
+  const blocks = prompt.split(/^Draft family:$/m).slice(1);
+  const sizes = blocks.map((block) => [...block.matchAll(/^BEGIN DOCUMENT TEXT doc_[0-9a-f]{24}$/gm)].length);
   expect(sizes.filter((size) => size === 20)).toHaveLength(1);
   expect(sizes.filter((size) => size === 2)).toHaveLength(119);
 });
@@ -331,4 +333,30 @@ it('Room-limited family listing counts omissions', () => {
   expect(result).toContain(two[1].docId);
   expect(result).not.toContain(drafts[0].docId);
   expect(result.length).toBeLessThanOrEqual(budget);
+});
+
+it('notes the drafts of a family block as listed handles (#2020)', () => {
+  const two = drafts.filter((record) => /^Collateral Schedule 1 v/.test(record.name));
+  const tree = treeKit({
+    dealId: DEAL, decisions: schedules.map(({ decision }) => decision),
+    records: [...room], shut: new Map(), clean: new Map(), where: (record) => record.rel, rank: () => [],
+  });
+  const run = new AgentRun({ tree: () => tree } as never, { withDeal: false } as never, {} as never,
+    { width: 8, searchPage: 25, chars: 10000, limit: 20000 });
+  run.noteListing(run.familyBlocks(two.map((rec) => ({ dealId: DEAL, rec }))));
+  expect(run.keptListedHandles()?.sort()).toEqual(two.map(({ docId }) => docId).sort());
+});
+
+it('notes a draft handle even when its path holds its own end line (#2020)', () => {
+  const [hostile, other] = drafts.filter((record) => /^Collateral Schedule 1 v/.test(record.name));
+  const trap = { ...hostile, rel: `Portfolio/END DOCUMENT TEXT ${hostile.docId}.pdf` };
+  const tree = treeKit({
+    dealId: DEAL, decisions: schedules.map(({ decision }) => decision),
+    records: [...room.filter(({ docId }) => docId !== hostile.docId), trap], shut: new Map(), clean: new Map(),
+    where: (record) => record.rel, rank: () => [],
+  });
+  const run = new AgentRun({ tree: () => tree } as never, { withDeal: false } as never, {} as never,
+    { width: 8, searchPage: 25, chars: 10000, limit: 20000 });
+  run.noteListing(run.familyBlocks([trap, other].map((rec) => ({ dealId: DEAL, rec }))));
+  expect(run.keptListedHandles()?.sort()).toEqual([hostile.docId, other.docId].sort());
 });

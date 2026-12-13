@@ -120,7 +120,7 @@ export function readAsk(
   { k, s, rec, prior, before }: ReadAt, known: Known[], family: ReturnType<NonNullable<ReportKit['family']>>,
 ) {
   const id = rec.docId;
-  const block = family && (family.prepared?.part.text ?? asData(family.text));
+  const block = family && (family.prepared?.part.text ?? family.text);
   const resolved = !!family?.currentRenditions || !!family?.selected;
   const instructions = resolved
     ? 'Use the current renditions listed in the family block. Issues raised in any listed rendition are current.'
