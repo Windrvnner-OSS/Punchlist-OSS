@@ -146,7 +146,7 @@ import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { journalReplaced, sameJournalCursor, type JournalCursor } from './journalFolder';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedFailure, notedUnless } from '../ports/errorNotes';
 import { inWorkers } from './workerFanIn';
@@ -2012,7 +2012,7 @@ export function nodeAi(o: AiOptions) {
   const alsoMemo = new Map<string, { held: string; at: number; also: DealOverlap | null }>();
   async function alsoIn(dealId: string, mine: { docId: string }[]): Promise<DealOverlap | null> {
     const had = alsoMemo.get(dealId);
-    const held = createHash('sha256').update(mine.map((r) => r.docId).sort().join('\n')).digest('hex');
+    const held = sha256(mine.map((r) => r.docId).sort().join('\n'));
     const fresh = had && had.held === held && Date.now() - had.at < control.limits.dealOverlapMinutes * 60_000;
     if (fresh) return had.also;
     const ids = new Set(mine.map((r) => r.docId));
@@ -2397,7 +2397,7 @@ export function nodeAi(o: AiOptions) {
   // #2276: Keep one reader per deal and replay it when a shared file is replaced.
   const readers = new Map<string, ReturnType<typeof freshReader>>();
   /** what a reader keeps of each line it has read: a hash, not the line, which could hold the whole text of the file */
-  const lineKey = (l: string) => createHash('sha256').update(l).digest('base64');
+  const lineKey = (l: string) => sha256(l, 'base64');
   const freshReader = () => ({
     files: new Map<string, { len: number; bytes: number; cursor?: JournalCursor }>(),
     rows: [] as { l: CheckLine; i: number }[],
@@ -4822,7 +4822,8 @@ export function nodeAi(o: AiOptions) {
   function pickBatch(R: RoundState, todo: Todo[], facts: Map<string, PieceFacts>, owners: number): Todo[] {
     // a finding's two looks come one after the other, as today: the fast model, and the standard where it doubts
     const rank = (t: Todo) => t.nd === 'check' ? (t.p.stage === 'check' || R.def.kind === 'deep' ? 1 : 3) : t.nd === 'glance' ? 2 : t.nd === 'fast' ? 4 : t.nd === 'standard' ? (R.def.kind === 'quick' && facts.get(t.p.key)?.fast?.stands === true ? 7 : 4) : t.nd === 'sample' ? 6 : 9;
-    const n = Math.max(1, ...todo.map((t) => t.block + 1)); const from = owners > 1 ? createHash('sha256').update(`${me}\u0000${R.def.id}`).digest().readUInt32BE(0) % n : 0;
+    const n = Math.max(1, ...todo.map((t) => t.block + 1));
+    const from = owners > 1 ? Buffer.from(sha256(`${me}\u0000${R.def.id}`, 'raw', 4)).readUInt32BE(0) % n : 0;
     const sorted = [...todo].sort((a, b) => rank(a) - rank(b) || (isItem(a.p) ? (a.block - from + n) % n - (b.block - from + n) % n : 0) || a.i - b.i);
     const first = sorted[0]; const r = rank(first);
     if (first.nd === 'glance') return sorted.filter((t) => t.nd === 'glance' && t.u === first.u);

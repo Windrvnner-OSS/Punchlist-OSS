@@ -104,6 +104,10 @@ export interface TokenHolder extends SignInToken {
   expectRenewal(on: boolean): void;
 }
 
+/** A token that ran out while its renewal is under way is still a sign-in (#1739): the one rule for it (#2275). */
+export const signedInOrRenewing = (holder: Pick<TokenHolder, 'signedIn' | 'renewing'>) =>
+  holder.signedIn() || holder.renewing();
+
 interface TokenHolderOptions {
   waitMs?: number;
   now?: () => number;
@@ -352,7 +356,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
   let renewalExpected = false;
   // A request that arrives after the access token ran out waits for its renewal rather than failing signed out.
   const renewing = () => renewalExpected && !signedIn();
-  const admitted = () => signedIn() || renewing();
+  const admitted = () => signedInOrRenewing({ signedIn, renewing });
   const scope = requestScope(admitted, waits.generation);
   let asked = false;
 

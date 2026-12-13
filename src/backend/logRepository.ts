@@ -137,6 +137,8 @@ function linesOf(text: string, id: string): { l: string; at: string }[] {
 const CHANGE_FILE = /^changes-.+\.jsonl$/;
 /** a change file's deal (or `_`), from its name; a name of any other shape (a sync client's conflict copy, say) is null */
 const SCOPE = /^changes-.+-([A-Za-z0-9_]+)-(\d{4,})\.jsonl$/;
+/** The scope a deal's changes are written under: its id when it can go in a file name, else the shared `_` (#2275) */
+export const fileScopeOf = (dealId: string) => /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(dealId) ? dealId : GLOBAL;
 /**
  * Records that are only ever written with the deals, in `_`, which is read at start: the deals themselves, who has which deal
  * (members are indexed under `_`, so start-up reads them together) and the firm's checklist (it names no deal).
@@ -481,7 +483,7 @@ export class LogRepository implements Repository {
     return deals.every((d) => this.readScope(this.scopeName(d)));
   }
   /** the file scope a deal's changes are written under (as `commit` names it): an id that cannot go in a file name is kept in `_` */
-  private scopeName(dealId: string) { return /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(dealId) ? dealId : GLOBAL; }
+  private scopeName(dealId: string) { return fileScopeOf(dealId); }
 
   /** Rebuild the local copies of this PC's complete change records before publishing its identity (#2313). */
   private newInstallId(): string {
@@ -1324,8 +1326,7 @@ export class LogRepository implements Repository {
       ?? writes.map(({ kind, id, data }) => this.dealOfChange(kind, id, data)).find(Boolean)
       ?? deletes.map(({ kind, id }) => this.dealOfChange(kind, id, null)).find(Boolean)
       ?? tx.audit?.[0]?.dealId ?? GLOBAL;
-    // The scope is used in a file name.
-    return /^[A-Za-z0-9][A-Za-z0-9_]*$/.test(deal) ? deal : GLOBAL;
+    return fileScopeOf(deal);
   }
 
   private dealOfChange(kind: RecordKind, id: string, data: unknown): string | undefined {

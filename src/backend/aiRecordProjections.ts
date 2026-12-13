@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../domain/sha256';
 import { CitedInput, plainCited } from '../domain/citedValue';
 import type { Finding, Question } from '../domain/model';
 import { resultValue } from '../domain/result';
@@ -30,7 +30,7 @@ export type Asked = Pick<Parameters<typeof responseHeader>[0], 'id' | 'provenanc
 
 /** Fingerprint the plain response already considered by a finding check. */
 export const saidOf = (q: Asked) =>
-  createHash('sha256').update(oneLine(plainCited(q.response))).digest('hex').slice(0, 16);
+  sha256(oneLine(plainCited(q.response)), 'hex', 16);
 /** the questions with their responses, each labeled by its id, never its number (#1105) */
 export const responseLines = (qs: Asked[]) => asRecords(qs.map((q) => ({
   id: q.id, text: `${String(q.text ?? '').trim()}\n${responseHeader(q)}: ${plainCited(q.response).trim()}`,

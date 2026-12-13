@@ -6,6 +6,7 @@
  *   - two versions that say the same thing are one version, however they came about;
  *   - nothing here picks a winner. A person does.
  */
+import { fnv1a } from './fnv1a';
 
 /** Bookkeeping that differs between two writes of the same content: two people who make the same record on two PCs write it at different times. */
 const BOOKKEEPING = new Set(['rev', 'updatedAt', 'createdAt']);
@@ -62,9 +63,8 @@ const content = (data: unknown): string => {
  */
 export function fingerprint(t0: unknown): string {
   const d = (t0 ?? {}) as Record<string, unknown>;
-  let h = 0x811c9dc5; const t = content({ kind: d.kind, id: d.id, at: d.at, actor: d.actor, snapshot: d.snapshot });
-  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-  return `${t.length.toString(36)}.${h.toString(36)}`;
+  const t = content({ kind: d.kind, id: d.id, at: d.at, actor: d.actor, snapshot: d.snapshot });
+  return `${t.length.toString(36)}.${fnv1a(t).toString(36)}`;
 }
 
 /** When a response's origin was stamped is bookkeeping: the same file imported on two PCs stamps it at two times. Who and where from still count. */
@@ -73,9 +73,8 @@ const withoutWhen = (p: unknown) => (p && typeof p === 'object' && !Array.isArra
 const said = (data: unknown): string => content(data && typeof data === 'object' && !Array.isArray(data) && 'provenance' in data ? { ...data, provenance: withoutWhen((data as { provenance: unknown }).provenance) } : data);
 /** A short mark of what a version of a record says (FNV-1a over what it says, as `sameContent` compares it): the same words make the same mark on every PC. */
 export function contentMark(data: unknown): string {
-  let h = 0x811c9dc5; const t = said(data);
-  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
-  return `${t.length.toString(36)}${h.toString(36)}`;
+  const t = said(data);
+  return `${t.length.toString(36)}${fnv1a(t).toString(36)}`;
 }
 
 /** Do two versions of a record say the same thing? Their revision and time stamps are not part of what they say. */
