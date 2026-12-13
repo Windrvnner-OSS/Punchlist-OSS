@@ -344,7 +344,8 @@ export interface AiOptions {
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService,
-    'converse' | 'release' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes' | 'prepareWorkbook'>>;
+    'converse' | 'release' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'
+    | 'prepareWorkbook'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -2105,8 +2106,11 @@ export function nodeAi(o: AiOptions) {
   const compactAt = (model: string) =>
     Math.min(o.compactAt ?? control.limits.compactAt, Math.floor((inLimit(model) * control.limits.compactShare) / 100));
   const agentOpts = {
-    turns: o.turns ?? control.limits.chatTurns, width, compactAt,
-    folderDocs: o.folderDocs ?? control.limits.folderDocs, searchPage: o.searchPage ?? control.limits.searchPage,
+    turns: o.turns,
+    width,
+    compactAt,
+    folderDocs: o.folderDocs,
+    searchPage: o.searchPage,
   };
   /** the chat agent */
   const agent = chatAgent(agentKit, agentOpts);

@@ -81,7 +81,8 @@ describe('the ChatGPT account route', () => {
     const { s } = service([]);
     const first = await s.converse!({ model: 'standard', prompt: 'one' });
     s.release!('talk_unknown');
-    await expect(s.converse!({ model: 'standard', prompt: 'two', conversation: first.conversation })).resolves.toBeTruthy();
+    const again = s.converse!({ model: 'standard', prompt: 'two', conversation: first.conversation });
+    await expect(again).resolves.toBeTruthy();
     s.release!(first.conversation);
     await expect(s.converse!({ model: 'standard', prompt: 'three', conversation: first.conversation }))
       .rejects.toMatchObject({ code: 'gone' });

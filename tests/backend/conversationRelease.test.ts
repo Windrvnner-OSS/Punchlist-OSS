@@ -26,7 +26,9 @@ function talkingKit(reply: (turn: number) => Record<string, unknown>, tokens = 1
   return { kit: kitWith(() => null, extra).kit as AgentKit, released, asked };
 }
 
-const QUESTION = { deals: ['d1'], withDeal: false, model: 'standard', message: 'What is open?', about: '', history: '', must: {} };
+const QUESTION = {
+  deals: ['d1'], withDeal: false, model: 'standard', message: 'What is open?', about: '', history: '', must: {},
+};
 
 describe('a kept conversation is released when it is no longer used', () => {
   it('a check batch releases its conversation when the batch ends', async () => {
@@ -35,7 +37,7 @@ describe('a kept conversation is released when it is no longer used', () => {
     expect(released).toEqual(['talk-1']);
   });
 
-  it('a chat answer hands its conversation on, and releases the old one once the next answer starts a new one', async () => {
+  it('a chat answer hands its conversation on, and the next new one releases the old (#2275)', async () => {
     const { kit, released, asked } = talkingKit(() => DONE, 50_000);
     const chat = chatAgent(kit, { compactAt: 40_000 });
     const first = await chat.answer(QUESTION);

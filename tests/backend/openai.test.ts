@@ -82,11 +82,12 @@ describe('the OpenAI-compatible connector', () => {
     await expect(svc(api, { api: 'chat' }).converse!({ model: 'standard', prompt: 'after a restart', conversation: one.conversation })).rejects.toMatchObject({ code: 'gone' });
   });
 
-  it('on chat completions a released conversation is gone, and releasing one it does not hold does nothing (#2275)', async () => {
+  it('on chat completions a released conversation is gone, and an unknown one is ignored (#2275)', async () => {
     const s = svc(fakeServer({ answer: () => ({ text: 'heard' }) }), { api: 'chat' });
     const one = await s.converse!({ model: 'standard', prompt: 'first' });
     s.release!('talk_unknown');
-    await expect(s.converse!({ model: 'standard', prompt: 'again', conversation: one.conversation })).resolves.toBeTruthy();
+    const again = s.converse!({ model: 'standard', prompt: 'again', conversation: one.conversation });
+    await expect(again).resolves.toBeTruthy();
     s.release!(one.conversation);
     await expect(s.converse!({ model: 'standard', prompt: 'later', conversation: one.conversation }))
       .rejects.toMatchObject({ code: 'gone' });

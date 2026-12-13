@@ -251,7 +251,8 @@ describe('conversations', () => {
     const s = svc(fakeApi([{ text: 'one' }, { text: 'two' }]));
     const first = await s.converse!({ model: 'fast', prompt: 'first' });
     s.release!('talk_unknown');
-    await expect(s.converse!({ model: 'fast', prompt: 'again', conversation: first.conversation })).resolves.toBeTruthy();
+    const again = s.converse!({ model: 'fast', prompt: 'again', conversation: first.conversation });
+    await expect(again).resolves.toBeTruthy();
     s.release!(first.conversation);
     await expect(s.converse!({ model: 'fast', prompt: 'later', conversation: first.conversation }))
       .rejects.toMatchObject({ code: 'gone' });
