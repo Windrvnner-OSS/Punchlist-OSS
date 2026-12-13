@@ -51,6 +51,8 @@ describe('a check finding that repeats an advisor-report finding', () => {
     expect(stored[0].sources.length).toBeGreaterThan(0);
     expect(covers).toHaveLength(1);
     expect(lines.find((l) => l.id === 'b1')).toMatchObject({ result: 'finding', findingId: 'f_adv' });
+    const note = lines.find((l) => l.id === 'b1')?.why;
+    expect(note).toContain('Covered by an advisor-report finding. The check found: Issue b1');
   });
 
   it('raises its own finding when the model names none', async () => {

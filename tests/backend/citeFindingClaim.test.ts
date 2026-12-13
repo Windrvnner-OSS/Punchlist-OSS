@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { Finding } from '../../src/domain/model';
+import { takeCoveringFinding } from '../../src/backend/findingCoverage';
 import { citeFinding, raiseFinding } from '../../src/backend/reportsKit';
 import { deal, setup, val } from './reviewKit';
 
@@ -40,5 +41,41 @@ describe('citeFinding with an item that takes the finding', () => {
     const { writes } = await repoWithReportFinding();
     expect(await citeFinding(writes, 'f_1', [source(2)], { itemId: 'i1' })).toBe(true);
     expect(await citeFinding(writes, 'f_1', [source(2)], { itemId: 'i1' })).toBe(true);
+  });
+});
+
+describe('takeCoveringFinding when the take cannot be made', () => {
+  const body = { title: 'Missing', body: ['Words. [^1]'], sources: [source(2)] };
+  const base = (askSort: (...a: never[]) => Promise<unknown[]>, extra: { writes: never; keep?: (e: unknown) => unknown; unreachable?: (e: unknown) => boolean }) => ({
+    fast: 'm', budget: 1_000_000, limit: 2_000_000, workstreams: ['Legal'], askSort: askSort as never,
+    keep: () => {}, unreachable: () => false, ...extra,
+  });
+  const rows = async (repo: Awaited<ReturnType<typeof repoWithReportFinding>>['repo']) =>
+    val(await repo.list('finding', 'd1'));
+
+  it('keeps a failed reply and takes nothing, so the item raises its own', async () => {
+    const { repo, writes } = await repoWithReportFinding();
+    const kept: unknown[] = [];
+    const d = base(async () => { throw new Error('model said no'); }, { writes: writes as never, keep: (e: unknown) => kept.push(e) });
+    expect(await takeCoveringFinding(d, await rows(repo), [], 'i1', body)).toBeUndefined();
+    expect(String(kept[0])).toContain('model said no');
+    expect((await stored(repo)).itemId).toBeUndefined();
+  });
+
+  it('lets an unreachable service stop the check', async () => {
+    const { repo, writes } = await repoWithReportFinding();
+    const down = Object.assign(new Error('unreachable'), { code: 'unreachable' });
+    const d = base(async () => { throw down; }, { writes: writes as never, unreachable: (e: unknown) => e === down });
+    await expect(takeCoveringFinding(d, await rows(repo), [], 'i1', body)).rejects.toBe(down);
+  });
+
+  it('takes nothing when another item took the finding while the model was asked', async () => {
+    const { repo, writes } = await repoWithReportFinding();
+    const d = base(async () => {
+      expect(await citeFinding(writes, 'f_1', [], { itemId: 'i9' })).toBe(true);
+      return [{ p: 1, workstream: 'Legal', same: 'f_1' }];
+    }, { writes: writes as never });
+    expect(await takeCoveringFinding(d, await rows(repo), [], 'i1', body)).toBeUndefined();
+    expect((await stored(repo)).itemId).toBe('i9');
   });
 });

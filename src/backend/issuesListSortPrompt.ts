@@ -57,7 +57,8 @@ export type PromptHeads = { findings: string; points: string };
 
 /** the sort prompt: the part's own points `mine` whole, a share of the candidates, and the points `asked` */
 export function issuesListSortPrompt(
-  c: { points: { text: string }[]; workstreams: readonly string[]; heads?: PromptHeads }, mine: number[], share: IssueCandidate[],
+  c: { points: { text: string }[]; workstreams: readonly string[]; heads?: PromptHeads },
+  mine: number[], share: IssueCandidate[],
   asked: number[] = mine,
 ): string {
   const findings = share.flatMap((s) => (s.kind === 'finding' ? [{ id: s.id, text: s.text }] : []));

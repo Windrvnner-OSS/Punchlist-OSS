@@ -10,11 +10,14 @@ import { issuesListSorter, type AskSort, type SortedPoint } from './issuesListSo
 export type Candidate = { id: string; title: string; text?: string };
 
 export type StoredRow = { envelope: { data: unknown }; conflict?: readonly unknown[] };
-type StoredFinding = { id: string; title?: string; body?: unknown[]; status?: string; report?: string; itemId?: string };
+type StoredFinding = {
+  id: string; title?: string; body?: unknown[]; status?: string; report?: string; itemId?: string;
+};
 
 /**
- * The open findings an advisor report raised that no checklist item has taken, those in two versions included,
- * less the deleted ones: the only ones a check's finding is compared with.
+ * The open findings an advisor report raised that no checklist item has taken, each with its words. One in two
+ * versions waits for a person and cannot be taken, so it is not offered. The only ones a check's finding is compared
+ * with.
  */
 export function coverageCandidates(findings: StoredRow[], tombstones: StoredRow[]): Candidate[] {
   const deleted = new Set(tombstones.flatMap(({ envelope }) => {
@@ -23,11 +26,19 @@ export function coverageCandidates(findings: StoredRow[], tombstones: StoredRow[
   }));
   return findings.flatMap(({ envelope, conflict }) => {
     const f = envelope.data as StoredFinding;
-    const open = (f.status ?? 'open') === 'open' || !!conflict?.length;
+    const open = (f.status ?? 'open') === 'open' && !conflict?.length;
     return f.report && !f.itemId && open && !deleted.has(f.id) && typeof f.title === 'string'
-      ? [{ id: f.id, title: f.title }] : [];
+      ? [{ id: f.id, title: f.title, text: plainWords(f.body) }] : [];
   });
 }
+
+/** a finding's words as the model reads them, without its source markers */
+const plainWords = (body: unknown[] = []) => body.filter((p): p is string => typeof p === 'string')
+  .map(stripMarkers).join(' ');
+
+/** what an item's row says when it takes a report finding: the check's own words stay in the check log */
+export const coveredNote = (f: { title: string; body: string[] }) =>
+  `Covered by an advisor-report finding. The check found: ${f.title}: ${plainWords(f.body)}`;
 
 const HEADS = {
   findings: 'These are findings an advisor\'s report raised on a deal',
@@ -48,7 +59,9 @@ type Deps = {
  * The id of the candidate finding that raises the same issue as `point`, or undefined. Only an id the call showed is
  * taken. A failed or unreadable reply throws with the provider's own error text, for the caller to keep.
  */
-export async function coveringFinding(d: Deps, point: { text: string }): Promise<string | undefined> {
+export async function coveringFinding(
+  d: Deps, point: { text: string },
+): Promise<string | undefined> {
   if (!d.candidates.length) return undefined;
   const sorted = new Map<number, SortedPoint>();
   const sort = issuesListSorter({ ...d, findings: d.candidates, points: [{ text: point.text }], heads: HEADS },
@@ -69,7 +82,8 @@ type TakeDeps = Omit<Deps, 'candidates'> & {
 /**
  * The advisor-report finding an item's new finding repeats, taken for the item (it gets the item's id and the check's
  * sources, as a later report read adds its own), or undefined when none is, the model could not say, or the finding
- * could not be taken: the caller then raises the item's own, as before. Two findings are recoverable; a lost one is not.
+ * could not be taken: the caller then raises the item's own, as before. Two findings are recoverable, a lost one
+ * is not.
  */
 export async function takeCoveringFinding(
   d: TakeDeps, rows: StoredRow[], tombstones: StoredRow[], itemId: string,
@@ -77,8 +91,7 @@ export async function takeCoveringFinding(
 ): Promise<string | undefined> {
   const candidates = coverageCandidates(rows, tombstones);
   try {
-    const text = `${f.title}: ${f.body.map(stripMarkers).join(' ')}`;
-    const id = await coveringFinding({ ...d, candidates }, { text });
+    const id = await coveringFinding({ ...d, candidates }, { text: `${f.title}: ${plainWords(f.body)}` });
     return id && await citeFinding(d.writes, id, f.sources, { itemId }) ? id : undefined;
   } catch (error) {
     if (d.unreachable(error)) throw error;

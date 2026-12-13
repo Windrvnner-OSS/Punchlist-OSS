@@ -17,9 +17,14 @@ describe('coverageCandidates', () => {
     expect(ids).toEqual(['a']);
   });
 
-  it('offers a finding in two versions (conflict) as open', () => {
-    const row = { ...finding('c', { status: 'closed' }), conflict: [{}] };
-    expect(coverageCandidates([row], []).map((c) => c.id)).toEqual(['c']);
+  it('does not offer a finding in two versions: it waits for a person and cannot be taken', () => {
+    const row = { ...finding('c'), conflict: [{}] };
+    expect(coverageCandidates([row], [])).toEqual([]);
+  });
+
+  it('shows each finding with its words, without source markers', () => {
+    const row = finding('w', { body: ['It rests on a report. [^1]', 'Not in the room.'] });
+    expect(coverageCandidates([row], [])[0].text).toBe('It rests on a report. Not in the room.');
   });
 });
 

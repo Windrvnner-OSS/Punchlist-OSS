@@ -964,9 +964,10 @@ and logged in the deal's check log, in the same way as describing documents. Eac
 own ID and the ID of the report that raised it, so two issues of one title never share a finding and a finding is known
 as its report's. A read that stops partway keeps the issues it raised, and the next read lists them as covered. A
 report is claimed while it is read, and the claim is renewed for as long as the read runs.
-The other order is the same job: when an item's check raises a finding, `src/backend/findingCoverage.ts` asks the issues-list
-sort (`issuesListSorter`) whether an open report finding no item has taken is the same issue. If so, `citeFinding` gives
-that finding the item's id and the check's sources, and the item names it. Otherwise the item's own finding is written.
+The other order is the same job: when an item's check raises a finding, `src/backend/findingCoverage.ts` asks the
+issues-list sort (`issuesListSorter`) whether an open report finding no item has taken is the same issue. If so,
+`citeFinding` gives that finding the item's id and the check's sources, the item names it, and its line keeps the
+check's own words. Otherwise the item's own finding is written.
 
 ## Checklist items and links
 
