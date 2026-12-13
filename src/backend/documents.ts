@@ -84,7 +84,7 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, needsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
-import { whenSettled } from '../domain/errors';
+import { expected, whenSettled } from '../domain/errors';
 
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
@@ -224,9 +224,12 @@ export { docIdFor } from '../domain/documentId';
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
 function folderFailure(error: unknown) {
   if (isDocumentAccessFailure(error)) return failedAs('failed', 'The document folders could not be read', error);
-  return (error as { code?: string })?.code === 'ENOSPC'
-    ? failedAs('storageFull', 'The Punchlist folder is full', error)
-    : failedAs('unreachable', 'The Punchlist folder could not be reached', error);
+  const code = (error as { code?: unknown } | null)?.code;
+  if (code === 'ENOSPC') return failedAs('storageFull', 'The Punchlist folder is full', error);
+  // a file-system error carries a code and says the folder is out of reach; any other throw is a failure of its own
+  return typeof code === 'string'
+    ? failedAs('unreachable', 'The Punchlist folder could not be reached', error)
+    : failedAs('failed', 'The documents could not be read', error);
 }
 
 type Serially = <T>(run: () => Promise<T>) => Promise<T>;
@@ -763,7 +766,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       const at = insideRoot(candidate, d.rel);
       try {
         if (at !== null && fs.statSync(at).size === d.size && hashOf(at) === d.hash) matched++;
-      } catch (error) { noted(error, 'checking a document is still on disk'); /* not there */ }
+      } catch (error) {
+        // a file that is not there is a nonmatch; a file that cannot be read says so, not "not the same folder"
+        expected(error, 'ENOENT', 'ENOTDIR');
+      }
     }
     saveHashes(true); return { folder, matched, checked: sample.length };
   }

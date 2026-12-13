@@ -200,6 +200,23 @@ describe('what a recheck reads, in order and across tries', () => {
     expect(firstTurnsOf(s.agentCalls)).toHaveLength(1);
   });
 
+  it('asks the agent again for the standard look when the agent failed for the fast look', async () => {
+    const recs = { d1: [CREDIT, NOTICE] };
+    const reading = agentThatReadsNow(recs, () => [NOTICE.name]);
+    let broken = 3; // the first look's call and its two quiet retries
+    let looks = 0;
+    const s = await roundDeal(recs, {
+      agent: (c) => {
+        if (isRecheck(c) && /This is turn 1 of/.test(c.prompt) && broken-- > 0) throw new Error('agent crashed');
+        return reading(c);
+      },
+      verify: () => (looks++ === 0 ? { stands: 'maybe' } : { stands: true }),
+    });
+    recs.d1.push(arrival(30));
+    val(await s.ai.firstPass('d1'));
+    expect(sentNames(s.verifyCalls[s.verifyCalls.length - 1])).toContain(NOTICE.name);
+  });
+
   it('splits a finding’s own sources across calls when they exceed the width, and reads every one', async () => {
     const own = Array.from({ length: 5 }, (_, i) => doc(100 + i, `Cited ${i}.pdf`));
     const recs = { d1: [CREDIT, ...own] };

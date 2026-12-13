@@ -5,7 +5,8 @@ import { ListFamilies } from '../../src/app/actions/readFamilies';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { control } from '../../src/control';
 import { familyLinkId } from '../../src/domain/familyLink';
-import { ok, resultValue } from '../../src/domain/result';
+import { fail, ok, resultValue } from '../../src/domain/result';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import type { DocumentService, DraftFamily, FamilyLinkProblem } from '../../src/ports';
 import { emptyDeal, make } from './dealKit';
 
@@ -141,6 +142,20 @@ it('gives a link in two versions its record id and versions, enough for ResolveC
     expect(problem).toMatchObject({ docId: 'doc_0_1', reason: 'conflict', recordId });
     expect(problem.versions?.map(({ id }) => id)).toEqual(['v1', 'v2']);
   } finally {
+    close();
+  }
+});
+
+it('keeps the failure of the description queue in the failure log', async () => {
+  const failing = { queueFamilyDescriptions: async () => fail({ kind: 'failed' as const, message: 'queue refused' }) };
+  const { close, list } = await sample(families(), [], failing);
+  const notes: string[] = [];
+  installErrorNotes((note) => notes.push(`${note.what}: ${note.text}`));
+  try {
+    await list();
+    await vi.waitFor(() => expect(notes.join('\n')).toContain('queue refused'));
+  } finally {
+    installErrorNotes(undefined);
     close();
   }
 });

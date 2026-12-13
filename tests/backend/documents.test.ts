@@ -1567,8 +1567,24 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
 
   it('nothing throws: a shared folder that cannot be reached, or is full, comes back as a failure the app knows', async () => {
     const { root, vdr } = room(); const real = nodeFolder(path.join(root, 'shared')); let state: 'ok' | 'down' | 'full' = 'ok';
-    const flaky: Folder = { list: () => { if (state === 'down') throw new Error('EIO'); return real.list(); }, size: (n) => real.size(n), read: (n) => { if (state === 'down') throw new Error('EIO'); return real.read(n); },
-      append: (n, x) => { if (state === 'full') { const e: any = new Error('ENOSPC'); e.code = 'ENOSPC'; throw e; } if (state === 'down') throw new Error('EIO'); real.append(n, x); }, write: (n, x) => real.write(n, x) };
+    const withCode = (code: string) => Object.assign(new Error(code), { code });
+    const flaky: Folder = {
+      list: () => {
+        if (state === 'down') throw withCode('EIO');
+        return real.list();
+      },
+      size: (n) => real.size(n),
+      read: (n) => {
+        if (state === 'down') throw withCode('EIO');
+        return real.read(n);
+      },
+      append: (n, x) => {
+        if (state === 'full') throw withCode('ENOSPC');
+        if (state === 'down') throw withCode('EIO');
+        real.append(n, x);
+      },
+      write: (n, x) => real.write(n, x),
+    };
     const a = pc(root, 'office', new StandInService(), { shared: flaky }); await indexAll(a, vdr);
     state = 'down';
     for (const r of [await a.docs.page('d1', { doc: 'Credit Agreement.pdf', docId: idOf(FA) }, 'p. 1'), await a.docs.index('d1', [folder(vdr)]), await a.docs.attach('d1', { name: 'New.pdf', bytes: pdf('new') })]) expect(!r.ok && r.error.kind).toBe('unreachable');
@@ -1588,6 +1604,20 @@ describe('a deal folder that is somewhere else on this PC', () => {
     // a different folder is refused; a partial copy is left to the person; the real one is taken
     const other = path.join(root, 'something else'); put(other, 'Unrelated.pdf', pdf('unrelated'));
     const wrong = await home.docs.mapFolder('d1', vdr, other); expect(!wrong.ok && wrong.error).toEqual({ kind: 'rejected', message: `None of the 5 documents checked are in ${other}. It is not the same folder.` });
+    // a candidate file that cannot be read is said so, not taken for "not the same folder"
+    const locked = path.join(root, 'locked'); put(locked, '01 Legal/Credit Agreement.pdf', FA);
+    const stat = fs.statSync.bind(fs);
+    const spy = vi.spyOn(fs, 'statSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+      const inLockedFolder = String(target).startsWith(locked) && String(target).endsWith('.pdf');
+      if (inLockedFolder) throw Object.assign(new Error('file is locked'), { code: 'EBUSY' });
+      return (stat as (...a: unknown[]) => unknown)(target, ...rest);
+    }) as typeof fs.statSync);
+    try {
+      const refused = await home.docs.mapFolder('d1', vdr, locked).catch((error: unknown) => error);
+      expect((refused as Error).message).toContain('file is locked');
+    } finally {
+      spy.mockRestore();
+    }
     const part = path.join(root, 'partial'); put(part, '01 Legal/Credit Agreement.pdf', FA); put(part, '02 Technical/Energy Yield Report.pdf', EYR);
     expect(val(await home.docs.mapFolder('d1', vdr, part))).toEqual({ folder: vdr, matched: 2, checked: 5, saved: false });
     expect(await home.docs.matchFolder('d1', here)).toEqual([{ folder: vdr, matched: 5, checked: 5 }]);
@@ -2418,10 +2448,14 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
 
   it('says why the Punchlist folder could not be reached, and what was thrown when it is full', async () => {
     const office = pc(tmp(), 'office');
-    office.keeper.loaded = () => { throw new Error('boom'); };
+    office.keeper.loaded = () => { throw Object.assign(new Error('boom'), { code: 'EIO' }); };
     const reached = await office.docs.cached!();
     const message = 'The Punchlist folder could not be reached: boom';
     expect(!reached.ok && reached.error).toEqual({ kind: 'unreachable', message });
+    // a throw with no file-system code is not a folder out of reach: it keeps its text as a failure of its own
+    office.keeper.loaded = () => { throw new Error('boom'); };
+    const other = await office.docs.cached!();
+    expect(!other.ok && other.error).toEqual({ kind: 'failed', message: 'The documents could not be read: boom' });
     office.keeper.loaded = () => { throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); };
     const full = await office.docs.cached!();
     expect(!full.ok && full.error).toEqual({ kind: 'storageFull', message: 'The Punchlist folder is full: no room' });
