@@ -1,5 +1,5 @@
 import { StandInService, type ModelService } from '../backend/service';
-import { currentStopSignal, type SignInToken, type TokenHolder } from '../backend/signInToken';
+import { currentStopSignal, signedInOrRenewing, type SignInToken, type TokenHolder } from '../backend/signInToken';
 import type { Converter } from '../backend/convert';
 import { modelService } from '../backend/model';
 
@@ -65,7 +65,7 @@ export function hostModelOptions(holder: TokenHolder, convert?: Converter, servi
   return {
     service: listingInRequest(holder, service),
     // a saved sign-in being renewed is signed in: the session load waits for the renewal like any request
-    signedInNow: () => holder.signedIn() || holder.renewing(),
+    signedInNow: () => signedInOrRenewing(holder),
     signedOut: () => holder.waiting(),
   };
 }

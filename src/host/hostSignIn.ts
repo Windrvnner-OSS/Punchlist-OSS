@@ -1,5 +1,5 @@
 import { pastedKey } from '../backend/keyCheck';
-import type { Credential, TokenHolder } from '../backend/signInToken';
+import { signedInOrRenewing, type Credential, type TokenHolder } from '../backend/signInToken';
 import { control } from '../control';
 import { errorText, failedWith, fail, invalid, ok, unavailable, type Result } from '../domain/result';
 import type { AiSignIn } from '../ports';
@@ -15,9 +15,6 @@ interface HostSignInOptions {
   browserSignIn?: (io: BrowserSignIn) => Promise<Credential>;
   openBrowser?: BrowserSignIn['openBrowser'];
 }
-
-/** A token that ran out while its renewal is under way is still a sign-in: the app must not go read-only (#1739). */
-const signedInOrRenewing = (holder: TokenHolder) => holder.signedIn() || holder.renewing();
 
 /** A sign-in that did not work, with what the identity provider or the network said when there is something. */
 const signInFailed = (error?: unknown) => {
