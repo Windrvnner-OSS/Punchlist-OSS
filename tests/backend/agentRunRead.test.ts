@@ -4,11 +4,10 @@ import { AgentRun, withPlaces } from '../../src/backend/agentRun';
 import { KeptConversation } from '../../src/backend/agentTalk';
 import type { AgentKit, Run } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
-import { docsUnusable } from '../../src/backend/recordIds';
+import { docsUnusable, pathWithHandle } from '../../src/backend/recordIds';
 import { displayedPathFixtures } from './fixtures/displayedPaths';
 import { doc, NOT_GIVEN } from './reviewKit';
 import type { Preparation } from '../../src/backend/presentSources';
-import { pathWithHandle } from '../../src/backend/recordIds';
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
