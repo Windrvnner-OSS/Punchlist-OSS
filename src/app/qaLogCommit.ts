@@ -102,7 +102,7 @@ export function lastLogWrite(
 async function moveToWorkbook(
   store: Store, dealId: string, log: QaLog, file: string,
 ): Promise<Result<QaLog>> {
-  const input = { dealId, name: log.name, from: log.file, file };
+  const input = { dealId, name: log.name, from: log.file, folder: log.folder, file };
   let moved = await store.dispatch(MoveQaLogFile, input, { quiet: true });
   for (let again = 1; again < control.limits.recordTries && !moved.ok && moved.error.kind === 'conflict'; again++) {
     moved = await store.dispatch(MoveQaLogFile, input, { quiet: true });

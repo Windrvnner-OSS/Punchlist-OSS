@@ -289,6 +289,9 @@ async function saveCsvAsWorkbook(
   if (wrong) {
     return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
   }
+  // The CSV may have been saved while the workbook was made: its cells must be read again, so nothing is published.
+  const live = sha256(fs.readFileSync(path.join(req.folder, req.file)));
+  if (live !== req.stamp) return ok({ status: 'later' as const });
   const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
   const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes: written.value.bytes });
   return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;

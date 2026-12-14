@@ -12,7 +12,8 @@ import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { resultValue } from '../../src/domain/result';
 import { windowsPath } from '../../src/domain/sheets';
-import { hasOffice, soffice } from '../backend/officePrerequisites';
+import { findSoffice } from '../../src/backend/soffice';
+import { hasOffice } from '../backend/officePrerequisites';
 import { datedWorkbookNames } from '../backend/qaLogWorkingFiles';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
@@ -67,7 +68,7 @@ test.skipIf(!hasOffice)('a kept edit on a row that reads like two others is plac
   const log = path.join(folder, LOG);
   const rows = Array.from({ length: 10 }, (_, k) => [`${k + 1}`, `Question ${k + 1}: confirm item ${k + 1}`, '', '']);
   const grid = [['No.', 'Question', 'Response', 'Notes'], ...rows, ['', TWICE, '', ''], ['', TWICE, '', '']];
-  const convert = libreOfficeConverter({ soffice, profile: path.join(root, 'office-profile') });
+  const convert = libreOfficeConverter({ soffice: findSoffice()!, profile: path.join(root, 'office-profile') });
   writeFileSync(log, resultValue(await libreOfficeSheets(convert).write(SHEET, grid)).bytes);
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', log, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', log, '--preview-id', preview.previewId, '--deal', '1');

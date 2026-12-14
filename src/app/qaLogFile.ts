@@ -5,7 +5,7 @@ import { keptLogColumns, resolveLogMapping } from '../domain/qaLogLayout';
 import { ok, fail, invalid, resultValue, errorText, type Result } from '../domain/result';
 import type { Mapping } from '../domain/importExport';
 import type { QaLog, Question } from '../domain/model';
-import type { SheetEdit } from '../domain/sheets';
+import { isCsvName, type SheetEdit } from '../domain/sheets';
 import type { QaLogFiles } from '../ports';
 
 /**
@@ -146,6 +146,9 @@ export async function writeLinkedLog(
   const { picked, own, kept } = placement.value;
   const steps = [...(kept?.steps ?? []), ...picked, ...plan.steps, ...own];
   if (!steps.length) return ok({ status: 'written', table, mapping, plan, kept, archive: '', stamp: table.stamp });
+  // A young retained edit beside the CSV is read after the update; it is found by the CSV's name, so wait for it.
+  const editWaiting = table.retainedRetryAfter !== undefined && !table.kept;
+  if (isCsvName(log.file) && editWaiting) return ok({ status: 'later' });
   const { folder, file, sheet } = log;
   const save = (steps: SheetEdit[], stamp: string) => settled(() => files.save({ folder, file, sheet, steps, stamp }));
   const saved = await save(steps, table.stamp);

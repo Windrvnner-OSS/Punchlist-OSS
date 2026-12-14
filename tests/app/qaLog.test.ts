@@ -449,7 +449,8 @@ it('keeps a binary Excel import ineligible for log adoption', async () => {
 
 describe('MoveQaLogFile, the relink after a .csv log was saved as a workbook', () => {
   const move = (dealId: string, over: Partial<Parameters<typeof MoveQaLogFile.plan>[1]> = {}) => ({
-    dealId, name: 'Lender A Q&A', from: 'Lender A Q&A.xlsx', file: 'Lender A Q&A (2).xlsx', ...over,
+    dealId, name: 'Lender A Q&A', from: 'Lender A Q&A.xlsx', folder: 'X:\\Deals\\Proseware\\Q&A',
+    file: 'Lender A Q&A (2).xlsx', ...over,
   });
   it('points the log at the workbook and keeps its layout and history', async () => {
     const { f } = files();
@@ -466,6 +467,14 @@ describe('MoveQaLogFile, the relink after a .csv log was saved as a workbook', (
     const unknown = await store.dispatch(MoveQaLogFile, move(dealId, { name: 'No such log' }));
     expect(!unknown.ok && unknown.error.kind).toBe('notFound');
   });
+  it('is refused when the log was moved to another folder meanwhile', async () => {
+    const { f } = files();
+    const { store, dealId } = await make(f);
+    const folder = 'X:\\Deals\\Proseware\\Elsewhere';
+    expectOk(await store.dispatch(MoveQaLogFolder, { dealId, name: 'Lender A Q&A', folder }));
+    const stale = await store.dispatch(MoveQaLogFile, move(dealId, { folder: 'X:\\Deals\\Proseware\\Q&A' }));
+    expect(!stale.ok && stale.error.message).toBe('The linked Q&A log changed');
+  });
   it('is refused when another deal already uses the workbook', async () => {
     const { f } = files();
     const { store, dealId } = await make(f);
@@ -480,3 +489,21 @@ describe('MoveQaLogFile, the relink after a .csv log was saved as a workbook', (
     expect(!taken.ok && taken.error.message).toMatch(/already uses “Lender A Q&A \(2\).xlsx”/);
   });
 });
+
+describe('a .csv log with a retained edit still too young to read', () => {
+  const CSV_PATH = 'X:\\Deals\\Proseware\\Q&A\\Lender A Q&A.csv';
+  it('waits for the edit instead of saving the update as a workbook the edit could not be found beside', async () => {
+    const { f, saves } = files();
+    const young = { ...f, read: async (...args: Parameters<typeof f.read>) => {
+      const read = await f.read(...args);
+      return read.ok ? ok({ ...read.value, retainedRetryAfter: 60_000 }) : read;
+    } };
+    const { store, dealId } = await make(young, CSV_PATH);
+    const [first] = dealQuestions(store.get(), dealId);
+    await store.dispatch(SetResponse, { dealId, questionId: first.id, response: 'An answer to write' });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'retrying' });
+    expect(saves).toEqual([]);
+    expect(store.get().deals[dealId].qaLogs[0].file).toBe('Lender A Q&A.csv');
+  });
+});
+

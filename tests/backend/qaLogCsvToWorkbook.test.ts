@@ -92,6 +92,22 @@ describe.skipIf(!hasOffice)('a CSV log updated as a workbook', () => {
     expect(fs.readFileSync(path.join(folder, 'Log.csv'), 'utf8')).toBe('No.,Question\n1,Q?\n');
   }, processTimeout);
 
+  it('answers later and publishes nothing when the CSV is saved while the workbook is being made', async () => {
+    const folder = folderWith('Log.csv', 'No.,Question\n1,Q?\n');
+    const csv = path.join(folder, 'Log.csv');
+    const stamp = sha256(fs.readFileSync(csv));
+    const editing: Converter = Object.assign(Object.create(converter) as Converter, {
+      workbook: async (fods: string) => {
+        fs.writeFileSync(csv, 'No.,Question\n1,Q? saved meanwhile\n');
+        return converter.workbook!(fods);
+      },
+    });
+    const saved = await nodeQaLogs({ convert: editing })
+      .save({ ...where(folder, 'Log.csv'), sheet: CSV_SHEET, steps: [step(1, 1, 'x')], stamp });
+    expect(saved).toEqual({ ok: true, value: { status: 'later' } });
+    expect(names(folder)).toEqual(['Log.csv']);
+  }, processTimeout);
+
   it('answers later and writes nothing when the CSV changed since the stamp', async () => {
     const folder = folderWith('Log.csv', 'No.,Question\n1,Q?\n');
     const stamp = sha256(fs.readFileSync(path.join(folder, 'Log.csv')));

@@ -119,6 +119,7 @@ export const MoveQaLogFile = define({
     dealId: DealId,
     name: z.string().min(1).describe('The name of the linked log'),
     from: z.string().min(1).describe('The .csv file the log was linked to, which the move is refused without'),
+    folder: z.string().min(1).describe('The folder the log was linked in, which the move is refused without'),
     file: z.string().min(1).describe('The file name of the workbook, in the same folder'),
   }),
   targets: (_s, i) => [i.dealId],
@@ -127,7 +128,7 @@ export const MoveQaLogFile = define({
     const had = d.qaLogs.find((l) => l.name === input.name);
     if (!had) return fail(notFound('This deal has no log of that name', input.name));
     // the log may have been linked to another file while the workbook was being made
-    if (had.file !== input.from) return fail(rejected('The linked Q&A log changed'));
+    if (had.file !== input.from || had.folder !== input.folder) return fail(rejected('The linked Q&A log changed'));
     const taken = fileTaken(state, d.id, input.file, had.folder);
     if (taken) return fail(rejected(taken));
     const moved = QaLog.parse({ ...had, file: input.file });
