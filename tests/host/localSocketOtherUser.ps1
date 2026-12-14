@@ -34,12 +34,12 @@ try {
         throw 'The alternate-user pipe probe timed out.'
     }
     Write-Output $output.Result
-    if ($output.Result -notmatch 'Access denied by local pipe') {
-        throw "The probe did not report a denied pipe: $($output.Result)"
-    }
     Write-Output "alternate user probe finished after $($clock.ElapsedMilliseconds) ms"
     if ($child.ExitCode -ne 0) {
         throw "The alternate-user pipe probe failed with exit code $($child.ExitCode): $($errors.Result)"
+    }
+    if ($output.Result -notmatch 'Access denied by local pipe') {
+        throw "The probe did not report a denied pipe: $($output.Result)"
     }
     Write-Output 'Access denied for a different local user.'
 } finally {
