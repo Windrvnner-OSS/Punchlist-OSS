@@ -59,6 +59,8 @@ it('keeps the arrival description when a byte-identical copy is indexed at anoth
         val(await docs.index(dealId, pc.store.get().deals[dealId].folders));
         await docs.settled(dealId);
         await untilIndexed(pc, dealId);
+        // Indexing starts no check: the first pass screens the arrival, as a person's check would.
+        await (pc.backend.ai as typeof pc.backend.ai & { firstPass(id: string): Promise<unknown> }).firstPass(dealId);
         await pc.backend.idle();
       };
       put(vdr, `Financing/${LATEST}`, pdf(LATEST_TEXT));

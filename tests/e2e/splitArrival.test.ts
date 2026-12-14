@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { noted } from '../../src/ports/errorNotes';
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import fs from 'node:fs';
@@ -34,6 +35,8 @@ it('follows a document indexed on a joining PC during the first round', async ()
       const progress = await p.B.backend.docs.poll(p.dealId);
       return progress.ok && progress.value.done && (p.B.backend.docs as any).records(p.dealId).length === 3;
     });
+    // Indexing starts no check: the laptop's person runs the first pass over its new document.
+    void aiOf(p.B).firstPass(p.dealId).catch((error) => noted(error, 'a failure this test lets happen'));
     await a;
     await until('a PC to screen the amendment in the follow-up', () =>
       [...p.svcA.calls, ...p.svcB.calls].some((call) =>

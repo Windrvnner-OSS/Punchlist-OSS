@@ -776,8 +776,8 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       const a = aiOf(p.A).firstPass(p.dealId), b = aiOf(p.B).firstPass(p.dealId);
       await until('the round to be under way', () => turns(p.svcA).length + turns(p.svcB).length >= 1);
-      const { put, pdf } = await import('./kit'); const { startIndexing } = await import('../../src/app/indexing');
-      for (const [P, v] of [[p.A, 'vdr-A'], [p.B, 'vdr-B']] as const) { put(`${p.root}/${v}`, 'Side letter.pdf', pdf('Side letter to the credit agreement', 2)); await startIndexing(P.store, p.dealId, P.store.get().deals[p.dealId].folders); }
+      const { put, pdf, untilIndexed } = await import('./kit'); const { startIndexing } = await import('../../src/app/indexing');
+      for (const [P, v] of [[p.A, 'vdr-A'], [p.B, 'vdr-B']] as const) { put(`${p.root}/${v}`, 'Side letter.pdf', pdf('Side letter to the credit agreement', 2)); await startIndexing(P.store, p.dealId, P.store.get().deals[p.dealId].folders); await untilIndexed(P, p.dealId); void aiOf(P).firstPass(p.dealId).catch((error) => noted(error, 'a failure this test lets happen')); }
       await Promise.all([a, b]);
       await until('the side letter to be followed through', () => { p.net.now(); return logOf(p.sync.A, p.dealId).some((l) => l.done && (l.done.docs ?? []).length === 3); }, 30000);
       await allEnded(p);

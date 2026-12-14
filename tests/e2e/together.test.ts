@@ -81,6 +81,8 @@ describe('two PCs on one data room at once', () => {
     await Promise.all([startIndexing(A.store, dealId, A.store.get().deals[dealId].folders), startIndexing(B.store, dealId, B.store.get().deals[dealId].folders)]);
     await untilIndexed(A, dealId, undefined, 'the office to finish indexing');
     await untilIndexed(B, dealId, undefined, 'the laptop to finish indexing');
+    // Indexing starts no check: each PC runs the first pass a person's command would.
+    await Promise.all([A, B].map((pc) => (pc.backend.ai as unknown as { firstPass(id: string): Promise<unknown> }).firstPass(dealId)));
     // A PC can finish its share before the round watcher picks up a block released by the other PC.
     await until('the shared first pass to finish', async () => {
       const checked = await A.backend.ai.checked!(dealId);
