@@ -23,6 +23,7 @@ const config = {
   signIn: { ...control.signIn, sso: true, clientId: 'google-client' },
 };
 const AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth';
+const CLOUD = 'https://www.googleapis.com/auth/cloud-platform';
 const TOKEN = 'https://oauth2.googleapis.com/token';
 const open: (() => void)[] = [];
 afterEach(() => {
@@ -60,7 +61,7 @@ function setup(scenario: Scenario = {}) {
       const replaced = scenario.codeReply?.(attempt);
       if (replaced) return replaced;
       return Response.json({
-        access_token: 'access-1', token_type: 'Bearer', expires_in: 3599, scope: 'x',
+        access_token: 'access-1', token_type: 'Bearer', expires_in: 3599, scope: CLOUD,
         ...(scenario.firstRefreshToken === false ? {} : { refresh_token: 'refresh-1' }),
       });
     }
@@ -272,4 +273,67 @@ it('keeps what Google said about a code exchange it asks again for', async () =>
   } finally {
     installErrorNotes(undefined);
   }
+});
+
+// A service that says whether a retry may help (North's `is_retryable`) is believed over the status (#1662).
+const flagged = (status: number, retryable: boolean) => () => Response.json(
+  { error_type: 'rate_limit_error', message: 'slow down', is_retryable: retryable, request_id: 'req-1' }, { status });
+
+it('does not ask again for a code the service says may not be retried, whatever the status', async () => {
+  const { approve, requests, signin } = setup({ codeReply: flagged(429, false) });
+  expect((await signin.complete!((await approve()).href)).ok).toBe(false);
+  expect(requests).toHaveLength(1);
+});
+
+it('asks again for a code the service says may be retried, whatever the status', async () => {
+  const { approve, requests, signin } = setup({ codeReply: (n) => (n === 1 ? flagged(403, true)() : undefined) });
+  expectOk(await signin.complete!((await approve()).href));
+  expect(requests).toHaveLength(2);
+});
+
+it('ends a renewal the service says may not be retried, with a new approval link', async () => {
+  const { account, approve, requests, signin } = setup({ refresh: flagged(429, false) });
+  expectOk(await signin.complete!((await approve()).href));
+  await account.renew();
+  await new Promise((done) => setTimeout(done, 400));
+  expect(requests.filter((sent) => sent.get('grant_type') === 'refresh_token')).toHaveLength(1);
+});
+
+const named = {
+  'a Retry-After header': () => new Response('slow down', { status: 429, headers: { 'retry-after': '1' } }),
+  'details.retry_after_seconds': () => Response.json(
+    { error_type: 'rate_limit_error', is_retryable: true, details: { retry_after_seconds: 1 } }, { status: 429 }),
+};
+it.each(Object.entries(named))('waits the time the service names in %s before asking for the code again',
+  async (_name, busy) => {
+    const { approve, requests, signin } = setup({ codeReply: (n) => (n === 1 ? busy() : undefined) });
+    const started = Date.now();
+    expectOk(await signin.complete!((await approve()).href));
+    expect(requests).toHaveLength(2);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(950);
+  });
+
+const withScope = (scope?: string) => () => Response.json({
+  access_token: 'access-1', token_type: 'Bearer', expires_in: 3599, refresh_token: 'refresh-1',
+  ...(scope === undefined ? {} : { scope }),
+});
+
+it('refuses a sign-in whose granted scopes lack the one asked for, naming both', async () => {
+  const { approve, signin } = setup({ codeReply: withScope('openid email') });
+  const result = await signin.complete!((await approve()).href);
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain(`openid email`);
+  expect(JSON.stringify(result)).toContain(CLOUD);
+});
+
+it.each([`openid ${CLOUD}`, undefined])('accepts a code reply whose scope is %s', async (scope) => {
+  const { approve, signin } = setup({ codeReply: withScope(scope) });
+  expectOk(await signin.complete!((await approve()).href));
+});
+
+it('keeps the request id and error type a refusal names, for the person who has to trace it', async () => {
+  const { approve, signin } = setup({ codeReply: flagged(429, false) });
+  const text = JSON.stringify(await signin.complete!((await approve()).href));
+  expect(text).toContain('req-1');
+  expect(text).toContain('rate_limit_error');
 });

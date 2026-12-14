@@ -77,7 +77,8 @@ describe('a pasted callback address', () => {
     const p = pending();
     await p.linked;
     const state = p.seen.url!.searchParams.get('state');
-    const declined = `http://x.test/auth/callback?state=${state}&error=access_denied&error_description=Blocked+by+policy`;
+    const declined = `http://x.test/auth/callback?state=${state}&error=access_denied`
+      + '&error_description=Blocked+by+policy';
     expect(p.seen.submit!(declined)).toBe(true);
     await expect(p.result).rejects.toThrow('Sign-in was declined. access_denied: Blocked by policy');
   });

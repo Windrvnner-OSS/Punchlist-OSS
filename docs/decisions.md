@@ -926,6 +926,18 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#1662).
 - Decision: A Vertex AI or North code exchange answered with 408, 429 or 5xx, or not answered, is sent again with the
   same code up to `limits.aiRetries` times; a renewal answered the same way is retried without a new approval (#1662).
+- Decision: A refused account token request is retried only when the reply's boolean `is_retryable` says so; a reply
+  without it follows the status (408, 429, 5xx). This applies to code exchanges and renewals alike, so a renewal
+  marked not retryable ends with the provider's error instead of cycling (#1662).
+- Decision: A retried code exchange waits the time the service names (`Retry-After` or `details.retry_after_seconds`,
+  at most a minute), else the doubling wait. A renewal keeps the doubling wait (#1662).
+- Decision: Each refusal answered before a code exchange is sent again is kept in the failure log, with the
+  `request_id`, `error_type`, `trace_id` and `error_uri` it names (#1662).
+- Decision: A Vertex AI code reply that lists scopes must include the requested one; a reply with no `scope` is
+  accepted (#1662).
+- Decision: A declined sign-in callback keeps the provider's `error` and `error_description` (#1662).
+- Decision: North's token call sends `client_id` in the form body with no Basic header, and its `token` reply field
+  is not read; the app targets the deployed `/api/oauth/*` paths (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API

@@ -104,7 +104,10 @@ function refusalDetail(body: unknown): string {
   // North's error body names `error_code` and `message` instead (its token reference documents both shapes)
   const description = field('error_description') ?? nested ?? field('message');
   const code = refusalCode(body) ?? field('error_code');
-  return [code, typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
+  const text = [code, typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
+  const traced = ['error_type', 'request_id', 'trace_id', 'error_uri']
+    .flatMap((name) => (typeof field(name) === 'string' ? [`${name}=${field(name)}`] : []));
+  return traced.length ? `${text} (${traced.join(', ')})` : text;
 }
 
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
@@ -144,13 +147,13 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   });
 }
 
-/** Shares one callback between the local browser and pasted remote-browser addresses (#1875). */
-/** The provider's own refusal on the callback (RFC 6749 4.1.2.1: `error`, `error_description`), kept as it came (#1662). */
+/** The provider's own refusal on the callback (RFC 6749 4.1.2.1), kept as it came (#1662). */
 function declinedText(url: URL): string {
   const said = ['error', 'error_description'].map((name) => url.searchParams.get(name)).filter(Boolean);
   return said.length ? `Sign-in was declined. ${said.join(': ')}` : 'Sign-in was declined.';
 }
 
+/** Shares one callback between the local browser and pasted remote-browser addresses (#1875). */
 function authorizationCallback(path: string, state: string) {
   let deliver!: (result: Delivered) => void;
   let failed!: (reason: unknown) => void;

@@ -2,7 +2,9 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
 import { control } from '../control';
 import { redactedCause } from '../backend/requestDiagnostics';
-import { readTextKeepingRefusal } from '../backend/requestRetry';
+import {
+  readTextKeepingRefusal, retryAfterMs, retryDelayMs, RETRY_AFTER_MAX_MS,
+} from '../backend/requestRetry';
 import { accessToken, accountAccessError } from './accessToken';
 import { noted } from '../ports/errorNotes';
 import { RefreshUnavailable, type AccountFlow } from './accountHost';
@@ -19,6 +21,8 @@ export interface AccountFlowOptions {
   clientId: string;
   /** a secret issued with the client; Google's installed-app guide makes it optional, so it is sent only when set */
   clientSecret?: string;
+  /** a scope the code exchange's reply must grant when it lists scopes (Google guide, step 6) */
+  requiredScope?: string;
   /** how strictly a token reply is read: its token type and where a missing lifetime comes from */
   reply: Pick<Parameters<typeof accessToken>[1], 'bearer' | 'jwtExpiryFallback'>;
   fetch?: typeof fetch;
@@ -29,6 +33,7 @@ interface Tokens {
   refresh_token?: unknown;
   expires_in?: unknown;
   token_type?: unknown;
+  scope?: unknown;
 }
 
 const rotatedToken = (tokens: Tokens) =>
@@ -39,8 +44,7 @@ const rotatedToken = (tokens: Tokens) =>
  * installed-app and North's flows share it). A reply that names no new refresh token leaves the one just used in place.
  */
 export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
-  const { clientId, token: tokenUrl } = options;
-  const { clientSecret, fetch: go = fetch } = options;
+  const { clientId, clientSecret, token: tokenUrl, fetch: go = fetch } = options;
   const sender: TokenSender = { url: tokenUrl, clientId, clientSecret, go };
   const turn = {};
   let refreshToken: string | undefined;
@@ -60,6 +64,7 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
     }
     // The latest refresh token is kept; a reply that returns none leaves the one just used in place.
     const tokens: Tokens = body ?? {};
+    checkGranted(tokens, renewing ? undefined : options.requiredScope);
     refreshToken = rotatedToken(tokens) ?? (renewing ? fields.refresh_token : undefined);
     return accessToken(tokens, { ...options.reply, error: accountAccessError });
   }
@@ -99,6 +104,13 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
   };
 }
 
+/** A reply that lists the scopes granted (space-delimited, case-sensitive) must include the one asked for (#1662). */
+function checkGranted(tokens: { scope?: unknown }, required?: string): void {
+  if (!required || typeof tokens.scope !== 'string') return;
+  if (tokens.scope.split(' ').includes(required)) return;
+  throw new Error(`The account sign-in granted the scopes "${tokens.scope}" but not the requested scope ${required}`);
+}
+
 interface TokenSender {
   url: string;
   clientId: string;
@@ -111,6 +123,8 @@ interface TokenAnswer {
   status: number;
   /** the reply's JSON, or its text when it is not JSON */
   read: unknown;
+  /** the reply's headers, for a `Retry-After` wait */
+  headers: Headers;
   /** the request's form, so a refusal can remove the secrets the request sent */
   form: Record<string, string>;
 }
@@ -132,16 +146,14 @@ async function sendTokenRequest(
     throw redactedCause(error, tokenRequestSecrets(form));
   };
   const reply = await exchange(sender.go, sender.url, signal, form).catch(interrupted);
-  if (renewing && retryableStatus(reply.status)) {
-    // an outage's own words (its code and explanation) are kept for the failure log
-    const outage = await readTextKeepingRefusal(reply, !reply.ok, signal);
-    const secrets = tokenRequestSecrets(form);
-    throw new RefreshUnavailable(refusedRequest('The account sign-in service answered', reply.status, outage, secrets));
-  }
-  // A failed body read follows the same path as a failed exchange, not the token parser.
-  const raw = await reply.text().catch(interrupted);
+  // A refusal's words are kept even when its body cannot be read; a body failure follows the exchange failure path.
+  const raw = await readTextKeepingRefusal(reply, !reply.ok, signal).catch(interrupted);
   if (signal.aborted) interrupted();
-  return { ok: reply.ok, status: reply.status, read: jsonOrText(raw), form };
+  if (renewing && !reply.ok && mayRetry(reply.status, jsonOrText(raw))) {
+    throw new RefreshUnavailable(
+      refusedRequest('The account sign-in service answered', reply.status, raw, tokenRequestSecrets(form)));
+  }
+  return { ok: reply.ok, status: reply.status, read: jsonOrText(raw), headers: reply.headers, form };
 }
 
 /**
@@ -161,15 +173,36 @@ async function sendWithRetries(
       if (last || signal.aborted) throw error;
       noted(error, 'sending the account sign-in code exchange again');
     });
-    if (answer && (last || answer.ok || !retryableStatus(answer.status))) return answer;
+    if (answer && (last || answer.ok || !mayRetry(answer.status, answer.read))) return answer;
     // GAP B: what the service said before this retry stays in the failure log even if the next try succeeds
     if (answer) {
       const secrets = tokenRequestSecrets(answer.form);
       noted(refusedReply('The account sign-in service answered', answer.status, answer.read, secrets),
         'an account sign-in answer before the code exchange was sent again');
     }
-    await wait(control.timings.aiRetryWait * 2 ** attempt, undefined, { signal });
+    await wait(retryWait(answer, attempt), undefined, { signal });
   }
+}
+
+/**
+ * Whether a refused token request may be sent again: the reply's own boolean `is_retryable` when it has one (North's
+ * 403, 404, 422 and 429 bodies), else the status (#1662).
+ */
+function mayRetry(status: number, body: unknown): boolean {
+  const flag = (body as { is_retryable?: unknown } | null)?.is_retryable;
+  return typeof flag === 'boolean' ? flag : retryableStatus(status);
+}
+
+/**
+ * How long to wait before asking again: the time the service names (`Retry-After`, or North's
+ * `details.retry_after_seconds`), at most a minute as for model calls, else the doubling wait (#1662).
+ */
+function retryWait(answer: TokenAnswer | void, attempt: number): number {
+  const details = (answer?.read as { details?: { retry_after_seconds?: unknown } } | null)?.details;
+  const named = answer && (retryDelayMs(answer.headers) ?? retryAfterMs(details?.retry_after_seconds));
+  return named === undefined || named === null
+    ? control.timings.aiRetryWait * 2 ** attempt
+    : Math.min(named, RETRY_AFTER_MAX_MS);
 }
 
 /** A refresh the service could not answer now: an outage, a timeout or a rate limit (408, 429). */
