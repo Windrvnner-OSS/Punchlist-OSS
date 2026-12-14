@@ -22,7 +22,9 @@
  * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
  */
 import { openTalk } from './talkStore';
-import { RESULT_IN_MESSAGE, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
+import {
+  RESULT_IN_MESSAGE, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall,
+} from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
@@ -290,7 +292,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const retrieveResponse = (model: string) => async (id: string) =>
     parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
 
-  /** the ChatGPT route resends each call with the arguments as the model wrote them, so they are kept (chatgptTalk.ts) */
+  /** the ChatGPT route resends each call's arguments as the model wrote them (chatgptTalk.ts), so they are kept */
   const withWritten = (call: ToolCall, arguments_: unknown): ToolCall =>
     o.route === 'chatgpt' && typeof arguments_ === 'string' ? { ...call, raw: arguments_ } : call;
 
@@ -390,7 +392,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
-      const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE }));
+      const answer = (ids: string[]) => ids.map((id) => ({
+        id, text: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE,
+      }));
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);

@@ -408,7 +408,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       // every tool the model called on the turn before is answered first, as the API requires: with its result, or pointing to
       // the message, where the chat sends results that way (hybrid)
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
-      const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({ type: 'tool_result', tool_use_id: id, content: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE }));
+      const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({
+        type: 'tool_result', tool_use_id: id,
+        content: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE,
+      }));
       const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content: [...answered, ...docs, { type: 'text', text: input.prompt }] }];
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;

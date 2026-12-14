@@ -104,7 +104,9 @@ describe('the ChatGPT account route', () => {
     const { server, s } = service([{ calls }]);
     const turn = await s.converse!({ model: 'standard', prompt: 'hi', tools });
     expect(posts(server)[0].body).toMatchObject({
-      tools: [{ type: 'function', name: 'search', description: 'Search.', parameters: { type: 'object' }, strict: false }],
+      tools: [{
+        type: 'function', name: 'search', description: 'Search.', parameters: { type: 'object' }, strict: false,
+      }],
       tool_choice: 'auto', parallel_tool_calls: true,
     });
     expect(turn.calls).toEqual([
@@ -113,7 +115,7 @@ describe('the ChatGPT account route', () => {
     ]);
   });
 
-  it('answers each call on the next turn, before the new message, resending the arguments as the model wrote them', async () => {
+  it('answers each call on the next turn, before the new message, with the arguments as written', async () => {
     const { server, s } = service([{ calls }, { text: 'done' }]);
     const first = await s.converse!({ model: 'standard', prompt: 'hi', tools });
     const results = [{ id: 'call_a', text: 'found it' }];
