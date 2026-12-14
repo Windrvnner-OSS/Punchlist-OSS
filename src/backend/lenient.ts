@@ -47,12 +47,11 @@ export function readJson(reply: string, keys: string[], options: JsonReadOptions
     const v = parse(whole);
     if (Array.isArray(v)) return { [keys[0]]: v };
   }
-  let fallback: Record<string, unknown> | null = null;
+  // with no keys asked for, the first object is the answer
   for (const v of objectsIn(text, options)) {
-    if (keys.some((k) => k in v)) return v;
-    fallback ??= v;
+    if (!keys.length || keys.some((k) => k in v)) return v;
   }
-  return keys.length ? null : fallback;
+  return null;
 }
 
 export function json<Reply = Record<string, unknown>>(text: string, ...keys: string[]): Reply | null {
@@ -65,8 +64,15 @@ const fencedIn = (text: string) => {
   return [...fences].map((m) => m[1].trim()).filter(Boolean);
 };
 
-/** every object a reply holds, in the order `readJson` looks at them: its answer, and any aside in braces before it */
-export function objectsIn(text: string, { tailFirst = false }: JsonReadOptions = {}): Record<string, unknown>[] {
+/**
+ * Every object a reply holds, in the order `readJson` looks at them: its answer, and any aside in braces before it.
+ * Each slice is parsed only when it is reached, so a wider slice a reader never needed is never parsed, and a reply
+ * that was read leaves no failure in the log.
+ */
+export function* objectsIn(
+  text: string,
+  { tailFirst = false }: JsonReadOptions = {},
+): Generator<Record<string, unknown>> {
   const open = text.indexOf('{');
   const close = text.lastIndexOf('}');
   const throughLastBrace = open >= 0 && close > open ? [text.slice(open, close + 1)] : [];
@@ -77,7 +83,10 @@ export function objectsIn(text: string, { tailFirst = false }: JsonReadOptions =
     // A cutoff reader that drops the last row needs the incomplete tail, when there is one (#1162).
     ...(tailFirst ? [...throughEnd, ...throughLastBrace] : [...throughLastBrace, ...throughEnd]),
   ];
-  return candidates.filter((x, i, all) => all.indexOf(x) === i).map(parse).filter(isObject);
+  for (const candidate of new Set(candidates)) {
+    const value = parse(candidate);
+    if (isObject(value)) yield value;
+  }
 }
 
 /**
