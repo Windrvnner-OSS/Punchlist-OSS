@@ -335,32 +335,43 @@ export class StoreKeeper {
   private rememberDoc(fileId: string, doc: WantedDoc) {
     this.docsByFile.delete(fileId);
     this.docsByFile.set(fileId, doc);
-    for (const oldest of this.docsByFile.keys()) {
-      if (this.docsByFile.size <= this.limit) break;
-      this.docsByFile.delete(oldest);
+    this.prune(this.docsByFile);
+  }
+
+  /** the newest twice-the-store's-limit entries stay: a call that still holds an id outlasts a full store's rotation */
+  private prune(held: Map<string, unknown>) {
+    for (const oldest of held.keys()) {
+      if (held.size <= this.limit * 2) break;
+      held.delete(oldest);
     }
+  }
+
+  private currentId(fileId: string): string {
+    const next = this.renamed.get(fileId);
+    return next === undefined ? fileId : this.currentId(next);
   }
 
   /**
    * #411: the service no longer holds these files, though a call still sends them. Each one this process knows the
-   * document of is found in the store again (another PC may have uploaded it) or uploaded from the document. Goes
-   * over the limit by the files restored; later use takes the oldest out. Returns each given id's id now; an id with
-   * no known document is left out.
+   * document of is found in the store again (another PC may have uploaded it) or uploaded from the document. Nothing
+   * is taken out of the store. Returns each given id's id now; an id with no known document is left out.
    */
   restore(fileIds: string[], model?: string): Promise<Map<string, string>> {
     return this.serial(async () => {
-      const current = (id: string) => this.renamed.get(id) ?? id;
       const docs = new Map(fileIds.flatMap((id) => {
-        const doc = this.docsByFile.get(current(id));
+        const doc = this.docsByFile.get(this.currentId(id));
         return doc ? [[id, doc] as const] : [];
       }));
       if (!docs.size) return new Map<string, string>();
-      await this.look(model);
+      const listed = await this.providerCall(() => this.svc.list(), model);
       const now = new Map<string, string>();
       for (const [old, doc] of docs) {
-        const held = this.kept.get(this.key(doc));
-        const fileId = held?.fileId ?? await this.uploadAgain(doc, model);
+        const there = listed.find((f) => f.name === this.uploadName(doc));
+        const fileId = there?.id ?? await this.uploadAgain(doc, model);
+        this.kept.set(this.key(doc), { fileId, usedAt: this.clock() });
+        this.dirty = true;
         this.renamed.set(old, fileId);
+        this.prune(this.renamed);
         this.rememberDoc(fileId, doc);
         now.set(old, fileId);
       }
@@ -370,11 +381,10 @@ export class StoreKeeper {
 
   private async uploadAgain(doc: WantedDoc, model?: string): Promise<string> {
     const source = await doc.renew?.() ?? doc;
-    await presentWanted([source], () => true);   // finds where this PC holds the document, as `ensure` does before a read
+    const [present] = await presentWanted([source], () => true);   // as `ensure` does before a read
+    if (!present) throw new MissingSourceRead(source.name);
     const result = await this.upload(this.uploadName(doc), await source.read(), model);
     if (!result.ok) throw result.error;
-    this.kept.set(this.key(doc), { fileId: result.fileId, usedAt: this.clock() });
-    this.dirty = true;
     return result.fileId;
   }
 

@@ -4,6 +4,7 @@
  * app uploads it again and repeats the call once (#411). Nothing is deleted to make room.
  */
 import { chained } from '../domain/errors';
+import { errorText } from '../domain/result';
 import type { ModelService, ModelUpload } from './service';
 import type { StoreKeeper } from './storeKeeper';
 
@@ -22,17 +23,24 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
   /** a transcript's id as a caller still holds it, to the id it has after being uploaded again */
   const moved = new Map<string, string>();
   const current = (id: string): string => moved.has(id) ? current(moved.get(id)!) : id;
-  async function restoreAll(ids: string[], model: string): Promise<Map<string, string>> {
-    const now = await keeper.restore(ids.filter((id) => !transcripts.has(id)), model);
-    for (const id of ids) {
-      const file = transcripts.get(id);
-      if (!file) continue;
-      const fresh = await service.upload!(file);
+  /** transcripts being uploaded again: calls that lose the same one together share the one upload */
+  const uploading = new Map<string, Promise<string>>();
+  function uploadAgain(id: string, file: ModelUpload): Promise<string> {
+    const going = uploading.get(id) ?? service.upload!(file).then((fresh) => {
       transcripts.delete(id);
       transcripts.set(fresh, file);
       moved.set(id, fresh);
-      now.set(id, fresh);
-    }
+      return fresh;
+    }).finally(() => uploading.delete(id));
+    uploading.set(id, going);
+    return going;
+  }
+  async function restoreAll(ids: string[], model: string): Promise<Map<string, string>> {
+    const now = await keeper.restore(ids.filter((id) => !transcripts.has(id)), model);
+    const lost = ids.filter((id) => transcripts.has(id));
+    if (!lost.length) return now;
+    const stored = new Set((await service.list()).map((f) => f.id));
+    for (const id of lost.filter((held) => !stored.has(held))) now.set(id, await uploadAgain(id, transcripts.get(id)!));
     return now;
   }
   /** run the call; if the service lost a file it sends, put the files back and run it again, once */
@@ -46,7 +54,10 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
       try {
         restored = await restoreAll(files, input.model);
       } catch (restoreError) {
-        throw chained(`A file the service lost could not be uploaded again: ${(restoreError as Error).message}`, error);
+        throw chained(
+          `${(restoreError as Error).message} (the file could not be uploaded again after: ${errorText(error)})`,
+          restoreError,
+        );
       }
       if (!restored.size) throw error;
       return run({ ...input, files: files.map((id) => restored.get(id) ?? id) });
@@ -72,8 +83,10 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
       }
       if (key === 'remove' && target.remove) {
         return async (id: string) => {
-          await target.remove(id);
-          transcripts.delete(current(id));
+          const held = current(id);
+          await target.remove(held);
+          transcripts.delete(held);
+          for (const [was, now] of moved) if (now === held) moved.delete(was);
         };
       }
       const value: unknown = Reflect.get(target, key, target);

@@ -21,6 +21,49 @@ function setup(limit = 3) {
 }
 
 describe('a stored file the service lost is restored from its document', () => {
+  it('still restores a file after more documents than the store holds have rotated through', async () => {
+    const { svc, keeper } = setup(2);
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    for (const n of [2, 3, 4]) await keeper.ensure([doc(n)]);
+    expect(svc.files.has(old)).toBe(false);                       // rotated out of the store by use of other documents
+    expect((await keeper.restore([old])).get(old)).toBeDefined();
+  });
+
+  it('follows an id through two replacements', async () => {
+    const { svc, keeper } = setup();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    svc.files.delete(old);
+    const second = (await keeper.restore([old])).get(old)!;
+    svc.files.delete(second);
+    const third = (await keeper.restore([old])).get(old)!;
+    expect(svc.files.has(third)).toBe(true);
+    expect(svc.uploads).toBe(3);
+  });
+
+  it('removes nothing from the store, not even a duplicate copy of another document', async () => {
+    const { svc, keeper } = setup(5);
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    const other = `${id(2)}__Document 2.pdf`;
+    await svc.upload({ name: other, bytes: new Uint8Array([1]) });
+    await svc.upload({ name: other, bytes: new Uint8Array([1]) });
+    svc.files.delete(old);
+    await keeper.restore([old]);
+    expect(svc.removed).toEqual([]);
+  });
+
+  it('does not upload a document the presence check says is gone from this PC', async () => {
+    const { svc, keeper } = setup();
+    let here = true;
+    const confirm = async (ids: readonly string[]) => here
+      ? { present: [...ids], missing: [] }
+      : { present: [], missing: ids.map((docId) => ({ docId, reason: 'gone' })) };
+    const { [id(1)]: old } = await keeper.ensure([{ ...doc(1), confirm }]);
+    here = false;
+    svc.files.delete(old);
+    await expect(keeper.restore([old])).rejects.toThrow(/left this PC's copy/);
+    expect(svc.uploads).toBe(1);
+  });
+
   it('uploads the document again and names the new id', async () => {
     const { svc, keeper } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
@@ -31,7 +74,7 @@ describe('a stored file the service lost is restored from its document', () => {
     expect(svc.uploads).toBe(2);
   });
 
-  it('goes over the limit by one rather than taking another file out', async () => {
+  it('takes no other file out to make room', async () => {
     const { svc, keeper } = setup(2);
     const ids = await keeper.ensure([doc(1), doc(2)]);
     svc.files.delete(ids[id(1)]);

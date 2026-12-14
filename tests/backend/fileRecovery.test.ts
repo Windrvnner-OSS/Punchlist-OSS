@@ -71,9 +71,10 @@ describe('a file North no longer holds is uploaded again', () => {
     } }]);
     lose(north, old);
     readable = false;
-    await expect(svc.complete({ model: 'fast', prompt: 'q', files: [old] })).rejects.toMatchObject({
-      message: expect.stringContaining('staged copy is gone'), cause: { northCode: 'FILE_NOT_FOUND' },
-    });
+    const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
+    expect(error).toMatchObject({ message: expect.stringContaining('staged copy is gone') });
+    expect((error as Error).message).toContain('FILE_NOT_FOUND');            // what North had said stays in the text
+    expect(((error as Error).cause as Error).message).toContain('staged copy is gone');
   });
 
   it('repeats only once: a second miss is raised', async () => {
@@ -106,6 +107,30 @@ describe('a compacted agent transcript North no longer holds', () => {
     await svc.remove!(dropped);
     await expect(svc.complete({ model: 'fast', prompt: 'q', files: [dropped] }))
       .rejects.toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
+  });
+});
+
+describe('a transcript that two calls lose together', () => {
+  it('is uploaded once, and the copy that replaced it is the one a removal takes out', async () => {
+    const { north, svc } = await setUp();
+    const old = await svc.upload!({ name: 'transcript-c.txt', bytes: new TextEncoder().encode('t'), transcript: true });
+    lose(north, old);
+    await Promise.all([
+      svc.complete({ model: 'fast', prompt: 'a', files: [old] }),
+      svc.complete({ model: 'fast', prompt: 'b', files: [old] }),
+    ]);
+    expect(north.files.size).toBe(1);
+    await svc.remove!(old);
+    expect(north.files.size).toBe(0);
+  });
+
+  it('is not uploaded again when it is still there and only a document was lost', async () => {
+    const { north, keeper, svc } = await setUp();
+    const kept = await svc.upload!({ name: 'transcript-d.txt', bytes: new TextEncoder().encode('t'), transcript: true });
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    await svc.complete({ model: 'fast', prompt: 'a', files: [old, kept] });
+    expect([...north.files.values()].filter((f) => f.filename === 'transcript-d.txt')).toHaveLength(1);
   });
 });
 
