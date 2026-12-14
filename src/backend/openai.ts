@@ -41,7 +41,7 @@ import {
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
-import { compactionField, seededInput } from './responsesCompaction';
+import { compactionField, responsesChat } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
 
@@ -387,12 +387,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const before = last ? pending.get(last) ?? await calledIn(last) : [];
       const tools = input.tools?.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false }));
       let r: Awaited<ReturnType<typeof respond>>;
-      // a new conversation starts with the instructions and the earlier chat, which the server may compact
-      const opening = last ? [] : [
-        ...(input.system ? [{ role: 'system', content: input.system }] : []),
-        ...(input.earlier ? seededInput(input.earlier) : []),
-      ];
-      const threshold = !last && input.earlier?.length ? input.compactAt : last ? thresholds.get(last) : undefined;
+      const { opening, threshold } = responsesChat(input, last, thresholds);
       const results = answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text }));
       try {
         r = await respond({

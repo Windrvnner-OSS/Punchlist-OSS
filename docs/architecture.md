@@ -232,13 +232,16 @@ Whole PDFs and files passed by provider file ID go in dedicated attachment parts
 the system rule identifies their contents as data. Names and paths in document listings label sources for citation
 and navigation. The rule treats those labels as data too.
 
-A new conversation is sent the chat's earlier messages as messages (`earlier`), never as an uploaded file. A service
-with `compaction: 'server'` compacts them itself: the Claude API and Bedrock through `context_management`
-(`claudeCompaction.ts`), and the Responses API through `compact_threshold` (`responsesCompaction.ts`). Other services
-are sent the text, shortened first when the chat passes `limits.compactAt`: the fast model summarizes the older
-messages and the last `limits.chatKeepPercent` of the chat is kept as written (`chatSummary.ts`,
-`KeptConversation.planEarlier`). Earlier assistant replies are fenced because they can repeat source text. The
-search tool's `chat` target searches the whole saved chat.
+A service with `compaction: 'server'` is sent the chat's earlier messages as separate messages (`earlier`) and
+compacts a long chat itself: the Claude API, Bedrock and Claude on Google Cloud through `context_management`
+(`claudeCompaction.ts`; Bedrock takes the beta in the body, Google Cloud in the `anthropic-beta` header), and the
+Responses API through `compact_threshold` (`responsesCompaction.ts`). The edit is sent only for a chat of at least
+`LOWEST_TRIGGER` tokens. Other services are sent the text in the prompt, shortened first when the chat does not fit
+`limits.compactAt` with the question and instructions: the fast model summarizes the older messages and the last
+`limits.chatKeepPercent` of the chat is kept as written (`chatSummary.ts`, `KeptConversation.planEarlier`). A server
+route is shortened the same way when the chat passes `limits.compactShare` of the input limit. Earlier assistant
+replies are fenced because they can repeat source text. The search tool's `chat` target searches the whole saved
+chat.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
 its target lists first as a shared prefix, followed by the arrivals and question.

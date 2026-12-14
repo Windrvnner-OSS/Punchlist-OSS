@@ -43,9 +43,9 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     list: documents.list,
     remove: documents.remove,
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
-    // Bedrock documents compaction on InvokeModel (AWS user guide, claude-messages-compaction); Anthropic's compaction
-    // page lists Google Cloud but no Google page gives its request shape, so Vertex takes the app summary
-    compaction: o.route.provider === 'bedrock' ? 'server' as const : undefined,
+    // Bedrock takes the beta in the InvokeModel body (AWS user guide, claude-messages-compaction); Google-managed
+    // Claude on Google Cloud takes it in the `anthropic-beta` header of `:rawPredict` (Anthropic's beta headers page)
+    compaction: 'server' as const,
     messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
       const { model, ...payload } = input;
       return request<Anthropic.Message>(o, model, payload);
@@ -80,12 +80,13 @@ function endpointAndBody(o: CloudClaudeOptions, model: string, payload: object, 
   const root = o.address.replace(/\/$/, '');
   const version = VERSIONS[o.route.provider];
   const modelId = encodeURIComponent(model);
-  const messages = { ...payload, anthropic_version: version };
   if (o.route.provider === 'vertex') {
+    const { anthropic_beta: betas, ...rest } = payload as { anthropic_beta?: string[] };
     const path = count ? 'count-tokens' : modelId;
-    const body = JSON.stringify(count ? { ...payload, model } : messages);
-    return { url: new URL(`${root}/${path}:rawPredict`), body };
+    const body = JSON.stringify(count ? { ...rest, model } : { ...rest, anthropic_version: version });
+    return { url: new URL(`${root}/${path}:rawPredict`), body, betas };
   }
+  const messages = { ...payload, anthropic_version: version };
   const path = count ? 'count-tokens' : 'invoke';
   const body = count ? bedrockCountBody(messages) : messages;
   return { url: new URL(`${root}/model/${modelId}/${path}`), body: JSON.stringify(body) };
@@ -96,8 +97,11 @@ function bedrockCountBody(messages: object) {
   return { input: { invokeModel: { body } } };
 }
 
-function authHeaders(route: Route, url: URL, body: string, credential: Credential): Headers {
-  const headers = { 'content-type': 'application/json', accept: 'application/json' };
+function authHeaders(route: Route, url: URL, body: string, credential: Credential, betas?: string[]): Headers {
+  const headers = {
+    'content-type': 'application/json', accept: 'application/json',
+    ...(betas?.length ? { 'anthropic-beta': betas.join(',') } : {}),
+  };
   if (route.provider === 'bedrock' && credential.kind === 'sso') {
     const role = JSON.parse(credential.token) as aws4.Credentials;
     const signed = aws4.sign({
@@ -162,11 +166,11 @@ function readCloudText(reply: Response, provider: Route['provider'], signal: Abo
 }
 
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
-  const { url, body } = endpointAndBody(o, model, payload, count);
+  const { url, body, betas } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
   return retrying(async () => {
     const credential = await credentialFrom(o.key);
-    const headers = authHeaders(o.route, url, body, credential);
+    const headers = authHeaders(o.route, url, body, credential, betas);
     const secrets = secretsOf(credential);
     const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
     if (!reply) {

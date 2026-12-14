@@ -9,7 +9,8 @@ import type { Earlier, TokenUse } from './service';
 
 export const COMPACTION_BETA = 'compact-2026-01-12';
 /** the lowest trigger the API accepts for this kind of compaction */
-const LOWEST_TRIGGER = 50_000;
+/** the least the API accepts as a trigger (tokens) */
+export const LOWEST_TRIGGER = 50_000;
 /** said first when a chat's first message is the model's, since the API's first message is the person's */
 const CHAT_BEGINS = 'The earlier conversation begins here.';
 

@@ -87,6 +87,26 @@ describe('a new chat conversation on the Claude API', () => {
   });
 });
 
+describe('a new chat conversation on Google Cloud (Google managed)', () => {
+  it('carries the beta in the anthropic-beta header, not the body, with the compaction edit in the body', async () => {
+    const seen: { body: Record<string, unknown>; beta: string | null }[] = [];
+    const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ body: JSON.parse(String(init?.body)), beta: new Headers(init?.headers).get('anthropic-beta') });
+      return Response.json({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 5, output_tokens: 1 } });
+    }) as typeof globalThis.fetch;
+    const service = cloudClaudeService({
+      route: { provider: 'vertex' }, address: 'https://cloud.example/models',
+      key: tokenHolder({ waitMs: 100, token: 'a-key' }), models: { fast: 'f', standard: 's', thorough: 't' },
+      fetch, retryMs: 1,
+    });
+    await service.converse!({ model: 'fast', prompt: 'q', earlier, compactAt: 125_000 });
+    expect(seen[0].beta).toBe('compact-2026-01-12');
+    expect(seen[0].body.anthropic_beta).toBeUndefined();
+    expect(seen[0].body.anthropic_version).toBe('vertex-2023-10-16');
+    expect(seen[0].body.context_management).toBeDefined();
+  });
+});
+
 describe('a new chat conversation on Bedrock', () => {
   it('carries the beta and the compaction edit in the InvokeModel body', async () => {
     const bodies: Record<string, unknown>[] = [];
@@ -157,9 +177,9 @@ describe('which Claude routes compact on the provider’s side', () => {
     models: { fast: 'f', standard: 's', thorough: 't' },
   });
 
-  it('the Claude API and Bedrock do; Vertex takes the app’s own summary until Google documents compaction', () => {
+  it('the Claude API, Bedrock and Google Cloud do', () => {
     expect(claudeService({ key: 'test', models: claudeTiers }).compaction).toBe('server');
     expect(cloud('bedrock').compaction).toBe('server');
-    expect(cloud('vertex').compaction).toBeUndefined();
+    expect(cloud('vertex').compaction).toBe('server');
   });
 });

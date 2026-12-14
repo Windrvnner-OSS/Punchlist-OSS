@@ -886,10 +886,21 @@ describe('a kept conversation', () => {
     const history = said(['What is the lock-up?']);
     val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
     expect(s.turns[2].earlier).toEqual(history);
-    expect(s.turns[2].compactAt).toBe(20_000);
+    // a short chat is sent as messages only: a model that does not support compaction is not asked for it
+    expect(s.turns[2].compactAt).toBeUndefined();
     expect(s.turns[2].prompt).not.toContain('Earlier in this conversation:');
     expect(s.turns[3].earlier).toBeUndefined();                       // the conversation keeps it: not sent again
     expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
+  });
+
+  it('a long chat sent to a service that compacts itself carries the threshold', async () => {
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    const history = said(Array.from({ length: 1000 }, (_v, i) => `Question number ${i + 1} about the facility?`));
+    s.svc.inputLimit = () => 1_000_000;
+    val(await s.ai.answer(ask('And the last one?', { history })));
+    expect(s.turns[0].earlier).toHaveLength(2000);
+    expect(s.turns[0].compactAt).toBe(20_000);
   });
 
   it('a conversation the service lost, or one on another model, starts again from the earlier chat', async () => {
@@ -956,6 +967,16 @@ describe('a kept conversation', () => {
       expect(result.ok).toBe(false);
       expect(JSON.stringify(result)).toContain('Cannot summarize the earlier conversation with fast');
       expect(s.turns).toHaveLength(0);
+    });
+
+    it('counts the question with the chat, so a chat that fits alone is summarized when they do not', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const mid = said(Array.from({ length: 150 }, (_v, i) => `Question number ${i + 1} about the facility?`));
+      val(await s.ai.answer(ask('A short question?', { history: mid })));
+      expect(s.calls.filter(isSummary)).toHaveLength(0);
+      const big = `${'The lenders step in when the facility defaults and the sponsor does not cure it. '.repeat(700)}?`;
+      val(await s.ai.answer(ask(big, { history: mid })));
+      expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
     });
 
     it('sends a short chat as it is, with no summary call', async () => {

@@ -19,6 +19,7 @@ import { estimateTokens, RequestCount } from './agentBudget';
 import { withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 import { answerHistory } from './fencedPrompts';
+import { LOWEST_TRIGGER } from './claudeCompaction';
 import { SUMMARY_LABEL, splitEarlier, summarizeOlder } from './chatSummary';
 
 /**
@@ -200,7 +201,7 @@ export class KeptConversation {
    * once per run; the full chat stays saved. A service that compacts on its own side is sent the whole chat unless it
    * would not fit the input at all.
    */
-  async planEarlier(): Promise<void> {
+  async planEarlier(turn: Turn, system: string): Promise<void> {
     const { kit, question } = this.run;
     const all = question.earlier;
     if (this.planned || !all?.length) return;
@@ -208,7 +209,10 @@ export class KeptConversation {
       ? (this.inputLimit * control.limits.compactShare) / 100
       : this.compactAt(question.model);
     const { older, recent } = splitEarlier(all, control.limits.chatKeepPercent);
-    if (estimateTokens(answerHistory(all)) <= limit || !older.length) {
+    // the chat shares the request with the instructions, the question and the documents, so it gets what they leave
+    const earlierTokens = estimateTokens(answerHistory(all));
+    const rest = this.fixedTokens(turn, system) - earlierTokens;
+    if (earlierTokens <= limit - rest || !older.length) {
       this.planned = all;
       return;
     }
@@ -222,7 +226,7 @@ export class KeptConversation {
     const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
     if (turn.compact) await this.fit(turn, system);
     else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.release();
-    if (!this.id) await this.planEarlier();
+    if (!this.id) await this.planEarlier(turn, system);
     const fresh = !this.id;
     const now = JSON.stringify(turn.files);
     const message = this.message(turn, fresh, now);
@@ -309,7 +313,7 @@ export class KeptConversation {
     const now = JSON.stringify(turn.files);
     if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
     this.release();
-    await this.planEarlier();
+    await this.planEarlier(turn, system);
     const freshSize = () => systemTokens(system) + this.messageTokens(this.message(turn, true, now));
     const fresh = freshSize();
     if (fresh < trigger) return;
@@ -403,7 +407,9 @@ export class KeptConversation {
     const { kit, question } = this.run;
     const earlier = this.earlierNow();
     if (!fresh || !kit.serverCompaction || !earlier?.length) return {};
-    return { earlier, compactAt: this.compactAt(question.model) };
+    // below the least trigger the API takes there is nothing to compact, and a model without compaction would refuse it
+    const long = estimateTokens(answerHistory(earlier)) >= LOWEST_TRIGGER;
+    return { earlier, ...(long ? { compactAt: this.compactAt(question.model) } : {}) };
   }
 
   /**
