@@ -280,6 +280,7 @@ const flagged = (status: number, retryable: boolean) => () => Response.json(
   {
     error_type: 'rate_limit_error', message: 'slow down', is_retryable: retryable, request_id: 'req-1',
     trace_id: 'trace-9', error_uri: 'https://example.test/errors/1',
+    status_code: 429, details: { retry_after_seconds: 0 },
   }, { status });
 
 it('does not ask again for a code the service says may not be retried, whatever the status', async () => {
@@ -340,6 +341,9 @@ it('keeps the request id and error type a refusal names, for the person who has 
   expect(text).toContain('req-1');
   expect(text).toContain('rate_limit_error');
   expect(text).toContain('trace-9');
+  expect(text).toContain('is_retryable=false');
+  expect(text).toContain('status_code=429');
+  expect(text).toContain('retry_after_seconds');
   expect(text).toContain('https://example.test/errors/1');
 });
 

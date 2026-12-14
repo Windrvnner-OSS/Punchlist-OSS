@@ -189,7 +189,7 @@ async function sendWithRetries(
       noted(error, 'sending the account sign-in code exchange again');
     });
     if (answer && (last || answer.ok || !mayRetry(answer.status, answer.read))) return answer;
-    // GAP B: what the service said before this retry stays in the failure log even if the next try succeeds
+    // what the service said before this retry stays in the failure log even if the next try succeeds
     if (answer) {
       const secrets = tokenRequestSecrets(answer.form);
       noted(refusedReply('The account sign-in service answered', answer.status, answer.read, secrets),

@@ -96,6 +96,9 @@ function providerFields(body: object, secrets: string[]) {
   };
 }
 
+/** a refusal field as text: strings as they are, numbers, booleans and objects as JSON */
+const shown = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
+
 /** the provider's error code, then its description, as one piece of text */
 function refusalDetail(body: unknown): string {
   const field = (name: string) => (body as Record<string, unknown> | null | undefined)?.[name];
@@ -105,8 +108,8 @@ function refusalDetail(body: unknown): string {
   const description = field('error_description') ?? nested ?? field('message');
   const code = refusalCode(body) ?? field('error_code');
   const text = [code, typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
-  const traced = ['error_type', 'request_id', 'trace_id', 'error_uri']
-    .flatMap((name) => (typeof field(name) === 'string' ? [`${name}=${field(name)}`] : []));
+  const traced = ['error_type', 'request_id', 'trace_id', 'error_uri', 'status_code', 'is_retryable', 'details']
+    .flatMap((name) => (field(name) === undefined || field(name) === null ? [] : [`${name}=${shown(field(name))}`]));
   return traced.length ? `${text} (${traced.join(', ')})` : text;
 }
 
