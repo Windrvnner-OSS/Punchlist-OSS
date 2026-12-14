@@ -126,8 +126,8 @@ export interface ToolCall {
   /** the arguments exactly as the model wrote them, resent as they were when the service takes the call back */
   raw?: string;
 }
-/** what answers a tool call whose result goes in the next message instead (hybrid mode) */
-export const RESULT_IN_MESSAGE = 'Its result is in the message that follows.';
+/** what answers a tool call that was given no result, as both tool APIs need every call answered */
+export const NO_RESULT = 'No result.';
 export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';

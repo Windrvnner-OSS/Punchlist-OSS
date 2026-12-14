@@ -125,7 +125,7 @@ describe('the ChatGPT account route', () => {
       { type: 'function_call', call_id: 'call_a', name: 'search', arguments: calls[0].arguments },
       { type: 'function_call_output', call_id: 'call_a', output: 'found it' },
       { type: 'function_call', call_id: 'call_b', name: 'read', arguments: calls[1].arguments },
-      { type: 'function_call_output', call_id: 'call_b', output: 'Its result is in the message that follows.' },
+      { type: 'function_call_output', call_id: 'call_b', output: 'No result.' },
     ]);
     expect(input[5]).toMatchObject({ role: 'user' });
   });

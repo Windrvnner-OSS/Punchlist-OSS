@@ -23,7 +23,7 @@
  */
 import { openTalk } from './talkStore';
 import {
-  RESULT_IN_MESSAGE, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall,
+  NO_RESULT, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall,
 } from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
@@ -392,12 +392,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // and sends only what is new, and the system prompt goes in as the first turn's opening message, since `instructions`
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
     // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
-    // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
+    // first, as both APIs require: with its result, or a plain note when it has none.
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
       const answer = (ids: string[]) => ids.map((id) => ({
-        id, text: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE,
+        id, text: input.results?.find((x) => x.id === id)?.text || NO_RESULT,
       }));
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
