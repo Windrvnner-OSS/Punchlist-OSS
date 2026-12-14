@@ -23,6 +23,8 @@ export interface AccountFlowOptions {
   clientSecret?: string;
   /** a scope the code exchange's reply must grant when it lists scopes (Google guide, step 6) */
   requiredScope?: string;
+  /** a text field the service documents as required in every 200 reply (North's `token`) */
+  requiredReplyField?: string;
   /** how strictly a token reply is read: its token type and where a missing lifetime comes from */
   reply: Pick<Parameters<typeof accessToken>[1], 'bearer' | 'jwtExpiryFallback'>;
   fetch?: typeof fetch;
@@ -64,7 +66,7 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
     }
     // The latest refresh token is kept; a reply that returns none leaves the one just used in place.
     const tokens: Tokens = body ?? {};
-    checkGranted(tokens, renewing ? undefined : options.requiredScope);
+    checkReply(tokens, options, renewing);
     refreshToken = rotatedToken(tokens) ?? (renewing ? fields.refresh_token : undefined);
     return accessToken(tokens, { ...options.reply, error: accountAccessError });
   }
@@ -109,6 +111,19 @@ function checkGranted(tokens: { scope?: unknown }, required?: string): void {
   if (!required || typeof tokens.scope !== 'string') return;
   if (tokens.scope.split(' ').includes(required)) return;
   throw new Error(`The account sign-in granted the scopes "${tokens.scope}" but not the requested scope ${required}`);
+}
+
+/** What the service documents about every 200 reply: its required field, and for a code exchange its granted scope. */
+function checkReply(tokens: Tokens, options: AccountFlowOptions, renewing: boolean): void {
+  checkGranted(tokens, renewing ? undefined : options.requiredScope);
+  if (options.requiredReplyField) requireField(tokens, options.requiredReplyField, renewing);
+}
+
+/** A 200 reply must carry the field its documentation marks required; a renewal without it is retried (#1662). */
+function requireField(tokens: Tokens, name: string, renewing: boolean): void {
+  if (typeof (tokens as Record<string, unknown>)[name] === 'string') return;
+  const missing = new Error(`The account sign-in reply had no \`${name}\` field`);
+  throw renewing ? new RefreshUnavailable(missing) : missing;
 }
 
 interface TokenSender {

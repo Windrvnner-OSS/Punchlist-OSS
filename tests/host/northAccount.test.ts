@@ -49,6 +49,8 @@ interface Scenario {
   brokenBodies?: number;
   emptyReplies?: number;
   omitRotation?: boolean;
+  /** a 200 reply without North's required `token` field */
+  noIdToken?: boolean;
   onRefresh?: (number: number, signal: AbortSignal) => void | Promise<void>;
 }
 
@@ -110,7 +112,7 @@ function tokenFaultOrUnrotatedReply(scenario: Scenario, jwt: string, grant: stri
     return Response.json({ error: 'invalid_grant', error_description: 'test-code' }, { status: 400 });
   }
   if (grant === 'refresh_token' && scenario.omitRotation) {
-    return Response.json({ access_token: jwt, expires_in: scenario.lifetime });
+    return Response.json({ access_token: jwt, token: 'id-token', expires_in: scenario.lifetime });
   }
 }
 
@@ -142,7 +144,8 @@ function tokenEndpoint(scenario: Scenario, jwt: string, authorizationLink: () =>
     if (reply) return reply;
     latestRefresh = `refresh-${grants.length}`;
     return Response.json({
-      access_token: jwt, refresh_token: latestRefresh, expires_in: scenario.lifetime,
+      access_token: jwt, ...(scenario.noIdToken ? {} : { token: 'id-token' }),
+      refresh_token: latestRefresh, expires_in: scenario.lifetime,
     });
   };
   return { fetcher, grants };
@@ -474,3 +477,10 @@ it('bounds a hung refresh without waiting for the browser deadline', async () =>
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 export const keepDefaultDeadlines = true;
+
+it('refuses a 200 reply that lacks the `token` field North documents as required', async () => {
+  const { signin, start } = setup({ noIdToken: true });
+  const result = await signin.complete!((await start()).href);
+  expect(result.ok).toBe(false);
+  expect(JSON.stringify(result)).toContain('token');
+});

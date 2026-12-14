@@ -16,6 +16,7 @@ export function northSignIn({ origin, clientId, fetch }: NorthOptions): AccountF
     },
     token: new URL('/api/oauth/token', origin).href,
     clientId,
+    requiredReplyField: 'token',
     reply: { bearer: 'optional', jwtExpiryFallback: true },
     fetch,
   });

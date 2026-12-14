@@ -936,8 +936,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A Vertex AI code reply that lists scopes must include the requested one; a reply with no `scope` is
   accepted (#1662).
 - Decision: A declined sign-in callback keeps the provider's `error` and `error_description` (#1662).
-- Decision: North's token call sends `client_id` in the form body with no Basic header, and its `token` reply field
-  is not read; the app targets the deployed `/api/oauth/*` paths (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
