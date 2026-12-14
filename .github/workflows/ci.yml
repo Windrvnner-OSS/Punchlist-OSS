@@ -254,6 +254,10 @@ jobs:
             files: >-
               tests/host/cliProofDeal.test.ts
               tests/host/cliProofStopImports.test.ts
+          # Each of these proofs starts Office several times; run together they starve one another.
+          - part: proof-csv-log
+            files: >-
+              tests/host/cliProofCsvLog.test.ts
           - part: proof-qa
             files: >-
               tests/host/cliProofItemResolution.test.ts

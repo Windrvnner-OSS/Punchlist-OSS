@@ -11,11 +11,12 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, failedAs, failedWith, invalid, type Result } from '../domain/result';
 import {
-  CSV_SHEET, findSheet, isWritableLogName, parseCsvPaced, writtenAsMeant, writableLogFormats,
+  CSV_SHEET, findSheet, isWritableLogName, parseCsvPaced, withSteps, writtenAsMeant, writableLogFormats,
   type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
+import { firstExcelEscapedCharacter } from '../domain/cellText';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import {
   saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, RETAINED_EDIT_AGE,
@@ -98,15 +99,19 @@ async function csvLogSheets(file: string, preserveLineBreaks: boolean): Promise<
   return [{ name: CSV_SHEET, grid }];
 }
 
-/** A refusal comes from the log itself. Other edit failures may be transient. */
+/** A refusal comes from the log itself (a CSV's invalid text, a workbook that says no); other failures may pass. */
+function saveFailure(req: Parameters<QaLogFiles['save']>[0], error: unknown) {
+  const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
+  return failedAs(kind, 'The log was not saved', withPublicationContext(req.folder, req.file, error));
+}
+
 async function prepareLogEdit(
   conv: Converter, base: string, req: Parameters<QaLogFiles['save']>[0],
 ) {
   try {
     return ok(await editLog(conv, base, req.sheet, req.steps));
   } catch (error) {
-    const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
-    return failedAs(kind, 'The log was not saved', withPublicationContext(req.folder, req.file, error));
+    return saveFailure(req, error);
   }
 }
 
@@ -215,11 +220,15 @@ async function includeRetainedEdits(
   const kept = optsKept && mapping ? keptLogColumns(mapping) : optsKept;
   if (!kept) return ok(read);
   const { found, wait } = retainedLogEdits(at.folder, at.file);
-  if (!found.length) return ok({ ...read, retainedRetryAfter: wait });
+  const young = wait === undefined ? {} : { retainedEditWaiting: true as const };
+  if (!found.length) return ok({ ...read, retainedRetryAfter: wait, ...young });
   const retainedRetryAfter = wait ?? RETAINED_EDIT_AGE;
   const merged = await mergeRetainedLogEdits(conv, sheets, at, bytes, found, choice, kept, read);
+  // An edit the merge left for the next update (a transient read failure) is as unreadable now as a young one.
+  const unread = found.some((edit) => !merged.kept.files.some((done) => done.name === edit.name));
+  const waiting = wait === undefined && !unread ? {} : { retainedEditWaiting: true as const };
   const after = mappingAfterKept(mapping, read.cols, merged.cols);
-  return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter }) : after;
+  return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter, ...waiting }) : after;
 }
 
 async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, at: LogSource, opts: ReadOptions) {
@@ -245,6 +254,53 @@ async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, 
   return includeRetainedEdits(conv, sheets, at, bytes, keptChoice, opts.kept, read);
 }
 
+/**
+ * LibreOffice reads a CR in a cell (stored as `_x000D_`, as Office requires) back as a line feed, so its read-back
+ * cannot tell CR LF from LF. A cell holding such a character was already checked against the file's own text when it
+ * was written (`restoreExportText`), so it is taken as written here.
+ */
+function withVerifiedEscapes(read: Sheet[], written: Sheet[]): Sheet[] {
+  return read.map((sheet, index) => ({
+    ...sheet,
+    grid: sheet.grid.map((row, rowIndex) => row.map((cell, column) => {
+      const wanted = written[index]?.grid[rowIndex]?.[column] ?? '';
+      return firstExcelEscapedCharacter(wanted) ? wanted : cell;
+    })),
+  }));
+}
+
+/**
+ * A CSV log is never written to. The update is made in memory on the CSV's cells and saved as a new workbook beside
+ * it, named like the CSV with .xlsx (the first free name). The CSV stays as it is and is returned as the archive copy
+ * of the version replaced. The workbook is read back and must hold the CSV's cells with the update made, nothing else.
+ */
+async function saveCsvAsWorkbook(
+  o: LogFileOptions, conv: Converter, sheets: LogSheets,
+  { req, base, work }: { req: Parameters<QaLogFiles['save']>[0]; base: string; work: string },
+) {
+  const before = await sheets(base, true);
+  const edited = withSteps(before, req.sheet, req.steps);
+  if (!edited) {
+    return fail({ kind: 'rejected' as const, message: `The log was not saved: there is no sheet named ${req.sheet}` });
+  }
+  const sheet = findSheet(edited, req.sheet, ({ name }) => name)!;
+  const written = await libreOfficeSheets(conv).write(sheet.name, sheet.grid);
+  if (!written.ok) return written;
+  const out = path.join(work, 'out.xlsx');
+  fs.writeFileSync(out, written.value.bytes);
+  const readBack = withVerifiedEscapes(await sheets(out, true), edited);
+  const wrong = writtenAsMeant(before, readBack, sheet.name, req.steps);
+  if (wrong) {
+    return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
+  }
+  // The CSV may have been saved while the workbook was made: its cells must be read again, so nothing is published.
+  const live = sha256(fs.readFileSync(path.join(req.folder, req.file)));
+  if (live !== req.stamp) return ok({ status: 'later' as const });
+  const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
+  const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes: written.value.bytes });
+  return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
+}
+
 async function saveQaLog(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, req: Parameters<QaLogFiles['save']>[0],
 ) {
@@ -260,8 +316,9 @@ async function saveQaLog(
     });
     if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
 
+    if (/\.csv$/i.test(ext)) return await saveCsvAsWorkbook(o, conv, sheets, { req, base, work });
     const direct = directXlsx(ext, baseBytes);
-    const before = !direct && conv.sheets && !/\.csv$/i.test(ext) ? await sheets(base, true) : undefined;
+    const before = !direct && conv.sheets ? await sheets(base, true) : undefined;
     const sheet = before && findSheet(before, req.sheet, ({ name }) => name)?.name || req.sheet;
     const edited = await prepareLogEdit(conv, base, { ...req, sheet });
     if (!edited.ok) return edited;
@@ -272,7 +329,7 @@ async function saveQaLog(
 
     return publishLogEdit(o, req, bytes, baseBytes);
   } catch (error) {
-    return failedWith('The log was not saved', withPublicationContext(req.folder, req.file, error));
+    return saveFailure(req, error);
   } finally {
     // A scratch folder held by another program is left in place and does not fail a save.
     removeLogWorkFolder(work);

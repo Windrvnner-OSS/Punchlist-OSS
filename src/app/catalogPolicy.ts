@@ -22,6 +22,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'private', reference: 'dealId' }, [
     'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
     'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'MoveQaLogFolder',
+    'MoveQaLogFile',
     'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
     'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'KeepQaLog', 'WriteFamilyLinks',
   ]),

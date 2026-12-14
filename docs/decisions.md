@@ -186,11 +186,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   written cells exactly. Other log formats refuse a write that loses a character, naming it and its cell (#1149, #1151, #1152).
   Matching a row to a question only picks its row and never changes text. When both changed,
   the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
-- A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
-- Decision: A CSV row written back keeps its exact original text except for the cells that changed. Empty fields
-  keep their original quoting (#2309).
+- A Q&A log cell is written exactly as given, in every format (#1107).
+- Decision: When the app saves to a CSV file, it converts it to xlsx instead of saving back as CSV. An update to a
+  .csv Q&A log is made on the CSV's cells in memory and saved as a new `<name>.xlsx` beside it (the first free name);
+  the CSV is left as it is, is named as the update's archive copy, and the deal's log is the workbook from then on.
+  The workbook is read back and must hold the CSV's cells with the update made and nothing else, else nothing is
+  saved. An update with nothing to write converts nothing. Reading a CSV is unchanged.
 - Decision: In a CSV file a quote opens a quoted cell only at the start of the cell, or as the second quote of a doubled
-  one. Anywhere else it is cell text, as in 12" pipe. The reader and the in-place writer share this one rule.
+  one. Anywhere else it is cell text, as in 12" pipe. The reader follows this one rule.
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
   refused, and the memo refuses unrepresentable text with the character and its location (#1153).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays

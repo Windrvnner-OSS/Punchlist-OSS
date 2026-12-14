@@ -5,7 +5,8 @@ import { noCatalogEffects, withCatalogHost } from './dispatchCatalogFixture';
 import { processTimeout } from './hostLifecycleHarness';
 
 const deferred = [
-  'KeepQaLog', 'MoveQaLogFolder', 'ImportQuestions', 'ImportIssuesList', 'RequestDraft', 'AddUnresolved',
+  'KeepQaLog', 'MoveQaLogFile', 'MoveQaLogFolder', 'ImportQuestions', 'ImportIssuesList', 'RequestDraft',
+  'AddUnresolved',
   'constructor',
 ];
 

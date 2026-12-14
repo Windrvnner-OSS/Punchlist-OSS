@@ -369,13 +369,11 @@ describe('writing into an .xlsx by editing the file itself', () => {
 });
 
 describe('which way a log is written', () => {
-  it('edits an .xlsx directly and a CSV as text, and never writes to the file given', async () => {
+  it('edits an .xlsx directly and never writes to the file given', async () => {
     const x = counterpartyLog({ table: true }); const before = fs.readFileSync(x);
     const out = await editLog(lo, x, 'Lender Q&A', [{ kind: 'cell', row: 4, col: 2, value: 'Fabrikam' }]);
     expect(fs.readFileSync(x).equals(before)).toBe(true);
     expect(partText(readZip(out), 'xl/tables/table1.xml')).toBe(partText(readZip(before), 'xl/tables/table1.xml'));   // only LibreOffice would have rewritten the table part
-    const c = path.join(tmp(), 'log.csv'); fs.writeFileSync(c, new Uint8Array([0xef, 0xbb, 0xbf, ...Buffer.from('No.,Question,Response\r\n1,DSCR?,\r\n')]));
-    expect(Buffer.from(await editLog(lo, c, 'Sheet1', [{ kind: 'cell', row: 1, col: 2, value: '1.20x' }])).toString('utf8')).toBe('﻿No.,Question,Response\r\n1,DSCR?,1.20x\r\n');
   });
 });
 
@@ -412,8 +410,9 @@ describe.skipIf(!has)('updating a log where it is', () => {
     expect(log.grid[4]).toEqual(['2', 'Who is the EPC contractor?', 'Fabrikam', 'Open']);
     expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later' } });
   }, processTimeout);
-  // #1107: a CSV cell is written exactly as given, so what the next update reads back is not a change
-  it('writes a CSV log\'s cells exactly as given and reads them back as unchanged', async () => {
+  // #1107: a cell is written exactly as given, so what the next update reads back is not a change. A CSV log is
+  // saved as a workbook beside it, with the same cells.
+  it('writes a CSV log\'s cells exactly as given into a workbook and reads them back as unchanged', async () => {
     const folder = tmp();
     const file = 'Lender A Q&A.csv';
     const logs = nodeQaLogs({ convert: lo, now: () => new Date(2026, 10, 15, 16, 12) });
@@ -433,11 +432,13 @@ describe.skipIf(!has)('updating a log where it is', () => {
     const plan = logWrite(first.value, map, questions);
     const saved = await logs.save({ ...at, sheet: 'Sheet1', steps: plan.steps, stamp: first.value.stamp });
     expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
-    expect(fs.readFileSync(path.join(folder, file), 'utf8')).toBe(csv((i) => given[i]));
-    const second = await logs.read(at, opts);
+    const workbook = { folder, file: 'Lender A Q&A.xlsx' };
+    expect(saved).toMatchObject({ ok: true, value: { archive: file, file: workbook.file } });
+    expect(fs.readFileSync(path.join(folder, file), 'utf8')).toBe(csv(() => ''));
+    const second = await logs.read(workbook, opts);
     if (!second.ok) throw chained(second.error.message, second.error);
     expect(saved).toMatchObject({ ok: true, value: { stamp: second.value.stamp } });
-    expect(await logs.stamp(at)).toEqual({ ok: true, value: second.value.stamp });
+    expect(await logs.stamp(workbook)).toEqual({ ok: true, value: second.value.stamp });
     expect(second.value.rows.map((r) => r[2])).toEqual(given);
     const again = logWrite(second.value, map, questions, new Map(Object.entries(plan.sent)));
     expect(again).toMatchObject({ steps: [], updated: 0, answered: 0, taken: {}, displaced: {} });

@@ -14,12 +14,10 @@ import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
 import { errorText, failedAs, failedWith, ok, fail, invalid } from '../domain/result';
 import {
-  cellsAsShown, encodeLike, exportDocument, exportSheetName, hasCompoundHeader, hasZipHeader,
+  cellsAsShown, exportDocument, exportSheetName, hasCompoundHeader, hasZipHeader,
   isWorkbook, readCsv, readSheetTable,
 } from '../domain/sheets';
 import type { Sheet, SheetEdit } from '../domain/sheets';
-import { editCsv } from '../domain/csvEdit';
-import { decodeText } from '../domain/textEncoding';
 import { editXlsx } from './xlsxEdit';
 import { refusal } from './refusal';
 import { makeStagingFolder } from './temporaryFile.mjs';
@@ -126,12 +124,12 @@ export const directXlsx = (ext: string, bytes: Uint8Array): boolean =>
 
 /**
  * A Q&A log with `steps` made in it, as bytes of the same kind of file. An .xlsx or .xlsm is edited directly, so
- * every part but the cells written stays byte for byte; a CSV keeps its lines, quoting and encoding; anything else
- * (.xls, .ods) goes through LibreOffice, which saves the whole workbook again. The file given is never written to.
+ * every part but the cells written stays byte for byte; anything else (.xls, .ods) goes through LibreOffice, which
+ * saves the whole workbook again. A CSV is never edited here: `saveQaLog` saves it as a workbook. The file given is
+ * never written to.
  */
 export async function editLog(convert: Converter, file: string, sheet: string, steps: SheetEdit[]): Promise<Uint8Array> {
   const ext = path.extname(file).toLowerCase(); const bytes = new Uint8Array(fs.readFileSync(file));
-  if (ext === '.csv') return refusingContent(() => encodeLike(editCsv(decodeText(bytes), steps), bytes));
   if (directXlsx(ext, bytes)) {
     return refusingContent(() => editXlsx(bytes, sheet, steps));
   }

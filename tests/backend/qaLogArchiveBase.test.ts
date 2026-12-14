@@ -12,6 +12,11 @@ import { readZip, partText, setPart, writeZip } from '../../src/backend/zipParts
 import { trackPaths } from './openedPaths';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { datedWorkbookNames } from './qaLogWorkingFiles';
+import { libreOfficeConverter } from '../../src/backend/convert';
+import { editXlsx } from '../../src/backend/xlsxEdit';
+import { exportDocument } from '../../src/domain/sheets';
+import { hasOffice, soffice } from './officePrerequisites';
+import { cachedWorkbook } from './workbookCache';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -19,8 +24,8 @@ vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 const at = new Date(2026, 10, 15, 16, 12);
 const scope = 'Environmental permits and commercial approval conditions for project financing ';
 const stem = scope.repeat(3).slice(0, 228).trimEnd().padEnd(228, 'A');
-const file = `${stem}.csv`;
-const foreign = `${stem}環.csv`;
+const file = `${stem}.xlsx`;
+const foreign = `${stem}環.xlsx`;
 const draft = 'No amendment recorded in the working draft';
 const final = 'Signed amendment filed in the final document set';
 const currentAnswer = 'The updated filing confirms compliance';
@@ -28,7 +33,13 @@ const keptAnswer = 'The updated filing remains outstanding';
 const addedAnswer = 'The executed amendment is in the interconnection records';
 const folders: string[] = [];
 
-function logBytes(answer: (index: number) => string): Buffer {
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-base-lo-'));
+const converter = libreOfficeConverter({ soffice, profile });
+
+/** one real workbook of 2,100 questions with empty answers, converted once and edited into each version */
+let emptyLog: Uint8Array | undefined;
+async function emptyWorkbook(): Promise<Uint8Array> {
+  if (emptyLog) return emptyLog;
   const facilities = ['battery installation', 'wind installation', 'solar array', 'interconnector'];
   const topics = ['interconnection agreement', 'discharge permit', 'completion bond', 'access easement',
     'energy purchase agreement', 'equipment warranty', 'habitat assessment', 'insurance policy',
@@ -36,22 +47,34 @@ function logBytes(answer: (index: number) => string): Buffer {
   const requests = ['When was approval received under the', 'Please identify the renewal requirements of the',
     'Where is the current version of the', 'Which assignments require consent under the',
     'How does the lender verify compliance under the'];
-  const rows = Array.from({ length: 2100 }, (_, index) => {
+  const rows: string[][] = Array.from({ length: 2100 }, (_, index) => {
     const phase = 1 + Math.floor(index / 200);
     const location = facilities[index % facilities.length];
     const topic = topics[Math.floor(index / 4) % topics.length];
     const request = requests[Math.floor(index / 40) % requests.length];
-    return `${index + 1},${request} ${topic} for phase ${phase} of the ${location}?,${answer(index)}`;
+    return [String(index + 1), `${request} ${topic} for phase ${phase} of the ${location}?`, ''];
   });
-  return Buffer.from(['No.,Question,Response', ...rows, ''].join('\r\n'));
+  emptyLog = await cachedWorkbook(converter)(exportDocument('Sheet1', [['No.', 'Question', 'Response'], ...rows]));
+  return emptyLog;
 }
 
-function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean) {
+/** the workbook with each row's response set by `answer` (an empty answer is left as it is) */
+function logBytes(empty: Uint8Array, answer: (index: number) => string): Buffer {
+  const steps = Array.from({ length: 2100 }, (_, index) => {
+    return { kind: 'cell' as const, row: index + 1, col: 2, value: answer(index) };
+  }).filter((step) => step.value !== '');
+  return Buffer.from(editXlsx(empty, 'Sheet1', steps));
+}
+
+function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean, empty: Uint8Array) {
   const original = path.join(folder, file);
-  const base = logBytes((index) => index < 120 ? draft : '');
-  const current = logBytes((index) => index < 120 ? final : index < 240 ? currentAnswer : '');
-  const kept = logBytes((index) => index < 120 ? draft : index < 240 ? keptAnswer : index === 240 ? addedAnswer : '');
-  const foreignBase = foreignHoldsEdit ? kept : logBytes((index) => index < 120 ? final : '');
+  const base = logBytes(empty, (index) => index < 120 ? draft : '');
+  const current = logBytes(empty, (index) => index < 120 ? final : index < 240 ? currentAnswer : '');
+  const kept = logBytes(empty, (index) => {
+    if (index < 120) return draft;
+    return index < 240 ? keptAnswer : index === 240 ? addedAnswer : '';
+  });
+  const foreignBase = foreignHoldsEdit ? kept : logBytes(empty, (index) => index < 120 ? final : '');
   fs.writeFileSync(original, base);
   fs.writeFileSync(path.join(folder, foreign), foreignBase);
   const rename = fs.renameSync;
@@ -79,8 +102,8 @@ function saveWithArchiveCollision(folder: string, foreignHoldsEdit: boolean) {
   vi.restoreAllMocks();
 
   const savedArchive = path.join(folder, '01. Archive');
-  const competingBase = path.join(savedArchive, `${stem} 2026-11-15 1612.csv`);
-  const expectedBase = path.join(savedArchive, `${stem} 2026-11-15 1612 (2).csv`);
+  const competingBase = path.join(savedArchive, `${stem} 2026-11-15 1612.xlsx`);
+  const expectedBase = path.join(savedArchive, `${stem} 2026-11-15 1612 (2).xlsx`);
   expect(sha256(fs.readFileSync(expectedBase))).toBe(sha256(base));
   expect(sha256(fs.readFileSync(competingBase))).toBe(sha256(foreignBase));
   const stat = fs.statSync;
@@ -103,11 +126,12 @@ const cases = [
   'unchanged', 'changed before read', 'changed during copy', 'removed during copy', 'copied by another log',
 ];
 
-it.each(cases)('uses a verified base (%s)', async (change) => {
+it.skipIf(!hasOffice).each(cases)('uses a verified base (%s)', async (change) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-log-base-'));
   folders.push(folder);
   const foreignHoldsEdit = change === 'copied by another log';
-  const { expectedBase, competingBase, kept } = saveWithArchiveCollision(folder, foreignHoldsEdit);
+  const empty = await emptyWorkbook();
+  const { expectedBase, competingBase, kept } = saveWithArchiveCollision(folder, foreignHoldsEdit, empty);
   const changed = change !== 'unchanged' && !foreignHoldsEdit;
   const copy = fs.copyFileSync;
   if (change === 'changed before read') copy(competingBase, expectedBase);
@@ -118,7 +142,7 @@ it.each(cases)('uses a verified base (%s)', async (change) => {
       copy(from, to, mode);
     });
   }
-  const logs = nodeQaLogs({});
+  const logs = nodeQaLogs({ convert: converter });
   const opts = { sheet: 'Sheet1', headerRow: 1 };
   const read = await logs.read({ folder, file }, { ...opts, kept: { n: 0, text: 1 } });
   if (!read.ok || !read.value.kept) throw new Error('The kept log was not read');
