@@ -1,18 +1,23 @@
-// An edit saved over the Q&A log just before an update moved it aside, kept in the log's folder because a new file took the
-// log's name and the archive refused a copy of it, comes back at the next update: cell by cell, against the
-// archive copy it was made from. The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary
-// folder; the other people's saves and the archive's refusal are stand-ins.
+// An edit saved over the Q&A log just before an update moved it aside, kept in the log's folder because a new file
+// took the log's name and the archive refused a copy of it, comes back at the next update: cell by cell, against the
+// archive copy it was made from. The app's Store on the real log files code and real LibreOffice, an .xlsx log of
+// 2,000 questions in a temporary folder; the other people's saves and the archive's refusal are stand-ins.
+// A .csv log is never rewritten: the first test has the update save it as a new workbook beside it, with the
+// retained edit merged into that workbook, and the CSV left as it was.
 import { diligenceQuestions } from '../backend/dealList';
 import { processTimeout } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { trackPaths } from '../backend/openedPaths';
+import { hasOffice, soffice } from '../backend/officePrerequisites';
+import { cachedWorkbook } from '../backend/workbookCache';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { SetResponse } from '../../src/app/commands/questions';
@@ -22,62 +27,95 @@ import { dealQuestions, FIRM } from '../../src/app/state';
 import { keepImportedLog, updateQaLog } from '../../src/app/qaLog';
 import type { KeptAsk } from '../../src/domain/keptMerge';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import { exportDocument, type SheetEdit } from '../../src/domain/sheets';
+import { chained } from '../../src/domain/errors';
 import { sha256 } from '../../src/backend/qaLogFolder';
+import { libreOfficeConverter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { asideFixtureName } from '../backend/qaLogWorkingFiles';
+import { libreOfficeSheets } from '../../src/backend/spreadsheets';
+import { editXlsx } from '../../src/backend/xlsxEdit';
+import { asideFixtureName, later } from '../backend/qaLogWorkingFiles';
 import { fail } from '../../src/domain/result';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
 
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
+let t = 0;
+const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
+let seq = 0;
+const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
-const N = 2000; const FILE = 'Proseware Q&A log.csv'; const columns = ['No.', 'Question', 'Response', 'Team notes'];
-// The race fixtures edit raw CSV lines, so use requests that do not need CSV quoting.
+const lo = libreOfficeConverter({ soffice, profile: fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-kept-app-lo-')) });
+const logs = nodeQaLogs({ convert: lo });
+const workbook = cachedWorkbook(lo);
+const N = 2000;
+const SHEET = 'Sheet1';
+const FILE = 'Proseware Q&A log.xlsx';
+const CSV_FILE = 'Proseware Q&A log.csv';
+const columns = ['No.', 'Question', 'Response', 'Team notes'];
+// The CSV fixture is written raw, so use requests that do not need CSV quoting.
 const wording = diligenceQuestions().filter((text) => !/[",]/.test(text));
 const text = (number: number) => wording[number - 1];
 const ARC = '01. Archive';
 let answers = 0;
+const tableRows = Array.from({ length: N }, (_, k) => [k + 1, text(k + 1), '', '']);
+const baseBook = () => workbook(exportDocument(SHEET, [columns, ...tableRows]));
 
-async function setup() {
+async function setup(logFile = FILE) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-qalog-kept-'));
-  const rows = Array.from({ length: N }, (_, k) => [String(k + 1), text(k + 1), '', '']);
-  fs.writeFileSync(path.join(folder, FILE), [columns, ...rows].map((r) => r.join(',')).join('\r\n') + '\r\n');
-  const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
+  const rows = tableRows.map((row) => row.map(String));
+  if (logFile === FILE) {
+    fs.writeFileSync(path.join(folder, FILE), await baseBook());
+  } else {
+    fs.writeFileSync(path.join(folder, logFile), csvText([columns, ...rows]));
+  }
+  const opts = { latency: [0, 0] as [number, number] };
+  const repo = memRepo(clock.now, disk());
   const store = new Store({
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
     fs: {},
-    sheets: csvCodec,
+    sheets: libreOfficeSheets(lo),
     session: mockSession(opts),
     local: new MemoryLocal(),
-    qaLogs: nodeQaLogs({}),
+    qaLogs: logs,
     clock,
     ids,
   });
-  await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
+  await store.boot();
+  await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.keys(store.get().deals)[0];
+  await store.loadDeal(dealId);
   // Only the complete log is setup; every save and race below still uses the real files.
   const imported = prepareImport(rows, suggestMapping(columns)).rows.map((row) => ({ ...row, askedBy: FIRM }));
   const seeded = await store.dispatch(ImportQuestions, { dealId, rows: imported }, { quiet: true });
   expectOk(seeded);
   expectOk(await keepImportedLog(store, dealId, {
-    path: path.join(folder, FILE), sheet: 'Sheet1', headerRow: 1, columns, mapping: suggestMapping(columns),
+    path: path.join(folder, logFile), sheet: SHEET, headerRow: 1, columns, mapping: suggestMapping(columns),
     make: true, rows,
   }));
   const q = (i: number) => dealQuestions(store.get(), dealId).find((x) => x.text === text(i))!;
   return { folder, store, dealId, q };
 }
-/** the log's lines, as they are in the file (line 0 is the headings) */
-const lines = (f: string) => fs.readFileSync(f, 'utf8').split('\r\n');
-/** a version of the log with some lines set: by line number, the line's cells */
-const edited = (s: string, set: Record<number, string[]>, add: string[][] = []) => {
-  const l = s.split('\r\n'); for (const [i, cells] of Object.entries(set)) l[+i] = cells.join(',');
-  if (add.length) l.splice(l.length - 1, 0, ...add.map((r) => r.join(',')));
-  return l.join('\r\n');
+const csvText = (grid: string[][]) => grid.map((row) => row.join(',')).join('\r\n') + '\r\n';
+/** a version of the workbook with some cells set (row, col, value; the heading row is row 0) and rows added below */
+const edited = (bytes: Uint8Array, cells: [number, number, string | number][], add: (string | number)[][] = []) => {
+  const steps: SheetEdit[] = [];
+  if (add.length) steps.push({ kind: 'rows', after: N, count: add.length });
+  for (const [at, row] of add.entries()) {
+    for (const [col, value] of row.entries()) steps.push({ kind: 'cell', row: N + 1 + at, col, value });
+  }
+  for (const [row, col, value] of cells) steps.push({ kind: 'cell', row, col, value });
+  return editXlsx(bytes, SHEET, steps);
 };
+/** the log's rows below the headings, read as the app reads them */
+async function rowsOf(folder: string, file: string) {
+  const read = await logs.read({ folder, file }, { sheet: SHEET, headerRow: 1 });
+  if (!read.ok) throw chained(read.error.message, read.error);
+  return read.value.rows;
+}
 const kept = (folder: string) => fs.readdirSync(folder).filter((name) => {
   if (!/^~qa-log-.*\.(old|kept|left)$/.test(name)) return false;
   const hash = name.split('.').at(-2);
@@ -85,75 +123,152 @@ const kept = (folder: string) => fs.readdirSync(folder).filter((name) => {
 });
 const archive = (folder: string) => fs.readdirSync(path.join(folder, ARC), { withFileTypes: true })
   .filter((entry) => entry.isFile()).map((entry) => entry.name).sort()
-  .map((n) => ({ n, s: fs.readFileSync(path.join(folder, ARC, n), 'utf8') }));
+  .map((n) => ({ n, bytes: fs.readFileSync(path.join(folder, ARC, n)) }));
+const filed = (folder: string) => archive(folder).filter((a) => a.n.includes('saved meanwhile'));
 function expectFiledCopy(folder: string, count = 1): void {
   const remaining = kept(folder);
   expect(remaining).toHaveLength(count);
-  const archived = archive(folder).map(({ s }) => s);
-  for (const name of remaining) expect(archived).toContain(fs.readFileSync(path.join(folder, name), 'utf8'));
+  const archived = archive(folder).map(({ bytes }) => bytes);
+  for (const name of remaining) {
+    const bytes = fs.readFileSync(path.join(folder, name));
+    expect(archived.some((copy) => copy.equals(bytes))).toBe(true);
+  }
 }
-/** the folder's clock moves on two minutes: every file made from now on reads as made then, so the ones before are old */
-const later = () => {
-  const wait = Date.now() + 30; while (Date.now() < wait) { /* so the files before are 20 ms older at least */ }
-  const t0 = Date.now() - 10; const st = fs.statSync;   // 10 ms: a file system's clock may lag a little behind
-  vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs >= t0 ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
-};
+/** the archive refuses the "saved meanwhile" copy (EACCES) until the spy is restored */
+function refuseFiledCopy(): void {
+  const write = fs.writeFileSync;
+  const where = trackPaths();
+  const refusing: typeof fs.writeFileSync = (p, data, o) => {
+    if (where(p).includes('saved meanwhile')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    return write(p, data, o);
+  };
+  vi.spyOn(fs, 'writeFileSync').mockImplementation(refusing);
+}
+/** a coarse clock: every file made so far reads as made at `at`, and the files made after it as two minutes later */
+function coarseClockAfter(at: number): void {
+  const stat = fs.statSync;
+  const spy = vi.spyOn(fs, 'statSync');
+  const coarse = (f: fs.PathLike, o?: never) => {
+    const s = stat(f, o) as fs.Stats;
+    return s && s.ctimeMs <= at ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: at }) : s;
+  };
+  spy.mockImplementation(coarse as never);
+  const wait = Date.now() + 20;
+  while (Date.now() < wait) { /* the next files are later */ }
+  spy.mockImplementation(((f: fs.PathLike, o?: never) => {
+    const s = coarse(f, o) as fs.Stats;
+    return s && s.ctimeMs > at
+      ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 })
+      : s;
+  }) as never);
+}
 
+type Peer = (bytes: Uint8Array) => Uint8Array;
 /**
  * An update whose save is raced: as it moves the log aside, sroe's save lands on the file moved (`sroe`, from the
- * log as it was) and someone makes a new file at the log's name (`lroe`, from the same version); the archive refuses sroe's
- * "saved meanwhile" copy (EACCES). Their edit is then only in the folder, under the save's working name.
+ * log as it was) and someone makes a new file at the log's name (`lroe`, from the same version); the archive refuses
+ * sroe's "saved meanwhile" copy (EACCES). Their edit is then only in the folder, under the save's working name.
  */
-async function raced(folder: string, store: Store, dealId: string, sroe: (s: string) => string, lroe: (s: string) => string) {
+async function raced(folder: string, store: Store, dealId: string, sroe: Peer, lroe: Peer) {
   // the app has something to write, so the update saves: an answer to the last question
   const last = dealQuestions(store.get(), dealId).find((x) => x.text === text(N))!;
   await store.dispatch(SetResponse, { dealId, questionId: last.id, response: `App answer ${++answers}` });
-  const log = path.join(folder, FILE); const real = fs.renameSync; const write = fs.writeFileSync; let n = 0;
-  const where = trackPaths();
+  const log = path.join(folder, FILE);
+  const real = fs.renameSync;
+  let n = 0;
   vi.spyOn(fs, 'renameSync').mockImplementation(((a: fs.PathLike, b: fs.PathLike) => {
-    const was = String(a) === log && ++n === 1 ? fs.readFileSync(log, 'utf8') : null; real(a, b);
-    if (was !== null) { write(b, sroe(was)); write(log, lroe(was)); }
+    const was = String(a) === log && ++n === 1 ? fs.readFileSync(log) : null;
+    real(a, b);
+    if (was !== null) {
+      fs.writeFileSync(b, sroe(was));
+      fs.writeFileSync(log, lroe(was));
+    }
   }) as typeof fs.renameSync);
-  vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array, o?: fs.WriteFileOptions) => {
-    if (where(p).includes('saved meanwhile')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return write(p, data, o);
-  }) as typeof fs.writeFileSync);
+  refuseFiledCopy();
   const previous = new Set(kept(folder));
   const result = await updateQaLog(store, dealId);
   vi.restoreAllMocks();
   expect(result).toMatchObject({ kind: 'retrying' });
   expect(kept(folder).filter((name) => !previous.has(name))).toHaveLength(1);
 }
+const same: Peer = (bytes) => bytes;
+const onThree: Peer = (bytes) => edited(bytes, [[3, 2, 'sroe on 3']]);
 
-describe('an edit kept aside in the log\'s folder', { timeout: processTimeout }, () => {
+describe.skipIf(!hasOffice)('an edit kept aside in the log\'s folder', { timeout: processTimeout }, () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('comes back at the next update: their cells and rows go in, a cell both changed keeps the log\'s and is reported, and their version goes to the archive', async () => {
+  it('a .csv log is saved as a new workbook beside it, the CSV left as it was, ' +
+    'and the kept edit goes into the workbook', async () => {
+      const { folder, store, dealId, q } = await setup(CSV_FILE);
+      const csv = path.join(folder, CSV_FILE);
+      const csvBytes = fs.readFileSync(csv);
+      // a peer's copy of the CSV, kept aside by an earlier save, and the archive copy it was made from
+      const rows = tableRows.map((row) => row.map(String));
+      const peerRows = rows.map((row) => [...row]);
+      peerRows[6][2] = 'sroe: answered by phone';
+      peerRows[1499][3] = 'sroe: chase';
+      fs.mkdirSync(path.join(folder, ARC));
+      fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1000.csv'), csvBytes);
+      const aside = path.join(folder, asideFixtureName(CSV_FILE, { base: csvBytes }));
+      fs.writeFileSync(aside, csvText([columns, ...peerRows]));
+      later();
+      await store.dispatch(SetResponse, { dealId, questionId: q(5).id, response: 'Answer from the app' });
+
+      const first = await updateQaLog(store, dealId);
+      expect(first).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
+      const workbookFile = path.join(folder, FILE);
+      expect(store.get().deals[dealId].qaLogs[0].file).toBe(FILE);
+      expect(fs.readFileSync(csv)).toEqual(csvBytes);
+      const written = await rowsOf(folder, FILE);
+      expect([written[4][2], written[6][2], written[1499][3]])
+        .toEqual(['Answer from the app', 'sroe: answered by phone', 'sroe: chase']);
+      expectFiledCopy(folder);
+      expect(filed(folder)).toHaveLength(1);
+
+      vi.restoreAllMocks();   // the folder's clock is set once
+      await store.dispatch(SetResponse, { dealId, questionId: q(8).id, response: 'Second answer' });
+      const second = await updateQaLog(store, dealId);
+      expect(second).toMatchObject({ kind: 'updated' });
+      expect(fs.readdirSync(folder).filter((name) => /\.(xlsx|csv)$/.test(name)).sort()).toEqual([CSV_FILE, FILE]);
+      expect(fs.existsSync(workbookFile)).toBe(true);
+      const again = await rowsOf(folder, FILE);
+      expect([again[4][2], again[6][2], again[7][2]])
+        .toEqual(['Answer from the app', 'sroe: answered by phone', 'Second answer']);
+      expect(fs.readFileSync(csv)).toEqual(csvBytes);
+    });
+
+  it('comes back at the next update: their cells and rows go in, a cell both changed keeps the log\'s and is ' +
+    'reported, and their version goes to the archive', async () => {
     const { folder, store, dealId, q } = await setup();
     await store.dispatch(SetResponse, { dealId, questionId: q(5).id, response: 'Answer from the app' });
-    const sroe = (s: string) => edited(s, { 7: ['7', text(7), 'sroe: answered by phone', ''], 9: ['9', text(9), 'sroe on 9', ''], 1500: ['1500', text(1500), '', 'sroe: chase'] }, [['2001', 'sroe\'s own question: any liens?', '', '']]);
-    const lroe = (s: string) => edited(s, { 9: ['9', text(9), 'ldoe on 9', ''], 11: ['11', text(11), 'ldoe on 11', ''] });
+    const sroe: Peer = (bytes) => edited(
+      bytes,
+      [[7, 2, 'sroe: answered by phone'], [9, 2, 'sroe on 9'], [1500, 3, 'sroe: chase']],
+      [[2001, 'sroe\'s own question: any liens?', '', '']],
+    );
+    const lroe: Peer = (bytes) => edited(bytes, [[9, 2, 'ldoe on 9'], [11, 2, 'ldoe on 11']]);
     await raced(folder, store, dealId, sroe, lroe);
-    const samsBytes = fs.readFileSync(path.join(folder, kept(folder)[0]), 'utf8');
+    const samsBytes = fs.readFileSync(path.join(folder, kept(folder)[0]));
 
     later();
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'updated', counts: { answered: 2, unmerged: 0 }, clashed: 1 });
     expect(store.get().questions[q(9).id].response).toBe('ldoe on 9');
-    const l = lines(path.join(folder, FILE));
-    expect([l[5], l[7], l[9], l[11], l[1500]]).toEqual([
-      `5,${text(5)},Answer from the app,`, `7,${text(7)},sroe: answered by phone,`, `9,${text(9)},ldoe on 9,`, `11,${text(11)},ldoe on 11,`, `1500,${text(1500)},,sroe: chase`,
-    ]);
-    expect(l.filter((x) => x.includes('sroe\'s own question'))).toEqual(['2001,sroe\'s own question: any liens?,,']);   // once, below the last row
-    expect(l.indexOf('2001,sroe\'s own question: any liens?,,')).toBe(N + 1);
+    const rows = await rowsOf(folder, FILE);
+    expect([rows[4][2], rows[6][2], rows[8][2], rows[10][2], rows[1499][3]])
+      .toEqual(['Answer from the app', 'sroe: answered by phone', 'ldoe on 9', 'ldoe on 11', 'sroe: chase']);
+    // once, below the last row
+    expect(rows.filter((row) => row[1] === 'sroe\'s own question: any liens?')).toHaveLength(1);
+    expect(rows[N][1]).toBe('sroe\'s own question: any liens?');
     expectFiledCopy(folder);
-    expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s)).toEqual([samsBytes]);   // all of sroe's version, sroe on 9 too
+    // all of sroe's version, sroe on 9 too
+    expect(filed(folder).map((a) => a.bytes)).toEqual([samsBytes]);
   });
 
   it.each(['rejected', 'failed result'])('reports a %s archive write and keeps the staged edit', async (mode) => {
     const { folder, store, dealId } = await setup();
     try {
-      const edit = (file: string) => edited(file, { 3: ['3', text(3), 'From counsel', ''] });
-      await raced(folder, store, dealId, edit, (file) => file);
+      await raced(folder, store, dealId, (file) => edited(file, [[3, 2, 'From counsel']]), same);
       later();
       const message = 'The archive is unavailable';
       const settle = vi.spyOn(store.services.qaLogs!, 'settle');
@@ -191,45 +306,61 @@ describe('an edit kept aside in the log\'s folder', { timeout: processTimeout },
 
   it('a cell the log already has as they wrote it, or a row it already has, is not written twice', async () => {
     const { folder, store, dealId } = await setup();
-    const sroe = (s: string) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }, [['2001', 'sroe\'s own question', '', '']]);
+    const sroe: Peer = (bytes) => edited(bytes, [[3, 2, 'sroe on 3']], [[2001, 'sroe\'s own question', '', '']]);
     await raced(folder, store, dealId, sroe, sroe);   // the new file is sroe's again (saved twice)
     later();
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'updated' });
-    const l = lines(path.join(folder, FILE));
-    expect(l[3]).toBe(`3,${text(3)},sroe on 3,`); expect(l.filter((x) => x.includes('sroe\'s own question'))).toHaveLength(1);
+    const rows = await rowsOf(folder, FILE);
+    expect(rows[2][2]).toBe('sroe on 3');
+    expect(rows.filter((row) => row[1] === 'sroe\'s own question')).toHaveLength(1);
     expectFiledCopy(folder);
   });
 
-  it('is left alone while under a minute old by the folder\'s clock: another PC may be saving it this moment', async () => {
-    const { folder, store, dealId, q } = await setup();
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s + 'x,y,,\r\n');
-    await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
-    const r = await updateQaLog(store, dealId);
-    expect(r).toMatchObject({ kind: 'updated' });
-    expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},,`);
-    expect(kept(folder)).toHaveLength(1);
-  });
+  it('is left alone while under a minute old by the folder\'s clock: another PC may be saving it this moment',
+    async () => {
+      const { folder, store, dealId, q } = await setup();
+      await raced(folder, store, dealId, onThree, (bytes) => edited(bytes, [], [['x', 'y', '', '']]));
+      await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
+      const r = await updateQaLog(store, dealId);
+      expect(r).toMatchObject({ kind: 'updated' });
+      expect((await rowsOf(folder, FILE))[2][2]).toBe('');
+      expect(kept(folder)).toHaveLength(1);
+    });
 
-  it('with no archive copy it was made from, goes to the archive as it is, and nothing of it is written into the log', async () => {
-    const { folder, store, dealId } = await setup();
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s);
-    for (const a of archive(folder)) fs.rmSync(path.join(folder, ARC, a.n));   // someone tidied the archive
-    const samsBytes = fs.readFileSync(path.join(folder, kept(folder)[0]), 'utf8');
-    later();
-    const r = await updateQaLog(store, dealId);
-    expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });   // the notice says so
-    expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},,`);
-    expectFiledCopy(folder);
-    expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s)).toEqual([samsBytes]);
-  });
+  it('with no archive copy it was made from, goes to the archive as it is, and nothing of it is written into the log',
+    async () => {
+      const { folder, store, dealId } = await setup();
+      await raced(folder, store, dealId, onThree, same);
+      for (const a of archive(folder)) fs.rmSync(path.join(folder, ARC, a.n));   // someone tidied the archive
+      const samsBytes = fs.readFileSync(path.join(folder, kept(folder)[0]));
+      later();
+      const r = await updateQaLog(store, dealId);
+      expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });   // the notice says so
+      expect((await rowsOf(folder, FILE))[2][2]).toBe('');
+      expectFiledCopy(folder);
+      expect(filed(folder).map((a) => a.bytes)).toEqual([samsBytes]);
+    });
+
+  const CAP = 'Provide the cap table.';
+  /** two rows that read alike, asked twice by nobody named, the second with a draft answer */
+  const twinRows = (folder: string) => {
+    const log = path.join(folder, FILE);
+    fs.writeFileSync(log, edited(
+      fs.readFileSync(log),
+      [[100, 0, ''], [100, 1, CAP], [900, 0, ''], [900, 1, CAP], [900, 2, 'Draft from the data room']],
+    ));
+    return log;
+  };
+  const finalAnswer: Peer = (bytes) => edited(bytes, [[900, 0, ''], [900, 1, CAP], [900, 2, 'Final answer from sroe']]);
 
   it('an edit to one of two rows that read alike goes where the person says, ' +
     'and closing the ask leaves the update for later', async () => {
-    const { folder, store, dealId } = await setup(); const log = path.join(folder, FILE); const CAP = 'Provide the cap table.';
-    fs.writeFileSync(log, edited(fs.readFileSync(log, 'utf8'), { 100: ['', CAP, '', ''], 900: ['', CAP, 'Draft from the data room', ''] }));   // asked twice, by nobody named
-    await raced(folder, store, dealId, (s) => edited(s, { 900: ['', CAP, 'Final answer from sroe', ''] }), (s) => s);
-    const before = fs.readFileSync(log, 'utf8'); later();
+    const { folder, store, dealId } = await setup();
+    const log = twinRows(folder);
+    await raced(folder, store, dealId, finalAnswer, same);
+    const before = fs.readFileSync(log);
+    later();
     let asked: KeptAsk[] = [];
     let r = await updateQaLog(store, dealId, { place: async (ask) => {
       asked = ask;
@@ -237,216 +368,248 @@ describe('an edit kept aside in the log\'s folder', { timeout: processTimeout },
     } });
     // nothing saved, nothing filed: asked again
     expect(r).toEqual({ kind: 'canceled' });
-    expect(fs.readFileSync(log, 'utf8')).toBe(before);
+    expect(fs.readFileSync(log)).toEqual(before);
     expect(kept(folder)).toHaveLength(1);
     expect(asked.map((a) => a.rows.map((x) => x.line))).toEqual([[101, 901]]);   // sheet lines, counted from 1
     r = await updateQaLog(store, dealId, {
       place: async (ask) => ask.map((edit) => edit.rows.findIndex((row) => row.line === 901)),
     });
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
-    const l = lines(log); expect([l[100], l[900]]).toEqual([`,${CAP},,`, `,${CAP},Final answer from sroe,`]);
+    const rows = await rowsOf(folder, FILE);
+    expect([rows[99][1], rows[99][2], rows[899][1], rows[899][2]]).toEqual([CAP, '', CAP, 'Final answer from sroe']);
     expectFiledCopy(folder);
   });
 
   it('an edit to one of two rows that read alike, left out by the person, is filed and said so', async () => {
-    const { folder, store, dealId } = await setup(); const log = path.join(folder, FILE); const CAP = 'Provide the cap table.';
-    fs.writeFileSync(log, edited(fs.readFileSync(log, 'utf8'), { 100: ['', CAP, '', ''], 900: ['', CAP, 'Draft from the data room', ''] }));
-    await raced(folder, store, dealId, (s) => edited(s, { 900: ['', CAP, 'Final answer from sroe', ''] }), (s) => s);
+    const { folder, store, dealId } = await setup();
+    twinRows(folder);
+    await raced(folder, store, dealId, finalAnswer, same);
     later();
     const r = await updateQaLog(store, dealId, { place: async (ask) => ask.map(() => -2) });
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });          // the notice says not fully merged
-    const l = lines(log); expect([l[100], l[900]]).toEqual([`,${CAP},,`, `,${CAP},Draft from the data room,`]);
-    expectFiledCopy(folder); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile'))).toHaveLength(1);
+    const rows = await rowsOf(folder, FILE);
+    expect([rows[99][2], rows[899][2]]).toEqual(['', 'Draft from the data room']);
+    expectFiledCopy(folder);
+    expect(filed(folder)).toHaveLength(1);
   });
 
   it('filed unmerged when the update then can\'t be recorded, is still counted for the notice', async () => {
     const { folder, store, dealId } = await setup();
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s);
-    for (const a of archive(folder)) fs.rmSync(path.join(folder, ARC, a.n));   // no copy to merge against: filed as it is
+    await raced(folder, store, dealId, onThree, same);
+    for (const a of archive(folder)) fs.rmSync(path.join(folder, ARC, a.n));   // no copy to merge against: filed as is
     const last = dealQuestions(store.get(), dealId).find((x) => x.text === text(N))!;
-    await store.dispatch(SetResponse, { dealId, questionId: last.id, response: 'App answer again' });   // something to write
+    await store.dispatch(SetResponse, { dealId, questionId: last.id, response: 'App answer again' });   // to write
     later();
     const real = store.dispatch.bind(store);
-    vi.spyOn(store, 'dispatch').mockImplementation(((c: unknown, ...a: unknown[]) => (c === RecordQaLogExport ? Promise.resolve({ ok: false, error: { kind: 'failed', message: 'disk full' } }) : (real as (...x: unknown[]) => unknown)(c, ...a))) as never);
+    const refused = Promise.resolve({ ok: false, error: { kind: 'failed', message: 'disk full' } });
+    vi.spyOn(store, 'dispatch').mockImplementation(((c: unknown, ...a: unknown[]) => (
+      c === RecordQaLogExport ? refused : (real as (...x: unknown[]) => unknown)(c, ...a)
+    )) as never);
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'failed', error: { message: 'disk full' }, unmerged: 1 });
     expectFiledCopy(folder);                                                   // filed in the archive all the same
   });
 
-  it('while the archive refuses it, stays in the folder but is never merged again: a cell someone changes back stays as they set it', async () => {
+  it('while the archive refuses it, stays in the folder but is never merged again: ' +
+    'a cell someone changes back stays as they set it', async () => {
     const { folder, store, dealId, q } = await setup();
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s);
+    await raced(folder, store, dealId, onThree, same);
     later();
-    const write = fs.writeFileSync; const where = trackPaths(); const refuse = () => vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array, o?: fs.WriteFileOptions) => {
-      if (where(p).includes('saved meanwhile')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return write(p, data, o);
-    }) as typeof fs.writeFileSync);
-    refuse();
+    refuseFiledCopy();
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
     const log = path.join(folder, FILE);
-    expect(lines(log)[3]).toBe(`3,${text(3)},sroe on 3,`);
+    expect((await rowsOf(folder, FILE))[2][2]).toBe('sroe on 3');
     expect(kept(folder).map((name) => path.extname(name)).sort()).toEqual(['.kept', '.old']);
     expect(q(3).response).toBe('sroe on 3');
-    write(log, fs.readFileSync(log, 'utf8').replace(`3,${text(3)},sroe on 3,`, `3,${text(3)},,`));   // ldoe clears sroe's answer in Excel
+    fs.writeFileSync(log, edited(fs.readFileSync(log), [[3, 2, '']]));   // ldoe clears sroe's answer in Excel
     await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
     const again = await updateQaLog(store, dealId);
     expect(again).toMatchObject({ kind: 'updated' });
-    expect(lines(log)[3]).toBe(`3,${text(3)},,`); expect(kept(folder)).toHaveLength(2);
+    expect((await rowsOf(folder, FILE))[2][2]).toBe('');
+    expect(kept(folder)).toHaveLength(2);
     expect(q(3).response).toBe('');
     vi.mocked(fs.writeFileSync).mockRestore();                                         // the archive takes it now
     const third = await updateQaLog(store, dealId);
     expect(third).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });   // it was merged in full
-    expect(lines(log)[3]).toBe(`3,${text(3)},,`); expectFiledCopy(folder, 2);
-    expect(archive(folder).filter((a) => a.n.includes('saved meanwhile')).map((a) => a.s.split('\r\n')[3])).toEqual([`3,${text(3)},sroe on 3,`]);
+    expect((await rowsOf(folder, FILE))[2][2]).toBe('');
+    expectFiledCopy(folder, 2);
+    const copies = filed(folder);
+    expect(copies).toHaveLength(1);
+    expect((await rowsOf(path.join(folder, ARC), copies[0].n))[2][2]).toBe('sroe on 3');
   });
 
-  it('a change to a row the log took out is filed in the archive and the notice says so, at the update that files it', async () => {
+  it('a change to a row the log took out is filed in the archive and the notice says so, ' +
+    'at the update that files it', async () => {
     const { folder, store, dealId } = await setup();
-    const sroe = (s: string) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''], 20: ['20', text(20), 'sroe on 20', ''] });
-    const lroe = (s: string) => s.split('\r\n').filter((_, i) => i !== 20).join('\r\n');   // ldoe took row 20 out
-    await raced(folder, store, dealId, sroe, lroe);
+    const sroe: Peer = (bytes) => edited(bytes, [[3, 2, 'sroe on 3'], [20, 2, 'sroe on 20']]);
+    // ldoe took row 20 out
+    const withoutRow20 = await workbook(exportDocument(SHEET, [columns, ...tableRows.filter((_, i) => i !== 19)]));
+    await raced(folder, store, dealId, sroe, () => withoutRow20);
     later();
-    const write = fs.writeFileSync; const where = trackPaths(); vi.spyOn(fs, 'writeFileSync').mockImplementation(((p: fs.PathOrFileDescriptor, data: Uint8Array, o?: fs.WriteFileOptions) => {
-      if (where(p).includes('saved meanwhile')) throw Object.assign(new Error('EACCES'), { code: 'EACCES' }); return write(p, data, o);
-    }) as typeof fs.writeFileSync);
+    refuseFiledCopy();
     const r = await updateQaLog(store, dealId);
     // Not filed yet: it is still in the folder.
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
-    const log = path.join(folder, FILE);
-    expect(lines(log)[3]).toBe(`3,${text(3)},sroe on 3,`);
+    expect((await rowsOf(folder, FILE))[2][2]).toBe('sroe on 3');
     expect(kept(folder).map((name) => path.extname(name)).sort()).toEqual(['.left', '.old']);
     vi.mocked(fs.writeFileSync).mockRestore();                                         // the archive takes it now
     const again = await updateQaLog(store, dealId);
     expect(again).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });
     expectFiledCopy(folder, 2);
-    const filed = archive(folder).filter((a) => a.n.includes('saved meanwhile'));
-    expect(filed.map((a) => a.s.split('\r\n')[20])).toEqual([`20,${text(20)},sroe on 20,`]);
-    expect(lines(log).some((x) => x.includes('sroe on 20'))).toBe(false);
+    const copies = filed(folder);
+    expect(copies).toHaveLength(1);
+    expect((await rowsOf(path.join(folder, ARC), copies[0].n))[19][2]).toBe('sroe on 20');
+    expect((await rowsOf(folder, FILE)).some((row) => row.includes('sroe on 20'))).toBe(false);
   });
 
   it('is merged against the archive copy made before the move, not one another PC made a moment after it', async () => {
-    const { folder, store, dealId } = await setup(); let lroe = '';
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => (lroe = edited(s, { 11: ['11', text(11), 'ldoe on 11', ''] })));
-    const wait = Date.now() + 30; while (Date.now() < wait) { /* a moment after: a copy made in the same tick of the file system's clock can't be told apart */ }
-    fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1001.csv'), lroe);   // another PC's update, archiving ldoe's file
+    const { folder, store, dealId } = await setup();
+    let lroe: Uint8Array = new Uint8Array();
+    await raced(folder, store, dealId, onThree, (bytes) => (lroe = edited(bytes, [[11, 2, 'ldoe on 11']])));
+    const wait = Date.now() + 30;
+    // a moment after: a copy made in the same tick of the file system's clock can't be told apart
+    while (Date.now() < wait) { /* wait */ }
+    fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1001.xlsx'), lroe);   // another PC's update
     later();
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'updated' });
-    const l = lines(path.join(folder, FILE)); expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
+    const rows = await rowsOf(folder, FILE);
+    expect([rows[2][2], rows[10][2]]).toEqual(['sroe on 3', 'ldoe on 11']);
   });
 
-  it('uses the verified archive when copies of different bytes have the same timestamp', async () => {
-    const { folder, store, dealId } = await setup(); let lroe = '';
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => (lroe = edited(s, { 11: ['11', text(11), 'ldoe on 11', ''] })));
-    fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1001.csv'), lroe);   // another PC's update, archiving ldoe's file
-    const t = fs.statSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1001.csv')).ctimeMs; const st = fs.statSync;   // a coarse clock: every file made so far, made at once
-    vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs <= t ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: t }) : s; }) as never);
-    const real = vi.mocked(fs.statSync).getMockImplementation()!; const t0 = Date.now() + 20; while (Date.now() < t0) { /* the next files are later */ }
-    vi.mocked(fs.statSync).mockImplementation(((f: fs.PathLike, o?: never) => { const s = real(f, o) as fs.Stats; return s && s.ctimeMs > t ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
+  it.each([
+    ['uses the verified archive when copies of different bytes have the same timestamp', 'Proseware Q&A log'],
+    ['a copy of another log that shares the archive, made in the same tick, is never taken for the version they edited',
+      'Proseware Q&A log v2'],
+  ])('%s', async (_name, stem) => {
+    const { folder, store, dealId } = await setup();
+    let lroe: Uint8Array = new Uint8Array();
+    await raced(folder, store, dealId, onThree, (bytes) => (lroe = edited(bytes, [[11, 2, 'ldoe on 11']])));
+    const copy = path.join(folder, ARC, `${stem} 2026-11-17 1001.xlsx`);
+    fs.writeFileSync(copy, lroe);   // another PC's update, archiving ldoe's file
+    coarseClockAfter(fs.statSync(copy).ctimeMs);
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
-    const l = lines(path.join(folder, FILE));
-    expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
+    const rows = await rowsOf(folder, FILE);
+    expect([rows[2][2], rows[10][2]]).toEqual(['sroe on 3', 'ldoe on 11']);
     expectFiledCopy(folder);
   });
 
-  it('a copy of another log that shares the archive, made in the same tick, is never taken for the version they edited', async () => {
-    const { folder, store, dealId } = await setup(); let lroe = '';
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => (lroe = edited(s, { 11: ['11', text(11), 'ldoe on 11', ''] })));
-    fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log v2 2026-11-17 1001.csv'), lroe);   // another PC's update, archiving ldoe's file
-    const t = fs.statSync(path.join(folder, ARC, 'Proseware Q&A log v2 2026-11-17 1001.csv')).ctimeMs; const st = fs.statSync;   // a coarse clock: every file made so far, made at once
-    vi.spyOn(fs, 'statSync').mockImplementation(((f: fs.PathLike, o?: never) => { const s = st(f, o) as fs.Stats; return s && s.ctimeMs <= t ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: t }) : s; }) as never);
-    const real = vi.mocked(fs.statSync).getMockImplementation()!; const t0 = Date.now() + 20; while (Date.now() < t0) { /* the next files are later */ }
-    vi.mocked(fs.statSync).mockImplementation(((f: fs.PathLike, o?: never) => { const s = real(f, o) as fs.Stats; return s && s.ctimeMs > t ? Object.assign(Object.create(Object.getPrototypeOf(s)), s, { ctimeMs: s.ctimeMs + 2 * 60_000 }) : s; }) as never);
-    const r = await updateQaLog(store, dealId);
-    expect(r).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
-    const l = lines(path.join(folder, FILE)); expect([l[3], l[11]]).toEqual([`3,${text(3)},sroe on 3,`, `11,${text(11)},ldoe on 11,`]);
-    expectFiledCopy(folder);
-  });
-
-  it('never holds the update up when the log refuses its steps: the update is made without them, and it goes to the archive as it is', async () => {
+  it('never holds the update up when the log refuses its steps: ' +
+    'the update is made without them, and it goes to the archive as it is', async () => {
     const { folder, store, dealId, q } = await setup();
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s);
+    await raced(folder, store, dealId, onThree, same);
     later();
     await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
-    const files = store.services.qaLogs!; const save = files.save.bind(files); let saves = 0;
-    vi.spyOn(files, 'save').mockImplementation(async (req) => { saves++; return (req.steps.some((s) => s.kind === 'cell' && s.value === 'sroe on 3') ? { ok: false, error: { kind: 'rejected', message: 'the table ends in a totals row' } } : save(req)) as never; });
+    const files = store.services.qaLogs!;
+    const save = files.save.bind(files);
+    let saves = 0;
+    vi.spyOn(files, 'save').mockImplementation(async (req) => {
+      saves++;
+      const refused = req.steps.some((s) => s.kind === 'cell' && s.value === 'sroe on 3');
+      return (refused ? fail({ kind: 'rejected', message: 'the table ends in a totals row' }) : save(req)) as never;
+    });
     const r = await updateQaLog(store, dealId);
     expect(r).toMatchObject({ kind: 'updated', counts: { answered: 2, unmerged: 1 } });
-    const l = lines(path.join(folder, FILE)); expect([l[3], l[4]]).toEqual([`3,${text(3)},,`, `4,${text(4)},Answer 4,`]);
+    const rows = await rowsOf(folder, FILE);
+    expect([rows[2][2], rows[3][2]]).toEqual(['', 'Answer 4']);
     expectFiledCopy(folder);
-    const filed = archive(folder).filter((a) => a.n.includes('saved meanwhile'));
-    expect(filed.map((a) => a.s.split('\r\n')[3])).toEqual([`3,${text(3)},sroe on 3,`]);
-    await store.dispatch(SetResponse, { dealId, questionId: q(6).id, response: 'Answer 6' }); saves = 0;
+    const copies = filed(folder);
+    expect(copies).toHaveLength(1);
+    expect((await rowsOf(path.join(folder, ARC), copies[0].n))[2][2]).toBe('sroe on 3');
+    await store.dispatch(SetResponse, { dealId, questionId: q(6).id, response: 'Answer 6' });
+    saves = 0;
     expect((await updateQaLog(store, dealId)).kind).toBe('updated');
     expect(saves).toBe(1);   // not tried again at every update
   });
 
   it('when the update can\'t be saved at all, touches nothing: it comes in at the next', async () => {
     const { folder, store, dealId } = await setup();
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s);
+    await raced(folder, store, dealId, onThree, same);
     later();
-    const files = store.services.qaLogs!; const save = files.save.bind(files); let down = true;
-    vi.spyOn(files, 'save').mockImplementation(async (req) => (down ? { ok: false, error: { kind: 'failed', message: 'the share is gone' } } : save(req)) as never);
+    const files = store.services.qaLogs!;
+    const save = files.save.bind(files);
+    let down = true;
+    vi.spyOn(files, 'save').mockImplementation(async (req) => (
+      down ? fail({ kind: 'failed', message: 'the share is gone' }) : save(req)
+    ) as never);
     expect((await updateQaLog(store, dealId)).kind).toBe('failed');
     expect(kept(folder)).toEqual([expect.stringMatching(/\.old$/)]);
     down = false;
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
-    expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},sroe on 3,`); expectFiledCopy(folder);
+    expect((await rowsOf(folder, FILE))[2][2]).toBe('sroe on 3');
+    expectFiledCopy(folder);
   });
 
   it('a row they added and saved again with a change is not added twice: the log\'s stays', async () => {
     const { folder, store, dealId } = await setup();
-    const sroe = (s: string) => edited(s, {}, [['2001', 'sroe new question: any liens?', '', 'Open']]);
-    await raced(folder, store, dealId, sroe, (s) => edited(s, {}, [['2001', 'sroe new question: any liens?', '', 'Chased Nov 17']]));
+    const added = (notes: string): Peer => (bytes) => (
+      edited(bytes, [], [[2001, 'sroe new question: any liens?', '', notes]])
+    );
+    await raced(folder, store, dealId, added('Open'), added('Chased Nov 17'));
     later();
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
-    expect(lines(path.join(folder, FILE)).filter((x) => x.includes('sroe new question'))).toEqual(['2001,sroe new question: any liens?,,Chased Nov 17']);
+    const rows = await rowsOf(folder, FILE);
+    expect(rows.filter((row) => row[1] === 'sroe new question: any liens?').map((row) => row[3]))
+      .toEqual(['Chased Nov 17']);
   });
 
-  it('an edit of another log of the same name (an .xlsx beside this .csv) is left alone', async () => {
+  it('an edit of another log of the same name (a .csv beside this .xlsx) is left alone', async () => {
     const { folder, store, dealId, q } = await setup();
-    const other = path.join(folder, asideFixtureName(FILE.replace(/\.csv$/, '.xlsx')));
-    fs.writeFileSync(other, Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]));
+    const other = path.join(folder, asideFixtureName(CSV_FILE));
+    fs.writeFileSync(other, 'No.,Question\r\n1,Anything\r\n');
     later();
     await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
-    expect(fs.existsSync(other)).toBe(true); expect(archive(folder).filter((a) => a.n.includes('saved meanwhile'))).toEqual([]);
+    expect(fs.existsSync(other)).toBe(true);
+    expect(filed(folder)).toEqual([]);
   });
+
   it('held for a moment as it is read (a sync client, say), is left for the next update', async () => {
     const { folder, store, dealId, q } = await setup();
-    await raced(folder, store, dealId, (s) => edited(s, { 3: ['3', text(3), 'sroe on 3', ''] }), (s) => s);
+    await raced(folder, store, dealId, onThree, same);
     later();
-    const copy = fs.copyFileSync; let once = true;
-    vi.spyOn(fs, 'copyFileSync').mockImplementation(((a: fs.PathLike, b: fs.PathLike, m?: number) => { if (once && String(a).endsWith('.old')) { once = false; throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); } return copy(a, b, m); }) as typeof fs.copyFileSync);
+    const copy = fs.copyFileSync;
+    let once = true;
+    vi.spyOn(fs, 'copyFileSync').mockImplementation(((a: fs.PathLike, b: fs.PathLike, m?: number) => {
+      if (once && String(a).endsWith('.old')) {
+        once = false;
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
+      return copy(a, b, m);
+    }) as typeof fs.copyFileSync);
     await store.dispatch(SetResponse, { dealId, questionId: q(4).id, response: 'Answer 4' });
     expect((await updateQaLog(store, dealId)).kind).toBe('updated');
     expect(kept(folder)).toHaveLength(1);
     const r = await updateQaLog(store, dealId);
     expect(r.kind).toBe('updated');
-    expect(lines(path.join(folder, FILE))[3]).toBe(`3,${text(3)},sroe on 3,`); expectFiledCopy(folder);
+    expect((await rowsOf(folder, FILE))[2][2]).toBe('sroe on 3');
+    expectFiledCopy(folder);
+  });
+
+  it('reports a clash on an unmatched log row without assigning it a question number', async () => {
+    const { folder, store, dealId } = await setup();
+    try {
+      const log = path.join(folder, FILE);
+      const question = 'Workbook-only question';
+      fs.writeFileSync(log, edited(fs.readFileSync(log), [[9, 0, ''], [9, 1, question]]));
+      const answer = (value: string): Peer => (bytes) => edited(bytes, [[9, 2, value]]);
+      await raced(folder, store, dealId, answer('First saved answer'), answer('Current saved answer'));
+      later();
+      const result = await updateQaLog(store, dealId);
+      expect(result).toMatchObject({ kind: 'updated', clashed: 1, counts: { unmerged: 0 } });
+      const row = (await rowsOf(folder, FILE))[8];
+      expect([row[0], row[1], row[2]]).toEqual(['', question, 'Current saved answer']);
+      const copies = filed(folder);
+      expect(copies).toHaveLength(1);
+      expect((await rowsOf(path.join(folder, ARC), copies[0].n))[8][2]).toBe('First saved answer');
+    } finally {
+      store.closing();
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
-
-it('reports a clash on an unmatched log row without assigning it a question number', async () => {
-  const { folder, store, dealId } = await setup();
-  try {
-    const log = path.join(folder, FILE);
-    const question = 'Workbook-only question';
-    fs.writeFileSync(log, edited(fs.readFileSync(log, 'utf8'), { 9: ['', question, '', ''] }));
-    const first = (source: string) => edited(source, { 9: ['', question, 'First saved answer', ''] });
-    const second = (source: string) => edited(source, { 9: ['', question, 'Current saved answer', ''] });
-    await raced(folder, store, dealId, first, second);
-    later();
-    const result = await updateQaLog(store, dealId);
-    expect(result).toMatchObject({ kind: 'updated', clashed: 1, counts: { unmerged: 0 } });
-    expect(lines(log)[9]).toBe(`,${question},Current saved answer,`);
-    expect(archive(folder).some(({ s }) => s.includes(`,${question},First saved answer,`))).toBe(true);
-  } finally {
-    store.closing();
-    fs.rmSync(folder, { recursive: true, force: true });
-  }
-}, processTimeout);

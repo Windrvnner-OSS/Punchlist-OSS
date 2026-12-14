@@ -7,7 +7,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { RETAINED_EDIT_AGE } from '../../src/backend/qaLogFolder';
+import { libreOfficeConverter } from '../../src/backend/convert';
+import { libreOfficeSheets } from '../../src/backend/spreadsheets';
+import { editXlsx } from '../../src/backend/xlsxEdit';
+import { resultValue } from '../../src/domain/result';
 import { windowsPath } from '../../src/domain/sheets';
+import { hasOffice, soffice } from '../backend/officePrerequisites';
 import { datedWorkbookNames } from '../backend/qaLogWorkingFiles';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
@@ -29,6 +34,8 @@ afterAll(async () => {
 const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const TWICE = 'Is the lease assignable?';
 const KEPT_ATTEMPT = 'abcdef01';
+const SHEET = 'Q&A log';
+const LOG = 'Q&A log.xlsx';
 
 /** Advance the apparent age of the kept edit, without changing the log or the host's clock. */
 function agedEditProfile() {
@@ -52,14 +59,16 @@ function agedEditProfile() {
   });
 }
 
-test('a kept edit on a row that reads like two others is placed where the person says', async () => {
+test.skipIf(!hasOffice)('a kept edit on a row that reads like two others is placed where the person says', async () => {
   const pc = agedEditProfile();
   await startTeam(pc, root, writeDataRoom(root));
   const folder = path.join(root, 'questions');
   mkdirSync(folder);
-  const log = path.join(folder, 'Q&A log.csv');
-  const rows = Array.from({ length: 10 }, (_, k) => `${k + 1},Question ${k + 1}: confirm item ${k + 1},,`);
-  writeFileSync(log, ['No.,Question,Response,Notes', ...rows, `,${TWICE},,`, `,${TWICE},,`].join('\r\n') + '\r\n');
+  const log = path.join(folder, LOG);
+  const rows = Array.from({ length: 10 }, (_, k) => [`${k + 1}`, `Question ${k + 1}: confirm item ${k + 1}`, '', '']);
+  const grid = [['No.', 'Question', 'Response', 'Notes'], ...rows, ['', TWICE, '', ''], ['', TWICE, '', '']];
+  const convert = libreOfficeConverter({ soffice, profile: path.join(root, 'office-profile') });
+  writeFileSync(log, resultValue(await libreOfficeSheets(convert).write(SHEET, grid)).bytes);
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', log, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', log, '--preview-id', preview.previewId, '--deal', '1');
   done(await pc.json('log', '--adopt', '--path', log, '-f', log, '--deal', '1'));
@@ -69,15 +78,14 @@ test('a kept edit on a row that reads like two others is placed where the person
   done(await pc.json('answer', 'questions', first.id, 'Done', '--deal', '1'));
   done(await pc.json('log', '--retry', '--deal', '1'));
   const archive = path.join(folder, '01. Archive');
-  const snapshots = datedWorkbookNames(archive).filter((name) => path.extname(name) === '.csv');
+  const snapshots = datedWorkbookNames(archive).filter((name) => path.extname(name) === '.xlsx');
   expect(snapshots).toHaveLength(1);
   const [entry] = snapshots;
   const base = readFileSync(path.join(archive, entry));
 
   // someone's save, made from that archived version, was set aside by an update that raced it
-  const theirs = base.toString('utf8').split('\r\n').map((line,
-    at) => (at === 11 ? `,${TWICE},Yes,` : line)).join('\r\n');
-  const prefix = `~qa-log-${sha(Buffer.from(windowsPath('Q&A log.csv')))}`;
+  const theirs = editXlsx(new Uint8Array(base), SHEET, [{ kind: 'cell', row: 11, col: 2, value: 'Yes' }]);
+  const prefix = `~qa-log-${sha(Buffer.from(windowsPath(LOG)))}`;
   const aside = `${prefix}.${KEPT_ATTEMPT}.${sha(Buffer.from(entry))}.${sha(base)}.old`;
   writeFileSync(path.join(folder, aside), theirs);
 
@@ -92,9 +100,9 @@ test('a kept edit on a row that reads like two others is placed where the person
     row: 12 }]),
     '--deal', '1'));
   expect(placed).toMatchObject({ kind: 'updated' });
-  const lines = readFileSync(log, 'utf8').split('\r\n');
-  expect(lines[11]).toContain('Yes');
-  expect(lines[12]).not.toContain('Yes');
+  const table = resultValue(await libreOfficeSheets(convert).read(readFileSync(log), LOG, { sheet: SHEET }));
+  expect(table.rows[10][2]).toBe('Yes');
+  expect(table.rows[11][2]).toBe('');
   expect(done(await pc.json('log', '--deal', '1')).needsPlacing).toEqual([]);
 }, processTimeout);
 
