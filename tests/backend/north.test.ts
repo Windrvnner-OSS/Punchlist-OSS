@@ -285,7 +285,8 @@ describe('failures', () => {
     await new Promise((r) => setTimeout(r, 50)); expect(holder.signedIn()).toBe(false);
     holder.set(live);
     expect(await answer).toBe('ok');
-    // the second call is the answer, the third the cleanup of its one-off conversation
+    // the second call is the answer, the third the cleanup of its one-off conversation, sent after the answer
+    await vi.waitFor(() => expect(north.seen).toHaveLength(3));
     expect(north.seen.map((s) => s.auth)).toEqual(['Bearer stale-token', `Bearer ${live}`, `Bearer ${live}`]);
   });
   it('nobody signing in for too long fails as unreachable, and nothing is sent without a token', async () => {

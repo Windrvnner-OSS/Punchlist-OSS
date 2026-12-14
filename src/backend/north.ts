@@ -212,15 +212,18 @@ export function northService(o: NorthOptions): NorthService {
    * Every one-off `/v1/chat` creates a stored conversation, and `hidden` conversations are stored too, so the one-off
    * is deleted (`DELETE /v1/conversations/{id}`: "the conversation, messages, files, snapshots and any other related
    * data"). A call that named stored files is left: the app keeps those file ids and names them in later calls
-   * (src/backend/storeKeeper.ts `kept`), and the delete may take them. A failed delete is noted, never thrown.
+   * (src/backend/storeKeeper.ts `kept`), and the delete may take them. The cleanup is one request that never waits for
+   * a sign-in or retries, and runs after the answer is returned; a failure is noted, never thrown.
    */
-  async function dropOneOffConversation(conversation: string, files?: readonly string[]) {
+  function dropOneOffConversation(conversation: string, files?: readonly string[]): void {
     if (files?.length) return;
-    try {
-      await call('DELETE', `/v1/conversations/${encodeURIComponent(conversation)}`);
-    } catch (error) {
-      noted(error, 'deleting a one-off conversation');
-    }
+    const path = `/v1/conversations/${encodeURIComponent(conversation)}`;
+    const cleanup = async () => {
+      const init = requestInit(o, await o.token.get(), 'DELETE', true);
+      const reply = await fetch(base + path, init);
+      if (!reply.ok) throw new Error(`${SERVICE} said ${reply.status} deleting a one-off conversation`);
+    };
+    cleanup().catch((error: unknown) => noted(error, 'deleting a one-off conversation'));
   }
 
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
@@ -300,7 +303,7 @@ export function northService(o: NorthOptions): NorthService {
     },
     async complete(input, report, recordPromptChars) {
       const answered = await this.chat(withJoinedShared(input, recordPromptChars), report);
-      await dropOneOffConversation(answered.conversation, input.files);
+      dropOneOffConversation(answered.conversation, input.files);
       return answered.text;
     },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only

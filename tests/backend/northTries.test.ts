@@ -395,12 +395,13 @@ describe('North one-off conversations', () => {
   it('deletes the stored conversation a one-off chat created (DELETE /v1/conversations/{id})', async () => {
     const { asked, ask } = deletes();
     expect(await ask()).toBe('second answer');
-    expect(asked).toEqual(['/api/v1/conversations/conv_1']);
+    await vi.waitFor(() => expect(asked).toEqual(['/api/v1/conversations/conv_1']));
   });
 
   it('leaves the conversation of a call that named stored files, which the app names again later', async () => {
     const { asked, ask } = deletes(['file_1']);
     expect(await ask()).toBe('second answer');
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(asked).toEqual([]);
   });
 
@@ -408,6 +409,14 @@ describe('North one-off conversations', () => {
     const north = northService({
       address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
       fetch: async (_url, init) => (init?.method === 'DELETE' ? json({ message: 'no' }, 404) : answer()),
+    });
+    expect(await north.complete(question)).toBe('second answer');
+  });
+
+  it('returns the answer without waiting for a cleanup that is refused for its sign-in', async () => {
+    const north = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+      fetch: async (_url, init) => (init?.method === 'DELETE' ? json({ message: 'expired' }, 401) : answer()),
     });
     expect(await north.complete(question)).toBe('second answer');
   });
