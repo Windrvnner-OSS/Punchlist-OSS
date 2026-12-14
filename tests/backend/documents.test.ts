@@ -1596,10 +1596,10 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
         if (state === 'down') throw withCode('EIO');
         return real.read(n);
       },
-      append: (n, x) => {
+      append: (...args) => {
         if (state === 'full') throw withCode('ENOSPC');
         if (state === 'down') throw withCode('EIO');
-        real.append(n, x);
+        real.append(...args);
       },
       write: (n, x) => real.write(n, x),
     };

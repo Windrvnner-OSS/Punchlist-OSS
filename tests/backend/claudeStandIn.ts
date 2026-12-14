@@ -8,6 +8,8 @@ export interface Reply {
   status?: number;
   body?: unknown;
   stop?: string;
+  /** `stop_details` of the reply, such as a refusal's category */
+  stopDetails?: Record<string, unknown>;
   text?: string;
   down?: boolean;
   tool?: { id: string; name: string; input: Record<string, unknown> };
@@ -23,7 +25,7 @@ interface Options {
   replies?: Reply[];
   answer?: (seen: SeenTurn) => Reply;
   noTools?: boolean;
-  models?: { id: string; display_name?: string }[];
+  models?: { id: string; display_name?: string; max_tokens?: number; max_input_tokens?: number }[];
 }
 
 type Message = Anthropic.MessageParam;
@@ -116,7 +118,11 @@ function streamEvents(reply: Reply): { first: string; rest: string } {
     ? event('error', { type: 'error', error: reply.streamError })
     : event('content_block_stop', { type: 'content_block_stop', index: 0 })
       + event('message_delta', {
-        type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null },
+        type: 'message_delta',
+        delta: {
+          stop_reason: message.stop_reason, stop_sequence: null,
+          ...(reply.stopDetails ? { stop_details: reply.stopDetails } : {}),
+        },
         usage: { ...usage, output_tokens: usage?.output_tokens ?? 0 },
       }) + event('message_stop', { type: 'message_stop' });
   return { first, rest };

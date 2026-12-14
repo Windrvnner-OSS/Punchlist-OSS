@@ -46,6 +46,8 @@ interface FakeOptions {
   noTools?: boolean;
   noStore?: boolean;
   inputTokens?: number;
+  /** a missing previous response is refused with a bare 404 that names nothing (the reference gives no HTTP shape) */
+  bareMissing?: boolean;
 }
 
 const modelList = () => ({
@@ -96,6 +98,7 @@ export function fakeServer(o: FakeOptions = {}) {
       const b = await req.json(); if (o.replies?.[0]?.down) { o.replies.shift(); throw new TypeError('fetch failed'); }
       sent.push({ path: p, body: b });
       const prev = b.previous_response_id ? responses.get(b.previous_response_id) : { history: [], calls: [] };
+      if (!prev && o.bareMissing) return json({ error: { message: 'Not found' } }, 404);
       if (!prev) return bad(`Previous response with id '${b.previous_response_id}' not found.`, 'previous_response_id');
       const answered = (b.input as Item[]).filter((i) => i.type === 'function_call_output').map((i) => i.call_id);
       const open = prev.calls.find((id) => !answered.includes(id)); if (open) return bad(`No tool output found for function call ${open}.`, 'input');

@@ -18,6 +18,7 @@ import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
+import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
@@ -171,7 +172,9 @@ async function sdkReply(
     if (!inspectRefusal) return new Response(raw, response);
   }
   const envelope = errorEnvelope(raw);
-  const text = withoutSecrets(envelope?.message ?? raw, secrets);
+  const requestId = response.headers.get('request-id');
+  const said = withoutSecrets(envelope?.message ?? raw, secrets);
+  const text = requestId ? `${said} (request-id: ${requestId})` : said;
   const providerCode = envelope?.details?.error_code;
   const failure = quotaFailure('claude', status, providerCode, text);
   if (failure) throw requestEnded(failure);
@@ -224,12 +227,12 @@ function untilAbort<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
 
 /** the text calls repeat, as the first block of a message, marked so that the service caches it up to here */
 const sharedBlock = (shared?: string): Anthropic.TextBlockParam[] =>
-  (shared ? [{ type: 'text', text: shared, cache_control: { type: 'ephemeral' } }] : []);
+  (shared ? [{ type: 'text', text: shared, cache_control: CACHE }] : []);
 /** Put the #455 breakpoint at the end of repeated documents, before the varying question. */
 function cacheLastDocument(docs: Anthropic.ContentBlockParam[], enabled?: boolean): Anthropic.ContentBlockParam[] {
   const last = docs.at(-1);
   if (!enabled || last?.type !== 'document') return docs;
-  return [...docs.slice(0, -1), { ...last, cache_control: { type: 'ephemeral' } }];
+  return [...docs.slice(0, -1), { ...last, cache_control: CACHE }];
 }
 
 /** A one-shot request sends shared text, documents, then the prompt. */
@@ -256,20 +259,42 @@ const inputTokensOf = (u: Anthropic.Usage) =>
   u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
 
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
-function checkStop(reason: Anthropic.Message['stop_reason'], text: string, maxTokens: number): void {
-  if (reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
+function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
+  const reason = message.stop_reason;
+  // the Messages reference: on `refusal`, read `stop_details`; its category and explanation are kept
+  if (reason === 'refusal') {
+    const details = message.stop_details ? ` (${JSON.stringify(message.stop_details)})` : '';
+    throw new Error(`${SERVICE} declined to answer this${details}`);
+  }
   if (reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`, text);
   if (reason === 'model_context_window_exceeded') {
     throw cutOff(`${SERVICE}'s reply was cut off at the context limit`, text);
   }
 }
 
-async function listedModelNames(client: Anthropic): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
+/** the SDK's error as the app says it, with the request id the provider asks to be quoted in support requests */
+const apiErrorText = (e: InstanceType<typeof Anthropic.APIError>) =>
+  `${SERVICE} said ${e.status ?? ''}: ${e.message}${e.requestID ? ` (request-id: ${e.requestID})` : ''}`;
+
+/** the one cache breakpoint the Messages API takes (prompt caching) */
+const CACHE = { type: 'ephemeral' } as const;
+
+/** tool_choice `auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5 (the define-tools page) */
+const TOOL_CHOICE = { type: 'auto' } as const;
+
+/** a listed model: its display name and its own limits (`max_tokens`, the most it replies with; `max_input_tokens`) */
+type ListedModel = { name: string; limits: { output: number; input: number } };
+
+async function listedModels(
+  client: Anthropic, learn: (id: string, limits: { output: number; input: number }) => void,
+): Promise<Map<string, ListedModel>> {
+  const models = new Map<string, ListedModel>();
   for await (const model of client.models.list()) {
-    names.set(model.id, model.display_name || model.id);
+    const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
+    models.set(model.id, { name: model.display_name || model.id, limits });
+    learn(model.id, limits);
   }
-  return names;
+  return models;
 }
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
@@ -355,7 +380,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // again as they do when the service is away; anything else fails this one call
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens); a reply cut off at the one throws with
   // `code: 'cutoff'`, a request refused as longer than the other with `code: 'toolong'`, so the backend asks about less (limits.ts)
-  const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
+  const sizes = modelLimits(pick);
   const failed = (thrown: unknown, upload = false): never => {
     const e = unwrapped(thrown);
     const known = alreadyClassified(e, [clientKey]);
@@ -364,7 +389,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     if (e instanceof Anthropic.APIError) {
       const error = classify({
         provider: 'claude', status: e.status, headers: e.headers ?? undefined, providerCode: e.errorCode ?? undefined,
-        text: `${SERVICE} said ${e.status ?? ''}: ${e.message}`, upload, cause: e,
+        text: apiErrorText(e), upload, cause: e,
       });
       throw error ?? new ModelError(e.message, e, { status: e.status });
     }
@@ -380,8 +405,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         else await call((c) => c.models.list({ limit: 1 }));
       } catch (e) { failed(e); }
     },
-    outputLimit: () => MAX_TOKENS,
-    inputLimit: () => MAX_INPUT,
+    outputLimit: (m) => sizes.forModel(m).output,
+    inputLimit: (m) => sizes.forModel(m).input,
     async whoami() {
       if (!o.who) throw new Error(`${SERVICE} does not say who is signed in`);
       return { name: o.who };
@@ -389,8 +414,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     async models() {
       const ids = [tiers.fast, tiers.standard, tiers.thorough];
       // Cloud transports have no direct Claude model-list endpoint.
-      const displayNames = o.transport ? undefined : await call(listedModelNames).catch((error) => failed(error));
-      const models = [...new Set(ids)].map((id) => ({ id, name: displayNames?.get(id) ?? id }));
+      const listed = o.transport ? undefined : await call((c) => listedModels(c, sizes.learn)).catch(failed);
+      const models = [...new Set(ids)].map((id) => ({ id, name: listed?.get(id)?.name ?? id }));
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
@@ -402,13 +427,13 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         const requestInput = o.transport
           ? withJoinedShared({ ...input, cacheDocuments: false }, recordPromptChars)
           : input;
-        r = await send(oneShotRequest(model, requestInput, docs, MAX_TOKENS));
+        r = await send(oneShotRequest(model, requestInput, docs, sizes.forModel(model).output));
       } catch (e) { return failed(e); }
       countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
-      checkStop(r.stop_reason, text, MAX_TOKENS);
+      checkStop(r, text, sizes.forModel(model).output);
       return text;
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
@@ -430,14 +455,14 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       let r: Anthropic.Message;
       try {
         r = await send({
-          model, max_tokens: MAX_TOKENS, ...(o.transport ? {} : { cache_control: { type: 'ephemeral' } }),
+          model, max_tokens: sizes.forModel(model).output, ...(o.transport ? {} : { cache_control: CACHE }),
           ...(c.system ? { system: c.system } : {}), messages,
-          ...(tools ? { tools, tool_choice: { type: 'any' } } : {}),
+          ...(tools ? { tools, tool_choice: TOOL_CHOICE } : {}),
         });
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      checkStop(r.stop_reason, text, MAX_TOKENS);
+      checkStop(r, text, sizes.forModel(model).output);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API

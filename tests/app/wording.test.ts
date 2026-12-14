@@ -14,10 +14,13 @@ const literals = () => files('src').flatMap((f) => {
 
 /**
  * UK spellings kept on purpose in the data that matches document names, since other parties' files use them:
- * 'licence' in the control file's word lists and in the keyword prompt
+ * 'licence' in the control file's word lists and in the keyword prompt, and the Responses API's own status value
+ * 'cancelled'
  */
 const matchedUkSpelling = (s: string) =>
-  s === "src/control.ts: 'licence'" || /^src\/backend\/(ai|workbookDispatch)\.ts: .*consent, license, licence,/s.test(s);
+  s === "src/control.ts: 'licence'"
+  || s === "src/backend/openai.ts: 'cancelled'"
+  || /^src\/backend\/(ai|workbookDispatch)\.ts: .*consent, license, licence,/s.test(s);
 
 describe('names on screen', () => {
   it('call the records folder the "Punchlist folder", never the "shared folder"', () => {

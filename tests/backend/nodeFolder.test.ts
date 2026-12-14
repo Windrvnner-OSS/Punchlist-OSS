@@ -16,6 +16,16 @@ const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-busy-')
 const held = (code: string, call: string) => Object.assign(new Error(`${code}: resource busy or locked, ${call}`), { code });
 afterEach(() => { vi.restoreAllMocks(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
 
+it('makes an unflushed append readable without calling fsync', () => {
+  const folder = nodeFolder(tmp());
+  const flush = vi.spyOn(fs, 'fsyncSync');
+  folder.append('calls.jsonl', 'one\n', undefined, { flush: false });
+  expect(flush).not.toHaveBeenCalled();
+  expect(folder.read('calls.jsonl')).toBe('one\n');
+  folder.append('calls.jsonl', 'two\n');
+  expect(flush).toHaveBeenCalledTimes(1);
+});
+
 /** Make a filesystem call on a matching path throw while the test holds it. */
 function lock(
   call: 'openSync' | 'renameSync' | 'writeFileSync' | 'writeSync' | 'readFileSync',
