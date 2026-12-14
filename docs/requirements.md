@@ -298,8 +298,9 @@ The gateway uses the OpenAI-compatible connector.
   - PDFs go as complete base64 documents. Text and converted spreadsheets go inline.
   - The app checks a pasted key with a `POST /count-tokens:rawPredict` call. Token counting is offered in `global`,
     `us`, `eu` and `asia-southeast1` only, so the check for any other location calls `global`.
-  - Regional endpoints serve only the models Anthropic's Vertex page lists for them; newer models need `global` or a
-    multi-region endpoint.
+  - Anthropic's Claude on Vertex AI page says regional endpoints serve Claude Sonnet 4.6 and earlier models only, and
+    that newer models need a global or multi-region endpoint. The default tiers are newer, so use location `global`,
+    `us` or `eu`. The app does not tell model generations apart; Google's own refusal is kept as it is.
   - When you offer keys, choose a supported location and a standard model that supports token counting.
   - If the project allowlists publisher models, allow the token-count endpoint too.
 - **Models and limits:** Use Claude model IDs available in the project and location. Choose PDF-capable models for

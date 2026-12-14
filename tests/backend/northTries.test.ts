@@ -81,6 +81,22 @@ describe('North chat error context', () => {
   });
 });
 
+describe('North chat with no finish_reason (optional in the reference)', () => {
+  const text = [{ role: 'assistant', content: 'an answer' }];
+
+  it('is an answer when it carries no error', async () => {
+    const north = service(async () => json({ conversation_id: 'conv_1', messages: text }));
+    expect(await north.complete(question)).toBe('an answer');
+  });
+
+  it('is a failure naming the error it carries', async () => {
+    const north = service(async () => json({
+      conversation_id: 'conv_1', messages: text, error: { error_code: 'PROVIDER_API_ERROR', message: 'it broke' },
+    }));
+    await expect(north.complete(question)).rejects.toThrow('PROVIDER_API_ERROR: it broke');
+  });
+});
+
 describe('North chat credential', () => {
   it('redacts the credential the request was sent with, not a renewed one, and never waits again', async () => {
     let gets = 0;

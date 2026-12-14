@@ -875,7 +875,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A North one-off chat's stored conversation is deleted after its reply unless the call named stored files,
   which the app reuses across calls. A North chat that starts a conversation sends `visibility: "hidden"`. A North
   conversation is gone only when `GET /v1/conversations/{id}` answers 404 after a chat on it did; no error code is
-  matched.
+  matched. A North chat reply with no `finish_reason` stands unless it carries an `error`.
 - Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
   reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
   `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Bedrock 403 whose error type is
