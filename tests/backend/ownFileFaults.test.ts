@@ -196,13 +196,14 @@ describe('own log faults', () => {
       let tear = true;
       const local = {
         ...real,
-        append(name: string, text: string) {
+        append(...args: Parameters<typeof real.append>) {
+          const [name, text, observe, options] = args;
           if (tear) {
             tear = false;
-            real.append(name, text.slice(0, 3));
+            real.append(name, text.slice(0, 3), observe, options);
             throw new Error('ENOSPC');
           }
-          real.append(name, text);
+          real.append(...args);
         },
       };
       const shared = new Mem();
