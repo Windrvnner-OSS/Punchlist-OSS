@@ -73,8 +73,23 @@ function documentPart(file: InlineDocument):
   };
 }
 
+/** the locations where Vertex's `count-tokens:rawPredict` is offered (Anthropic's Vertex page) */
+const COUNT_TOKENS_LOCATIONS = new Set(['global', 'us', 'eu', 'asia-southeast1']);
+
+/**
+ * Decision: the sign-in check of a Vertex address in a location without `count-tokens:rawPredict` calls the `global`
+ * endpoint, which the spec lists, so the check still authorizes the caller without running inference.
+ */
+export function countTokensRoot(address: string): string {
+  const url = new URL(address);
+  const location = /\/locations\/([\w-]+)\//.exec(url.pathname)?.[1];
+  if (!location || COUNT_TOKENS_LOCATIONS.has(location)) return address;
+  const host = url.host === `${location}-aiplatform.googleapis.com` ? 'aiplatform.googleapis.com' : url.host;
+  return `${url.protocol}//${host}${url.pathname.replace(`/locations/${location}/`, '/locations/global/')}`;
+}
+
 function endpointAndBody(o: CloudClaudeOptions, model: string, payload: object, count: boolean) {
-  const root = o.address.replace(/\/$/, '');
+  const root = (count && o.route.provider === 'vertex' ? countTokensRoot(o.address) : o.address).replace(/\/$/, '');
   const version = VERSIONS[o.route.provider];
   const modelId = encodeURIComponent(model);
   const messages = { ...payload, anthropic_version: version };
