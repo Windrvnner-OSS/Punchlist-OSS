@@ -137,7 +137,8 @@ describe('North one-off conversations', () => {
   it('names the model on the notes of a retried conversation lookup', async () => {
     let lookups = 0;
     const north = northService({
-      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, sleep: async () => undefined,
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+      sleep: async () => undefined,
       fetch: async (_url, init) => {
         if (init?.method === 'POST') return json({ detail: 'Resource not found' }, 404);
         lookups += 1;
