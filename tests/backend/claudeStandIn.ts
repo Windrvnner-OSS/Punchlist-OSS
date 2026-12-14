@@ -15,6 +15,8 @@ export interface Reply {
   streamError?: { type: string; message: string };
   /** a streamed reply's body is lost after its first delta */
   dropAfterDelta?: boolean;
+  /** a streamed reply ends cleanly after its first delta, without message_stop */
+  endEarly?: boolean;
 }
 
 interface Options {
@@ -130,7 +132,7 @@ function streamResponse(reply: Reply): Response {
         controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }));
         return;
       }
-      controller.enqueue(encoder.encode(rest));
+      if (!reply.endEarly) controller.enqueue(encoder.encode(rest));
       controller.close();
     },
   });

@@ -85,10 +85,27 @@ describe('a streamed Claude call', () => {
     expect(failure.message).toContain('Sign in to the proxy');
   });
 
-  it('keeps the text of a 200 JSON reply that streams nothing', async () => {
-    const fetch = (async () => Response.json({ id: 'msg_1', type: 'message' })) as typeof globalThis.fetch;
+  it('keeps the text of a JSON error a proxy answers a streamed request with', async () => {
+    const fetch = (async () => Response.json({
+      type: 'error', error: { type: 'authentication_error', message: 'Proxy requires sign-in' },
+    })) as typeof globalThis.fetch;
     const failure = await svc({ fetch }).complete(question).catch((e) => e);
-    expect(failure.message).toContain('request ended without sending any chunks');
+    expect(failure.message).toContain('Proxy requires sign-in');
+  });
+
+  it('retries a stream that ends cleanly before message_stop, then reports it unreachable', async () => {
+    const early = { text: 'cut', endEarly: true };
+    const api = fakeApi([early, { text: 'whole' }]);
+    await expect(svc(api, { maxRetries: 1 }).complete(question)).resolves.toBe('whole');
+    expect(api.sent).toHaveLength(2);
+    await expect(svc(fakeApi([early])).complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+  });
+
+  it('spends one retry budget across HTTP statuses and busy events', async () => {
+    const busy = { text: 'part', streamError: { type: 'overloaded_error', message: 'Overloaded' } };
+    const api = fakeApi([{ status: 529 }, busy, { text: 'never' }]);
+    await expect(svc(api, { maxRetries: 1 }).complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(api.sent).toHaveLength(2);
   });
 });
 

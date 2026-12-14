@@ -924,8 +924,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: The direct Claude connector streams every reply (`messages.stream`, assembled by the SDK) and reads an
   `error` event after the stream's 200 by its type: `overloaded_error`, `api_error`, `rate_limit_error` and
-  `timeout_error` are `unreachable`, any other type is a refusal that keeps the provider's text. Bedrock and Vertex
-  answer whole.
+  `timeout_error` are retried inside the SDK's one retry budget (`limits.aiRetries`), as is a stream that ends before
+  `message_stop`, then are `unreachable`; any other type is a refusal that keeps the provider's text. A 200 that is not
+  a stream is refused with its text. Bedrock and Vertex answer whole.
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
