@@ -327,12 +327,46 @@ describe('a copy another PC uploaded is used only once the service has processed
     expect(notes.some(({ text }) => text.includes('still processing'))).toBe(true);
   }));
 
-  it('is left alone when the wait fails for another reason, and the call fails with that error', () => inJobFiles(async () => {
+  it('is left alone when the wait fails for another reason, and the call fails', () => inJobFiles(async () => {
     const { svc, keeper } = setup();
     svc.ready = async () => { throw new Error('The service was still processing the file.'); };
     const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
     await expect(keeper.ensure([doc(1)])).rejects.toThrow('still processing');
     expect(svc.files.has(theirs)).toBe(true);
+  }));
+
+  it('is forgotten and uploaded again when the service no longer has it', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+    await keeper.ensure([doc(2)]);                            // takes their copy into the list without using it
+    keeper['recheckMs'] = 60_000;                              // the next call goes by that list
+    svc.files.delete(theirs);
+    svc.ready = async () => { throw Object.assign(new Error('No such file.'), { status: 404 }); };
+    const got = (await keeper.ensure([doc(1)]))[id(1)];
+    expect(got).not.toBe(theirs);
+    expect(svc.files.has(got)).toBe(true);
+  }));
+
+  it('settles every wait before the next call of the keeper starts', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const a = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+    const b = await svc.upload({ name: keeper['uploadName'](doc(2)), bytes: new Uint8Array([2]) });
+    let release = () => {};
+    const slow = new Promise<void>((resolve) => { release = resolve; });
+    let settled = false;
+    svc.ready = async (fileId) => {
+      if (fileId === a) throw new Error('lookup failed');
+      await slow;
+      settled = true;
+    };
+    let ended = false;
+    const first = keeper.ensure([doc(1), doc(2)]).catch((e: unknown) => e).finally(() => { ended = true; });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(ended).toBe(false);                                // the failed wait is not reported while the other runs
+    release();
+    expect(await first).toMatchObject({ message: 'lookup failed' });
+    expect(settled).toBe(true);
+    expect(svc.files.has(b)).toBe(true);
   }));
 
   it('is not asked about for a file this keeper uploaded', () => inJobFiles(async () => {

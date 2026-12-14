@@ -135,7 +135,8 @@ describe('a file North no longer holds is uploaded again', () => {
     const error = await checklistRun.run(stop, () => svc.complete({ model: 'fast', prompt: 'q', files: [old] }))
       .catch((e: Error) => e);
     expect(error).toBe(stop.refusal);
-    expect(notes.some(({ what }) => what.startsWith('the refusal before a stopped round'))).toBe(true);
+    const note = notes.find(({ what }) => what.startsWith('the refusal before a stopped round'));
+    expect(note?.what).toContain('fast');
   }));
 
   it('the call keeps its own ids; a later call holding them is put back with no upload', () => inJobFiles(async () => {

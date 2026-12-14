@@ -51,11 +51,11 @@ function alongside(what: string, first: unknown, last: unknown, classifiedBy: un
 type Files = { files?: string[]; model: string };
 
 /** A stopped checklist round ends the call; the refusal that led here is kept. */
-function stopIfStopped(refusal: unknown): void {
+function stopIfStopped(refusal: unknown, model: string): void {
   try {
     requireRunningChecklist();
   } catch (stop) {
-    noted(refusal, 'the refusal before a stopped round ended the recovery of a file');
+    noted(refusal, `the refusal before a stopped round ended the recovery of a file (model ${model})`);
     throw stop;
   }
 }
@@ -86,7 +86,7 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
     } catch (error) {
       if (!input.files?.length || !isFileMissing(error)) throw error;
       const files = await filesPutBack(input as Files & { files: string[] }, error, keeper);
-      stopIfStopped(error);
+      stopIfStopped(error, input.model);
       try {
         const answer = await run({ ...input, files });
         noted(error, `a file the service lost was uploaded again (model ${input.model})`);

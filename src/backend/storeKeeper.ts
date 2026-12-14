@@ -323,20 +323,32 @@ export class StoreKeeper {
       const kept = this.kept.get(this.key(doc));
       return kept && kept.usedAt === '' && this.svc.ready ? [{ key: this.key(doc), kept }] : [];
     });
-    await Promise.all(peers.map(async ({ key, kept }) => {
-      try {
-        await this.providerCall(() => this.svc.ready!(kept.fileId), model);
-      } catch (error) {
-        // only a file the service rejected is of no use; one that is slow or whose lookup failed is the service's
-        // answer to this call, and the other PC may still be waiting for the copy
-        if ((error as { code?: unknown }).code !== 'rejected') throw error;
-        noted(error, 'a copy another PC uploaded that the service could not process');
-        // left listed, it would win a duplicate cleanup against this PC's own upload
-        await this.providerCall(() => this.svc.remove(kept.fileId), model);
-        this.kept.delete(key);
-        this.dirty = true;
-      }
-    }));
+    // every wait ends before the keeper takes another call, whatever the first to fail did
+    const waits = await Promise.allSettled(peers.map(({ key, kept }) => this.settlePeerCopy(key, kept, model)));
+    const failed = waits.find((wait): wait is PromiseRejectedResult => wait.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
+
+  private async settlePeerCopy(key: string, kept: Kept, model?: string): Promise<void> {
+    try {
+      await this.providerCall(() => this.svc.ready!(kept.fileId), model);
+    } catch (error) {
+      const { code, status } = error as { code?: unknown; status?: unknown };
+      // a copy the service no longer has is forgotten, as a look forgets it: this PC uploads the file
+      if (status === 404) return this.forget(key);
+      // only a file the service rejected is of no use; one that is slow or whose lookup failed is the service's
+      // answer to this call, and the other PC may still be waiting for the copy
+      if (code !== 'rejected') throw error;
+      noted(error, 'a copy another PC uploaded that the service could not process');
+      // left listed, it would win a duplicate cleanup against this PC's own upload
+      await this.providerCall(() => this.svc.remove(kept.fileId), model);
+      this.forget(key);
+    }
+  }
+
+  private forget(key: string): void {
+    this.kept.delete(key);
+    this.dirty = true;
   }
 
   /** An await for another upload must not authorize stale reuse of an already-uploaded copy. */
