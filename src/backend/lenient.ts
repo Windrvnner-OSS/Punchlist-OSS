@@ -31,6 +31,9 @@ function blocks(reply: string): string[] {
   return out;
 }
 
+/** every top-level object of a text, parsed, in order: how a reply holding several is told from one holding a list */
+export const topLevelObjects = (text: string): Record<string, unknown>[] => blocks(text).map(parse).filter(isObject);
+
 type JsonReadOptions = { tailFirst?: boolean };
 
 /**
