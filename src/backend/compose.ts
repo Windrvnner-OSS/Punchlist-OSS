@@ -97,7 +97,7 @@ export interface Backend {
   person(): string | null;
   /** Remove gone or over-limit provider copies during periodic upkeep. Returns the number removed. */
   trim(): Promise<number>;
-  /** Wait until every first pass started by indexing has ended (for tests and an orderly close). */
+  /** Wait until the model work this backend started has ended (for tests and an orderly close). */
   idle(): Promise<void>;
   /** Wait for accepted document jobs and their first passes before a hosted backend retires (#1739). */
   drain(): Promise<void>;

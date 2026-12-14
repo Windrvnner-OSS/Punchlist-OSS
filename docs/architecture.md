@@ -889,7 +889,8 @@ recorded for a later command.
   its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).
 - **Model calls start from a person's action, an event, or one of four background timers.**
   The loose-ends watch (`timings.roundWatch`, 10 seconds by default) starts each deal's once-per-run reports
-  sweep, takes over an unfinished round, and starts a first pass after it marks a dead PC's first-pass round abandoned.
+  sweep, takes over an unfinished round, and, only to carry on a first-pass round a person started, starts a first pass after it marks a dead PC's
+  first-pass round abandoned.
   Each shared round's tick, at the same interval, runs that PC's share of the round.
   The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them.
   Retries only continue work already started.

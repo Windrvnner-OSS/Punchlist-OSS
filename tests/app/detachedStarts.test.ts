@@ -1,6 +1,6 @@
 // @vitest-environment node
-// #2009: work a stoppable request starts that must outlive it (an index run, a folder look, an automatic lookup, a
-// check round it triggered) runs under the host's stop only, so a caller stop leaves it running and the host's ends it.
+// #2009: work a stoppable request starts that must outlive it (an index run, a folder look, a check round it
+// triggered) runs under the host's stop only, so a caller stop leaves it running and the host's ends it.
 import { expect, it, vi } from 'vitest';
 import { CheckPolling } from '../../src/app/checkPolling';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
@@ -35,7 +35,7 @@ async function readyDeal(overrides: Parameters<typeof make>[0]) {
   return { ...made, dealId: created.value.created.id };
 }
 
-/** A deal whose indexing has finished, with no automatic lookup started for it. */
+/** A deal whose indexing has finished. */
 async function indexedDeal(overrides: Parameters<typeof make>[0]) {
   const made = await readyDeal(overrides);
   await made.store.dispatch(RecordIndexingProgress, { dealId: made.dealId, ...progress });
