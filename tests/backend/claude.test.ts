@@ -475,11 +475,9 @@ describe('request retries', () => {
 
 it.each(['complete', 'converse'] as const)('reports Claude usage for %s, including a cut-off', async (method) => {
   const usage = { cache_read_input_tokens: 3, cache_creation_input_tokens: 4 };
-  const s = svc(fakeApi([{ usage }, { usage: null }, { usage, stop: 'max_tokens' }]));
+  const s = svc(fakeApi([{ usage }, { usage, stop: 'max_tokens' }]));
   const seen: unknown[] = [];
   const ask = () => s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
-  await ask();
-  expect(seen).toHaveLength(1);
   await ask();
   expect(seen).toHaveLength(1);
   await expect(ask()).rejects.toMatchObject({ code: 'cutoff' });
@@ -487,9 +485,16 @@ it.each(['complete', 'converse'] as const)('reports Claude usage for %s, includi
   expect(seen).toEqual([expected, expected]);
 });
 
+// A streamed reply always carries its output count; a cloud route's whole reply may lack it.
 const methods = ['complete', 'converse'] as const;
 it.each(methods)('does not report a Claude usage block without its output count (%s)', async (method) => {
-  const s = svc(fakeApi([{ usage: { output_tokens: undefined } }]));
+  const reply = { id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn',
+    content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 10 } } as unknown as Anthropic.Message;
+  const transport = {
+    messages: async () => reply, parts: () => [], checkSignIn: async () => undefined,
+    upload: async () => '', remove: async () => undefined, list: async () => [], prepareWorkbook: undefined,
+  };
+  const s = svc(undefined, { transport } as never);
   const seen: unknown[] = [];
   await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
   expect(seen).toEqual([]);
