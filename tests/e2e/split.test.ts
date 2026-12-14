@@ -448,8 +448,10 @@ describe('two PCs share a deal\'s checks', () => {
       const twice = [...new Set(asked.filter((n, i) => asked.indexOf(n) !== i))].sort((x, y) => x - y);
       expect(twice).toEqual([1, 2, 3, 4, 5]);
       const kept = keptFailures(p.A);
-      expect(kept).toContain('a check batch dropped as stale');
-      expect(kept).toMatch(/quiet for \d+ ms, past the lapse of \d+ ms/);
+      // one record says both what was dropped and why
+      const record = kept.split('\n').filter(Boolean).map((row) => JSON.parse(row))
+        .find((row) => row.what === 'a check batch dropped as stale');
+      expect(record?.cause, kept).toMatch(/quiet for \d+ ms, past the lapse of \d+ ms/);
     } finally { await p.close(); }
   });
 

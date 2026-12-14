@@ -4955,7 +4955,7 @@ export function nodeAi(o: AiOptions) {
       took.rejoin = true;
     }
     if (took.epoch === epoch) return;
-    const rejoined = `this PC rejoined the round (epoch ${took.epoch}, the batch was taken in epoch ${epoch})`;
+    const rejoined = `this PC's place in the round changed (epoch ${took.epoch}, batch taken in epoch ${epoch})`;
     const slept = `this PC was quiet for ${quiet} ms, past the lapse of ${T.lapse} ms`;
     throw new StaleBatch(quiet > T.lapse ? slept : rejoined);
   }
