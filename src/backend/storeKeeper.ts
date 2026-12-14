@@ -386,7 +386,10 @@ export class StoreKeeper {
   private async fileAgain({ key, sources }: Issued, listed: ReadonlySet<string>, model?: string): Promise<string> {
     const current = this.kept.get(key);
     // a copy this keeper uploaded and the store lists was put back by another call; a peer's may still be processing
-    if (current && listed.has(current.fileId) && this.uploadedHere.has(current)) return current.fileId;
+    if (current && listed.has(current.fileId) && this.uploadedHere.has(current)) {
+      noteIssued(current.fileId, key, sources);   // this job can put the copy back again too
+      return current.fileId;
+    }
     const fileId = await this.uploadAgain(key, sources, model);
     noteIssued(fileId, key, sources);
     return fileId;
@@ -397,6 +400,7 @@ export class StoreKeeper {
     const failures: unknown[] = [];
     for (const source of sources) {
       try {
+        requireRunningChecklist();
         const doc = await this.reread!(source);
         if (this.key(doc) !== key) throw new MissingSourceRead(doc.name);
         const [present] = await presentWanted([doc], () => true);   // as `ensure` does before a read

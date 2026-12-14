@@ -100,6 +100,20 @@ describe('a file the service lost is uploaded again from the source the job was 
     expect(svc.uploads).toBe(2);
   }));
 
+  it('and a second job that was given the same copy can put the restored one back again', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const { [id(1)]: held } = await keeper.ensure([doc(1)]);            // this job is given the copy
+    const first = await inJobFiles(async () => {                        // another job is given it too, and restores it
+      await keeper.ensure([doc(1)]);
+      svc.files.delete(held);
+      return (await keeper.restore([held])).get(held)!;
+    });
+    expect((await keeper.restore([held])).get(held)).toBe(first);       // this job gets the copy the other restored
+    svc.files.delete(first);
+    const again = (await keeper.restore([first])).get(first)!;          // and can put that one back too
+    expect(again).not.toBe(first);
+  }));
+
   it('and not by the replacement the store also lost', () => inJobFiles(async () => {
     const { svc, keeper } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
