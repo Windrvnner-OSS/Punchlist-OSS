@@ -1,0 +1,25 @@
+import type { AccountFlow } from './accountHost';
+import { oauthAccountFlow } from './oauthAccountFlow';
+
+interface VertexOptions {
+  clientId: string;
+  fetch?: typeof fetch;
+}
+
+/**
+ * Google's OAuth 2.0 for installed apps (developers.google.com/identity/protocols/oauth2/native-app): a loopback
+ * redirect with PKCE and no client secret (it is optional), and a refresh token that is always returned, renewed
+ * with a form POST of `grant_type=refresh_token` to the token endpoint. Its reply names no new refresh token.
+ */
+export function vertexSignIn({ clientId, fetch }: VertexOptions): AccountFlow {
+  return oauthAccountFlow({
+    approval: {
+      authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+      scope: 'https://www.googleapis.com/auth/cloud-platform', prompt: 'select_account',
+    },
+    token: 'https://oauth2.googleapis.com/token',
+    clientId,
+    reply: { bearer: 'required' },
+    fetch,
+  });
+}

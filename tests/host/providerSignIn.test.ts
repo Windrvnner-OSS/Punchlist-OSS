@@ -11,7 +11,7 @@ const GATEWAY = {
   scope: 'models',
 };
 const AZURE = { ...control.azure, tenant: 'test-tenant' };
-const CLIENT_IDS = { gateway: 'public-client', azure: 'azure-client', vertex: 'google-client' } as const;
+const CLIENT_IDS = { gateway: 'public-client', azure: 'azure-client' } as const;
 
 const OAUTH = {
   gateway: [GATEWAY.authorize, GATEWAY.token, GATEWAY.scope, CLIENT_IDS.gateway],
@@ -20,13 +20,9 @@ const OAUTH = {
     'https://login.microsoftonline.com/test-tenant/oauth2/v2.0/token',
     'https://cognitiveservices.azure.com/.default', 'azure-client',
   ],
-  vertex: [
-    'https://accounts.google.com/o/oauth2/v2/auth', 'https://oauth2.googleapis.com/token',
-    'https://www.googleapis.com/auth/cloud-platform', 'google-client',
-  ],
 } as const;
 
-describe.each(['gateway', 'azure', 'vertex'] as const)('%s OAuth', (service) => {
+describe.each(['gateway', 'azure'] as const)('%s OAuth', (service) => {
   it('exchanges only the state-matched loopback code and records its lifetime', async () => {
     const c: Control = {
       ...control, models: { ...control.models, service }, gateway: GATEWAY, azure: AZURE,

@@ -112,7 +112,8 @@ function modelStandIn(provider: CloudProvider) {
   return { model, inferences };
 }
 
-it.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)(
+// Vertex AI renews from its refresh token instead: tests/host/vertexAccount.test.ts.
+it.each(['gateway', 'azure', 'bedrock'] as const)(
   '%s uses replacement credentials for the same work after refusal or expiry',
   async (provider) => {
     const config = deployment(provider);

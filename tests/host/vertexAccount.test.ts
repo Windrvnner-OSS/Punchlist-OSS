@@ -1,0 +1,158 @@
+// @vitest-environment node
+import { createHash } from 'node:crypto';
+import { afterEach, expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
+import { tokenHolder, withSignInCap } from '../../src/backend/signInToken';
+import { control } from '../../src/control';
+import { resultValue, ok } from '../../src/domain/result';
+import { configuredAccount } from '../../src/host/hostAccount';
+import { hostSignIn } from '../../src/host/hostSignIn';
+import { modelService } from '../../src/backend/model';
+import { memoryStore } from './chatgptStandIn';
+
+const config = {
+  ...control,
+  models: { ...control.models, service: 'vertex' as const, address: 'https://aiplatform.googleapis.com' },
+  signIn: { ...control.signIn, sso: true, clientId: 'google-client' },
+};
+const AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN = 'https://oauth2.googleapis.com/token';
+const open: (() => void)[] = [];
+afterEach(() => {
+  for (const close of open.splice(0)) close();
+});
+
+interface Scenario {
+  /** replies to the nth refresh request, counted from 1; the default is a fresh access token */
+  refresh?: (attempt: number) => Response | undefined;
+  /** whether the first token reply carries a refresh token (Google always sends one to installed apps) */
+  firstRefreshToken?: boolean;
+}
+
+function setup(scenario: Scenario = {}) {
+  // as the host wires it: a refused or expired credential asks the account to renew
+  const asked: { renew?: () => void } = {};
+  const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
+  const requests: URLSearchParams[] = [];
+  let link!: URL;
+  const fetcher: typeof fetch = async (url, init) => {
+    expect(url).toBe(TOKEN);
+    expect(init?.method).toBe('POST');
+    const body = init?.body as URLSearchParams;
+    expect(body.get('client_id')).toBe('google-client');
+    expect(body.has('client_secret')).toBe(false);
+    requests.push(body);
+    if (body.get('grant_type') === 'authorization_code') {
+      const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
+      expect(challenge).toBe(link.searchParams.get('code_challenge'));
+      return Response.json({
+        access_token: 'access-1', token_type: 'Bearer', expires_in: 3599, scope: 'x',
+        ...(scenario.firstRefreshToken === false ? {} : { refresh_token: 'refresh-1' }),
+      });
+    }
+    const attempt = requests.filter((sent) => sent.get('grant_type') === 'refresh_token').length;
+    return scenario.refresh?.(attempt)
+      ?? Response.json({ access_token: `access-${attempt + 1}`, token_type: 'Bearer', expires_in: 3599 });
+  };
+  const account = configuredAccount(true, config, holder, memoryStore().store, { fetch: fetcher });
+  asked.renew = () => { void account?.renew(); };
+  const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
+  open.push(signin.close);
+  async function approve() {
+    expectOk(await signin.signIn());
+    link = new URL(resultValue(await signin.status()).link!);
+    const callback = new URL(link.searchParams.get('redirect_uri')!);
+    callback.searchParams.set('state', link.searchParams.get('state')!);
+    callback.searchParams.set('code', 'good-code');
+    return callback;
+  }
+  return { account: account!, approve, holder, link: () => link, requests, signin };
+}
+
+it('asks Google for the sign-in, not the ChatGPT account', async () => {
+  const { approve, link } = setup();
+  await approve();
+  expect(link().origin + link().pathname).toBe(AUTHORIZE);
+  expect(link().searchParams.get('scope')).toBe('https://www.googleapis.com/auth/cloud-platform');
+  expect(link().searchParams.get('code_challenge_method')).toBe('S256');
+  expect(link().searchParams.has('access_type')).toBe(false);
+  expect(new URL(link().searchParams.get('redirect_uri')!).hostname).toBe('127.0.0.1');
+});
+
+it('renews the access token from the kept refresh token without a new approval', async () => {
+  const { account, approve, holder, requests, signin } = setup();
+  expectOk(await signin.complete!((await approve()).href));
+  expect(await holder.get()).toBe('access-1');
+  await account.renew();
+  const renewal = requests[1];
+  expect(renewal.get('grant_type')).toBe('refresh_token');
+  expect(renewal.get('refresh_token')).toBe('refresh-1');
+  expect(await holder.get()).toBe('access-2');
+  expect(resultValue(await signin.status()).link).toBeUndefined();
+});
+
+it('keeps the refresh token when a renewal reply names none', async () => {
+  const { account, approve, requests, signin } = setup();
+  expectOk(await signin.complete!((await approve()).href));
+  await account.renew();
+  await account.renew();
+  expect(requests.map((sent) => sent.get('refresh_token'))).toEqual([null, 'refresh-1', 'refresh-1']);
+});
+
+it('opens a new approval when Google refuses the refresh token as spent', async () => {
+  const refuse = () => Response.json({ error: 'invalid_grant', error_description: 'Token expired or revoked' }, {
+    status: 400,
+  });
+  const { account, approve, requests, signin } = setup({ refresh: refuse });
+  expectOk(await signin.complete!((await approve()).href));
+  await account.renew();
+  expect(resultValue(await signin.status()).link).toBeDefined();
+  expect(requests.filter((sent) => sent.get('grant_type') === 'refresh_token')).toHaveLength(1);
+});
+
+it('retries a Google outage without asking for a new approval', async () => {
+  const outage = (attempt: number) => (attempt === 1 ? new Response('unavailable', { status: 503 }) : undefined);
+  const { account, approve, signin } = setup({ refresh: outage });
+  expectOk(await signin.complete!((await approve()).href));
+  await account.renew();
+  expect(resultValue(await signin.status()).link).toBeUndefined();
+});
+
+it('stays signed in until expiry, then asks again, when the reply carries no refresh token', async () => {
+  const { account, approve, holder, requests, signin } = setup({ firstRefreshToken: false });
+  expectOk(await signin.complete!((await approve()).href));
+  await account.renew();
+  expect(requests).toHaveLength(1);
+  expect(await holder.get()).toBe('access-1');
+});
+
+it('forgets the refresh token when signed out, so nothing renews', async () => {
+  const { account, approve, holder, requests, signin } = setup();
+  expectOk(await signin.complete!((await approve()).href));
+  await account.signOut();
+  await account.renew();
+  expect(requests).toHaveLength(1);
+  expect(holder.signedIn()).toBe(false);
+});
+
+it('retries a refused model call with the renewed access token, with no new approval', async () => {
+  const { approve, holder, signin } = setup();
+  expectOk(await signin.complete!((await approve()).href));
+  const credentials: string[] = [];
+  const model: typeof fetch = async (_url, init) => {
+    credentials.push(new Headers(init?.headers).get('authorization') ?? '');
+    return credentials.length === 1
+      ? Response.json({ error: { code: 401, status: 'UNAUTHENTICATED' } }, { status: 401 })
+      : Response.json({ content: [{ type: 'text', text: 'Answer' }], usage: { input_tokens: 1, output_tokens: 1 } });
+  };
+  const address = 'https://model.example.test/v1/projects/p/locations/global/publishers/anthropic/models';
+  const tiers = { fast: 'fast-model', standard: 'standard-model', thorough: 'thorough-model' };
+  const models = { ...config.models, ...tiers, address, api: 'chat' as const };
+  const { service } = modelService({ config: { ...config, models }, fetch: model, token: holder });
+  // as the host runs a command: inside a request the holder can wait for a renewal
+  const asked = () => holder.withRequest(new AbortController().signal,
+    () => withSignInCap(5_000, () => service.complete({ model: 'fast', prompt: 'Keep this prompt' })));
+  await expect(asked()).resolves.toBe('Answer');
+  expect(credentials).toEqual(['Bearer access-1', 'Bearer access-2']);
+  expect(resultValue(await signin.status()).link).toBeUndefined();
+});

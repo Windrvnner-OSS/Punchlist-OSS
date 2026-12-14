@@ -920,6 +920,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).
 - Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
   address through `login --callback` (#1739).
+- Decision: Vertex AI single sign-on keeps the refresh token Google returns in host memory only, renews the access
+  token with it, and shares North's account sign-in flow. A refused refresh token starts a new approval.
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API

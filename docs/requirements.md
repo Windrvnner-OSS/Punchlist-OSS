@@ -55,12 +55,17 @@ end-to-end suite uses Anthropic. See [Development](development.md#test-and-check
 - A permission refusal (403) fails only that call. The Bedrock section lists the 403 credential errors that sign you
   out.
 
-OAuth for a custom model gateway, Azure OpenAI, or Google Vertex AI works like this:
+OAuth for a custom model gateway or Azure OpenAI works like this:
 
 - Register a public native client for authorization code with PKCE (S256).
 - Use `http://127.0.0.1` as the loopback redirect, with an ephemeral port. Microsoft Entra uses `http://localhost`.
 - The browser returns a one-time code to the app on the same PC.
 - The app keeps the token until it expires. Run `punchlist login` again when it needs fresh authorization.
+
+Google Vertex AI uses Google's installed-app flow (authorization code with PKCE S256, a `http://127.0.0.1`
+loopback redirect, no client secret). Google returns a refresh token, which the host keeps in memory only and uses to
+renew the access token before it expires. Use `punchlist login --sso`, `--callback` and `--status` as for North. A
+refresh token Google refuses starts a new approval attempt; a restart of the host asks for a new approval.
 
 Bedrock uses the IAM Identity Center device authorization flow instead.
 
@@ -281,7 +286,7 @@ The gateway uses the OpenAI-compatible connector.
     the key.
   - Create a Google OAuth Desktop app client and grant it the `cloud-platform` scope.
   - The app sends the Google OAuth access token in `Authorization: Bearer`. The token normally lasts an hour.
-    Punchlist reauthorizes when the returned lifetime ends.
+    Punchlist renews it from the refresh token Google returned when the lifetime ends.
   - The API key method uses a service-account-bound Google Cloud authorization key restricted to the Vertex AI API.
     It is sent in `x-goog-api-key`.
 - **Endpoints and files:**

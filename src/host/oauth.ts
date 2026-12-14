@@ -20,7 +20,7 @@ export interface BrowserSignIn {
   pasted?: (submit: (address: string) => boolean) => void;
 }
 
-interface OAuthOptions {
+export interface OAuthOptions {
   authorize: string;
   token: string;
   clientId: string;
