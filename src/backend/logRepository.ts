@@ -36,6 +36,7 @@ import {
 import { CHANGED, full, NEWER } from './repositoryFailures';
 import { dealRecordIds, loadedSingleHead, recordChangeForWrite } from './logRepositoryRecords';
 import { checkedCitationWrites } from './citationWrites';
+import { ForwardedReceipts } from './forwardedReceipts';
 import { noteAppendedOperation } from './logRepositoryReceipts';
 import { recoveredWriteClashes } from './recoveredWrite';
 import { heldChangeExpired } from './heldChangeAge';
@@ -826,13 +827,16 @@ export class LogRepository implements Repository {
     if (this.changes.sharedIsPending(raw)) {
       if (!this.changes.confirm(raw)) return false;
       this.ownLines.add(raw);
-      if (line.op) this.ops.landed([line.op], writeReceipt);
+      if (line.op) this.ops.landed([line.op], writeReceipt, this.settledOps);
     }
     if (!this.ownLines.has(raw)) this.copiedHere();
     return true;
   }
   /** when this run of the app first found each held line held, by its PC and number */
   private heldSince = new Map<string, number>();
+  /** Each operation's settled record while its change line is being appended, by operation id (#1425). */
+  private settledOps: Record<string, unknown> = {};
+  private forwardedReceipts = new ForwardedReceipts();
   /**
    * Let go of the held lines that are stuck: the change was made more than a day ago and is still waiting here, so what it
    * was built on is lost (its PC's file put back to an older copy after that PC stopped being used, say), not slow. Each
@@ -1187,11 +1191,16 @@ export class LogRepository implements Repository {
     const refused = local ? this.ops.refusal(opTx) : null;
     if (refused) return fail(refused);
     const line = built.value;
+    // Kept until the receipt is saved, so a change line that lands with its acknowledgment lost still settles with
+    // its Undo data when recovery confirms it (#1425).
+    const settledOp = opTx.writes.at(-1);
+    if (settledOp && line.op) this.settledOps[line.op] = settledOp.data;
     const appended = this.appendLine(this.transactionScope(change), line);
     if (!appended.ok) return appended;
 
     const revs = this.committedRevs(writes, change.moved, had);
     if (local) await noteAppendedOperation(this.ops, opTx, line.op, revs, asked.completeReceipt);
+    if (line.op) delete this.settledOps[line.op];
     this.lastSync = JSON.stringify(this.syncNow());
     this.tellForwarded(change);
     return ok(revs);
@@ -1356,8 +1365,9 @@ export class LogRepository implements Repository {
 
   private committedRevs(writes: Write[], moved: Map<string, string>, had: HadRecord): Record<string, number> {
     const revs: Record<string, number> = {};
-    for (const { kind, id } of writes) {
+    for (const { kind, id, data } of writes) {
       revs[id] = this.view.state(kind, moved.get(id) ?? id, had(kind, id)).rev;
+      if (moved.has(id)) this.forwardedReceipts.note(recKey(kind, id), revs[id], data);
     }
     return revs;
   }
@@ -1385,8 +1395,11 @@ export class LogRepository implements Repository {
     if ((!now && this.view.known(write.kind, to)) || now?.conflict || write.resolves || write.beside || reopened) {
       return fail({ kind: 'rejected', message: DEAL_DELETED });
     }
-    const before = this.view.lastHad(write.kind, write.id)[0]?.data;
-    if (this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
+    // A save sent on the rev this PC's earlier forwarded save returned was prepared on what that save sent (#774).
+    const asked = { rev: write.expectedRev, original: this.view.state(write.kind, write.id, true).rev, copy: now?.rev };
+    const receipt = this.forwardedReceipts.baseline(recKey(write.kind, write.id), asked);
+    const before = receipt ? receipt.sent : this.view.lastHad(write.kind, write.id)[0]?.data;
+    if (!receipt && this.removesUnseen(write, before)) return fail({ kind: 'rejected', message: DEAL_DELETED });
     const heads = this.view.state(write.kind, to).tips.map((id) => this.view.version(id)!);
     if (recoveredWriteClashes({
       originalId: write.id, had: before, wrote: write.data, heads, version: (id) => this.view.version(id),

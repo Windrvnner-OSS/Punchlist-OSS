@@ -75,6 +75,16 @@ export function fileTaken(
   return `${deal} already uses “${named}” in this folder as its Q&A log. ${next}`;
 }
 
+/**
+ * Two PCs that had not synced can each link one file to a different deal (#742). The deal with the lowest id keeps it;
+ * for any other deal, why it must not write into the file, or null when it may.
+ */
+export function fileOwnedByOther(state: { deals: Record<string, Deal> }, dealId: string, log: QaLog): string | null {
+  const lower = Object.values(state.deals).filter((x) => x.id < dealId);
+  return fileTaken({ deals: Object.fromEntries(lower.map((x) => [x.id, x])) }, dealId, log.file, log.folder,
+    'Choose another file');
+}
+
 export const qaLogFolderInput = z.object({
   dealId: DealId,
   name: z.string().min(1).describe('The name of the linked log'),

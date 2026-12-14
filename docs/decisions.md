@@ -154,7 +154,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A prompt assumes no kind of deal and no role in it: it says "deal", "transaction" and "outside advisor",
   never a sector, a financing form or a worked example from one deal type. The sponsor lookup in key information is a
   recorded input and stays (#2366).
-- Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
+- Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38). Where two deals come to share one file (two PCs linked it before syncing), only the deal with the lowest id updates it; an update for another deal is refused and asks for a different file (#742).
 - `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
   imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
   folder or records a move of the linked log (#1739).
@@ -215,8 +215,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   is no Keep closed and no bulk action.
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
-- Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, and a note on the limits of the advisor's own work is not an issue.
-- An outside advisor's report is vetted work and one of the first places to look for an issue or a question, in checks, rechecks, chat, Q&A drafts, and the memo. It is a basis for the app's own work, neither settled nor weighed above the documents themselves. Where the documents it covers are in the data room, it is checked against them; a document an advisor reviewed that is not in the data room is not a gap or a finding on its own.
+- Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, a note on the limits of the advisor's own work is not an issue, and neither is a term the advisor only records with no problem, risk or action attached.
+- An outside advisor's report is vetted work and one of the first places to look for an issue or a question, in checks, rechecks, chat, Q&A drafts, and the memo. It is a basis for the app's own work, neither settled nor weighed above the documents themselves. Where the documents it covers are in the data room, it is checked against them; a document an advisor reviewed that is not in the data room is not a gap in a check, chat, draft or memo.
+- Decision: A document an outside advisor's report relied on that is not in the data room is raised once, by the advisor sweep, as a finding whose words say it rests on that advisor's report, that the document is not in the data room, and that it may not apply. A person closes it as covered by the report or asks for the document with a question.
+- An open finding's words are shown to the advisor sweep with its title, so an issue it already covers is not raised a second time.
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & Permits, Real Estate, HR & Benefits, IT & Cyber, Antitrust & FDI, Compliance, Environmental & Social, and Other, the catch-all for a checklist item that fits none of the others. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
