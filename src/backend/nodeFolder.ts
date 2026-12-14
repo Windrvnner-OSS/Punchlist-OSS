@@ -385,14 +385,14 @@ export function openNodeFolder(
     truncate: (name, size) => whenFree(name, budget(name), () => truncateFile(at(name), size, mode)),
     // Retry only opening. The caller handles an append that may have written part of the line.
     journalCursor: (name) => whenFree(name, budget(name), () => inspectJournal(at(name))),
-    append: (name, text, observe) => {
+    append: (name, text, observe, options) => {
       const file = at(name);
       const fd = whenFree(name, budget(name), () => fs.openSync(file, observe ? 'a+' : 'a', mode));
       withOpenFile(fd, file, () => {
         const before = observe ? journalStat(fd, file) : undefined;
         if (!observe) regularFileStat(fd, file);
         writeAll(fd, text);
-        fs.fsyncSync(fd);
+        if (options?.flush !== false) fs.fsyncSync(fd);
         if (before && observe) observeAppend(fd, file, before, text, observe);
       });
     },
