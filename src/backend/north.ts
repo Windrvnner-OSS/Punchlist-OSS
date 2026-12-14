@@ -186,12 +186,14 @@ interface NorthChatError {
 }
 
 /** the reasons North's reference lists for a chat that did not finish, each named in the failure */
-function requireCompletedReply(finish: string, toolCalls: number, refusal?: NorthChatError | null): void {
+function requireCompletedReply(
+  finish: string, toolCalls: number, secrets: string[], refusal?: NorthChatError | null,
+): void {
   if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
   const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
   const message = refusal?.message ? `: ${refusal.message}` : '';
   const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
-  throw new Error(`${SERVICE} did not finish the reply (${finish}${code}${message}${context})`);
+  throw new Error(withoutSecrets(`${SERVICE} did not finish the reply (${finish}${code}${message}${context})`, secrets));
 }
 
 export function northService(o: NorthOptions): NorthService {
@@ -336,7 +338,7 @@ export function northService(o: NorthOptions): NorthService {
         c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
       const finish = r.finish_reason ?? 'COMPLETE';
       if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);   // see claude.ts
-      requireCompletedReply(finish, calls.length, r.error);
+      requireCompletedReply(finish, calls.length, [await o.token.get()], r.error);
       // what the conversation now holds: this turn's input (everything before it) and its reply
       const tokens = typeof inputTokens === 'number' ? inputTokens + (outputTokens ?? 0) : undefined;
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };

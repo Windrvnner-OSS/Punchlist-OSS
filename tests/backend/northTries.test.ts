@@ -69,6 +69,17 @@ describe('North error context', () => {
   });
 });
 
+describe('North chat error context', () => {
+  it('never keeps a credential echoed in the context of a chat that did not finish', async () => {
+    const north = service(async () => json({
+      conversation_id: 'conv_1', finish_reason: 'ERROR', messages: [],
+      error: { error_code: 'internal_error', message: 'it broke', context: { authorization: 'Bearer good-token' } },
+    }));
+    await expect(north.complete(question)).rejects.toThrow('"authorization"');
+    await expect(north.complete(question)).rejects.not.toThrow('good-token');
+  });
+});
+
 describe('North file deletion', () => {
   it('reports a delete receipt that says deleted: false', async () => {
     const north = service(async () => json({ id: 'file_1', deleted: false }), { sleep: async () => {} });
