@@ -40,7 +40,7 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
 ```
 
 - `npm run check` takes several minutes. Re-run a timing-sensitive file on its own before treating a failure as real.
-- CI runs static checks, twelve unit shards, a Linux confirmation check and thirteen Windows parts for
+- CI runs static checks, twelve unit shards, a Linux confirmation check and sixteen Windows parts for
   named-pipe authorization and Windows path handling. The required checks are `check`, `cli-windows` and
   `pr-body-attribution`.
   A local `check:all` is optional.
