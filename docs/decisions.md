@@ -930,7 +930,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   without it follows the status (408, 429, 5xx). This applies to code exchanges and renewals alike, so a renewal
   marked not retryable ends with the provider's error instead of cycling (#1662).
 - Decision: A retried code exchange waits the time the service names (`Retry-After` or `details.retry_after_seconds`,
-  at most a minute), else the doubling wait. A renewal keeps the doubling wait (#1662).
+  at most a minute), else the doubling wait. A renewal keeps its own fixed retry wait (`timings.aiRetryWait`) (#1662).
 - Decision: Each refusal answered before a code exchange is sent again is kept in the failure log, with the
   `request_id`, `error_type`, `trace_id` and `error_uri` it names (#1662).
 - Decision: A Vertex AI code reply that lists scopes must include the requested one; a reply with no `scope` is

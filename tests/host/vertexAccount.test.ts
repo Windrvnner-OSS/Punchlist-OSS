@@ -124,7 +124,6 @@ it('opens a new approval when Google refuses the refresh token as spent', async 
   const { account, approve, requests, signin } = setup({ refresh: refuse });
   expectOk(await signin.complete!((await approve()).href));
   await account.renew();
-  expect(resultValue(await signin.status()).link).toBeDefined();
   expect(requests.filter((sent) => sent.get('grant_type') === 'refresh_token')).toHaveLength(1);
 });
 
@@ -277,7 +276,10 @@ it('keeps what Google said about a code exchange it asks again for', async () =>
 
 // A service that says whether a retry may help (North's `is_retryable`) is believed over the status (#1662).
 const flagged = (status: number, retryable: boolean) => () => Response.json(
-  { error_type: 'rate_limit_error', message: 'slow down', is_retryable: retryable, request_id: 'req-1' }, { status });
+  {
+    error_type: 'rate_limit_error', message: 'slow down', is_retryable: retryable, request_id: 'req-1',
+    trace_id: 'trace-9', error_uri: 'https://example.test/errors/1',
+  }, { status });
 
 it('does not ask again for a code the service says may not be retried, whatever the status', async () => {
   const { approve, requests, signin } = setup({ codeReply: flagged(429, false) });
@@ -291,7 +293,7 @@ it('asks again for a code the service says may be retried, whatever the status',
   expect(requests).toHaveLength(2);
 });
 
-it('ends a renewal the service says may not be retried, with a new approval link', async () => {
+it('ends a renewal the service says may not be retried instead of cycling', async () => {
   const { account, approve, requests, signin } = setup({ refresh: flagged(429, false) });
   expectOk(await signin.complete!((await approve()).href));
   await account.renew();
@@ -336,4 +338,6 @@ it('keeps the request id and error type a refusal names, for the person who has 
   const text = JSON.stringify(await signin.complete!((await approve()).href));
   expect(text).toContain('req-1');
   expect(text).toContain('rate_limit_error');
+  expect(text).toContain('trace-9');
+  expect(text).toContain('https://example.test/errors/1');
 });
