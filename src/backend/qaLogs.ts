@@ -220,11 +220,12 @@ async function includeRetainedEdits(
   const kept = optsKept && mapping ? keptLogColumns(mapping) : optsKept;
   if (!kept) return ok(read);
   const { found, wait } = retainedLogEdits(at.folder, at.file);
-  if (!found.length) return ok({ ...read, retainedRetryAfter: wait });
+  const waiting = wait === undefined ? {} : { retainedEditWaiting: true as const };
+  if (!found.length) return ok({ ...read, retainedRetryAfter: wait, ...waiting });
   const retainedRetryAfter = wait ?? RETAINED_EDIT_AGE;
   const merged = await mergeRetainedLogEdits(conv, sheets, at, bytes, found, choice, kept, read);
   const after = mappingAfterKept(mapping, read.cols, merged.cols);
-  return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter }) : after;
+  return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter, ...waiting }) : after;
 }
 
 async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, at: LogSource, opts: ReadOptions) {

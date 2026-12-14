@@ -35,6 +35,8 @@ export interface QaLogFiles {
     stamp: string;
     /** Delay before checking again for retained edits, even when the workbook bytes do not change. */
     retainedRetryAfter?: number;
+    /** A retained edit is too young to read yet. It is found by the log's file name, so the name must not change. */
+    retainedEditWaiting?: true;
     kept?: {
       files: { name: string; hash: string; left?: true; clashes?: number[]; steps?: true }[];
       steps: SheetEdit[];

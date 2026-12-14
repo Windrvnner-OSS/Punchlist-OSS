@@ -149,7 +149,7 @@ export async function writeLinkedLog(
   const steps = [...(kept?.steps ?? []), ...picked, ...plan.steps, ...own];
   if (!steps.length) return ok({ status: 'written', table, mapping, plan, kept, archive: '', stamp: table.stamp });
   // A young retained edit beside the CSV (even with a mature one) is found by the CSV's name, so wait for it.
-  const editWaiting = table.retainedRetryAfter !== undefined;
+  const editWaiting = table.retainedEditWaiting === true;
   if (isCsvName(log.file) && editWaiting) return ok({ status: 'later' });
   const { folder, file, sheet } = log;
   const save = (steps: SheetEdit[], stamp: string) => settled(() => files.save({ folder, file, sheet, steps, stamp }));
