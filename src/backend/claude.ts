@@ -343,8 +343,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // The SDK does not retry a failure after the stream began, so it is asked again here, up to limits.aiRetries, as the
   // SDK does for a failure before the reply: a busy event, a lost body, a stream that ended early. Spent, it is
   // `unreachable`, which the app's own retry policy leaves alone.
-  // A request with a beta (compaction) goes through the beta stream, which keeps `usage.iterations` that the plain one drops.
-  const streamed = (input: Anthropic.MessageCreateParamsNonStreaming, betas?: string[]) => retrying<Anthropic.Message>(async () => {
+  // A request with a beta (compaction) goes through the beta stream, which keeps the `usage.iterations` the plain one
+  // drops.
+  type Params = Anthropic.MessageCreateParamsNonStreaming;
+  const streamed = (input: Params, betas?: string[]) => retrying<Anthropic.Message>(async () => {
     try {
       return { kind: 'done', value: await call((c) => (betas
         ? c.beta.messages.stream({ ...input, betas } as never).finalMessage()
@@ -356,7 +358,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     }
   }, { provider: 'claude', model: input.model, tries: maxRetries, firstMs: control.timings.aiRetryWait });
   /** `compaction`: the provider compacts the conversation itself; the cloud routes carry the beta in the body */
-  const send = (input: Anthropic.MessageCreateParamsNonStreaming, compaction?: Compaction) => {
+  const send = (input: Params, compaction?: Compaction) => {
     const body = compaction ? withCompaction(input, compaction) : input;
     if (o.transport) {
       return o.transport.messages(compaction ? { ...body, anthropic_beta: compaction.betas } as typeof body : body);

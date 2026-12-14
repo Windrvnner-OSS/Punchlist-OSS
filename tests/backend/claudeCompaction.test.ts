@@ -109,19 +109,25 @@ describe('a new chat conversation on Google Cloud (Google managed)', () => {
 
 const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 
-/** A reply as the streaming API sends it: a compaction block arrives whole in one delta (Anthropic's compaction page). */
+/** A reply as the streaming API sends it: a compaction block arrives whole in one delta (Anthropic's page). */
 function streamed(reply: { content: { type: string; [k: string]: unknown }[]; usage: Record<string, unknown> }) {
   const { iterations, ...usage } = reply.usage;
   const start = { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, usage };
   const blocks = reply.content.map((block, index) => {
     if (block.type === 'compaction') {
       const { content, ...opening } = block;
-      return event('content_block_start', { type: 'content_block_start', index, content_block: { ...opening, content: null } })
-        + event('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'compaction_delta', content } })
+      const content_block = { ...opening, content: null };
+      return event('content_block_start', { type: 'content_block_start', index, content_block })
+        + event('content_block_delta', {
+          type: 'content_block_delta', index, delta: { type: 'compaction_delta', content },
+        })
         + event('content_block_stop', { type: 'content_block_stop', index });
     }
-    return event('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
-      + event('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } })
+    const opening = { type: 'text', text: '' };
+    return event('content_block_start', { type: 'content_block_start', index, content_block: opening })
+      + event('content_block_delta', {
+        type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text },
+      })
       + event('content_block_stop', { type: 'content_block_stop', index });
   });
   const end = event('message_delta', {
