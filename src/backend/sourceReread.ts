@@ -16,6 +16,9 @@ async function baseDoc(docs: RereadDocs, { from, docId }: SourceRecord): Promise
   if ('dealId' in from) {
     const [doc] = await docs.wanted(from.dealId, [docId], 'model');
     if (!doc) throw new MissingSourceRead(docId);
+    // the place is confirmed on this PC before the bytes are read, as a first read does
+    const missing = (await doc.confirm?.([docId]))?.missing.find((gone) => gone.docId === docId);
+    if (missing) throw new MissingSourceRead(doc.name);
     return doc;
   }
   const bytes = new Uint8Array(fs.readFileSync(from.file));

@@ -23,6 +23,24 @@ const page = (value: string) => ({ text: value, remaining: [], partial: true, ra
 const deal: SourceRecord = { from: { dealId: 'd1' }, docId: 'doc_a' };
 
 describe('a stored file is read again from its source', () => {
+  it('a deal document is confirmed on this PC before its bytes are read', async () => {
+    let confirmed = false;
+    const found: WantedDoc = {
+      ...base('Credit Agreement.pdf'),
+      confirm: async () => { confirmed = true; return { present: [], missing: [] }; },
+      read: () => { if (!confirmed) throw new MissingSourceRead('Credit Agreement.pdf'); return text('bytes'); },
+    };
+    const again = await rereadSource(docs(found) as never, undefined)(deal);
+    expect(new TextDecoder().decode(await again.read())).toBe('bytes');
+  });
+
+  it('a deal document the confirmation finds gone from this PC is a missing source', async () => {
+    const found: WantedDoc = {
+      ...base(), confirm: async () => ({ present: [], missing: [{ docId: 'doc_a', reason: 'It left this PC.' }] }),
+    };
+    await expect(rereadSource(docs(found) as never, undefined)(deal)).rejects.toBeInstanceOf(MissingSourceRead);
+  });
+
   it('an outline-only workbook upload keeps its source and is read again the same way', async () => {
     const outline = page('outline of a workbook with a row wider than the budget');
     const sent = wantedWorkbook({ ...base(), source: deal }, outline as never);

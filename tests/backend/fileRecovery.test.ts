@@ -165,6 +165,21 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(error).not.toHaveProperty('status', 404);
   });
 
+  it('an outage nested inside several failures of several files still classifies the result', async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    const outage = Object.assign(new Error('Service unreachable.'), { code: 'unreachable' });
+    keeper.restore = async () => {
+      throw new AggregateError([
+        new AggregateError([new Error('No source.'), outage], 'No source of the file could be read again'),
+        new Error('Folder is gone.'),
+      ], 'Several lost files could not be uploaded again');
+    };
+    const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
+    expect(error).toMatchObject({ code: 'unreachable' });
+  });
+
   it('a refusal that was put right is noted with the model id', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);

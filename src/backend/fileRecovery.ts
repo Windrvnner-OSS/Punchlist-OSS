@@ -26,8 +26,15 @@ const classifiedFields = (error: unknown): boolean => {
 };
 
 /** the failure of the service that ends a restore: the error itself, or the first of several that names one */
-const classifier = (error: unknown): unknown =>
-  classifiedFields(error) ? error : (error instanceof AggregateError ? error.errors.find(classifiedFields) : undefined);
+function classifier(error: unknown): unknown {
+  if (classifiedFields(error)) return error;
+  if (!(error instanceof AggregateError)) return undefined;
+  for (const member of error.errors) {
+    const found = classifier(member);
+    if (found) return found;
+  }
+  return undefined;
+}
 
 const KEPT_FIELDS = ['providerCode', 'retryable', 'retryAfterMs', 'text', 'upload'] as const;
 
