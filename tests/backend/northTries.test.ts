@@ -100,7 +100,8 @@ describe('North chat credential', () => {
     let gets = 0;
     const rotating = {
       ...tokenHolder({ token: 'old-token' }),
-      get: async () => (++gets === 1 ? 'old-token' : 'new-token'),
+      // the cleanup of the stored conversation asks with `get(0)`; only the waiting asks are counted
+      get: async (wait?: number) => (wait === 0 || ++gets > 1 ? 'new-token' : 'old-token'),
     };
     const north = northService({
       address: 'https://north.example', token: rotating, models: MODELS,
@@ -426,6 +427,20 @@ it('gives up on a file still processing after timings.processWait', async () => 
   }
 });
 
+type Holder = ReturnType<typeof tokenHolder>;
+function cleanupWatch(reply: () => Response, token: Holder = tokenHolder({ token: 'good-token' })) {
+  const asked: string[] = [];
+  const north = northService({
+    address: 'https://north.example', token, models: MODELS,
+    fetch: async (url, init) => {
+      if (init?.method !== 'DELETE') return reply();
+      asked.push(new URL(String(url)).pathname);
+      return json({});
+    },
+  });
+  return { asked, north };
+}
+
 describe('North one-off conversations', () => {
   const deletes = (files?: string[]) => {
     const asked: string[] = [];
@@ -453,11 +468,40 @@ describe('North one-off conversations', () => {
   });
 
   it('notes a failed delete and still returns the answer', async () => {
-    const north = northService({
-      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
-      fetch: async (_url, init) => (init?.method === 'DELETE' ? json({ message: 'no' }, 404) : answer()),
-    });
+    const notes: string[] = [];
+    installErrorNotes(({ text }) => notes.push(text));
+    try {
+      const north = northService({
+        address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+        fetch: async (_url, init) => (init?.method === 'DELETE' ? json({ message: 'no' }, 404) : answer()),
+      });
+      expect(await north.complete(question)).toBe('second answer');
+      await vi.waitFor(() => expect(notes.some((text) => text.includes('no'))).toBe(true));
+    } finally {
+      installErrorNotes(undefined);
+    }
+  });
+
+  it('deletes the stored conversation of a chat that did not finish, which no caller is given the id of', async () => {
+    const { asked, north } = cleanupWatch(() => json({
+      conversation_id: 'conv_9', finish_reason: 'MAX_TOKENS', messages: [{ role: 'assistant', content: 'cut' }],
+    }));
+    await expect(north.complete(question)).rejects.toThrow();
+    await vi.waitFor(() => expect(asked).toEqual(['/api/v1/conversations/conv_9']));
+  });
+
+  it('asks for the cleanup\'s token without waiting for a sign-in', async () => {
+    let gets = 0;
+    const token = {
+      ...tokenHolder({ token: 'good-token' }),
+      // only the first ask and a `get(0)` are answered: a cleanup that waited for a sign-in would never get one
+      get: (wait?: number) => (++gets === 1 || wait === 0
+        ? Promise.resolve('good-token')
+        : new Promise<string>(() => {})),
+    };
+    const { asked, north } = cleanupWatch(() => answer(), token);
     expect(await north.complete(question)).toBe('second answer');
+    await vi.waitFor(() => expect(asked).toEqual(['/api/v1/conversations/conv_1']));
   });
 
   it('keeps the provider code and explanation of a refused delete in the note, without the credential', async () => {

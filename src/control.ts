@@ -181,7 +181,12 @@ const SPEC = {
     ),
   },
   north: {
-    hostedTools: words([], "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native modes: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that lists tools does not. North's reference does not name them; `npm run ai:check -- north` lists the ones its agents show.", 0, 20),
+    hostedTools: words([],
+      "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native " +
+      "modes: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
+      "lists tools does not. North's reference does not name them; `npm run ai:check -- north` lists the " +
+      "ones its agents show.",
+      0, 20),
   },
   gateway: {
     authorize: endpoint('The organization’s OAuth authorization endpoint.'),

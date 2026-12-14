@@ -15,9 +15,9 @@
  *   assistant message's `tool_calls`, and their results go back on the next turn as `tool` messages, by `tool_call_id`
  *   (native), or in the user message (hybrid, for a service that rejects a client tool's `tool` message).
  * - upload: POST /v1/files (multipart), then GET /v1/files/{id} until its status is "processed", since a file that is
- *   still being processed cannot be read. North takes file names in the Latin alphabet only (the My files page: "File name encoding is only
- *   supported for file names using the Latin alphabet"),
- *   so only letters of other alphabets are replaced; the document id at the front stays and the app keeps the original.
+ *   still being processed cannot be read. North takes file names in the Latin alphabet only (the My files page:
+ *   "File name encoding is only supported for file names using the Latin alphabet"), so only letters of other
+ *   alphabets are replaced; the document id at the front stays and the app keeps the original.
  * - remove: DELETE /v1/files/{id}; one already gone is not an error. list: GET /v1/files, every page.
  *
  * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
@@ -223,11 +223,12 @@ export function northService(o: NorthOptions): NorthService {
    * (src/backend/storeKeeper.ts `kept`), and the delete may take them. The cleanup is one request that never waits for
    * a sign-in or retries, and runs after the answer is returned; a failure is noted, never thrown.
    */
-  function dropOneOffConversation(conversation: string, files?: readonly string[]): void {
-    if (files?.length) return;
+  function dropOneOffConversation(conversation: string | undefined, files?: readonly string[]): void {
+    if (!conversation || files?.length) return;
     const path = `/v1/conversations/${encodeURIComponent(conversation)}`;
     const cleanup = async () => {
-      const token = await o.token.get();
+      // a signed-out cleanup is dropped (`get(0)` does not wait for a sign-in) and noted
+      const token = await o.token.get(0);
       const reply = await fetch(base + path, requestInit(o, token, 'DELETE', true));
       // the provider's code and explanation are kept, read and redacted as for any failed call
       if (!reply.ok) throw await failure(reply, AbortSignal.timeout(CLEANUP_BODY_MS), token);
@@ -330,7 +331,13 @@ export function northService(o: NorthOptions): NorthService {
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
-      const answered = await this.chat(withJoinedShared(input, recordPromptChars), report);
+      let answered: Conversed;
+      try {
+        answered = await this.chat(withJoinedShared(input, recordPromptChars), report);
+      } catch (error) {
+        dropOneOffConversation((error as { storedConversation?: string }).storedConversation, input.files);
+        throw error;
+      }
       dropOneOffConversation(answered.conversation, input.files);
       return answered.text;
     },
@@ -339,9 +346,8 @@ export function northService(o: NorthOptions): NorthService {
     async converse(input, report) {
       try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
       catch (e) {
-        if (input.conversation && e instanceof NorthError && e.status === 404 && await conversationMissing(input.conversation)) {
-          throw Object.assign(e, { code: 'gone' });
-        }
+        const refused = input.conversation && e instanceof NorthError && e.status === 404;
+        if (refused && await conversationMissing(input.conversation!)) throw Object.assign(e, { code: 'gone' });
         throw e;
       }
     },
@@ -370,8 +376,14 @@ export function northService(o: NorthOptions): NorthService {
       const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(
         c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
       const finish = r.finish_reason;
-      if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);   // see claude.ts
-      requireCompletedReply(finish, calls.length, [sentToken], r.error);
+      try {
+        // see claude.ts
+        if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);
+        requireCompletedReply(finish, calls.length, [sentToken], r.error);
+      } catch (error) {
+        // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
+        throw Object.assign(error as Error, { storedConversation: r.conversation_id });
+      }
       // what the conversation now holds: this turn's input (everything before it) and its reply
       const tokens = typeof inputTokens === 'number' ? inputTokens + (outputTokens ?? 0) : undefined;
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };
@@ -468,12 +480,12 @@ function northBody(raw: string): NorthBody {
   }
 }
 
+/** how long a failed one-off cleanup's error body may take to read */
+const CLEANUP_BODY_MS = 15_000;
 /**
  * North's reference: "Only `rate_limit_error` and `overloaded_error` are retryable" (HTTP 429 and 503); an
  * `internal_error` (500) is not, and a body saying `is_retryable: false` is not.
  */
-/** how long a failed one-off cleanup's error body may take to read */
-const CLEANUP_BODY_MS = 15_000;
 const northRetryableStatus = (status: number) => status === 429 || status === 503;
 const northRetryableCode = (code: string) => code === 'rate_limit_error' || code === 'overloaded_error';
 
