@@ -54,10 +54,34 @@ const answer = () => json({
   conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
 });
 
+describe('North chat that did not finish', () => {
+  it.each(['ERROR', 'ERROR_LIMIT', 'TIMEOUT', 'QUEUED', 'USER_CANCEL'])('names %s with the error code and context', async (finish) => {
+    const north = service(async () => json({
+      conversation_id: 'conv_1', finish_reason: finish, messages: [],
+      error: { error_code: 'internal_error', message: 'it broke', context: { step: 3 } },
+    }));
+    await expect(north.complete(question)).rejects.toThrow(
+      `did not finish the reply (${finish} internal_error: it broke (context: {"step":3}))`,
+    );
+  });
+});
+
 describe('North inference transport', () => {
   it.each([
-    [408, 3, {}], [429, 3, {}], [500, 3, { is_retryable: false }],
-    [502, 3, null], [503, 1, {}], [504, 3, {}],
+    [408, {}], [500, { error_code: 'internal_error' }], [429, { error_code: 'rate_limit_error', is_retryable: false }],
+    [502, null], [504, {}],
+  ])('does not retry status %i: only rate_limit_error and overloaded_error are retryable', async (status, body) => {
+    let attempts = 0;
+    const north = service(async () => {
+      attempts++;
+      return json(body, status);
+    }, { busyTries: 3, sleep: async () => {} });
+    await expect(north.complete(question)).rejects.toMatchObject({ status });
+    expect(attempts).toBe(1);
+  });
+
+  it.each([
+    [429, 3, { error_code: 'rate_limit_error' }], [503, 1, { error_code: 'overloaded_error' }],
   ])('reports busy status %i as unreachable after %i attempts', async (status, busyTries, body) => {
     let attempts = 0;
     const north = service(async (_url, init) => {
@@ -256,14 +280,14 @@ describe('North inference transport', () => {
     await expect(north.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) })).resolves.toBe('file_1');
   });
 
-  it.each([408, 502])('recovers after a single busy reply with status %i', async (status) => {
+  it.each([429, 503])('recovers after a single busy reply with status %i', async (status) => {
     let attempts = 0;
     const north = service(async () => ++attempts === 1 ? json({ message: 'try again' }, status) : answer());
     await expect(north.complete(question)).resolves.toBe('second answer');
     expect(attempts).toBe(2);
   });
 
-  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts when the body reports a timeout', async (
+  it.each([[200, 1], [429, 2], [503, 2]])('makes %i status take %i attempts when the body reports a timeout', async (
     status, expectedAttempts,
   ) => {
     const response = new Response(null, { status, headers: { 'Retry-After': '7' } });
@@ -279,7 +303,7 @@ describe('North inference transport', () => {
     expect(waits).toEqual(expectedAttempts === 1 ? [] : [7000]);
   });
 
-  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts after the deadline', async (
+  it.each([[200, 1], [429, 2], [503, 2]])('makes %i status take %i attempts after the deadline', async (
     status, expectedAttempts,
   ) => {
     let attempts = 0;

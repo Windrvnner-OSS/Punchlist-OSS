@@ -116,9 +116,9 @@ describe('asking', () => {
     const none = await svc.converse!({ model: 'standard', prompt: 'q', tools });
     expect(none.calls).toEqual([{ id: 'call_2_0', name: 'brief', args: {} }]);
   });
-  it('reports a native tool result 500 as unreachable after three attempts at the connector boundary', async () => {
+  it('reports a native tool result 503 as unreachable after three attempts at the connector boundary', async () => {
     const { north, svc } = await setUp({
-      toolResultStatus: 500,
+      toolResultStatus: 503,
       answer: () => ({ calls: [{ name: 'search', arguments: '{}' }] }),
     });
     const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
@@ -126,7 +126,7 @@ describe('asking', () => {
     await expect(svc.converse!({
       model: 'standard', prompt: 'turn 2', tools, conversation: first.conversation,
       results: [{ id: first.calls![0].id, text: 'found' }],
-    })).rejects.toMatchObject({ status: 500, code: 'unreachable' });
+    })).rejects.toMatchObject({ status: 503, code: 'unreachable' });
     expect(north.seen.filter(({ path }) => path === '/v1/chat')).toHaveLength(4);
   });
   it('North\'s own tools go with the function tools, and the ones its agents use can be listed', async () => {
@@ -179,14 +179,14 @@ describe('asking', () => {
       else expect(turn.tools).toContainEqual({ type: 'north_tool', north_tool: { name: 'file_reader' } });
     }
     const calls = north.seen.filter(({ path }) => path === '/v1/chat');
-    expect(calls).toHaveLength(north.chats.length + (mode === 'native' ? 3 : 0));
+    expect(calls).toHaveLength(north.chats.length + (mode === 'native' ? 1 : 0));
     if (mode !== 'native') return;
     const sent = calls.map(({ body }) => JSON.parse(body!) as ChatBody);
     const firstResult = sent.findIndex((body) => body.messages?.some(({ role }) => role === 'tool'));
     expect(firstResult).toBeGreaterThan(0);
     const native = sent[firstResult];
-    expect(sent.slice(firstResult, firstResult + 3)).toEqual([native, native, native]);
-    expect(sent[firstResult + 3]).toMatchObject({
+    expect(sent[firstResult]).toEqual(native);
+    expect(sent[firstResult + 1]).toMatchObject({
       conversation: native.conversation,
       messages: [{ role: 'user', content: expect.stringContaining('You searched documents for “ratio”') }],
     });

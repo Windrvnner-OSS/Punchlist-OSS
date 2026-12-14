@@ -34,9 +34,9 @@ import { noted } from '../ports/errorNotes';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  busy, confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
   requestAborted,
-  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying, shouldRetry,
+  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
@@ -163,10 +163,20 @@ type NorthService = ModelService & {
   agentTools(): Promise<string[]>;
 };
 
-function requireCompletedReply(finish: string, toolCalls: number, refusal?: { message?: string } | null): void {
+/** North's chat `error` object (NorthChatError): its code, message and context are all kept in the failure */
+interface NorthChatError {
+  message?: string;
+  error_code?: string;
+  context?: unknown;
+}
+
+/** the reasons North's reference lists for a chat that did not finish, each named in the failure */
+function requireCompletedReply(finish: string, toolCalls: number, refusal?: NorthChatError | null): void {
   if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
-  const message = refusal?.message;
-  throw new Error(`${SERVICE} did not finish the reply (${finish}${message ? `: ${message}` : ''})`);
+  const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
+  const message = refusal?.message ? `: ${refusal.message}` : '';
+  const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
+  throw new Error(`${SERVICE} did not finish the reply (${finish}${code}${message}${context})`);
 }
 
 export function northService(o: NorthOptions): NorthService {
@@ -273,7 +283,7 @@ export function northService(o: NorthOptions): NorthService {
       // named alongside, so the files are still read
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
       const model = pick(input.model);
-      const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: { message?: string; error_code?: string } | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
+      const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: NorthChatError | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
         stream: false, model, max_tokens: limits(input.model).output, messages,
         ...(input.files?.length ? { file_ids: input.files } : {}),
         ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
@@ -371,6 +381,7 @@ interface NorthBody {
   message?: string;
   is_retryable?: boolean;
   details?: { retry_after_seconds?: unknown };
+  context?: unknown;
 }
 
 /** North's error shape read from a reply's text; text that is not JSON (a proxy's page) has none, and is kept whole */
@@ -383,15 +394,21 @@ function northBody(raw: string): NorthBody {
   }
 }
 
+/**
+ * North's reference: "Only `rate_limit_error` and `overloaded_error` are retryable" (HTTP 429 and 503); an
+ * `internal_error` (500) is not, and a body saying `is_retryable: false` is not.
+ */
+const northRetryableStatus = (status: number) => status === 429 || status === 503;
+const northRetryableCode = (code: string) => code === 'rate_limit_error' || code === 'overloaded_error';
+
 /** a failed response as a NorthError, read from North's error shape where it is one */
 async function failure(r: Response, signal: AbortSignal, token: string): Promise<NorthError> {
   const { status } = r;
-  const isBusy = busy(status);
+  const isBusy = northRetryableStatus(status);
   const denied = permissionDenied(status);
-  const canRetry = status !== 400 && status !== 413 && shouldRetry(status, r.headers);
   const raw = await readDiagnosticText(r, signal, (error) => {
     // A busy status or permission refusal is already known even when its error body times out (#1886).
-    if (!isBusy && !denied && !canRetry && (signal.aborted || requestAborted(error))) {
+    if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
       throw cutIfStopped(unreachable(error), signal);
     }
     // The body could not be read: the status says what it can, and the error says why the rest is missing.
@@ -400,12 +417,10 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryDelayMs(r.headers) ?? retryAfterMs(b.details?.retry_after_seconds);
-  const directive = r.headers.get('x-should-retry');
-  const retryable = !denied && directive !== 'false' && (
-    isBusy || b.is_retryable === true || canRetry
-  );
+  const retryable = !denied && b.is_retryable !== false && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);
-  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
+  const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
+  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}${context}`;
   return new NorthError(message, status, code, retryable, after);
 }
