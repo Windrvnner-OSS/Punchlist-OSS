@@ -392,7 +392,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
-- Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
+- Decision: Tool calls use the service's own native tool calls first. If a service refuses them, the app steps down
+  to hybrid (results sent as a user message), then to tool calls written as JSON in the reply (`models.toolCalls`).
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
@@ -947,7 +948,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
   address through `login --callback` (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
-  conversation, sends documents inline, and takes no native tool calls (#1739).
+  conversation, sends documents inline, and declares tools natively (`tools`, `function_call` and
+  `function_call_output` items); a refusal of tools steps down as for any service (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).

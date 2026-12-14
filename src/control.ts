@@ -233,11 +233,12 @@ const SPEC = {
       DEFAULT_TIERS.thorough, 'Model name for the thorough fallback, for whichever service is used.', 1, 200,
     ),
     toolCalls: choice<'inline' | 'hybrid' | 'native'>(
-      'inline',
-      "How the chat agent calls its tools: 'inline' (asked for as JSON in the reply; the default), 'hybrid' (the " +
-        "service's own tool calls, each result sent back as a user message, for a service that rejects tool results) " +
-        "or 'native' (tool calls and tool results both). A model that refuses one steps down to the next.",
-      ['inline', 'hybrid', 'native'],
+      'native',
+      "How the chat agent calls its tools: 'native' (the service's own tool calls, each result sent back as a tool " +
+        "result; the default), 'hybrid' (the service's own tool calls, each result sent back as a user message, for a " +
+        "service that rejects tool results) or 'inline' (asked for as JSON in the reply). A model that refuses one " +
+        'steps down to the next.',
+      ['native', 'hybrid', 'inline'],
     ),
   },
   picker: {
