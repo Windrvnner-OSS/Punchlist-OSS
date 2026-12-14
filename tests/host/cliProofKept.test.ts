@@ -14,7 +14,6 @@ import { resultValue } from '../../src/domain/result';
 import { windowsPath } from '../../src/domain/sheets';
 import { findSoffice } from '../../src/backend/soffice';
 import { hasOffice } from '../backend/officePrerequisites';
-import { datedWorkbookNames } from '../backend/qaLogWorkingFiles';
 import { approved, done, startTeam, writeDataRoom } from '../cli/proof/team';
 import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { processTimeout } from './hostLifecycleHarness';
@@ -71,8 +70,8 @@ beforeAll(async () => {
 }, processTimeout);
 
 /**
- * A team with the log adopted and one answer sent, then someone's save of the archived version set aside beside it by
- * an update that raced it. Each case has its own folder, so it has its own time for the real Office steps.
+ * A team with the log adopted, then someone's save of the archived version set aside beside it by an update that
+ * raced it. Each case has its own folder, so it has its own time for the real Office steps.
  */
 async function prepareKeptEdit(name: string) {
   const dir = path.join(root, name);
@@ -87,15 +86,13 @@ async function prepareKeptEdit(name: string) {
   await approved(pc, 'import', 'questions', '-f', log, '--preview-id', preview.previewId, '--deal', '1');
   done(await pc.json('log', '--adopt', '--path', log, '-f', log, '--deal', '1'));
 
-  // the app answers a question, and its update files the log as it was in the archive
-  const [first] = done(await pc.json('questions', '--deal', '1')).items;
-  done(await pc.json('answer', 'questions', first.id, 'Done', '--deal', '1'));
-  done(await pc.json('log', '--retry', '--deal', '1'));
+  // The archive holds the log as it was before an update, which someone's save was made from. It is made here
+  // directly: each of the app's own steps that would make it starts Office, which is slow on a Windows runner.
   const archive = path.join(folder, '01. Archive');
-  const snapshots = datedWorkbookNames(archive).filter((entry) => path.extname(entry) === '.xlsx');
-  expect(snapshots).toHaveLength(1);
-  const [entry] = snapshots;
-  const base = readFileSync(path.join(archive, entry));
+  mkdirSync(archive);
+  const entry = 'Q&A log 2026-12-14 0900.xlsx';
+  const base = Buffer.from(logBytes);
+  writeFileSync(path.join(archive, entry), base);
   const theirs = editXlsx(new Uint8Array(base), SHEET, [{ kind: 'cell', row: 11, col: 2, value: 'Yes' }]);
   const prefix = `~qa-log-${sha(Buffer.from(windowsPath(LOG)))}`;
   const aside = `${prefix}.${KEPT_ATTEMPT}.${sha(Buffer.from(entry))}.${sha(base)}.old`;
