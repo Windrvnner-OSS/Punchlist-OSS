@@ -69,6 +69,8 @@ describe('asking', () => {
       ],
       file_ids: [id],
       visibility: 'hidden',
+      // Cohere's docs for the same setting: OFF drops no element, and a request too long is an error
+      truncation_strategy: { type: 'OFF' },
     });
   });
   it('a model named by its own id is sent as it is', async () => {

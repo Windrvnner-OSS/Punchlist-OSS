@@ -344,6 +344,8 @@ export function northService(o: NorthOptions): NorthService {
         // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
         ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
+        // Cohere's prompt truncation docs: OFF drops no element, a too-long request is an error; the app shortens the chat
+        truncation_strategy: { type: 'OFF' },
       }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;

@@ -42,7 +42,7 @@ import {
 import { reportBusyResponse } from './modelGate';
 import { refusedTurn, responseMissing } from './openaiResponses';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
-import { compactionField, responsesChat } from './responsesCompaction';
+import { compactionField, responsesOpening } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
 
@@ -275,8 +275,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions
   const pending = new Map<string, string[]>();                                      // a response's id → the tools it called, still to be answered
-  /** a response's id → the compaction threshold its conversation was started with; every later request carries it */
-  const thresholds = new Map<string, number>();
   /** the tools a response called, asked of the server when this PC did not make it (the conversation began on another PC, or before a restart) */
   async function calledIn(id: string): Promise<string[]> {
     try {
@@ -408,7 +406,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const before = last ? pending.get(last) ?? await calledIn(last) : [];
       const tools = input.tools?.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false }));
       let r: Awaited<ReturnType<typeof respond>>;
-      const { opening, threshold } = responsesChat(input, last, thresholds);
+      const opening = responsesOpening(input, last);
+      const threshold = input.compactAt;
       const results = answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text }));
       try {
         r = await respond({
@@ -423,9 +422,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
         if (gone) throw Object.assign(e as Error, { code: 'gone' });
         throw e;
       }
-      if (threshold) thresholds.set(r.id, threshold);
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
-      if (thresholds.size > 200) thresholds.delete(thresholds.keys().next().value!);
       return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
     },
     /** #2275: a conversation the app has finished with is dropped, on the routes that keep it here */

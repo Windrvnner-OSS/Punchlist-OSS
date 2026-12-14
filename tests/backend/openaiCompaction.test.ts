@@ -47,7 +47,12 @@ describe.each([undefined, 'azure'] as const)('a new chat conversation on the Res
     expect(roles).toEqual(['user', 'assistant', 'user']);
   });
 
-  it('asks for no compaction when there is no earlier chat', async () => {
+  it('asks for compaction from the first turn when there is no earlier chat', async () => {
+    const body = await start({ compactAt: 125_000 });
+    expect(body.context_management).toEqual([{ type: 'compaction', compact_threshold: 125_000 }]);
+  });
+
+  it('asks for no compaction when it is not given a threshold', async () => {
     const body = await start({});
     expect(body.context_management).toBeUndefined();
   });
@@ -58,7 +63,9 @@ describe('a conversation carried on', () => {
     const api = fakeServer({ replies: [{ text: 'one' }, { text: 'two' }] });
     const s = service(api);
     const first = await s.converse!({ model: 'standard', prompt: 'a', earlier, compactAt: 125_000 });
-    await s.converse!({ model: 'standard', prompt: 'b', conversation: first.conversation });
+    // a service that never saw the first turn (a restart) is still asked: the threshold comes with each request
+    const again = service(api);
+    await again.converse!({ model: 'standard', prompt: 'b', conversation: first.conversation, compactAt: 125_000 });
     const second = api.sent[1].body as { previous_response_id: string; input: unknown[]; context_management?: unknown };
     expect(second.previous_response_id).toBe(first.conversation);
     expect(second.input).toEqual([{ role: 'user', content: [{ type: 'input_text', text: 'b' }] }]);

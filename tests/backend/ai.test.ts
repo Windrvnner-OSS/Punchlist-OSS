@@ -886,11 +886,20 @@ describe('a kept conversation', () => {
     const history = said(['What is the lock-up?']);
     val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
     expect(s.turns[2].earlier).toEqual(history);
-    // a short chat is sent as messages only: a model that does not support compaction is not asked for it
-    expect(s.turns[2].compactAt).toBeUndefined();
+    expect(s.turns[2].compactAt).toBe(20_000);
     expect(s.turns[2].prompt).not.toContain('Earlier in this conversation:');
     expect(s.turns[3].earlier).toBeUndefined();                       // the conversation keeps it: not sent again
+    expect(s.turns[3].compactAt).toBe(20_000);                        // but every request asks for compaction
     expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
+  });
+
+  it('a chat with no earlier messages asks a service that compacts itself to compact from its first turn', async () => {
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    val(await s.ai.answer(ask('What is the lock-up?')));
+    expect(s.turns[0].earlier).toBeUndefined();
+    expect(s.turns[0].compactAt).toBe(20_000);
+    expect(s.turns[1].compactAt).toBe(20_000);
   });
 
   it('a long chat sent to a service that compacts itself carries the threshold', async () => {

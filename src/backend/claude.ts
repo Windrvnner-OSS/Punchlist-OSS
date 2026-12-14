@@ -383,7 +383,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     return inputTokensOf(usage) + usage.output_tokens;
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
-  type Talk = { system?: string; messages: Anthropic.MessageParam[]; compaction?: Compaction };
+  type Talk = { system?: string; messages: Anthropic.MessageParam[] };
   // the conversations kept (converse)
   const talks = new Map<string, Talk>();
   let talkN = 0;
@@ -467,9 +467,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
       const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({ type: 'tool_result', tool_use_id: id, content: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       const messages = withPrompt(c.messages, [...answered, ...docs, { type: 'text', text: input.prompt }]);
-      // once a conversation is told to compact, every later request carries the edit: the API refuses a request that
-      // holds a compaction block without it
-      if (input.earlier?.length && input.compactAt) c.compaction = compactionFields(input.compactAt);
+      // every request carries the edit: the API refuses one that holds a compaction block without it
+      const compaction = input.compactAt ? compactionFields(input.compactAt) : undefined;
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;
       try {
@@ -477,7 +476,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           model, max_tokens: sizes.forModel(model).output, ...(o.transport ? {} : { cache_control: CACHE }),
           ...(c.system ? { system: c.system } : {}), messages,
           ...(tools ? { tools, tool_choice: TOOL_CHOICE } : {}),
-        }, c.compaction);
+        }, compaction);
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');

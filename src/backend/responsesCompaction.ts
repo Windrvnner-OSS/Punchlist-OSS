@@ -17,17 +17,11 @@ export function seededInput(earlier: Earlier): { role: 'user' | 'assistant'; con
     : { role: 'assistant', content: asData(text) });
 }
 
-/**
- * What a turn adds to a Responses request for the chat's earlier messages: a new conversation opens with the system
- * prompt and the earlier chat; every request names the threshold its conversation began with, since the server
- * compacts only where it is asked to. `known`: the threshold of each conversation, by its last response's id.
- */
-export function responsesChat(
-  input: { system?: string; earlier?: Earlier; compactAt?: number }, last: string | undefined,
-  known: ReadonlyMap<string, number>,
-): { opening: { role: string; content: string }[]; threshold: number | undefined } {
-  if (last) return { opening: [], threshold: known.get(last) };
+/** What a new conversation opens with: the system prompt and the earlier chat; a carried-on one adds nothing. */
+export function responsesOpening(
+  input: { system?: string; earlier?: Earlier }, last: string | undefined,
+): { role: string; content: string }[] {
+  if (last) return [];
   const system = input.system ? [{ role: 'system', content: input.system }] : [];
-  const threshold = input.earlier?.length ? input.compactAt : undefined;
-  return { opening: [...system, ...(input.earlier ? seededInput(input.earlier) : [])], threshold };
+  return [...system, ...(input.earlier ? seededInput(input.earlier) : [])];
 }

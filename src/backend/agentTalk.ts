@@ -19,7 +19,6 @@ import { estimateTokens, RequestCount } from './agentBudget';
 import { withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 import { answerHistory } from './fencedPrompts';
-import { LOWEST_TRIGGER } from './claudeCompaction';
 import { SUMMARY_LABEL, splitEarlier, summarizeOlder } from './chatSummary';
 
 /**
@@ -364,7 +363,8 @@ export class KeptConversation {
       preparation: turn.preparation,
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
-      ...(message.earlier ? { earlier: message.earlier, compactAt: message.compactAt } : {}),
+      ...(message.earlier ? { earlier: message.earlier } : {}),
+      ...(message.compactAt ? { compactAt: message.compactAt } : {}),
       alreadyMissing: this.alreadyMissing,
       ...(tried ? { tried } : {}),
       ...(reason ? { reason } : {}),
@@ -405,11 +405,10 @@ export class KeptConversation {
   /** a new conversation on a service that compacts on its own side is sent the earlier chat as messages */
   private earlierFor(fresh: boolean): Pick<Message, 'earlier' | 'compactAt'> {
     const { kit, question } = this.run;
+    if (!kit.serverCompaction) return {};
+    // every request asks the service to compact; only a new conversation is sent the earlier chat
     const earlier = this.earlierNow();
-    if (!fresh || !kit.serverCompaction || !earlier?.length) return {};
-    // below the least trigger the API takes there is nothing to compact, and a model without compaction would refuse it
-    const long = estimateTokens(answerHistory(earlier)) >= LOWEST_TRIGGER;
-    return { earlier, ...(long ? { compactAt: this.compactAt(question.model) } : {}) };
+    return { ...(fresh && earlier?.length ? { earlier } : {}), compactAt: this.compactAt(question.model) };
   }
 
   /**
