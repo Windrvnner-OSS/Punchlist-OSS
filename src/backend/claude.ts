@@ -240,12 +240,16 @@ function checkStop(message: Anthropic.Message, text: string, maxTokens: number):
   }
 }
 
-async function listedModelNames(client: Anthropic): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
+/** a listed model: its display name and its own limits (`max_tokens`: the most it may reply with; `max_input_tokens`) */
+type ListedModel = { name: string; limits: { output: number; input: number } };
+
+async function listedModels(client: Anthropic): Promise<Map<string, ListedModel>> {
+  const models = new Map<string, ListedModel>();
   for await (const model of client.models.list()) {
-    names.set(model.id, model.display_name || model.id);
+    const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
+    models.set(model.id, { name: model.display_name || model.id, limits });
   }
-  return names;
+  return models;
 }
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
@@ -318,7 +322,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // again as they do when the service is away; anything else fails this one call
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens); a reply cut off at the one throws with
   // `code: 'cutoff'`, a request refused as longer than the other with `code: 'toolong'`, so the backend asks about less (limits.ts)
-  const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
+  // each model's room for a reply and a request: the control file's, or less where the models list says the model
+  // allows less (`max_tokens`, `max_input_tokens`); a model not listed gets the control file's
+  const sized = new Map<string, { output: number; input: number }>();
+  const limits = (m: string) => sized.get(pick(m)) ?? limitsOf();
   const failed = (e: unknown, upload = false): never => {
     if (e instanceof RequestEnded) {
       if (e.original instanceof ModelError) throw e.original;
@@ -345,8 +352,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         else await call((c) => c.models.list({ limit: 1 }));
       } catch (e) { failed(e); }
     },
-    outputLimit: () => MAX_TOKENS,
-    inputLimit: () => MAX_INPUT,
+    outputLimit: (m) => limits(m).output,
+    inputLimit: (m) => limits(m).input,
     async whoami() {
       if (!o.who) throw new Error(`${SERVICE} does not say who is signed in`);
       return { name: o.who };
@@ -354,8 +361,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     async models() {
       const ids = [tiers.fast, tiers.standard, tiers.thorough];
       // Cloud transports have no direct Claude model-list endpoint.
-      const displayNames = o.transport ? undefined : await call(listedModelNames).catch((error) => failed(error));
-      const models = [...new Set(ids)].map((id) => ({ id, name: displayNames?.get(id) ?? id }));
+      const listed = o.transport ? undefined : await call(listedModels).catch((error) => failed(error));
+      for (const [id, model] of listed ?? []) sized.set(id, model.limits);
+      const models = [...new Set(ids)].map((id) => ({ id, name: listed?.get(id)?.name ?? id }));
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
@@ -367,13 +375,13 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         const requestInput = o.transport
           ? withJoinedShared({ ...input, cacheDocuments: false }, recordPromptChars)
           : input;
-        r = await send(oneShotRequest(model, requestInput, docs, MAX_TOKENS));
+        r = await send(oneShotRequest(model, requestInput, docs, limits(model).output));
       } catch (e) { return failed(e); }
       countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
-      checkStop(r, text, MAX_TOKENS);
+      checkStop(r, text, limits(model).output);
       return text;
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
@@ -396,14 +404,14 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       try {
         // tool_choice `auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5 (define-tools page)
         r = await send({
-          model, max_tokens: MAX_TOKENS, ...(o.transport ? {} : { cache_control: { type: 'ephemeral' } }),
+          model, max_tokens: limits(model).output, ...(o.transport ? {} : { cache_control: { type: 'ephemeral' } }),
           ...(c.system ? { system: c.system } : {}), messages,
           ...(tools ? { tools, tool_choice: { type: 'auto' } } : {}),
         });
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      checkStop(r, text, MAX_TOKENS);
+      checkStop(r, text, limits(model).output);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
