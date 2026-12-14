@@ -236,6 +236,7 @@
   "tests/backend/stopSignal.test.ts",
   "tests/backend/takeover.test.ts",
   "tests/backend/unattendedDraftAll.test.ts",
+  "tests/backend/wordsCountedOnce.test.ts",
   "tests/backend/workingFileReport.test.ts",
   "tests/backend/xlsxPreview.test.ts",
   "tests/backend/xlsxUnzipGuard.test.ts",
