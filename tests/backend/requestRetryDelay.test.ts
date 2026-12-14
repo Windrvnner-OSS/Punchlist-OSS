@@ -5,7 +5,7 @@ const options = { firstMs: 1000 };
 const fiveMinutesMs = RETRY_AFTER_MAX_MS * 5;
 
 it('caps a wait the provider names at a minute', () => {
-  expect(retryDelay({ kind: 'busy', after: fiveMinutesMs }, 0, options, () => 0.9)).toBe(RETRY_AFTER_MAX_MS);
+  expect(retryDelay({ kind: 'busy', after: fiveMinutesMs }, 0, options, () => 0.9)).toBe(60_000);
 });
 
 it('uses a wait the provider names as an exact time, without the minute cap', () => {
