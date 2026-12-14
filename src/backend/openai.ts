@@ -31,7 +31,6 @@ import type { Converter } from './convert';
 import { directWorkbookReader, isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
-import { noted } from '../ports/errorNotes';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
@@ -41,7 +40,7 @@ import {
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
-import { redactedCause } from './requestDiagnostics';
+import { refusedTurn, responseMissing } from './openaiResponses';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
@@ -287,21 +286,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
       throw missing;
     }
   }
-  /**
-   * The server no longer has the response a turn carries on from (stored responses expire). The HTTP refusal's shape is
-   * not in the reference, so it is not matched: a refused turn asks Retrieve a response, and its 404 says it is gone.
-   */
-  async function responseMissing(id: string, model: string): Promise<boolean> {
-    try {
-      parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
-      return false;
-    } catch (error) {
-      const identity = { provider: o.route ?? 'openai', model };
-      noted(redactedCause(error, [], identity), 'checking whether a stored response is gone');
-      return (error as { status?: number } | null)?.status === 404;
-    }
-  }
-  const refusedTurn = (e: unknown) => [400, 404].includes((e as { status?: number } | null)?.status ?? 0);
+  /** Retrieve a response, named by the model of the turn that asks (src/backend/openaiResponses.ts) */
+  const retrieveResponse = (model: string) => async (id: string) =>
+    parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
 
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
@@ -421,7 +408,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
           input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
       } catch (e) {
-        const gone = last && refusedTurn(e) && await responseMissing(last, model);
+        const identity = { provider: o.route ?? 'openai', model };
+        const gone = last && refusedTurn(e) && await responseMissing(retrieveResponse(model), last, identity);
         if (gone) throw Object.assign(e as Error, { code: 'gone' });
         throw e;
       }
