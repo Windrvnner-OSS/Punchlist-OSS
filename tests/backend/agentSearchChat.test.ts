@@ -66,13 +66,16 @@ const result = (turns: Call[], n: number) => {
 };
 
 describe('searching the chat itself', () => {
-  it('is offered to the model only when the chat has earlier messages, in both tool forms', () => {
-    const without = toolSpecs(8).find((t) => t.name === 'search');
-    const withChat = toolSpecs(8, false, false, true, true).find((t) => t.name === 'search');
-    expect(JSON.stringify(without)).not.toContain('"chat"');
-    expect(JSON.stringify(withChat)).toContain('"chat"');
-    expect(inlineTools(8)).not.toContain('"chat"');
-    expect(inlineTools(8, false, false, true, true)).toContain('"chat"');
+  it('is always offered to the model, in both tool forms, so a conversation carried on knows of it', () => {
+    const search = toolSpecs(8).find((t) => t.name === 'search');
+    expect(JSON.stringify(search)).toContain('"chat"');
+    expect(inlineTools(8)).toContain('"chat"');
+  });
+
+  it('says plainly that a chat with no earlier messages has none', async () => {
+    const s = setup(calls(seek('chat')));
+    expectOk(await s.ai.answer(ask('What did we say about step-in?', [])));
+    expect(result(s.turns, 2)).toContain('no earlier message answers to these words');
   });
 
   it('finds the matching earlier messages among 2,000, fenced, with the assistant\'s replies as data', async () => {

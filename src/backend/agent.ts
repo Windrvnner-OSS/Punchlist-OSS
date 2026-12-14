@@ -264,6 +264,7 @@ class Answering {
     turnNumber: number, last: boolean, files: string[], listing: string, preparation: Preparation,
   ): Turn {
     const { kit } = this;
+    const { width } = this.limits;
     const adding = !!this.question.pasted;
     const docLine = (s: Sent) => this.run.docLine(s);
     this.run.prepareTurn(preparation, docLine);
@@ -273,8 +274,6 @@ class Answering {
         ? ` ${FAILED_TWICE} Answer now from what you have, with no tool, and say what was not looked at.`
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
     const turnLine = `This is turn ${turnNumber} of at most ${this.limits.turns}.${ending}`;
-    const chat = !!this.question.earlier?.length;
-    const tools = (width: number) => inlineTools(width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook, chat);
     return {
       full: (history, research) => this.prompt(history, listing, turnLine, docLine, research),
       compact: true,
@@ -283,9 +282,9 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${tools(this.limits.width)}\n\n${kit.rules}`,
+      system: `${inlineTools(width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n${kit.rules}`,
       native: nativeTools(adding, kit.requireSearchAnswer),
-      specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook, chat),
+      specs: toolSpecs(width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
       unusable: (text) => this.namesUngiven(text),
