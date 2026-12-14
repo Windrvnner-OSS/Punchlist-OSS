@@ -1,4 +1,5 @@
 import { finding as seedFinding } from './findingFixture';
+import { callLog, wrapService } from '../../src/backend/callLog';
 import { expectOk } from '../expectOk';
 import { MemoryJournal } from '../adapters/memoryJournal';
 import { withEvidenceDocs } from './evidenceDocsKit';
@@ -51,6 +52,7 @@ export function setup(
   repo: MemRepo = memRepo(clock),
   pc = 'pc1',
   group: (call: Call) => unknown = () => ({ risks: [] }),
+  local?: Mem,
 ) {
   const rates: Call[] = [];
   const sums: Call[] = [];
@@ -67,7 +69,8 @@ export function setup(
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const retry = { sleep: async () => {} };
   const failures = new MemoryFailures();
-  const ai = nodeAi({ service: svc, docs, keeper, repo, shared, installId: pc, clock, retry, failures });
+  const service = local ? wrapService(svc, undefined, callLog(local)) : svc;
+  const ai = nodeAi({ service, local, docs, keeper, repo, shared, installId: pc, clock, retry, failures });
   return { ai, rates, sums, groups, repo, shared, svc, failures };
 }
 

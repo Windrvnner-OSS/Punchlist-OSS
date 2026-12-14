@@ -86,7 +86,7 @@ type Row = {
 
 /** These take only a page or nothing, and read what the app holds: none of them can refuse. */
 // SearchAllDeals reports an unreadable deal beside the hits instead of refusing (#1739)
-const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals', 'SearchAllDeals', 'ListFailures'];
+const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals', 'SearchAllDeals', 'ListFailures', 'Calls'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;

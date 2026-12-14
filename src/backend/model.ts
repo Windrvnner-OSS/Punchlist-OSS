@@ -2,6 +2,7 @@
  * The connector chosen by `models.service`. The host supplies the current credential through `token`.
  * An opt-in Claude live test can instead use `envKey`. Without either, Claude uses the in-memory stand-in.
  */
+import { wrapService, type callLog } from './callLog';
 import { StandInService, type ModelService } from './service';
 import { claudeService } from './claude';
 import { northService } from './north';
@@ -44,12 +45,18 @@ interface ModelOptions {
   address?: string;
   fetch?: typeof fetch;
   config?: Control;
+  log?: ReturnType<typeof callLog>;
 }
 
 export function modelService(o: ModelOptions = {}): { service: ModelService } {
+  const config = o.config ?? control;
+  const provider = o.service ?? config.models.service;
+  const { service } = connectorService(o, config, provider);
+  return { service: wrapService(service, undefined, o.log, provider) };
+}
+
+function connectorService(o: ModelOptions, c: Control, service: ModelProvider): { service: ModelService } {
   const env = o.env ?? process.env;
-  const c = o.config ?? control;
-  const service = o.service ?? c.models.service;
   const m = c.models;
   const tiers = { fast: m.fast, standard: m.standard, thorough: m.thorough };
   if (isCloudProvider(service)) return cloudModelService(service, o, c);

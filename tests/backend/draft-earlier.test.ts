@@ -5,7 +5,7 @@
 import { expectOk } from '../expectOk';
 import { describe, it, expect } from 'vitest';
 import {
-  setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, recordsIn, type Call,
+  setup, earlierFinds, doc, val, deal, qid, namedUngiven, questionRowsIn, recordsIn, Mem, type Call,
 } from './reviewKit';
 import type { Repository } from '../../src/ports';
 import { control } from '../../src/control';
@@ -41,7 +41,7 @@ const draftOf = (s: ReturnType<typeof setup>) => s.ai.draft({ dealId: 'd1', ques
 describe('a draft asks a model to search the Q&A log for earlier responses', () => {
   it('searches with the words the model chose, among 2,500 questions, and names only what it picks', async () => {
     const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] },
-      { earlier: earlierFinds('lock-up ratio', /lock-up ratio/) });
+      { local: new Mem(), earlier: earlierFinds('lock-up ratio', /lock-up ratio/) });
     await deal(s.repo);
     const lockups = Array.from({ length: 120 }, (_, k) => answered(k + 1, `Which lock-up ratio applies, case ${k}?`));
     await questions(s.repo, [...lockups, ...filler(2400)]);
@@ -49,6 +49,9 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     const text = `${NEW} ${injected}`;
     val(await s.ai.draft({ dealId: 'd1', questionId: 'q_new', questionText: text }));
     expect(performance.now() - t0).toBeLessThan(5000);
+    const rows = await s.ai.callLog();
+    expect(rows).toHaveLength(s.all.length);
+    for (const row of rows) expect(row).toMatchObject({ step: 'draft', item: 'q_new', agent: 'draft' });
     expect(s.earlierCalls.length).toBe(2);
     expectFencedEvidence(s.earlierCalls[0].prompt, injected, text);
     expect(rowsIn(s.earlierCalls[1]).length).toBe(25);   // one page of the search, as the chat's search gives it

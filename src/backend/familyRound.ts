@@ -84,7 +84,7 @@ type Port = ReadPort & {
   release(keys: string[]): Promise<void>;
   model(): Promise<{
     input: number; output: number; send: Parameters<typeof readFamilySlice>[1];
-    recordInvented(handle: string): void; retry?: Parameters<typeof readFamilySlice>[0]['retry'];
+    recordInvented(handle: string, raw: string): void; retry?: Parameters<typeof readFamilySlice>[0]['retry'];
   }>;
 };
 

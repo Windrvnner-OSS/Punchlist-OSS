@@ -1,3 +1,4 @@
+import type { Mem } from './reviewKit';
 import { plainCited } from '../../src/domain/citedValue';
 import {
   deal,
@@ -185,6 +186,7 @@ export async function setupMemoReplies(
   groups: unknown[],
   write: (call: Call, attempt: number) => unknown = () => ({}),
   high: string[] = [],
+  local?: Mem,
 ) {
   let writes = 0;
   const byId = new Map(openMemoFindings.slice(0, -1).map(({ id }) => [id, 'Low']));
@@ -205,6 +207,7 @@ export async function setupMemoReplies(
       return { paragraphs: ['The deal finances a solar project.'], sources: [] };
     },
     { d1: [FA, TS] },
+    { local },
   );
   await deal(standIn.repo, 'd1', memoDeal.name);
   for (const { id, title, workstream, status, body, sources } of memoFindings) {

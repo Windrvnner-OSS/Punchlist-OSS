@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { callLog, wrapService } from '../../src/backend/callLog';
 import { Mem } from '../adapters/memRepo';
 import { tooLong } from '../../src/backend/limits';
 import { inlineDocuments } from '../../src/backend/inlineDocuments';
@@ -270,12 +271,13 @@ it('lets the model correct an invalid coordinate after seeing the reader error',
 });
 
 function unprojectedWorkbook(
-  sheets: Sheet[], kind: 'description' | 'report' | 'search', revise: boolean | 'refuse' = false,
+  sheets: Sheet[], kind: 'description' | 'report' | 'search', revise: boolean | 'refuse' | 'blank' = false,
 ) {
   const rec = kind === 'description' ? { ...record, summary: undefined } : record;
   const bytes = modelWorkbookFixture(sheets);
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const calls: Call[] = [];
+  const local = revise === 'blank' ? new Mem() : undefined;
   const svc = new StandInService((call) => {
     if (isTurn(call)) {
       return JSON.stringify(isFirstTurn(call) ? searchFor('Model') : { text: 'Read.', sources: [] });
@@ -284,6 +286,7 @@ function unprojectedWorkbook(
     if (kind !== 'description') return '{"text":"Read.","sources":[]}';
     if (revise === 'refuse' && calls.length === 2) throw tooLong('Provider refused row 4600');
     const ranges = revise && calls.length === 1 ? [request('Schedule 1', 4600, 4600)] : undefined;
+    if (revise === 'blank') return JSON.stringify(ranges ? { summary: ' ', ranges } : { ranges: [] });
     return JSON.stringify({ summary: 'A workbook', ranges });
   });
   svc.reports = (call) => {
@@ -302,12 +305,28 @@ function unprojectedWorkbook(
   });
   const { ai, repo } = setup(() => ({}), { d1: [rec] }, {
     describes: kind === 'description',
-    service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
+    local, service: local ? wrapService(service, undefined, callLog(local)) : service,
+    keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
     wanted: async (_dealId, ids) => ids.includes(rec.docId)
       ? [{ docId: rec.docId, name: rec.name, read: () => bytes }] : [],
   });
   return { ai, repo, calls };
 }
+
+it('logs an unusable workbook summary on the reply that supplied it', async () => {
+  const { ai, repo, calls } = unprojectedWorkbook(financialWorkbook(), 'description', 'blank');
+  await deal(repo);
+  ai.describeSoon('d1', [record.docId]);
+  await ai.described('d1');
+  expect(calls).toHaveLength(2);
+  expect(await ai.callLog({ step: 'describe' })).toEqual([
+    expect.objectContaining({
+      replies: [JSON.stringify({ summary: ' ', ranges: [request('Schedule 1', 4600, 4600)] })],
+      errors: [expect.stringContaining('No usable document summary')],
+    }),
+    expect.objectContaining({ replies: [], errors: [] }),
+  ]);
+});
 
 it('returns a refused range to the description model with the earlier evidence', async () => {
   const { ai, repo, calls } = unprojectedWorkbook(financialWorkbook(), 'description', 'refuse');

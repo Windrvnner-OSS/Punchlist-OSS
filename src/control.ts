@@ -11,7 +11,9 @@ import { expected } from './domain/errors';
 import { namesMatch } from './domain/names';
 import { errorText } from './domain/result';
 import type { MeaningModel } from './domain/meaningSearch';
-import { count, DATE_MAX, DAY, type Entry, MINUTE, retryWaits, SECOND, time, TIMER_MAX } from './controlEntries';
+import { count, DATE_MAX, DAY, type Entry, flag, MINUTE, retryWaits, SECOND, time, TIMER_MAX } from './controlEntries';
+
+import { modelAtOnce, modelCallDebug } from './controlModelCalls';
 
 export { TIMER_MAX } from './controlEntries';
 
@@ -25,8 +27,6 @@ const text = (value: string, note: string, min: number, max: number, also?: (v: 
 const choice = <T extends string>(value: T, note: string, allowed: readonly T[]): Entry<T> => ({
   value, note, problem: (v) => allowed.includes(v) ? null : `must be one of ${allowed.map((a) => `'${a}'`).join(', ')}`,
 });
-/** on or off */
-const flag = (value: boolean, note: string): Entry<boolean> => ({ value, note, problem: (v) => typeof v === 'boolean' ? null : 'must be true or false' });
 /** A name shown in output. An unusable value falls back to the default (see `shownName`). */
 const label = (value: string, note: string): Entry<string> => ({ value, note, problem: () => null });
 function matchingEntries(names: string[]): string | null {
@@ -270,6 +270,7 @@ const SPEC = {
     ),
   },
   debug: {
+    ...modelCallDebug,
     usageLog: flag(
       true,
       'Keep a log on this PC of the tokens each run of model calls used. ' +
@@ -439,13 +440,7 @@ const SPEC = {
       'time; one with more documents than this is started only once the person says so.',
       8,
     ),
-    describeAtOnce: count(4, 'Documents described at the same time in the background (one call each, a few at a '
-      + 'time so reading the deal is not held up).', 1),
-    sameAtOnce: count(4, 'Parts of the duplicate check, or of a list of points compared with the findings, asked at '
-      + 'the same time.', 1),
-    folderAtOnce: count(3, 'Batches of a folder review the chat agent reads at the same time.', 1),
-    modelAtOnce: count(4, 'Check agent runs, and memo write-ups, asked at the same time. The app lowers this by half '
-      + 'when the service says it is busy and raises it again by one after a run of calls it answers.', 1),
+    modelAtOnce,
     checklistBatch: count(120, 'Most checklist items sent in one call when a list is brought in, reworded, merged or '
       + 'phrased; fewer when the output limit is small, and halved after a cut-off.', 10),
     sameBatch: count(3000, 'Most items asked about in one call of the duplicate check; a list this long or shorter is '

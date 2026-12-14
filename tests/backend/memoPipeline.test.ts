@@ -16,13 +16,20 @@ const SCALE_FINDINGS = scaleMemoInput.findings.filter((finding) => finding.statu
 
 it.each([false, true])('keeps a valid rating beside null (cut-off reply: %s)', async (cut) => {
   const first = '{"ratings":[null,{"id":"f_1","rating":"High"}';
-  const s = setup((call, attempt) => attempt === 1
-    ? (cut ? `${first},{"id":"f_` : `${first}, {"id":8,"rating":"High"}]}`)
-    : by({ f_1: 'Low', f_2: 'Low' })(call));
+  const rejected = cut ? `${first},{"id":"f_` : `${first}, {"id":8,"rating":"High"}]}`;
+  const s = setup(
+    (call, attempt) => attempt === 1 ? rejected : by({ f_1: 'Low', f_2: 'Low' })(call),
+    undefined, undefined, undefined, undefined, undefined, new Mem(),
+  );
   await deal(s.repo);
   await finding(s.repo, "f_1", "First finding");
   await finding(s.repo, "f_2", "Second finding");
   expect(val(await s.ai.memo!('d1')).ratings).toEqual({ f_1: 'High', f_2: 'Low' });
+  const errors = [expect.stringContaining('ratings[0]')];
+  if (cut) errors.push(expect.stringContaining('stopped before its end'));
+  expect(await s.ai.callLog({ step: 'memo' })).toContainEqual(expect.objectContaining({
+    replies: [rejected], errors: expect.arrayContaining(errors),
+  }));
 });
 
 it('keeps three summary paragraphs on the first page, including the unresolved rating disclosure', async () => {
@@ -45,12 +52,18 @@ it('sends an overlong summary back and keeps the last usable text when it remain
   const paragraphs = [
     'The approval remains pending. '.repeat(600), 'The agreement expires.', 'The rating is unresolved.',
   ];
-  const s = setup(() => ({ ratings: [] }), () => ({ paragraphs }));
+  const s = setup(() => ({ ratings: [] }), () => ({ paragraphs }),
+    undefined, undefined, undefined, undefined, new Mem());
   await deal(s.repo);
   expect(val(await s.ai.memo!('d1')).summary).toEqual(paragraphs);
   expect(s.sums.map((call) => call.model)).toEqual(['standard', 'standard', 'thorough']);
   expect(s.sums[1].prompt).toContain('words');
   expect(s.sums[1].prompt).toContain('You replied:');
+  const rejected = (await s.ai.callLog({ step: 'memo' })).filter((row) => 'replies' in row && row.replies.length);
+  expect(rejected).toHaveLength(3);
+  for (const row of rejected) expect(row).toMatchObject({
+    replies: [JSON.stringify({ paragraphs })], errors: expect.arrayContaining([expect.stringContaining('words')]),
+  });
 });
 
 const everyRating = (rating: string) => (call: Call) => ({
@@ -146,10 +159,21 @@ it('keeps 501 usable risk groups beside one non-text title and logs the rejected
       title: index === 250 ? ['Approval still pending', 42] : `Grouped risk ${index}`,
       findings: [id],
     })),
-  }));
+  }), new Mem());
   await seedMany(s.repo, 502);
   const { risks } = val(await s.ai.memo('d1'));
+  const rows = await s.ai.callLog();
+  expect(rows).toHaveLength(s.rates.length + s.groups.length + s.sums.length);
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) expect(row).toMatchObject({ step: 'memo', agent: 'memo' });
+  expect(rows).toContainEqual(expect.objectContaining({
+    item: expect.arrayContaining(['f_01HZZZZZZZZZZZZZZZZZZZ0000']),
+  }));
   expect(s.groups).toHaveLength(1);
+  expect(rows).toContainEqual(expect.objectContaining({
+    replies: [expect.stringContaining('"title":["Approval still pending",42]')],
+    errors: expect.arrayContaining([expect.stringContaining('risks[250].title')]),
+  }));
   expect(risks?.filter(({ title }) => title.startsWith('Grouped risk '))).toHaveLength(501);
   expect(s.failures.lines).toContainEqual(expect.objectContaining({
     what: 'summary groups',

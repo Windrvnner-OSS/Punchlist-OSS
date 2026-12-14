@@ -43,6 +43,8 @@ A terminal and a script use the same command names, inputs and defaults.
   letters (`-format`) is refused. `--version` works beside any other words.
 - A command with conflicting flags or selectors exits with a usage error naming the conflicting choices before
   it runs.
+- `calls` reads this PC’s model call log. Use `--run ID`, `--step NAME`, and `--item ID` to filter it.
+  An item filter matches calls covering that item, including calls covering several items.
 - `conflicts` without a selected deal lists firm checklist conflicts. With a deal, it lists that deal's conflicts
   too.
 - Finding reads and `items --standing` show linked questions in `asked`, with their IDs, numbers and statuses.

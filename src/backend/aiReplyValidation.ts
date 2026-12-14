@@ -45,14 +45,15 @@ export async function affectedBeforeCut(reply: { affected?: unknown }, cut: bool
 /** Impact is complete if the reply was cut while writing the descriptions that follow it (#1442). */
 export function combinedAffectsLists(
   reply: { descriptions?: unknown; affected?: unknown }, cut: boolean, model: string,
-  arrived: string | undefined, keep: KeepRejection,
+  arrived: string | undefined, impactText: string | undefined, keep: KeepRejection,
 ) {
   const described = list(reply.descriptions);
   const descriptions = cut ? described.slice(0, -1) : described;
   const impactCut = cut && !('descriptions' in reply);
   const pairs = list(reply.affected);
   const affected = impactCut ? pairs.slice(0, -1) : pairs;
-  if (!unusableTextLists({ descriptions, affected })) return { descriptions, affected, impactCut };
-  keep('rejected reply', 'affects', model, arrived ?? JSON.stringify(reply), true);
+  const invalidImpact = unusableTextLists({ affected });
+  if (!invalidImpact && !unusableTextLists({ descriptions })) return { descriptions, affected, impactCut };
+  keep('rejected reply', 'affects', model, (invalidImpact ? impactText : arrived) ?? JSON.stringify(reply), true);
   return undefined;
 }

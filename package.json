@@ -46,6 +46,7 @@
     "jose": "^6.3.1",
     "jsonrepair": "^3.15.0",
     "onnxruntime-node": "1.30.0",
+    "p-queue": "10.0.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "read": "^6.0.0",
