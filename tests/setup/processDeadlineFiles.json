@@ -64,6 +64,7 @@
   "tests/app/qaLogActions.test.ts",
   "tests/app/qaLogHeaders.test.ts",
   "tests/app/qaLogKept.test.ts",
+  "tests/app/qaLogKeptEdits.test.ts",
   "tests/app/qaLogRowNotices.test.ts",
   "tests/app/qaLogTidy.test.ts",
   "tests/app/readAudit.test.ts",
