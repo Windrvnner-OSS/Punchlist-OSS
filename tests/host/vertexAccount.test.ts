@@ -91,8 +91,8 @@ it('asks Google for the sign-in, not the ChatGPT account', async () => {
   expect(link().searchParams.get('scope')).toBe('https://www.googleapis.com/auth/cloud-platform');
   expect(link().searchParams.get('code_challenge_method')).toBe('S256');
   expect(link().searchParams.has('access_type')).toBe(false);
-  // gcloud's installed-app flow defaults to prompt=consent, so Google issues a refresh token on every sign-in
-  expect(link().searchParams.get('prompt')).toBe('consent');
+  // neither Google's guide nor google-auth-library-nodejs nor gcloud's browser flow sets a prompt
+  expect(link().searchParams.has('prompt')).toBe(false);
   expect(new URL(link().searchParams.get('redirect_uri')!).hostname).toBe('127.0.0.1');
 });
 
@@ -245,4 +245,15 @@ it('does not ask again for a code Google refused', async () => {
   const { approve, requests, signin } = setup({ codeReply: refuse });
   expect((await signin.complete!((await approve()).href)).ok).toBe(false);
   expect(requests).toHaveLength(1);
+});
+
+it('asks again for the same code after a network failure with no reply, as Google\'s client does', async () => {
+  const lost = (attempt: number) => {
+    if (attempt === 1) throw new TypeError('fetch failed');
+    return undefined;
+  };
+  const { approve, holder, requests, signin } = setup({ codeReply: lost });
+  expectOk(await signin.complete!((await approve()).href));
+  expect(requests.map((sent) => sent.get('code'))).toEqual(['good-code', 'good-code']);
+  expect(await holder.get()).toBe('access-1');
 });

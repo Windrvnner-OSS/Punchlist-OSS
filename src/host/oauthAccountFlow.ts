@@ -145,18 +145,23 @@ async function sendTokenRequest(
 }
 
 /**
- * A code exchange the service answers with 408, 429 or 5xx is sent again with the same code, up to `limits.aiRetries`
- * times with the doubling wait of `timings.aiRetryWait`, as Google's client retries its token POST (RETRY_CONFIG in
- * google-auth-library-nodejs). A lost reply is not sent again: the one-use code may have been spent. A renewal has
- * its own retry through `RefreshUnavailable`.
+ * A code exchange the service answers with 408, 429 or 5xx, or does not answer at all, is sent again with the same
+ * code, up to `limits.aiRetries` times with the doubling wait of `timings.aiRetryWait`, as Google's client retries
+ * its token POST (RETRY_CONFIG in google-auth-library-nodejs, gaxios retry defaults). A renewal has its own retry
+ * through `RefreshUnavailable`.
  */
 async function sendWithRetries(
   sender: TokenSender, signal: AbortSignal, fields: Record<string, string>, caller: AbortSignal,
 ): Promise<TokenAnswer> {
+  const renewing = fields.grant_type === 'refresh_token';
   for (let attempt = 0; ; attempt++) {
-    const answer = await sendTokenRequest(sender, signal, fields, caller);
-    const again = fields.grant_type !== 'refresh_token' && !answer.ok && retryableStatus(answer.status);
-    if (!again || attempt >= control.limits.aiRetries) return answer;
+    const last = renewing || attempt >= control.limits.aiRetries;
+    const answer = await sendTokenRequest(sender, signal, fields, caller).catch((error: unknown) => {
+      // a failure of this request's own: the caller leaving or the deadline ends it, any other failure is sent again
+      if (last || signal.aborted) throw error;
+      noted(error, 'sending the account sign-in code exchange again');
+    });
+    if (answer && (last || answer.ok || !retryableStatus(answer.status))) return answer;
     await wait(control.timings.aiRetryWait * 2 ** attempt, undefined, { signal });
   }
 }
