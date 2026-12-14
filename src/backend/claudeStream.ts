@@ -1,5 +1,5 @@
 // What the direct Claude connector needs to read a streamed reply (Anthropic's Messages streaming and errors pages).
-import { APIConnectionError, APIError } from '@anthropic-ai/sdk';
+import { AnthropicError, APIConnectionError, APIError } from '@anthropic-ai/sdk';
 import { Stream } from '@anthropic-ai/sdk/streaming';
 import { SERVICE } from '../control';
 import { withoutSecrets } from '../domain/errors';
@@ -43,7 +43,7 @@ export const retryableFault = (error: unknown): boolean =>
  * unreachable for now (the app waits and tries again), anything else is a refusal. Both keep the provider's type
  * and exact text.
  */
-export function streamErrorFailure(error: APIError): ModelError {
+function streamErrorFailure(error: APIError): ModelError {
   const said = `${SERVICE} said ${error.type}: ${error.apiMessage ?? error.message}`;
   const fields = { providerCode: error.type ?? undefined };
   if (busyEvent(error)) return unreachableError(said, error, fields);
@@ -73,4 +73,20 @@ export async function streamFault(
     return event && new StreamBusy(event);
   }
   return stopped ? undefined : new StreamEnded();
+}
+
+/**
+ * A failure the stream helper raises, as the app reads it: a busy event whose retries ran out, an `error` event after
+ * the 200, or the helper's own error (a stream with no events). Each keeps its provider text. An HTTP status, a lost
+ * connection and anything else are not this, so they are left to the caller.
+ */
+export function readStreamFailure(error: unknown): ModelError | undefined {
+  if (error instanceof APIConnectionError) {
+    return error.cause instanceof StreamBusy ? streamErrorFailure(error.cause.event) : undefined;
+  }
+  if (error instanceof APIError) {
+    return error.status === undefined && error.type ? streamErrorFailure(error) : undefined;
+  }
+  if (error instanceof AnthropicError) return new ModelError(`${SERVICE} said: ${error.message}`, error);
+  return undefined;
 }

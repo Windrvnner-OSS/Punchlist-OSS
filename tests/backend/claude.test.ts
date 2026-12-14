@@ -484,18 +484,3 @@ it.each(['complete', 'converse'] as const)('reports Claude usage for %s, includi
   const expected = { input: 17, output: 2, cacheRead: 3, cacheWrite: 4 };
   expect(seen).toEqual([expected, expected]);
 });
-
-// A streamed reply always carries its output count; a cloud route's whole reply may lack it.
-const methods = ['complete', 'converse'] as const;
-it.each(methods)('does not report a Claude usage block without its output count (%s)', async (method) => {
-  const reply = { id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn',
-    content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 10 } } as unknown as Anthropic.Message;
-  const transport = {
-    messages: async () => reply, parts: () => [], checkSignIn: async () => undefined,
-    upload: async () => '', remove: async () => undefined, list: async () => [], prepareWorkbook: undefined,
-  };
-  const s = svc(undefined, { transport } as never);
-  const seen: unknown[] = [];
-  await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
-  expect(seen).toEqual([]);
-});

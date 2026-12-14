@@ -2,6 +2,7 @@
 // The direct Claude connector streams every reply (Anthropic's Messages streaming page) and assembles it with the
 // SDK's stream helper. Mid-stream failures follow the errors page: an `error` event has no HTTP status.
 import { describe, expect, it, vi } from 'vitest';
+import type Anthropic from '@anthropic-ai/sdk';
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
 
@@ -131,4 +132,19 @@ describe('a busy error event after the first delta', () => {
     await expect(svc(api, { maxRetries: 2 }).complete(question)).rejects.toThrow(/no/);
     expect(api.sent).toHaveLength(1);
   });
+});
+
+// A streamed reply always carries its output count; a cloud route's whole reply may lack it.
+const methods = ['complete', 'converse'] as const;
+it.each(methods)('does not report a Claude usage block without its output count (%s)', async (method) => {
+  const reply = { id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn',
+    content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 10 } } as unknown as Anthropic.Message;
+  const transport = {
+    messages: async () => reply, parts: () => [], checkSignIn: async () => undefined,
+    upload: async () => '', remove: async () => undefined, list: async () => [], prepareWorkbook: undefined,
+  };
+  const s = svc(undefined, { transport } as never);
+  const seen: unknown[] = [];
+  await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen).toEqual([]);
 });

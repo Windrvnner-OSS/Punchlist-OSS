@@ -25,7 +25,7 @@ import {
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
-import { retryableFault, StreamBusy, streamErrorFailure, streamFault } from './claudeStream';
+import { readStreamFailure, retryableFault, streamFault } from './claudeStream';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -97,6 +97,14 @@ class RequestEnded extends Error {
 function unwrapped(error: unknown): unknown {
   const original = error instanceof Anthropic.AnthropicError ? error.cause : undefined;
   return original instanceof RequestEnded ? original : error;
+}
+
+/** A failure that the middleware or the stream reader has already read: the caller needs no further reading. */
+function alreadyClassified(error: unknown): ModelError | undefined {
+  if (error instanceof RequestEnded) {
+    return error.original instanceof ModelError ? error.original : unreachable(error.original);
+  }
+  return readStreamFailure(error);
 }
 
 /** Undici reports a lost response body as a terminated stream. */
@@ -342,15 +350,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const failed = (thrown: unknown, upload = false): never => {
     const e = unwrapped(thrown);
-    if (e instanceof RequestEnded) {
-      if (e.original instanceof ModelError) throw e.original;
-      throw unreachable(e.original);
-    }
-    if (e instanceof Anthropic.APIConnectionError && e.cause instanceof StreamBusy) {
-      throw streamErrorFailure(e.cause.event);
-    }
+    const known = alreadyClassified(e);
+    if (known) throw known;
     if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(e);
-    if (e instanceof Anthropic.APIError && e.status === undefined && e.type) throw streamErrorFailure(e);
     if (e instanceof Anthropic.APIError) {
       const error = classify({
         provider: 'claude', status: e.status, headers: e.headers ?? undefined, providerCode: e.errorCode ?? undefined,
@@ -358,8 +360,6 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       });
       throw error ?? new ModelError(e.message, e, { status: e.status });
     }
-    // the stream helper's own failures, such as a 200 that streamed nothing, keep their text
-    if (e instanceof Anthropic.AnthropicError) throw new ModelError(`${SERVICE} said: ${e.message}`, e);
     throw e;
   };
   return {
