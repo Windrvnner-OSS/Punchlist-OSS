@@ -952,6 +952,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
+- CI unit shards are split by each test file's recorded time in `.vitest-timings.json`, using `vitest-shard-balancer`; the
+  main run's merge job renews that file (#95).
 - Import-only or line-splitting edits may grow oversized test files. Splitting them is tracked separately (#2153, #2162).
 
 ## Working rules
