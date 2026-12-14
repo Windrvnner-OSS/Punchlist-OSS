@@ -255,7 +255,9 @@ The gateway uses the OpenAI-compatible connector.
     `MissingAuthenticationToken`, or `IncompleteSignature` (with or without `Exception`), or
     `InvalidSignatureException`.
   - The error type comes from the header or the structured body. A `code` field in the body counts only on a 400.
-  - `AccessDeniedException` and other 403s fail only the call.
+  - `AccessDeniedException` and other 403s fail only the call, except `MPAgreementBeingCreated` (a Marketplace
+    subscription still being created): the call is asked again after 15 minutes, as Bedrock's troubleshooting page says.
+    The page's other Marketplace 403 rows name no error type, so they are not matched.
 - **Endpoints and files:**
   - On Bedrock Runtime, `POST /model/{modelId}/invoke` sends Claude Messages with
     `anthropic_version: bedrock-2023-05-31`.

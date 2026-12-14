@@ -149,6 +149,9 @@ export function isGenericRefusal(error: unknown): error is ModelError {
   return error instanceof ModelError && error.retryable === false && error.code === undefined && !error.upload;
 }
 
+/** how long Bedrock says to wait for a Marketplace subscription that is still being created */
+export const MARKETPLACE_WAIT_MS = 15 * 60_000;
+
 /** Classify at the connector edge, before the outer quiet retry sees the error. */
 export function classify({ provider, status, headers = new Headers(), providerCode, text, upload, cause = text }:
   Refusal): ModelError | undefined {
@@ -168,6 +171,11 @@ export function classify({ provider, status, headers = new Headers(), providerCo
   // Bedrock's common-errors page lists `ThrottlingException` as HTTP 400 (the InvokeModel page says 429): both retry
   if (provider === 'bedrock' && status === 400 && providerCode === 'ThrottlingException') {
     return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });
+  }
+  // Bedrock's troubleshooting page: HTTP 403 `MPAgreementBeingCreated` is a Marketplace subscription still being
+  // processed, "Try again after 15 minutes". Its other 403 rows name no error type, so none is matched.
+  if (provider === 'bedrock' && status === 403 && providerCode === 'MPAgreementBeingCreated') {
+    return unreachableError(text, cause, { ...fields, retryAfterMs: MARKETPLACE_WAIT_MS });
   }
   if (status !== 400 && status !== 403 && status !== 413 && (!upload || busy(status)) && shouldRetry(status, headers)) {
     return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });

@@ -878,7 +878,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   matched.
 - Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
   reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
-  `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Claude 400 saying the
+  `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Bedrock 403 whose error type is
+  `MPAgreementBeingCreated` (a Marketplace subscription still being created) is asked again after 15 minutes, as
+  its troubleshooting page says; no other 403 is retried. A Claude 400 saying the
   organization's own usage limit was reached is a spend cap. An Azure prompt-filter 400 `content_filter` declines
   that prompt.
 - Decision: Model connectors raise `ModelError` and classify provider codes before error wording. Fetch-based

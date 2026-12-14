@@ -91,6 +91,26 @@ it('Bedrock ThrottlingException on a 400 (its common-errors page) is retried lik
     .toMatchObject({ code: 'unreachable', status: 400, providerCode: 'ThrottlingException' });
 });
 
+// the troubleshooting page: "Try again after 15 minutes"
+describe('a Bedrock 403 whose error type is MPAgreementBeingCreated', () => {
+  const text = 'Your AWS Marketplace subscription for this model is still being processed';
+
+  it('is the service not being ready yet, to ask again after 15 minutes', () => {
+    expect(classify({ provider: 'bedrock', status: 403, providerCode: 'MPAgreementBeingCreated', text }))
+      .toMatchObject({
+        code: 'unreachable', status: 403, providerCode: 'MPAgreementBeingCreated', retryAfterMs: 900_000,
+      });
+  });
+
+  it.each([
+    ['bedrock', 'AccessDeniedException'],
+    ['vertex', 'MPAgreementBeingCreated'],
+  ] as const)('is not asked again for %s with %s', (provider, providerCode) => {
+    expect(classify({ provider, status: 403, providerCode, text })).toMatchObject({ retryable: false });
+    expect(classify({ provider, status: 403, providerCode, text })).not.toMatchObject({ code: 'unreachable' });
+  });
+});
+
 it.each([
   'You have reached your specified API usage limits',
   'You have reached your specified workspace API usage limits',
