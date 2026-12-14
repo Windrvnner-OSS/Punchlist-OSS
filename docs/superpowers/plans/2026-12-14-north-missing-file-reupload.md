@@ -60,5 +60,18 @@ again the next time it is needed"; Test `tests/backend/composeFileRecovery.test.
 - [ ] Test through `composeBackend`: evict a stored file between upload and a call; the call succeeds.
 - [ ] Run `npx vitest run tests/backend`, `npx tsc -p . --noEmit`, lint; commit.
 
-Non-goal noted: the agent transcript upload (agentTalk.ts) bypasses the keeper and is not recovered. north.ts keeps its
-own copy of the `/FILE/` check until PR 2422 lands; then it should import `isFileMissing`.
+Also covered: the agent transcript (uploaded straight to the service) is remembered by the wrapper and uploaded
+again from its text. An attachment's document renews itself from its saved copy (`WantedDoc.renew`) because its first
+read stood on a staged copy that is removed. north.ts keeps its own copy of the `/FILE/` check until PR 2422 lands;
+then it imports `isFileMissing` (the same change, sequenced after 2422 because it rewrites that line).
+
+## Prior art (source read)
+- LibreChat, MIT license (`LICENSE`), `api/server/services/Files/Code/process.js`, `primeCodeFiles` (about lines
+  620-880): a file whose copy in the execution environment is missing or stale is uploaded again from the original
+  source (`reuploadFile`, a download stream of the stored file), the fresh storage reference replaces the stale one for
+  this call and in the stored record, and a failed re-upload is counted and reported. It checks before the call, not
+  after a failure. Ours also reacts after a failure (the store can change between check and call), keeps the new id
+  for later calls (`renamed`), and does the upload through the existing keeper queue.
+- Open WebUI, Open WebUI License (BSD-3-based, branding clause; `LICENSE`), `backend/open_webui/routers/files.py`: keeps
+  uploaded files in its own storage with no provider-side limited store, so a missing file is a plain 404 and has no
+  re-upload path. No equivalent to follow; nothing contradicts this design.

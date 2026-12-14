@@ -92,6 +92,23 @@ describe('a file North no longer holds is uploaded again', () => {
   });
 });
 
+describe('a compacted agent transcript North no longer holds', () => {
+  it('is uploaded again from its text, and a removed one is forgotten', async () => {
+    const { north, svc } = await setUp();
+    const bytes = new TextEncoder().encode('earlier turns');
+    const old = await svc.upload!({ name: 'transcript-a.txt', bytes, transcript: true });
+    lose(north, old);
+    expect(await svc.complete({ model: 'fast', prompt: 'q', files: [old] })).toContain('transcript-a.txt');
+    const stored = north.files.size;
+    await svc.complete({ model: 'fast', prompt: 'q again', files: [old] });
+    expect(north.files.size).toBe(stored);
+    const dropped = await svc.upload!({ name: 'transcript-b.txt', bytes, transcript: true });
+    await svc.remove!(dropped);
+    await expect(svc.complete({ model: 'fast', prompt: 'q', files: [dropped] }))
+      .rejects.toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
+  });
+});
+
 describe('isFileMissing', () => {
   it('is a 404 that names a file, not a file still being processed', () => {
     expect(isFileMissing({ status: 404, northCode: 'FILE_NOT_FOUND' })).toBe(true);
