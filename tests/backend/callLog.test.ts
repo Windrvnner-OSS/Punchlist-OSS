@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { callLog, wrapService } from '../../src/backend/callLog';
 import { recordCallRejection, recordTransportRetry, withCall, withCallReview } from '../../src/backend/callTrace';
 import { createGate } from '../../src/backend/modelGate';
@@ -6,6 +6,16 @@ import { StandInService } from '../../src/backend/service';
 import { memoryFolder } from '../adapters/memoryFolder';
 
 const request = { model: 'standard', prompt: 'Read this item' };
+
+it('appends the call trace without flushing', async () => {
+  const folder = memoryFolder();
+  const append = vi.spyOn(folder, 'append');
+  const service = wrapService(new StandInService(), createGate({ max: () => 1 }), callLog(folder));
+  await service.complete(request);
+  expect(append).toHaveBeenCalledExactlyOnceWith(
+    'calls.1.jsonl', expect.any(String), undefined, { flush: false },
+  );
+});
 
 it('writes 2,000 logical calls from 40 items with model, timing, token and retry details', async () => {
   const log = callLog(memoryFolder(), () => 16_000_000);
