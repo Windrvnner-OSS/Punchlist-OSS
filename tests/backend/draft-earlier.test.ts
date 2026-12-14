@@ -58,6 +58,18 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(shown.every((id) => lockups.some((q) => qid(q.n) === id))).toBe(true);
   });
 
+  it('tells the model to put "None." in the reply\u2019s "text", never to answer outside the JSON reply', async () => {
+    // Every unreadable reply of a full-loop run was a bare "None." the rules had asked for beside "one JSON object".
+    const s = setup((c) => (isDraft(c) ? { status: 'none' } : {}), { d1: [FA] },
+      { earlier: earlierFinds('lock-up ratio', /lock-up ratio/) });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+    val(await draftOf(s));
+    const rules = s.earlierCalls[0].system ?? '';
+    expect(rules).toContain('put "None." in "text"');
+    expect(rules).not.toMatch(/answer "None\." and nothing else/);
+  });
+
   it('fences the saved question in a document-backed draft', async () => {
     const s = setup(() => ({ status: 'none' }), { d1: [FA] });
     const text = `${NEW} ${injected}`;
