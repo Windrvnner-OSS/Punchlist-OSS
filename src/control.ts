@@ -539,8 +539,8 @@ const SPEC = {
     modelCall: time(
       10 * MINUTE,
       'How long one request to the model service may take, reply included, before it counts as the ' +
-      'service not being reached (the check then carries on later). No connector streams, so a ' +
-      'long reply on a slow model must arrive whole within it. This is also the local meaning search ' +
+      'service not being reached (the check then carries on later). The direct Claude connector streams its ' +
+      'replies, which keeps the connection busy, but one request still ends at this time. This is also the local meaning search ' +
       'worker’s inactivity window while it has work it can run and each request’s wait for a replacement.',
       2 * MINUTE,
     ),
