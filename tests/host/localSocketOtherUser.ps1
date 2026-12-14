@@ -19,7 +19,9 @@ try {
     $start.UserName = $user
     $start.Domain = $env:COMPUTERNAME
     $start.Password = $password
-    $start.LoadUserProfile = $true
+    # Starting the probe as the new user took 22 s on a CI runner (75 s for the whole check under load).
+    # Loading the profile is the documented slow part of that start, and the probe needs no profile.
+    $start.LoadUserProfile = $false
     $start.WorkingDirectory = $env:SystemRoot
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
@@ -36,6 +38,9 @@ try {
     Write-Output "alternate user probe finished after $($clock.ElapsedMilliseconds) ms"
     if ($child.ExitCode -ne 0) {
         throw "The alternate-user pipe probe failed with exit code $($child.ExitCode): $($errors.Result)"
+    }
+    if ($output.Result -notmatch "Access denied by local pipe $([regex]::Escape($Name))") {
+        throw "The probe did not report a denied pipe: $($output.Result)"
     }
     Write-Output 'Access denied for a different local user.'
 } finally {
