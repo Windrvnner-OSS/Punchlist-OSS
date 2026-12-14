@@ -18,7 +18,7 @@ import type { AnswerEnding } from '../domain/answerEnding';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
 import { noted } from '../ports/errorNotes';
 import {
-  callsIn, callsProblem, INLINE_CALLS, LAST_TURN_RESULT, readAgentReply, searchKind, STOPPED_BEFORE_TOOL,
+  callsIn, callsProblem, INLINE_CALLS, LAST_TURN_RESULT, readAgentReply, searchKind,
   TOOL_CALLS, useCalls,
 } from './agentCalls';
 import { answerProblem } from './quoteCheck';
@@ -41,7 +41,7 @@ import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
-import { UNREADABLE_CALL } from './service';
+import { NOT_RUN_RESULT, UNREADABLE_CALL } from './service';
 import { inlineTools, nativeTools, promptTail, toolSpecs } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
@@ -369,7 +369,7 @@ class Answering {
 
   /** the tool the main session asked for, used; what it found, for the next turn */
   private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    if (this.stopped) return STOPPED_BEFORE_TOOL;
+    if (this.stopped) return NOT_RUN_RESULT;
     if (tool === UNREADABLE_CALL) return this.run.refuse(unreadableCall(reply.called));
     if (tool === 'search') {
       const asked = searchKind(reply);

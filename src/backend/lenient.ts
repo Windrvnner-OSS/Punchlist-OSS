@@ -20,15 +20,44 @@ function parse(text: string): unknown {
   catch (error) { noted(error, 'reading the repaired text'); return undefined; }
 }
 
-/** every stretch of the reply that opens with `{` and closes at its own level, in order; quotes inside strings are respected */
-function blocks(reply: string): string[] {
-  const out: string[] = []; let depth = 0, start = -1, inString = false;
-  for (let i = 0; i < reply.length; i++) {
-    const ch = reply[i];
-    if (inString) { if (ch === '\\') i++; else if (ch === '"') inString = false; continue; }
-    if (ch === '"') { if (depth) inString = true; } else if (ch === '{') { if (!depth) start = i; depth++; } else if (ch === '}' && depth) { depth--; if (!depth) out.push(reply.slice(start, i + 1)); }
+/** Find the end of a balanced object or list, ignoring brackets inside strings. */
+function blockEnd(reply: string, start: number, open: string, close: string): number {
+  let depth = 1;
+  let inString = false;
+  for (let index = start + 1; index < reply.length; index++) {
+    const char = reply[index];
+    if (inString) {
+      index += Number(char === '\\');
+      inString = char !== '"';
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === open) depth++;
+    else if (char === close && !--depth) return index;
+  }
+  return -1;
+}
+
+/** Complete object blocks in reply order, respecting quoted braces. */
+function blocks(reply: string, outsideLists = false): string[] {
+  const out: string[] = [];
+  for (let start = 0; start < reply.length; start++) {
+    const open = reply[start];
+    if (open !== '{' && !(outsideLists && open === '[')) continue;
+    const end = blockEnd(reply, start, open, open === '{' ? '}' : ']');
+    if (end < 0) break;
+    if (open === '{') out.push(reply.slice(start, end + 1));
+    start = end;
   }
   return out;
+}
+
+/** Read each top-level object once, including repeated objects in the same reply. */
+export function topLevelObjects(text: string): (Record<string, unknown> | null)[] {
+  return blocks(text, true).map((block) => {
+    const parsed = parse(block);
+    return isObject(parsed) ? parsed : null;
+  });
 }
 
 type JsonReadOptions = { tailFirst?: boolean };

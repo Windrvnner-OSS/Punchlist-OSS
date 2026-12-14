@@ -10,10 +10,8 @@ import { createGate } from '../../src/backend/modelGate';
 import { wrapService } from '../../src/backend/callLog';
 import { StandInService } from '../../src/backend/service';
 import { pullParts } from '../../src/backend/workerFanIn';
+import { withStopSignal } from '../../src/backend/signInToken';
 import { deferred } from '../fixtures/deferred';
-import { ok } from '../../src/domain/result';
-import { wholeWorkbookPage } from '../../src/backend/modelWorkbook';
-import { readAgentDocuments } from '../../src/backend/agentWorkbookRead';
 import type { AgentKit, AgentQuestion, TalkAsk } from '../../src/backend/agentKit';
 import { treeKit } from '../../src/backend/agentTreeKit';
 import { doc } from './reviewKit';
@@ -70,7 +68,7 @@ it('keeps duplicate adjacent calls and rejects malformed wrappers and bare lists
     ['{"tool_calls":[1]}', 'Call 1'],
     ['{"tool_calls":[{"text":"first"},{"text":"second"}]}', 'Call 2'],
     ['[{"id":"i_1","result":"gap"}]', '"items" list'],
-    [`[${one}]`, 'Send several tool calls'],
+    [`[${one},${one}]`, 'Send several tool calls'],
   ];
   for (const [text, reason] of bad) expect(callsProblem(readAgentReply(text, keys))).toContain(reason);
   expect(unusableTextLists({ tool_calls: [{ tool: 'folder', lookFor: ['terms', 1] }] })).toBe(true);
@@ -136,7 +134,7 @@ it('drains started calls and starts no more after a tool throws', async () => {
   const sibling = deferred<string>();
   const ready = deferred<void>();
   const error = new Error('provider (fast): connection refused');
-  const turn = callsIn({ tool_calls: Array.from({ length: 100 }, (_, page) => ({ tool: 'brief', page })) });
+  const turn = callsIn({ tool_calls: Array.from({ length: 100 }, (_, page) => ({ tool: 'find', page })) });
   try {
     const running = useCalls(run, turn, new ToolFailures(), ({ at }) => {
       started.push(at);
@@ -271,26 +269,12 @@ it('sends each check tool result to the corresponding native call id', async () 
   ]);
 });
 
-it('defers another projection of a workbook already selected in the turn', async () => {
-  const run = toolRun();
-  const workbook = doc(4, 'Register.xlsx');
-  run.kit.records = () => [workbook];
-  run.kit.prepareWorkbook = async (_doc, options) => ok(wholeWorkbookPage(options?.sheet));
-  const first = { tool: 'read', docs: [workbook.name], sheet: 'First' };
-  const second = { ...first, sheet: 'Second' };
-  const turn = callsIn({ tool_calls: [first, second] });
-  await useCalls(run, turn, new ToolFailures(), ({ reply }) =>
-    readAgentDocuments(run, reply.docs as string[], 2, reply));
-  expect(run.whole.map(({ workbook }) => workbook?.text)).toEqual(['First']);
-  expect(run.ledger.entries[1].text).toContain('Not attached:');
-});
-
 it('reports the first failed call in reply order when two started calls fail', async () => {
   const run = toolRun();
   const ready = deferred<void>();
   const first = deferred<string>();
   const second = deferred<string>();
-  const turn = callsIn({ tool_calls: [{ tool: 'brief', page: 1 }, { tool: 'brief', page: 2 }] });
+  const turn = callsIn({ tool_calls: [{ tool: 'find', page: 1 }, { tool: 'find', page: 2 }] });
   const running = useCalls(run, turn, new ToolFailures(), ({ at }) => {
     if (at === 1) ready.resolve();
     return at === 0 ? first.promise : second.promise;
@@ -302,4 +286,80 @@ it('reports the first failed call in reply order when two started calls fail', a
   await new Promise<void>((resolve) => setImmediate(resolve));
   first.reject(primary);
   expect(await outcome).toBe(primary);
+});
+
+const CALL_KEYS = ['tool', 'items', 'text', 'tool_calls'];
+const FIND_CALL = '{"tool":"find","query":"lease"}';
+const READ_CALL = '{"tool_calls":[{"tool":"read","docs":["Lease.pdf"]}]}';
+const TEXT_ANSWER = '{"text":"The lease was found."}';
+
+it.each([
+  ['comma', FIND_CALL + ',' + READ_CALL],
+  ['prose', FIND_CALL + '\nThen read the lease.\n' + READ_CALL],
+  ['two fences', '```json\n' + FIND_CALL + '\n```\n```json\n' + READ_CALL + '\n```'],
+])('reads all top-level calls separated by %s', (_, text) => {
+  const reply = readAgentReply(text, CALL_KEYS)!;
+  expect(callsProblem(reply)).toBe(false);
+  expect(callsIn(reply).calls.map(({ tool }) => tool)).toEqual(['find', 'read']);
+});
+
+it.each([
+  ['call then answer', FIND_CALL + TEXT_ANSWER, 'both tool calls and an answer'],
+  ['answer then call', TEXT_ANSWER + READ_CALL, 'both tool calls and an answer'],
+  ['two answers', TEXT_ANSWER + '{"items":[]}', 'more than one answer'],
+])('re-asks for %s', (_, text, message) => {
+  expect(callsProblem(readAgentReply(text, CALL_KEYS))).toContain(message);
+});
+
+it('reads a single tool with text as one call', () => {
+  const reply = readAgentReply('{"tool":"add_questions","text":"One question"}', CALL_KEYS)!;
+  expect(callsIn(reply).calls).toMatchObject([{ at: 0, tool: 'add_questions' }]);
+  expect(callsIn(reply).answer).toBeUndefined();
+});
+
+it('records queued calls skipped by an ambient stop', async () => {
+  const run = toolRun();
+  const stop = new AbortController();
+  const calls = Array.from({ length: 10 }, () => ({ tool: 'find' }));
+  await withStopSignal(stop.signal, () => useCalls(run, callsIn({ tool_calls: calls }), new ToolFailures(), () => {
+    stop.abort();
+    return 'Finished';
+  }));
+  expect(run.ledger.entries.map(({ callAt }) => callAt)).toEqual(calls.map((_, at) => at));
+  expect(run.ledger.entries.map(({ text }) => text)).toEqual(['Finished', ...Array(9).fill('Not run.')]);
+});
+
+it('starts calls in order and waits for earlier serial calls', async () => {
+  const run = toolRun();
+  const started: number[] = [];
+  const releaseQuestions = deferred<void>();
+  const releaseBrief = deferred<void>();
+  const turn = callsIn({ tool_calls: [
+    { tool: 'add_questions' }, { tool: 'find' }, { tool: 'search', what: 'qa' },
+    { tool: 'brief' }, { tool: 'brief' }, { tool: 'find' },
+  ] });
+  const running = useCalls(run, turn, new ToolFailures(), async ({ at }) => {
+    started.push(at);
+    if (at === 0) await releaseQuestions.promise;
+    if (at === 3) await releaseBrief.promise;
+    return String(at);
+  });
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const beforeQuestions = started.slice();
+  releaseQuestions.resolve();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const beforeBrief = started.slice();
+  releaseBrief.resolve();
+  await running;
+  expect(beforeQuestions).toEqual([0, 1]);
+  expect(beforeBrief).toEqual([0, 1, 2, 3]);
+  expect(started).toEqual([0, 1, 2, 3, 4, 5]);
+});
+
+it('reports the same call scope error for reruns and refusals', () => {
+  const run = toolRun();
+  expect(() => run.refuse('Declined')).toThrow('A tool can decline only inside its call scope');
+  expect(() => {
+    run.rerunResult = () => undefined;
+  }).toThrow('A tool can decline only inside its call scope');
 });

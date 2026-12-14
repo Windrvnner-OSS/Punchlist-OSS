@@ -857,9 +857,10 @@ recorded for a later command.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` model replies. A reply can request
   several tools. The shared inner pool runs them (`agentCalls.ts`). Reads, folder reads, searches that
-  open documents, and added questions run one at a time in call order. Other calls can run side by side. The ledger
-  records results in call order, and in native mode every pending call id gets its own result. A call that a tool
-  declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
+  open documents, added questions, and briefs run one at a time. Q&A searches after a question addition join that
+  group. Calls start in reply order, and other calls may run side by side. The ledger records results in call order.
+  In native mode every pending call id gets its own result. A call that a tool declines (no query, an unknown tool,
+  a folder or page that is not there, arguments that could not be read) is
   remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's
   last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a
   finding's own documents among them); from the first turn the model chooses whether to search and what to search for,
@@ -872,9 +873,8 @@ recorded for a later command.
   across all three kinds and names any page that must be requested separately.
   Folder results share half of the room left after counting what the model already holds (`AgentRun.room`).
   Each folder read in the turn gets an equal share, including its heading. The model asks for any page.
-  Documents from the turn's reads share the attachment width. A second projection of the same workbook is
-  deferred to a later turn because a request carries one projection per source id. The `brief` tool pages the
-  open-findings briefs (`dealBrief`), written once until a finding changes.
+  Documents from the turn's reads share the attachment width. The `brief` tool pages the open-findings briefs
+  (`dealBrief`), written once until a finding changes.
   Each tool result is appended to a run ledger. Before sending a turn, the budget counts the full request or the
   kept conversation plus its next message. Compaction summarizes older results without deleting them from the run,
   keeps untold results verbatim, and starts a fresh model conversation. The compaction target can be exceeded

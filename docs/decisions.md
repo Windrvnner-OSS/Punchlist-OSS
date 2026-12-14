@@ -395,9 +395,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
 - Tool calls run inline by default. The hybrid and native modes are set by `models.toolCalls`. In every mode a turn
   may carry several calls. Inline replies use one call object or a `{"tool_calls":[...]}` wrapper.
-- Decision: A turn's tool calls all run under the shared limit. Tools that change which documents were opened or
-  attach files, and tools that add questions, run one at a time in call order. Other calls can run side by side.
-  Results return in call order. A tool error ends the run after started calls settle.
+- Decision: Under the shared limit, tool calls start and return results in reply order. Reads, document-opening tools,
+  briefs, question additions and later Q&A searches run serially. Errors end the run after started calls settle (#2415).
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).

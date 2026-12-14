@@ -256,11 +256,7 @@ it.each(['complete', 'converse'] as const)('does not start a queued %s retry aft
     return '';
   };
   if (dispatch === 'complete') s.svc.script = stopDuringReply;
-  else {
-    const reply = s.svc.script;
-    // The connector wrapper binds converse when the fixture is created.
-    s.svc.script = (call) => call.conversation ? stopDuringReply() : reply(call);
-  }
+  else s.svc.converse = async () => ({ text: stopDuringReply(), conversation: 'held' });
   await deal(s.repo);
   val(await s.ai.firstPass('d1'));
   expect(tried).toBe(1);

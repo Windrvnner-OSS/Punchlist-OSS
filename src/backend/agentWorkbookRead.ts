@@ -1,4 +1,3 @@
-import { currentCall } from './agentCalls';
 import { sameDoc } from './agentBatches';
 import { uniqueDisplayedPath } from './recordIds';
 import { failureText } from '../domain/result';
@@ -96,12 +95,9 @@ export async function readAgentDocuments(
     run.attachReadBatch([], [], width, []);
     return run.refuse(invalid);
   }
-  // One source id can carry one worksheet projection in a request. Defer a second read of that workbook.
-  const alreadyRead = currentCall()?.reads.attached ? run.whole : [];
-  const available = picked.filter((doc) => !alreadyRead.some((sent) => sent.workbook && sameDoc(sent, doc)));
-  const batch = run.firstReadBatch(available, width);
+  const batch = run.firstReadBatch(picked, width);
   const { ready, workbooks, errors } = await prepareReadBatch(batch, prepare!, options, unread);
-  const result = run.attachReadBatch(picked, ready, width, missing, workbooks, available);
+  const result = run.attachReadBatch(picked, ready, width, missing, workbooks);
   if (!ready.length) return run.refuse(errors.length ? errors.join('\n') : result);
   const next = [...workbooks].map(([doc, page]) => continuation(run, doc, page)).join('');
   return [result + next, ...errors].join('\n');

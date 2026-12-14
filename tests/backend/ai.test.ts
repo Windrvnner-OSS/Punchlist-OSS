@@ -999,13 +999,18 @@ describe('a kept conversation', () => {
     }
   });
 
-  it('re-asks a malformed inline batch and records the exact rejected reply', async () => {
-    const raw = '{"tool_calls":[{"tool":"search","what":"qa","query":"first"},1]}';
+  it.each([
+    [
+      '{"tool_calls":[{"tool":"search","what":"qa","query":"first"},1]}',
+      'Call 2 in "tool_calls" is not a tool call.',
+    ],
+    ['{"tool":"search","what":"qa","query":"first"} {"text":"Early."}', 'both tool calls and an answer'],
+  ])('re-asks and records the exact rejected inline reply %s', async (raw, reason) => {
     const failures = failureLog(new Mem());
     const turn = (_call: Call, index: number) => index === 1 ? raw : { text: 'Corrected.' };
     const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'inline', turn, failures });
     expect(val(await s.ai.answer(ask('Search the Q&A log'))).text).toBe('Corrected.');
-    expect(s.turns[1].prompt).toContain('Call 2 in "tool_calls" is not a tool call.');
+    expect(s.turns[1].prompt).toContain(reason);
     expect(failures.read()).toContainEqual(expect.objectContaining({ reply: raw }));
   });
 

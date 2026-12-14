@@ -14,7 +14,7 @@ import { curable } from './retry';
 import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
-import type { ModelService, ToolSpec } from './service';
+import { NOT_RUN_RESULT, type ModelService, type ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import type { Entry } from './agentLedger';
@@ -416,7 +416,7 @@ export class KeptConversation {
     return this.calls.map((id, at) => {
       const text = this.told < 0
         ? skipped.has(id) ? LAST_TURN_RESULT : ANSWER_SHOWN
-        : textByCall.get(at) ?? 'See the instructions in the message that follows.';
+        : textByCall.get(at) ?? NOT_RUN_RESULT;
       return { id, text };
     });
   }

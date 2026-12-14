@@ -423,9 +423,10 @@ describe('the chat stops using tools once the same call has been refused twice',
     expect(s.turns).toHaveLength(3);
   }, 60_000);
 
-  it('a model that sends text with its tool on the last turn is answered with that text, and its tool is not run', async () => {
+  it('takes an answer alongside a wrapped tool on the last turn and skips the tool', async () => {
     const noQuery = { tool: 'search', what: 'qa' };
-    const s = setup((_c, n) => (n < 3 ? noQuery : { ...qa(), text: 'So far.', sources: [] }));
+    const last = { tool_calls: [qa(), { text: 'So far.', sources: [] }] };
+    const s = setup((_c, n) => n < 3 ? noQuery : last);
     await questions(s.repo, 40);
     const answered = await s.ai.answer(ask('What is outstanding?'));
     expect(answered.ok && answered.value.text).toBe('So far.');

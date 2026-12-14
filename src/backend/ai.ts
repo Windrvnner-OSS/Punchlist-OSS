@@ -79,8 +79,8 @@ import type {
   FailureLog, ResponsesChecked, UnreadFolder,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Source } from '../domain/model';
-import { readAgentReply, TOOL_CALLS, usableAgentReply } from './agentCalls';
-import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
+import { readAgentReply, readConversedReply } from './agentCalls';
+import { type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import { type ToolMode, chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { conversationTools } from './agentTalk';
 import {
@@ -868,8 +868,7 @@ export function nodeAi(o: AiOptions) {
       fence = fenceCodeReason(text);
       attempt.cut = unfinished(text);
       if (text.trim() && !attempt.cut) {
-        const read = keys.includes(TOOL_CALLS)
-          ? await usableAgentReply(text, keys, unusable) : await usableJson(text, keys, { kind: replyKind, unusable });
+        const read = await usableJson(text, keys, { kind: replyKind, unusable }, readAgentReply);
         attempt.got = read.got;
         attempt.unusable = read.unusable;
       }
@@ -1323,12 +1322,8 @@ export function nodeAi(o: AiOptions) {
   const stepped = new Map<string, ToolMode>();
   /** models and the step down that one unclear refusal suggested, until the model takes tool results again */
   const doubted = new Set<string>();
-  /** a turn's reply: the first tool it called, as the JSON block would name it ("answer" is the answer itself), or its text read as that block */
-  const replyOf = (r: Conversed, keys: string[]) => {
-    const calls = r.calls ?? [];
-    if (calls.length > 1) return { [TOOL_CALLS]: calls.map(replyOfCall) };
-    return calls[0] ? replyOfCall(calls[0]) : readAgentReply(r.text, keys);
-  };
+  /** Read native calls in reply order, or read the inline reply when there are no native calls. */
+  const replyOf = readConversedReply;
   /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
     extraTokens: estimateTokens(conversedText(r)),

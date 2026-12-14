@@ -117,6 +117,15 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
  * in the text.
  */
 export interface ConverseInput { model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[]; results?: { id: string; text: string }[] }
+
+export const NOT_RUN_RESULT = 'Not run.';
+
+/** Give each native call its result. In hybrid mode the prompt carries the results. */
+export function toolResultText(results: ConverseInput['results'], id: string): string {
+  if (!results) return 'Its result is in the message that follows.';
+  return results.find((result) => result.id === id)?.text ?? NOT_RUN_RESULT;
+}
+
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */

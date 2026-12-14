@@ -112,24 +112,27 @@ describe('the OpenAI-compatible connector', () => {
     });
   }
 
-  it.each(APIS)('sends every pending OpenAI %s result with its own call id and text', async (apiType) => {
-    const queries = ['First', 'Second', 'Third'];
-    const calls = queries.map((query) => ({ name: 'search', args: { query } }));
-    const api = fakeServer({ replies: [{ calls }, { text: 'Done.' }] });
-    const service = svc(api, { api: apiType });
-    const first = await service.converse!({ model: 'standard', prompt: 'Look up all three.', tools: TOOLS });
-    const results = first.calls!.map(({ id }, index) => ({ id, text: queries[index] }));
-    expect(results).toHaveLength(3);
-    await service.converse!({
-      model: 'standard', prompt: 'Continue.', conversation: first.conversation, results, tools: TOOLS,
-    });
-    const { input, messages } = api.sent[1].body;
-    expect(apiType === 'responses' ? input.slice(0, 3) : messages.slice(-4, -1)).toEqual(
-      results.map(({ id, text }) => apiType === 'responses'
-        ? { type: 'function_call_output', call_id: id, output: text }
-        : { role: 'tool', tool_call_id: id, content: text }),
-    );
-  });
+  it.each(APIS.flatMap((apiType) => [2, 3].map((count) => [apiType, count] as const)))(
+    'answers every pending OpenAI %s call with %i supplied results', async (apiType, count) => {
+      const queries = ['First', 'Second', 'Third'];
+      const calls = queries.map((query) => ({ name: 'search', args: { query } }));
+      const api = fakeServer({ replies: [{ calls }, { text: 'Done.' }] });
+      const service = svc(api, { api: apiType });
+      const first = await service.converse!({ model: 'standard', prompt: 'Look up all three.', tools: TOOLS });
+      const results = first.calls!.map(({ id }, index) => ({ id, text: queries[index] }));
+      expect(results).toHaveLength(3);
+      await service.converse!({
+        model: 'standard', prompt: 'Continue.', conversation: first.conversation,
+        results: results.slice(0, count), tools: TOOLS,
+      });
+      const { input, messages } = api.sent[1].body;
+      expect(apiType === 'responses' ? input.slice(0, 3) : messages.slice(-4, -1)).toEqual(
+        results.map(({ id, text }, index) => apiType === 'responses'
+          ? { type: 'function_call_output', call_id: id, output: index >= count ? 'Not run.' : text }
+          : { role: 'tool', tool_call_id: id, content: index >= count ? 'Not run.' : text }),
+      );
+    },
+  );
 
   it('a conversation begun on another PC (or before a restart) is carried on: the tools its last response called are asked of the server', async () => {
     const api = fakeServer({ answer: (s) => (s.tools ? { call: { name: 'search', args: {} } } : { text: 'ok' }) });

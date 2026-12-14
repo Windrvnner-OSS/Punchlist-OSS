@@ -49,6 +49,12 @@ export const withPlaces = (text: string, ids: string[], sources: Source[]) =>
 
 export class UnreadQaLog extends Error {}
 
+function requireCallScope() {
+  const call = currentCall();
+  if (!call) throw new Error('A tool can decline only inside its call scope');
+  return call;
+}
+
 export class AgentRun {
   /** every document a model was given in this conversation: what may be cited */
   readonly opened: Sent[] = [];
@@ -179,7 +185,7 @@ export class AgentRun {
   }
 
   set rerunResult(rerun: () => void) {
-    currentCall()!.rerun = rerun;
+    requireCallScope().rerun = rerun;
   }
 
   addToolResult(
@@ -342,9 +348,7 @@ export class AgentRun {
 
   /** a tool's result that declines the call as asked: the loop counts it toward stopping a call that keeps failing */
   refuse(text: string): string {
-    const call = currentCall();
-    if (!call) throw new Error('A tool can decline only inside its call scope');
-    call.declined = true;
+    requireCallScope().declined = true;
     return text;
   }
 
@@ -392,7 +396,6 @@ export class AgentRun {
 
   attachReadBatch(
     docs: DealDoc[], batch: DealDoc[], width: number, missing: string[], workbooks = new Map<DealDoc, WorkbookPage>(),
-    available = docs,
   ): string {
     const state = currentCall()?.reads;
     const earlier = state?.attached ? this.whole : [];
@@ -409,8 +412,7 @@ export class AgentRun {
     const selected = this.readableHandles(selectedNow);
     const requested = selected.length ? `You asked to read ${selected.join(', ')}.`
       : 'No document was attached.';
-    const left = this.readableHandles(docs.filter((doc) => !available.includes(doc)
-      || !this.whole.some((sent) => sameDoc(sent, doc))));
+    const left = this.readableHandles(docs.filter((doc) => !this.whole.some((sent) => sameDoc(sent, doc))));
     for (const handle of [...selected, ...left]) this.listedHandles.add(handle);
     const notAttached = left.length
       ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`

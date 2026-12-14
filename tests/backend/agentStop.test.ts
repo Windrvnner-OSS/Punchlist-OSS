@@ -91,7 +91,7 @@ test.each(['person', 'host'])('handles a %s stop during a connector folder batch
       expect(await result).toMatchObject({
         ok: true, value: { ending: 'stopped', text: `${quote} [^1]`, sources: [{ docId: state().keptId }] },
       });
-      expect(state().finalPrompt).toContain('The person stopped the research before this tool was used.');
+      expect(state().finalPrompt).toContain('Not run.');
     } else {
       ambient.abort(new Error('Host is stopping'));
       expect(await result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });

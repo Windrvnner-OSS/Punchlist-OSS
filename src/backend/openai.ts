@@ -22,7 +22,9 @@
  * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
  */
 import { openTalk } from './talkStore';
-import { toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
+import {
+  toolCall, toolResultText, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall,
+} from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
@@ -365,7 +367,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
-      const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
+      const answer = (ids: string[]) => ids.map((id) => ({ id, text: toolResultText(input.results, id) }));
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);

@@ -264,7 +264,7 @@ describe('conversations', () => {
     const r = await s.converse!({ model: 'fast', prompt: 'again' });
     expect((api.sent[1].messages as unknown[]).length).toBe(1); expect(r.text).toBe('ok');
   });
-  it('sends every pending Claude result with its own call id and text', async () => {
+  it.each([2, 3])('answers every pending Claude call with %i supplied results', async (count) => {
     const inputs = ['First', 'Second', 'Third'].map((query, index) =>
       ({ id: `toolu_${index + 1}`, name: 'search', input: { query } }));
     const api = fakeApi([{ tools: inputs }, { text: 'Done.' }]);
@@ -274,12 +274,15 @@ describe('conversations', () => {
     const results = first.calls!.map(({ id }, index) => ({ id, text: inputs[index].input.query }));
     expect(results).toHaveLength(3);
     await service.converse!({
-      model: 'standard', prompt: 'Continue.', conversation: first.conversation, results, tools,
+      model: 'standard', prompt: 'Continue.', conversation: first.conversation,
+      results: results.slice(0, count), tools,
     });
     const messages = api.sent[1].messages as { content: { type: string }[] }[];
     const content = messages.at(-1)?.content;
     expect(Array.isArray(content) && content.filter(({ type }) => type === 'tool_result')).toEqual(
-      results.map(({ id, text }) => ({ type: 'tool_result', tool_use_id: id, content: text })),
+      results.map(({ id, text }, index) => ({
+        type: 'tool_result', tool_use_id: id, content: index >= count ? 'Not run.' : text,
+      })),
     );
   });
 

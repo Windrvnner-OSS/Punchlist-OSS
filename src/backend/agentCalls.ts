@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { noteSecondary } from '../ports/secondaryErrors';
-import type { Unusable } from './agentKit';
-import { unusableSaid } from './retryReason';
 import type { AgentRun } from './agentRun';
 import { FAILED_TWICE, type ToolFailures } from './agentFailures';
 import { toolCall } from './agentLedger';
-import { isObject, json, modelStrings, word } from './lenient';
+import { isObject, json, modelStrings, topLevelObjects, word } from './lenient';
+import { NOT_RUN_RESULT, replyOfCall, type Conversed } from './service';
+import { currentStopSignal } from './signInToken';
 import { pullParts } from './workerFanIn';
 
 export const TOOL_CALLS = 'tool_calls';
@@ -16,66 +16,80 @@ export const INLINE_TURN = 'Each turn, reply with one JSON object and nothing el
 export const NATIVE_TURN = 'Calls in one turn run together. Call answer on its own once you have what you need.'
   + ' Give notes once per turn, on any call.';
 
-type Reply = Record<string, unknown>;
+const REPLY_PROBLEM = Symbol('agent reply problem');
+type Reply = Record<string, unknown> & { [REPLY_PROBLEM]?: string };
 type Call = { reply: Reply; tool: string; at: number };
+
+const hasAnswerFields = (reply: Reply) => 'items' in reply || 'text' in reply;
+const hasCalls = (reply: Reply) => 'tool' in reply || TOOL_CALLS in reply;
+const isAnswer = (reply: Reply) => !hasCalls(reply) && hasAnswerFields(reply);
+const invalidReply = (problem: string): Reply => ({ [REPLY_PROBLEM]: problem });
+
+function readSeveralObjects(objects: (Reply | null)[]): Reply {
+  const callObjects = objects.filter((reply): reply is Reply => !!reply && hasCalls(reply));
+  if (objects.some((reply) => reply && hasAnswerFields(reply)
+    && callObjects.some((call) => call !== reply))) {
+    return invalidReply('The reply contains both tool calls and an answer. Send the answer on its own.');
+  }
+  const answers = objects.filter((reply) => reply && isAnswer(reply));
+  if (answers.length > 1) return invalidReply('The reply contains more than one answer. Send one answer.');
+  if (callObjects.length !== objects.length) {
+    return invalidReply('The reply contains several objects. Send one answer or only tool calls.');
+  }
+  return collectCalls(callObjects);
+}
+
+function collectCalls(objects: Reply[]): Reply {
+  const calls: unknown[] = [];
+  for (const reply of objects) {
+    const problem = callsProblem(reply);
+    if (problem) return invalidReply(problem);
+    if (TOOL_CALLS in reply) calls.push(...reply[TOOL_CALLS] as unknown[]);
+    else calls.push(reply);
+  }
+  return { [TOOL_CALLS]: calls };
+}
 
 export function readAgentReply(text: string, keys: string[]): Reply | null {
   if (keys.includes(TOOL_CALLS)) {
-    const adjacent = adjacentCalls(text);
-    if (adjacent) return { [TOOL_CALLS]: adjacent };
+    const objects = topLevelObjects(text);
+    if (objects.length > 1) return readSeveralObjects(objects);
   }
   return json(text, ...keys);
 }
 
-export async function usableAgentReply(text: string, keys: string[], unusable?: Unusable) {
-  const reply = readAgentReply(text, keys);
-  const reason = await unusableSaid(unusable, text, keys, { reply });
-  return { got: reason ? null : reply, unusable: reason };
+export function readConversedReply({ calls = [], text }: Conversed, keys: string[]): Reply | null {
+  if (calls.length > 1) return { [TOOL_CALLS]: calls.map(replyOfCall) };
+  return calls[0] ? replyOfCall(calls[0]) : readAgentReply(text, keys);
 }
 
-/** Recognize a complete sequence of adjacent objects while leaving other replies to the existing reader. */
-function adjacentCalls(raw: string): Reply[] | undefined {
-  const text = raw.trim().replace(/^```\w*\s*([\s\S]*)\s*```$/, '$1').trim();
-  if (!text.startsWith('{') || !text.endsWith('}')) return;
-  const objects: string[] = [];
-  let start = 0;
-  let depth = 0;
-  for (const token of text.matchAll(/"(?:\\[\s\S]|[^"\\])*"|[{}]/g)) {
-    if (token[0] === '{') depth++;
-    if (token[0] !== '}' || --depth !== 0) continue;
-    const end = token.index + 1;
-    objects.push(text.slice(start, end).trim());
-    start = end;
+function bareListProblem(members: unknown[]): string {
+  if (members.length && members.every((item) => isObject(item) && 'id' in item && 'result' in item)) {
+    return 'Give checklist answers in an object with an "items" list.';
   }
-  if (objects.length < 2 || start !== text.length || objects.some((object) => !object.startsWith('{'))) return;
-  const replies = objects.map((object) => json(object));
-  if (replies.every((reply) => reply && word(reply.tool))) return replies as Reply[];
+  return `Send several tool calls as ${INLINE_CALLS}.`;
+}
+
+const isToolCall = (member: unknown): boolean => isObject(member) && !!word(member.tool);
+
+function wrapperProblem(members: unknown): string | false {
+  if (!Array.isArray(members) || !members.length) return 'Give at least one tool call in "tool_calls", or answer.';
+  let answered = false;
+  for (const [index, member] of members.entries()) {
+    if (isToolCall(member)) continue;
+    if (answered || !isObject(member) || !isAnswer(member)) {
+      return `Call ${index + 1} in "tool_calls" is not a tool call. Give each call as {"tool": …, …}.`;
+    }
+    answered = true;
+  }
+  return members.some(isToolCall) ? false : 'Send the answer on its own.';
 }
 
 export function callsProblem(reply: Reply | null): string | false {
   if (!reply) return false;
-  if (Array.isArray(reply.tool)) {
-    if (reply.tool.length && reply.tool.every((item) => isObject(item) && 'id' in item && 'result' in item)) {
-      return 'Give checklist answers in an object with an "items" list.';
-    }
-    return `Send several tool calls as ${INLINE_CALLS}.`;
-  }
-  if (!(TOOL_CALLS in reply)) return false;
-  const members = reply[TOOL_CALLS];
-  if (!Array.isArray(members) || !members.length) return 'Give at least one tool call in "tool_calls", or answer.';
-  let answered = false;
-  for (const [index, member] of members.entries()) {
-    if (isObject(member) && word(member.tool)) continue;
-    if (!answered && isObject(member) && !('tool' in member) && ('items' in member || 'text' in member)) {
-      answered = true;
-      continue;
-    }
-    return `Call ${index + 1} in "tool_calls" is not a tool call. Give each call as {"tool": …, …}.`;
-  }
-  if (!members.some((member) => isObject(member) && word(member.tool))) {
-    return 'Send the answer on its own.';
-  }
-  return false;
+  if (reply[REPLY_PROBLEM]) return reply[REPLY_PROBLEM];
+  if (Array.isArray(reply.tool)) return bareListProblem(reply.tool);
+  return TOOL_CALLS in reply && wrapperProblem(reply[TOOL_CALLS]);
 }
 
 export function callsIn(reply: Reply): { calls: Call[]; answer?: Call; notes: string } {
@@ -90,9 +104,6 @@ export function callsIn(reply: Reply): { calls: Call[]; answer?: Call; notes: st
     if (tool) calls.push(call);
     else answer = call;
   }
-  if (!wrapped && calls.length && ('text' in reply || 'items' in reply)) {
-    answer = { reply, tool: '', at: 1 };
-  }
   const notes = members.flatMap((member) => isObject(member) ? modelStrings(member, 'notes') : []).join(' ');
   return { calls, answer, notes };
 }
@@ -106,66 +117,101 @@ export function inCallScope<T>(use: () => T, state: CallScope = { declined: fals
   return scope.run(state, use);
 }
 
-export const STOPPED_BEFORE_TOOL = 'The person stopped the research before this tool was used.';
 export const LAST_TURN_RESULT = 'Not run: last turn.';
 export const ANSWER_SHOWN = 'The answer was shown to the person.';
 const ANSWER_DEFERRED = 'Not used: answer again once you have these tool results.';
 
-function serial(call: Call): boolean {
-  if (['read', 'folder', 'add_questions'].includes(call.tool)) return true;
-  return call.tool === 'search' && !['qa', 'findings'].includes(searchKind(call.reply));
-}
-
 export const searchKind = (reply: Reply) => String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
 
-function orderedParts(calls: Call[]): Call[][] {
-  const serialCalls = calls.filter(serial);
-  return calls.flatMap((call) => !serial(call) ? [[call]] : call === serialCalls[0] ? [serialCalls] : []);
+function serial(call: Call, afterAddQuestions: boolean): boolean {
+  if (['read', 'folder', 'brief', 'add_questions'].includes(call.tool)) return true;
+  if (call.tool !== 'search') return false;
+  const kind = searchKind(call.reply);
+  if (kind === 'qa') return afterAddQuestions;
+  return kind !== 'findings';
+}
+
+/** Later starts wait behind a serial call that is still waiting for its predecessor. */
+function inStartOrder(work: (call: Call) => Promise<void>, keepGoing: () => boolean) {
+  let lastStart = Promise.resolve();
+  let lastSerial = Promise.resolve();
+  let afterAddQuestions = false;
+  return (call: Call): Promise<void> => {
+    const alone = serial(call, afterAddQuestions);
+    if (call.tool === 'add_questions') afterAddQuestions = true;
+    const before = alone ? Promise.all([lastStart, lastSerial]) : lastStart;
+    const started = Promise.withResolvers<void>();
+    lastStart = started.promise;
+    const running = before.then(async () => {
+      started.resolve();
+      if (keepGoing()) await work(call);
+    });
+    if (alone) lastSerial = running;
+    return running;
+  };
+}
+
+type CallResult = { text: string; state: CallScope };
+type CallResults = {
+  completed: Map<Call, CallResult>;
+  errors: Map<Call, unknown>;
+  stopped: () => boolean;
+};
+
+function recordCalls(
+  run: AgentRun, { calls, answer }: ReturnType<typeof callsIn>, results: CallResults, failures: ToolFailures,
+  pinned: (call: Call) => boolean,
+): void {
+  const ordered = answer ? [...calls, answer].sort((left, right) => left.at - right.at) : calls;
+  for (const call of ordered) {
+    if (call === answer) {
+      if (!results.errors.size) run.addToolResult('answer', ANSWER_DEFERRED, false, { callAt: call.at });
+      continue;
+    }
+    const result = results.completed.get(call);
+    if (!result && (!results.stopped() || results.errors.has(call))) continue;
+    recordCall(run, call, result, failures, pinned(call));
+  }
+}
+
+function recordCall(
+  run: AgentRun, call: Call, result: CallResult | undefined, failures: ToolFailures, pinned: boolean,
+): void {
+  const text = result?.text ?? NOT_RUN_RESULT;
+  const repeated = result?.state.declined && failures.refused(call.tool, call.reply);
+  run.addToolResult(toolCall(call.tool, call.reply), repeated ? `${text}\n${FAILED_TWICE}` : text, pinned, {
+    callAt: call.at, rerun: result?.state.rerun,
+  });
 }
 
 export async function useCalls(
   run: AgentRun, turn: ReturnType<typeof callsIn>, failures: ToolFailures,
   use: (call: Call) => string | Promise<string>, pinned: (call: Call) => boolean = () => false,
 ): Promise<void> {
-  const { calls, answer } = turn;
-  const completed = new Map<Call, { text: string; state: CallScope }>();
-  const folders = calls.filter(({ tool }) => tool === 'folder').length;
+  const completed = new Map<Call, CallResult>();
+  const errors = new Map<Call, unknown>();
+  const stop = currentStopSignal();
+  const stopped = () => run.progress.stopped || run.progress.toolStop.signal.aborted || !!stop?.aborted;
+  const keepGoing = () => !errors.size && !stopped();
+  const folders = turn.calls.filter(({ tool }) => tool === 'folder').length;
   const folderRoom = folders ? run.room() / folders : undefined;
   const reads = { attached: false };
-  const errors = new Map<Call, unknown>();
-  const keepGoing = () => !errors.size && !run.progress.stopped;
-  try {
-    await pullParts(orderedParts(calls), async (part) => {
-      for (const call of part) {
-        if (!keepGoing()) break;
-        const state = { declined: false, reads, ...(call.tool === 'folder' ? { room: folderRoom } : {}) };
-        try {
-          const text = await inCallScope(() => use(call), state);
-          completed.set(call, { text, state });
-        } catch (error) {
-          errors.set(call, error);
-        }
-      }
-    }, keepGoing);
-  } finally {
-    const ordered = answer ? [...calls, answer].sort((left, right) => left.at - right.at) : calls;
-    for (const call of ordered) {
-      if (call === answer) {
-        if (!errors.size) run.addToolResult('answer', ANSWER_DEFERRED, false, { callAt: call.at });
-        continue;
-      }
-      const result = completed.get(call);
-      if (!result && (!run.progress.stopped || errors.size)) continue;
-      const text = result?.text ?? STOPPED_BEFORE_TOOL;
-      const repeated = result?.state.declined && failures.refused(call.tool, call.reply);
-      const finalText = repeated ? `${text}\n${FAILED_TWICE}` : text;
-      run.addToolResult(toolCall(call.tool, call.reply), finalText, pinned(call), {
-        callAt: call.at, rerun: result?.state.rerun,
-      });
+  const execute = async (call: Call) => {
+    const state = { declined: false, reads, room: call.tool === 'folder' ? folderRoom : undefined };
+    try {
+      const text = await inCallScope(() => use(call), state);
+      completed.set(call, { text, state });
+    } catch (error) {
+      errors.set(call, error);
     }
+  };
+  try {
+    await pullParts(turn.calls, inStartOrder(execute, keepGoing), keepGoing);
+  } finally {
+    recordCalls(run, turn, { completed, errors, stopped }, failures, pinned);
   }
   if (errors.size) {
-    const [first, ...rest] = calls.filter((call) => errors.has(call)).map((call) => errors.get(call));
+    const [first, ...rest] = turn.calls.filter((call) => errors.has(call)).map((call) => errors.get(call));
     noteSecondary(rest, 'finishing other tool calls');
     throw first;
   }

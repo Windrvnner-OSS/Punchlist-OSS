@@ -5,8 +5,10 @@ import { unusableSaid, unusableTextLists } from './retryReason';
 type KeepRejection = (what: string, kind: string, model: string, reply: string, said: boolean | string) => void;
 
 /** Read the selected JSON only if the caller and the text-list checks can use it (#1105). */
-export async function usableJson(text: string, keys: string[], { kind, unusable }: Pick<Ask, 'kind' | 'unusable'>) {
-  const reply = readJson(text, keys);
+export async function usableJson(
+  text: string, keys: string[], { kind, unusable }: Pick<Ask, 'kind' | 'unusable'>, read = readJson,
+) {
+  const reply = read(text, keys);
   const said = await unusableSaid(unusable, text, keys, { kind, reply });
   if (said) return { got: null, unusable: said };
   return { got: reply, unusable: false as const };
