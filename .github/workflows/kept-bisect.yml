@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [b5d77add, 32fbad17, f796a9cc, 5fa293d9]
+        ref: [b5d77add80edc80142512a6915fe313f163ca045, 32fbad1761e6b0a268678bbc56c6a55202ec2af9, f796a9ccb57b86691e5a2253b39f3acbcd46c7e7, 5fa293d93572fd1e06bcdb81010684d16e6f79f1]
         rep: [1, 2]
     env:
       PUNCHLIST_GATE_DIR: out/gate/kept-bisect
