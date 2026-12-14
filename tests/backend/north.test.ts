@@ -139,12 +139,15 @@ describe('asking', () => {
     expect(await svc.agentTools()).toEqual(['file_reader', 'late_tool', 'web_search']);   // late_tool is on the third page of agents
   });
 
-  /** North's stand-in refuses role:tool results (unless `toolResultStatus` is 0) and reads files on a call with tools only through its file tool. */
+  /** North's stand-in refuses role:tool results (unless `toolResultStatus` is 0). It reads files on a call with tools
+   * only through its file tool. */
   async function agentOnNorth(mode: 'inline' | 'native', hostedTools: string[], toolResultStatus = 500) {
     const said = (b: ChatBody) => String([...(b.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '');
     const read = (files: { bytes: Uint8Array }[]) => files.map((f) => new TextDecoder().decode(f.bytes)).join(' ');
     let got = '';                                                                                    // what the model read: the conversation keeps its files, so it is read on the turn they come with
-    const readTurn = (b: ChatBody) => [said(b), ...(b.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(m.content))]
+    const toolContents = (b: ChatBody) =>
+      (b.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(m.content))
+    const readTurn = (b: ChatBody) => [said(b), ...toolContents(b)]
       .some((text) => text.includes('You searched documents for “ratio”'));
     const answer = () => ({ text: [[{ sentence: `Read: ${got || 'nothing'}`, absent: true }]], sources: [] });
     const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => {

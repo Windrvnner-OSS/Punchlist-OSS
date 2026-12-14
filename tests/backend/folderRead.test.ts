@@ -433,10 +433,19 @@ describe('reading a whole folder from the chat', () => {
     expectOk(await s.ai.answer(ask('Hello')));
     expect(s.turns[0].system).toContain('{"tool": "folder", "folder": "Permits"'); expect(s.turns[0].system).toContain('Have up to 12 documents attached');
     const toolCalls = 'native';
-    const t = setup(Array.from({ length: 12 }, (_v, i) => doc(`Permits/P${i + 1}.pdf`)), (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }), { width: 12, talks: true, toolCalls });
-    const seen: { tools?: { name: string; description: string }[]; results?: unknown[]; prompt: string }[] = []; const was = t.svc.converse!.bind(t.svc); t.svc.converse = (i) => { seen.push(i); return was(i); };
+    const permits = Array.from({ length: 12 }, (_v, i) => doc(`Permits/P${i + 1}.pdf`))
+    const folderThenOk = (_c: unknown, k: number) =>
+      k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }
+    const t = setup(permits, folderThenOk, { width: 12, talks: true, toolCalls })
+    const seen: { tools?: { name: string; description: string }[]; results?: unknown[]; prompt: string }[] = []
+    const was = t.svc.converse!.bind(t.svc)
+    t.svc.converse = (i) => {
+      seen.push(i)
+      return was(i)
+    }
     expectOk(await t.ai.answer(ask('Review the permits folder')), toolCalls);
-    expect(seen[0].tools!.map((x) => x.name), toolCalls).toEqual(['search', 'read', 'folder', 'brief', 'add_questions', 'answer']);
+    const toolNames = ['search', 'read', 'folder', 'brief', 'add_questions', 'answer']
+    expect(seen[0].tools!.map((x) => x.name), toolCalls).toEqual(toolNames)
     expect(seen[0].tools!.find((x) => x.name === 'read')!.description).toContain('up to 12 documents');
     expect(t.batches.length, toolCalls).toBe(1);
     const result = String((seen[1].results as { text: string }[])[0].text);

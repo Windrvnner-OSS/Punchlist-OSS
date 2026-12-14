@@ -979,7 +979,7 @@ describe('a kept conversation', () => {
     expect(r.text).toBe('The lock-up ratio is 1.25x.');
   });
 
-  it('native: a result goes back as its call\'s result, and the next question answers the last call first; a model that refuses tool results steps down to the reply text in a new conversation', async () => {
+  it('native: a result goes back as its call\'s result; a refusal of results steps down to reply text', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(seen[0].tools!.map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'add_questions', 'answer']);
@@ -994,14 +994,21 @@ describe('a kept conversation', () => {
     expect(seen[2].results).toEqual([{ id: one.thread!.call, text: 'The answer was shown to the person.' }]); expect(seen[2].prompt).toContain('Question: And the margin?');
     const n = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); n.svc.noToolResults = true; const asked = spied(n);
     const two = val(await n.ai.answer(ask('What is the lock-up?'))); expect(two.text).toBe(ratioAnswer);
-    expect(asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null])).toEqual([[true, false, null], [true, true, 'conv_1'], [false, false, null]]);   // refused, then asked in the reply text
+    const asking = asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null])
+    // refused, then asked in the reply text
+    expect(asking).toEqual([[true, false, null], [true, true, 'conv_1'], [false, false, null]]);
     expect(asked[2].prompt).toMatch(/You searched documents for “ratio”\./);
-    val(await n.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: two.thread })));   // refused again: the reply text from now on
-    const at = asked.length; val(await n.ai.answer(ask('And the tenor?'))); expect(asked.slice(at).some((i) => i.tools || i.results)).toBe(false);
+    // refused again: the reply text from now on
+    val(await n.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: two.thread })));
+    const at = asked.length;
+    val(await n.ai.answer(ask('And the tenor?')));
+    expect(asked.slice(at).some((i) => i.tools || i.results)).toBe(false);
   });
 
-  it('a model that refuses tool calls steps down from native to the JSON block in a new conversation and stays', async () => {
-    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); s.svc.noTools = true; const seen = spied(s);
+  it('a model that refuses tool calls steps down from native to the JSON block in a new conversation', async () => {
+    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' });
+    s.svc.noTools = true;
+    const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(one.text).toBe(ratioAnswer);
     expect(seen.map((i) => !!i.tools)).toEqual([true, false, false]);
@@ -1049,10 +1056,11 @@ describe('a kept conversation', () => {
     expect((await off.ai.answer(ask('What is the lock-up?'))).ok).toBe(false); expect(sent.map((i) => i.conversation ?? null)).toEqual([null, 'conv_1']);
   });
 
-  it('an outage that begins on a turn of tool results gives it 3 tries in all: the results, the step down to the reply text, one new conversation', async () => {
+  it('an outage that begins on a turn of tool results gives it 3 tries in all', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: (c, n) => { if (n >= 2) throw Object.assign(new Error('said 500: internal'), { status: 500 }); return twoTurns(c); } }); const seen = spied(s);
     expect((await s.ai.answer(ask('What is the lock-up?'))).ok).toBe(false);
-    expect(seen.map((i) => [!!i.results, i.conversation ?? null])).toEqual([[false, null], [true, 'conv_1'], [false, null], [false, null]]);
+    const tries = seen.map((i) => [!!i.results, i.conversation ?? null]);
+    expect(tries).toEqual([[false, null], [true, 'conv_1'], [false, null], [false, null]]);
   });
 
   it('a later turn asked again as a new conversation waits as a retry does: 2 seconds, then 4', async () => {
@@ -1088,22 +1096,31 @@ describe('a kept conversation', () => {
     expect(seen.slice(2).map((input) => !!input.results)).toEqual([false, true]);
   });
 
-  it('one 500 on a turn of tool results moves only that answer to the reply text; the model stays native until it happens again', async () => {
+  it('one 500 on a turn of tool results moves only that answer to the reply text until it happens again', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: twoTurns });
     let failNext = true; const was = s.svc.converse.bind(s.svc); s.svc.converse = (i) => { if (i.results?.length && failNext) { failNext = false; return Promise.reject(Object.assign(new Error('said 500: internal'), { status: 500 })); } return was(i); };
     const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?'))); expect(one.text).toBe(ratioAnswer);
-    expect(seen.map((i) => [!!i.results, i.conversation ?? null])).toEqual([[false, null], [true, 'conv_1'], [false, null]]);   // this answer: asked again in the reply text
+    // this answer: asked again in the reply text
+    const tries = seen.map((i) => [!!i.results, i.conversation ?? null]);
+    expect(tries).toEqual([[false, null], [true, 'conv_1'], [false, null]]);
     let before = seen.length; val(await s.ai.answer(ask('What is the tenor?'))); expect(seen.slice(before).some((i) => i.results)).toBe(true);   // the next one: native again
     failNext = true; val(await s.ai.answer(ask('And the margin?'))); expect(failNext).toBe(false);
     before = seen.length; val(await s.ai.answer(ask('And the tenor?'))); expect(seen.slice(before).some((i) => i.results)).toBe(true);   // native took results since: that one is forgotten
     failNext = true; val(await s.ai.answer(ask('And the margin?'))); expect(failNext).toBe(false);
     failNext = true; val(await s.ai.answer(ask('And the margin?'))); expect(failNext).toBe(false);   // two in a row
-    before = seen.length; val(await s.ai.answer(ask('And the fees?'))); expect(seen.slice(before).some((i) => i.results)).toBe(false);   // twice: the reply text for the run
+    before = seen.length;
+    val(await s.ai.answer(ask('And the fees?')));
+    // twice: the reply text for the run
+    expect(seen.slice(before).some((i) => i.results)).toBe(false);
   });
 
   it('only a refusal of the way tools are called steps down: any other error on a turn with tools fails the turn as it is', async () => {
-    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: () => { throw Object.assign(new Error('said 500: internal'), { status: 500 }); } }); const seen = spied(s);
+    const failing = () => {
+      throw Object.assign(new Error('said 500: internal'), { status: 500 });
+    };
+    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: failing });
+    const seen = spied(s);
     const r = await s.ai.answer(ask('What is the lock-up?')); expect(!r.ok && r.error.kind).toBe('failed'); expect(seen.map((i) => !!i.tools)).toEqual([true, true, true]);   // asked again as it was (decisions: Retries), never without tools
   });
 

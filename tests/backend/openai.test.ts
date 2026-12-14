@@ -96,7 +96,7 @@ describe('the OpenAI-compatible connector', () => {
   });
 
   for (const which of APIS) {
-    it(`tool calls on ${which}: offered and required, read back by id, answered with their result, or with a plain note when none was given`, async () => {
+    it(`tool calls on ${which}: offered, required, read back by id, answered with a result or a note`, async () => {
       const api = fakeServer({ answer: (s) => (s.said.includes('found it') ? { call: { name: 'answer', args: { text: 'done' } } } : { call: { name: 'search', args: { query: 'ratio' } } }) }); const s = svc(api, { api: which });
       const one = await s.converse!({ model: 'standard', system: 'Rules.', prompt: 'q', tools: TOOLS });
       expect(one.text).toBe(''); expect(one.calls).toEqual([{ id: expect.any(String), name: 'search', args: { query: 'ratio' } }]);
@@ -106,10 +106,17 @@ describe('the OpenAI-compatible connector', () => {
       expect(native.calls).toEqual([{ id: expect.any(String), name: 'answer', args: { text: 'done' } }]);
       // no result given: the call still gets its answer, a plain note
       const two = await s.converse!({ model: 'standard', prompt: 'q', tools: TOOLS });
-      const unanswered = await s.converse!({ model: 'standard', prompt: 'found it\n\nturn 2', tools: TOOLS, conversation: two.conversation });
+      const unanswered = await s.converse!({
+        model: 'standard',
+        prompt: 'found it\n\nturn 2',
+        tools: TOOLS,
+        conversation: two.conversation,
+      });
       expect(unanswered.calls?.[0].name).toBe('answer');
       const last = api.sent.at(-1)!.body;
-      if (which === 'responses') expect(last.input[0]).toEqual({ type: 'function_call_output', call_id: two.calls![0].id, output: NO_RESULT });
+      if (which === 'responses') {
+        expect(last.input[0]).toEqual({ type: 'function_call_output', call_id: two.calls![0].id, output: NO_RESULT });
+      }
       else expect(last.messages.at(-2)).toEqual({ role: 'tool', tool_call_id: two.calls![0].id, content: NO_RESULT });
     });
   }
