@@ -82,7 +82,7 @@ describe('North chat error context', () => {
 });
 
 describe('North chat credential', () => {
-  it('redacts the credential the request was sent with, not one issued while it ran, and never waits again', async () => {
+  it('redacts the credential the request was sent with, not a renewed one, and never waits again', async () => {
     let gets = 0;
     const rotating = {
       ...tokenHolder({ token: 'old-token' }),

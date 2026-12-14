@@ -391,8 +391,9 @@ The gateway uses the OpenAI-compatible connector.
     `limits.busyTries` times in all (default 3). Any other status, `internal_error` (500) included, and any reply
     marked `is_retryable: false` is not retried.
   - Each one-off chat is stored by North, so the app deletes it with `DELETE /v1/conversations/{id}` after the reply.
-    A call that named stored files is left, because the app names those files again in later calls. The delete is one request sent
-    after the answer, with no sign-in wait or retry; a failed delete is noted and never fails the answer.
+    A call that named stored files is left, because the app names those files again in later calls. The delete is one
+    request sent after the answer, with no sign-in wait or retry; a failed delete is noted with the provider's code and
+    explanation and never fails the answer.
   - A chat that does not finish names its finish reason with the reply's `error_code`, message and `context`. A file
     delete receipt saying `deleted: false` is an error.
   - The app honors a numeric `Retry-After`, or North's reported wait, up to a minute.

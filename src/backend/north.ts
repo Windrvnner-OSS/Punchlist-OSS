@@ -193,7 +193,8 @@ function requireCompletedReply(
   const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
   const message = refusal?.message ? `: ${refusal.message}` : '';
   const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
-  throw new Error(withoutSecrets(`${SERVICE} did not finish the reply (${finish}${code}${message}${context})`, secrets));
+  const said = `${SERVICE} did not finish the reply (${finish}${code}${message}${context})`;
+  throw new Error(withoutSecrets(said, secrets));
 }
 
 export function northService(o: NorthOptions): NorthService {
