@@ -20,7 +20,7 @@ it('sends a PDF issues list as it is, whole', async () => {
   expect(await source.read()).toEqual(pdf);
 });
 
-it('reads the person\'s file again, not held bytes, when a way to is given, and only while it is the same file (#411)', async () => {
+it('reads the person\'s file again when a way to is given, only while it is the same file (#411)', async () => {
   const { docs } = pc(tmp(), 'preview');
   const pdf = new TextEncoder().encode('%PDF-1.4 issues list');
   let onDisk = pdf;
