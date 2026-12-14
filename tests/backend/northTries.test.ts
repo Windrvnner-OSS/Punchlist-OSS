@@ -92,7 +92,9 @@ describe('North chat credential', () => {
       address: 'https://north.example', token: rotating, models: MODELS,
       fetch: withoutCleanup(async () => json({
         conversation_id: 'conv_1', finish_reason: 'ERROR', messages: [],
-        error: { error_code: 'internal_error', message: 'it broke', context: { authorization: 'Bearer old-token' } },
+        error: {
+          error_code: 'internal_error', message: 'it broke', context: { authorization: 'Bearer old-token' },
+        },
       })),
     });
     await expect(north.complete(question)).rejects.not.toThrow('old-token');
