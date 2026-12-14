@@ -267,6 +267,8 @@ export function northService(o: NorthOptions): NorthService {
       try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
       catch (e) { if (input.conversation && e instanceof NorthError && e.status === 404 && !/FILE/.test(e.northCode)) throw Object.assign(e, { code: 'gone' }); throw e; }
     },
+    // A reply schema (`schema`) is not sent: North's own API reference has not been checked for one (native reply
+    // format plan), so North stays on the prompt's format and the lenient reader.
     async chat(input, report) {
       const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
       // a call that lists tools does not use North's agent tools (`tools` on the reference's Chat page): its own are

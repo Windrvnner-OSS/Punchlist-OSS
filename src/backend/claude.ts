@@ -13,6 +13,7 @@ import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService, type ReportUse } from './service';
+import { claudeFormat } from './replySchema';
 import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
@@ -213,6 +214,7 @@ const oneShotRequest = (
   model,
   max_tokens: maxTokens,
   ...(input.system ? { system: input.system } : {}),
+  ...claudeFormat(input.schema),
   messages: [{
     role: 'user',
     content: [
@@ -391,7 +393,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         r = await send({
           model, max_tokens: MAX_TOKENS, ...(o.transport ? {} : { cache_control: { type: 'ephemeral' } }),
           ...(c.system ? { system: c.system } : {}), messages,
-          ...(tools ? { tools, tool_choice: { type: 'any' } } : {}),
+          ...(tools ? { tools, tool_choice: { type: 'any' } } : {}), ...claudeFormat(input.schema),
         });
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);

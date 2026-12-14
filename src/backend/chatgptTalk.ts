@@ -3,7 +3,8 @@
  * is kept here and every turn sends all of it again, like the chat-completions route does for a server that keeps none
  * (src/backend/openai.ts). After a restart it is gone, and the app carries on in a new conversation with the
  * transcript attached. Native tool calls are not taken: the service refuses them as a bad request, which makes the app
- * call tools in the reply text instead (src/backend/ai.ts).
+ * call tools in the reply text instead (src/backend/ai.ts). A reply schema (`schema`) is not sent: whether the service
+ * takes one is unknown until a captured request shows it (native reply format plan, task 4a).
  */
 import { SERVICE } from '../control';
 import type { ConverseInput, Conversed, ReportUse, TokenUse } from './service';

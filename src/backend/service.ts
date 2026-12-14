@@ -1,4 +1,5 @@
 
+import type { ZodType } from 'zod';
 import { expected } from '../domain/errors';
 import type { directWorkbookReader } from './modelDocuments';
 /**
@@ -48,6 +49,8 @@ export interface ModelService {
       files?: string[];
       shared?: string;
       cacheDocuments?: boolean;
+      /** The reply's contract, sent as a native schema by a connector whose provider takes one (replySchema.ts). */
+      schema?: ZodType;
     },
     report?: ReportUse,
     recordPromptChars?: (chars: number) => void,
@@ -116,7 +119,12 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
  * that cannot call tools throws, without `code: 'unreachable'` or `'gone'`, and the chat goes back to asking for tools
  * in the text.
  */
-export interface ConverseInput { model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[]; results?: { id: string; text: string }[] }
+export interface ConverseInput {
+  model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[];
+  results?: { id: string; text: string }[];
+  /** The reply's contract, sent as a native schema by a connector whose provider takes one (replySchema.ts). */
+  schema?: ZodType;
+}
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */

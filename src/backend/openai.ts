@@ -42,6 +42,8 @@ import {
 import { reportBusyResponse } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
+import { chatFormat, responsesFormat } from './replySchema';
+import type { ZodType } from 'zod';
 import { cutIfStopped } from './stopped';
 
 interface OpenAiOptions {
@@ -318,6 +320,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
+  // The ChatGPT account route sends no reply schema: whether that service takes one is unknown until a captured
+  // request shows it (native reply format plan, task 4a). It stays on the prompt's format and the lenient reader.
+  const planlessFormat = (schema: ZodType | undefined) => (o.route === 'chatgpt' ? {} : responsesFormat(schema));
 
   return {
     prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
@@ -344,17 +349,17 @@ export function openAiService(o: OpenAiOptions): ModelService {
       return { models: ids.map((id) => ({ id, name: id })), default: o.models.standard, ...o.models };
     },
     async complete(input, report, recordPromptChars) {
-      const { model, system, files, prompt } = withJoinedShared(input, recordPromptChars);
+      const { model, system, files, prompt, schema } = withJoinedShared(input, recordPromptChars);
       if (o.api === 'chat') {
         const messages = [
           ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content: chatParts(files, prompt) },
         ];
-        return (await chat({ model: tier(model), messages }, report)).text;
+        return (await chat({ model: tier(model), messages, ...chatFormat(schema) }, report)).text;
       }
       return (await respond({
         model: tier(model), ...(system ? { instructions: system } : {}), store: false,
-        input: [{ role: 'user', content: inputParts(files, prompt) }],
+        input: [{ role: 'user', content: inputParts(files, prompt) }], ...planlessFormat(schema),
       }, report)).text;
     },
     // A chat's conversation. On the Responses API the server keeps it: each turn names the last response by its id
@@ -373,7 +378,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
         const before = c.at(-1)?.tool_calls?.map((x) => x.id) ?? [];
         const messages: ChatMessage[] = [...c, ...answer(before).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: chatParts(input.files, input.prompt) }];
         const tools = input.tools?.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
-        const r = await chat({ model, messages, ...(tools ? { tools, tool_choice: 'required' } : {}) }, report);
+        const required = tools ? { tools, tool_choice: 'required' } : {};
+        const r = await chat({ model, messages, ...required, ...chatFormat(input.schema) }, report);
         talks.set(id, [...messages, r.message]);                                 // kept only once the turn is whole
         return { text: r.text, conversation: id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
       }
@@ -384,6 +390,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       try {
         r = await respond({
           model, store: true, ...(last ? { previous_response_id: last } : {}), ...(tools ? { tools, tool_choice: 'required' } : {}),
+          ...responsesFormat(input.schema),
           input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
       } catch (e) { if (last && gone(e)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
