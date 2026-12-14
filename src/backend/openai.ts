@@ -297,7 +297,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     o.route === 'chatgpt' && typeof arguments_ === 'string' ? { ...call, raw: arguments_ } : call;
 
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
-  type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
+  type Responding = {
+    id: string; text: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; tokens?: number;
+  };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
     const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), { inference, report });
@@ -313,7 +315,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (parts.some((c) => c.type === 'refusal')) throw declined();
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
-    return { id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls, ...(tokens !== undefined ? { tokens } : {}) };
+    // reasoning items go back with the tool results on a route that keeps nothing (chatgptTalk.ts)
+    const reasoning = out.filter((i) => i.type === 'reasoning');
+    return { id: r.id, text: said, calls, reasoning, ...(tokens !== undefined ? { tokens } : {}) };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };

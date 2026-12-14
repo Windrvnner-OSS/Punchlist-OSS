@@ -335,7 +335,8 @@ The gateway uses the OpenAI-compatible connector.
   - Each request carries the whole conversation and any documents inline in `input`.
   - The service keeps nothing.
   - Tools are declared natively; each call and its result travel as `function_call` and `function_call_output`
-    items. If the service refuses tools, the app calls them in the reply text.
+    items, with the model's reasoning items returned beside them. If the service refuses tools, the app steps down to
+    sending results in the user message, then to calling tools in the reply text.
   - It takes none of the sampling or length fields.
   - A reply counts only when its stream ends with the completed event.
 - **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs. The account must list each one

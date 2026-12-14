@@ -11,8 +11,9 @@ import { RESULT_IN_MESSAGE } from './service';
 import type { ConverseInput, Conversed, ReportUse, TokenUse, ToolCall, ToolSpec } from './service';
 
 type Item = Record<string, unknown>;
-type Answer = { text: string; tokens?: number; usage?: TokenUse; calls?: ToolCall[] };
-type Talk = { items: Item[]; instructions?: string; calls: ToolCall[] };
+type Answer = { text: string; tokens?: number; usage?: TokenUse; calls?: ToolCall[]; reasoning?: Item[] };
+/** `reasoning` and `calls` are the last turn's, still to be answered */
+type Talk = { items: Item[]; instructions?: string; calls: ToolCall[]; reasoning: Item[] };
 
 /** a tool as the Responses API declares it: flat, with the name and schema at the top (as Codex sends it) */
 const declared = (tool: ToolSpec) => ({
@@ -24,7 +25,7 @@ const assistantSaid = (text: string): Item => ({ role: 'assistant', content: [{ 
 /** a call the model made, resent as it wrote it, followed by the answer to it */
 function answeredCall(call: ToolCall, results: ConverseInput['results']): Item[] {
   const written = call.raw ?? call.unreadable ?? JSON.stringify(call.args);
-  const output = results?.find((r) => r.id === call.id)?.text || RESULT_IN_MESSAGE;
+  const output = results?.find((r) => r.id === call.id)?.text ?? RESULT_IN_MESSAGE;
   return [
     { type: 'function_call', call_id: call.id, name: call.name, arguments: written },
     { type: 'function_call_output', call_id: call.id, output },
@@ -43,14 +44,21 @@ export function planConversations(deps: {
     const kept = id ? talks.get(id) : undefined;
     if (id && !kept) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' });
     if (!id) id = `plan_talk_${++count}_${Date.now().toString(36)}`;
-    const answered = (kept?.calls ?? []).flatMap((call) => answeredCall(call, input.results));
+    const answered = [
+      ...(kept?.reasoning ?? []), ...(kept?.calls ?? []).flatMap((call) => answeredCall(call, input.results)),
+    ];
     const said: Item[] = [
       ...(kept?.items ?? []), ...answered, { role: 'user', content: deps.parts(input.files, input.prompt) },
     ];
     // the app sends its instructions on the first turn only, so they are kept and resent with every turn
     const instructions = input.system ?? kept?.instructions;
     const tools = input.tools?.length
-      ? { tools: input.tools.map(declared), tool_choice: 'auto', parallel_tool_calls: true } : {};
+      ? {
+        tools: input.tools.map(declared), tool_choice: 'auto', include: ['reasoning.encrypted_content'],
+        // the agent runs one call a turn and answers the rest as not run, so only one is asked for
+        parallel_tool_calls: false,
+      }
+      : {};
     const reply = await deps.ask({
       model: deps.model(input.model), ...(instructions ? { instructions } : {}), input: said, ...tools,
     }, report);
@@ -58,7 +66,8 @@ export function planConversations(deps: {
     const calls = reply.calls ?? [];
     // kept only once the turn is whole
     const spoken = reply.text || !calls.length ? [assistantSaid(reply.text)] : [];
-    talks.set(id, { items: [...said, ...spoken], calls, ...(instructions ? { instructions } : {}) });
+    const reasoning = calls.length ? reply.reasoning ?? [] : [];
+    talks.set(id, { items: [...said, ...spoken], calls, reasoning, ...(instructions ? { instructions } : {}) });
     return {
       text: reply.text, conversation: id, ...(reply.tokens !== undefined ? { tokens: reply.tokens } : {}),
       ...(calls.length ? { calls } : {}),

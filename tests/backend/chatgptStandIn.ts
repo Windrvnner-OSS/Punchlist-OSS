@@ -5,7 +5,13 @@ type Item = Record<string, any>;
 /** what a call is answered with: text, a status error, a stream cut short, or a failed or incomplete ending */
 export type Plan =
   | { text: string }
-  | { calls: { id: string; name: string; arguments: string }[] }
+  | {
+    calls: { id: string; name: string; arguments: string }[];
+    /** a reasoning item comes first, as a reasoning model sends it */
+    reasoning?: true;
+    /** the completed event carries no output: the calls come only from the finished items */
+    viaItems?: true;
+  }
   | { status: number; error: { code: string; message?: string; param?: string }; retryAfter?: string }
   | { status: number; detail: string }
   | { drop: true }
@@ -32,10 +38,12 @@ function stream(reply: Exclude<Plan, { status: number } | { drop: true }>) {
   }
   const usage = { input_tokens: 5, output_tokens: 3 };
   if ('calls' in reply) {
-    const output = reply.calls.map((c) => ({
+    const calls = reply.calls.map((c) => ({
       type: 'function_call', call_id: c.id, name: c.name, arguments: c.arguments,
     }));
-    const response = { id: 'resp_1', status: 'completed', output, usage };
+    const reasoning = { type: 'reasoning', id: 'rs_1', summary: [], encrypted_content: 'encrypted-thoughts' };
+    const output = reply.reasoning ? [reasoning, ...calls] : calls;
+    const response = { id: 'resp_1', status: 'completed', output: reply.viaItems ? [] : output, usage };
     return created + output.map((item) => event('response.output_item.done', { item })).join('')
       + event('response.completed', { response });
   }

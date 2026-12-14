@@ -374,8 +374,9 @@ describe('the OpenAI-compatible connector', () => {
   });
 
   /** the chat agent's scripted turns, as the ChatGPT account service answers them (a refusing service rejects tools) */
-  const planAgent = (refuseTools: boolean) => (body: Record<string, any>): Plan => {
-    if (body.tools && refuseTools) {
+  const planAgent = (refuse: 'never' | 'tools' | 'results') => (body: Record<string, any>): Plan => {
+    const answering = JSON.stringify(body.input).includes('function_call_output');
+    if (body.tools && (refuse === 'tools' || (refuse === 'results' && answering))) {
       return { status: 400, error: { code: 'unsupported_parameter', param: 'tools', message: 'no tools' } };
     }
     const said = JSON.stringify(body.input);
@@ -386,7 +387,7 @@ describe('the OpenAI-compatible connector', () => {
   };
 
   it('the chat agent on the ChatGPT route calls tools natively and answers each call with its result', async () => {
-    const api = planServer([], undefined, planAgent(false));
+    const api = planServer([], undefined, planAgent('never'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
     expect(r.ok).toBe(true);
     const turns = api.sent.filter((x) => x.path === '/v1/responses');
@@ -398,13 +399,24 @@ describe('the OpenAI-compatible connector', () => {
   });
 
   it('the chat agent on the ChatGPT route calls tools in the reply text when native calls are refused', async () => {
-    const api = planServer([], undefined, planAgent(true));
+    const api = planServer([], undefined, planAgent('tools'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
     expect(r.ok).toBe(true);
     const turns = api.sent.filter((x) => x.path === '/v1/responses');
     expect(turns[0].body.tools).toBeDefined();
     expect(turns.slice(1).some((x) => x.body.tools)).toBe(false);
     expect(turns.length).toBeGreaterThan(2);
+  });
+
+  it('the chat agent on the ChatGPT route steps down to reply text when results are refused when results are refused', async () => {
+    const api = planServer([], undefined, planAgent('results'));
+    const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
+    expect(r.ok).toBe(true);
+    const turns = api.sent.filter((x) => x.path === '/v1/responses');
+    const sentResults = (x: (typeof turns)[number]) => JSON.stringify(x.body.input).includes(SEARCH_RESULT);
+    expect(turns.some((x) => x.body.tools && sentResults(x))).toBe(true);
+    expect(turns.some((x) => x.body.tools && JSON.stringify(x.body.input).includes(HYBRID_RESULT))).toBe(true);
+    expect(turns.at(-1)!.body.tools).toBeUndefined();
   });
 
   it.each([200, 408])('does not retry a streamed response with status %i whose body times out', async (status) => {
