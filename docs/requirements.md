@@ -105,8 +105,10 @@ server.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
   - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_completion_tokens` for Chat Completions.
-  - A Responses reply with status `incomplete`, or a Chat Completions reply with reason `length`, counts as cut off.
-  - A refusal or `content_filter` counts as a decline.
+  - A Responses reply with `incomplete_details.reason` `max_output_tokens`, or a Chat Completions reply with reason
+    `length`, counts as cut off. Any other incomplete reason, and the statuses `queued`, `in_progress` and `cancelled`,
+    fail with the status or reason named. A failed response keeps its `error.code`.
+  - A refusal, `content_filter`, or an Azure prompt-filter 400 with code `content_filter` counts as a decline.
 - **Retries:**
   - A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2).
   - Each retry waits for a numeric `Retry-After` of up to a minute. Without one, it waits `timings.aiRetryWait`
@@ -155,7 +157,11 @@ server.
     Once you hit it, calls fail until it resets.
   - A rate-limit 429 may carry `Retry-After`.
   - The Messages API limits requests to 128 MB.
-  - The app sends `limits.outputTokens` as `max_tokens`.
+  - The app sends `limits.outputTokens` as `max_tokens`, or the model's own `max_tokens` from the models list when
+    that is smaller.
+  - With tools the app sends `tool_choice: auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5.
+  - A failed call keeps the `request-id` header. A refusal keeps `stop_details`. A 400 saying the organization's own
+    usage limit was reached counts as a spend cap.
   - A reply with `stop_reason` set to `max_tokens` or `model_context_window_exceeded` counts as cut off.
   - A reply with `stop_reason: refusal` counts as a decline.
 - **Retries:**
@@ -288,7 +294,10 @@ The gateway uses the OpenAI-compatible connector.
   - The app calls the Claude publisher model with `POST /{model}:rawPredict` and
     `anthropic_version: vertex-2023-10-16`.
   - PDFs go as complete base64 documents. Text and converted spreadsheets go inline.
-  - The app checks a pasted key with a `POST /count-tokens:rawPredict` call.
+  - The app checks a pasted key with a `POST /count-tokens:rawPredict` call. Token counting is offered in `global`,
+    `us`, `eu` and `asia-southeast1` only, so the check for any other location calls `global`.
+  - Regional endpoints serve only the models Anthropic's Vertex page lists for them; newer models need `global` or a
+    multi-region endpoint.
   - When you offer keys, choose a supported location and a standard model that supports token counting.
   - If the project allowlists publisher models, allow the token-count endpoint too.
 - **Models and limits:** Use Claude model IDs available in the project and location. Choose PDF-capable models for
@@ -378,8 +387,11 @@ The gateway uses the OpenAI-compatible connector.
   - The app's separate `limits.storedFiles` limit counts files, not their size, so North's own limits may be reached
     first.
 - **Retries:**
-  - North's busy responses (408, 429, and 5xx) are tried up to `limits.busyTries` times in all (default 3).
-    A reply marked `is_retryable` is retried the same way.
+  - North documents only `rate_limit_error` (429) and `overloaded_error` (503) as retryable. Those are tried up to
+    `limits.busyTries` times in all (default 3). Any other status, `internal_error` (500) included, and any reply
+    marked `is_retryable: false` is not retried.
+  - A chat that does not finish names its finish reason with the reply's `error_code`, message and `context`. A file
+    delete receipt saying `deleted: false` is an error.
   - The app honors a numeric `Retry-After`, or North's reported wait, up to a minute.
   - With no guidance, it waits `timings.aiRetryWait` (2 seconds by default), and doubles the wait after each retry,
     up to a minute.

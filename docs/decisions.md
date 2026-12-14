@@ -858,8 +858,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
+  North retries only 429 and 503 (`rate_limit_error`, `overloaded_error`), as its reference says.
   The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
   `limits.dropTries` additional attempts after connection drops (#1110, #1886).
+- Decision: Each connector is built to its provider's published specification where it cannot be tested live; a
+  stand-in built from the spec's own examples tests it. Claude requests with tools use `tool_choice: auto`. The Vertex
+  sign-in check calls `count-tokens:rawPredict` in `global` for a location without it. The Azure sign-in requests the
+  `https://ai.azure.com/.default` scope. ChatGPT sign-out revokes the refresh token at the issuer's
+  `revocation_endpoint`; when that is not confirmed the sign-in is still removed and the status says to disconnect the
+  app in ChatGPT Settings.
 - Decision: Model connectors raise `ModelError` and classify provider codes before error wording. Fetch-based
   connectors share a retry loop, and the direct SDK route keeps the SDK's retry loop.
 - Decision: The shared loop shortens its own backoff by a random 0 to 25%. A delay the service names is not jittered.
@@ -907,7 +914,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The ChatGPT account sign-in (host id, client id and refresh token) is saved in this PC's own app folder
   (`local/account-session.json`), with an owner-only file mode on macOS and Linux (on Windows it takes the per-user
   app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
-  remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
+  revoke (logout) and remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
   that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
   one. A missing sign-in file means signed out. A damaged file is set aside with its cause and is never silently
   replaced. Access tokens, pasted keys and North account state stay in memory (#1739).
