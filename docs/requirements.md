@@ -398,8 +398,8 @@ The gateway uses the OpenAI-compatible connector.
 
 ### Settings for every provider
 
-The app keeps up to `limits.storedFiles` (500 by default) of its own files and removes the least recently used. On North, a file taken out while a call still sends it is uploaded again from its
-document and the call repeated once.
+The app keeps up to `limits.storedFiles` (500 by default) of its own files and removes the least recently used.
+On North, a file taken out while a call still sends it is uploaded again from its document and the call repeated once.
 
 - Uploaded files live in the provider's file store. If a successful delete reply is empty or has unreadable JSON,
   the app retrieves the file by ID. It treats HTTP 404 on that lookup as meaning the file is gone.
