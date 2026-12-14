@@ -47,7 +47,7 @@ describe('the document service on real folders', () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const blank = new TextEncoder().encode(new TextDecoder().decode(pdf('', 2)).replace(/\(, page \d\) Tj/g, (m) => ' '.repeat(m.length)));
     put(vdr, 'Credit Agreement.pdf', pdf('credit agreement', 3)); put(vdr, 'PPA executed.pdf', blank); put(vdr, 'Locked.docx', 'protected'); put(vdr, 'Broken.pdf', 'not a pdf');
     const a = pc(root, 'office'); const p = await indexAll(a, vdr);
-    expect(p.folders[0]).toMatchObject({ files: 4, indexed: 4, reviewed: 0 }); expect(a.docs.records('d1').length).toBe(2); expect(a.svc.calls.length).toBe(0);
+    expect(p.folders[0]).toMatchObject({ files: 4, indexed: 2, unread: 2, reviewed: 0 }); expect(a.docs.records('d1').length).toBe(2); expect(a.svc.calls.length).toBe(0);
     expect(p.log).toEqual(['Indexed 2 files', '2 files could not be turned into pages and were not indexed: Broken.pdf, Locked.docx', '1 file has no readable text and can be found by name only: PPA executed.pdf']);
   });
 

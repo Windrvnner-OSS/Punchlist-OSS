@@ -1,3 +1,4 @@
+import { contentMark } from '../../src/domain/versions';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { linksForAsk } from '../../src/app/askSubmission';
 import { checklistQuestionTarget } from '../../src/app/checklistQuestion';
@@ -102,11 +103,14 @@ it('shows exact gap answers, current marks, and unavailable citations', async ()
     await mark({ status: 'not-resolved', reason });
     expect(await read()).toMatchObject({ standing: 'gap', resolution: { status: 'not-resolved', reason } });
     const questionId = asked[0].id;
-    const resolution = { status: 'resolved', source: { kind: 'response', questionId } };
+    const response = store.get().questions[questionId].response;
+    const source = { kind: 'response', questionId, response: contentMark(response) };
+    const resolution = { status: 'resolved', source };
     await mark({ status: 'resolved', questionId });
     expect(await read()).toMatchObject({ standing: 'person', resolution });
     resultValue(await store.dispatch(SetResponse, { dealId, questionId, response: '' }));
-    expect(await read()).toMatchObject({ standing: 'person', resolution, sourceStatus: 'source no longer present' });
+    // #2: a withdrawn response leaves the mark recorded but the item is a gap again
+    expect(await read()).toMatchObject({ standing: 'gap', resolution, sourceStatus: 'source no longer present' });
     let inventory = [{ docId: 'policy', name: 'Policy.pdf', folder: '' }];
     store.services.docs.list = async () => ok(inventory);
     await mark({ status: 'resolved', docId: 'policy' });

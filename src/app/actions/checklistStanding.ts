@@ -8,6 +8,7 @@ import type { ChecklistRow } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { askedLinks, type AskedQuestion } from '../asking';
 import { checklistRowsOf, listedChecklistRows } from '../checklistView';
+import { staleResponseSource } from '../itemStanding';
 import { settled } from '../settled';
 import type { ItemKind, State } from '../state';
 import type { Store } from '../store';
@@ -35,7 +36,7 @@ type StandingRow = ChecklistRow & {
   standing: ItemKind | 'off';
   asked: AskedQuestion[];
   resolution?: ItemResolution;
-  sourceStatus?: 'source no longer present';
+  sourceStatus?: 'source no longer present' | 'response changed since marked';
   sourceResponse?: string;
   section?: string;
   subsection?: string;
@@ -52,7 +53,11 @@ function describeSource(state: State, dealId: string, row: StandingRow, document
   if (source.kind === 'response') {
     const question = state.questions[source.questionId];
     const response = question?.dealId === dealId ? plainCited(question.response) : '';
-    if (response.trim()) return { ...row, sourceResponse: response };
+    if (response.trim()) {
+      // #2: A changed response is shown beside the mark, which no longer settles the item until reconfirmed.
+      const changed = staleResponseSource(state, source);
+      return { ...row, sourceResponse: response, ...(changed && { sourceStatus: 'response changed since marked' }) };
+    }
   }
   return { ...row, sourceStatus: 'source no longer present' };
 }

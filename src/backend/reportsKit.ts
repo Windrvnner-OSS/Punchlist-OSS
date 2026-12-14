@@ -12,12 +12,12 @@ import {
   extendPreparation, familyPresencePart, preparedPresent, type ConfirmPresent, type MissingSource, type Preparation,
 } from './presentSources';
 import { list as listOf, readJson, isObject } from './lenient';
-import { UNIT_RULE, UNIT_SHAPE } from './citationUnits';
+import { issuesAsk, roomAsk, sentences } from './reportsIssuesAsk';
 import { asData, asRecords, ID_ON_MARKERS } from './documentData';
 import { unknownValuesReason } from './recordIds';
 import type { ReadIssue, ReadLine, ReportKit, SentDoc } from './reportTypes';
 import type { Repository } from '../ports';
-import type { Source } from '../domain/model';
+import type { Finding, Source } from '../domain/model';
 import type { DocRecord } from './documents';
 import { draftOf, families, type Family, type FamilyDecision } from './families';
 import { familyBlock, latestFamilyVersion, visibleFamily } from './familyClues';
@@ -27,36 +27,12 @@ import { WORD_OLD, WORD_XML } from './officeText';
 import { doubled } from './retry';
 import type { Known, Issue } from './reports';
 
-/** sentences of one paragraph, written out for the model */
-const sentences = (...parts: string[]) => parts.join(' ');
-
-/** the opening of the prompt: what to list, and what to leave out */
-function issuesAsk(k: ReportKit, id: string) {
-  const what = sentences(
-    `${id} is a report by an outside advisor or consultant on this deal.`,
-    'List every issue the advisor raises in it: anything they flag as a problem, risk, concern, shortfall,',
-    'non-compliance, a missing, expired or doubtful permit, consent or license, or a point still open.',
-    'Where it is unclear whether something is an issue, list it.',
-    'Leave out notes on the limits of the advisor’s own work, such as what they could not verify because of their',
-    'scope or method ("as this was desktop research we could not verify the soil quality"),',
-    'and their plain description of the deal.',
-  );
-  const how = sentences(
-    'Write each issue up as a finding: a one-line "title",',
-    `a "workstream" (one of ${k.workstreams.join(' | ')}, or "" when unsure),`,
-    `a "body" of one or two paragraphs that names the advisor and says what they raised: ${UNIT_SHAPE}.`,
-    `and "sources" citing the page of ${id} where it is raised.`,
-    UNIT_RULE,
-    'Give a verbatim quote for each source, including covered and still-raised issues.',
-  );
-  return `${what}\n${how}`;
-}
-
 /** the deal's findings, so an issue one already covers is named rather than raised again: each by its id (#1162) */
 function knownAsk(id: string, known: Known[]) {
   if (!known.length) return '';
   const mark = (f: Known) => (f.deleted ? ' (deleted)' : f.closed ? ' (closed)' : '');
-  const listed = asRecords(known.map((f) => ({ id: f.id, text: `${f.title}${mark(f)}` })));
+  const words = (f: Known) => (f.text ? `\n${f.text}` : '');
+  const listed = asRecords(known.map((f) => ({ id: f.id, text: `${f.title}${mark(f)}${words(f)}` })));
   const rule = sentences(
     'An issue an open finding, or one marked (deleted), already covers is given as {"covered": "<finding id>"}',
     `with its "sources", the page of ${id} where it is raised, and nothing else.`,
@@ -138,7 +114,7 @@ export function readAsk(
   const clues = block ? `${block}\n${instructions} ${coverage}\n\n` : '';
   const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior, before, allowDrops);
   const shape = replyAsk(id, prior, !!family, !!family && !resolved, allowDrops);
-  return `Documents:\n${s.listing}\n\n${clues}${body}${shape}`;
+  return `Documents:\n${s.listing}\n\n${roomAsk(k)}${clues}${body}${shape}`;
 }
 
 /** what the finding writes need beside the store */
@@ -149,6 +125,9 @@ interface FindingWrites {
   announce?: (kind: 'finding', id: string) => void;
 }
 
+/** a finding's body as plain paragraphs */
+const paragraphsOf = (body: Finding['body']) => body.map((part) => stripMarkers(renderPieces(part)));
+
 /** The deal's findings, open, closed and deleted, as a report's issues are compared with them. Throws when unread. */
 export async function knownFindings(repo: Repository, dealId: string): Promise<Known[]> {
   const held = await settled(() => repo.list('finding', dealId));
@@ -157,15 +136,17 @@ export async function knownFindings(repo: Repository, dealId: string): Promise<K
   const notes = await settled(() => repo.list('tombstone', dealId));
   // biome-ignore lint/plugin: render-error allowance, area PR 16
   if (!notes.ok) throw chained(notes.error.message, notes.error);
-  type Finding = Pick<import('../domain/model').Finding, 'id' | 'title' | 'status' | 'report' | 'body' | 'sources'>;
+  type Held = Pick<Finding, 'id' | 'title' | 'status' | 'report' | 'body' | 'sources'>;
   const reportOf = (d: { report?: unknown }) => (typeof d.report === 'string' ? { report: d.report } : {});
   const live: Known[] = [];
   for (const l of held.value) {
-    const d = l.envelope.data as Finding;
+    const d = l.envelope.data as Held;
     if (typeof d.title !== 'string') continue;
+    const open = d.status !== 'closed';
+    const words = open ? { text: paragraphsOf(d.body).join('\n') } : { closed: true };
     live.push({
-      id: d.id, title: d.title, ...reportOf(d), ...(d.status === 'closed' ? { closed: true } : {}),
-      ...(d.report ? { evidence: { body: d.body.map((part) => stripMarkers(renderPieces(part))), sources: d.sources } }
+      id: d.id, title: d.title, ...reportOf(d), ...words,
+      ...(d.report ? { evidence: { body: paragraphsOf(d.body), sources: d.sources } }
         : {}),
     });
   }
@@ -222,14 +203,21 @@ const unconfirmedPlace = (source: Source) => JSON.stringify([sourcePlaceKey(sour
  * did (an advisor's report is always a source). The record is written as it is stored, with only the
  * sources added, as a mark is. True when they are there, or the finding is gone; false when they cannot be added now
  * (a finding in two versions waits for a person, a store that failed): the sweep owes them and adds them later.
+ * `takenBy`: a checklist item takes the finding in the same write: the first item to do so is recorded on it (later
+ * items name it and add their sources); false too when it is gone, so the item raises its own.
  */
-export async function citeFinding(w: FindingWrites, id: string, add: Source[]): Promise<boolean> {
+export async function citeFinding(
+  w: FindingWrites, id: string, add: Source[], takenBy?: { itemId: string },
+): Promise<boolean> {
   for (let again = 0; again < 2; again++) {
     const r = await settled(() => w.repo.get('finding', id));
     if (!r.ok) return false;
-    if (!r.value) return true;                 // gone: nothing to add to
+    if (!r.value) return !takenBy;             // gone: nothing to add to, and nothing for an item to take
     if (r.value.conflict?.length) return false;
-    const d = r.value.envelope.data as Record<string, unknown> & { sources?: Source[] };
+    type Stored = Record<string, unknown> & { sources?: Source[]; itemId?: string; status?: string };
+    const d = r.value.envelope.data as Stored;
+    // closed since the item's check found its issue: the item raises its own, a person's close is not its answer
+    if (takenBy && d.status === 'closed') return false;
     const had = d.sources ?? [];
     const have = new Set(had.map(sourcePlaceKey));
     const flagged = new Set(had.filter((source) => source.quoteUnconfirmed).map(unconfirmedPlace));
@@ -243,8 +231,9 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
       have.add(place);
       return true;
     });
-    if (!fresh.length) return true;
-    const data = { ...d, sources: [...had, ...fresh], updatedAt: w.clock() };
+    const taking = takenBy && !d.itemId ? { itemId: takenBy.itemId } : {};
+    if (!fresh.length && !taking.itemId) return true;
+    const data = { ...d, ...taking, sources: [...had, ...fresh], updatedAt: w.clock() };
     const write = { kind: 'finding' as const, id, data, expectedRev: r.value.rev, keepsSchema: true };
     const wrote = await settled(() => w.repo.transaction({ writes: [write] }));
     if (wrote.ok) {

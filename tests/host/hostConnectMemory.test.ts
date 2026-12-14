@@ -48,12 +48,12 @@ test('a quiet in-memory connection reports busy and is closed', async () => {
   }
 }, processTimeout);
 
-const hostHello = { kind: 'publicHostHello', version: WIRE_VERSION, epoch: 'example epoch' } as const;
+const hostHello = { kind: 'publicHostHello', version: WIRE_VERSION, epoch: 'example epoch', build: 'unbuilt' } as const;
 type TestHello = typeof hostHello & { installId: string };
 
 function responseFor(hello: TestHello, challenge: string, key: Buffer) {
   const proof = createHmac('sha256', key)
-    .update(JSON.stringify([challenge, hello.version, hello.installId, hello.epoch])).digest('hex');
+    .update(JSON.stringify([challenge, hello.version, hello.installId, hello.epoch, hello.build])).digest('hex');
   return { ...hello, proof };
 }
 

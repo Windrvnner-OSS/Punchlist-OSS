@@ -82,6 +82,16 @@ export function typedResponseEdit(
   return { response: text, provenance };
 }
 
+/** A response arriving on a linked question marks the finding for reassessment, naming the question (#90). */
+export function markFindingByResponse(linked: Finding, q: Pick<Question, 'id' | 'n'>, ctx: Ctx): Changed<Finding> {
+  const by = linked.updatedOn?.questions ?? [];
+  const questions = by.includes(q.id) ? by : [...by, q.id];
+  const record: Finding = {
+    ...linked, updated: true, updatedWhy: `Response received on Q${q.n}`, updatedOn: { questions }, updatedAt: ctx.at,
+  };
+  return { record, audit: [{ kind: 'response', text: `Response received on Q${q.n}` }] };
+}
+
 /**
  * Setting or clearing a response. Returns the changed question and, when the
  * question is linked to a finding, the changed finding — both or neither.
@@ -109,8 +119,7 @@ export function setResponse(
   if (has) {
     if (linked.updated && !linked.updatedOn) return ok({ question });
     if (reworded && linked.updated && by.includes(q.id)) return ok({ question });    // already marked by this question: typing on adds nothing
-    const questions = by.includes(q.id) ? by : [...by, q.id];
-    return ok({ question, finding: { record: { ...linked, updated: true, updatedWhy: `Response received on Q${q.n}`, updatedOn: { questions }, updatedAt: ctx.at }, audit: [{ kind: 'response', text: `Response received on Q${q.n}` }] } });
+    return ok({ question, finding: markFindingByResponse(linked, q, ctx) });
   }
   if (!linked.updated || !by.includes(q.id)) return ok({ question });
   const left = by.filter((id) => id !== q.id);

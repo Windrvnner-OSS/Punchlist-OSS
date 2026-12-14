@@ -144,7 +144,7 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
     settleMs: 50,
     shared, local, sharedPath, installId: name, keeper, clock, workPath,
     ...(o.convert === null ? {} : { convert: o.convert ?? conv.convert }),
-    folders: async () => o.folders ?? [path.join(root, 'vdr')],
+    folders: async () => o.foldersNow?.() ?? o.folders ?? [path.join(root, 'vdr')],
     ...(o.foldersNow ? { foldersNow: o.foldersNow } : {}),
     onIndexed: (dealId) => {
       done.push(dealId);

@@ -201,7 +201,14 @@ function changedUnresolved(state: State, dealId: string, selected: SelectedUnres
     const eligible = q?.dealId === dealId && canLinkUnresolved(q, !!state.conflicts[q.id]);
     if (!point || !eligible || !isApprovedLink({ point, q }, approvalOf(link))) invalidLinks.add(link.point.key);
   }
-  const count = invalidLinks.size + selected.points.filter((point) => !targets.has(point.key)).length;
+  // #89: a point whose need changed since the preview was drafted for the old need
+  const needChanged = selected.points.filter((point) => {
+    const current = targets.get(point.key);
+    return current !== undefined && point.need !== undefined && current.need !== point.need;
+  });
+  for (const point of needChanged) keys.delete(point.key);
+  const gone = selected.points.filter((point) => !targets.has(point.key)).length;
+  const count = invalidLinks.size + needChanged.length + gone;
   return { kind: 'changed', count, keys, invalidLinks };
 }
 

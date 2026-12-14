@@ -8,20 +8,22 @@ import { int, isObject, json, list } from './lenient';
 import { unshownIdsReason } from './recordIds';
 import type { SortedIssuePoint } from './issuesListReplies';
 import {
-  candidateShares, issueCandidates, issuesListSortPrompt, type IssueCandidate,
+  candidateShares, issueCandidates, issuesListSortPrompt, type IssueCandidate, type PromptHeads,
 } from './issuesListSortPrompt';
 
 export type SortedPoint = { title: string; workstream: string; same?: { finding: string } | { point: number } };
 type Sorted = Map<number, SortedPoint>;
 /** what a call showed: the findings by id, the points by their place in the list */
 type Shown = { findings: Set<string>; points: Set<number> };
-type AskSort = (
+export type AskSort = (
   input: { model: string; prompt: string }, unusable: (text: string) => boolean | string,
 ) => Promise<SortedIssuePoint[]>;
 type Deps = {
   findings: { id: string; title: string; text?: string }[];
   points: { text: string }[];
   workstreams: readonly string[];
+  /** how the prompt names the findings and the points, when the points are not an issues list's */
+  heads?: PromptHeads;
   fast: string;
   /** what a call is sized to fill, and the most the service takes */
   budget: number;

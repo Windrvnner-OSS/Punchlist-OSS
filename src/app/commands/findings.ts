@@ -2,9 +2,11 @@ import { citedParagraphsFromModel } from '../../domain/cite';
 import { settled } from '../settled';
 import { z } from 'zod';
 import { control } from '../../control';
-import { define, type Plan } from '../command';
+import { define, type Plan, type PlanCtx } from '../command';
 import { Finding, FindingId, DealId, Source, Tombstone, docKey, type AuditKind } from '../../domain/model';
-import { setFindingStatus, reviewFinding, checkFinding } from '../../domain/transitions';
+import { setFindingStatus, reviewFinding, checkFinding, markFindingByResponse } from '../../domain/transitions';
+import { plainCited } from '../../domain/citedValue';
+import type { State } from '../state';
 import { ok, fail, notFound, rejected, invalid, failureText, type Result } from '../../domain/result';
 import { keepAside, otherCopies, type ShownNote } from './keptVersions';
 import { inSources } from '../citations';
@@ -198,6 +200,24 @@ export const DeleteFinding = define({
   },
 });
 
+/**
+ * #90: A response saved on a linked question while the finding was deleted marks it as it would have marked a live
+ * one, so a restored finding is reassessed against what arrived in the meantime.
+ */
+function markedByResponsesWhileDeleted(
+  state: State, restored: Finding, deleted: { at: string }, ctx: PlanCtx,
+): Finding {
+  let finding = restored;
+  for (const q of Object.values(state.questions)) {
+    const arrived = q.linkedFinding === finding.id && q.dealId === finding.dealId
+      && plainCited(q.response).trim() && q.updatedAt >= deleted.at;
+    if (!arrived || finding.updatedOn?.questions?.includes(q.id)) continue;
+    if (finding.updated && !finding.updatedOn) continue; // marked for another reason: stands until reassessed
+    finding = markFindingByResponse(finding, q, ctx).record;
+  }
+  return finding;
+}
+
 export const RestoreFinding = define({
   name: 'RestoreFinding',
   description: 'Put a deleted finding back',
@@ -212,7 +232,8 @@ export const RestoreFinding = define({
     if (!t || t.kind !== 'finding' || t.dealId !== input.dealId) return fail(notFound('Nothing to restore', input.findingId));
     const snap = input.copy ? t.copies?.find((c) => c.ver === input.copy)?.snapshot : t.snapshot;
     if (!snap) return fail(notFound('That copy is no longer here', input.findingId));
-    const f = Finding.parse({ ...(snap as object), id: t.id, updatedAt: ctx.at });
+    const snapshot = Finding.parse({ ...(snap as object), id: t.id, updatedAt: ctx.at });
+    const f = markedByResponsesWhileDeleted(state, snapshot, t, ctx);
     const others = keepAside('finding', f.dealId, f.id, otherCopies(t, f), [f], state.tombstones);
     return ok({
       dealId: f.dealId,
@@ -294,7 +315,8 @@ export const ApplyReassessment = define({
   targets: (_s, i) => [i.findingId],
   plan(state, input, ctx) {
     const f = live(state, input);
-    if (!f) return ok({ upserts: [], audit: [] });
+    // #556: a finding deleted while the update ran is said, not skipped without a word
+    if (!f) return fail({ kind: 'failed', message: 'Not updated: the finding was deleted meanwhile' });
     if ('error' in input.result) return fail({ kind: 'failed', message: input.result.error });
     // Only an open finding is updated from the documents.
     // One a person closed while the update ran stays as they closed it
