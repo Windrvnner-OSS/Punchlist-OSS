@@ -104,7 +104,11 @@ export async function readLinkedLog(files: QaLogFiles, log: QaLog, includeKept: 
 
 type LinkedRead = { table: LogTable; mapping: Mapping };
 export type WrittenTable =
-  | (LinkedRead & { status: 'written'; plan: LogWrite; kept?: KeptLogEdits; archive: string; stamp: string })
+  | (LinkedRead & {
+    status: 'written'; plan: LogWrite; kept?: KeptLogEdits; archive: string; stamp: string;
+    /** the workbook a .csv log was saved as, which is the log from now on */
+    file?: string;
+  })
   | { status: 'later'; by?: string }
   | { status: 'canceled' };
 
@@ -179,6 +183,7 @@ function writtenTable(
   if (saved.value.status === 'later') {
     return ok({ status: 'later', ...(saved.value.by ? { by: saved.value.by } : {}) });
   }
-  const { archive, stamp } = saved.value;
-  return ok({ status: 'written', ...current, plan, kept, archive, stamp: observedStamp ?? stamp });
+  const { archive, stamp, file } = saved.value;
+  const moved = file ? { file } : {};
+  return ok({ status: 'written', ...current, plan, kept, archive, stamp: observedStamp ?? stamp, ...moved });
 }

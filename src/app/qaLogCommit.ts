@@ -1,9 +1,9 @@
 import type { QaLog, Question, UnreadLogRow } from '../domain/model';
 import { qaLogPath } from '../domain/qaLogPath';
-import { ok, type Result } from '../domain/result';
+import { errorText, fail, ok, type Result } from '../domain/result';
 import type { LogWrite } from '../domain/logWrite';
 import { sameContent } from '../domain/versions';
-import { RecordQaLogExport } from './commands/qaLogs';
+import { MoveQaLogFile, RecordQaLogExport } from './commands/qaLogs';
 import { keptClashes, takeLogEdits, type KeptClash } from './qaLogCells';
 import { settleKeptLogEdits, type WrittenTable } from './qaLogFile';
 import type { Store } from './store';
@@ -44,7 +44,7 @@ function logCommitRev(store: Store, dealId: string, log: QaLog): number | undefi
 }
 
 type SavedTable = Extract<WrittenTable, { status: 'written' }>;
-export type SavedLogWrite = Pick<SavedTable, 'archive' | 'stamp'> &
+export type SavedLogWrite = Pick<SavedTable, 'archive' | 'stamp' | 'file'> &
   Pick<LogWrite, 'added' | 'answered' | 'updated' | 'sent'>;
 
 // #1739: Compare against our save on retry, but leave unapplied workbook edits pending.
@@ -66,7 +66,7 @@ function retryBaseline(held: LogWrite['sent'], plan: LogWrite): LogWrite['sent']
 export function savedLogWrite(written: SavedTable, held: LogWrite['sent'], prior?: SavedLogWrite): SavedLogWrite {
   if (!written.archive && prior) return prior;
   return {
-    archive: written.archive, stamp: written.stamp,
+    archive: written.archive, stamp: written.stamp, file: written.file,
     sent: written.archive ? retryBaseline(held, written.plan) : held,
     added: written.plan.added + (prior?.added ?? 0),
     answered: written.plan.answered + (prior?.answered ?? 0),
@@ -94,6 +94,17 @@ export function lastLogWrite(
   };
 }
 
+/** The workbook a .csv log was saved as becomes the deal's log; the workbook is on disk whatever this returns. */
+async function moveToWorkbook(
+  store: Store, dealId: string, log: QaLog, file: string,
+): Promise<Result<QaLog>> {
+  const moved = await store.dispatch(MoveQaLogFile, { dealId, name: log.name, file }, { quiet: true });
+  if (!moved.ok) return fail({ ...moved.error, message: `The update was saved as ${file}, but the deal still ` +
+    `points to ${log.file}: ${errorText(moved.error)}` });
+  const now = store.get().deals[dealId]?.qaLogs.find((candidate) => candidate.name === log.name);
+  return now ? ok(now) : fail({ kind: 'notFound', message: 'The deal’s Q&A log is gone' });
+}
+
 export async function finishLogWrite(
   store: Store, dealId: string, files: NonNullable<Store['services']['qaLogs']>, log: QaLog,
   qs: Question[], held: LogWrite['sent'], written: SavedTable, saved: SavedLogWrite,
@@ -106,9 +117,12 @@ export async function finishLogWrite(
     const unmerged = await settle();
     return unmerged ? { ...result, unmerged } : result;
   };
+  const moved = written.file ? await moveToWorkbook(store, dealId, log, written.file) : ok(log);
+  if (!moved.ok) return settleThen(moved);
+  const linked = moved.value;
   // what the log now holds of ours, for the next update; a question the log has no row for keeps what was sent before
   // #1739: Finish original-file bookkeeping even if the linked log changed while saving.
-  const dealRev = logCommitRev(store, dealId, log);
+  const dealRev = logCommitRev(store, dealId, linked);
   if (dealRev === undefined) return settleThen(ok(changedLog));
   const now: Record<string, Record<string, string>> = { ...held, ...plan.sent };
   // Mark questions whose changes were taken from the log.
@@ -119,18 +133,18 @@ export async function finishLogWrite(
     return settleThen(took);
   }
   const undo = took.value;
-  const recordRev = logCommitRev(store, dealId, log);
+  const recordRev = logCommitRev(store, dealId, linked);
   if (recordRev === undefined) return settleThen(ok(changedLog));
   const { archive, stamp, added, answered, updated } = saved;
-  const last = lastLogWrite(store, log, saved, now, changed, undo?.count ?? 0, !written.archive, plan.unread);
-  if (!sameContent(log.last, last)) {
-    const rec = await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, dealRev: recordRev },
+  const last = lastLogWrite(store, linked, saved, now, changed, undo?.count ?? 0, !written.archive, plan.unread);
+  if (!sameContent(linked.last, last)) {
+    const rec = await store.dispatch(RecordQaLogExport, { dealId, name: linked.name, last, dealRev: recordRev },
       { quiet: true });
     if (!rec.ok) return settleThen({ ...rec, undo });
   }
   const unmerged = await settle();
   return { ...ok({
-    status: 'written' as const, path: qaLogPath(log), archive, added, answered, updated,
+    status: 'written' as const, path: qaLogPath(linked), archive, added, answered, updated,
     changed: Object.keys(changed).length, clashed, unmerged, unread: plan.unread,
   }), stamp, undo };
 }

@@ -107,6 +107,36 @@ export const MoveQaLogFolder = define({
   },
 });
 
+/**
+ * A .csv log is saved as a workbook beside it, and the workbook is the deal's log from then on. The CSV is left as it
+ * was. No Undo: the workbook is written, and the CSV is the archive copy the update records.
+ */
+export const MoveQaLogFile = define({
+  name: 'MoveQaLogFile',
+  description: 'Record the workbook a deal\'s .csv Q&A log was saved as, which is its log from then on',
+  confirms: false,
+  input: z.object({
+    dealId: DealId,
+    name: z.string().min(1).describe('The name of the linked log'),
+    file: z.string().min(1).describe('The file name of the workbook, in the same folder'),
+  }),
+  targets: (_s, i) => [i.dealId],
+  plan(state, input, ctx) {
+    const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
+    const had = d.qaLogs.find((l) => l.name === input.name);
+    if (!had) return fail(notFound('This deal has no log of that name', input.name));
+    const taken = fileTaken(state, d.id, input.file, had.folder);
+    if (taken) return fail(rejected(taken));
+    const moved = QaLog.parse({ ...had, file: input.file });
+    const logs = d.qaLogs.map((l) => (l.name === input.name ? moved : l));
+    return ok({
+      dealId: d.id, upserts: [{ kind: 'deal', record: withLogs(d, logs, ctx.at), expectedRev: d.rev }],
+      audit: [{ kind: 'edited', recordId: d.id, dealId: d.id, field: 'Q&A log file', to: input.file }],
+      message: 'Q&A log saved as a workbook',
+    });
+  },
+});
+
 /** An update saved: what the log holds of the app's, so the next one knows which cells are still the app's. No Undo: the file is written. */
 export const RecordQaLogExport = define({
   name: 'RecordQaLogExport',

@@ -22,7 +22,8 @@ const privateNames = [
   'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-  'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'MoveQaLogFolder', 'WriteFamilyLinks',
+  'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'MoveQaLogFile', 'MoveQaLogFolder',
+  'WriteFamilyLinks',
   'KeepQaLog', 'RequestDraft', 'AddUnresolved', 'ApplyItemResolution', 'RequestKeyInformation', 'ApplyKeyInformation',
 ];
 const confirming = [
