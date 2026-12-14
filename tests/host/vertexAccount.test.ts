@@ -5,6 +5,7 @@ import { expectOk } from '../expectOk';
 import { tokenHolder, withSignInCap } from '../../src/backend/signInToken';
 import { control } from '../../src/control';
 import { resultValue, ok } from '../../src/domain/result';
+import { accountRetryWait } from '../../src/host/oauthAccountFlow';
 import { configuredAccount } from '../../src/host/hostAccount';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { modelService } from '../../src/backend/model';
@@ -340,4 +341,13 @@ it('keeps the request id and error type a refusal names, for the person who has 
   expect(text).toContain('rate_limit_error');
   expect(text).toContain('trace-9');
   expect(text).toContain('https://example.test/errors/1');
+});
+
+it('shortens its own doubling wait by the shared random 0 to 25%, but not a wait the service names', () => {
+  const none = { headers: new Headers(), read: null } as unknown as Parameters<typeof accountRetryWait>[0];
+  const named = { headers: new Headers({ 'retry-after': '2' }), read: null } as unknown as typeof none;
+  vi.spyOn(Math, 'random').mockReturnValue(1);
+  expect(accountRetryWait(none, 1)).toBe(50 * 2 * 0.75);
+  expect(accountRetryWait(named, 1)).toBe(2000);
+  vi.restoreAllMocks();
 });

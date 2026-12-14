@@ -3,7 +3,7 @@ import type { Credential } from '../backend/signInToken';
 import { control } from '../control';
 import { redactedCause } from '../backend/requestDiagnostics';
 import {
-  readTextKeepingRefusal, retryAfterMs, retryDelayMs, RETRY_AFTER_MAX_MS,
+  readTextKeepingRefusal, retryAfterMs, retryDelayMs, RETRY_AFTER_MAX_MS, withJitter,
 } from '../backend/requestRetry';
 import { accessToken, accountAccessError } from './accessToken';
 import { noted } from '../ports/errorNotes';
@@ -59,15 +59,11 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
       const spent = renewing && refusalCode(answer.read) === 'invalid_grant';
       return refused(answer.status, answer.read, answer.form, spent);
     }
-    const body = answer.read as Tokens | null;
-    // A renewal that succeeds without a token is an unusable reply, retried like an outage.
-    if (renewing && !body?.access_token) {
-      throw new RefreshUnavailable(new Error('The renewal reply had no access token'));
-    }
-    // The latest refresh token is kept; a reply that returns none leaves the one just used in place.
-    const tokens: Tokens = body ?? {};
+    const tokens = (answer.read as Tokens | null) ?? {};
+    // A renewal's rotated token is kept even when the rest of its reply is unusable: the service has spent the old one.
+    if (renewing) refreshToken = rotatedToken(tokens) ?? fields.refresh_token;
     checkReply(tokens, options, renewing);
-    refreshToken = rotatedToken(tokens) ?? (renewing ? fields.refresh_token : undefined);
+    if (!renewing) refreshToken = rotatedToken(tokens);
     return accessToken(tokens, { ...options.reply, error: accountAccessError });
   }
 
@@ -115,6 +111,10 @@ function checkGranted(tokens: { scope?: unknown }, required?: string): void {
 
 /** What the service documents about every 200 reply: its required field, and for a code exchange its granted scope. */
 function checkReply(tokens: Tokens, options: AccountFlowOptions, renewing: boolean): void {
+  // A renewal that succeeds without a token is an unusable reply, retried like an outage.
+  if (renewing && !tokens.access_token) {
+    throw new RefreshUnavailable(new Error('The renewal reply had no access token'));
+  }
   checkGranted(tokens, renewing ? undefined : options.requiredScope);
   if (options.requiredReplyField) requireField(tokens, options.requiredReplyField, renewing);
 }
@@ -195,7 +195,7 @@ async function sendWithRetries(
       noted(refusedReply('The account sign-in service answered', answer.status, answer.read, secrets),
         'an account sign-in answer before the code exchange was sent again');
     }
-    await wait(retryWait(answer, attempt), undefined, { signal });
+    await wait(accountRetryWait(answer, attempt), undefined, { signal });
   }
 }
 
@@ -212,11 +212,11 @@ function mayRetry(status: number, body: unknown): boolean {
  * How long to wait before asking again: the time the service names (`Retry-After`, or North's
  * `details.retry_after_seconds`), at most a minute as for model calls, else the doubling wait (#1662).
  */
-function retryWait(answer: TokenAnswer | void, attempt: number): number {
+export function accountRetryWait(answer: TokenAnswer | void, attempt: number): number {
   const details = (answer?.read as { details?: { retry_after_seconds?: unknown } } | null)?.details;
   const named = answer && (retryDelayMs(answer.headers) ?? retryAfterMs(details?.retry_after_seconds));
   return named === undefined || named === null
-    ? control.timings.aiRetryWait * 2 ** attempt
+    ? withJitter(control.timings.aiRetryWait * 2 ** attempt)
     : Math.min(named, RETRY_AFTER_MAX_MS);
 }
 

@@ -32,6 +32,9 @@ export function retryFirstMs(override?: number): number {
 
 export const RETRY_AFTER_MAX_MS = 60_000;
 
+/** The shared loop's own backoff is shortened by a random 0 to 25%; a wait the service names is never jittered. */
+export const withJitter = (ms: number, random: () => number = Math.random): number => ms * (1 - random() / 4);
+
 /** Numeric guidance uses seconds. HTTP dates name the next retry time. */
 export function retryAfterMs(seconds: unknown, now = Date.now()): number | undefined {
   if (typeof seconds !== 'number' && (typeof seconds !== 'string' || !seconds.trim())) return undefined;
@@ -182,7 +185,7 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     noteRequestRetry(result.error, options, result.secrets);
     const next = busyWait(count, options.firstMs, result.after);
     const delay = result.kind === 'busy' ? Math.min(next, options.busyCapMs ?? next) : next;
-    await wait(result.after === undefined ? delay * (1 - random() / 4) : delay);
+    await wait(result.after === undefined ? withJitter(delay, random) : delay);
   }
 }
 

@@ -51,6 +51,8 @@ interface Scenario {
   omitRotation?: boolean;
   /** a 200 reply without North's required `token` field */
   noIdToken?: boolean;
+  /** the first renewal's 200 reply lacks `token` */
+  firstRenewalWithoutIdToken?: boolean;
   onRefresh?: (number: number, signal: AbortSignal) => void | Promise<void>;
 }
 
@@ -104,6 +106,11 @@ function firstRefreshFault(scenario: Scenario) {
   };
 }
 
+function firstRenewalWithout(scenario: Scenario, grants: string[], grant: string) {
+  return !!scenario.firstRenewalWithoutIdToken && grant === 'refresh_token'
+    && grants.filter((name) => name === 'refresh_token').length === 1;
+}
+
 function tokenFaultOrUnrotatedReply(scenario: Scenario, jwt: string, grant: string) {
   if (grant === 'authorization_code' && scenario.initialBodyError) {
     return new Response(new ReadableStream({ start: (stream) => stream.error(scenario.initialBodyError) }));
@@ -144,7 +151,8 @@ function tokenEndpoint(scenario: Scenario, jwt: string, authorizationLink: () =>
     if (reply) return reply;
     latestRefresh = `refresh-${grants.length}`;
     return Response.json({
-      access_token: jwt, ...(scenario.noIdToken ? {} : { token: 'id-token' }),
+      access_token: jwt,
+      ...(scenario.noIdToken || firstRenewalWithout(scenario, grants, grant) ? {} : { token: 'id-token' }),
       refresh_token: latestRefresh, expires_in: scenario.lifetime,
     });
   };
@@ -483,4 +491,17 @@ it('refuses a 200 reply that lacks the `token` field North documents as required
   const result = await signin.complete!((await start()).href);
   expect(result.ok).toBe(false);
   expect(JSON.stringify(result)).toContain('token');
+});
+
+it('retries a renewal whose 200 reply lacks the required `token` field', async () => {
+  const { account, grants, holder, signin, start } = setup({ firstRenewalWithoutIdToken: true });
+  expectOk(await signin.complete!((await start()).href));
+  const request = holder.withRequest(new AbortController().signal, async () => {
+    holder.refused(await holder.get());
+    return holder.get();
+  });
+  await expect.poll(() => holder.waiting()).toBe(true);
+  await account!.renew();
+  await expect(request).resolves.toEqual(expect.any(String));
+  expect(grants).toEqual(['authorization_code', 'refresh_token', 'refresh_token']);
 });
