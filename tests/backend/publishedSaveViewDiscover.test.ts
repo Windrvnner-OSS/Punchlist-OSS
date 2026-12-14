@@ -17,6 +17,8 @@ vi.mock('../../src/backend/sealedSave', async (importOriginal) => {
   };
 });
 
+const reads: string[] = [];
+
 const message = (index: number) => ({
   message: { id: `m-${index}`, role: 'me' as const, state: 'done' as const, text: `Question ${index}`, at: 'now' },
 });
@@ -30,7 +32,10 @@ test('discovering new peer saves parses each already known name once, not on eve
   });
   const scan = {
     blocked: new Set<string>(),
-    read: () => { throw new Error('a known save must not be read'); },
+    read: (name: string) => {
+      reads.push(name);
+      return null;
+    },
     evidence: new Map(),
     onVerified: () => {},
   };
@@ -39,4 +44,6 @@ test('discovering new peer saves parses each already known name once, not on eve
   parsed.names.length = 0;
   expect(view.discoverNew('conversation', names, () => false, scan)).toEqual([]);
   expect(parsed.names).toEqual([]);
+  expect(reads).toEqual([]);
+  expect(scan.evidence.size).toBe(0);
 });
