@@ -70,6 +70,18 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     expect(rules).not.toMatch(/answer "None\." and nothing else/);
   });
 
+  it('tells the gap search too to put "None." in "text", and the ids', async () => {
+    const s = setup(() => ({}), { d1: [FA] });
+    await deal(s.repo);
+    await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
+    const pool = [{ id: qid(1), dealId: 'd1', text: 'Which lock-up ratio applies?', askedBy: 'Lender B' }];
+    await s.ai.askedAlready?.({ dealId: 'd1', point: 'The lock-up ratio.', questions: pool as never });
+    const rules = s.calls.map((c) => c.system ?? '').find((system) => system.includes('Search the deal')) ?? '';
+    expect(rules).toContain('put "None." in "text" and nothing else');
+    expect(rules).toContain('put only the permanent id as listed in "text"');
+    expect(rules).not.toMatch(/answer "None\." and nothing else|return only the permanent id/);
+  });
+
   it('fences the saved question in a document-backed draft', async () => {
     const s = setup(() => ({ status: 'none' }), { d1: [FA] });
     const text = `${NEW} ${injected}`;
