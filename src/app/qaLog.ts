@@ -182,7 +182,8 @@ function newLogName(store: Store, deal: Deal) {
   return `${deal.name}${twin ? ` (${twin})` : ''} Q&A log`;
 }
 
-type WriteResult = ExportResult & { retryLink?: QaLog; retainedRetryAfter?: number };
+/** `moved` is set when the update saved a .csv log as a workbook: the deal's log is now that workbook */
+type WriteResult = ExportResult & { retryLink?: QaLog; retainedRetryAfter?: number; moved?: true };
 
 export function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
   if (!current) return false;
@@ -239,10 +240,22 @@ async function writeLogFile(
   const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, saved)
     .catch((error: unknown): WriteResult & { retryTake?: true } =>
       ({ ...fail({ kind: 'failed', message: errorText(error), cause: error }), stamp: saved.stamp }));
-  if (!finished.ok && finished.retryTake && tries > 1 && current() && !store.quiescing) {
-    return writeLogFile(store, dealId, place, files, log, tries - 1, saved.archive ? saved : undefined);
+  const moved = written.value.file ? { moved: true as const } : {};
+  const next = retryTarget(store, dealId, log, written.value.file, current);
+  if (!finished.ok && finished.retryTake && tries > 1 && next && !store.quiescing) {
+    const again = await writeLogFile(store, dealId, place, files, next, tries - 1, saved.archive ? saved : undefined);
+    return { ...again, ...moved };
   }
-  return { ...finished, stamp: finished.stamp ?? saved.stamp, retainedRetryAfter };
+  return { ...finished, stamp: finished.stamp ?? saved.stamp, retainedRetryAfter, ...moved };
+}
+
+/**
+ * The log a retried take runs against: the one just written to. A .csv log saved as a workbook (`file`) is retried
+ * on the workbook, so it is never saved a second time.
+ */
+function retryTarget(store: Store, dealId: string, log: QaLog, file: string | undefined, current: () => boolean) {
+  if (file) return logOf(store, dealId);
+  return current() ? log : undefined;
 }
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;
@@ -355,7 +368,7 @@ async function attemptQaLog(
     const result = await writeUpdate(store, dealId, options.place, linked, stale);
     const outcome = updateOutcome(store, dealId, options, updates, result, automatic ? queued?.tries ?? 0 : 0);
     if (!stale) {
-      const association = linked ?? result.retryLink ?? logOf(store, dealId);
+      const association = result.moved ? logOf(store, dealId) : linked ?? result.retryLink ?? logOf(store, dealId);
       const retainedRetryAt = !options.retainedFollowUp && result.retainedRetryAfter !== undefined
         ? Date.now() + result.retainedRetryAfter : undefined;
       const status = { stamp: result.stamp ?? seen, undo: result.undo, retainedRetryAt };

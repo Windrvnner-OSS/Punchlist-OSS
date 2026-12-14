@@ -83,8 +83,8 @@ The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a st
 `questions <number-or-id>` shows the earlier ready draft under “Earlier draft” when a question is redrafted.
 The section includes the full text and its own sources. JSON puts it in `draft.earlier` and keeps the citation
 pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
-cells omit attached citations and retain literal brackets. A written CSV row keeps its original text outside the
-changed cells, including the quoting of empty fields.
+cells omit attached citations and retain literal brackets. An update to a CSV Q&A log is saved as a new .xlsx beside
+the CSV, which stays as it was; `log` then shows the workbook, and the CSV is no longer read or updated.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval

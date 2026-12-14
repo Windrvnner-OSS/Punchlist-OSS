@@ -35,6 +35,8 @@ export interface QaLogFiles {
     stamp: string;
     /** Delay before checking again for retained edits, even when the workbook bytes do not change. */
     retainedRetryAfter?: number;
+    /** A retained edit is too young or unreadable for now. It is found by the log's file name, which must stay. */
+    retainedEditWaiting?: true;
     kept?: {
       files: { name: string; hash: string; left?: true; clashes?: number[]; steps?: true }[];
       steps: SheetEdit[];
@@ -52,9 +54,12 @@ export interface QaLogFiles {
   /**
    * Write `steps` into the bytes identified by `stamp`, archiving the version being replaced. An open or changed
    * workbook returns `later`. Its lock file may name the person who has it open.
+   * A .csv log is never written: the update is saved as a new workbook beside it and `file` names that workbook,
+   * which is the log from then on; the CSV is left as it was and is the `archive`.
    */
   save(req: QaLogPlace & { sheet: string; steps: SheetEdit[]; stamp: string })
-    : Promise<Result<{ status: 'written'; archive: string; stamp: string } | { status: 'later'; by?: string }>>;
+    : Promise<Result<{ status: 'written'; archive: string; stamp: string; file?: string }
+      | { status: 'later'; by?: string }>>;
   /**
    * A new log in `folder`, under `file` or, if that name is taken, the first free "name (2).ext". Gives the name it got
    * and the `stamp` of the bytes written, which `stamp` returns for the same bytes.

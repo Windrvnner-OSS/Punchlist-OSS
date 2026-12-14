@@ -3,9 +3,16 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { resultValue } from '../../src/domain/result';
+import { libreOfficeConverter } from '../../src/backend/convert';
+import { exportDocument } from '../../src/domain/sheets';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
+import { hasOffice, soffice } from './officePrerequisites';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 const folders: string[] = [];
 afterEach(() => {
@@ -32,16 +39,22 @@ function logStorage() {
   return { folder, storage, logs: nodeQaLogs({ storageRoots: [storage] }) };
 }
 
-it('creates and updates a Q&A log beside the Punchlist folder', async () => {
-  const { folder, logs } = logStorage();
-  const file = 'questions.csv';
-  const bytes = Buffer.from('Question\nWhat changed?\n');
+it.skipIf(!hasOffice)('creates and updates a Q&A log beside the Punchlist folder', async () => {
+  const { folder, storage } = logStorage();
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-create-lo-'));
+  const convert = libreOfficeConverter({ soffice, profile });
+  const logs = nodeQaLogs({ storageRoots: [storage], convert });
+  const file = 'questions.xlsx';
+  const bytes = await convert.workbook!(exportDocument('Sheet1', [['Question'], ['What changed?']]));
   const created = resultValue(await logs.create({ folder, file, bytes }));
   const read = resultValue(await logs.read({ folder, file }, { sheet: 'Sheet1', headerRow: 1 }));
   expect(read.stamp).toBe(created.stamp);
-  const saved = await logs.save({ folder, file, sheet: 'Sheet1', steps: [], stamp: read.stamp });
+  const step = { kind: 'cell' as const, row: 1, col: 1, value: 'Nothing' };
+  const saved = await logs.save({ folder, file, sheet: 'Sheet1', steps: [step], stamp: read.stamp });
   expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
-});
+  const after = resultValue(await logs.read({ folder, file }, { sheet: 'Sheet1', headerRow: 1 }));
+  expect(after.rows).toEqual([['What changed?', 'Nothing']]);
+}, processTimeout);
 
 it.each(['directly', 'through a link'])('refuses a Q&A log inside Punchlist storage %s', async (route) => {
   const { folder, storage, logs } = logStorage();

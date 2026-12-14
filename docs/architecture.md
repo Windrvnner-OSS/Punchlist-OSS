@@ -1111,7 +1111,11 @@ as written (#2311).
   serials in calendar date formats using the workbook's date system. The 1900 system skips serial 60 between
   February 28 and March 1. The writer verifies decoded cell values and hashes the unchanged package parts.
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
-  CSV read-back and refuse a write if its text differs. Excel exports use LibreOffice for the layout, then restore
+  CSV read-back and refuse a write if its text differs. A .csv log is never written: `saveCsvAsWorkbook`
+  (`src/backend/qaLogs.ts`) makes the update on the CSV's cells in memory, writes them with the Excel export, checks
+  the workbook against the CSV with the same read-back, and publishes it as `<name>.xlsx` (`createLog`). The save
+  result names the file, and `finishLogWrite` relinks the deal's log with `MoveQaLogFile` before recording the update.
+  Excel exports use LibreOffice for the layout, then restore
   cell text the OpenDocument intermediate could not represent.
 - **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout. The
   model sees every row, column and cell of each sheet. A column headed only "Date" is placed by no rule: the model

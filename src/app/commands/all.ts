@@ -15,7 +15,7 @@ import {
 import { ImportQuestions, RevertImport, UndoLastImport } from './importQuestions';
 import { ImportIssuesList, RevertIssuesList, RemoveIssuesList, RestoreIssuesList } from './issuesList';
 import {
-  KeepQaLog, MoveQaLogFolder, RecordQaLogExport, RestoreQaLogs, TakeFromQaLog,
+  KeepQaLog, MoveQaLogFile, MoveQaLogFolder, RecordQaLogExport, RestoreQaLogs, TakeFromQaLog,
   RestoreQuestionSnapshots,
 } from './qaLogs';
 import { RequestDraft, ApplyDraft, RecoverDrafts, DiscardDraft, AcceptDraft, RestoreQuestionSnapshot } from './drafts';
@@ -38,7 +38,8 @@ export const COMMANDS = [
   RevertImport, UndoLastImport, ImportIssuesList, RevertIssuesList, RemoveIssuesList, RestoreIssuesList,
   ResolveConflict, ReopenConflict, RestoreVersion, RenumberQuestion, AddDealItems, SetItemsOff, RegroupDealItems,
   ApplyItemResolution,
-  BringInList, RestoreList, SetDealMember, KeepQaLog, MoveQaLogFolder, RecordQaLogExport, RestoreQaLogs,
+  BringInList, RestoreList, SetDealMember, KeepQaLog, MoveQaLogFile, MoveQaLogFolder, RecordQaLogExport,
+  RestoreQaLogs,
   TakeFromQaLog, RestoreQuestionSnapshots,
   WriteFamilyLinks,
   AddParties, EditMemory, EditParties, RemoveParties, ApplyKeyInformation, RequestKeyInformation,

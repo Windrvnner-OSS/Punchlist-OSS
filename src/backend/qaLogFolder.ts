@@ -237,11 +237,15 @@ export function keptEdits(
     });
   } catch (error) {
     noted(error, 'listing the kept edits');
+    defer?.(RETAINED_EDIT_AGE); // An edit may be there; a later look finds it (#2404).
     return [];
   }
   if (!names.length) return [];
   const now = folderNow(folder);
-  if (now === null) return [];
+  if (now === null) {
+    defer?.(RETAINED_EDIT_AGE);
+    return [];
+  }
   const copies = allArchiveCopies(folder, archives, ext);
   let liveHash: string | undefined;
   try {
@@ -257,6 +261,7 @@ export function keptEdits(
       if (edit) out.push(edit);
     } catch (error) {
       noted(error, 'reading a kept edit'); // Held or gone meanwhile. The next update looks again.
+      defer?.(RETAINED_EDIT_AGE);
     }
   }
   return out.sort((left, right) => left.t - right.t).map(({ t: _time, ...edit }) => edit);

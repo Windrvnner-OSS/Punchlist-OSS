@@ -5,7 +5,7 @@ import { keptLogColumns, resolveLogMapping } from '../domain/qaLogLayout';
 import { ok, fail, invalid, resultValue, errorText, type Result } from '../domain/result';
 import type { Mapping } from '../domain/importExport';
 import type { QaLog, Question } from '../domain/model';
-import type { SheetEdit } from '../domain/sheets';
+import { isCsvName, type SheetEdit } from '../domain/sheets';
 import type { QaLogFiles } from '../ports';
 
 /**
@@ -104,7 +104,11 @@ export async function readLinkedLog(files: QaLogFiles, log: QaLog, includeKept: 
 
 type LinkedRead = { table: LogTable; mapping: Mapping };
 export type WrittenTable =
-  | (LinkedRead & { status: 'written'; plan: LogWrite; kept?: KeptLogEdits; archive: string; stamp: string })
+  | (LinkedRead & {
+    status: 'written'; plan: LogWrite; kept?: KeptLogEdits; archive: string; stamp: string;
+    /** the workbook a .csv log was saved as, which is the log from now on */
+    file?: string;
+  })
   | { status: 'later'; by?: string }
   | { status: 'canceled' };
 
@@ -135,6 +139,8 @@ export async function writeLinkedLog(
   place?: PlaceKept, currentLink: () => boolean = () => true,
 ): Promise<Result<WrittenTable>> {
   const { table, mapping } = current;
+  // A retained edit that needs the person's row choice is found by the CSV's name, so a CSV waits for the choice.
+  if (isCsvName(log.file) && !place && table.kept?.ask?.length) return ok({ status: 'later' });
   const plan = logWrite(table, mapping, questions, sent);
   const placement = await placePending(table.kept, table, plan, place);
   if (!placement.ok) return placement;
@@ -142,6 +148,9 @@ export async function writeLinkedLog(
   const { picked, own, kept } = placement.value;
   const steps = [...(kept?.steps ?? []), ...picked, ...plan.steps, ...own];
   if (!steps.length) return ok({ status: 'written', table, mapping, plan, kept, archive: '', stamp: table.stamp });
+  // A young retained edit beside the CSV (even with a mature one) is found by the CSV's name, so wait for it.
+  const editWaiting = table.retainedEditWaiting === true;
+  if (isCsvName(log.file) && editWaiting) return ok({ status: 'later' });
   const { folder, file, sheet } = log;
   const save = (steps: SheetEdit[], stamp: string) => settled(() => files.save({ folder, file, sheet, steps, stamp }));
   const saved = await save(steps, table.stamp);
@@ -179,6 +188,7 @@ function writtenTable(
   if (saved.value.status === 'later') {
     return ok({ status: 'later', ...(saved.value.by ? { by: saved.value.by } : {}) });
   }
-  const { archive, stamp } = saved.value;
-  return ok({ status: 'written', ...current, plan, kept, archive, stamp: observedStamp ?? stamp });
+  const { archive, stamp, file } = saved.value;
+  const moved = file ? { file } : {};
+  return ok({ status: 'written', ...current, plan, kept, archive, stamp: observedStamp ?? stamp, ...moved });
 }

@@ -5,7 +5,7 @@ export type BeforePlanning<I> = (input: I) => Promise<Result<void>>;
 
 // Indexing progress and the Q&A log's file and exports are recorded even while read-only.
 const SIGNED_OUT_OK = new Set([
-  'RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'MoveQaLogFolder', 'SetQaLogFolder',
+  'RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'MoveQaLogFile', 'MoveQaLogFolder', 'SetQaLogFolder',
 ]);
 
 /** whether a command needs the sign-in to run: trusted host work and local record keeping do not */

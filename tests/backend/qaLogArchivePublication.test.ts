@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { trackPaths } from './openedPaths';
@@ -6,9 +7,18 @@ import { saveLog, keptEdits, restoreAside, sha256 } from '../../src/backend/qaLo
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { asideName, workingId } from '../../src/backend/qaLogPublication';
 import { datedWorkbookNames } from './qaLogWorkingFiles';
+import { libreOfficeConverter } from '../../src/backend/convert';
+import { editXlsx } from '../../src/backend/xlsxEdit';
+import { exportDocument } from '../../src/domain/sheets';
+import { hasOffice, soffice } from './officePrerequisites';
+import { cachedWorkbook } from './workbookCache';
+import { processTimeout } from '../deadlines';
+import { processDeadlines } from '../setup/processDeadlines';
 import {
   bytes, at, list, FILE, withLog, read, asides, visibleEntries, archiveNames, archiveHashes, later, save,
 } from './qaLogFolderFixture';
+
+vi.setConfig(processDeadlines('testTimeout'));
 
 describe('archiving around workbook publication', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -109,44 +119,48 @@ describe('archiving around workbook publication', () => {
     expect(read(folder)).toBe('theirs');
   });
 
-  it('merges an edit through the original handle after a busy linkless publication', async () => {
+  // A real workbook: an update to a CSV log is now a new workbook, so the archive mechanics are proved on an .xlsx.
+  it.skipIf(!hasOffice)('merges an edit through the original handle after a busy linkless publication', async () => {
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-pub-lo-'));
+    const converter = libreOfficeConverter({ soffice, profile });
+    const sheet = 'Q&A log';
+    const grid = [['No.', 'Question', 'Response'], ['1', 'Where is the permit?', ''], ['2', 'Who signed?', '']];
+    const baseline = await cachedWorkbook(converter)(exportDocument(sheet, grid));
+    const peer = editXlsx(baseline, sheet, [{ kind: 'cell', row: 1, col: 2, value: 'In section 2' }]);
+    const proposed = editXlsx(baseline, sheet, [{ kind: 'cell', row: 2, col: 2, value: 'The director' }]);
     const folder = withLog();
-    const file = 'Q&A.csv';
+    const file = 'Q&A.xlsx';
     const location = { folder, file };
     const live = path.join(folder, file);
-    const baseline = 'No.,Question,Response\n1,Where is the permit?,\n2,Who signed?,\n';
-    const peer = baseline.replace('permit?,', 'permit?,In section 2');
-    const proposed = baseline.replace('signed?,', 'signed?,The director');
     fs.writeFileSync(live, baseline);
     const handle = fs.openSync(live, 'r+');
     try {
       const busy = Object.assign(new Error('Publication busy'), { code: 'EBUSY' });
       refusePublication(live, undefined, () => true, busy);
-      expect(saveLog({ ...location, bytes: bytes(proposed), was: sha256(bytes(baseline)), at }))
-        .toEqual({ status: 'later' });
+      expect(saveLog({ ...location, bytes: proposed, was: sha256(baseline), at })).toEqual({ status: 'later' });
       vi.restoreAllMocks();
-      expect(read(folder, file)).toBe(baseline);
+      expect(fs.readFileSync(live)).toEqual(Buffer.from(baseline));
       fs.ftruncateSync(handle, 0);
       fs.writeFileSync(handle, peer);
     } finally {
       fs.closeSync(handle);
     }
-    expect(read(folder, file)).toBe(baseline);
-    const archive = path.join(folder, '01. Archive', 'Q&A 2026-11-15 1612.csv');
-    expect(fs.readFileSync(archive, 'utf8')).toBe(baseline);
+    expect(fs.readFileSync(live)).toEqual(Buffer.from(baseline));
+    const archive = path.join(folder, '01. Archive', 'Q&A 2026-11-15 1612.xlsx');
+    expect(fs.readFileSync(archive)).toEqual(Buffer.from(baseline));
     later();
     const retained = keptEdits(folder, file);
     expect(retained).toHaveLength(1);
-    expect(retained[0].hash).toBe(sha256(bytes(peer)));
-    expect.soft(retained[0].base).toEqual({ file: archive, hash: sha256(bytes(baseline)) });
+    expect(retained[0].hash).toBe(sha256(peer));
+    expect.soft(retained[0].base).toEqual({ file: archive, hash: sha256(baseline) });
 
-    const logs = nodeQaLogs({ now: () => at });
-    const opts = { sheet: 'Sheet1', headerRow: 1 };
+    const logs = nodeQaLogs({ now: () => at, convert: converter });
+    const opts = { sheet, headerRow: 1 };
     const snapshot = await logs.read(location, { ...opts, kept: { n: 0, text: 1 } });
     if (!snapshot.ok || !snapshot.value.kept) throw new Error('The retained Q&A edit was not read');
     const { files, steps } = snapshot.value.kept;
     const saved = await logs.save({
-      ...location, sheet: opts.sheet, stamp: snapshot.value.stamp,
+      ...location, sheet, stamp: snapshot.value.stamp,
       steps: [...steps, { kind: 'cell', row: 2, col: 2, value: 'The director' }],
     });
     expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
@@ -156,7 +170,7 @@ describe('archiving around workbook publication', () => {
     expect(merged).toMatchObject({
       ok: true, value: { rows: [['1', 'Where is the permit?', 'In section 2'], ['2', 'Who signed?', 'The director']] },
     });
-  });
+  }, processTimeout);
 
   it('keeps the dated archive when a failed publication restores the checked log', () => {
     const folder = withLog();

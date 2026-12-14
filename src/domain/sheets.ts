@@ -10,7 +10,7 @@ import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';
 import type { SheetPreview } from '../ports';
 import { errorText, fail, invalid, notFound, ok, type Result } from './result';
-import { decodeText, encodingOf } from './textEncoding';
+import { decodeText } from './textEncoding';
 
 export interface Sheet { name: string; grid: string[][] }
 
@@ -339,39 +339,6 @@ function wrongCell(sheet: string, row: number, col: number, found: string, value
 
 /** a path or file name as Windows compares it: case and slash direction don't matter, nor a separator at the end */
 export const windowsPath = (p: string) => p.replace(/\//g, '\\').replace(/\\+$/, '').toLocaleLowerCase('en-US');
-
-/** the characters Windows-1252 puts at 0x80–0x9F; the rest of its range is the same as Unicode */
-const CP1252 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008DŽ\u008F\u0090‘’“”•–—˜™š›œ\u009DžŸ';
-
-/** `text` as UTF-16 code units, two bytes each, big- or little-endian */
-function utf16Bytes(text: string, bigEndian: boolean): number[] {
-  return [...Array(text.length).keys()].flatMap((i) => {
-    const code = text.charCodeAt(i);
-    return bigEndian ? [code >> 8, code & 255] : [code & 255, code >> 8];
-  });
-}
-
-/** `text` in the encoding `like` is in, byte-order mark included; throws when a character has no place in it */
-export function encodeLike(text: string, like: Uint8Array): Uint8Array {
-  switch (encodingOf(like)) {
-    case 'utf-8-bom': return new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(text)]);
-    case 'utf-8': return new TextEncoder().encode(text);
-    case 'utf-16le-bom': return new Uint8Array([0xff, 0xfe, ...utf16Bytes(text, false)]);
-    case 'utf-16be-bom': return new Uint8Array([0xfe, 0xff, ...utf16Bytes(text, true)]);
-    default: return new Uint8Array(cp1252(text));
-  }
-}
-
-/** `text` as Windows-1252 bytes */
-function cp1252(text: string): number[] {
-  return [...text].map((ch) => {
-    const code = ch.codePointAt(0)!;
-    const high = CP1252.indexOf(ch);
-    if (high >= 0) return 0x80 + high;
-    if (code < 0x80 || (code >= 0xa0 && code <= 0xff)) return code;
-    throw new Error(`“${ch}” can’t be written in this CSV log’s encoding (Windows-1252)`);
-  });
-}
 
 const ZIP_HEADER = [0x50, 0x4b, 0x03, 0x04];
 const COMPOUND_HEADER = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];

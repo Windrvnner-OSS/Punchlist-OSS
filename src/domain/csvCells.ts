@@ -76,7 +76,7 @@ export class CsvCells {
 export type CsvPart = 'open' | 'close' | 'doubled' | 'text';
 
 /**
- * The one rule for quotes in raw CSV text, used by the reader (`CsvCells`) and the in-place writer: a quote opens a
+ * The one rule for quotes in raw CSV text, used by the reader (`CsvCells`): a quote opens a
  * quoted cell only at the start of a cell, or right after a closing quote (a doubled quote). Anywhere else it is text,
  * as in 12" pipe. Ask `quoted` before giving a character to `step`: it says whether the character is inside quotes.
  */
