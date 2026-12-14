@@ -51,7 +51,8 @@ punchlist --help
    Run `punchlist deals` to find the deal's number, then `punchlist open <number>` to select it. Relative folder
    paths start from the directory you run the command in.
 4. **See the results.** Indexing starts when the deal is created. `punchlist status --deal <deal>` shows progress.
-   When the first check finishes, `punchlist findings` lists what it found.
+   When indexing finishes, run `punchlist look up` for the key information and `punchlist check` for the first
+   check; they do not start by themselves. When the check finishes, `punchlist findings` lists what it found.
 
 ### Where to keep the folders
 
