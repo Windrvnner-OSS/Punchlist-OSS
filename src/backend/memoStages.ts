@@ -11,6 +11,7 @@ import { noted } from '../ports/errorNotes';
 import { control, SERVICE } from '../control';
 import { failure, rejectedReply, unreachable, unreadBecause } from './aiFailure';
 import { askInOrder } from './askInOrder';
+import { withCallSubject } from './callTrace';
 import type { ModelGate } from './modelGate';
 import { findingLinksIn } from './findingLinks';
 import { asRecord, asRecords } from './documentData';
@@ -231,7 +232,8 @@ async function rateFindings(
       inLimit: deps.inLimit(model),
     });
     const size = Math.min(room, fit);
-    const done = await inParts(findings, size, (part) => ratePart(part, model, deps));
+    const done = await inParts(findings, size, (part) =>
+      withCallSubject(part.map(({ id }) => id), 'memo', () => ratePart(part, model, deps)));
     if (done.size < size) room = done.size;
     if (done.stopped !== undefined) {
       if (!isCutOff(done.stopped) && !isTooLong(done.stopped)) throw done.stopped;
@@ -245,7 +247,7 @@ async function rateFindings(
   return ratings;
 }
 
-type GroupInput = { id: string; text: string };
+type GroupInput = { id: string; text: string; findingIds: string[] };
 type GroupPrompt = (part: GroupInput[], titleWords: number) => string;
 
 // Merge handles identify members, never the risks named in the memo.
@@ -295,7 +297,8 @@ async function groupInParts(rows: GroupInput[], model: string, deps: Stages, pro
     inLimit: deps.inLimit(model) });
   let accepted = true;
   const done = await inParts(rows, size, async (part) => {
-    const grouped = await groupPart(part, model, deps, prompt);
+    const grouped = await withCallSubject(part.flatMap(({ findingIds }) => findingIds), 'memo', () =>
+      groupPart(part, model, deps, prompt));
     accepted &&= grouped.accepted;
     return grouped;
   });
@@ -322,7 +325,9 @@ async function mergeGroups(groups: Grouped[], model: string, deps: Stages) {
   let current: RiskGroup[] = groups;
   let complete = true;
   while (current.length > 1) {
-    const rows = current.map((group, index) => ({ id: `risk_${index + 1}`, text: group.title }));
+    const rows = current.map((group, index) => ({
+      id: `risk_${index + 1}`, text: group.title, findingIds: group.findings,
+    }));
     const byHandle = new Map(rows.map(({ id }, index) => [id, current[index]]));
     const merged = await groupInParts(rows, model, deps, mergeGroupsPrompt);
     complete &&= merged.complete;
@@ -346,6 +351,7 @@ async function groupFindings(open: MemoFinding[], ratings: Record<string, Rating
   if (saved) return saved;
   const rows = open.map((finding) => ({
     id: finding.id,
+    findingIds: [finding.id],
     text: `(${finding.workstream || 'no workstream'}, ${ratings[finding.id] ?? 'unrated'}): ${finding.title}`,
   }));
   const part = await groupInParts(rows, m.standard, deps, riskGroupsPrompt);
@@ -385,7 +391,7 @@ async function writeRisks(grouped: Grouped[], byId: Map<string, MemoFinding>, lo
       const earlier = saved.get(hash);
       if (earlier) return { hash, earlier, written: earlier };
       const findings = group.findings.map((id) => byId.get(id)!);
-      const { body, sources } = await deps.writeUp(group, findings, ids);
+      const { body, sources } = await withCallSubject(group.findings, 'memo', () => deps.writeUp(group, findings, ids));
       return { hash, earlier, written: { body, sources } };
     }, async (group, result) => {
       if (!result.written.body?.length) return;

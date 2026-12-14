@@ -67,7 +67,7 @@ import { reasonedTries, unusableSaid } from './retryReason';
 import {
   affectedBeforeCut, combinedAffectsLists, cutRowsRefused, samePairsBeforeCut, usableJson,
 } from './aiReplyValidation';
-import { fencedCommand, fenceCodeReason, withFenceCodes } from './fenceCodes';
+import { fenceCodeReason, withFenceCodes } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
@@ -149,7 +149,7 @@ import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { sha256 } from '../domain/sha256';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedFailure, notedUnless } from '../ports/errorNotes';
-import { inWorkers } from './workerFanIn';
+import { pullParts } from './workerFanIn';
 import {
   checkedRecords, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
   type DealContext,
@@ -221,8 +221,14 @@ import {
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
+import { outsideModelJob, jobsFor } from './jobRunner';
 import { askInOrder } from './askInOrder';
 import type { ModelGate } from './modelGate';
+import type { CallFilter } from '../ports/calls';
+import { callLog } from './callLog';
+import {
+  tracedCommand, traceFailures, traceModelCall, traceModelOperation, withCallReview, withCallRun, withCallSubject,
+} from './callTrace';
 import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { dealOverlap, type DealOverlap } from './dealOverlap';
@@ -636,21 +642,25 @@ const unasked = (mine: number[], total: number) => {
 /** `items` in consecutive batches of at most `size` */
 const inBatches = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, k) => items.slice(k * size, (k + 1) * size));
-/** Each of `parts` asked by one of `most` workers; false once a part is unanswered, and then no more begin. */
-async function allAsked<T>(most: number, parts: T[], ask: (part: T) => Promise<boolean>) {
-  let next = 0;
+/** Keep the unasked comparison places when admission ends early (#2009). */
+function loseUnaskedComparisons(lost: LostItems, parts: Compare[], stopped: 'unreachable' | 'failed' | null) {
+  const signal = currentStopSignal();
+  if (!stopped && !signal?.aborted) return;
+  const cause = signal?.aborted ? causeOf(stopCut(undefined, signal.reason)) : undefined;
+  for (const part of parts) lost.lose(part.mine, stopped ?? 'unreachable', cause);
+}
+
+/** Associate each check call with the checklist items its job was assigned. */
+function withCheckItems<T>(items: readonly ChecklistItem[], go: () => T): T {
+  return withCallSubject(items.map(({ id }) => id), 'check', go);
+}
+
+async function allAsked<T>(parts: T[], ask: (part: T) => Promise<boolean>) {
   let whole = true;
-  await inWorkers(most, parts.length, async () => {
-    while (whole && next < parts.length) {
-      try {
-        whole = (await ask(parts[next++])) && whole;
-      } catch (e) {
-        whole = false;
-        throw e;
-      }
-    }
-  });
-  return whole;
+  const started = await pullParts(parts, async (part) => {
+    whole = (await ask(part)) && whole;
+  }, () => whole);
+  return whole && started === parts.length;
 }
 /** the longest text the model is asked to write, as a person reads it */
 const modelTextCells = () => MODEL_TEXT_MAX.toLocaleString('en-US');
@@ -738,8 +748,11 @@ export function nodeAi(o: AiOptions) {
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   const costs = usageRecorder({ local: o.local, usage: o.usage && usageWhenOn(o.usage), clock });
   const { count } = costs;
-  const logged: typeof costs.logged = (run, dealId, go) =>
-    withFenceCodes(() => costs.logged(run, dealId, go));
+  const calls = o.local ? callLog(o.local) : undefined;
+  function logged<T>(run: string, dealId: string | undefined, go: () => Promise<T>, item = dealId ?? null) {
+    const interactive = run !== 'describe' && run !== 'reports';
+    return withFenceCodes(() => costs.logged(run, dealId, () => withCallRun(run, go, item, interactive)));
+  }
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
   /** the error that says why a read gave no reply: a caller that passes one in `Ask.why` reads it when it gets null */
@@ -803,8 +816,7 @@ export function nodeAi(o: AiOptions) {
     return lines;
   }
 
-  /** keep a failure the work carried on from, in the failure log */
-  const keptFailure = (what: string, id: string, error: unknown) => keepFailure(o.failures, what, id, error, clock());
+  const keptFailure = traceFailures((what, id, error) => keepFailure(o.failures, what, id, error, clock()));
   const { requestWithPresentSources, missingSource } = modelRequestPresence(o.docs.confirmPresent, keptFailure);
   /**
    * Keep a model reply the app could not use, once for each try, with why, the reply, and the provider and model id
@@ -848,7 +860,7 @@ export function nodeAi(o: AiOptions) {
   const complete = async (
     { kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input }: Ask,
     keys: string[] = [], replyKind = kind,
-  ): Promise<CompleteRead> => {
+  ): Promise<CompleteRead> => traceModelCall(replyKind, async () => {
     const b = kind === 'describe' || kind === 'family' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
@@ -898,7 +910,7 @@ export function nodeAi(o: AiOptions) {
     if (!why) throw error;
     why.error = error;
     return unreadComplete('');
-  };
+  });
   /**
    * Ask, and read the reply. A reply that cannot be read even loosely is sent back once to the model that wrote it, with
    * no documents, to be sent again as valid JSON; what comes back is read the same way. Null when neither can be read.
@@ -1114,7 +1126,7 @@ export function nodeAi(o: AiOptions) {
   async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
     const why: Why = input.why ?? {};
     why.error = undefined;   // a reason is for this read only: one asked again does not keep the last one's
-    const reply = await readAsked<T>(input, keys, shape, fix, why);
+    const reply = await withCallReview(() => readAsked<T>(input, keys, shape, fix, why));
     if (reply || !input.strict) return reply;
     // a caller that cannot go on without a reply is thrown why there is none (Decision: a failure keeps its reason)
     if (codeOf(why.error) === SOURCE_GONE) throw why.error;
@@ -1256,7 +1268,9 @@ export function nodeAi(o: AiOptions) {
   const refusalKept = new WeakSet<Conversed>();
   // Ordinary kept-turn failures are not retried here: the service may already hold the turn and its files.
   // A whole fence echo is different: a correction can continue from that reply without resending the turn.
-  const converse = async ({ kind, tried, unusable, reason, alreadyMissing, ...input }: Talk, keys: string[]) => {
+  const converse = traceModelOperation(async (
+    { kind, tried, unusable, reason, alreadyMissing, ...input }: Talk, keys: string[],
+  ) => {
     const b = budget.getStore();
     const tries = reasonedTries(reason);
     const once = async (
@@ -1301,7 +1315,7 @@ export function nodeAi(o: AiOptions) {
     const fence = conversationFenceReason(result);
     if (fence) throw rejectedReply(input.model, undefined, fence);
     return result;
-  };
+  });
 
   /** Reply to the rejected turn itself, including refusals for any tool calls that must receive results. */
   async function correctKeptFence(
@@ -1382,7 +1396,11 @@ export function nodeAi(o: AiOptions) {
     }
     return second.r;
   }
-  async function talkJson(input: Talk, keys: string[], shape: string): Promise<Talked> {
+  function talkJson(input: Talk, keys: string[], shape: string): Promise<Talked> {
+    return withCallReview(() => readTalk(input, keys, shape));
+  }
+
+  async function readTalk(input: Talk, keys: string[], shape: string): Promise<Talked> {
     const r = await converseWhole(input, keys);
     // the model took tool results: an earlier passing 500 is forgotten
     if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);
@@ -1513,6 +1531,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** what a description round's groups use of this backend (descriptionRound.ts) */
   const describing: DescriptionPort = {
+    jobs: jobsFor(o.gate),
     records: (dealId) => o.docs.records(dealId), shared: () => !!o.shared, claimedElsewhere, claim, release,
     attempt: attempts.failure,
     ready: (id, record) => documentReads.active(id) && !halted() && !stoppedNow()
@@ -1600,8 +1619,8 @@ export function nodeAi(o: AiOptions) {
     familiesSoon(dealId);
   }
   function descriptionWork(dealId: string, work: () => Promise<void>) {
-    const run = checklistRun.exit(() => withoutSignInRequest(() => withHostStop(o.stopping,
-      () => costs.outsideRun(() => logged('describe', dealId, work)))))
+    const run = outsideModelJob(() => checklistRun.exit(() => withoutSignInRequest(() => withHostStop(o.stopping,
+      () => costs.outsideRun(() => logged('describe', dealId, work))))))
       .catch((error) => noted(error, 'the description queue'));
     trackBackground(background, () => run);
     return run;
@@ -2115,8 +2134,7 @@ export function nodeAi(o: AiOptions) {
   };
   /** the chat agent */
   const agent = chatAgent(agentKit, agentOpts);
-  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried,
-    (what, id, refused) => keptFailure(what, id, refused));
+  const earlierSearch = earlierQuestionSearch(agentKit, agentOpts, retried, keptFailure);
 
   /** A memo correction that does not fit goes to Thorough with the original request (#659). */
   async function askCorrection(input: Ask, keys: string[], shape: string) {
@@ -2751,7 +2769,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
-    const found = await earlierSearch.responses(dealId, text, pool, model);
+    const found = await withCallReview(() => earlierSearch.responses(dealId, text, pool, model));
     if (!found.ok) { // Decision: preserve the search failure's own error text as the cause.
       return found.error.kind === 'unreachable' ? found : fail({
         kind: 'failed', message: 'Earlier responses could not be searched',
@@ -2855,7 +2873,7 @@ export function nodeAi(o: AiOptions) {
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();
-  const service: Omit<AiService, 'usageLog'> = {
+  const service: Omit<AiService, 'usageLog' | 'callLog' | 'jobs'> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
       (error) => failedWith('The ranked documents could not be read', error),
@@ -3023,7 +3041,7 @@ export function nodeAi(o: AiOptions) {
       if (!questions.length) return ok(null);
       try {
         const { standard } = await models();
-        return await earlierSearch.asked(dealId, point, questions, standard);
+        return await withCallReview(() => earlierSearch.asked(dealId, point, questions, standard));
       } catch (error) {
         return failure(error, UNREACHED);
       }
@@ -3243,12 +3261,9 @@ export function nodeAi(o: AiOptions) {
           }
         }
       };
-      let next = 0;
-      await inWorkers(control.limits.sameAtOnce, parts.length, async () => {
-        while (next < parts.length && !stop) await ask(parts[next++], 3);
-      });
-      const stopped = stop as 'unreachable' | 'failed' | null;    // set by the parts as they ran
-      if (stopped) for (const p of parts.slice(next)) lost.lose(p.mine, stopped);
+      const next = await pullParts(parts, (part) => ask(part, 3), () => !stop);
+      const stopped = stop as 'unreachable' | 'failed' | null;
+      loseUnaskedComparisons(lost, parts.slice(next), stopped);
       // items not compared are said to be so for the likelier of the two reasons, and listed, so they can be asked about again
       const items = lost.size;
       const kind = lost.kind();
@@ -3277,9 +3292,9 @@ export function nodeAi(o: AiOptions) {
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
         const sort = issuesListSorter({ ...i, points, fast, budget, limit: inLimit(fast) }, sorted, askIssueSort);
-        if (!await allAsked(control.limits.sameAtOnce, parts, (part) => sort(part, 3))) {
+        if (!await allAsked(parts, (part) => sort(part, 3))) {
           const left = 'Points of the list were left out of the replies, even when asked about a few at a time.';
-          return fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
+          return stoppedNow() ?? fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
         }
       } catch (e) { return failure(e, UNREAD_REPLY); }
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });
@@ -3809,11 +3824,11 @@ export function nodeAi(o: AiOptions) {
       }));
       const awayByItem = new Map<string, ReadonlySet<string>>();
       const check: Parameters<typeof readChecklistHandfuls>[2]['check'] = (part, using, earlier) =>
-        checkHandful(part, sentOf(dealId, using), {
+        withCheckItems(part, () => checkHandful(part, sentOf(dealId, using), {
           model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
           earlier, earlierSent, attempt: options.attempt,
           priorReads: options.attempt.requireOwnSurvivor ? readFor : undefined,
-        }, planned, sourceLosses());
+        }, planned, sourceLosses()));
       const receipt = options.attempt.onReplyLoss === 'withhold' ? new Map<string, Set<string>>() : undefined;
       const remember = (part: ChecklistItem[], seen: NonNullable<Checked>) => {
         if (receipt) appendChecklistReceipt(receipt, seen.readFor);
@@ -4020,8 +4035,9 @@ export function nodeAi(o: AiOptions) {
     const search = async (items: ChecklistItem[], routed?: ReadonlyMap<string, ReadonlySet<string>>) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
       const recovery = routed && snapshotChecklistPlacement(routed, readFor);
-      await askInOrder(batches(items), (part) => checkBatch(agentRun, part),
-        (part, out) => place(part, out, recovery), o.gate, true);
+      await askInOrder(batches(items), (part) =>
+        withCheckItems(part, () => checkBatch(agentRun, part)),
+        (part, out) => place(part, out, recovery), o.gate);
     };
     const selection = {
       named, baselineIds, standardOwn, requiredPlaceIds, legacyStandardHolds, requiredCheckIds, width, round,
@@ -4157,9 +4173,11 @@ export function nodeAi(o: AiOptions) {
       const searchable = open.filter((it) => !named.get(it.id)?.length);
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
       // agent runs go together, up to `limits.modelAtOnce`; each is judged in order (askInOrder.ts, #1996)
-      await askInOrder(batches(searchable), (part) => checkBatch(agentRun, part), async (part, out) => {
+      await askInOrder(batches(searchable), (part) =>
+        withCheckItems(part, () => checkBatch(agentRun, part)),
+      async (part, out) => {
         for (const it of part) reportGlance(it, out.get(it.id)!, judge, markUnlabeled);
-      }, o.gate, true);
+      }, o.gate);
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
       return { looks, write: async () => { for (const w of writes) await w(); } };
     };
@@ -6017,8 +6035,9 @@ export function nodeAi(o: AiOptions) {
 
   // every entry that can ask a model is one run in the usage log
   const dealOf = (a: unknown) => (typeof a === 'string' ? a : (a as { dealId?: string } | null | undefined)?.dealId);
-  const asRun = <A, R>(run: string, go: (a: A) => Promise<Result<R>>) => (a: A): Promise<Result<R>> =>
-    settled(() => logged(run, dealOf(a), () => go(a)));
+
+  const asRun = <A, R>(run: string, go: (a: A) => Promise<Result<R>>, subject?: (a: A) => string) =>
+    (a: A): Promise<Result<R>> => settled(() => logged(run, dealOf(a), () => go(a), subject?.(a)));
   const inTurn = <A, R>(go: (a: A) => Promise<R>) => (a: A): Promise<R> => inLane(dealOf(a) ?? '', () => go(a));
   /** the entries other parts of this file call as the app does: hearing responses is claimed across PCs and takes its turn in the lane */
   const entries = {
@@ -6043,18 +6062,24 @@ export function nodeAi(o: AiOptions) {
   return {
     ...service, ...extras,
     // These commands ask models too, but do not use the separate run totals in the usage log.
-    addresses: fencedCommand(service.addresses!),
-    askedAlready: fencedCommand(service.askedAlready!),
-    suggestQuestion: fencedCommand(service.suggestQuestion!),
-    reword: fencedCommand(service.reword!),
-    matchWorkstreams: fencedCommand(service.matchWorkstreams!),
-    readList: fencedCommand(service.readList!),
-    phrase: fencedCommand(service.phrase!),
-    sameMeaning: fencedCommand(service.sameMeaning!),
+    addresses: tracedCommand('addresses', service.addresses!),
+    askedAlready: tracedCommand('askedAlready', service.askedAlready!),
+    suggestQuestion: tracedCommand('suggestQuestion', service.suggestQuestion!),
+    reword: tracedCommand('reword', service.reword!),
+    matchWorkstreams: tracedCommand('matchWorkstreams', service.matchWorkstreams!),
+    readList: tracedCommand('readList', service.readList!),
+    phrase: tracedCommand('phrase', service.phrase!),
+    sameMeaning: tracedCommand('sameMeaning', service.sameMeaning!),
     keyInformation: asRun(KEY_INFORMATION, keyInformationReader({
       hasDocuments: (id) => o.docs.records(id).length > 0, models, read, fit: fitConfirmed,
     })),
-    answer: asRun('answer', service.answer), draft: asRun('draft', service.draft), reassess: asRun('reassess', service.reassess), dealBrief: asRun('dealBrief', service.dealBrief), memo: asRun('memo', service.memo!), layout: asRun('layout', service.layout!), issuesList: asRun('issuesList', service.issuesList!),
+    answer: asRun('answer', service.answer),
+    draft: asRun('draft', service.draft, ({ questionId }) => questionId),
+    reassess: asRun('reassess', service.reassess, ({ findingId }) => findingId),
+    dealBrief: asRun('dealBrief', service.dealBrief),
+    memo: asRun('memo', service.memo!),
+    layout: asRun('layout', service.layout!),
+    issuesList: asRun('issuesList', service.issuesList!, ({ doc }) => doc.docId),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses
     firstPass: entries.firstPass,
     checkAll: (input: Parameters<typeof extras.checkAll>[0]) =>
@@ -6093,6 +6118,8 @@ export function nodeAi(o: AiOptions) {
     },
     /** the runs logged on this PC, and any that could not be written there */
     usageLog: costs.read,
+    jobs: jobsFor(o.gate),
+    async callLog(filter?: CallFilter) { return calls?.read(filter) ?? []; },
     /** every call made since the app started, by what it was for and which model took it */
     usage: costs.totals,
     /** resolves when the documents of a deal that were waiting to be described have been */

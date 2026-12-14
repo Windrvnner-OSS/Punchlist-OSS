@@ -1350,8 +1350,8 @@ describe('what a document is', () => {
 
 
 
-  it.each([1, 3, 8])('describes %i documents at the same time, as limits.describeAtOnce says', async (atOnce) => {
-    describing.atOnce = atOnce;
+  it.each([1, 3, 8])('describes %i documents at the same time, as limits.modelAtOnce says', async (atOnce) => {
+    describing.modelAtOnce = atOnce;
     const many = Array.from({ length: 24 }, (_, i) => bare(doc(200 + i, `Agreement ${i}.pdf`), 'lender'));
     const recs = { d1: many };
     const opts = { describes: true as const };
@@ -1367,7 +1367,7 @@ describe('what a document is', () => {
     val(await s.ai.answer(ask('Lender?'))); await s.ai.described('d1');
     expect(s.describeCalls.length).toBeGreaterThanOrEqual(8);
     expect(most).toBe(atOnce);
-    describing.atOnce = 4;
+    describing.modelAtOnce = 4;
   });
 
   it('keeps all 3,000 search terms without asking for a maximum', async () => {

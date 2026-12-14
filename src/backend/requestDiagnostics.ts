@@ -3,6 +3,7 @@ import { inspect, types } from 'node:util';
 import { secretSpellings, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { recordTransportRetry } from './callTrace';
 
 export interface RequestIdentity {
   provider?: string;
@@ -161,5 +162,7 @@ function diagnosticCopy(value: object, secrets: string[]): object {
 /** A recovered failure never reaches the call's outer model-error tagging. Tag it before recording it. */
 export function noteRequestRetry(error: unknown, identity: RequestIdentity, secrets: string[] = []): void {
   const diagnostic = typeof error === 'object' && error !== null ? error : new Error(errorText(error));
-  noted(redactedCause(diagnostic, secrets, identity), 'retrying a model request');
+  const safe = redactedCause(diagnostic, secrets, identity);
+  recordTransportRetry(safe);
+  noted(safe, 'retrying a model request');
 }

@@ -1,3 +1,5 @@
+import { callLog } from '../backend/callLog';
+import { openNodeFolder } from '../backend/nodeFolder';
 import { randomUUID } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import os from 'node:os';
@@ -16,7 +18,7 @@ import { markedStart, releaseAfterFailure } from './hostFailureRelease';
 import { clearStarting, hostEventLog, reportFolderSwitch, type HostEventLog } from './hostLog';
 import { hostLifecycle } from './processLifecycle';
 import { configuredAccount, hostAccount } from './hostAccount';
-import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
+import { hostKeyProbe, hostModelOptions, hostService, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
@@ -182,6 +184,7 @@ interface BackendStart {
 async function startBackend(o: BackendStart) {
   const { install, real, machine, holder } = o;
   const { localPath, workPath, libreOfficeProfile } = install.places();
+  const calls = callLog(openNodeFolder(localPath));
   useOwnTempFolder(path.join(workPath, 'temp'));
   return resultValue(await startHost({
     install,
@@ -195,7 +198,7 @@ async function startBackend(o: BackendStart) {
         ...(real ? { machineId: machine.id } : {}),
         ...(machine.owner ? { machine: () => machine.owner } : {}),
         ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
-        ...hostModelOptions(holder, convert),
+        ...hostModelOptions(holder, convert, hostService(holder, convert, real, calls)),
         meaning: hostMeaning(localPath),
         convert,
       };

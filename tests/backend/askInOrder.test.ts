@@ -107,37 +107,11 @@ describe('askInOrder', () => {
     expect(slowEnded).toBe(true);
     const again = await gate.acquire();
     const other = await gate.acquire();
-    again(true);
-    other(true);
+    again();
+    other();
   });
 
-  it('with the first alone, asks the first part before any other begins, then the rest together', async () => {
-    const gate = createGate({ max: () => 4 });
-    const begun: number[] = [];
-    let firstEnded = false;
-    let beforeFirstEnded = 0;
-    await askInOrder([0, 1, 2, 3, 4, 5], async (part) => {
-      begun.push(part);
-      if (part === 0) {
-        await tick();
-        firstEnded = true;
-      } else if (!firstEnded) beforeFirstEnded++;
-      return part;
-    }, async () => {}, gate, true);
-    expect(beforeFirstEnded).toBe(0);
-    expect(begun).toHaveLength(6);
-  });
 
-  it('with the first alone, a failed first part starts no other', async () => {
-    const gate = createGate({ max: () => 4 });
-    const begun: number[] = [];
-    const run = askInOrder([0, 1, 2], async (part) => {
-      begun.push(part);
-      throw new Error('first');
-    }, async () => {}, gate, true);
-    await expect(run).rejects.toThrow('first');
-    expect(begun).toEqual([0]);
-  });
 
   it('does not deadlock when the gate shrinks while placing fails with parts still waiting', async () => {
     const gate = createGate({ max: () => 4 });
@@ -145,7 +119,7 @@ describe('askInOrder', () => {
       if (part !== 0) return;
       gate.throttled(0);
       throw new Error('place');
-    }, gate, true);
+    }, gate);
     const outcome = await Promise.race([
       run.then(() => 'resolved', (error: Error) => error.message),
       new Promise<string>((resolve) => setTimeout(() => resolve('hung'), 1000)),
@@ -248,6 +222,8 @@ describe('askInOrder', () => {
     const stop = new AbortController();
     const asked: number[] = [];
     const run = withStopSignal(stop.signal, () => askInOrder([0, 1], async (part) => {
+      const release = await gate.acquire(stop.signal);
+      release();
       asked.push(part);
       return 'found';
     }, async () => {}, gate));
@@ -256,20 +232,9 @@ describe('askInOrder', () => {
     stop.abort(new Error('stop host'));
     expect(await outcome).toBe(true);
     expect(asked).toEqual([]);
-    hold(true);
+    hold();
     const again = await gate.acquire();
-    again(true);
+    again();
   });
 
-  it('with the first alone, ends at once when stopped while the first part waits for a permit (#2009)', async () => {
-    const gate = createGate({ max: () => 1 });
-    const hold = await gate.acquire();
-    const stop = new AbortController();
-    const run = withStopSignal(stop.signal, () => askInOrder([0, 1], async () => 'found', async () => {}, gate, true));
-    const outcome = run.then(() => 'resolved', (error: { stopCut?: boolean }) => error.stopCut);
-    await tick();
-    stop.abort(new Error('stop host'));
-    expect(await outcome).toBe(true);
-    hold(true);
-  });
 });

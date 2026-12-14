@@ -146,9 +146,16 @@ it('keeps 501 usable risk groups beside one non-text title and logs the rejected
       title: index === 250 ? ['Approval still pending', 42] : `Grouped risk ${index}`,
       findings: [id],
     })),
-  }));
+  }), new Mem());
   await seedMany(s.repo, 502);
   const { risks } = val(await s.ai.memo('d1'));
+  const rows = await s.ai.callLog();
+  expect(rows).toHaveLength(s.rates.length + s.groups.length + s.sums.length);
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) expect(row).toMatchObject({ step: 'memo', agent: 'memo' });
+  expect(rows).toContainEqual(expect.objectContaining({
+    item: expect.arrayContaining(['f_01HZZZZZZZZZZZZZZZZZZZ0000']),
+  }));
   expect(s.groups).toHaveLength(1);
   expect(risks?.filter(({ title }) => title.startsWith('Grouped risk '))).toHaveLength(501);
   expect(s.failures.lines).toContainEqual(expect.objectContaining({

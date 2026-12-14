@@ -420,6 +420,8 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `limits.inputTokens` | The most tokens one request may send, documents included (default 180,000). Keep it below the models' context window, less the output limit. The app does not check this. |
 | `debug.failureLog` | Keep a debugging log on this PC with the error text reported by model calls (default on). Read it with `failures`. |
 | `debug.failureLogBytes` | Most the failure log holds, in UTF-8 bytes (default 20,000,000). The oldest files go first. |
+| `debug.callLog` | Keep model call details and rejected replies on this PC (default on). Read them with `calls`. |
+| `debug.callLogBytes` | Most the model call log holds, in bytes (default 20,000,000). The oldest files go first. |
 | `debug.usageLog` | Keep the token usage log on this PC (default on). Read it with `usage`. |
 | `debug.usageLogBytes` | Most the usage log holds, in bytes (default 20,000,000). The oldest files go first. |
 | `debug.hostLogBytes` | Most the log files of ended hosts hold, in bytes (default 20,000,000). Oldest go first. |

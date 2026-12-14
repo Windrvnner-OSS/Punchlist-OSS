@@ -17,6 +17,8 @@ import type { QaLogFiles } from './qaLogs';
 import type { FailureLog } from './failures';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
+import type { JobRunner } from './jobs';
+import type { CallFilter, CallLogEntry } from './calls';
 import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
 import type { Repository } from './repository';
@@ -48,6 +50,8 @@ export type ResponsesChecked = {
 export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
 
 export interface AiService {
+  jobs: JobRunner;
+  callLog(filter?: CallFilter): Promise<CallLogEntry[]>;
   usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
   rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocuments>>;
