@@ -70,7 +70,7 @@ describe('the unresolved actions on a deal of 2,000 questions', () => {
     expect(preview.out).toEqual([unphrased]);
     const draftable = targets.filter((point) => point !== unphrased && point.what !== ALPHA);
     expect(preview.points).toEqual(draftable.map((point) => ({
-      key: point.key, text: phrased(point.what), workstream: point.workstream, kind: point.kind,
+      key: point.key, text: phrased(point.what), workstream: point.workstream, kind: point.kind, need: point.need,
     })));
     const alpha = targets.find((point) => point.what === ALPHA)!;
     const covering = questions(store, dealId).find((q) => q.text === COVERING)!;

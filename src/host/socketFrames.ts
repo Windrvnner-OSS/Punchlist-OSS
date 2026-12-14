@@ -34,6 +34,8 @@ const publicHostHello = z.strictObject({
   kind: z.literal('publicHostHello'),
   ...helloIdentity,
   epoch: z.string().min(1),
+  /** #1958: the host's build (`hostBuildId`), so a client can tell a host left running from another build */
+  build: z.string().min(1),
   proof: proofBytes,
 });
 export type PublicHostHello = z.infer<typeof publicHostHello>;

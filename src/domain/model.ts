@@ -79,9 +79,14 @@ export const Folder = z.object({
   files: z.number().int().nonnegative().describe('How many files the folder holds'),
   size: z.string().describe('The folder\'s size as shown, such as "1.2 GB"'),
   indexed: z.number().int().nonnegative().default(0).describe('How many of its files are indexed'),
+  unread: z.number().int().nonnegative().optional().describe('How many of its files could not be read (#428)'),
   reviewed: z.number().int().nonnegative().default(0).describe('How many of its files have been reviewed'),
 });
 export type Folder = z.infer<typeof Folder>;
+
+/** #428: the files a run is through with: indexed, or tried and not readable (they are read again later, #427). */
+export const handledFiles = (folder: Pick<Folder, 'indexed' | 'unread'>): number =>
+  folder.indexed + (folder.unread ?? 0);
 
 export const UnreadLogRow = z.object({
   row: z.number().int().positive().describe('The row number in the worksheet, counted from one'),

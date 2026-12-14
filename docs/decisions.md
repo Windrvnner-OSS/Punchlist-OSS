@@ -317,6 +317,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Checklist gaps show linked Q&A responses. An answer that fully settles a gap records a response citation in
   its resolved mark. The mark shows as `person` and counts for approved `close settled`. `mark items` keeps a
   source or unresolved reason, with Clear and Undo (#2).
+- A resolved mark that cites a response records the response it settled on. If that response is changed or
+  withdrawn, the mark stays recorded and shows `response changed since marked` or `source no longer present`, the
+  item stands as a gap, `close settled` does not offer its questions, and a new answer is judged again (#2).
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
 - Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
   accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.
@@ -461,6 +464,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Wide Standard work reads its surviving selected files when a selection loss is known before the ask,
   and names the exact loss (#417).
 - Decision: Standard work keeps readable peer selections when another selected file is unavailable (#417).
+- Decision: A host reports the build it runs in its hello; a command that finds a host from another build stops it
+  and starts its own (#1958).
+- Decision: A folder's `indexed` count holds only the files indexed. A file tried and not readable is counted in
+  `unread`. A run is through with a folder when `indexed + unread` reaches its files, and an unreadable file is still
+  read again by later runs (#428, #427).
 - Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
 - Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,
   without retrying on a reduced set (#417).
@@ -863,7 +871,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   a temporary hold until real reply sizes are measured (#1079).
 - For deal document analysis, send PDFs whole so the model can read the pages directly. PDF checklist uploads are
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
-  the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
+  the fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
+- Decision: The advisor-report read does this (#49): a PDF refused as too long is cut in code into sections, each is read in
+  turn, a citation counts its pages in the whole report, and an issue raised in the pages two sections share is one
+  finding.
 - Decision: A scanned PDF is sent to the model when the model or service can read it (#1661). No text is
   extracted from page images in the app. A word search keeps a document whose local text is empty, since no words can
   rule it out.

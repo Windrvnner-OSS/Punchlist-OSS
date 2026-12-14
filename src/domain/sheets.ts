@@ -402,6 +402,8 @@ function sheetFormat(name: string) {
 }
 
 export const isSheetName = (name: string): boolean => sheetFormat(name) !== undefined;
+/** A .csv is plain text with one sheet, named `CSV_SHEET`. */
+export const isCsvName = (name: string): boolean => sheetFormat(name)?.workbook === false;
 export const isWorkbookName = (name: string): boolean => sheetFormat(name)?.workbook === true;
 export const isWritableLogName = (name: string): boolean => sheetFormat(name)?.writable === true;
 export const writableLogFormats = Object.entries(spreadsheetFormats)

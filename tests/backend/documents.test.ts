@@ -702,7 +702,8 @@ describe('documents on real folders', () => {
     const { root, vdr } = room(); put(vdr, '01 Legal/Locked.docx', 'protected'); put(vdr, '01 Legal/Broken.pdf', 'not a pdf at all');
     const a = pc(root, 'office'); const p = await indexAll(a, vdr);
     expect(p.log).toEqual(['Indexed 5 files', '2 files could not be turned into pages and were not indexed: 01 Legal/Broken.pdf, 01 Legal/Locked.docx']);   // and it says which
-    expect(p.folders).toMatchObject([{ files: 7, indexed: 7, reviewed: 0 }]);                                                  // every file was dealt with, so there is nothing to resume
+    // the two it could not read are tried, not indexed, so there is nothing to resume
+    expect(p.folders).toMatchObject([{ files: 7, indexed: 5, unread: 2, reviewed: 0 }]);
     expect(a.docs.records('d1').map((r) => r.name)).not.toContain('Locked.docx'); expect(a.docs.records('d1').length).toBe(5); expect(a.work()).toEqual([]);
     // with no converter on this PC, a Word file is one of those; PDFs and spreadsheets are not
     const b = pc(tmp(), 'bare', new StandInService(), { convert: null, folders: [vdr] });

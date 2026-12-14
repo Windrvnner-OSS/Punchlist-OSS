@@ -4,7 +4,9 @@ import { QuestionId } from '../../domain/model';
 import { fail, notFound, ok, rejected, type Result } from '../../domain/result';
 import { defineAction } from '../action';
 import { ApplyItemResolution, resolutionItem, resolutionQuestion } from '../commands/itemResolution';
+import { responseSource } from '../itemStanding';
 import { settled } from '../settled';
+import type { State } from '../state';
 import type { Store } from '../store';
 import { dealField, readDeal } from './reads';
 
@@ -19,7 +21,9 @@ const inputSchema = z.strictObject({
   reason: z.string().optional().describe('The reason the item remains unresolved'),
 });
 
-function selectedResolution(input: z.infer<typeof inputSchema>): Result<ItemResolution | undefined> {
+function selectedResolution(
+  input: z.infer<typeof inputSchema>, questions: State['questions'],
+): Result<ItemResolution | undefined> {
   const { status, docId, page, questionId, note, reason, itemId } = input;
   const sources = [docId, questionId, note].filter((value) => value !== undefined);
   const invalid = (message: string) => fail(rejected(message, itemId));
@@ -36,7 +40,11 @@ function selectedResolution(input: z.infer<typeof inputSchema>): Result<ItemReso
     return invalid('Give a positive page number with a document ID');
   }
   if (docId?.trim()) return ok({ status, source: { kind: 'document', docId, ...(page !== undefined && { page }) } });
-  if (questionId) return ok({ status, source: { kind: 'response', questionId } });
+  if (questionId) {
+    const question = questions[questionId];
+    if (!question) return fail(notFound('Question not found', questionId));
+    return ok({ status, source: responseSource(question) });
+  }
   if (note?.trim()) return ok({ status, source: { kind: 'note', text: note } });
   return invalid('Give a nonblank document ID or note');
 }
@@ -58,10 +66,11 @@ export const MarkItems = defineAction({
   input: inputSchema,
   async run(store, input) {
     const { dealId, itemId } = input;
-    const mark = selectedResolution(input);
-    if (!mark.ok) return mark;
+    // The deal is loaded first: a response's mark is read from the question, which is there once its deal is.
     const deal = await readDeal(store, dealId);
     if (!deal.ok) return deal;
+    const mark = selectedResolution(input, store.get().questions);
+    if (!mark.ok) return mark;
     const item = resolutionItem(store.get(), dealId, itemId);
     if (!item.ok) return item;
     const source = mark.value?.status === 'resolved' ? mark.value.source : undefined;
