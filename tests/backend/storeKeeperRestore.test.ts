@@ -300,3 +300,34 @@ describe('what a job is given', () => {
     expect(local.files.size).toBe(1);
   });
 });
+
+describe('a copy another PC uploaded is used only once the service has processed it (#411)', () => {
+  it('is waited for, then used', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const waited: string[] = [];
+    svc.ready = async (fileId) => { waited.push(fileId); };
+    const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+    expect((await keeper.ensure([doc(1)]))[id(1)]).toBe(theirs);
+    expect(waited).toEqual([theirs]);
+    await keeper.ensure([doc(1)]);
+    expect(waited).toEqual([theirs]);                        // asked about once: it was used since
+  }));
+
+  it('is not used while the service has not processed it: the file is uploaded again', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    svc.ready = async () => { throw new Error('The service was still processing the file.'); };
+    const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+    const got = (await keeper.ensure([doc(1)]))[id(1)];
+    expect(got).not.toBe(theirs);
+    expect(notes.some(({ text }) => text.includes('still processing'))).toBe(true);
+  }));
+
+  it('is not asked about for a file this keeper uploaded', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const waited: string[] = [];
+    svc.ready = async (fileId) => { waited.push(fileId); };
+    await keeper.ensure([doc(1)]);
+    await keeper.ensure([doc(1)]);
+    expect(waited).toEqual([]);
+  }));
+});

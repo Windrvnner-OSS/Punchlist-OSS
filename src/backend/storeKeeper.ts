@@ -116,7 +116,7 @@ export class StoreKeeper {
   private clock: () => string;
   /** `recheckMs`: how long what this PC remembers of the store is trusted before the store is asked again (another PC may have changed it) */
   constructor(
-    private svc: Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook'>,
+    private svc: Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook' | 'ready'>,
     private local: Folder,
     opts: { limit?: number; clock?: () => string; recheckMs?: number } = {},
   ) {
@@ -296,6 +296,7 @@ export class StoreKeeper {
       if (excluded && !eligible.length) return {};
       for (const doc of eligible) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
+      await this.settlePeerCopies(eligible, model);
       const present = await presentWanted(eligible,
         (doc) => !doc.confirmAtDispatch || !this.kept.has(this.key(doc)), missing);
       const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(this.key(doc))).map((doc) => doc.docId));
@@ -313,6 +314,25 @@ export class StoreKeeper {
       return this.recordUses(await this.readyToUse(want, uploaded, pending.length > 0, missing), uploaded);
     }, !!onFailure);
   }
+  /**
+   * A copy another PC uploaded, not used here yet, may still be processing: it is waited for, and one the service
+   * could not process is forgotten (it is not ours to remove) so the document is uploaded here (#411).
+   */
+  private async settlePeerCopies(docs: WantedDoc[], model?: string): Promise<void> {
+    for (const doc of docs) {
+      const key = this.key(doc);
+      const kept = this.kept.get(key);
+      if (!kept || kept.usedAt !== '' || !this.svc.ready) continue;
+      try {
+        await this.providerCall(() => this.svc.ready!(kept.fileId), model);
+      } catch (error) {
+        noted(error, 'waiting for a copy another PC uploaded to be processed');
+        this.kept.delete(key);
+        this.dirty = true;
+      }
+    }
+  }
+
   /** An await for another upload must not authorize stale reuse of an already-uploaded copy. */
   private async readyToUse(
     wanted: Map<string, WantedDoc>, uploaded: Set<string>, waited: boolean, missing?: WantedMissing,

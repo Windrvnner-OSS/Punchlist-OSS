@@ -378,6 +378,15 @@ export function northService(o: NorthOptions): NorthService {
       await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
       return uploaded.id;
     },
+    /** wait until the file status reads "processed" (another PC's upload may still be processing) */
+    async ready(fileId) {
+      const path = `/v1/files/${encodeURIComponent(fileId)}`;
+      const poll = async () => {
+        await retryWaitFor(undefined, o.sleep)(o.pollMs ?? 1000);
+        return call<UploadedFile>('GET', path);
+      };
+      await waitForProcessing(await call<UploadedFile>('GET', path), fileId, processWait(o), poll);
+    },
     async remove(fileId) {
       const path = `/v1/files/${encodeURIComponent(fileId)}`;
       // the reference's DeleteFileResponse is `{id, deleted}`: `deleted: false` is a file still held, not ignored

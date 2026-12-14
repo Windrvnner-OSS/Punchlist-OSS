@@ -686,8 +686,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   section or workbook range, or an issues-list preview's kept file). When a call is answered 404 and the service's list
   no longer holds a file the job was given, the file is read again from that source, checked to be the same file, and
   uploaded again, and the call is repeated once. This works whoever took the file out and whatever id it has had; the
-  note ends with the job and nothing is saved or capped for it. A copy another PC uploaded is not reused until this PC
-  uploaded one itself. The caller keeps the ids it was given: a later call that holds them is answered 404 again and put
+  note ends with the job and nothing is saved or capped for it. A copy another PC uploaded is not reused by a
+  recovery. Before this PC first uses such a copy it waits until the service reports it processed, and uploads the file
+  itself if the service could not process it. The caller keeps the ids it was given: a later call that holds them is answered 404 again and put
   back from the store's list without another upload. A file lost from a kept conversation's earlier turns is not
   recovered. (#411)
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
