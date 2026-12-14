@@ -5,6 +5,7 @@
  */
 import { copiedFields } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { requireRunningChecklist } from './checklistRunState';
 import type { ModelService } from './service';
 import type { StoreKeeper } from './storeKeeper';
 
@@ -18,17 +19,52 @@ export function isFileMissing(error: unknown): boolean {
   return status === 404 && code !== 'gone';
 }
 
+/** a failure of the service (an outage, a refusal) names its status or code; a source that cannot be read does not */
+const isClassified = (error: unknown): boolean => {
+  const { status, code, retryable } = (error ?? {}) as Record<string, unknown>;
+  return status !== undefined || code !== undefined || retryable !== undefined;
+};
+
+/** the id the service knows a model tier by, for a note; the tier itself when the service names none */
+async function modelId(service: ModelService, model: string): Promise<string> {
+  try {
+    const id = ((await service.models()) as Record<string, unknown>)[model];
+    return typeof id === 'string' ? id : model;
+  } catch (error) {
+    noted(error, 'listing the models to name the one of a recovered call');
+    return model;
+  }
+}
+
 const KEPT_FIELDS = ['providerCode', 'retryable', 'retryAfterMs', 'text', 'upload'] as const;
 
 /** The error that ends the call, its classification and fields kept, with the first refusal beside it. */
-function alongside(what: string, first: unknown, last: unknown): Error {
-  const fields = (last ?? {}) as Record<string, unknown>;
+function alongside(what: string, first: unknown, last: unknown, classifiedBy: unknown = last): Error {
+  const fields = (classifiedBy ?? {}) as Record<string, unknown>;
   const present = KEPT_FIELDS.filter((key) => fields[key] !== undefined);
   const kept = Object.fromEntries(present.map((key) => [key, fields[key]]));
-  return Object.assign(new AggregateError([first], what, { cause: last }), copiedFields(last), kept);
+  return Object.assign(new AggregateError([first], what, { cause: last }), copiedFields(classifiedBy), kept);
 }
 
 type Files = { files?: string[]; model: string };
+
+/** upload the files the service lost again; the ids to send now, or the error that ends the call */
+async function filesPutBack(
+  input: Files & { files: string[] }, error: unknown, keeper: Pick<StoreKeeper, 'restore'>,
+): Promise<string[]> {
+  let restored: Map<string, string>;
+  try {
+    restored = await keeper.restore(input.files, input.model);
+  } catch (restoreError) {
+    // the restore error ends the call (an outage is an outage), the refusal that led to it stays beside it
+    const classifiedBy = isClassified(restoreError) ? restoreError : error;
+    throw alongside('The file the service lost could not be uploaded again', error, restoreError, classifiedBy);
+  }
+  const files = input.files.map((id) => restored.get(id) ?? id);
+  // nothing to put back (the lost file is not a document of the store): the service's own answer stands
+  if (files.every((id, i) => id === input.files[i])) throw error;
+  return files;
+}
 
 export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper, 'restore'>): ModelService {
   /** run the call; if the service lost a file it sends, put the files back and run it again, once */
@@ -37,20 +73,11 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
       return await run(input);
     } catch (error) {
       if (!input.files?.length || !isFileMissing(error)) throw error;
-      let restored: Map<string, string>;
-      try {
-        restored = await keeper.restore(input.files, input.model);
-      } catch (restoreError) {
-        throw alongside('The file the service lost could not be uploaded again', restoreError, error);
-      }
-      const files = input.files.map((id) => restored.get(id) ?? id);
-      // nothing to put back (the lost file is not a document of the store): the service's own answer stands
-      if (files.every((id, i) => id === input.files![i])) throw error;
-      // the job's later calls, and a retry of this one, start from the files now in the store
-      input.files.splice(0, input.files.length, ...files);
+      const files = await filesPutBack(input as Files & { files: string[] }, error, keeper);
+      requireRunningChecklist();
       try {
         const answer = await run({ ...input, files });
-        noted(error, 'a file the service lost was uploaded again');
+        noted(error, `a file the service lost was uploaded again (model ${await modelId(service, input.model)})`);
         return answer;
       } catch (second) {
         throw alongside('The call failed again after the file was uploaded again', error, second);

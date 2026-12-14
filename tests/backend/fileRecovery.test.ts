@@ -8,6 +8,8 @@ import { Mem } from './reviewKit';
 import { inJobFiles } from '../../src/backend/issuedFiles';
 import { errorText } from '../../src/domain/result';
 import { curable } from '../../src/backend/retry';
+import { checklistRun } from '../../src/backend/checklistRunState';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
 const id = (n: number) => `doc_${String(n).padStart(24, '0')}`;
@@ -18,7 +20,9 @@ const doc = (n: number) => ({
 /** what can be read again now: the documents by id; a document not listed is gone from its folder */
 const readable = new Map<string, ReturnType<typeof doc>>();
 let close: (() => Promise<void>) | undefined;
-afterEach(async () => { await close?.(); close = undefined; });
+const notes: ErrorNote[] = [];
+installErrorNotes((note) => notes.push(note));
+afterEach(async () => { await close?.(); close = undefined; notes.length = 0; });
 
 async function setUp() {
   const north = await northStandIn({ answer: (_b, files) => `read ${files.map((f) => f.filename).join(',')}` });
@@ -104,17 +108,55 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(errorText(error)).toContain('Second refusal.');
   }));
 
-  it('later calls of the job and a retry of the same call start from the files put back', () => inJobFiles(async () => {
+  it('the call keeps its own ids; a later call holding them is put back with no upload', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
     const files = [old];
     await svc.complete({ model: 'fast', prompt: 'a', files });
-    expect(files).not.toEqual([old]);
-    const refused = north.faults.length;
+    expect(files).toEqual([old]);                       // every holder of the old id keeps one id, none is half changed
+    const stored = north.files.size;
     await svc.complete({ model: 'fast', prompt: 'b', files });
-    expect(north.faults.length).toBe(refused);
-    expect(north.chats.map((c) => c.file_ids)).toEqual([files, files]);   // the second call was not refused first
+    expect(north.files.size).toBe(stored);
+    expect(north.chats).toHaveLength(2);
+  }));
+
+  it('a checklist round stopped while the file was put back is not asked again', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    const stop = { keep() {}, refusal: undefined as Error | undefined };
+    const restore = keeper.restore.bind(keeper);
+    keeper.restore = async (...a) => {
+      const restored = await restore(...a);
+      stop.refusal = new Error('Round stopped.');
+      return restored;
+    };
+    const error = await checklistRun.run(stop, () => svc.complete({ model: 'fast', prompt: 'q', files: [old] }))
+      .catch((e: Error) => e);
+    expect(error).toBe(stop.refusal);
+    expect(north.chats).toHaveLength(0);
+  }));
+
+  it('an outage while the file is put back is classified as the outage, with the refusal beside it', async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    keeper.restore = async () => { throw Object.assign(new Error('Service unreachable.'), { code: 'unreachable' }); };
+    const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
+    expect(error).toMatchObject({ code: 'unreachable' });
+    expect(error).not.toHaveProperty('status', 404);
+    expect(errorText(error)).toContain('Service unreachable.');
+    expect(errorText(error)).toContain('FILE_NOT_FOUND');
+  });
+
+  it('a refusal that was put right is noted with the model id', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    await svc.complete({ model: 'fast', prompt: 'q', files: [old] });
+    const note = notes.find(({ what }) => what.startsWith('a file the service lost was uploaded again'));
+    expect(note?.what).toContain('model-fast');
   }));
 
   it('repeats only once: a second miss is raised', () => inJobFiles(async () => {
