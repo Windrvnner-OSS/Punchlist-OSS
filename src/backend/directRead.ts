@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { OfficeAnnotationReadError, officeText } from './officeText';
 import { UnzipTooLarge } from './zipParts';
-import { topWords } from './words';
+import { mostUsed } from './words';
 import { countWords, type WordIndex } from './wordIndex';
 import { noted } from '../ports/errorNotes';
 
@@ -27,12 +27,14 @@ export function readDirect(
   try {
     const text = officeText(fs.readFileSync(src), name);
     const searchable = text.extra ? `${text.text}\n${text.extra}` : text.text;
-    fileRead.words = topWords(searchable);
+    // One count serves the index and the most used words (#2275).
+    const counted = countWords(searchable, text.first);
+    fileRead.words = mostUsed(counted.counts);
     // Counts from the package remain available even when an older record already has PDF pages (#1780, #1781).
     if (text.comments) fileRead.comments = text.comments;
     if (text.notes) fileRead.notes = text.notes;
     if (text.tracked && fileRead.pages === undefined) fileRead.tracked = text.tracked;
-    index?.add(dealId, docId, countWords(searchable, text.first));
+    index?.add(dealId, docId, counted);
     onText?.(text.units);
     return true;
   } catch (error) {
