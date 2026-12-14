@@ -90,6 +90,8 @@ export type Call = {
   system?: string;
   prompt: string;
   files: { id: string; name: string; text: string }[];
+  /** the chat's earlier messages, when the conversation this call starts was sent them */
+  earlier?: { role: 'me' | 'ai'; text: string }[];
 };
 
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
@@ -141,6 +143,8 @@ type SetupMore = Partial<AiOptions> & {
   pageText?: AiDocs['pageText'];
   wanted?: AiDocs['wanted'];
   talks?: boolean;
+  /** the stand-in service compacts conversations on its own side */
+  compaction?: 'server';
 };
 /** The AI under test on the stand-in ports: its repository, the traces it announces, and a counter for new ids. */
 function nodeAiFor({ svc, docs, keeper, usage, options }: {
@@ -251,6 +255,7 @@ export function setup(
     deckComments,
     pageText,
     talks = false,
+    compaction,
     ...options
   } = more;
   const routes = [
@@ -268,6 +273,7 @@ export function setup(
   });
   // Most tests use a service that keeps no conversations.
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
+  svc.compaction = compaction;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = docsFor(recs, {
     describes, wordIndex, changes, notes, deckComments, pageText, wanted: more.wanted, clock: more.clock,

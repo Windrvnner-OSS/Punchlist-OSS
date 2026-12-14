@@ -2,7 +2,7 @@
 
 /**
  * The kept conversation a call carries on, or a new one that is not kept yet: an adapter keeps it once its first
- * turn is whole. One the service no longer holds is `gone`, and the app carries on in a new one with the transcript.
+ * turn is whole. One the service no longer holds is `gone`, and the app carries on in a new one told the earlier chat.
  */
 export function openTalk<T>(
   talks: Map<string, T>,

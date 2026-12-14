@@ -734,7 +734,6 @@ describe('a kept conversation', () => {
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(one.thread).toMatchObject({ id: 'conv_1', model: 'thorough' });
     expect(one.thread!.opened.length).toBeGreaterThan(0);
-    expect(one.thread!.transcript).toBeUndefined();
     expect(s.turns[0].prompt).toContain('Question: What is the lock-up?'); expect(s.turns[1].prompt).not.toContain('Question:');          // the second turn is only what is new
     expect(s.turns[1].prompt).toMatch(/^You searched documents for “ratio”\./); expect(s.turns[1].prompt).not.toContain('Your notes so far');
     const two = val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread })));
@@ -866,20 +865,32 @@ describe('a kept conversation', () => {
     expect(two.text).toBe('The response to Q4 still stands; the tariff is R1.2 billion.');
   });
 
-  it('a full conversation is compacted: the conversation so far goes in a transcript file, attached to a new one, and the last transcript is deleted', async () => {
+  it('a full conversation is compacted into a new one that is told the earlier chat as text, and no file is uploaded', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    const two = val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: { ...one.thread!, tokens: 20_000 } })));
-    expect(two.thread!.id).toBe('conv_2'); const file = two.thread!.transcript!; expect(s.svc.files.get(file)!.name).toMatch(/^conversation-[0-9a-z]+\.txt$/);
-    expect(new TextDecoder().decode(s.svc.files.get(file)!.bytes)).toMatch(fencedPattern('Answer 1'));
-    expect(s.svc.files.get(file)).toHaveProperty('transcript', true);
-    expect(s.turns[2].files.map((f) => f.id)).toContain(file); expect(s.turns[2].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?'); expect(s.turns[2].prompt).toContain('in the attached transcript');
-    expect(s.turns[3].files.map((f) => f.id)).not.toContain(file);                                                                                 // the conversation keeps it: not sent again
-    const three = val(await s.ai.answer(ask('And the tenor?', { history: said(['What is the lock-up?', 'And the margin?']), thread: { ...two.thread!, tokens: 30_000 } })));
-    expect(three.thread!.transcript).not.toBe(file); expect(s.svc.removed).toEqual([file]);                                                       // the new transcript holds it all
+    const history = said(['What is the lock-up?']);
+    const two = val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
+    expect(two.thread!.id).toBe('conv_2');
+    expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
+    expect(s.svc.removed).toEqual([]);
+    expect(s.turns[2].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?');
+    expect(s.turns[2].prompt).toMatch(fencedPattern('Answer 1'));
+    expect(s.turns[2].prompt).not.toContain('attached transcript');
+    expect(s.turns[2].earlier).toBeUndefined();
   });
 
-  it('a conversation the service no longer has, or one on another model, is started again from its transcript', async () => {
+  it('a service that compacts on its own side is sent the earlier chat as messages, not as prompt text', async () => {
+    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' });
+    const one = val(await s.ai.answer(ask('What is the lock-up?')));
+    const history = said(['What is the lock-up?']);
+    val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
+    expect(s.turns[2].earlier).toEqual(history);
+    expect(s.turns[2].prompt).not.toContain('Earlier in this conversation:');
+    expect(s.turns[3].earlier).toBeUndefined();                       // the conversation keeps it: not sent again
+    expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
+  });
+
+  it('a conversation the service no longer has, or one on another model, is started again from the earlier chat', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });
     const gone = val(
       await s.ai.answer(
@@ -899,12 +910,21 @@ describe('a kept conversation', () => {
     );
     // what it opened is kept
     expect(gone.thread!.id).toBe('conv_1');
-    expect(gone.thread!.transcript).toBeTruthy();
+    expect(s.turns[0].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?');
     expect(gone.thread!.opened[0]).toEqual({ dealId: 'd1', docId: FA.docId, listed: true });
     // a document no longer here is kept with it
     expect(gone.thread!.opened.at(-1)).toEqual({ dealId: 'd1', docId: 'deleted', listed: true });
     const other = val(await s.ai.answer(ask('And the tenor?', { model: 'standard', history: said(['What is the lock-up?', 'And the margin?']), thread: gone.thread })));
-    expect(other.thread).toMatchObject({ id: 'conv_2', model: 'standard' }); expect(s.svc.removed).toEqual([gone.thread!.transcript]);
+    expect(other.thread).toMatchObject({ id: 'conv_2', model: 'standard' });
+    expect(s.svc.removed).toEqual([]);
+  });
+
+  it('a chat longer than the last six messages sends all of it to a service that keeps conversations', async () => {
+    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });
+    const long = said(Array.from({ length: 10 }, (_, i) => `Question ${i + 1}?`));
+    val(await s.ai.answer(ask('And the last one?', { history: long })));
+    expect(s.turns[0].prompt).toContain('Person: Question 1?');
+    expect(s.turns[0].prompt).toContain('Person: Question 10?');
   });
 
   it('carries on a saved thread even when it opened no documents', async () => {

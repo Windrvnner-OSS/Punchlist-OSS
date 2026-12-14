@@ -9,7 +9,6 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { fakeServer } from './openaiStandIn';
-import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
 import { DROP_PHASES, dropReply, failedBody, timedOutBody } from './fixtures/transportFailure';
 import { planServer } from './chatgptStandIn';
 
@@ -264,15 +263,6 @@ describe('the OpenAI-compatible connector', () => {
     expect(code).toMatch(/^[0-9a-f-]{36}$/);
     const opening = `BEGIN DOCUMENT TEXT ${code} (Document "doc_2__Note.txt")`;
     expect(part).toBe(`${opening}\n${planted}\nEND DOCUMENT TEXT ${code}`);
-  });
-
-  it('the conversation file of a compacted chat goes in the message as it is, not fenced', async () => {
-    const api = fakeServer({ answer: (s) => ({ text: s.said }) });
-    const s = svc(api, { route: 'azure' });
-    const name = `${TRANSCRIPT_PREFIX}abc.txt`;
-    const transcript = await s.upload({ name, bytes: text('Person: answer in bullets'), transcript: true });
-    const sent = await s.complete({ model: 'fast', prompt: 'q', files: [transcript] });
-    expect(sent).toBe(`Document "${name}":\nPerson: answer in bulletsq`);
   });
 
   it('on chat completions, which names only PDFs by file id, a text document is kept here and goes in the message as text', async () => {

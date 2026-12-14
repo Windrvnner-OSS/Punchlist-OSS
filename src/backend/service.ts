@@ -7,7 +7,7 @@ import type { directWorkbookReader } from './modelDocuments';
  *
  * The service parses the files it is given; this backend never reads inside a document.
  */
-export type ModelUpload = { name: string; bytes: Uint8Array; transcript?: boolean };
+export type ModelUpload = { name: string; bytes: Uint8Array };
 
 /**
  * The token counts a service returned for one call, as it returned them: `input` is every input token the call
@@ -86,6 +86,11 @@ export interface ModelService {
    */
   converse?(input: ConverseInput, report?: ReportUse): Promise<Conversed>;
   /**
+   * Optional. Set by a service that compacts a long conversation on its own side: a new conversation is then sent the
+   * chat's earlier messages as `earlier`, and the service shortens them when they pass its threshold.
+   */
+  compaction?: 'server';
+  /**
    * Optional. The app has finished with a conversation it began with `converse`: a service that keeps conversations in
    * this process drops it (a later turn on it is then `gone`); one that keeps them on its own side has nothing to do.
    * Releasing a conversation the service does not hold does nothing.
@@ -116,7 +121,14 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
  * that cannot call tools throws, without `code: 'unreachable'` or `'gone'`, and the chat goes back to asking for tools
  * in the text.
  */
-export interface ConverseInput { model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[]; results?: { id: string; text: string }[] }
+export interface ConverseInput {
+  model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[];
+  results?: { id: string; text: string }[];
+  /** the chat's earlier messages, oldest first, for a conversation that starts here; left out in one carried on */
+  earlier?: Earlier;
+}
+/** a chat's finished messages: the person's (`me`) and the model's (`ai`) */
+export type Earlier = { role: 'me' | 'ai'; text: string }[];
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
@@ -191,6 +203,8 @@ export class StandInService implements ModelService {
   }
   /** about how many tokens a conversation holds: a character is counted as a quarter of a token */
   tokensPerChar = 0.25;
+  /** set to stand in for a service that compacts a long conversation on its own side */
+  compaction?: 'server';
   /** set to make tool calls fail, as a service or model without them does; `noToolResults`, tool results, as North does */
   noTools = false; noToolResults = false;
   async converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
@@ -202,6 +216,7 @@ export class StandInService implements ModelService {
     // Keep the identity on this call while the host waits for its credential between converse and complete.
     const asked = {
       model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
+      ...(input.earlier ? { earlier: input.earlier } : {}),
     };
     const text = await this.complete(asked, report);
     conversation.said.push(prompt, text);
@@ -228,6 +243,8 @@ export class StandInService implements ModelService {
 
 /** what the stand-in's script is asked */
 interface StandInInput extends Omit<CompleteInput, 'files'> {
+  /** the chat's earlier messages, when the conversation this call starts was sent them */
+  earlier?: Earlier;
   files: { id: string; name: string; text: string }[];
   /** the kept conversation this call is a turn of, so a script can tell runs that go together apart */
   conversation?: string;

@@ -167,27 +167,3 @@ test('keeps the compaction failure itself when a refused request cannot be short
   expect(notes.join('\n')).toContain('shortening a refused chat request:');
   expect(notes.join('\n')).toContain('summary service refused');
 });
-
-test('tries the transcript upload again after a failed one, not once per run', async () => {
-  const uploads: string[] = [];
-  const kit = {
-    inputLimit: () => 180_000,
-    records: () => [],
-    keepTranscript: async (text: string) => {
-      uploads.push(text);
-      if (uploads.length === 1) throw new Error('upload refused');
-      return 'file_1';
-    },
-  } as unknown as AgentKit;
-  const { run, turn } = compactionRun(kit);
-  run.question.transcript = 'Person: What is the lock-up?';
-  const talk = new KeptConversation(run, () => 125_000);
-  installErrorNotes(() => undefined);
-  try {
-    await talk.fit(turn, '', true);
-    await talk.fit(turn, '', true);
-  } finally {
-    installErrorNotes(undefined);
-  }
-  expect(uploads).toHaveLength(2);
-});

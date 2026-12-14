@@ -238,7 +238,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: documentText(file.name, file.data, file.transcript) });
+      : { type: 'input_text', text: documentText(file.name, file.data) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
@@ -246,11 +246,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const chatFilePart = (id: string) => {
     const kept = local.get(id);
     if (!kept) return { type: 'file', file: { file_id: id } };
-    return { type: 'text', text: documentText(kept.name, kept.text, kept.transcript) };
+    return { type: 'text', text: documentText(kept.name, kept.text) };
   };
   const chatParts = (files: string[] | undefined, text: string) =>
     [...(files ?? []).map(chatFilePart), { type: 'text', text }];
-  const local = new Map<string, { name: string; text: string; transcript?: boolean }>();
+  const local = new Map<string, { name: string; text: string }>();
   let localN = 0;
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions
@@ -322,10 +322,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
   return {
     prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
     inlineTextBytes(files) {
-      if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data, file.transcript));
+      if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data));
       return files.reduce((sum, id) => {
         const file = local.get(id);
-        return sum + (file ? Buffer.byteLength(documentText(file.name, file.text, file.transcript)) : 0);
+        return sum + (file ? Buffer.byteLength(documentText(file.name, file.text)) : 0);
       }, 0);
     },
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
@@ -360,7 +360,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // A chat's conversation. On the Responses API the server keeps it: each turn names the last response by its id
     // and sends only what is new, and the system prompt goes in as the first turn's opening message, since `instructions`
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
-    // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
+    // on in a new conversation told the earlier chat. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
@@ -402,7 +402,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const name = `${file.name.replace(/[\\/]/g, '_')}${extension}`;
       if (o.api === 'chat' && type === 'text/plain') {
         const id = `local_${++localN}_${Date.now().toString(36)}`;
-        local.set(id, { name, text: new TextDecoder().decode(bytes), transcript: file.transcript });
+        local.set(id, { name, text: new TextDecoder().decode(bytes) });
         return id;
       }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);

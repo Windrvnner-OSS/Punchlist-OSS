@@ -59,7 +59,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
 }
 
 function inlineText(file: InlineDocument): string {
-  return documentText(file.name, file.data, file.transcript);
+  return documentText(file.name, file.data);
 }
 
 function documentPart(file: InlineDocument):

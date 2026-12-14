@@ -1,7 +1,7 @@
 /**
  * The conversation the model service keeps for a chat (agent.ts, `talk`; decisions: Long conversations): the
  * first turn of a new conversation is asked in full, and each later turn sends only what is new. It is compacted into
- * a new conversation, with the transcript attached, when it is full, gone or refused as too long; and it steps down to
+ * a new conversation, told the earlier chat, when it is full, gone or refused as too long; and it steps down to
  * a plainer way of calling tools when the model refuses one.
  */
 import { chained } from '../domain/errors';
@@ -14,13 +14,22 @@ import { curable } from './retry';
 import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
-import type { ModelService, ToolSpec } from './service';
+import type { Earlier, ModelService, ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
-import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
+import { answerHistory } from './fencedPrompts';
+
+/**
+ * The chat's earlier messages as prompt text, for a service that keeps conversations but does not compact them on its
+ * own side; a service that does is sent them as messages instead (`KeptConversation.earlierFor`).
+ */
+export function earlierText(kit: Pick<AgentKit, 'serverCompaction'>, question: Pick<AgentQuestion, 'earlier'>): string {
+  return kit.serverCompaction || !question.earlier?.length ? '' : answerHistory(question.earlier);
+}
 
 export function conversationTools(
-  service: Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'release'>>,
+  service: Partial<Pick<ModelService, 'converse' | 'release' | 'compaction'>>,
   talk: AgentKit['talk'], stepped: Map<string, ToolMode>, doubted: Set<string>,
   retries: AgentKit['retries'], configured?: ToolMode,
 ): Partial<AgentKit> {
@@ -35,13 +44,7 @@ export function conversationTools(
       else doubted.add(key);
     },
     retries,
-    // A compacted transcript is a separate file that store upkeep does not touch.
-    ...(service.upload ? { keepTranscript: (text: string) => service.upload!({
-      name: `${TRANSCRIPT_PREFIX}${Date.now().toString(36)}.txt`,
-      bytes: new TextEncoder().encode(text),
-      transcript: true,
-    }) } : {}),
-    ...(service.remove ? { drop: (fileId: string) => service.remove!(fileId) } : {}),
+    ...(service.compaction === 'server' ? { serverCompaction: true } : {}),
     ...(service.release ? { release: (id: string) => service.release!(id) } : {}),
   };
 }
@@ -49,7 +52,7 @@ export function conversationTools(
 /** one turn of the main session, as the agent's loop puts it together */
 export interface Turn {
   /**
-   * the turn's whole prompt; `history`: with the conversation's last messages and its transcript, for a new
+   * the turn's whole prompt; `history`: with the conversation's earlier messages, for a new
    * conversation
    */
   full(history: boolean, research?: string): string;
@@ -74,7 +77,7 @@ export interface Turn {
 }
 
 /** a turn's message to the kept conversation */
-type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[]; earlier?: Earlier };
 
 function messageTokens(message: Message): number {
   return estimateTokens(message.prompt)
@@ -125,10 +128,6 @@ export class KeptConversation {
   unreadWhy: Error | undefined;
   /** how many tokens the conversation holds */
   private readonly count: RequestCount;
-  /** the store's file with the transcript of the last compaction */
-  transcript: string | undefined;
-  /** whether this run has put the conversation so far in the store as a transcript */
-  private kept = false;
   /** how much of the run's results the conversation has been told; -1 before its first turn in this run */
   private told = -1;
   /** the documents actually listed in this model context */
@@ -153,7 +152,6 @@ export class KeptConversation {
     // #2275: a saved conversation this question does not carry on is finished with
     if (thread && thread.id !== this.id) kit.release?.(thread.id);
     this.count = new RequestCount(this.id ? was!.tokens : 0);
-    this.transcript = kit.talk ? thread?.transcript : undefined;
     this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
     this.calls = this.id && was?.call ? [was.call] : [];
   }
@@ -173,11 +171,10 @@ export class KeptConversation {
   async ask(turn: Turn, tried = 0, reason = '', shortened = false): Promise<Record<string, unknown> | null> {
     const { kit, question } = this.run;
     const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
-    if (turn.compact) await this.fit(turn, system, true);
+    if (turn.compact) await this.fit(turn, system);
     else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.release();
     const fresh = !this.id;
     const now = JSON.stringify(turn.files);
-    if (fresh) await this.keepTranscript();
     const message = this.message(turn, fresh, now);
     const input = this.talkAsk(turn, message, fresh ? { system } : { conversation: this.id }, tried, reason);
     try {
@@ -254,16 +251,14 @@ export class KeptConversation {
     }
   }
 
-  async fit(turn: Turn, system: string, kept = false): Promise<void> {
+  async fit(turn: Turn, system: string): Promise<void> {
     if (!turn.compact) return;
-    if (kept && !this.id) await this.keepTranscript();
     const { question, ledger } = this.run;
     const inputLimit = this.inputLimit;
     const trigger = Math.min(this.compactAt(question.model), inputLimit);
     const now = JSON.stringify(turn.files);
     if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
     this.release();
-    if (kept) await this.keepTranscript();
     const freshSize = () => systemTokens(system) + this.messageTokens(this.message(turn, true, now));
     const fresh = freshSize();
     if (fresh < trigger) return;
@@ -314,6 +309,7 @@ export class KeptConversation {
       preparation: turn.preparation,
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
+      ...(message.earlier ? { earlier: message.earlier } : {}),
       alreadyMissing: this.alreadyMissing,
       ...(tried ? { tried } : {}),
       ...(reason ? { reason } : {}),
@@ -347,28 +343,14 @@ export class KeptConversation {
       opened: [...kept, ...gone],
       questions: [...this.run.questionsShown],
       ...(listedHandles ? { listedHandles } : {}),
-      ...(this.transcript ? { transcript: this.transcript } : {}),
       ...(this.calls[0] ? { call: this.calls[0] } : {}),
     };
   }
 
-  /** compacted: the conversation so far goes in the store as a file, once a run, and the last one's is taken out */
-  private async keepTranscript(): Promise<void> {
+  /** a new conversation on a service that compacts on its own side is sent the earlier chat as messages */
+  private earlierFor(fresh: boolean): { earlier?: Earlier } {
     const { kit, question } = this.run;
-    if (this.kept || !question.transcript?.trim() || !kit.keepTranscript) return;
-    try {
-      const old = this.transcript;
-      this.transcript = await kit.keepTranscript(question.transcript);
-      // set once the upload worked, so a failed upload is asked again on the next turn
-      this.kept = true;
-      if (old && old !== this.transcript) {
-        await kit.drop?.(old).catch((error: unknown) => noted(error, 'removing the last transcript'));
-      }
-    } catch (e) {
-      if (codeOf(e) === 'unreachable') throw e;
-      // the transcript of the last compaction still holds most of it, so the run goes on
-      noted(e, 'keeping the conversation transcript');
-    }
+    return fresh && kit.serverCompaction && question.earlier?.length ? { earlier: question.earlier } : {};
   }
 
   /**
@@ -382,9 +364,7 @@ export class KeptConversation {
     const results = asResult ? this.results(found) : undefined;
     const body = this.messageBody(turn, fresh, now, asResult ? undefined : found);
     const documents = fresh || now !== this.attached ? turn.files : [];
-    const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
-    const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
-    return { prompt, files, ...(results ? { results } : {}) };
+    return { prompt: body, files: documents, ...(results ? { results } : {}), ...this.earlierFor(fresh) };
   }
 
   private messageBody(turn: Turn, fresh: boolean, now: string, found?: string): string {

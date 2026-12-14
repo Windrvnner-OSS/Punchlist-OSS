@@ -372,7 +372,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
     // prompt caching on: the part sent before is read from the cache at about a tenth of the price. After a
-    // restart the conversation is gone, and the app carries on in a new one with the transcript attached.
+    // restart the conversation is gone, and the app carries on in a new one told the earlier chat.
     async converse(input, report) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;

@@ -349,9 +349,9 @@ export interface AiDocs extends EvidenceDocuments {
 export interface AiOptions {
   /** where a failure that was met and carried on from is kept */
   failures?: FailureLog;
-  /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
+  /** `converse`, where the service has it, makes a chat one conversation there */
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService,
-    'converse' | 'release' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'
+    'converse' | 'release' | 'compaction' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'
     | 'prepareWorkbook'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
@@ -2831,10 +2831,13 @@ export function nodeAi(o: AiOptions) {
       ...(input.conversation ? { conversation: input.conversation } : {}),
       ...(input.thread ? { thread: input.thread } : {}),
       ...(pasted ? { pasted } : {}),
-      ...(o.service.converse && input.history.length ? { transcript: answerHistory(input.history) } : {}),
+      ...(o.service.converse && input.history.length ? { earlier: input.history } : {}),
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();
+  /** a service that keeps conversations is sent the whole earlier chat (`earlier`); one that does not, its last messages */
+  const lastMessages = (history: ChatAnswer['history']) =>
+    o.service.converse ? '' : answerHistory(history.slice(-control.limits.historyTurns));
   const service: Omit<AiService, keyof AiRuns> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
@@ -2845,7 +2848,7 @@ export function nodeAi(o: AiOptions) {
       const adding = pastedQuestionsSetup(input, about, !deals.some((id) => o.docs.records(id).length));
       return agent.answer({
         deals, withDeal: !input.dealId, model: input.model, message: input.message,
-        about: adding.about, history: answerHistory(input.history.slice(-control.limits.historyTurns)), must, mustNames,
+        about: adding.about, history: lastMessages(input.history), must, mustNames,
         ...chatContinuation(input, adding.pasted),
       });
     },

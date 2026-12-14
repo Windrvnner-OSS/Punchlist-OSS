@@ -2,7 +2,7 @@
  * A conversation on the ChatGPT account service (#1739). The service keeps nothing between calls, so the conversation
  * is kept here and every turn sends all of it again, like the chat-completions route does for a server that keeps none
  * (src/backend/openai.ts). After a restart it is gone, and the app carries on in a new conversation with the
- * transcript attached. Native tool calls are not taken: the service refuses them as a bad request, which makes the app
+ * earlier chat. Native tool calls are not taken: the service refuses them as a bad request, which makes the app
  * call tools in the reply text instead (src/backend/ai.ts).
  */
 import { SERVICE } from '../control';

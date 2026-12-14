@@ -242,8 +242,7 @@ export interface AiService extends AiRuns {
 /**
  * The conversation the model service keeps for a chat (decisions: Long conversations), kept with each answer so
  * that the next question carries it on, on whichever PC asks it. `opened` are the documents the model was shown in it,
- * which a later answer may cite by their ids (#1162). `transcript` is the file in the service's store
- * that holds the conversation as it was when it was last compacted. `call` is the tool call the answer was given by, when
+ * which a later answer may cite by their ids (#1162). `call` is the tool call the answer was given by, when
  * the model called tools natively: the next question answers it first.
  */
 export type { ModelThread };

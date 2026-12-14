@@ -5,7 +5,7 @@
  *
  * Tool results stay in an ordered run ledger. Before each turn, a shared budget step counts the complete request or
  * the kept conversation plus its next message. Compaction summarizes older research and starts a fresh conversation.
- * The newest result and pasted-question results stay verbatim. The conversation transcript is kept separately.
+ * The newest result and pasted-question results stay verbatim. The chat's earlier messages are kept separately.
  *
  * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
@@ -36,7 +36,7 @@ import { AgentRun, UnreadQaLog } from './agentRun';
 import { readAgentDocuments } from './agentWorkbookRead';
 import { catchUp, pageNumber, search, type What } from './agentSearch';
 import { FolderMemory, FolderReader } from './agentFolder';
-import { askTurn, KeptConversation, type Turn } from './agentTalk';
+import { askTurn, earlierText, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
 import { inlineTools, nativeTools, promptTail, toolSpecs } from './agentPrompts';
@@ -139,7 +139,8 @@ class Answering {
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
     const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook);
     const instructions = Buffer.byteLength(tools + kit.rules + DATA_RULE);
-    const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
+    const earlier = question.history || earlierText(kit, question);
+    const context = Buffer.byteLength(`${question.about ?? ''}${earlier}${question.message}`);
     const chars = Math.max(0, (limit - instructions - context) / 2);
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
@@ -305,21 +306,17 @@ class Answering {
     return check(run.textForIdCheck(text, REPLY_KEYS, prepared));
   }
 
-  /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
+  /** the turn's whole prompt; `history`: with the conversation's earlier messages */
   private prompt(
     history: boolean, listing: string, turnLine: string, docLine: (s: Sent) => string,
     research = this.run.ledger.numbered(),
   ): string {
     const { question, run } = this;
-    const transcript = this.conversation.transcript;
+    const earlier = history ? question.history || earlierText(this.kit, question) : '';
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
     return [
       question.about ? `${question.about}\n` : '',
-      history && question.history ? `Earlier in this conversation:\n${question.history}\n\n` : '',
-      history && transcript
-        ? 'The whole conversation so far is in the attached transcript: search it when the question refers to '
-          + 'something said earlier.\n\n'
-        : '',
+      earlier ? `Earlier in this conversation:\n${earlier}\n\n` : '',
       `Question: ${question.message}\n\n`,
       promptTail(run, { docLine, listing, showListing: listing !== '', research, turnLine }),
     ].join('');
