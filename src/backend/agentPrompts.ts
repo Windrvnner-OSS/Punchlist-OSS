@@ -109,7 +109,7 @@ export const inlineTools = (width: number, adding = false, idsOnly = false, work
 /** the same tools, called natively (`native` and `hybrid`): the model calls one each turn */
 export const nativeTools = (adding = false, idsOnly = false) => [
   `${ROLE} Each turn, call one tool: search, read, folder, brief${adding ? ', add_questions' : ''} or answer.`,
-  idsOnly ? 'Give the requested ids as plain text.' : `${CITE_RULE} ${UNIT_RULE}`,
+  idsOnly ? 'Put the requested ids in the "text" of your answer.' : `${CITE_RULE} ${UNIT_RULE}`,
   '"notes" carry what you have learned from one turn to the next.',
 ].join('\n');
 
