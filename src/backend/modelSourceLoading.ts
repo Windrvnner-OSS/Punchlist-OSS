@@ -8,6 +8,7 @@ import { failure } from './aiFailure';
 import type { DocRecord } from './documents';
 import { sha256 } from '../domain/sha256';
 import type { WantedDoc } from './storeKeeper';
+import type { SourceRecord } from './sourceRecord';
 import { MissingSourceRead, unavailableSource } from './presence';
 import type { AgentKit, Sent } from './agentKit';
 import { cutPages, type PageRange } from './pdfSections';
@@ -20,20 +21,30 @@ import { prepareSources, sourceKey, type MissingSource } from './presentSources'
 type ModelSource = Pick<DocRecord, 'docId'> & { workbook?: WorkbookPage; section?: PageRange };
 type KeepFailure = (what: string, id: string, error: unknown) => void;
 
-function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
+export function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
   // Whole coverage from an unprojected upload has no replacement attachment text.
   if (!page || (page.whole && !page.text)) return doc;
   const bytes = new TextEncoder().encode(page.text);
   return {
     ...doc, ...(page.partial && { variant: sha256(bytes) }), uploadName: `${doc.name}.txt`, read: () => bytes,
+    source: workbookRecipe(doc.source, page, sha256(bytes)),
   };
 }
 
+/** #411: the text is read again from the workbook by the range it was cut at, and must still hash the same */
+function workbookRecipe(source: SourceRecord | undefined, page: WorkbookPage, textHash: string) {
+  const { range } = page;
+  if (!source || (page.partial && !range)) return undefined;
+  const cut = range && { sheet: range.sheet, rows: range.rows, columns: range.columns };
+  return { ...source, workbook: { ...cut, textHash } };
+}
+
 /** #49: A section of a PDF is its own stored file, keyed by a hash of its pages, cut from the verified bytes. */
-function wantedSection(doc: WantedDoc, section?: PageRange): WantedDoc {
+export function wantedSection(doc: WantedDoc, section?: PageRange): WantedDoc {
   if (!section) return doc;
   return {
     ...doc, variant: sha256(new TextEncoder().encode(`pages ${section.from}-${section.to}`)),
+    source: doc.source && { ...doc.source, section },
     read: async () => cutPages(await doc.read(), section.from, section.to),
   };
 }
@@ -109,25 +120,38 @@ export async function issuesListFile(
   input: Parameters<NonNullable<AiService['issuesList']>>[0], model: string,
 ) {
   const { dealId, doc, bytes } = input;
+  const kept = bytes && o.docs.keepPreviewFile?.(doc.doc, bytes);
+  const release = async () => {
+    if (!kept) return;
+    kept.release();
+    await o.keeper.forgetSource(previewSource(kept.file, doc));
+  };
   const record: Sent = {
     dealId, rec: { docId: doc.docId, name: doc.doc, rel: doc.doc, folder: '', hash: '', size: bytes?.length ?? 0 },
   };
   try {
-    const preview = bytes && o.docs.wantedPreview?.(doc, bytes);
+    const shown = bytes && o.docs.wantedPreview?.(doc, bytes);
+    const preview = shown && kept ? { ...shown, source: previewSource(kept.file, doc) } : shown;
     const sources = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId], 'model');
     const prepare = issueWorkbookReader(sources[0], o.service.prepareWorkbook);
     const page = prepare && await prepare(record);
     if (page && !page.ok) throw resultError(page.error);
     const send = (workbook?: WorkbookPage) => sendIssuesListPage(o.keeper, sources, record, model, !!bytes, workbook);
     const file = await send(page?.value);
-    if (file) return ok({ ...file, prepare, send });
+    if (file) return ok({ ...file, prepare, send, release });
     const cause = `${doc.doc} left this PC's copy or is not available here.`;
+    await release();
     missingSource({ dealId, rec: doc }, cause);
     return fail({ kind: 'failed', message: 'The file could not be read', cause });
   } catch (error) {
+    await release();
     keptFailure('sending issues list', doc.docId, error);
     return failure(error, 'The file could not be read');
   }
+}
+
+function previewSource(file: string, doc: { docId: string; doc: string }): SourceRecord {
+  return { from: { file, name: doc.doc }, docId: doc.docId };
 }
 
 function issueWorkbookReader(source: WantedDoc | undefined, prepare?: ModelService['prepareWorkbook']) {

@@ -46,4 +46,33 @@ describe('the backend uploads a file again when North no longer holds it (#411)'
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('an issues-list preview the service lost is read again from its kept file and the read goes on', async () => {
+    const north = await northStandIn({ answer: () => '{"points": [{"n": "1", "text": "Send the lease."}]}' });
+    close = north.close;
+    const service = northService({
+      address: north.address, token: tokenHolder({ waitMs: 2000, token: 'good-token' }), models: TIERS,
+      sleep: async () => {}, pollMs: 1,
+    });
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'file-recovery-'));
+    const backend = composeBackend({
+      sharedPath: path.join(root, 'shared'), localPath: path.join(root, 'local'), workPath: path.join(root, 'work'),
+      label: 'This PC', user: () => 'adoe', service,
+    });
+    try {
+      const bytes = new TextEncoder().encode('%PDF-1.4 1. Send the lease.');
+      const doc = { docId: docIdFor(sha256(bytes)), doc: 'Issues.pdf' };
+      north.faults.push({ path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'File gone.' });
+      await backend.ai.issuesList!({ dealId: 'd1', doc, bytes, findings: [], workstreams: ['Legal'] });
+      expect(north.faults).toHaveLength(0);                  // the refusal was met by an upload and a second call
+      expect(north.chats.length).toBeGreaterThan(0);
+      expect(north.files.size).toBe(2);                      // the lost copy and its replacement
+      const kept = (n: string) => fs.readdirSync(path.join(os.tmpdir(), n)).includes('preview.pdf');
+      // the kept file is removed
+      expect(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('punchlist-staging-') && kept(n))).toEqual([]);
+    } finally {
+      await backend.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
