@@ -137,11 +137,11 @@ The workflow runs:
   budget is not relaxed, and the shards leave the file out.
 - a Linux job that runs the host confirmation tests together, so `scripts/check-host-confirmation-tests.mjs` reads
   them from one report. The shards also run those files, and every other test file.
-- fifteen Windows parts for named pipes, native paths and real disk:
+- sixteen Windows parts for named pipes, native paths and real disk:
   - nine proof parts; the Office-heavy ones (interrupted and host-death Draft All, two-PC, Q&A log and kept-edit
     proofs) each run on their own runner
   - a host runtime part with the alternate-user named-pipe test, and a part for the remaining host and command tests
-  - a journal and shared-folder recovery part, and separate parts for the shared-folder disk benchmarks
+  - a journal and shared-folder recovery part, and separate parts for the journal and shared-folder disk benchmarks
   - `guard`, which builds the shipped CLI and runs the host confirmation files together
 
 The Windows matrix names the test files explicitly except for the remaining host tests, which run by folder with

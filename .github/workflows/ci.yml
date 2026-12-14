@@ -255,12 +255,15 @@ jobs:
             files: >-
               tests/backend/journalDisk.test.ts
               tests/backend/journalProcess.test.ts
-              tests/backend/journalScale.test.ts
               tests/backend/localChanges.test.ts
               tests/backend/sharedFolderAdapter.test.ts
               tests/backend/sharedFolderAdapterPlacementFailure.test.ts
               tests/backend/sharedFolderRecovery.test.ts
               tests/backend/sharedFolderRecoveryScale.test.ts
+          # The 12,288 flushes take two to three times as long beside the other journal files (#95).
+          - part: host-journal-scale
+            files: >-
+              tests/backend/journalScale.test.ts
           # Keep the two disk measurements away from each other and the other flush-heavy tests.
           - part: host-shared-scale
             files: >-
@@ -294,7 +297,8 @@ jobs:
           node --require ./tests/processChildGuard.cjs --test --experimental-test-isolation=none
           tests/host/ciInstallOffice.spec.mjs
       - if: >-
-          matrix.part != 'host-journal' && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
+          matrix.part != 'host-journal' && matrix.part != 'host-journal-scale'
+          && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
         run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
