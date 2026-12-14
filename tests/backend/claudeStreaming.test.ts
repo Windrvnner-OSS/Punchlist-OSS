@@ -130,3 +130,22 @@ it.each(methods)('does not report a Claude usage block without its output count 
   await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
   expect(seen).toEqual([]);
 });
+
+describe('a provider that echoes the key in a failure', () => {
+  const key = 'sk-ant-echoed-key-123';
+  const seen = (failure: Error) =>
+    JSON.stringify([failure.message, String(failure.cause), (failure.cause as Error)?.message]);
+
+  it('is masked in a stream error event, its message and its cause', async () => {
+    const streamError = { type: 'overloaded_error', message: `busy for ${key}` };
+    const failure = await svc(fakeApi([{ text: 'part', streamError }]), { key }).complete(question).catch((e) => e);
+    expect(failure.message).toContain('busy for ***');
+    expect(seen(failure)).not.toContain(key);
+  });
+
+  it('is masked in a proxy answer to a streamed request, message and cause', async () => {
+    const fetch = (async () => Response.json({ error: `bad ${key}` })) as typeof globalThis.fetch;
+    const failure = await svc({ fetch }, { key }).complete(question).catch((e) => e);
+    expect(seen(failure)).not.toContain(key);
+  });
+});

@@ -100,11 +100,11 @@ function unwrapped(error: unknown): unknown {
 }
 
 /** A failure that the middleware or the stream reader has already read: the caller needs no further reading. */
-function alreadyClassified(error: unknown): ModelError | undefined {
+function alreadyClassified(error: unknown, secrets: string[]): ModelError | undefined {
   if (error instanceof RequestEnded) {
     return error.original instanceof ModelError ? error.original : unreachable(error.original);
   }
-  return readStreamFailure(error);
+  return readStreamFailure(error, secrets);
 }
 
 /** Undici reports a lost response body as a terminated stream. */
@@ -198,7 +198,10 @@ async function finishRead(
   try {
     readJsonBody(text, secrets, deleting ? response : undefined);
     // a streamed request answered with a document (a proxy's) is refused with its text, which the SDK could not read
-    if (streaming) throw new ModelError(withoutSecrets(text, secrets), text);
+    if (streaming) {
+      const said = withoutSecrets(text, secrets);
+      throw new ModelError(said, said);
+    }
   } catch (error) {
     throw requestEnded(error);
   }
@@ -343,7 +346,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const failed = (thrown: unknown, upload = false): never => {
     const e = unwrapped(thrown);
-    const known = alreadyClassified(e);
+    const known = alreadyClassified(e, [clientKey]);
     if (known) throw known;
     if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(e);
     if (e instanceof Anthropic.APIError) {

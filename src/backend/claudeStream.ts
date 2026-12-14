@@ -1,6 +1,7 @@
 // What the direct Claude connector needs to read a streamed reply (Anthropic's Messages streaming and errors pages).
 import { AnthropicError, APIConnectionError, APIError } from '@anthropic-ai/sdk';
 import { SERVICE } from '../control';
+import { withoutSecrets } from '../domain/errors';
 import { ModelError } from './modelError';
 
 /** A streamed reply is server-sent events, not the JSON document every other call returns. */
@@ -15,11 +16,11 @@ const BUSY_EVENTS = new Set(['overloaded_error', 'api_error', 'rate_limit_error'
  * that asking again can cure, so the retry policy every AI call has (retry.ts) asks again quietly and shows it only
  * when those retries are used up; any other type is a refusal. Both keep the provider's type and exact text.
  */
-function streamErrorFailure(error: APIError): ModelError {
-  const said = `${SERVICE} said ${error.type}: ${error.apiMessage ?? error.message}`;
+function streamErrorFailure(error: APIError, secrets: string[]): ModelError {
+  const said = withoutSecrets(`${SERVICE} said ${error.type}: ${error.apiMessage ?? error.message}`, secrets);
   const fields = { providerCode: error.type ?? undefined };
-  if (BUSY_EVENTS.has(error.type ?? '')) return new ModelError(said, error, fields);
-  return new ModelError(said, error, { retryable: false, ...fields });
+  if (BUSY_EVENTS.has(error.type ?? '')) return new ModelError(said, said, fields);
+  return new ModelError(said, said, { retryable: false, ...fields });
 }
 
 /**
@@ -27,11 +28,14 @@ function streamErrorFailure(error: APIError): ModelError {
  * error for a lost body or a stream that ended early. Each keeps its provider text and is asked again by the retry
  * policy. An HTTP status and a connection that never opened are not this: they are the connector's own.
  */
-export function readStreamFailure(error: unknown): ModelError | undefined {
+export function readStreamFailure(error: unknown, secrets: string[]): ModelError | undefined {
   if (error instanceof APIConnectionError) return undefined;
   if (error instanceof APIError) {
-    return error.status === undefined && error.type ? streamErrorFailure(error) : undefined;
+    return error.status === undefined && error.type ? streamErrorFailure(error, secrets) : undefined;
   }
-  if (error instanceof AnthropicError) return new ModelError(`${SERVICE} said: ${error.message}`, error);
+  if (error instanceof AnthropicError) {
+    const said = withoutSecrets(`${SERVICE} said: ${error.message}`, secrets);
+    return new ModelError(said, said);
+  }
   return undefined;
 }
