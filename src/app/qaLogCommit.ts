@@ -97,21 +97,23 @@ export function lastLogWrite(
 
 /**
  * The workbook a .csv log was saved as becomes the deal's log. The workbook is on disk whatever this returns, so a
- * revision conflict is planned again; any other refusal names the workbook the update went to.
+ * revision conflict is planned again. A log linked to another file or folder meanwhile is `undefined`: the update is
+ * dropped like any other that finds its log changed (the next poll starts over), and the workbook is left beside the
+ * CSV. Any other refusal names the workbook the update went to.
  */
 async function moveToWorkbook(
   store: Store, dealId: string, log: QaLog, file: string,
-): Promise<Result<QaLog>> {
-  const { file: from, folder, sheet, headerRow, headers, mapping } = log;
-  const input = { dealId, name: log.name, link: { file: from, folder, sheet, headerRow, headers, mapping }, file };
+): Promise<Result<QaLog | undefined>> {
+  const input = { dealId, name: log.name, from: log.file, folder: log.folder, file };
   let moved = await store.dispatch(MoveQaLogFile, input, { quiet: true });
   for (let again = 1; again < control.limits.recordTries && !moved.ok && moved.error.kind === 'conflict'; again++) {
     moved = await store.dispatch(MoveQaLogFile, input, { quiet: true });
   }
+  const linked = store.get().deals[dealId]?.qaLogs.find((candidate) => candidate.name === log.name);
+  if (!moved.ok && linked && (linked.file !== log.file || linked.folder !== log.folder)) return ok(undefined);
   if (!moved.ok) return fail({ ...moved.error, message: `The update was saved as ${file}, but the deal still ` +
     `points to ${log.file}: ${errorText(moved.error)}` });
-  const now = store.get().deals[dealId]?.qaLogs.find((candidate) => candidate.name === log.name);
-  return now ? ok(now) : fail({ kind: 'notFound', message: 'The deal’s Q&A log is gone' });
+  return linked ? ok(linked) : fail({ kind: 'notFound', message: 'The deal’s Q&A log is gone' });
 }
 
 export async function finishLogWrite(
@@ -128,6 +130,8 @@ export async function finishLogWrite(
   };
   const moved = written.file ? await moveToWorkbook(store, dealId, log, written.file) : ok(log);
   if (!moved.ok) return settleThen(moved);
+  // The retained edits stay pending, so the next update merges them again.
+  if (!moved.value) return ok(changedLog);
   const linked = moved.value;
   // what the log now holds of ours, for the next update; a question the log has no row for keeps what was sent before
   // #1739: Finish original-file bookkeeping even if the linked log changed while saving.
