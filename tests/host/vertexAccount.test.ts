@@ -257,3 +257,19 @@ it('asks again for the same code after a network failure with no reply, as Googl
   expect(requests.map((sent) => sent.get('code'))).toEqual(['good-code', 'good-code']);
   expect(await holder.get()).toBe('access-1');
 });
+
+it('keeps what Google said about a code exchange it asks again for', async () => {
+  const notes: string[] = [];
+  installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
+  try {
+    const busy = (attempt: number) => (attempt === 1
+      ? Response.json({ error: 'backendError', error_description: 'Backend unavailable' }, { status: 503 })
+      : undefined);
+    const { approve, signin } = setup({ codeReply: busy });
+    expectOk(await signin.complete!((await approve()).href));
+    expect(notes.join('\n')).toContain('HTTP 503, backendError: Backend unavailable');
+    expect(notes.join('\n')).not.toContain('good-code');
+  } finally {
+    installErrorNotes(undefined);
+  }
+});

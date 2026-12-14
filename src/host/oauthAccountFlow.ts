@@ -162,6 +162,12 @@ async function sendWithRetries(
       noted(error, 'sending the account sign-in code exchange again');
     });
     if (answer && (last || answer.ok || !retryableStatus(answer.status))) return answer;
+    // GAP B: what the service said before this retry stays in the failure log even if the next try succeeds
+    if (answer) {
+      const secrets = tokenRequestSecrets(answer.form);
+      noted(refusedReply('The account sign-in service answered', answer.status, answer.read, secrets),
+        'an account sign-in answer before the code exchange was sent again');
+    }
     await wait(control.timings.aiRetryWait * 2 ** attempt, undefined, { signal });
   }
 }

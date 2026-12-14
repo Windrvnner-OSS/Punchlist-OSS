@@ -145,6 +145,12 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
 }
 
 /** Shares one callback between the local browser and pasted remote-browser addresses (#1875). */
+/** The provider's own refusal on the callback (RFC 6749 4.1.2.1: `error`, `error_description`), kept as it came (#1662). */
+function declinedText(url: URL): string {
+  const said = ['error', 'error_description'].map((name) => url.searchParams.get(name)).filter(Boolean);
+  return said.length ? `Sign-in was declined. ${said.join(': ')}` : 'Sign-in was declined.';
+}
+
 function authorizationCallback(path: string, state: string) {
   let deliver!: (result: Delivered) => void;
   let failed!: (reason: unknown) => void;
@@ -161,7 +167,7 @@ function authorizationCallback(path: string, state: string) {
     if (outcome === 'code') {
       deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
     } else {
-      failed(new Error('Sign-in was declined.'));
+      failed(new Error(declinedText(url)));
     }
   };
   function serve(req: IncomingMessage, res: ServerResponse, origin: string) {
