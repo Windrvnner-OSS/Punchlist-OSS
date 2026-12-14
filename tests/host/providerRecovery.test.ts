@@ -32,7 +32,7 @@ function deployment(provider: CloudProvider) {
     models: {
       ...control.models, ...MODEL_TIERS, service: provider, address: ADDRESSES[provider], api: 'chat' as const,
     },
-    signIn: { sso: true, apiKey: false, clientId: 'app-client' },
+    signIn: { sso: true, apiKey: false, clientId: 'app-client', clientSecret: '' },
     gateway: {
       ...control.gateway, authorize: `${IDENTITY}/authorize`, token: `${IDENTITY}/token`, scope: 'inference',
     },
@@ -112,7 +112,8 @@ function modelStandIn(provider: CloudProvider) {
   return { model, inferences };
 }
 
-it.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)(
+// Vertex AI renews from its refresh token instead: tests/host/vertexAccount.test.ts.
+it.each(['gateway', 'azure', 'bedrock'] as const)(
   '%s uses replacement credentials for the same work after refusal or expiry',
   async (provider) => {
     const config = deployment(provider);
