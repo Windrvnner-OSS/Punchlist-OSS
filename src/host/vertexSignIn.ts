@@ -1,0 +1,32 @@
+import type { AccountFlow } from './accountHost';
+import { oauthAccountFlow } from './oauthAccountFlow';
+
+interface VertexOptions {
+  clientId: string;
+  clientSecret?: string;
+  fetch?: typeof fetch;
+}
+
+const SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
+
+/**
+ * Google's OAuth 2.0 for installed apps (developers.google.com/identity/protocols/oauth2/native-app): a loopback
+ * redirect with PKCE, a client secret only when one is set (it is optional), and a refresh token that is always
+ * returned, renewed with a form POST of `grant_type=refresh_token` to the token endpoint. Its reply names no new
+ * refresh token. No `prompt` is sent: the guide's request has none, and neither google-auth-library-nodejs nor
+ * gcloud's browser flow sets one.
+ */
+export function vertexSignIn({ clientId, clientSecret, fetch }: VertexOptions): AccountFlow {
+  return oauthAccountFlow({
+    approval: {
+      authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+      scope: SCOPE,
+    },
+    requiredScope: SCOPE,
+    token: 'https://oauth2.googleapis.com/token',
+    clientId,
+    clientSecret,
+    reply: { bearer: 'required' },
+    fetch,
+  });
+}

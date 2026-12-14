@@ -19,3 +19,8 @@ it('provides system-browser sign-in for an ordinary OAuth provider', () => {
 it('leaves ChatGPT account sign-in to the host-owned pending attempt', () => {
   expect(hostAccount(true, config('chatgpt', true))).toEqual({});
 });
+
+it('leaves Vertex AI sign-in to the account host that keeps its refresh token', () => {
+  const vertex = { ...config('vertex', true), signIn: { ...control.signIn, sso: true, clientId: 'google-client' } };
+  expect(hostAccount(true, vertex)).toEqual({});
+});
