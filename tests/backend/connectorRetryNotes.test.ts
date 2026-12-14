@@ -11,6 +11,7 @@ import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { auditScale } from '../fixtures/auditScale';
 import { planServer } from './chatgptStandIn';
 import { fakeApi } from './claudeStandIn';
+import { withoutCleanup } from './northCleanup';
 import { fakeServer } from './openaiStandIn';
 
 const MODELS = { fast: 'audit-fast', standard: 'audit-standard', thorough: 'audit-thorough' };
@@ -50,7 +51,8 @@ const connectors = [
   },
   {
     provider: 'north', answer: northAnswer,
-    service: (fetch: typeof globalThis.fetch) => northService({ address, token: holder(), models: MODELS, fetch }),
+    service: (fetch: typeof globalThis.fetch) =>
+      northService({ address, token: holder(), models: MODELS, fetch: withoutCleanup(fetch) }),
   },
   {
     provider: 'vertex', answer: cloudAnswer,
@@ -226,7 +228,7 @@ const renewingRoutes = [
   {
     provider: 'north', answer: northAnswer,
     service: (token: ReturnType<typeof holder>, fetch: typeof globalThis.fetch) =>
-      northService({ address, token, models: MODELS, fetch }),
+      northService({ address, token, models: MODELS, fetch: withoutCleanup(fetch) }),
   },
 ];
 

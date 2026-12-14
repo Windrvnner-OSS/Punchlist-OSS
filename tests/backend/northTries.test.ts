@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { installErrorNotes } from '../../src/ports/errorNotes';
+import { withoutCleanup } from './northCleanup';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { DROP_PHASES, dropReply, timedOutBody } from './fixtures/transportFailure';
 
@@ -22,9 +23,6 @@ vi.mock('../../src/control', async (original) => {
 });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-/** the cleanup of a one-off conversation is answered here, so each test counts only the calls it is about */
-const withoutCleanup = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (url, init) =>
-  init?.method === 'DELETE' && String(url).includes('/v1/conversations/') ? new Response('{}') : fetch(url, init);
 const service = (fetch: typeof globalThis.fetch, more: Partial<Parameters<typeof northService>[0]> = {}) =>
   northService({
     address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
