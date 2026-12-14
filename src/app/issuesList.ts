@@ -1,4 +1,5 @@
 import { plainCited } from '../domain/citedValue';
+import { chained } from '../domain/errors';
 import { WORKSTREAMS } from '../domain/model';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
@@ -45,7 +46,7 @@ export async function previewIssuesSource(store: Store, dealId: string, source: 
 /** the person's file as it is now, read the way the preview read it (#411) */
 async function reopened(store: Store, source: ImportSource): Promise<Uint8Array> {
   const opened = await openImportFile(store, source);
-  if (!opened.ok) throw new Error(opened.error.message, { cause: opened.error });
+  if (!opened.ok) throw chained(opened.error.message, opened.error);
   return opened.value.bytes;
 }
 
