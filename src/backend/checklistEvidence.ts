@@ -1,3 +1,5 @@
+import { reviewedCall } from './callTrace';
+import { traceChecklistReplyRows } from './aiTrace';
 import type { ActualReads, ChecklistReadPolicy, ChosenRecords } from './checklistReadPolicy';
 // #417: A later checklist batch can cite only the earlier sources shown for that item.
 import { keepsSourcePlaces } from '../domain/cite';
@@ -48,6 +50,7 @@ const checkRows = (items: unknown): Record<string, unknown>[] => (Array.isArray(
 export function checklistReplyRows(reply: { items?: unknown } | null, cut: boolean) {
   if (!reply?.items || typeof reply.items !== 'object') return null;
   const rows = checkRows(reply.items);
+  traceChecklistReplyRows(reply, rows);
   // The last item before a cut may itself be incomplete.
   return cut ? rows.slice(0, -1) : rows;
 }
@@ -321,7 +324,7 @@ function checklistReplyOptions(
 /** Retry unusable replies on Standard, then Thorough, for this handful. */
 export function checklistReplySettler(deps: ChecklistRetry): ChecklistReplyReader {
   const { ask, readFor, standard, thorough, standardRoom } = deps;
-  return async (items, docs, track, chosen, policy, earlier, batch) => {
+  return reviewedCall(async (items, docs, track, chosen, policy, earlier, batch) => {
     const options = checklistReplyOptions(track, chosen, policy, earlier, batch);
     const correctionDocs = new Map<Seen, Set<string>>();
     const rememberCorrectionDocs = (replies: Map<string, Seen>) => {
@@ -365,7 +368,7 @@ export function checklistReplySettler(deps: ChecklistRetry): ChecklistReplyReade
     const revalidate = policy.attempt.onReplyLoss === 'withhold' ? deps.revalidateRetained : undefined;
     return withSelectedChecklistReceipts(selected, [seen, resumed, correction, third], readFor,
       policy.attempt.requireOwnSurvivor, revalidate);
-  };
+  });
 }
 
 /** #417: The retained verdict carries its own attempt's receipt, never a later retry's. */

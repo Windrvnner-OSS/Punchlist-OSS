@@ -1,3 +1,4 @@
+import { reviewedCall } from './callTrace';
 /**
  * Step 3 of the third-party reports sweep (reports.ts): the standard model reads one report through for the issues it
  * raises, and each issue becomes a finding, unless a finding on the deal already covers it.
@@ -501,9 +502,9 @@ async function readReport(
   });
 }
 
-async function readReportRanges(
+const readReportRanges = reviewedCall(async (
   r: ReportRead, known: Known[], send: (page: Sent) => Promise<SentDoc | null>, last: boolean,
-): Promise<ReadLine | 'not' | null> {
+): Promise<ReadLine | 'not' | null> => {
   const rounds: { sent: SentDoc; got: Awaited<ReturnType<typeof ask>> }[] = [];
   await readEveryWorkbookRange(r.s, r.k.prepareWorkbook, send, async (sent) => {
     r.s = sent;
@@ -524,7 +525,7 @@ async function readReportRanges(
   if (!report) return 'not';
   if (rounds.length > 1) retainRaisedIssues(r);
   return finish(r, last);
-}
+});
 
 // #2248: A prior issue still raised in another grid block cannot be dropped by this draft.
 function retainRaisedIssues(r: ReportRead) {

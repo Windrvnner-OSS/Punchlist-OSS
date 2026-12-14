@@ -1,5 +1,6 @@
 import { fail, ok } from '../domain/result';
 import { chatAgent } from './agent';
+import { reviewedCall } from './callTrace';
 import type { AgentKit, AgentOptions, QuestionRecord } from './agentKit';
 import { causeOf, rejectedReply } from './aiFailure';
 import { asData } from './documentData';
@@ -111,11 +112,11 @@ export function earlierQuestionSearch(
     return ok([...new Set(found.value.named)]);
   }
   return {
-    responses: (dealId: string, text: string, pool: readonly QuestionRecord[], model: string) =>
-      search(dealId, text, pool, model, false),
-    async asked(dealId: string, text: string, pool: readonly QuestionRecord[], model: string) {
+    responses: reviewedCall((dealId: string, text: string, pool: readonly QuestionRecord[], model: string) =>
+      search(dealId, text, pool, model, false)),
+    asked: reviewedCall(async (dealId: string, text: string, pool: readonly QuestionRecord[], model: string) => {
       const found = await search(dealId, text, pool, model, true);
       return found.ok ? ok(found.value[0] ?? null) : found;
-    },
+    }),
   };
 }

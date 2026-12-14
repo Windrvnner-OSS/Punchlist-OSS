@@ -832,21 +832,28 @@ recorded for a later command.
   Folder listings and searches show family clues for each draft, including its name, folder and stated version and
   date, with file dates and properties as supporting evidence. Family order identifies verified latest and last
   complete versions when established. A read of a different draft names the person's chosen current when present.
-- **Parallel agent runs** (`src/backend/modelGate.ts`, `askInOrder.ts`). The check agent's runs for one round batch, and the
-  memo's risk write-ups, are asked together up to `limits.modelAtOnce`. `askInOrder` takes a permit from the PC's gate for
-  each ask (the caller does its own work, so the usage log and sign-in stores stay attributed), and places each result one
-  at a time in the original order. What is written is what one run at a time would have written: results are placed in order up to the first run that
-  failed, whose error is thrown, and nothing after it is placed; a failed run starts no new run; a `place` that throws (a
-  stale batch) also stops new asks. Started asks finish before the original failure is returned, and any other failures
-  go to the existing error notes. Each connector reports a busy reply
-  to the gate (`modelGate.throttled`), which halves its limit once per burst and holds new starts for the retry wait; 25 runs
-  with no busy reply raise it by one, at most once a minute. A run whose request's stop fires while it waits for a
-  permit leaves the queue at once, even during that hold, takes no slot and fails with the stop's cut (#2009).
-  Claims, the per-deal lane and the round guard are unchanged.
-  The standard model's reads (`settleOwn`) share per-model sizing state, so they stay serial inside `place`.
-  The first agent run of a check is asked alone, so what it finds out (a model that takes no tool calls, a folder
-  that opens) is known to the runs that follow, as when runs go one at a time. A folder that opens while later runs
-  are already out can still leave items of a run begun before it held and searched again: a call, never an answer.
+- **Parallel model work** (`src/backend/modelGate.ts`, `jobRunner.ts`, `askInOrder.ts`). The connector wrapper
+  takes a permit for each `complete` or `converse` and returns it when that call finishes. Sign-in, listings and
+  file operations can run while callers wait. A separate job queue admits drafts, unresolved-point searches,
+  descriptions, checklist runs and memo write-ups. Both queues use `p-queue`, share the adaptive
+  `limits.modelAtOnce` limit and prioritize interactive work. Jobs can fan out to model calls and attempts to
+  start a nested job throw. Priority applies to queued work. A running job is never interrupted to make room for
+  higher-priority work, so a check started during `draft all` waits for draft jobs already using the available slots.
+  Indexing retains its own file-copy limit.
+  Checklist and memo jobs hold their slots through placement, which bounds the ordered results waiting to be
+  written. A failed ask or placement ends new asks, and started asks drain so their usage and secondary errors
+  are kept. The standard model's reads (`settleOwn`) share per-model sizing state and stay serial inside
+  placement. Check runs begin together and can each step down when a model refuses tools. Later runs reuse the
+  learned tool mode. A folder that opens during overlapping runs can cause an item to be searched again.
+  Busy replies halve both limits once per burst and pause new calls for the retry wait. The limit rises by one
+  after 25 clean runs, at most once a minute. A request's stop removes its waiters from both queues (#2009).
+  Claims, the per-deal lane and the round guard stay in force.
+- **Model call log** (`src/backend/callLog.ts`). With `debug.callLog` enabled (the default), the connector wrapper records
+  one row per logical call in the local numbered log. Rows include the run, step, item, agent, provider, model,
+  start, duration, queue wait, attempt count, reported token counts, and any error text or rejected replies.
+  A call covering multiple items records their IDs as a list. `punchlist calls --run ID --step NAME --item ID`
+  matches any item in that list. Usage totals continue to come from the
+  separate usage log.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
   `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is

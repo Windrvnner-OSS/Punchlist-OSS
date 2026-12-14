@@ -1282,10 +1282,18 @@ describe('deal memo model replies', () => {
   it.each([
     ['empty', []],
   ])('falls back to the findings\' own words when the write-up is %s (#806)', async (_name, paragraphs) => {
-    const standIn = await setupMemoReplies([distributionRisk], (call) => citedRiskReply(call, paragraphs));
+    let rejected = '';
+    const standIn = await setupMemoReplies([distributionRisk], (call) => {
+      const reply = citedRiskReply(call, paragraphs);
+      rejected = JSON.stringify(reply);
+      return reply;
+    }, [], new Mem());
     const memo = val(await standIn.ai.memo!('d1'));
     expect(standIn.calls.filter(memoWrite).map(({ model }) => model)).toEqual(['standard', 'standard', 'thorough']);
     expect(memo.risks![0]).toEqual(distributionRisk);
+    expect(await standIn.ai.callLog({ step: 'memo' })).toContainEqual(expect.objectContaining({
+      replies: [rejected], errors: expect.arrayContaining([expect.stringContaining('The write-up was empty')]),
+    }));
   });
 });
 
@@ -1350,8 +1358,8 @@ describe('what a document is', () => {
 
 
 
-  it.each([1, 3, 8])('describes %i documents at the same time, as limits.describeAtOnce says', async (atOnce) => {
-    describing.atOnce = atOnce;
+  it.each([1, 3, 8])('describes %i documents at the same time, as limits.modelAtOnce says', async (atOnce) => {
+    describing.modelAtOnce = atOnce;
     const many = Array.from({ length: 24 }, (_, i) => bare(doc(200 + i, `Agreement ${i}.pdf`), 'lender'));
     const recs = { d1: many };
     const opts = { describes: true as const };
@@ -1367,7 +1375,7 @@ describe('what a document is', () => {
     val(await s.ai.answer(ask('Lender?'))); await s.ai.described('d1');
     expect(s.describeCalls.length).toBeGreaterThanOrEqual(8);
     expect(most).toBe(atOnce);
-    describing.atOnce = 4;
+    describing.modelAtOnce = 4;
   });
 
   it('keeps all 3,000 search terms without asking for a maximum', async () => {

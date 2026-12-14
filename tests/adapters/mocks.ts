@@ -1,3 +1,5 @@
+import { createJobRunner } from '../../src/backend/jobRunner';
+import { createGate } from '../../src/backend/modelGate';
 import { namesMatch } from '../../src/domain/names';
 import { plainCited } from '../../src/domain/citedValue';
 import { citedParagraphsFromModel, pageOf, renderPieces } from '../../src/domain/cite';
@@ -256,7 +258,9 @@ async function storedFolders(repo: Repository | undefined, dealId: string): Prom
 /** the stand-in chat agent's answers being worked on, by run id */
 const researching = new Map<string, { steps: ResearchStep[]; t0: number; stopped?: boolean }>();
 export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => ({
+  jobs: createJobRunner(createGate({ max: () => 4 })),
   usageLog: async () => [],
+  callLog: async () => [],
   async rankDocuments(dealId, query) {
     const listed = await mockDocuments(opts).list!(dealId);
     if (!listed.ok) return listed;

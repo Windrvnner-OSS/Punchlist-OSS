@@ -366,10 +366,10 @@ describe('liveness, by this PC\'s own clock', () => {
 });
 
 
-it('keeps both description failures in input order and drains the final group of 2,400 documents', async () => {
+it('preserves finished descriptions and both failures while draining 2,400 jobs', async () => {
   const records = auditScale((index) => doc(index + 1, `Document ${index + 1}.pdf`));
   const ids = records.map((record) => record.docId);
-  const group = ids.slice(-control.limits.describeAtOnce);
+  const group = ids.slice(-control.limits.modelAtOnce);
   const [first, second] = group;
   const last = group.at(-1)!;
   const pending = new Map([first, second, last].map((id) => [id, deferred<string>()]));
@@ -410,10 +410,11 @@ it('keeps both description failures in input order and drains the final group of
     const eventsBeforeLastRead = events.length;
     pending.get(last)!.resolve(last);
     await run;
-    expect(settledBeforeLastRead).toEqual(ids.slice(0, -group.length));
-    expect(events.slice(eventsBeforeLastRead)).toEqual([last, 'release', ...group.map((id) => `settled ${id}`)]);
-    expect(settled).toEqual(ids);
-    expect(notes.map((note) => note.text)).toEqual(['later input failed first', 'first input failed last']);
+    expect(settledBeforeLastRead).toEqual(ids.filter((id) => !pending.has(id)));
+    expect(events.slice(eventsBeforeLastRead)).toEqual([last, 'release', `settled ${last}`,
+      `settled ${first}`, `settled ${second}`]);
+    expect(settled.slice().sort()).toEqual(ids.slice().sort());
+    expect(notes.map((note) => note.text)).toEqual(['first input failed last', 'later input failed first']);
   } finally {
     installErrorNotes(undefined);
   }
