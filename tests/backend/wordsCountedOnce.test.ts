@@ -20,7 +20,7 @@ vi.mock('../../src/domain/words', async (importOriginal) => {
   };
 });
 
-// #2275 row 59: an Office file's text is tokenized once, for the index and for its most used words together.
+// #2275: an Office file's text is tokenized once, for the index and for its most used words together.
 it('tokenizes an Office file\'s whole text once', () => {
   const dir = tmp();
   const file = put(dir, 'Review.docx', wordWithComments(2));
