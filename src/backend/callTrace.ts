@@ -211,3 +211,8 @@ export function recordCallRejection(error: unknown, reply: string): void {
   recordCallError(entry, error);
   if (entry.replies.at(-1) !== reply) entry.replies.push(reply);
 }
+
+/** Publish attempts after the reader has accepted or rejected the reply. */
+export function reviewedCall<A extends unknown[], R>(go: (...args: A) => Promise<R>) {
+  return (...args: A) => withCallReview(() => go(...args));
+}

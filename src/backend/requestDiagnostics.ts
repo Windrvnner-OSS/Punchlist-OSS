@@ -3,7 +3,7 @@ import { inspect, types } from 'node:util';
 import { secretSpellings, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
-import { recordTransportRetry } from './callTrace';
+import { recordTransportRetry, trackTransportDiagnostic } from './callTrace';
 
 export interface RequestIdentity {
   provider?: string;
@@ -165,4 +165,11 @@ export function noteRequestRetry(error: unknown, identity: RequestIdentity, secr
   const safe = redactedCause(diagnostic, secrets, identity);
   recordTransportRetry(safe);
   noted(safe, 'retrying a model request');
+}
+
+/** A 401 is enough to renew. Reading its diagnostic must not hold up the next attempt (#2039). */
+export function noteRenewal(error: Error | Promise<Error>, identity: RequestIdentity, secrets?: string[]): void {
+  const record = (cause: unknown) => noteRequestRetry(cause, identity, secrets);
+  if (error instanceof Promise) trackTransportDiagnostic(error.then(record, record));
+  else record(error);
 }

@@ -3,11 +3,12 @@ import { expected, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { ModelError, type ModelErrorFields } from './modelError';
-import { trackTransportDiagnostic } from './callTrace';
-import { noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
-import { doubled } from './retry';
+import { noteRenewal, noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
+import { RETRY_AFTER_MAX_MS, retryDelay } from './requestRetryDelay';
 import { retryWaitFor } from './sleep';
 import { untilStopped } from './stopped';
+
+export { RETRY_AFTER_MAX_MS } from './requestRetryDelay';
 
 /**
  * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the
@@ -30,8 +31,6 @@ export function dropBody(reply: Response): void {
 export function retryFirstMs(override?: number): number {
   return override ?? control.timings.aiRetryWait;
 }
-
-export const RETRY_AFTER_MAX_MS = 60_000;
 
 /** Numeric guidance uses seconds. HTTP dates name the next retry time. */
 export function retryAfterMs(seconds: unknown, now = Date.now()): number | undefined {
@@ -59,10 +58,6 @@ export function shouldRetry(status: number | undefined, headers: Headers): boole
 
 export function busy(status: number | undefined): boolean {
   return status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500 && status < 600);
-}
-
-function busyWait(retry: number, firstMs: number, afterMs?: number): number {
-  return afterMs === undefined ? doubled(firstMs, retry) : Math.min(afterMs, RETRY_AFTER_MAX_MS);
 }
 
 /** A 401 rejects the credential. A 403 denies only that request. */
@@ -157,23 +152,6 @@ interface RequestRetries extends RequestIdentity {
   random?: () => number;
 }
 
-/** A 401 is enough to renew. Reading its diagnostic must not hold up the next attempt (#2039). */
-function recordRenewal(result: Extract<RetryAttempt<unknown>, { kind: 'renew' }>, options: RequestRetries) {
-  const record = (error: unknown) => noteRequestRetry(error, options, result.secrets);
-  if (result.error instanceof Promise) trackTransportDiagnostic(result.error.then(record, record));
-  else record(result.error);
-}
-
-/** Apply the connector's busy cap and only jitter waits the provider did not specify. */
-function retryDelay(
-  result: Extract<RetryAttempt<unknown>, { kind: 'busy' | 'drop' }>,
-  count: number, options: RequestRetries, random: () => number,
-): number {
-  const next = busyWait(count, options.firstMs, result.after);
-  const delay = result.kind === 'busy' ? Math.min(next, options.busyCapMs ?? next) : next;
-  return result.after === undefined ? delay * (1 - random() / 4) : delay;
-}
-
 /** Connectors own their attempts and budgets. Only North counts drops separately from busy replies. */
 export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, options: RequestRetries): Promise<T> {
   const wait = retryWaitFor(options.method, options.wait);
@@ -184,7 +162,7 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     const result = await attempt();
     if (result.kind === 'done') return result.value;
     if (result.kind === 'renew') {
-      recordRenewal(result, options);
+      noteRenewal(result.error, options, result.secrets);
       if (result.reset) tries = 0;
       continue;
     }

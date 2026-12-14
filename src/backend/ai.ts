@@ -67,7 +67,7 @@ import { reasonedTries, unusableSaid } from './retryReason';
 import {
   affectedBeforeCut, combinedAffectsLists, cutRowsRefused, samePairsBeforeCut, usableJson,
 } from './aiReplyValidation';
-import { fenceCodeReason, withFenceCodes } from './fenceCodes';
+import { fenceCodeReason } from './fenceCodes';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
@@ -95,10 +95,9 @@ import { roundYield } from './checkRoundYield';
 import { refusedCheck, type CheckRefusalPort } from './checkRefusal';
 import { documentReadState } from './documentReadState';
 import { descriptionAttempts } from './descriptionAttempts';
-import { descriptionClaim, descriptionSchedule, type DescriptionPort } from './descriptionRound';
+import { descriptionClaim, descriptionSchedule, descriptionPort } from './descriptionRound';
 import type { UsageRun } from '../ports/usage';
 import { addUse } from './usageCount';
-import { usageRecorder, usageWhenOn } from './usageRecorder';
 import {
   extendPreparation, modelRequestPresence, preparedPresent, presentSources,
   prepareSources, sourceKey, SOURCE_GONE, type Preparation,
@@ -150,6 +149,7 @@ import { sha256 } from '../domain/sha256';
 import { expected, whenSettled, chained } from '../domain/errors';
 import { noted, notedFailure, notedUnless } from '../ports/errorNotes';
 import { pullParts } from './workerFanIn';
+import { allAsked, loseUnaskedComparisons } from './comparisonAdmission';
 import {
   checkedRecords, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
   type DealContext,
@@ -162,7 +162,7 @@ import {
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems } from './workstreamMatchAi';
-import { issuesListReplies } from './issuesListReplies';
+import { incompleteIssuesList, issuesListReplies } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
@@ -221,15 +221,13 @@ import {
 } from './checklistDispatch';
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
-import { outsideModelJob, jobsFor } from './jobRunner';
-import { askInOrder } from './askInOrder';
-import type { ModelGate } from './modelGate';
-import type { CallFilter } from '../ports/calls';
-import { callLog } from './callLog';
 import {
-  tracedCommand, traceFailures, traceModelCall, traceModelOperation, withCallReview, withCallRun, withCallSubject,
-} from './callTrace';
-import { checkBatch, checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
+  aiFailures, aiRunLogs, askCheckBatches, dealOf, outsideCheckJob, traceCheckItems, traceCompletion, tracedAiEntries,
+} from './aiTrace';
+import type { AiRuns } from '../ports/aiRuns';
+import type { ModelGate } from './modelGate';
+import { reviewedCall, traceModelOperation } from './callTrace';
+import { checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { dealOverlap, type DealOverlap } from './dealOverlap';
 import { treeKit } from './agentTreeKit';
@@ -239,7 +237,7 @@ import { memoSourceIds, memoStages, memoUnusable, plain, unid, type MemoFinding,
 export { unid } from './memoStages';
 import { SERVICE, control } from '../control';
 import {
-  causeOf, emptyReply, failure, keepFailure, keptAsFailed, namedFailure, notRead, quotaFailure, rejectedReply,
+  causeOf, emptyReply, failure, keptAsFailed, namedFailure, notRead, quotaFailure, rejectedReply,
   unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
@@ -642,26 +640,6 @@ const unasked = (mine: number[], total: number) => {
 /** `items` in consecutive batches of at most `size` */
 const inBatches = <T>(items: T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(items.length / size) }, (_, k) => items.slice(k * size, (k + 1) * size));
-/** Keep the unasked comparison places when admission ends early (#2009). */
-function loseUnaskedComparisons(lost: LostItems, parts: Compare[], stopped: 'unreachable' | 'failed' | null) {
-  const signal = currentStopSignal();
-  if (!stopped && !signal?.aborted) return;
-  const cause = signal?.aborted ? causeOf(stopCut(undefined, signal.reason)) : undefined;
-  for (const part of parts) lost.lose(part.mine, stopped ?? 'unreachable', cause);
-}
-
-/** Associate each check call with the checklist items its job was assigned. */
-function withCheckItems<T>(items: readonly ChecklistItem[], go: () => T): T {
-  return withCallSubject(items.map(({ id }) => id), 'check', go);
-}
-
-async function allAsked<T>(parts: T[], ask: (part: T) => Promise<boolean>) {
-  let whole = true;
-  const started = await pullParts(parts, async (part) => {
-    whole = (await ask(part)) && whole;
-  }, () => whole);
-  return whole && started === parts.length;
-}
 /** the longest text the model is asked to write, as a person reads it */
 const modelTextCells = () => MODEL_TEXT_MAX.toLocaleString('en-US');
 
@@ -746,13 +724,8 @@ export function nodeAi(o: AiOptions) {
   const { words } = search;
 
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
-  const costs = usageRecorder({ local: o.local, usage: o.usage && usageWhenOn(o.usage), clock });
+  const { costs, logged, asRun, runPorts } = aiRunLogs(o, clock);
   const { count } = costs;
-  const calls = o.local ? callLog(o.local) : undefined;
-  function logged<T>(run: string, dealId: string | undefined, go: () => Promise<T>, item = dealId ?? null) {
-    const interactive = run !== 'describe' && run !== 'reports';
-    return withFenceCodes(() => costs.logged(run, dealId, () => withCallRun(run, go, item, interactive)));
-  }
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
   /** the error that says why a read gave no reply: a caller that passes one in `Ask.why` reads it when it gets null */
@@ -816,7 +789,7 @@ export function nodeAi(o: AiOptions) {
     return lines;
   }
 
-  const keptFailure = traceFailures((what, id, error) => keepFailure(o.failures, what, id, error, clock()));
+  const keptFailure = aiFailures(o, clock);
   const { requestWithPresentSources, missingSource } = modelRequestPresence(o.docs.confirmPresent, keptFailure);
   /**
    * Keep a model reply the app could not use, once for each try, with why, the reply, and the provider and model id
@@ -857,10 +830,10 @@ export function nodeAi(o: AiOptions) {
   };
   const unreadComplete = (raw: string): CompleteRead => ({ raw, cut: false, got: null, unusable: false });
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
-  const complete = async (
+  const complete = traceCompletion(async (
     { kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input }: Ask,
     keys: string[] = [], replyKind = kind,
-  ): Promise<CompleteRead> => traceModelCall(replyKind, async () => {
+  ): Promise<CompleteRead> => {
     const b = kind === 'describe' || kind === 'family' ? undefined : budget.getStore();
     // each try is counted in the usage log and against a search's calls, since each is paid for; a search out of calls is not asked again
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
@@ -1126,15 +1099,15 @@ export function nodeAi(o: AiOptions) {
   async function askJson<T = Record<string, unknown>>(input: Ask, keys: string[], shape?: string, fix = true): Promise<T | null> {
     const why: Why = input.why ?? {};
     why.error = undefined;   // a reason is for this read only: one asked again does not keep the last one's
-    const reply = await withCallReview(() => readAsked<T>(input, keys, shape, fix, why));
+    const reply = await readAsked<T>(input, keys, shape, fix, why);
     if (reply || !input.strict) return reply;
     // a caller that cannot go on without a reply is thrown why there is none (Decision: a failure keeps its reason)
     if (codeOf(why.error) === SOURCE_GONE) throw why.error;
     throw unreadError(input.model, why.error);
   }
-  async function readAsked<T>(
+  const readAsked = reviewedCall(async <T>(
     input: Ask, keys: string[], shape: string | undefined, fix: boolean, why: Why,
-  ): Promise<T | null> {
+  ): Promise<T | null> => {
     const read = await whole({ ...input, why }, keys).catch((error: unknown) => {
       if (codeOf(error) !== SOURCE_GONE) throw error;
       why.error = error as Error; // confirmPrepared already kept the named omissions.
@@ -1155,7 +1128,7 @@ export function nodeAi(o: AiOptions) {
       throw cutReply(cutOff('The repaired reply stopped before its end', fixed.raw), keys);
     }
     return readRepaired<T>(input, keys, raw, fixed, why);
-  }
+  });
   /** what repair gave for a reply that is not JSON, or null (with `why`) when the repair call itself failed */
   async function repairedReply(
     input: Ask, keys: string[], shape: string | undefined, raw: string, why: Why,
@@ -1268,9 +1241,8 @@ export function nodeAi(o: AiOptions) {
   const refusalKept = new WeakSet<Conversed>();
   // Ordinary kept-turn failures are not retried here: the service may already hold the turn and its files.
   // A whole fence echo is different: a correction can continue from that reply without resending the turn.
-  const converse = traceModelOperation(async (
-    { kind, tried, unusable, reason, alreadyMissing, ...input }: Talk, keys: string[],
-  ) => {
+  const converse = traceModelOperation(async (request: Talk, keys: string[]) => {
+    const { kind, tried, unusable, reason, alreadyMissing, ...input } = request;
     const b = budget.getStore();
     const tries = reasonedTries(reason);
     const once = async (
@@ -1294,7 +1266,6 @@ export function nodeAi(o: AiOptions) {
         count(kind, asked, String(reply ?? ''), use);
       }
     };
-
     const kept = !!(input.results?.length || input.conversation);
     if (kept) {
       const first = await once(tries.prompted(input));
@@ -1396,11 +1367,7 @@ export function nodeAi(o: AiOptions) {
     }
     return second.r;
   }
-  function talkJson(input: Talk, keys: string[], shape: string): Promise<Talked> {
-    return withCallReview(() => readTalk(input, keys, shape));
-  }
-
-  async function readTalk(input: Talk, keys: string[], shape: string): Promise<Talked> {
+  const talkJson = reviewedCall(async (input: Talk, keys: string[], shape: string): Promise<Talked> => {
     const r = await converseWhole(input, keys);
     // the model took tool results: an earlier passing 500 is forgotten
     if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);
@@ -1418,7 +1385,7 @@ export function nodeAi(o: AiOptions) {
     // an empty reply to a turn that begins a conversation: no answer, and the cause says so
     if (empty) return out(r, null, r.tokens, emptyReply(input.model));
     return sentBackOnce(input, keys, shape, r);
-  }
+  });
   /** a reply that could not be read as JSON, kept as it came, with the error that says so */
   function keptUnreadReply(input: Talk, text: string, what: string): Error {
     const error = unreadReply(input.model, text);
@@ -1530,8 +1497,7 @@ export function nodeAi(o: AiOptions) {
     return documentReads.decision(dealId, record, now).state === 'ready';
   }
   /** what a description round's groups use of this backend (descriptionRound.ts) */
-  const describing: DescriptionPort = {
-    jobs: jobsFor(o.gate),
+  const describing = descriptionPort(o.gate, {
     records: (dealId) => o.docs.records(dealId), shared: () => !!o.shared, claimedElsewhere, claim, release,
     attempt: attempts.failure,
     ready: (id, record) => documentReads.active(id) && !halted() && !stoppedNow()
@@ -1539,7 +1505,7 @@ export function nodeAi(o: AiOptions) {
     missing: (error) => codeOf(error) === SOURCE_GONE,
     review, describe: (dealId, id, r) => o.docs.describe!(dealId, id, r), missed: attempts.miss, unreachable,
     keptFailure,
-  };
+  });
   const descriptionQueue = descriptionSchedule(describing, {
     hold: (dealId, id) => asked.add(descriptionKey(dealId, id)),
     unhold: (dealId, id) => asked.delete(descriptionKey(dealId, id)),
@@ -1619,8 +1585,7 @@ export function nodeAi(o: AiOptions) {
     familiesSoon(dealId);
   }
   function descriptionWork(dealId: string, work: () => Promise<void>) {
-    const run = outsideModelJob(() => checklistRun.exit(() => withoutSignInRequest(() => withHostStop(o.stopping,
-      () => costs.outsideRun(() => logged('describe', dealId, work))))))
+    const run = outsideCheckJob(o.stopping, () => costs.outsideRun(() => logged('describe', dealId, work)))
       .catch((error) => noted(error, 'the description queue'));
     trackBackground(background, () => run);
     return run;
@@ -2769,7 +2734,7 @@ export function nodeAi(o: AiOptions) {
    */
   async function earlierOn(dealId: string, text: string, pool: Reusable[], model: string): Promise<Result<Alike[]>> {
     if (!pool.length) return ok([]);
-    const found = await withCallReview(() => earlierSearch.responses(dealId, text, pool, model));
+    const found = await earlierSearch.responses(dealId, text, pool, model);
     if (!found.ok) { // Decision: preserve the search failure's own error text as the cause.
       return found.error.kind === 'unreachable' ? found : fail({
         kind: 'failed', message: 'Earlier responses could not be searched',
@@ -2873,7 +2838,7 @@ export function nodeAi(o: AiOptions) {
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();
-  const service: Omit<AiService, 'usageLog' | 'callLog' | 'jobs'> = {
+  const service: Omit<AiService, keyof AiRuns> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
       (error) => failedWith('The ranked documents could not be read', error),
@@ -3041,7 +3006,7 @@ export function nodeAi(o: AiOptions) {
       if (!questions.length) return ok(null);
       try {
         const { standard } = await models();
-        return await withCallReview(() => earlierSearch.asked(dealId, point, questions, standard));
+        return await earlierSearch.asked(dealId, point, questions, standard);
       } catch (error) {
         return failure(error, UNREACHED);
       }
@@ -3292,10 +3257,7 @@ export function nodeAi(o: AiOptions) {
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
         const sort = issuesListSorter({ ...i, points, fast, budget, limit: inLimit(fast) }, sorted, askIssueSort);
-        if (!await allAsked(parts, (part) => sort(part, 3))) {
-          const left = 'Points of the list were left out of the replies, even when asked about a few at a time.';
-          return stoppedNow() ?? fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
-        }
+        if (!await allAsked(parts, (part) => sort(part, 3))) return incompleteIssuesList();
       } catch (e) { return failure(e, UNREAD_REPLY); }
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });
     },
@@ -3823,8 +3785,8 @@ export function nodeAi(o: AiOptions) {
         inLimit: inLimit(model),
       }));
       const awayByItem = new Map<string, ReadonlySet<string>>();
-      const check: Parameters<typeof readChecklistHandfuls>[2]['check'] = (part, using, earlier) =>
-        withCheckItems(part, () => checkHandful(part, sentOf(dealId, using), {
+      const check: Parameters<typeof readChecklistHandfuls>[2]['check'] = traceCheckItems((part, using, earlier) =>
+        checkHandful(part, sentOf(dealId, using), {
           model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
           earlier, earlierSent, attempt: options.attempt,
           priorReads: options.attempt.requireOwnSurvivor ? readFor : undefined,
@@ -4035,8 +3997,7 @@ export function nodeAi(o: AiOptions) {
     const search = async (items: ChecklistItem[], routed?: ReadonlyMap<string, ReadonlySet<string>>) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
       const recovery = routed && snapshotChecklistPlacement(routed, readFor);
-      await askInOrder(batches(items), (part) =>
-        withCheckItems(part, () => checkBatch(agentRun, part)),
+      await askCheckBatches(batches(items), agentRun,
         (part, out) => place(part, out, recovery), o.gate);
     };
     const selection = {
@@ -4173,9 +4134,7 @@ export function nodeAi(o: AiOptions) {
       const searchable = open.filter((it) => !named.get(it.id)?.length);
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
       // agent runs go together, up to `limits.modelAtOnce`; each is judged in order (askInOrder.ts, #1996)
-      await askInOrder(batches(searchable), (part) =>
-        withCheckItems(part, () => checkBatch(agentRun, part)),
-      async (part, out) => {
+      await askCheckBatches(batches(searchable), agentRun, async (part, out) => {
         for (const it of part) reportGlance(it, out.get(it.id)!, judge, markUnlabeled);
       }, o.gate);
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
@@ -6033,11 +5992,6 @@ export function nodeAi(o: AiOptions) {
     };
   }
 
-  // every entry that can ask a model is one run in the usage log
-  const dealOf = (a: unknown) => (typeof a === 'string' ? a : (a as { dealId?: string } | null | undefined)?.dealId);
-
-  const asRun = <A, R>(run: string, go: (a: A) => Promise<Result<R>>, subject?: (a: A) => string) =>
-    (a: A): Promise<Result<R>> => settled(() => logged(run, dealOf(a), () => go(a), subject?.(a)));
   const inTurn = <A, R>(go: (a: A) => Promise<R>) => (a: A): Promise<R> => inLane(dealOf(a) ?? '', () => go(a));
   /** the entries other parts of this file call as the app does: hearing responses is claimed across PCs and takes its turn in the lane */
   const entries = {
@@ -6061,25 +6015,10 @@ export function nodeAi(o: AiOptions) {
   };
   return {
     ...service, ...extras,
-    // These commands ask models too, but do not use the separate run totals in the usage log.
-    addresses: tracedCommand('addresses', service.addresses!),
-    askedAlready: tracedCommand('askedAlready', service.askedAlready!),
-    suggestQuestion: tracedCommand('suggestQuestion', service.suggestQuestion!),
-    reword: tracedCommand('reword', service.reword!),
-    matchWorkstreams: tracedCommand('matchWorkstreams', service.matchWorkstreams!),
-    readList: tracedCommand('readList', service.readList!),
-    phrase: tracedCommand('phrase', service.phrase!),
-    sameMeaning: tracedCommand('sameMeaning', service.sameMeaning!),
+    ...tracedAiEntries(service, asRun),
     keyInformation: asRun(KEY_INFORMATION, keyInformationReader({
       hasDocuments: (id) => o.docs.records(id).length > 0, models, read, fit: fitConfirmed,
     })),
-    answer: asRun('answer', service.answer),
-    draft: asRun('draft', service.draft, ({ questionId }) => questionId),
-    reassess: asRun('reassess', service.reassess, ({ findingId }) => findingId),
-    dealBrief: asRun('dealBrief', service.dealBrief),
-    memo: asRun('memo', service.memo!),
-    layout: asRun('layout', service.layout!),
-    issuesList: asRun('issuesList', service.issuesList!, ({ doc }) => doc.docId),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses
     firstPass: entries.firstPass,
     checkAll: (input: Parameters<typeof extras.checkAll>[0]) =>
@@ -6116,10 +6055,7 @@ export function nodeAi(o: AiOptions) {
       }
       return Promise.allSettled(said).then(() => undefined);
     },
-    /** the runs logged on this PC, and any that could not be written there */
-    usageLog: costs.read,
-    jobs: jobsFor(o.gate),
-    async callLog(filter?: CallFilter) { return calls?.read(filter) ?? []; },
+    ...runPorts(o.gate),
     /** every call made since the app started, by what it was for and which model took it */
     usage: costs.totals,
     /** resolves when the documents of a deal that were waiting to be described have been */

@@ -1,9 +1,10 @@
-import { errorText } from '../domain/result';
+import { errorText, fail } from '../domain/result';
 import type { Ask } from './agentKit';
 import { readJson } from './lenient';
 import { causeOf, unreadBecause } from './aiFailure';
-import { isCutOff } from './limits';
+import { isCutOff, UNREAD_REPLY } from './limits';
 import { noted } from '../ports/errorNotes';
+import { stoppedNow } from './stopped';
 
 type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'preparation' | 'unusable' | 'why'> & { strict?: boolean };
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
@@ -64,4 +65,10 @@ export function issuesListReplies(
   }
 
   return { askIssueArray, askIssueSort };
+}
+
+/** Keep an admission stop distinct from an incomplete model reply (#1996). */
+export function incompleteIssuesList() {
+  const left = 'Points of the list were left out of the replies, even when asked about a few at a time.';
+  return stoppedNow() ?? fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
 }

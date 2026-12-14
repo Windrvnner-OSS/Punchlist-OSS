@@ -2,6 +2,7 @@
 import { control } from '../control';
 import { withCallSubject } from './callTrace';
 import { jobsFor } from './jobRunner';
+import type { ModelGate } from './modelGate';
 import type { JobRunner } from '../ports/jobs';
 import { currentStopSignal } from './signInToken';
 import type { ReadAttempt } from './documentReadRetry';
@@ -157,6 +158,11 @@ async function describeJobs(
     if (!failed.signal.aborted || !isStopCut(error)) throw error;
     noted(error, 'stopping description job admission');
   });
+}
+
+/** Use the same per-PC admission queue for description work and other model jobs. */
+export function descriptionPort(gate: ModelGate | undefined, port: Omit<DescriptionPort, 'jobs'>): DescriptionPort {
+  return { jobs: jobsFor(gate), ...port };
 }
 
 /**
