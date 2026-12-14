@@ -9,7 +9,7 @@ import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
   pair, aiOf, stallFreeClock, linesWritten as linesOf, roots, checks, turns, looked, logOf, roundsOf,
-  allEnded, until, FAST, type Pair,
+  allEnded, until, FAST, keptFailures, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { pdf, put } from './kit';
@@ -238,7 +238,9 @@ describe('two PCs share a deal\'s checks', () => {
       const inFlight = laptopLooks.filter((n) => !written.has(n)).sort((x, y) => x - y);
       expect(written.size, 'the laptop wrote its first batch').toBeGreaterThan(0);
       expect(inFlight.length, 'the laptop was in a second batch').toBeGreaterThan(0);
-      expect(twice, JSON.stringify({ office: looked(p.svcA), laptop: looked(p.svcB) })).toEqual(inFlight);
+      // a block the office looked at twice shows why in what its failure log kept
+      const showing = { office: looked(p.svcA), laptop: looked(p.svcB), kept: keptFailures(p.A) };
+      expect(twice, JSON.stringify(showing)).toEqual(inFlight);
     } finally { await p.close(); }
   });
 
@@ -423,6 +425,37 @@ describe('two PCs share a deal\'s checks', () => {
       expect(twice.length, JSON.stringify(twice)).toBe(sampleOf(90));
       expect(twice.every(([item, x]) => x === 2 && +item.slice(1) % 10 !== 0), 'only passes are sampled').toBe(true);
       const titles = val(await p.A.backend.repo.list('finding', p.dealId)).map((l) => (l.envelope.data as any).title); expect(titles.length).toBe(10); expect(new Set(titles).size).toBe(10);
+    } finally { await p.close(); }
+  });
+
+  it('5c. a PC whose clock jumps past the lapse mid-batch drops that batch, says why, and takes it again', async () => {
+    // one PC, no watcher to renew its place in the round: the jump is seen where the batch is about to write
+    // a lapse far past the rest of the case, so only the jump crosses it
+    const LAPSE = 5000;
+    let offset = 0;
+    let jumped = false;
+    const jumpOnFirstCall = () => {
+      if (jumped) return undefined;
+      jumped = true;
+      offset += 3 * LAPSE;
+      return undefined;
+    };
+    const p = await pair({
+      items: 25, one: true, batch: 5, scriptA: { delay: 30, hold: jumpOnFirstCall },
+      nowA: () => Date.now() + offset, timing: { watch: 600_000, lapse: LAPSE, renew: LAPSE },
+    });
+    try {
+      val(await aiOf(p.A).firstPass(p.dealId));
+      await allEnded(p);
+      // the first batch's looks were asked twice, and nothing else was
+      const asked = looked(p.svcA).flat();
+      const twice = [...new Set(asked.filter((n, i) => asked.indexOf(n) !== i))].sort((x, y) => x - y);
+      expect(twice).toEqual([1, 2, 3, 4, 5]);
+      const kept = keptFailures(p.A);
+      // one record says both what was dropped and why
+      const record = kept.split('\n').filter(Boolean).map((row) => JSON.parse(row))
+        .find((row) => row.what === 'a check batch dropped as stale');
+      expect(record?.cause, kept).toMatch(/quiet for \d+ ms, past the lapse of \d+ ms/);
     } finally { await p.close(); }
   });
 

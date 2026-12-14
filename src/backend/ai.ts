@@ -206,6 +206,7 @@ import {
 } from './agentKit';
 import type { SendBack } from './reportTypes';
 import { readReassessment, type ReadAgain } from './reassessReads';
+import { StaleBatch } from './staleBatch';
 import { checklistWeakWhy, keepChecklistRefusal } from './checklistRunStop';
 import {
   checklistRun, checklistRefusal, requireRunningChecklist, isChecklistRefusal, type ChecklistRunStop,
@@ -4744,7 +4745,6 @@ export function nodeAi(o: AiOptions) {
   const poll = Math.min(T.watch, 500);
   // A round waiting on other PCs must not hold this process open.
   const sleep = (ms: number) => wait(ms, false);
-  const STALE = Object.assign(new Error('This PC slept or rejoined since it took this work'), { kind: 'stale' });
   const NOT_SYNCING = 'This PC is not syncing with the Punchlist folder, so it has stopped its part of the check. You will be told how the check ended once syncing resumes.';
   const NOT_STARTED = 'This PC is not syncing with the Punchlist folder, so the check has not started yet. It starts once syncing resumes.';
   const COULD_NOT = 'The check could not finish';
@@ -4917,14 +4917,23 @@ export function nodeAi(o: AiOptions) {
 
   /** Before anything from a batch is written: has this PC slept, or rejoined, since it took the batch? */
   function guard(dealId: string, took: Mine, epoch: number) {
-    if (closing || took.left) throw STALE;                 // this PC has left the round (it closed, or gave up)
-    if (mine.get(dealId) !== took) throw STALE;            // the round has ended, or this PC has moved on from it
-    if (nowMs() - took.lastRenew > T.lapse) { took.epoch++; took.rejoin = true; }
-    if (took.epoch !== epoch) throw STALE;
+    // this PC has left the round (it closed, or gave up)
+    if (closing || took.left) throw new StaleBatch('this PC is closing or has left the round', true);
+    // the round has ended, or this PC has moved on from it
+    if (mine.get(dealId) !== took) throw new StaleBatch('this PC no longer holds the round');
+    const quiet = nowMs() - took.lastRenew;
+    if (quiet > T.lapse) {
+      took.epoch++;
+      took.rejoin = true;
+    }
+    if (took.epoch === epoch) return;
+    const rejoined = `this PC's place in the round changed (epoch ${took.epoch}, batch taken in epoch ${epoch})`;
+    const slept = `this PC was quiet for ${quiet} ms, past the lapse of ${T.lapse} ms`;
+    throw new StaleBatch(quiet > T.lapse ? slept : rejoined);
   }
   /** a round another PC ended since the batch began writes nothing more, even before this PC's watcher saw it */
   async function roundStillOpen(dealId: string, roundId: string) {
-    if ((await readLog(dealId)).ended.has(roundId)) throw STALE;
+    if ((await readLog(dealId)).ended.has(roundId)) throw new StaleBatch('another PC ended the round');
   }
   /** say this PC is still in the round; after a gap longer than a lapse (it slept) that is a new epoch */
   async function renew(dealId: string, R: RoundState) {
@@ -5051,7 +5060,10 @@ export function nodeAi(o: AiOptions) {
         await (isItem(ts[0].p) ? checklistRun.run(stop, run) : run());
         if (stop.refusal) await stopChecklistRows(dealId, roundId, ctx, causeOf(stop.refusal));
         serviceAnswered(st);
-      } catch (e) { if (e !== STALE) throw e; }
+      } catch (e) {
+        if (!(e instanceof StaleBatch)) throw e;
+        if (!e.byStop) keptFailure('a check batch dropped as stale', roundId, e);
+      }
       finally {
         guards.delete(dealId);
         await release(dealId, units).catch((error) => noted(error, `releasing a check claim (round ${roundId})`));
@@ -5492,7 +5504,7 @@ export function nodeAi(o: AiOptions) {
       const c0 = given ? ok(given.x) : await open(dealId); if (c0.ok) { const x = c0.value; given = { x, n: seen.get(dealId) ?? 0 };
         const quiet = !x.fresh.length && !x.list.some((it) => { const w = x.why(it); return w === 'new' || w === 'gone'; }) && !(x.first && x.list.some(x.stale)) && !x.reworded().length && !x.findings.some((f) => f.sources.some((src) => src.docId && !x.current.has(src.docId))) && !owedOf(await lines(dealId)).length;
         if (quiet) return { empty: true }; } }
-    if (halted()) throw STALE;
+    if (halted()) throw new StaleBatch('this PC is closing', true);
     const id = `r_${ulid()}_${me}`; preparing.add(id);                 // with this PC's id, so two PCs never open rounds of the same id
     await say(dealId, { opening: { id, kind, by: me, ...whoAmI() } });
     const renewOpening = () => void say(dealId, { opening: { id, kind, by: me, ...whoAmI() } })
@@ -5509,7 +5521,7 @@ export function nodeAi(o: AiOptions) {
       const pieces = await prepare(dealId, kind, x, marked, chosen);
       const { v, ob } = await look(dealId);
       // An opening can outlive close while its model call is in flight (#1609).
-      if (halted()) throw STALE;
+      if (halted()) throw new StaleBatch('this PC is closing', true);
       const rival = rivalOf(dealId, v, ob, kind, id, known);
       if (rival) {
         await say(dealId, { abandoned: { round: id } });
