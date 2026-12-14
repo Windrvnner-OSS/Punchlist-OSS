@@ -7,6 +7,12 @@ import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
 import { curable, retrier } from '../../src/backend/retry';
 
+// a quick first wait, so the retries run at test speed
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  return { ...actual, control: { ...actual.control, timings: { ...actual.control.timings, aiRetryWait: 1 } } };
+});
+
 const question = { model: 'fast', prompt: 'What ratio?' };
 
 describe('a streamed Claude call', () => {
@@ -37,29 +43,28 @@ describe('a streamed Claude call', () => {
     expect(reply.calls).toEqual([{ id: 'toolu_1', name: 'search', args: { query: 'ratio' } }]);
   });
 
-  it('reports a body lost mid-stream as a failure the retry policy asks again, not as an outage', async () => {
-    const api = fakeApi([{ text: 'lost', dropAfterDelta: true }, { text: 'whole' }]);
-    const failure = await svc(api, { maxRetries: 2 }).complete(question).catch((e) => e);
-    expect(api.sent).toHaveLength(1);
-    expect(failure.code).toBeUndefined();
-    expect(curable(failure)).toBe(true);
+  it('asks again for a body lost mid-stream, then reports it unreachable once the retries are spent', async () => {
+    const lost = { text: 'lost', dropAfterDelta: true };
+    const api = fakeApi([lost, { text: 'whole' }]);
+    await expect(svc(api, { maxRetries: 1 }).complete(question)).resolves.toBe('whole');
+    expect(api.sent).toHaveLength(2);
+    await expect(svc(fakeApi([lost])).complete(question)).rejects.toMatchObject({ code: 'unreachable' });
   });
 
-  it('reports a stream that ends before message_stop the same way', async () => {
-    const failure = await svc(fakeApi([{ text: 'cut', endEarly: true }])).complete(question).catch((e) => e);
-    expect(failure.code).toBeUndefined();
-    expect(curable(failure)).toBe(true);
+  it('asks again for a stream that ends before message_stop', async () => {
+    const early = { text: 'cut', endEarly: true };
+    const api = fakeApi([early, { text: 'whole' }]);
+    await expect(svc(api, { maxRetries: 1 }).complete(question)).resolves.toBe('whole');
+    await expect(svc(fakeApi([early])).complete(question)).rejects.toMatchObject({ code: 'unreachable' });
   });
 
   it.each(['overloaded_error', 'api_error', 'rate_limit_error', 'timeout_error'])(
-    'reads a %s event after the first delta as a failure the retry policy asks again, with its text',
+    'reads a %s event after the first delta as the service being unreachable, with its text',
     async (type) => {
       const service = svc(fakeApi([{ text: 'part', streamError: { type, message: 'Try later' } }]));
       const failure = await service.complete(question).catch((e) => e);
+      expect(failure).toMatchObject({ code: 'unreachable', providerCode: type });
       expect(failure.message).toContain('Try later');
-      expect(failure).toMatchObject({ providerCode: type });
-      expect(failure.code).toBeUndefined();
-      expect(curable(failure)).toBe(true);
     },
   );
 
@@ -67,6 +72,7 @@ describe('a streamed Claude call', () => {
     const streamError = { type: 'invalid_request_error', message: 'prompt is too weird' };
     const failure = await svc(fakeApi([{ text: 'part', streamError }])).complete(question).catch((e) => e);
     expect(failure.message).toContain('prompt is too weird');
+    expect(failure.code).toBeUndefined();
     expect(curable(failure)).toBe(false);
   });
 
@@ -93,26 +99,51 @@ describe('a streamed Claude call', () => {
   });
 });
 
-describe('a failure after the first delta, through the retry policy every AI call has', () => {
+describe('a failure after the first delta is asked again by the connector, as the SDK does before the reply', () => {
   const busy = { text: 'part', streamError: { type: 'overloaded_error', message: 'Overloaded' } };
-  const policy = () => retrier({ waitMs: 1, sleep: async () => undefined });
+  const quick = { maxRetries: 2 };
 
-  it('is asked again quietly and returns the reply, showing nothing', async () => {
+  it('returns the reply, showing nothing, when a later try succeeds', async () => {
     const api = fakeApi([busy, { text: 'whole' }]);
-    await expect(policy()(() => svc(api).complete(question))).resolves.toBe('whole');
+    await expect(svc(api, quick).complete(question)).resolves.toBe('whole');
     expect(api.sent).toHaveLength(2);
   });
 
-  it('shows the provider text only once limits.aiRetries are used up', async () => {
-    const api = fakeApi([busy, busy, busy, { text: 'never' }]);
-    const failure = await policy()(() => svc(api).complete(question)).catch((e) => e);
-    expect(failure.message).toContain('Overloaded');
+  it('shows the provider text only once limits.aiRetries are used up, and the app does not ask again', async () => {
+    const api = fakeApi([busy, busy, busy, busy, busy, busy, { text: 'never' }]);
+    const policy = retrier({ waitMs: 1, sleep: async () => undefined });
+    const failure = await policy(() => svc(api, quick).complete(question)).catch((e) => e);
+    expect(failure).toMatchObject({ code: 'unreachable', message: expect.stringContaining('Overloaded') });
     expect(api.sent).toHaveLength(3);
   });
 
-  it('asks again for a body lost mid-stream', async () => {
-    const api = fakeApi([{ text: 'lost', dropAfterDelta: true }, { text: 'whole' }]);
-    await expect(policy()(() => svc(api).complete(question))).resolves.toBe('whole');
+  it('asks again on a follow-up turn of a kept conversation, which the app never replays', async () => {
+    const api = fakeApi([{ text: 'first' }, busy, { text: 'second' }]);
+    const service = svc(api, quick);
+    const first = await service.converse!({ model: 'fast', prompt: 'one' });
+    const second = await service.converse!({ model: 'fast', prompt: 'two', conversation: first.conversation });
+    expect(second.text).toBe('second');
+    expect(api.sent).toHaveLength(3);
+  });
+
+  it('reports a body that stalls past the deadline as unreachable after one attempt', async () => {
+    let attempts = 0;
+    const fetch = (async (_url: unknown, init?: RequestInit) => {
+      attempts++;
+      const head = 'event: message_start\ndata: {"type":"message_start","message":{"id":"m","type":"message",'
+        + '"role":"assistant","model":"x","content":[],"stop_reason":null,'
+        + '"usage":{"input_tokens":1,"output_tokens":0}}}\n\n';
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(head));
+          init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason));
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }) as typeof globalThis.fetch;
+    const failure = await svc({ fetch }, { maxRetries: 2, timeoutMs: 40 }).complete(question).catch((e) => e);
+    expect(failure.code).toBe('unreachable');
+    expect(attempts).toBe(1);
   });
 });
 

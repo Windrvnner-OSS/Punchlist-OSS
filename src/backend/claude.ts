@@ -21,7 +21,8 @@ import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError'
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
-  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
+  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retrying, retryDelayMs, retryDroppedRequest,
+  shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
@@ -311,9 +312,20 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     }
   }
   // The direct service streams every reply (spec: long replies and long requests); the cloud transports answer whole.
-  const send = (input: Anthropic.MessageCreateParamsNonStreaming) => o.transport
-    ? o.transport.messages(input)
-    : call((client) => client.messages.stream(input).finalMessage(), true, input.model);
+  // The SDK does not retry a failure after the stream began, so it is asked again here, up to limits.aiRetries, as the
+  // SDK does for a failure before the reply: a busy event, a lost body, a stream that ended early. Spent, it is
+  // `unreachable`, which the app's own retry policy leaves alone.
+  const streamed = (input: Anthropic.MessageCreateParamsNonStreaming) => retrying<Anthropic.Message>(async () => {
+    try {
+      return { kind: 'done', value: await call((c) => c.messages.stream(input).finalMessage(), true, input.model) };
+    } catch (error) {
+      const lost = readStreamFailure(unwrapped(error), [clientKey]);
+      if (lost?.code !== 'unreachable') throw error;
+      return { kind: 'busy', error: lost, secrets: [clientKey] };
+    }
+  }, { provider: 'claude', model: input.model, tries: maxRetries, firstMs: control.timings.aiRetryWait });
+  const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
+    o.transport ? o.transport.messages(input) : streamed(input);
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),

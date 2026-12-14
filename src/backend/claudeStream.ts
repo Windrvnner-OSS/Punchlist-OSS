@@ -4,6 +4,7 @@ import { SERVICE } from '../control';
 import { withoutSecrets } from '../domain/errors';
 import { ModelError } from './modelError';
 import { reportBusyResponse } from './modelGate';
+import { requestAborted, unreachableError } from './requestRetry';
 
 /** A streamed reply is server-sent events, not the JSON document every other call returns. */
 export const isEventStream = (response: Response): boolean =>
@@ -15,9 +16,10 @@ const BUSY_EVENTS = new Map([
 ]);
 
 /**
- * An `error` event after the stream's 200 has no HTTP status and the SDK does not retry it. A busy type is a failure
- * that asking again can cure, so the retry policy every AI call has (retry.ts) asks again quietly and shows it only
- * when those retries are used up; any other type is a refusal. Both keep the provider's type and exact text.
+ * An `error` event after the stream's 200 has no HTTP status and the SDK does not retry it. A busy type is the service
+ * not delivering the reply: it is `unreachable`, which the connector asks again before showing (as the SDK does for a
+ * busy status) and which the app does not ask again. Any other type is a refusal. Both keep the provider's type and
+ * exact text.
  */
 function streamErrorFailure(error: APIError, secrets: string[]): ModelError {
   const said = withoutSecrets(`${SERVICE} said ${error.type}: ${error.apiMessage ?? error.message}`, secrets);
@@ -26,24 +28,25 @@ function streamErrorFailure(error: APIError, secrets: string[]): ModelError {
   if (standsFor) {
     // the gate on parallel model work slows down as it does for the same error as a status; an event names no wait
     reportBusyResponse(standsFor, () => undefined);
-    return new ModelError(said, said, fields);
+    return unreachableError(said, said, fields);
   }
   return new ModelError(said, said, { retryable: false, ...fields });
 }
 
 /**
  * A failure the stream helper raises after the reply began, as the app reads it: an `error` event, or the helper's own
- * error for a lost body or a stream that ended early. Each keeps its provider text and is asked again by the retry
- * policy. An HTTP status and a connection that never opened are not this: they are the connector's own.
+ * error for a lost body or a stream that ended early, which is the service not delivering (`unreachable`). Each keeps
+ * its provider text. A deadline or stop, an HTTP status and a connection that never opened are not this: they are the
+ * connector's own.
  */
 export function readStreamFailure(error: unknown, secrets: string[]): ModelError | undefined {
-  if (error instanceof APIConnectionError) return undefined;
+  if (error instanceof APIConnectionError || requestAborted(error)) return undefined;
   if (error instanceof APIError) {
     return error.status === undefined && error.type ? streamErrorFailure(error, secrets) : undefined;
   }
   if (error instanceof AnthropicError) {
     const said = withoutSecrets(`${SERVICE} said: ${error.message}`, secrets);
-    return new ModelError(said, said);
+    return unreachableError(said, said);
   }
   return undefined;
 }
