@@ -134,4 +134,25 @@ describe('North one-off conversations', () => {
     });
     expect(await north.complete(question)).toBe('second answer');
   });
+  it('names the model on the notes of a retried conversation lookup', async () => {
+    let lookups = 0;
+    const north = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, sleep: async () => undefined,
+      fetch: async (_url, init) => {
+        if (init?.method === 'POST') return json({ detail: 'Resource not found' }, 404);
+        lookups += 1;
+        return lookups === 1 ? json({ detail: 'busy' }, 503) : json({ detail: 'Resource not found' }, 404);
+      },
+    });
+    const notes: string[] = [];
+    installErrorNotes(({ text }) => notes.push(text));
+    try {
+      await expect(north.converse!({ model: 'standard', prompt: 'q', conversation: 'conv_x' }))
+        .rejects.toMatchObject({ code: 'gone' });
+    } finally {
+      installErrorNotes(undefined);
+    }
+    expect(notes.length).toBeGreaterThan(0);
+    for (const note of notes) expect(note).toMatch(/^north \(mid-model\): /);
+  });
 });

@@ -228,7 +228,7 @@ export function northService(o: NorthOptions): NorthService {
       // the provider's code and explanation are kept, read and redacted as for any failed call
       if (!reply.ok) throw await failure(reply, AbortSignal.timeout(CLEANUP_BODY_MS), token);
     },
-    find: (conversation) => call('GET', `/v1/conversations/${encodeURIComponent(conversation)}`),
+    find: (conversation) => call('GET', `/v1/conversations/${encodeURIComponent(conversation)}`, undefined, { model }),
   });
 
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
