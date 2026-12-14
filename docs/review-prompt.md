@@ -63,8 +63,10 @@ verdict, and no criteria in your own words.
 >   or no named path, is blocker 10.
 > - Command parity: a public command has a typed name, catalog policy and coverage. Check the actual argument route,
 >   response and exit status instead of relying on the registry alone.
-> - Provider spec: for every call to a model provider the diff adds or touches, and for each provider the app
->   supports, open that provider's published API reference and compare the code with it: requests, tool calls
+> - Provider spec: a provider the tests can exercise is built to what the tests prove; every other provider is built
+>   to the exact published specification of its organization or developer. For every call to a model provider the
+>   diff adds or touches, and for each provider the app supports, open that provider's published API reference and
+>   compare the code with it: requests, tool calls
 >   (including parallel tool calls), structured output, streaming, error and cut-off signals, and rate limits. Link
 >   the pages. Read the provider adapters, not only the diff. Not having live access to the service is never a
 >   reason to skip this: the code is checked against the spec, not against a running service.
@@ -118,8 +120,9 @@ verdict, and no criteria in your own words.
 > 12. A caught error that is dropped or replaced with fixed text, or CLI output, an error or a log that loses the
 >     provider's name, the model id or the provider's exact error text. Only a UI screen may show a tidier message,
 >     and it still keeps the real error.
-> 13. Code that calls a model provider and does not match that provider's published API reference: a spec feature it
->     ignores or a fallback used where the spec offers the native feature.
+> 13. Code that calls a model provider and does not match what the tests prove (a provider the tests can exercise)
+>     or that provider's published API reference (every other provider): a spec feature it ignores or a fallback
+>     used where the spec offers the native feature.
 > 14. A design that departs from proven tools with no recorded decision in docs/decisions.md.
 > 15. A review that skipped the spec check (no live access is not a reason) or has no table (below). A table row
 >     marked not a match is a finding under blocker 13 or 14, or a minor finding when neither applies.
