@@ -214,9 +214,13 @@ contract tests in `tests/adapters/contract.ts`.
 setting chooses North, a direct OpenAI-compatible or Claude API, a custom model gateway, Azure OpenAI, Bedrock,
 Vertex AI, or a ChatGPT account. The gateway, Azure and the ChatGPT account reuse the OpenAI-compatible
 connector, and Bedrock and Vertex use the Claude Messages
-connector with a provider-specific transport. The direct Claude connector streams its replies
-(`src/backend/claudeStream.ts` reads stream errors); Bedrock and Vertex answer whole.
-[Setup requirements](requirements.md) describes each route. Everything
+connector with a provider-specific transport. The direct Claude connector streams its replies through the SDK's
+stream helper, as Anthropic's spec advises (`src/backend/claudeStream.ts` reads what the helper raises); Bedrock and
+Vertex answer whole. The SDK does not retry a failure after the stream began, so a busy `error` event, a lost body
+or a stream that ends early is a `ModelError` with no `code`, which the retry policy every AI call has
+(`src/backend/retry.ts`) asks again up to `limits.aiRetries`. A failure before the reply starts is retried by the
+SDK. These are two budgets, as Codex CLI keeps `request_max_retries` and `stream_max_retries` apart
+(`codex-rs/model-provider-info/src/lib.rs`). [Setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
 `withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
