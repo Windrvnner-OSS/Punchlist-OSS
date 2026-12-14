@@ -418,6 +418,8 @@ for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the fail
 lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
 is marked failed, a check of everything is recorded as failed, a check share's failure is kept in the failure log, a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
+A check batch a PC drops because it slept, rejoined, left or saw the round end is kept in the failure log with the
+reason (`StaleBatch`, `src/backend/staleBatch.ts`).
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
 background description round also ends with the host, never with the read that queued it, and lets go of its claims
 once every document in a group has settled.
