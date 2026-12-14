@@ -14,7 +14,6 @@ import { nodeDocuments } from './documents';
 import { familyLinksReader } from './searchMemo';
 import { wordIndex } from './wordIndex';
 import { nodeAi, type AiOptions } from './ai';
-import { IndexedFirstPass } from './indexedFirstPass';
 import { nodeSession } from './session';
 import { usageLog } from './usageLog';
 import { failureLog } from './failureLog';
@@ -96,10 +95,6 @@ export interface Backend {
   installId: string;
   /** who the model service said is signed in, once the session has loaded (null before): a backend that replaces this one is given it */
   person(): string | null;
-  /** The host can hand off indexed documents to the Store before the first pass. */
-  beforeIndexedFirstPass?: (dealId: string) => Promise<unknown> | undefined;
-  /** A lookup already running for the deal, which a foreground check with no first pass owed waits for (#1739). */
-  runningKeyInformation?: (dealId: string) => Promise<unknown> | undefined;
   /** Remove gone or over-limit provider copies during periodic upkeep. Returns the number removed. */
   trim(): Promise<number>;
   /** Wait until every first pass started by indexing has ended (for tests and an orderly close). */
@@ -154,10 +149,6 @@ export function composeBackend(o: BackendOptions): Backend {
   const stopping = new AbortController();
   const meaning = control.search.meaningSearch ? o.meaning : undefined;
   const index = wordIndex(local);                 // each PC's own, in its local folder
-  const indexedPass = new IndexedFirstPass(
-    local, () => ai, (dealId) => backend.beforeIndexedFirstPass?.(dealId),
-    (dealId) => backend.runningKeyInformation?.(dealId), stopping.signal,
-  );
   const failures = failureLog(local);
   // an error ignored on purpose is kept in this PC's failure log
   installErrorNotes(errorNotesTo(failures));
@@ -165,8 +156,6 @@ export function composeBackend(o: BackendOptions): Backend {
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
-    // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
-    onIndexed: (dealId, how) => indexedPass.indexed(dealId, how),
     stopping: stopping.signal,
   });
   ai = nodeAi({
@@ -196,7 +185,6 @@ export function composeBackend(o: BackendOptions): Backend {
     shared, local, binding: place, user: () => person ?? o.user(), clock,
     install: { id: installId, owns: () => repo.ownsSavedEffects() },
   });
-  indexedPass.start();
   // what a process that is gone left behind is removed in the background; the sweep never throws
   const sweepEnds = new AbortController();   // also ends when this backend is closed
   void sweepAtStart({ ...o, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
@@ -209,16 +197,15 @@ export function composeBackend(o: BackendOptions): Backend {
       convert: o.convert, storageRoots: [o.localPath, o.workPath, o.sharedPath, ...(o.privateRoots ?? [])],
     }),
     failures,
-    idle: () => indexedPass.idle(),
+    idle: () => ai.settled(),
     stopping: stopping.signal,
     stop: () => stopping.abort(new Error(HOST_STOPPING)),
     async drain() {
       await docs.drainIndexing();
-      await indexedPass.idle();
+      await ai.settled();
     },
     async close() {
       sweepEnds.abort();
-      indexedPass.close();
       conversations.close();
       await Promise.all([ai.close(), repo.close(), meaning?.close()]);
     },

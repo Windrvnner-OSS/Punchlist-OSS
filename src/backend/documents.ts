@@ -187,9 +187,8 @@ export interface DocumentsOptions {
   /** the same, read at once; null when the deal cannot be read. A document in none of them is left out of checks and questions */
   foldersNow?: (dealId: string) => string[] | null;
   keeper: StoreKeeper;
-  /** called once when a deal's folders have all been indexed */
-  /** `forCheck`: a check of everything is about to start and reads what this run found, so the first pass waits for that check */
-  onIndexed?: (dealId: string, how?: { forCheck?: boolean }) => void;
+  /** Test hook: called when a deal's folders have all been indexed. The app starts nothing from it. */
+  onIndexed?: (dealId: string) => void;
   /** this PC's index of every word in each document; without it documents are found by their most-used words only */
   index?: WordIndex;
   meaning?: MeaningSearch;
@@ -1119,7 +1118,7 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   // ---- indexing
   type RoomListing = { files: Listed[]; failed: ListingFailure[] };
-  type IndexLook = { listings: ReadonlyMap<string, RoomListing>; deferred: Set<string>; quietUntil?: number };
+  type IndexLook = { listings: ReadonlyMap<string, RoomListing>; deferred: Set<string> };
   interface Job {
     folders: DealFolder[];
     log: string[];
@@ -1127,7 +1126,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     run: Promise<void>;
     timing?: IndexTiming;
     again?: boolean;
-    quietUntil?: number;
     listings?: ReadonlyMap<string, RoomListing>;
     deferred?: Set<string>;
   }
@@ -1349,8 +1347,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       bytes: tally.bytes, started, readMs: tally.readMs, workMs, atOnce,
     });
     noteTiming(dealId, job.timing);
-    // A run started by a look that found nothing new and nothing gone (only a file's date changed, say) starts no first pass: it would cost model calls for nothing
-    job.done = true; if (!job.again || told.size) o.onIndexed?.(dealId, job.quietUntil !== undefined && Date.now() < job.quietUntil ? { forCheck: true } : undefined);
+    // Test hook: a run started by a look that found nothing new and nothing gone reports nothing
+    job.done = true; if (!job.again || told.size) o.onIndexed?.(dealId);
   }
 
   /** No method throws: whatever goes wrong underneath comes back as a failure the app has a reaction to. */
@@ -1440,7 +1438,7 @@ export function nodeDocuments(o: DocumentsOptions) {
    * Return 'running' if a run is under way, or 'unknown' if no index history or pending attachment read is known.
    * A person starts the first room index. Attachment reads can retry without a room listing.
    */
-  async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
+  async function lookAgain(dealId: string): Promise<Result<'same' | 'running' | 'unknown'>> {
     const kept = stoppedAt[dealId] ?? {};
     if (busy(dealId)) return ok('running');
     const attachedUnread = attachmentNeedsRead(o.index, dealId, attachments, () => records(dealId).values(),
@@ -1488,7 +1486,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const deferred = await deferredFiles([...listings.values()].flatMap(({ files }) => files),
       prints.get, o.settleMs ?? 2000);
     if (busy(dealId)) return ok('running');
-    const result = await startIndex(dealId, again, { listings, deferred, quietUntil });
+    const result = await startIndex(dealId, again, { listings, deferred });
     if (!result.ok) return result;
     return ok('running');
   }
@@ -1690,10 +1688,9 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
       return ok(endedIndexProgress(folders, j, unfinished.length > 0));
     }),
-    freshen: safe(async (dealId: string, opts?: { quietUntil?: number }) => {
-      const quiet = typeof opts?.quietUntil === 'number' ? opts.quietUntil : undefined;
+    freshen: safe(async (dealId: string) => {
       const was = looking.get(dealId); if (was) return was;
-      const p = lookAgain(dealId, quiet).finally(() => looking.delete(dealId)); looking.set(dealId, p); return p;
+      const p = lookAgain(dealId).finally(() => looking.delete(dealId)); looking.set(dealId, p); return p;
     }),
     readSheet: safe(async (dealId, ref, options) => {
       const record = records(dealId).get(ref.docId);
