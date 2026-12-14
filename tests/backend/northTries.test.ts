@@ -5,6 +5,7 @@ import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { answer, json, MODELS, withoutCleanup } from './northKit';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { DROP_PHASES, dropReply, timedOutBody } from './fixtures/transportFailure';
 
@@ -20,15 +21,12 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits, timings } };
 });
 
-const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const service = (fetch: typeof globalThis.fetch, more: Partial<Parameters<typeof northService>[0]> = {}) =>
   northService({
-    address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
+    address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+    fetch: withoutCleanup(fetch),
     sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1, ...more,
   });
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
-  status, headers: { 'content-type': 'application/json' },
-});
 
 describe('a call North cannot take or loses', () => {
   it.each([1, 3, 5])('is made %i times while North says it is busy', async (tries) => {
@@ -50,14 +48,103 @@ describe('a call North cannot take or loses', () => {
   });
 });
 
-const answer = () => json({
-  conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
+describe('North error context', () => {
+  it('keeps the context of a failure but never a credential echoed in it', async () => {
+    const north = service(async () => json(
+      { error_code: 'invalid_request', message: 'bad', context: { authorization: 'Bearer good-token' } }, 400,
+    ));
+    const failure = north.complete(question);
+    await expect(failure).rejects.toThrow('"authorization"');
+    await expect(failure).rejects.not.toThrow('good-token');
+  });
+});
+
+describe('North chat error context', () => {
+  it('never keeps a credential echoed in the context of a chat that did not finish', async () => {
+    const north = service(async () => json({
+      conversation_id: 'conv_1', finish_reason: 'ERROR', messages: [],
+      error: { error_code: 'internal_error', message: 'it broke', context: { authorization: 'Bearer good-token' } },
+    }));
+    await expect(north.complete(question)).rejects.toThrow('"authorization"');
+    await expect(north.complete(question)).rejects.not.toThrow('good-token');
+  });
+});
+
+describe('North chat with no finish_reason (optional in the reference)', () => {
+  const text = [{ role: 'assistant', content: 'an answer' }];
+
+  it('is an answer when it carries no error', async () => {
+    const north = service(async () => json({ conversation_id: 'conv_1', messages: text }));
+    expect(await north.complete(question)).toBe('an answer');
+  });
+
+  it('is a failure naming the error it carries', async () => {
+    const north = service(async () => json({
+      conversation_id: 'conv_1', messages: text, error: { error_code: 'PROVIDER_API_ERROR', message: 'it broke' },
+    }));
+    await expect(north.complete(question)).rejects.toThrow('PROVIDER_API_ERROR: it broke');
+  });
+});
+
+describe('North chat credential', () => {
+  it('redacts the credential the request was sent with, not a renewed one, and never waits again', async () => {
+    let gets = 0;
+    const rotating = {
+      ...tokenHolder({ token: 'old-token' }),
+      // the cleanup of the stored conversation asks with `get(0)`; only the waiting asks are counted
+      get: async (wait?: number) => (wait === 0 || ++gets > 1 ? 'new-token' : 'old-token'),
+    };
+    const north = northService({
+      address: 'https://north.example', token: rotating, models: MODELS,
+      fetch: withoutCleanup(async () => json({
+        conversation_id: 'conv_1', finish_reason: 'ERROR', messages: [],
+        error: {
+          error_code: 'internal_error', message: 'it broke', context: { authorization: 'Bearer old-token' },
+        },
+      })),
+    });
+    await expect(north.complete(question)).rejects.not.toThrow('old-token');
+    expect(gets).toBe(1);
+  });
+});
+
+describe('North file deletion', () => {
+  it('reports a delete receipt that says deleted: false', async () => {
+    const north = service(async () => json({ id: 'file_1', deleted: false }), { sleep: async () => {} });
+    await expect(north.remove!('file_1')).rejects.toThrow('did not delete file file_1');
+  });
+});
+
+describe('North chat that did not finish', () => {
+  it.each(['ERROR', 'ERROR_LIMIT', 'TIMEOUT', 'QUEUED', 'USER_CANCEL'])(
+    'names %s with the error code and context', async (finish) => {
+      const north = service(async () => json({
+        conversation_id: 'conv_1', finish_reason: finish, messages: [],
+        error: { error_code: 'internal_error', message: 'it broke', context: { step: 3 } },
+      }));
+      await expect(north.complete(question)).rejects.toThrow(
+        `did not finish the reply (${finish} internal_error: it broke (context: {"step":3}))`,
+      );
+    },
+  );
 });
 
 describe('North inference transport', () => {
   it.each([
-    [408, 3, {}], [429, 3, {}], [500, 3, { is_retryable: false }],
-    [502, 3, null], [503, 1, {}], [504, 3, {}],
+    [408, {}], [500, { error_code: 'internal_error' }], [429, { error_code: 'rate_limit_error', is_retryable: false }],
+    [502, null], [504, {}], [503, { error_code: 'internal_error' }],
+  ])('does not retry status %i: only rate_limit_error and overloaded_error are retryable', async (status, body) => {
+    let attempts = 0;
+    const north = service(async () => {
+      attempts++;
+      return json(body, status);
+    }, { busyTries: 3, sleep: async () => {} });
+    await expect(north.complete(question)).rejects.toMatchObject({ status });
+    expect(attempts).toBe(1);
+  });
+
+  it.each([
+    [429, 3, { error_code: 'rate_limit_error' }], [503, 1, { error_code: 'overloaded_error' }],
   ])('reports busy status %i as unreachable after %i attempts', async (status, busyTries, body) => {
     let attempts = 0;
     const north = service(async (_url, init) => {
@@ -256,14 +343,14 @@ describe('North inference transport', () => {
     await expect(north.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) })).resolves.toBe('file_1');
   });
 
-  it.each([408, 502])('recovers after a single busy reply with status %i', async (status) => {
+  it.each([429, 503])('recovers after a single busy reply with status %i', async (status) => {
     let attempts = 0;
     const north = service(async () => ++attempts === 1 ? json({ message: 'try again' }, status) : answer());
     await expect(north.complete(question)).resolves.toBe('second answer');
     expect(attempts).toBe(2);
   });
 
-  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts when the body reports a timeout', async (
+  it.each([[200, 1], [429, 2], [503, 2]])('makes %i status take %i attempts when the body reports a timeout', async (
     status, expectedAttempts,
   ) => {
     const response = new Response(null, { status, headers: { 'Retry-After': '7' } });
@@ -279,7 +366,7 @@ describe('North inference transport', () => {
     expect(waits).toEqual(expectedAttempts === 1 ? [] : [7000]);
   });
 
-  it.each([[200, 1], [408, 2], [503, 2]])('makes %i status take %i attempts after the deadline', async (
+  it.each([[200, 1], [429, 2], [503, 2]])('makes %i status take %i attempts after the deadline', async (
     status, expectedAttempts,
   ) => {
     let attempts = 0;

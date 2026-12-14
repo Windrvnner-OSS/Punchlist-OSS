@@ -18,7 +18,7 @@ const OAUTH = {
   azure: [
     'https://login.microsoftonline.com/test-tenant/oauth2/v2.0/authorize',
     'https://login.microsoftonline.com/test-tenant/oauth2/v2.0/token',
-    'https://cognitiveservices.azure.com/.default', 'azure-client',
+    'https://ai.azure.com/.default', 'azure-client',
   ],
   vertex: [
     'https://accounts.google.com/o/oauth2/v2/auth', 'https://oauth2.googleapis.com/token',

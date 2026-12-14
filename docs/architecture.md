@@ -853,6 +853,7 @@ recorded for a later command.
 - **Model call log** (`src/backend/callLog.ts`). With `debug.callLog` enabled (the default), the connector wrapper records
   one row per logical call in the local numbered log. Rows include the run, step, item, agent, provider, model,
   start, duration, queue wait, attempt count, reported token counts, and any error text or rejected replies.
+  The call log is written without a flush per call.
   A call covering multiple items records their IDs as a list. `punchlist calls --run ID --step NAME --item ID`
   matches any item in that list. Usage totals continue to come from the
   separate usage log.

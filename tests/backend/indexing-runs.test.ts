@@ -160,7 +160,13 @@ describe('what the deal is told when runs stop, resume and overlap (the app’s 
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B');
     for (let i = 0; i < 3; i++) put(A, `a${i}.pdf`, pdf('alpha ' + i)); for (let i = 0; i < 4; i++) put(B, `b${i}.pdf`, pdf('beta ' + i));
     const base = nodeFolder(path.join(root, 'shared')); let appended = 0; let breakAt = Infinity;
-    const shared = { ...base, append: (n: string, t: string) => { if (++appended > breakAt) throw new Error('share gone'); return base.append(n, t); } };
+    const shared = {
+      ...base,
+      append: (...args: Parameters<typeof base.append>) => {
+        if (++appended > breakAt) throw new Error('share gone');
+        base.append(...args);
+      },
+    };
     const x = pc(root, 'A', { shared, folders: [A, B] }); const m = make(x.docs);
     await m.store.boot(); await m.store.dispatch(CreateDeal, { name: 'Proseware', folders: [{ path: A, label: 'A', files: 3, size: '' }, { path: B, label: 'B', files: 4, size: '' }] });
     const d = Object.values(m.store.get().deals)[0].id; const w = watch(m, d);
@@ -393,7 +399,13 @@ describe('a folder taken off the deal part-way through its indexing', () => {
     const root = tmp(); const A = path.join(root, 'A'), B = path.join(root, 'B');
     for (let i = 0; i < 3; i++) put(A, `a${i}.pdf`, pdf('alpha ' + i)); for (let i = 0; i < 2; i++) put(B, `b${i}.pdf`, pdf('beta ' + i));
     const base = nodeFolder(path.join(root, 'shared')); let appended = 0; let breakAt = Infinity;
-    const shared = { ...base, append: (n: string, t: string) => { if (++appended > breakAt) throw new Error('share gone'); return base.append(n, t); } };
+    const shared = {
+      ...base,
+      append: (...args: Parameters<typeof base.append>) => {
+        if (++appended > breakAt) throw new Error('share gone');
+        base.append(...args);
+      },
+    };
     const on = [A, B]; const x = pc(root, 'A', { shared, folders: on }); const m = make(x.docs); await m.store.boot(); const stop = followDeals(m.store);
     await m.store.dispatch(CreateDeal, { name: 'Proseware', folders: [{ path: A, label: 'A', files: 3, size: '' }, { path: B, label: 'B', files: 2, size: '' }] });
     const d = Object.values(m.store.get().deals)[0].id;

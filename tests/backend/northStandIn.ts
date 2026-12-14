@@ -390,6 +390,14 @@ async function apiRoutes(s: StandIn, call: Call) {
   // the person's agents (List Agents), with North's own tools by name
   if (get && p === '/v1/agents') return reply.send(200, agentsPage(url));
   if (req.method === 'POST' && p === '/v1/chat') return chat(s, call);
+  const conversation = /^\/v1\/conversations\/([^/]+)$/.exec(p)?.[1];
+  // Get Conversation and Delete Conversation: 404 for one that is not there
+  if (conversation && (get || req.method === 'DELETE')) {
+    if (!s.conversations.has(conversation)) return reply.error(404, 'NOT_FOUND', 'Not found.');
+    if (get) return reply.send(200, { id: conversation });
+    s.conversations.delete(conversation);
+    return reply.send(200, { id: conversation, deleted: true });
+  }
   return reply.error(404, 'NOT_FOUND', 'Not found.');
 }
 

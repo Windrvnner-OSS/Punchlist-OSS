@@ -37,7 +37,7 @@ describe('the vendor name scan', () => {
 
   it.each([
     ['src/host/chatgptSignIn.ts', "const ISSUER = 'https://auth.openai.com';"],
-    ['src/host/providerSignIn.ts', "const options = { scope: 'https://cognitiveservices.azure.com/.default' };"],
+    ['src/host/providerSignIn.ts', "const options = { scope: 'https://ai.azure.com/.default' };"],
     ['src/host/platform.ts', String.raw`const key = 'HKLM\\SOFTWARE\\Microsoft\\Cryptography';`],
   ])('still checks %s for vendor output beside a fixed input', (file, input) => {
     const source = `${input}\nthrow new Error('Ask Claude');`;

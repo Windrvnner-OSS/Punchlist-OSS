@@ -8,14 +8,16 @@
  * - whoami: GET /v1/users/me, first and last name. models: GET /v2/models (paged);
  *   the three tiers are North's names for them from the control file (models.fast and so on).
  * - complete: POST /v1/chat with `stream: false`, the model's name, the system and user messages, and the documents as
- *   `file_ids`. No agent and no tools are named, so North's agent tools read the files (the reference's Chat page, `tools`; decisions: "AI and models").
+ *   `file_ids` (the files "the model can reference"). No agent and no tools are named: the reference's Chat page says
+ *   of `tools` "If None, use agent tools"; a new conversation is sent with `visibility: "hidden"` (background use).
  *   One-off calls never name a conversation; `chat` below carries one on, for the conversations that keep theirs.
  *   The chat agent's turns may name function tools (`tools`, `tool_choice: REQUIRED`): the calls come back as the
  *   assistant message's `tool_calls`, and their results go back on the next turn as `tool` messages, by `tool_call_id`
  *   (native), or in the user message (hybrid, for a service that rejects a client tool's `tool` message).
  * - upload: POST /v1/files (multipart), then GET /v1/files/{id} until its status is "processed", since a file that is
- *   still being processed cannot be read. North takes file names in the Latin alphabet only (the "My files" page),
- *   so only letters of other alphabets are replaced; the document id at the front stays and the app keeps the original.
+ *   still being processed cannot be read. North takes file names in the Latin alphabet only (the My files page:
+ *   "File name encoding is only supported for file names using the Latin alphabet"), so only letters of other
+ *   alphabets are replaced; the document id at the front stays and the app keeps the original.
  * - remove: DELETE /v1/files/{id}; one already gone is not an error. list: GET /v1/files, every page.
  *
  * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
@@ -31,12 +33,13 @@ import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  busy, confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
   requestAborted,
-  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying, shouldRetry,
+  RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
@@ -51,7 +54,7 @@ interface NorthOptions {
   token: SignInToken;
   /** North's names for the three tiers (control: models.fast, standard, thorough) */
   models: { fast: string; standard: string; thorough: string };
-  /** North's own tools sent with the chat agent's function tools, so North still reads the files (control: north.hostedTools) */
+  /** North's own tools (`north_tool`) sent with the chat agent's function tools (control: north.hostedTools) */
   hostedTools?: string[];
   /** LibreOffice, for reading a spreadsheet as text */
   convert?: Converter;
@@ -163,10 +166,41 @@ type NorthService = ModelService & {
   agentTools(): Promise<string[]>;
 };
 
-function requireCompletedReply(finish: string, toolCalls: number, refusal?: { message?: string } | null): void {
+/** a chat reply as North's reference gives it; every field but the conversation is optional */
+interface NorthChatReply {
+  conversation_id: string;
+  finish_reason?: string;
+  messages?: {
+    role?: string;
+    content?: unknown;
+    tool_calls?: {
+      tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null };
+    }[] | null;
+  }[];
+  error?: NorthChatError | null;
+  usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null;
+}
+
+/** North's chat `error` object (NorthChatError): its code, message and context are all kept in the failure */
+interface NorthChatError {
+  message?: string;
+  error_code?: string;
+  context?: unknown;
+}
+
+/** the reasons North's reference lists for a chat that did not finish, each named in the failure */
+function requireCompletedReply(
+  finish: string | undefined, toolCalls: number, secrets: string[], refusal?: NorthChatError | null,
+): void {
+  // `finish_reason` is optional in the reference and says nothing of an absent one: the reply stands unless it
+  // carries an `error`
+  if (finish === undefined && !refusal) return;
   if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
-  const message = refusal?.message;
-  throw new Error(`${SERVICE} did not finish the reply (${finish}${message ? `: ${message}` : ''})`);
+  const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
+  const message = refusal?.message ? `: ${refusal.message}` : '';
+  const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
+  const said = `${SERVICE} did not finish the reply (${finish ?? 'no finish reason'}${code}${message}${context})`;
+  throw new Error(withoutSecrets(said, secrets));
 }
 
 export function northService(o: NorthOptions): NorthService {
@@ -183,10 +217,26 @@ export function northService(o: NorthOptions): NorthService {
   const sized = new Map<string, { output: number; input: number }>();
   const limits = (m: string) => sized.get(pick(m)) ?? limitsOf();
 
+  /** the requests North's conversation endpoints need (src/backend/northConversations.ts) */
+  const conversationCalls = (model: string): ConversationCalls => ({
+    model,
+    async remove(conversation) {
+      const path = `/v1/conversations/${encodeURIComponent(conversation)}`;
+      // a signed-out cleanup is dropped (`get(0)` does not wait for a sign-in) and noted
+      const token = await o.token.get(0);
+      const reply = await fetch(base + path, requestInit(o, token, 'DELETE', true));
+      // the provider's code and explanation are kept, read and redacted as for any failed call
+      if (!reply.ok) throw await failure(reply, AbortSignal.timeout(CLEANUP_BODY_MS), token);
+    },
+    find: (conversation) => call('GET', `/v1/conversations/${encodeURIComponent(conversation)}`, undefined, { model }),
+  });
+
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
   async function call<T>(
-    method: string, path: string, body?: BodyInit, { json = true, continuation = false, model }: {
+    method: string, path: string, body?: BodyInit, { json = true, continuation = false, model, sentWith }: {
       json?: boolean; continuation?: boolean; model?: string;
+      /** told the credential of the attempt that was answered, so a caller redacts that one, not a renewed one */
+      sentWith?: (token: string) => void;
     } = {},
   ): Promise<T> {
     const inference = path === '/v1/chat' && !continuation;
@@ -207,6 +257,7 @@ export function northService(o: NorthOptions): NorthService {
       }
       if (raw !== undefined) {
         const value = readJsonBody<T>(raw, [token], method === 'DELETE' ? reply : undefined);
+        sentWith?.(token);
         return { kind: 'done', value };
       }
       if (credentialRefused(reply.status)) {
@@ -259,26 +310,41 @@ export function northService(o: NorthOptions): NorthService {
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
-      return (await this.chat(withJoinedShared(input, recordPromptChars), report)).text;
+      let answered: Conversed;
+      try {
+        answered = await this.chat(withJoinedShared(input, recordPromptChars), report);
+      } catch (error) {
+        const stored = (error as { storedConversation?: string }).storedConversation;
+        dropOneOffConversation(conversationCalls(pick(input.model)), stored, input.files);
+        throw error;
+      }
+      dropOneOffConversation(conversationCalls(pick(input.model)), answered.conversation, input.files);
+      return answered.text;
     },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only
     // what is new. Its system message goes with the first turn only; a conversation North no longer has is 'gone'.
     async converse(input, report) {
       try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
-      catch (e) { if (input.conversation && e instanceof NorthError && e.status === 404 && !/FILE/.test(e.northCode)) throw Object.assign(e, { code: 'gone' }); throw e; }
+      catch (e) {
+        const refused = input.conversation && e instanceof NorthError && e.status === 404;
+        if (refused && await conversationMissing(conversationCalls(pick(input.model)), input.conversation!)) throw Object.assign(e, { code: 'gone' });
+        throw e;
+      }
     },
     async chat(input, report) {
+      let sentToken = '';
       const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
-      // a call that lists tools does not use North's agent tools (`tools` on the reference's Chat page): its own are
-      // named alongside, so the files are still read
+      // `tools` on the reference's Chat page: "If None, use agent tools". A call that lists tools therefore does not
+      // use them, and the control file's north.hostedTools are named alongside (the reference's `north_tool` type)
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
       const model = pick(input.model);
-      const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: { message?: string; error_code?: string } | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
+      const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify({
         stream: false, model, max_tokens: limits(input.model).output, messages,
         ...(input.files?.length ? { file_ids: input.files } : {}),
-        ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
+        // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
+        ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
-      }), { continuation: !!input.conversation, model });
+      }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
       const outputTokens = usage?.output_tokens;
@@ -289,9 +355,15 @@ export function northService(o: NorthOptions): NorthService {
       const text = said.map((m) => textOf(m.content)).join('');
       const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(
         c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
-      const finish = r.finish_reason ?? 'COMPLETE';
-      if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);   // see claude.ts
-      requireCompletedReply(finish, calls.length, r.error);
+      const finish = r.finish_reason;
+      try {
+        // see claude.ts
+        if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);
+        requireCompletedReply(finish, calls.length, [sentToken], r.error);
+      } catch (error) {
+        // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
+        throw Object.assign(error as Error, { storedConversation: r.conversation_id });
+      }
       // what the conversation now holds: this turn's input (everything before it) and its reply
       const tokens = typeof inputTokens === 'number' ? inputTokens + (outputTokens ?? 0) : undefined;
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };
@@ -308,7 +380,11 @@ export function northService(o: NorthOptions): NorthService {
     },
     async remove(fileId) {
       const path = `/v1/files/${encodeURIComponent(fileId)}`;
-      const remove = () => call('DELETE', path);
+      // the reference's DeleteFileResponse is `{id, deleted}`: `deleted: false` is a file still held, not ignored
+      const remove = async () => {
+        const receipt = await call<{ deleted?: boolean } | null>('DELETE', path);
+        if (receipt?.deleted === false) throw new Error(`${SERVICE} did not delete file ${fileId}`);
+      };
       await confirmFileDeletion(fileId, remove, () => call('GET', path),
         (error) => error instanceof NorthError && error.status === 404, {
           provider: 'north', tries: (o.busyTries ?? control.limits.busyTries) - 1,
@@ -371,6 +447,7 @@ interface NorthBody {
   message?: string;
   is_retryable?: boolean;
   details?: { retry_after_seconds?: unknown };
+  context?: unknown;
 }
 
 /** North's error shape read from a reply's text; text that is not JSON (a proxy's page) has none, and is kept whole */
@@ -383,15 +460,23 @@ function northBody(raw: string): NorthBody {
   }
 }
 
+/** how long a failed one-off cleanup's error body may take to read */
+const CLEANUP_BODY_MS = 15_000;
+/**
+ * North's reference: "Only `rate_limit_error` and `overloaded_error` are retryable" (HTTP 429 and 503); an
+ * `internal_error` (500) is not, and a body saying `is_retryable: false` is not.
+ */
+const northRetryableStatus = (status: number) => status === 429 || status === 503;
+const northRetryableCode = (code: string) => code === 'rate_limit_error' || code === 'overloaded_error';
+
 /** a failed response as a NorthError, read from North's error shape where it is one */
 async function failure(r: Response, signal: AbortSignal, token: string): Promise<NorthError> {
   const { status } = r;
-  const isBusy = busy(status);
+  const isBusy = northRetryableStatus(status);
   const denied = permissionDenied(status);
-  const canRetry = status !== 400 && status !== 413 && shouldRetry(status, r.headers);
   const raw = await readDiagnosticText(r, signal, (error) => {
     // A busy status or permission refusal is already known even when its error body times out (#1886).
-    if (!isBusy && !denied && !canRetry && (signal.aborted || requestAborted(error))) {
+    if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
       throw cutIfStopped(unreachable(error), signal);
     }
     // The body could not be read: the status says what it can, and the error says why the rest is missing.
@@ -400,12 +485,12 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryDelayMs(r.headers) ?? retryAfterMs(b.details?.retry_after_seconds);
-  const directive = r.headers.get('x-should-retry');
-  const retryable = !denied && directive !== 'false' && (
-    isBusy || b.is_retryable === true || canRetry
-  );
+  // `internal_error` is never retryable, whatever the status that carries it
+  const retryable = !denied && b.is_retryable !== false && code !== 'internal_error'
+    && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
-  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);
+  const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
+  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}`, [token]);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }

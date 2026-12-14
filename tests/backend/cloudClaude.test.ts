@@ -64,6 +64,51 @@ describe.each([{ provider: 'bedrock', region: 'us-east-1' } as const, { provider
     });
   },
 );
+describe('a Bedrock subscription that is still being created', () => {
+  const route = { provider: 'bedrock', region: 'us-east-1' } as const;
+  const pending = () => Response.json({ message: 'Your subscription is still being processed' }, {
+    status: 403, headers: { 'x-amzn-errortype': 'MPAgreementBeingCreated' },
+  });
+  const answer = () => Response.json({
+    content: [{ type: 'text', text: 'second answer' }], usage: { input_tokens: 11, output_tokens: 2 },
+  });
+  const setUp = (fetch: typeof globalThis.fetch) => {
+    const waits: number[] = [];
+    const service = cloudClaudeService({
+      route, address: 'https://cloud.example/models', key: tokenHolder({ waitMs: 100, token: 'a-key' }),
+      models: MODELS, fetch, retryMs: 1, sleep: async (ms) => { waits.push(ms); },
+    });
+    return { waits, ask: () => service.complete({ model: 'fast', prompt: 'q' }) };
+  };
+
+  it('is asked again after 15 minutes, and the answer then comes', async () => {
+    let requests = 0;
+    const { waits, ask } = setUp((async () => (++requests === 1 ? pending() : answer())) as typeof fetch);
+    expect(await ask()).toBe('second answer');
+    expect(waits).toEqual([900_000]);
+    expect(requests).toBe(2);
+  });
+
+  it('is reported unreachable, with the error type kept, once the tries are used', async () => {
+    let requests = 0;
+    const { ask } = setUp((async () => { requests++; return pending(); }) as typeof fetch);
+    await expect(ask()).rejects.toMatchObject({ code: 'unreachable' });
+    expect(requests).toBe(3);
+  });
+
+  it('does not ask again for an ordinary permission denial', async () => {
+    let requests = 0;
+    const denied = (async () => {
+      requests++;
+      return Response.json({ message: 'no' }, {
+        status: 403, headers: { 'x-amzn-errortype': 'AccessDeniedException' },
+      });
+    }) as typeof fetch;
+    await expect(setUp(denied).ask()).rejects.toMatchObject({ status: 403 });
+    expect(requests).toBe(1);
+  });
+});
+
 it.each(['bedrock', 'vertex'] as const)('keeps the %s sign-in when a model is forbidden', async (provider) => {
   const key = tokenHolder({ token: 'fixture-key', waitMs: 0 });
   const route = provider === 'bedrock' ? { provider, region: 'us-west-2' } as const : { provider };
