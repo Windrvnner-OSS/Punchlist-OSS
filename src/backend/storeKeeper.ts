@@ -306,6 +306,7 @@ export class StoreKeeper {
       if (short().length && this.kept.size + short().length > this.limit) {
         // Before anything is taken out, be sure of what is there.
         await this.look(model);
+        await this.settlePeerCopies(eligible, model);          // a copy that look adopted is checked like any other
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep, model);
       }
@@ -325,8 +326,10 @@ export class StoreKeeper {
     });
     // every wait ends before the keeper takes another call, whatever the first to fail did
     const waits = await Promise.allSettled(peers.map(({ key, kept }) => this.settlePeerCopy(key, kept, model)));
-    const failed = waits.find((wait): wait is PromiseRejectedResult => wait.status === 'rejected');
-    if (failed) throw failed.reason;
+    const failed = waits.filter((wait): wait is PromiseRejectedResult => wait.status === 'rejected');
+    // the first failure ends the call; every other one is kept in the log
+    for (const other of failed.slice(1)) noted(other.reason, 'waiting for another copy another PC uploaded');
+    if (failed.length) throw failed[0].reason;
   }
 
   private async settlePeerCopy(key: string, kept: Kept, model?: string): Promise<void> {
@@ -335,7 +338,10 @@ export class StoreKeeper {
     } catch (error) {
       const { code, status } = error as { code?: unknown; status?: unknown };
       // a copy the service no longer has is forgotten, as a look forgets it: this PC uploads the file
-      if (status === 404) return this.forget(key);
+      if (status === 404) {
+        noted(error, 'a copy another PC uploaded that the service no longer has');
+        return this.forget(key);
+      }
       // only a file the service rejected is of no use; one that is slow or whose lookup failed is the service's
       // answer to this call, and the other PC may still be waiting for the copy
       if (code !== 'rejected') throw error;
@@ -382,6 +388,7 @@ export class StoreKeeper {
   private keepFile(have: Kept, fileId: string) {
     if (have.fileId === fileId) return;
     have.fileId = fileId;
+    have.usedAt = '';                    // a copy this PC has not used: it waits for the service to process it first
     this.dirty = true;
     this.uploadedHere.delete(have);
   }

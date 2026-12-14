@@ -25,7 +25,9 @@ installErrorNotes((note) => notes.push(note));
 afterEach(async () => { await close?.(); close = undefined; notes.length = 0; });
 
 async function setUp() {
-  const north = await northStandIn({ answer: (_b, files) => `read ${files.map((f) => f.filename).join(',')}` });
+  const north = await northStandIn({
+    answer: (_b, files) => `read ${files.map((f) => f.filename).join(',')}`, keepsConversationFiles: true,
+  });
   close = north.close;
   const raw = northService({
     address: north.address, token: tokenHolder({ waitMs: 2000, token: 'good-token' }), models: TIERS,
@@ -61,6 +63,33 @@ describe('a file North no longer holds is uploaded again', () => {
     const next = await svc.converse!({ model: 'fast', prompt: 'q', files: [old], conversation: first.conversation });
     expect(next.text).toContain(id(1));
     expect(north.chats[1].conversation).toEqual({ id: first.conversation });
+  }));
+
+  it('a later turn with no files that finds a file lost ends the conversation', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [old] });
+    lose(north, old);
+    const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
+      .catch((e: Error) => e);
+    expect(error).toMatchObject({ code: 'gone' });                      // the caller carries on in a new conversation
+    expect(errorText(error)).toContain('FILE_NOT_FOUND');
+    expect(north.files.size).toBe(1);                                   // and the file is in the store again
+    // the new conversation sends the document again, by the id it held: that is put back from the store's list
+    const fresh = await svc.converse!({ model: 'fast', prompt: 'and?', files: [old] });
+    expect(fresh.text).toContain(id(1));
+    expect(north.files.size).toBe(1);
+  }));
+
+  it('a later turn with no files refused for another reason raises that refusal', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [old] });
+    north.faults.push({ path: '/v1/chat', status: 404, code: 'SOMETHING_ELSE', message: 'Not a file.' });
+    const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
+      .catch((e: Error) => e);
+    expect(error).toMatchObject({ status: 404 });
+    expect(north.files.size).toBe(1);                                   // nothing was uploaded again
   }));
 
   it('a later call that still holds the old id is recovered without another upload', () => inJobFiles(async () => {

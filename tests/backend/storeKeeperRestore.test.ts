@@ -369,6 +369,44 @@ describe('a copy another PC uploaded is used only once the service has processed
     expect(svc.files.has(b)).toBe(true);
   }));
 
+  it('a peer copy that duplicate cleanup swapped in is waited for before it is used', () => inJobFiles(async () => {
+    const { svc, keeper } = setup(20);
+    for (let n = 0; n < 8; n++) await svc.upload({ name: `other ${n}.txt`, bytes: new Uint8Array([n]) });
+    const { [id(1)]: mine } = await keeper.ensure([doc(1)]);          // file_9
+    const theirs = await svc.upload({ name: svc.files.get(mine)!.name, bytes: new Uint8Array([1]) });  // file_10
+    const waited: string[] = [];
+    svc.ready = async (fileId) => { waited.push(fileId); };
+    await keeper.ensure([doc(2)]);                                    // a look keeps the lower id
+    const got = (await keeper.ensure([doc(1)]))[id(1)];
+    expect(waited).toContain(got);
+    expect(got).toBe(svc.files.has(mine) ? mine : theirs);
+  }));
+
+  it('a peer copy adopted while room is made is waited for too, and one the service rejected is replaced', () =>
+    inJobFiles(async () => {
+      const { svc, keeper } = setup(2);
+      await keeper.ensure([doc(2)]);
+      await keeper.ensure([doc(3)]);                                  // the store is full
+      keeper['recheckMs'] = 60_000;
+      const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+      svc.ready = async () => { throw Object.assign(new Error('Could not read the file.'), { code: 'rejected' }); };
+      const got = (await keeper.ensure([doc(1)]))[id(1)];
+      expect(got).not.toBe(theirs);
+      expect(svc.files.has(theirs)).toBe(false);
+    }));
+
+  it('every failed wait is kept in the log, and a copy the service lost is noted', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const a = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+    await svc.upload({ name: keeper['uploadName'](doc(2)), bytes: new Uint8Array([2]) });
+    svc.ready = async (fileId) => {
+      if (fileId === a) throw new Error('first lookup failed');
+      throw new Error('second lookup failed');
+    };
+    await expect(keeper.ensure([doc(1), doc(2)])).rejects.toThrow('first lookup failed');
+    expect(notes.some(({ text }) => text.includes('second lookup failed'))).toBe(true);
+  }));
+
   it('is not asked about for a file this keeper uploaded', () => inJobFiles(async () => {
     const { svc, keeper } = setup();
     const waited: string[] = [];

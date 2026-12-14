@@ -784,7 +784,11 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default). On
   a call answered 404 that still sends a file the store has since taken out reads the file again from the source its job
   noted when it was given the file (`issuedFiles.ts`, `sourceReread.ts`), uploads it again and repeats once
-  (`fileRecovery.ts`).
+  (`fileRecovery.ts`). The caller keeps the ids it was given; a later call holding them is answered 404 again and put
+  back from the store's list without another upload. A kept conversation's later turn that sends no files and is
+  refused for a file the job attached earlier is ended as a lost conversation, and the caller carries on in a new one
+  that sends the documents again. A copy another PC uploaded is waited for (`ModelService.ready`) before its first use
+  here, and one the service rejected is replaced.
   Inline routes cache documents locally.
 
 ## AI calls

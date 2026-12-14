@@ -55,6 +55,8 @@ export const jwt = (payload: Record<string, unknown>) => [{ alg: 'RS256', typ: '
 type ModelNames = { name: string; display_name?: string }[];
 
 interface StandInOptions {
+  /** a conversation remembers the files it was given and is refused (404 FILE_NOT_FOUND) once one is gone */
+  keepsConversationFiles?: boolean;
   ssoToken?: string | (() => string);
   answer?: (body: ChatBody, files: StandInFile[]) => string | {
     text?: string;
@@ -83,6 +85,8 @@ interface StandIn {
   chats: ChatBody[];
   seen: { method: string; path: string; auth?: string; query: string; at: number; body?: string }[];
   conversations: Set<string>;
+  /** the files each conversation was given, when `keepsConversationFiles` is set */
+  conversationFiles: Map<string, Set<string>>;
   faults: Fault[];
   models: Record<string, unknown>[];
   counts: { files: number; requests: number };
@@ -344,6 +348,11 @@ function chatAnswer(s: StandIn, b: ChatBody, given: StandInFile[], reply: Reply)
   const r = typeof a === 'string' ? { text: a } : a;
   const conv = b.conversation?.id ?? `conv_${s.chats.length}`;
   s.conversations.add(conv);
+  if (s.o.keepsConversationFiles) {
+    const held = s.conversationFiles.get(conv) ?? new Set<string>();
+    for (const fid of b.file_ids ?? []) held.add(fid);
+    s.conversationFiles.set(conv, held);
+  }
   // tool calls (NorthToolCall on the Chat page) come back on the assistant message, with finish_reason TOOL_CALL
   const n = s.chats.length;
   const toolCall = (c: { name: string; arguments: string }, i: number) =>
@@ -371,6 +380,11 @@ function chat(s: StandIn, { body, reply }: Call) {
   if (b.conversation?.id && !s.conversations.has(b.conversation.id)) {
     return reply.error(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found.');
   }
+  // a stand-in choice (the published reference is silent): a conversation that was given a file asks for it again
+  const lost = s.o.keepsConversationFiles && b.conversation?.id
+    ? [...(s.conversationFiles.get(b.conversation.id) ?? [])].find((fid) => !s.files.has(fid))
+    : undefined;
+  if (lost) return reply.error(404, 'FILE_NOT_FOUND', `File ${lost} not found.`);
   // North can reject a client tool's result sent back as a role:tool message with a 500.
   if (s.o.toolResultStatus && b.messages?.some((m) => m.role === 'tool')) {
     return reply.error(s.o.toolResultStatus, 'TOOL_RESULT_ERROR', 'The tool result failed.');
@@ -425,6 +439,7 @@ export async function northStandIn(o: StandInOptions = {}) {
     chats: [],
     seen: [],
     conversations: new Set(),
+    conversationFiles: new Map(),
     faults: [],
     models: defaultModels(o),
     counts: { files: 0, requests: 0 },
