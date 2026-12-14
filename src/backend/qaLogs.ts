@@ -220,10 +220,13 @@ async function includeRetainedEdits(
   const kept = optsKept && mapping ? keptLogColumns(mapping) : optsKept;
   if (!kept) return ok(read);
   const { found, wait } = retainedLogEdits(at.folder, at.file);
-  const waiting = wait === undefined ? {} : { retainedEditWaiting: true as const };
-  if (!found.length) return ok({ ...read, retainedRetryAfter: wait, ...waiting });
+  const young = wait === undefined ? {} : { retainedEditWaiting: true as const };
+  if (!found.length) return ok({ ...read, retainedRetryAfter: wait, ...young });
   const retainedRetryAfter = wait ?? RETAINED_EDIT_AGE;
   const merged = await mergeRetainedLogEdits(conv, sheets, at, bytes, found, choice, kept, read);
+  // An edit the merge left for the next update (a transient read failure) is as unreadable now as a young one.
+  const unread = found.some((edit) => !merged.kept.files.some((done) => done.name === edit.name));
+  const waiting = wait === undefined && !unread ? {} : { retainedEditWaiting: true as const };
   const after = mappingAfterKept(mapping, read.cols, merged.cols);
   return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter, ...waiting }) : after;
 }

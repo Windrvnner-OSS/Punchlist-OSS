@@ -30,23 +30,27 @@ export const keepDefaultDeadlines = true;
 describe.skipIf(!hasOffice)('an edit kept aside in the log\'s folder', { timeout: processTimeout }, () => {
   afterEach(() => vi.restoreAllMocks());
 
+  /** A CSV log with a peer's copy kept aside by an earlier save, the archive copy it was made from, and an answer. */
+  async function csvWithKeptEdit() {
+    const { folder, store, dealId, q } = await setup(CSV_FILE);
+    const csv = path.join(folder, CSV_FILE);
+    const csvBytes = fs.readFileSync(csv);
+    const rows = tableRows.map((row) => row.map(String));
+    const peerRows = rows.map((row) => [...row]);
+    peerRows[6][2] = 'sroe: answered by phone';
+    peerRows[1499][3] = 'sroe: chase';
+    fs.mkdirSync(path.join(folder, ARC));
+    fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1000.csv'), csvBytes);
+    const aside = path.join(folder, asideFixtureName(CSV_FILE, { base: csvBytes }));
+    fs.writeFileSync(aside, csvText([columns, ...peerRows]));
+    later();
+    await store.dispatch(SetResponse, { dealId, questionId: q(5).id, response: 'Answer from the app' });
+    return { folder, store, dealId, q, csv, csvBytes };
+  }
+
   it('a .csv log is saved as a new workbook beside it, the CSV left as it was, ' +
     'and the kept edit goes into the workbook', async () => {
-      const { folder, store, dealId, q } = await setup(CSV_FILE);
-      const csv = path.join(folder, CSV_FILE);
-      const csvBytes = fs.readFileSync(csv);
-      // a peer's copy of the CSV, kept aside by an earlier save, and the archive copy it was made from
-      const rows = tableRows.map((row) => row.map(String));
-      const peerRows = rows.map((row) => [...row]);
-      peerRows[6][2] = 'sroe: answered by phone';
-      peerRows[1499][3] = 'sroe: chase';
-      fs.mkdirSync(path.join(folder, ARC));
-      fs.writeFileSync(path.join(folder, ARC, 'Proseware Q&A log 2026-11-17 1000.csv'), csvBytes);
-      const aside = path.join(folder, asideFixtureName(CSV_FILE, { base: csvBytes }));
-      fs.writeFileSync(aside, csvText([columns, ...peerRows]));
-      later();
-      await store.dispatch(SetResponse, { dealId, questionId: q(5).id, response: 'Answer from the app' });
-
+      const { folder, store, dealId, q, csv, csvBytes } = await csvWithKeptEdit();
       const first = await updateQaLog(store, dealId);
       expect(first).toMatchObject({ kind: 'updated', counts: { unmerged: 0 } });
       const workbookFile = path.join(folder, FILE);
@@ -69,6 +73,26 @@ describe.skipIf(!hasOffice)('an edit kept aside in the log\'s folder', { timeout
         .toEqual(['Answer from the app', 'sroe: answered by phone', 'Second answer']);
       expect(fs.readFileSync(csv)).toEqual(csvBytes);
     });
+
+  it('a .csv log whose kept edit is held for a moment waits for it before becoming a workbook', async () => {
+    const { folder, store, dealId, csv, csvBytes } = await csvWithKeptEdit();
+    const copy = fs.copyFileSync;
+    let once = true;
+    vi.spyOn(fs, 'copyFileSync').mockImplementation(((a: fs.PathLike, b: fs.PathLike, m?: number) => {
+      if (once && String(a).endsWith('.old')) {
+        once = false;
+        throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+      }
+      return copy(a, b, m);
+    }) as typeof fs.copyFileSync);
+    expect((await updateQaLog(store, dealId)).kind).toBe('retrying');
+    expect(store.get().deals[dealId].qaLogs[0].file).toBe(CSV_FILE);
+    expect(fs.existsSync(path.join(folder, FILE))).toBe(false);
+    expect(fs.readFileSync(csv)).toEqual(csvBytes);
+    expect((await updateQaLog(store, dealId)).kind).toBe('updated');
+    expect(store.get().deals[dealId].qaLogs[0].file).toBe(FILE);
+    expect((await rowsOf(folder, FILE))[6][2]).toBe('sroe: answered by phone');
+  });
 
   it('comes back at the next update: their cells and rows go in, a cell both changed keeps the log\'s and is ' +
     'reported, and their version goes to the archive', async () => {
