@@ -11,7 +11,7 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, failedAs, failedWith, invalid, type Result } from '../domain/result';
 import {
-  CSV_SHEET, findSheet, isWritableLogName, parseCsvPaced, writtenAsMeant, writableLogFormats,
+  CSV_SHEET, findSheet, isWritableLogName, parseCsvPaced, withSteps, writtenAsMeant, writableLogFormats,
   type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
@@ -98,15 +98,19 @@ async function csvLogSheets(file: string, preserveLineBreaks: boolean): Promise<
   return [{ name: CSV_SHEET, grid }];
 }
 
-/** A refusal comes from the log itself. Other edit failures may be transient. */
+/** A refusal comes from the log itself (a CSV's invalid text, a workbook that says no); other failures may pass. */
+function saveFailure(req: Parameters<QaLogFiles['save']>[0], error: unknown) {
+  const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
+  return failedAs(kind, 'The log was not saved', withPublicationContext(req.folder, req.file, error));
+}
+
 async function prepareLogEdit(
   conv: Converter, base: string, req: Parameters<QaLogFiles['save']>[0],
 ) {
   try {
     return ok(await editLog(conv, base, req.sheet, req.steps));
   } catch (error) {
-    const kind = isRefusal(error) ? 'rejected' as const : 'failed' as const;
-    return failedAs(kind, 'The log was not saved', withPublicationContext(req.folder, req.file, error));
+    return saveFailure(req, error);
   }
 }
 
@@ -245,6 +249,34 @@ async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, 
   return includeRetainedEdits(conv, sheets, at, bytes, keptChoice, opts.kept, read);
 }
 
+/**
+ * A CSV log is never written to. The update is made in memory on the CSV's cells and saved as a new workbook beside
+ * it, named like the CSV with .xlsx (the first free name). The CSV stays as it is and is returned as the archive copy
+ * of the version replaced. The workbook is read back and must hold the CSV's cells with the update made, nothing else.
+ */
+async function saveCsvAsWorkbook(
+  o: LogFileOptions, conv: Converter, sheets: LogSheets,
+  { req, base, work }: { req: Parameters<QaLogFiles['save']>[0]; base: string; work: string },
+) {
+  const before = await sheets(base, true);
+  const edited = withSteps(before, req.sheet, req.steps);
+  if (!edited) {
+    return fail({ kind: 'rejected' as const, message: `The log was not saved: there is no sheet named ${req.sheet}` });
+  }
+  const sheet = findSheet(edited, req.sheet, ({ name }) => name)!;
+  const written = await libreOfficeSheets(conv).write(sheet.name, sheet.grid);
+  if (!written.ok) return written;
+  const out = path.join(work, 'out.xlsx');
+  fs.writeFileSync(out, written.value.bytes);
+  const wrong = writtenAsMeant(before, await sheets(out, true), sheet.name, req.steps);
+  if (wrong) {
+    return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
+  }
+  const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
+  const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes: written.value.bytes });
+  return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
+}
+
 async function saveQaLog(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, req: Parameters<QaLogFiles['save']>[0],
 ) {
@@ -260,8 +292,9 @@ async function saveQaLog(
     });
     if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
 
+    if (/\.csv$/i.test(ext)) return await saveCsvAsWorkbook(o, conv, sheets, { req, base, work });
     const direct = directXlsx(ext, baseBytes);
-    const before = !direct && conv.sheets && !/\.csv$/i.test(ext) ? await sheets(base, true) : undefined;
+    const before = !direct && conv.sheets ? await sheets(base, true) : undefined;
     const sheet = before && findSheet(before, req.sheet, ({ name }) => name)?.name || req.sheet;
     const edited = await prepareLogEdit(conv, base, { ...req, sheet });
     if (!edited.ok) return edited;
@@ -272,7 +305,7 @@ async function saveQaLog(
 
     return publishLogEdit(o, req, bytes, baseBytes);
   } catch (error) {
-    return failedWith('The log was not saved', withPublicationContext(req.folder, req.file, error));
+    return saveFailure(req, error);
   } finally {
     // A scratch folder held by another program is left in place and does not fail a save.
     removeLogWorkFolder(work);
