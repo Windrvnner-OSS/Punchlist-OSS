@@ -126,7 +126,7 @@ function streamResponse(reply: Reply): Response {
     start(controller) {
       controller.enqueue(encoder.encode(first));
       if (reply.dropAfterDelta) {
-        controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_BODY_TIMEOUT' } }));
+        controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }));
         return;
       }
       controller.enqueue(encoder.encode(rest));

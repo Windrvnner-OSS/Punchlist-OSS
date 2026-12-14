@@ -25,6 +25,7 @@ import {
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
+import { isEventStream, streamErrorFailure } from './claudeStream';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -90,6 +91,12 @@ class RequestEnded extends Error {
   constructor(readonly original: unknown) {
     super('The request ended.');
   }
+}
+
+/** The stream helper rewraps every error that is not the SDK's own, keeping the original as its cause. */
+function unwrapped(error: unknown): unknown {
+  const original = error instanceof Anthropic.AnthropicError ? error.cause : undefined;
+  return original instanceof RequestEnded ? original : error;
 }
 
 /** Undici reports a lost response body as a terminated stream. */
@@ -174,6 +181,8 @@ async function finishRead(response: Response, secrets: string[], deleting: boole
     const cause = error instanceof Error ? error : new Error(String(error));
     throw new Anthropic.APIConnectionError({ cause });
   }
+  // a streamed reply is events; a drop in it was caught above and retried like any other lost body
+  if (isEventStream(response)) return new Response(body, response);
   const text = new TextDecoder().decode(body);
   try {
     readJsonBody(text, secrets, deleting ? response : undefined);
@@ -245,8 +254,8 @@ async function listedModelNames(client: Anthropic): Promise<Map<string, string>>
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
-  // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
-  // without streaming (unset, it refuses a reply that could take longer than ten minutes)
+  // the client's timeout is the control file's, as on the other connectors; every reply is streamed, as the spec advises
+  // for a large limits.outputTokens, and the timeout still bounds one request, reply included
   const timeout = o.timeoutMs ?? control.timings.modelCall;
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   let client: Anthropic | null = null, clientKey = '';
@@ -282,8 +291,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       }
     }
   }
-  const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input), true, input.model);
+  // The direct service streams every reply (spec: long replies and long requests); the cloud transports answer whole.
+  const send = (input: Anthropic.MessageCreateParamsNonStreaming) => o.transport
+    ? o.transport.messages(input)
+    : call((client) => client.messages.stream(input).finalMessage(), true, input.model);
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),
@@ -314,12 +325,14 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens); a reply cut off at the one throws with
   // `code: 'cutoff'`, a request refused as longer than the other with `code: 'toolong'`, so the backend asks about less (limits.ts)
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
-  const failed = (e: unknown, upload = false): never => {
+  const failed = (thrown: unknown, upload = false): never => {
+    const e = unwrapped(thrown);
     if (e instanceof RequestEnded) {
       if (e.original instanceof ModelError) throw e.original;
       throw unreachable(e.original);
     }
     if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(e);
+    if (e instanceof Anthropic.APIError && e.status === undefined && e.type) throw streamErrorFailure(e);
     if (e instanceof Anthropic.APIError) {
       const error = classify({
         provider: 'claude', status: e.status, headers: e.headers ?? undefined, providerCode: e.errorCode ?? undefined,
@@ -327,6 +340,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       });
       throw error ?? new ModelError(e.message, e, { status: e.status });
     }
+    // the stream helper's own failures, such as a 200 that streamed nothing, keep their text
+    if (e instanceof Anthropic.AnthropicError) throw new ModelError(`${SERVICE} said: ${e.message}`, e);
     throw e;
   };
   return {
