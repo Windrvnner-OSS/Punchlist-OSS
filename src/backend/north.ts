@@ -231,8 +231,10 @@ export function northService(o: NorthOptions): NorthService {
 
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
   async function call<T>(
-    method: string, path: string, body?: BodyInit, { json = true, continuation = false, model }: {
+    method: string, path: string, body?: BodyInit, { json = true, continuation = false, model, sentWith }: {
       json?: boolean; continuation?: boolean; model?: string;
+      /** told the credential of the attempt that was answered, so a caller redacts that one, not a renewed one */
+      sentWith?: (token: string) => void;
     } = {},
   ): Promise<T> {
     const inference = path === '/v1/chat' && !continuation;
@@ -253,6 +255,7 @@ export function northService(o: NorthOptions): NorthService {
       }
       if (raw !== undefined) {
         const value = readJsonBody<T>(raw, [token], method === 'DELETE' ? reply : undefined);
+        sentWith?.(token);
         return { kind: 'done', value };
       }
       if (credentialRefused(reply.status)) {
@@ -316,6 +319,7 @@ export function northService(o: NorthOptions): NorthService {
       catch (e) { if (input.conversation && e instanceof NorthError && e.status === 404 && !/FILE/.test(e.northCode)) throw Object.assign(e, { code: 'gone' }); throw e; }
     },
     async chat(input, report) {
+      let sentToken = '';
       const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
       // a call that lists tools does not use North's agent tools (`tools` on the reference's Chat page): its own are
       // named alongside, so the files are still read
@@ -326,7 +330,7 @@ export function northService(o: NorthOptions): NorthService {
         ...(input.files?.length ? { file_ids: input.files } : {}),
         ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
-      }), { continuation: !!input.conversation, model });
+      }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
       const outputTokens = usage?.output_tokens;
@@ -339,7 +343,7 @@ export function northService(o: NorthOptions): NorthService {
         c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
       const finish = r.finish_reason ?? 'COMPLETE';
       if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);   // see claude.ts
-      requireCompletedReply(finish, calls.length, [await o.token.get()], r.error);
+      requireCompletedReply(finish, calls.length, [sentToken], r.error);
       // what the conversation now holds: this turn's input (everything before it) and its reply
       const tokens = typeof inputTokens === 'number' ? inputTokens + (outputTokens ?? 0) : undefined;
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };

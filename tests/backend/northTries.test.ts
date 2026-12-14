@@ -81,6 +81,25 @@ describe('North chat error context', () => {
   });
 });
 
+describe('North chat credential', () => {
+  it('redacts the credential the request was sent with, not one issued while it ran, and never waits again', async () => {
+    let gets = 0;
+    const rotating = {
+      ...tokenHolder({ token: 'old-token' }),
+      get: async () => (++gets === 1 ? 'old-token' : 'new-token'),
+    };
+    const north = northService({
+      address: 'https://north.example', token: rotating, models: MODELS,
+      fetch: withoutCleanup(async () => json({
+        conversation_id: 'conv_1', finish_reason: 'ERROR', messages: [],
+        error: { error_code: 'internal_error', message: 'it broke', context: { authorization: 'Bearer old-token' } },
+      })),
+    });
+    await expect(north.complete(question)).rejects.not.toThrow('old-token');
+    expect(gets).toBe(1);
+  });
+});
+
 describe('North file deletion', () => {
   it('reports a delete receipt that says deleted: false', async () => {
     const north = service(async () => json({ id: 'file_1', deleted: false }), { sleep: async () => {} });
