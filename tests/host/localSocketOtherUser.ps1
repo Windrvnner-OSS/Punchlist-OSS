@@ -19,7 +19,8 @@ try {
     $start.UserName = $user
     $start.Domain = $env:COMPUTERNAME
     $start.Password = $password
-    $start.LoadUserProfile = $true
+    # Creating the new user's profile is where the logon spent 22 s on a CI runner (75 s under load); the probe needs none.
+    $start.LoadUserProfile = $false
     $start.WorkingDirectory = $env:SystemRoot
     $start.UseShellExecute = $false
     $start.RedirectStandardOutput = $true
