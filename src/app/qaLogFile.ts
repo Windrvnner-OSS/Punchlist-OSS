@@ -139,6 +139,8 @@ export async function writeLinkedLog(
   place?: PlaceKept, currentLink: () => boolean = () => true,
 ): Promise<Result<WrittenTable>> {
   const { table, mapping } = current;
+  // A retained edit that needs the person's row choice is found by the CSV's name, so a CSV waits for the choice.
+  if (isCsvName(log.file) && !place && table.kept?.ask?.length) return ok({ status: 'later' });
   const plan = logWrite(table, mapping, questions, sent);
   const placement = await placePending(table.kept, table, plan, place);
   if (!placement.ok) return placement;
