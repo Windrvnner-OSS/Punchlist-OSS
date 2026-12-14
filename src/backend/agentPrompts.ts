@@ -59,6 +59,9 @@ const SEARCH_HELP = 'Use search when you need evidence from the deal. Describe w
   + '"findings" and "qa" search the deal’s findings and its questions and responses. '
   + 'Use read for a known document id or path. Try different wording when a search finds nothing useful. '
   + 'Results come a page at a time: give "page" for the next one.';
+const CHAT_SEARCH_HELP = '"chat" searches the earlier messages of this conversation, which are not all shown to you.';
+/** what a search can be of; "chat" only when the conversation has earlier messages, and never as part of "all" */
+const searchTargets = (chat: boolean) => ['documents', 'findings', 'qa', ...(chat ? ['chat'] : []), 'all'];
 const readHelp = (width: number, workbooks: boolean) =>
   `Have up to ${width} documents attached to your next turn, by id or by path, so `
   + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.'
@@ -81,11 +84,11 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
   + 'only once the person has agreed: you are told when to ask them, and then';
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
-export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true) => [
+export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true, chat = false) => [
   `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
-  '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
-    + '"page": 1, "notes": "what you have learned so far, with document and page"}',
-  `  ${SEARCH_HELP}`,
+  `{"tool": "search", "what": ${searchTargets(chat).map((what) => `"${what}"`).join(' | ')}, `
+    + '"query": "what you want to find", "page": 1, "notes": "what you have learned so far, with document and page"}',
+  `  ${SEARCH_HELP}${chat ? ` ${CHAT_SEARCH_HELP}` : ''}`,
   '{"tool": "read", "docs": ["a document\'s id", "or its path"], "notes": "…"}',
   `  ${readHelp(width, workbooks)}`,
   '{"tool": "folder", "folder": "Permits", "lookFor": "what to look for in it", "notes": "…"}',
@@ -173,14 +176,16 @@ const answerSpec = (idsOnly: boolean): ToolSpec => ({
 });
 
 /** the tools as the service's own function tools */
-export const toolSpecs = (width: number, adding = false, idsOnly = false, workbooks = true): ToolSpec[] => [
+export const toolSpecs = (
+  width: number, adding = false, idsOnly = false, workbooks = true, chat = false,
+): ToolSpec[] => [
   {
     name: 'search',
-    description: SEARCH_HELP,
+    description: chat ? `${SEARCH_HELP} ${CHAT_SEARCH_HELP}` : SEARCH_HELP,
     parameters: {
       type: 'object',
       properties: {
-        what: { type: 'string', enum: ['documents', 'findings', 'qa', 'all'] },
+        what: { type: 'string', enum: searchTargets(chat) },
         query: text('What you want to find.'),
         page: { type: 'integer', minimum: 1, description: 'Which page of the results: 1 if left out.' },
         notes,
