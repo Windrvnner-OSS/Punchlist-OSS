@@ -1,3 +1,4 @@
+import { currentCall } from './agentCalls';
 import { sameDoc } from './agentBatches';
 import { uniqueDisplayedPath } from './recordIds';
 import { failureText } from '../domain/result';
@@ -81,6 +82,11 @@ async function prepareReadBatch(
   return { ready, workbooks, errors };
 }
 
+/** A second projection would replace the workbook attachment already selected for this turn. */
+function projectedThisTurn(run: AgentRun, doc: DealDoc): boolean {
+  return !!currentCall()?.reads.attached && run.whole.some((sent) => !!sent.workbook && sameDoc(sent, doc));
+}
+
 export async function readAgentDocuments(
   run: AgentRun, names: string[], width: number, reply: Record<string, unknown>, unread?: (doc: DealDoc) => void,
 ): Promise<string> {
@@ -96,11 +102,14 @@ export async function readAgentDocuments(
     return run.refuse(invalid);
   }
   const batch = run.firstReadBatch(picked, width);
-  const { ready, workbooks, errors } = await prepareReadBatch(batch, prepare!, options, unread);
+  const deferred = batch.filter((doc) => projectedThisTurn(run, doc));
+  const nextBatch = batch.filter((doc) => !deferred.includes(doc));
+  const { ready, workbooks, errors } = await prepareReadBatch(nextBatch, prepare!, options, unread);
   const result = run.attachReadBatch(picked, ready, width, missing, workbooks);
-  if (!ready.length) return run.refuse(errors.length ? errors.join('\n') : result);
+  if (!ready.length && !deferred.length) return run.refuse(errors.length ? errors.join('\n') : result);
   const next = [...workbooks].map(([doc, page]) => continuation(run, doc, page)).join('');
-  return [result + next, ...errors].join('\n');
+  const later = deferred.map((doc) => `Not attached: ask again after this turn for ${run.idOf(doc)}.`);
+  return [result + next, ...later, ...errors].join('\n');
 }
 
 export function resolveReadNames(

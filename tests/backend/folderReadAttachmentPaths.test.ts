@@ -77,6 +77,7 @@ describe('a file attached in the app, in a folder read (#1678)', () => {
       );
     }
     if (!home) expect(s.turns[1]?.prompt).toContain('1 more reason not shown.');
+    expect(s.turns[1]?.prompt).not.toContain('batch could not be read');
     expect(s.turns[1]?.prompt).toContain(mention);
     expect(s.turns[1]?.prompt).not.toContain(`(id: ${handle})`);
     expect(answer).toMatchObject({

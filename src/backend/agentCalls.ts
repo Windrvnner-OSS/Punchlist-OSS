@@ -1,18 +1,18 @@
+import { isDeepStrictEqual } from 'node:util';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { noteSecondary } from '../ports/secondaryErrors';
 import type { AgentRun } from './agentRun';
 import { FAILED_TWICE, type ToolFailures } from './agentFailures';
 import { toolCall } from './agentLedger';
-import { isObject, json, modelStrings, topLevelObjects, word } from './lenient';
+import { bareListIn, isObject, json, modelStrings, objectListsIn, objectsIn, word } from './lenient';
 import { NOT_RUN_RESULT, replyOfCall, type Conversed } from './service';
 import { currentStopSignal } from './signInToken';
 import { pullParts } from './workerFanIn';
 
 export const TOOL_CALLS = 'tool_calls';
 export const INLINE_CALLS = '{"tool_calls": [{"tool": …}, …]}';
-export const INLINE_TURN = 'Each turn, reply with one JSON object and nothing else. '
-  + `To use several tools, send ${INLINE_CALLS} with the calls below. Send the answer on its own.`
-  + ' Give notes once per turn, on any call.';
+export const INLINE_TURN = `One JSON object per turn. Multiple calls use ${INLINE_CALLS}.`
+  + ' Answer alone. Give notes once.';
 export const NATIVE_TURN = 'Calls in one turn run together. Call answer on its own once you have what you need.'
   + ' Give notes once per turn, on any call.';
 
@@ -20,42 +20,53 @@ const REPLY_PROBLEM = Symbol('agent reply problem');
 type Reply = Record<string, unknown> & { [REPLY_PROBLEM]?: string };
 type Call = { reply: Reply; tool: string; at: number };
 
-const hasAnswerFields = (reply: Reply) => 'items' in reply || 'text' in reply;
-const hasCalls = (reply: Reply) => 'tool' in reply || TOOL_CALLS in reply;
-const isAnswer = (reply: Reply) => !hasCalls(reply) && hasAnswerFields(reply);
+const isWrapper = (reply: Reply) => TOOL_CALLS in reply && !('tool' in reply);
+const hasCalls = (reply: Reply) => 'tool' in reply || isWrapper(reply);
+const isAnswer = (reply: Reply) => !hasCalls(reply) && ('items' in reply || 'text' in reply || 'notes' in reply);
 const invalidReply = (problem: string): Reply => ({ [REPLY_PROBLEM]: problem });
 
-function readSeveralObjects(objects: (Reply | null)[]): Reply {
-  const callObjects = objects.filter((reply): reply is Reply => !!reply && hasCalls(reply));
-  if (objects.some((reply) => reply && hasAnswerFields(reply)
-    && callObjects.some((call) => call !== reply))) {
-    return invalidReply('The reply contains both tool calls and an answer. Send the answer on its own.');
+function relevantObjects(objects: Reply[]): Reply[] {
+  const relevant: Reply[] = [];
+  for (const reply of objects) {
+    if (!hasCalls(reply) && !isAnswer(reply)) continue;
+    if (!relevant.some((earlier) => isDeepStrictEqual(reply, earlier))) relevant.push(reply);
   }
-  const answers = objects.filter((reply) => reply && isAnswer(reply));
-  if (answers.length > 1) return invalidReply('The reply contains more than one answer. Send one answer.');
-  if (callObjects.length !== objects.length) {
-    return invalidReply('The reply contains several objects. Send one answer or only tool calls.');
-  }
-  return collectCalls(callObjects);
+  return relevant;
 }
 
-function collectCalls(objects: Reply[]): Reply {
-  const calls: unknown[] = [];
-  for (const reply of objects) {
-    const problem = callsProblem(reply);
-    if (problem) return invalidReply(problem);
-    if (TOOL_CALLS in reply) calls.push(...reply[TOOL_CALLS] as unknown[]);
-    else calls.push(reply);
+function joinReplies(objects: Reply[], wrapped = false): Reply | null {
+  const relevant = relevantObjects(objects);
+  const calls = relevant.filter(hasCalls);
+  const answers = relevant.filter(isAnswer);
+  if (calls.length && answers.length) {
+    return invalidReply('The reply contains both tool calls and an answer. Send the answer on its own.');
   }
-  return { [TOOL_CALLS]: calls };
+  if (answers.length > 1) return invalidReply('The reply contains more than one answer. Send one answer.');
+  if (!calls.length) return answers[0] ?? null;
+  return wrapped || calls.length > 1 ? { [TOOL_CALLS]: calls } : calls[0];
+}
+
+function inlineMembers(reply: Reply): Reply[] {
+  if (!isWrapper(reply)) return [reply];
+  const members = reply[TOOL_CALLS];
+  if (!Array.isArray(members) || !members.length) {
+    return [invalidReply('Give at least one tool call in "tool_calls", or answer.')];
+  }
+  return members.map((member, index) => {
+    if (isObject(member) && !isWrapper(member)) return member;
+    return invalidReply(invalidMember(index));
+  });
 }
 
 export function readAgentReply(text: string, keys: string[]): Reply | null {
-  if (keys.includes(TOOL_CALLS)) {
-    const objects = topLevelObjects(text);
-    if (objects.length > 1) return readSeveralObjects(objects);
-  }
-  return json(text, ...keys);
+  if (!keys.includes(TOOL_CALLS)) return json(text, ...keys);
+  const bare = bareListIn(text.replace(/^\uFEFF/, ''))
+    ?? objectListsIn(text).find((list) => list.some((member) => isObject(member) && hasCalls(member)));
+  if (bare) return invalidReply(bareListProblem(bare));
+  const objects = objectsIn(text);
+  const members = objects.flatMap(inlineMembers);
+  return members.find((reply) => reply[REPLY_PROBLEM])
+    ?? joinReplies(members, objects.some(isWrapper));
 }
 
 export function readConversedReply({ calls = [], text }: Conversed, keys: string[]): Reply | null {
@@ -70,30 +81,34 @@ function bareListProblem(members: unknown[]): string {
   return `Send several tool calls as ${INLINE_CALLS}.`;
 }
 
-const isToolCall = (member: unknown): boolean => isObject(member) && !!word(member.tool);
+const invalidMember = (index: number) =>
+  `Call ${index + 1} in "tool_calls" is not a tool call. Give each call as {"tool": …, …}.`;
 
 function wrapperProblem(members: unknown): string | false {
   if (!Array.isArray(members) || !members.length) return 'Give at least one tool call in "tool_calls", or answer.';
+  // Inline answers are checked before wrapping. Native calls retain their positions for result IDs.
   let answered = false;
+  let called = false;
   for (const [index, member] of members.entries()) {
-    if (isToolCall(member)) continue;
-    if (answered || !isObject(member) || !isAnswer(member)) {
-      return `Call ${index + 1} in "tool_calls" is not a tool call. Give each call as {"tool": …, …}.`;
+    if (isObject(member) && hasCalls(member) && word(member.tool)) {
+      called = true;
+      continue;
     }
+    if (answered || !isObject(member) || !isAnswer(member)) return invalidMember(index);
     answered = true;
   }
-  return members.some(isToolCall) ? false : 'Send the answer on its own.';
+  return called ? false : 'Send the answer on its own.';
 }
 
 export function callsProblem(reply: Reply | null): string | false {
   if (!reply) return false;
   if (reply[REPLY_PROBLEM]) return reply[REPLY_PROBLEM];
   if (Array.isArray(reply.tool)) return bareListProblem(reply.tool);
-  return TOOL_CALLS in reply && wrapperProblem(reply[TOOL_CALLS]);
+  return isWrapper(reply) && wrapperProblem(reply[TOOL_CALLS]);
 }
 
 export function callsIn(reply: Reply): { calls: Call[]; answer?: Call; notes: string } {
-  const wrapped = Array.isArray(reply[TOOL_CALLS]);
+  const wrapped = isWrapper(reply) && Array.isArray(reply[TOOL_CALLS]);
   const members = wrapped ? reply[TOOL_CALLS] as unknown[] : [reply];
   const calls: Call[] = [];
   let answer: Call | undefined;
@@ -102,7 +117,7 @@ export function callsIn(reply: Reply): { calls: Call[]; answer?: Call; notes: st
     const tool = word(member.tool);
     const call = { reply: member, tool, at };
     if (tool) calls.push(call);
-    else answer = call;
+    else if (isAnswer(member)) answer = call;
   }
   const notes = members.flatMap((member) => isObject(member) ? modelStrings(member, 'notes') : []).join(' ');
   return { calls, answer, notes };

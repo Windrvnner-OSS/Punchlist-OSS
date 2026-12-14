@@ -984,14 +984,14 @@ describe('a kept conversation', () => {
   it.each(['inline', 'native'] as const)('%s: runs sibling calls before answering', async (toolCalls) => {
     const turn = (_call: Call, index: number) => index === 1 ? { tool_calls: [
       { tool: 'search', what: 'qa', query: 'first' },
-      { text: 'Premature.' },
+      ...(toolCalls === 'native' ? [{ text: 'Premature.' }] : []),
       { tool: 'search', what: 'findings', query: 'second' },
     ] } : { text: 'Finished.' };
     const setupResult = setup(citedSearchReply, undefined, { talks: true, turn, toolCalls });
     const seen = spied(setupResult);
     expect(val(await setupResult.ai.answer(ask('Search for both'))).text).toBe('Finished.');
     const text = toolCalls === 'native' ? seen[1].results?.map((result) => result.text).join('\n') : seen[1].prompt;
-    expect(text).toMatch(/first[\s\S]*Not used:[\s\S]*second/);
+    expect(text).toMatch(/first[\s\S]*second/);
     if (toolCalls === 'native') {
       expect(seen[1].results?.map(({ text }) => text)).toEqual([
         expect.stringContaining('first'), expect.stringContaining('Not used:'), expect.stringContaining('second'),
@@ -1005,6 +1005,9 @@ describe('a kept conversation', () => {
       'Call 2 in "tool_calls" is not a tool call.',
     ],
     ['{"tool":"search","what":"qa","query":"first"} {"text":"Early."}', 'both tool calls and an answer'],
+    ['{"tool_calls":[{"tool":"search","what":"qa","query":"first"},{"text":"Early."}]}',
+      'both tool calls and an answer'],
+    ['Calls: [{"tool":"search","what":"qa","query":"first"},{"tool":"brief"}]', 'Send several tool calls'],
   ])('re-asks and records the exact rejected inline reply %s', async (raw, reason) => {
     const failures = failureLog(new Mem());
     const turn = (_call: Call, index: number) => index === 1 ? raw : { text: 'Corrected.' };
@@ -1064,7 +1067,8 @@ describe('a kept conversation', () => {
     expect(one.text).toBe(ratioAnswer);
     expect(seen.map((i) => !!i.tools)).toEqual([true, false, false]);
     expect(seen[1].conversation).toBeUndefined();
-    expect(seen[1].system).toContain('reply with one JSON object');
+    expect(seen[1].system).toContain('One JSON object per turn.');
+    expect(seen[1].system).toContain('{"tool_calls": [{"tool": …}, …]}');
     val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread }))); expect(seen.slice(3).some((i) => i.tools)).toBe(false);   // remembered for that model
     const inline = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns }); const asked = spied(inline);   // the control file's default: inline
     val(await inline.ai.answer(ask('What is the lock-up?'))); expect(asked.some((i) => i.tools)).toBe(false); expect(asked.length).toBe(2);

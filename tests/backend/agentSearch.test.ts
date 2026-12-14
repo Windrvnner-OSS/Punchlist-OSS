@@ -423,14 +423,15 @@ describe('the chat stops using tools once the same call has been refused twice',
     expect(s.turns).toHaveLength(3);
   }, 60_000);
 
-  it('takes an answer alongside a wrapped tool on the last turn and skips the tool', async () => {
+  it('re-asks for an answer when a wrapped tool accompanies it on the last inline turn', async () => {
     const noQuery = { tool: 'search', what: 'qa' };
-    const last = { tool_calls: [qa(), { text: 'So far.', sources: [] }] };
-    const s = setup((_c, n) => n < 3 ? noQuery : last);
+    const mixed = { tool_calls: [qa(), { text: 'Premature.', sources: [] }] };
+    const s = setup((_c, n) => n < 3 ? noQuery : n === 3 ? mixed : { text: 'So far.', sources: [] });
     await questions(s.repo, 40);
     const answered = await s.ai.answer(ask('What is outstanding?'));
     expect(answered.ok && answered.value.text).toBe('So far.');
-    expect(s.turns).toHaveLength(3);
+    expect(s.turns).toHaveLength(4);
+    expect(s.turns[3].prompt).toContain('both tool calls and an answer');
   }, 60_000);
 
   it('a page 2 whose rows say "no page" in their own words is not a refusal', async () => {

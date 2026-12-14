@@ -58,15 +58,15 @@ it.each([false, true])('checks a 2,000-document room with 100 calls in one turn 
   expect(prompts[1].match(/subject\d{4}\.pdf/g)).toEqual(terms.slice(0, 100).map((term) => `${term}.pdf`));
 });
 
-it('keeps duplicate adjacent calls and rejects malformed wrappers and bare lists', () => {
+it('deduplicates adjacent calls and rejects malformed wrappers and bare lists', () => {
   const one = '{"tool":"find","query":"terms"}';
   const keys = ['tool', 'items', 'tool_calls'];
-  expect(callsIn(readAgentReply(one + one, keys)!).calls).toHaveLength(2);
+  expect(callsIn(readAgentReply(one + one, keys)!).calls).toHaveLength(1);
   expect(callsIn(readAgentReply(one, keys)!).calls).toHaveLength(1);
   const bad = [
     ['{"tool_calls":[]}', 'at least one'],
     ['{"tool_calls":[1]}', 'Call 1'],
-    ['{"tool_calls":[{"text":"first"},{"text":"second"}]}', 'Call 2'],
+    ['{"tool_calls":[{"text":"first"},{"text":"second"}]}', 'more than one answer'],
     ['[{"id":"i_1","result":"gap"}]', '"items" list'],
     [`[${one},${one}]`, 'Send several tool calls'],
   ];
@@ -293,22 +293,77 @@ const FIND_CALL = '{"tool":"find","query":"lease"}';
 const READ_CALL = '{"tool_calls":[{"tool":"read","docs":["Lease.pdf"]}]}';
 const TEXT_ANSWER = '{"text":"The lease was found."}';
 
+const FENCED_READ = '```json\n' + READ_CALL + '\n```';
+
 it.each([
-  ['comma', FIND_CALL + ',' + READ_CALL],
-  ['prose', FIND_CALL + '\nThen read the lease.\n' + READ_CALL],
-  ['two fences', '```json\n' + FIND_CALL + '\n```\n```json\n' + READ_CALL + '\n```'],
-])('reads all top-level calls separated by %s', (_, text) => {
+  ['comma', FIND_CALL + ',' + READ_CALL, ',' + FIND_CALL],
+  ['prose', FIND_CALL + '\nThen read the lease.\n' + READ_CALL, '\nRepeat the search.\n' + FIND_CALL],
+  ['two fences', '```json\n' + FIND_CALL + '\n```\n' + FENCED_READ, '\n```json\n' + FIND_CALL + '\n```'],
+  ['prose before a fence', FIND_CALL + '\n' + FENCED_READ, '\n' + FIND_CALL],
+])('reads calls in order and once each when separated by %s', (_, text, repeated) => {
+  for (const raw of [text, text + repeated]) {
+    const reply = readAgentReply(raw, CALL_KEYS)!;
+    expect(callsProblem(reply)).toBe(false);
+    expect(callsIn(reply).calls.map(({ tool }) => tool)).toEqual(['find', 'read']);
+  }
+});
+
+it.each([
+  ['stray opening bracket', 'Looking [at docs {"tool":"find"} {"tool":"read"}'],
+  ['quoted measurement in prose', '[the 36" screen] {"tool":"find"}{"tool":"read"}'],
+  ['bracketed prose', 'see [x {"tool":"find"}]{"tool":"read"}'],
+  ['call with a text field', '{"tool":"find","text":"why"} {"tool":"read"}'],
+])('reads all top-level calls with %s', (_, text) => {
   const reply = readAgentReply(text, CALL_KEYS)!;
   expect(callsProblem(reply)).toBe(false);
   expect(callsIn(reply).calls.map(({ tool }) => tool)).toEqual(['find', 'read']);
 });
 
+const NOTES_ANSWER = '{"notes":"Answer notes."}';
+
 it.each([
-  ['call then answer', FIND_CALL + TEXT_ANSWER, 'both tool calls and an answer'],
-  ['answer then call', TEXT_ANSWER + READ_CALL, 'both tool calls and an answer'],
-  ['two answers', TEXT_ANSWER + '{"items":[]}', 'more than one answer'],
-])('re-asks for %s', (_, text, message) => {
-  expect(callsProblem(readAgentReply(text, CALL_KEYS))).toContain(message);
+  ['call then answer', [FIND_CALL + TEXT_ANSWER, FIND_CALL + NOTES_ANSWER]],
+  ['answer then call', [TEXT_ANSWER + FIND_CALL, NOTES_ANSWER + FIND_CALL]],
+  ['wrapped call and answer', ['{"tool_calls":[' + FIND_CALL + ',' + TEXT_ANSWER + ']}']],
+])('re-asks for %s', (_, replies) => {
+  for (const text of replies) {
+    expect(callsProblem(readAgentReply(text, CALL_KEYS))).toContain('both tool calls and an answer');
+  }
+});
+
+it('re-asks when two different answers appear', () => {
+  for (const second of ['{"items":[]}', NOTES_ANSWER]) {
+    expect(callsProblem(readAgentReply(TEXT_ANSWER + second, CALL_KEYS))).toContain('more than one answer');
+  }
+});
+
+it.each([
+  'Calls: [{"tool":"find"},{"tool":"read"}]',
+  '{"tool":"find"}\n[{"tool":"read"}]',
+])('re-asks for a wrapper when a bare call list appears in %s', (text) => {
+  expect(callsProblem(readAgentReply(text, CALL_KEYS))).toContain('Send several tool calls');
+});
+
+it('reads a call after a braced aside', () => {
+  const reply = readAgentReply('Here is {my plan}: ' + FIND_CALL, CALL_KEYS);
+  expect(reply).toEqual({ tool: 'find', query: 'lease' });
+});
+
+it.each([
+  ['trailing prose aside', '{"text":"Answer"} Note: {see doc}', { text: 'Answer' }],
+  ['empty object', '{"text":"Done"} {}', { text: 'Done' }],
+  ['identical answer', TEXT_ANSWER + TEXT_ANSWER, { text: 'The lease was found.' }],
+  ['equal answer', '{"text":"Done","sources":[]} {"sources":[],"text":"Done"}', { text: 'Done', sources: [] }],
+])('reads one answer with %s', (_, text, expected) => {
+  expect(readAgentReply(text, CALL_KEYS)).toEqual(expected);
+});
+
+it('uses the same reading rule for wrapped asides and duplicate calls', () => {
+  const text = '{"tool_calls":[{},' + FIND_CALL + ',{"query":"lease","tool":"find"},{"tool":"read","items":[]}]}';
+  const reply = readAgentReply(text, CALL_KEYS)!;
+  expect(callsProblem(reply)).toBe(false);
+  expect(callsIn(reply).calls.map(({ tool }) => tool)).toEqual(['find', 'read']);
+  expect(callsIn(reply).answer).toBeUndefined();
 });
 
 it('reads a single tool with text as one call', () => {

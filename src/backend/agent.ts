@@ -231,7 +231,7 @@ class Answering {
     if (turn.notes) run.notes = turn.notes;
     if (ending || !turn.calls.length) {
       for (const { at, tool } of turn.calls) run.addToolResult(tool, LAST_TURN_RESULT, false, { callAt: at });
-      return this.answered({ ...answer, notes: turn.notes }, ending);
+      return this.answered(answer ?? {}, turn.notes, ending);
     }
     await useCalls(run, turn, this.failures, ({ tool, reply }) => this.runTool(tool, reply),
       ({ tool }) => tool === 'add_questions' && !!this.question.pasted);
@@ -409,10 +409,9 @@ class Answering {
   }
 
   /** The main session's answer, with the citations that can be stood behind. */
-  private async answered(reply: Record<string, unknown>, ending?: AnswerEnding): Promise<Result<Answered> | null> {
+  private async answered(reply: Record<string, unknown>, notes: string, ending?: AnswerEnding): Promise<Result<Answered> | null> {
     const { kit, question, run } = this;
     // the questions it names by id are named by their numbers now before the answer is shown or kept (#1105)
-    const notes = modelStrings(reply, 'notes').join(' ');
     const paragraphs = renderUnitParagraphs(readUnits(reply.text).units);
     const said = paragraphs.join('\n\n');
     if (!said.trim() && ending) return this.unfinished(ending, notes || run.notes);

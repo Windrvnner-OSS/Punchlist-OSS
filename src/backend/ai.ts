@@ -1206,8 +1206,8 @@ export function nodeAi(o: AiOptions) {
   /** a turn's reply as text: its text, or the tool calls it made */
   const conversedText = (r: Conversed) => r.text || JSON.stringify(r.calls ?? '');
   /**
-   * the reply a caller's check of it reads: the tool calls where there are any, as the loop reads them (`replyOf`),
-   * else the text; words a service sends along with a call are not the reply
+   * the reply a caller's check reads: the tool calls in service order (`readConversedReply`), or the text when no
+   * tool was called
    */
   const checkedText = (r: Conversed) => (r.calls?.length ? JSON.stringify(r.calls) : r.text);
   const conversationReply = (reply: Conversed) => reply.calls?.length
@@ -1219,7 +1219,7 @@ export function nodeAi(o: AiOptions) {
   async function refuseUnusable(
     r: Conversed, input: Pick<Talk, 'unusable' | 'model' | 'kind' | 'conversation'>, keys: string[],
   ) {
-    const said = await unusableSaid(input.unusable, checkedText(r), keys, { reply: replyOf(r, keys) });
+    const said = await unusableSaid(input.unusable, checkedText(r), keys, { reply: readConversedReply(r, keys) });
     if (!said) return;
     // a turn inside a kept conversation is not asked again here, so its refusal is kept now; any other was kept
     // try by try in `converse`
@@ -1267,7 +1267,7 @@ export function nodeAi(o: AiOptions) {
     const result = await retried(() => once(tries.prompted(input)), async (r) => {
       const empty = !String(r.text ?? '').trim() && !r.calls?.length;
       const fence = conversationFenceReason(r);
-      const said = fence || empty || await unusableSaid(unusable, checkedText(r), keys, { reply: replyOf(r, keys) });
+      const said = fence || empty || await unusableSaid(unusable, checkedText(r), keys, { reply: readConversedReply(r, keys) });
       const refused = tries.failed(said);
       if (refused) {
         const raw = fence ? conversationReply(r) : checkedText(r);
@@ -1323,7 +1323,6 @@ export function nodeAi(o: AiOptions) {
   /** models and the step down that one unclear refusal suggested, until the model takes tool results again */
   const doubted = new Set<string>();
   /** Read native calls in reply order, or read the inline reply when there are no native calls. */
-  const replyOf = readConversedReply;
   /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
     extraTokens: estimateTokens(conversedText(r)),
@@ -1362,7 +1361,7 @@ export function nodeAi(o: AiOptions) {
     // the model took tool results: an earlier passing 500 is forgotten
     if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);
     await refuseUnusable(r, input, keys);
-    const got = replyOf(r, keys);
+    const got = readConversedReply(r, keys);
     const empty = !String(r.text ?? '').trim();
     // an empty turn inside a conversation: failed, not answered. The chat asks it again as a new conversation (agent.ts;
     // decisions: Retries), since only a turn that begins one is asked again here
@@ -1397,7 +1396,7 @@ export function nodeAi(o: AiOptions) {
     // a cut repair is never shown either
     if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);
     await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation }, keys);
-    const fixed = replyOf(f, keys);
+    const fixed = readConversedReply(f, keys);
     const first = String(r.text ?? '');
     // the first reply is kept too, though the repair worked
     if (fixed) {

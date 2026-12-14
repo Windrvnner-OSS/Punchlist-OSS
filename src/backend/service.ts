@@ -123,7 +123,7 @@ export const NOT_RUN_RESULT = 'Not run.';
 /** Give each native call its result. In hybrid mode the prompt carries the results. */
 export function toolResultText(results: ConverseInput['results'], id: string): string {
   if (!results) return 'Its result is in the message that follows.';
-  return results.find((result) => result.id === id)?.text ?? NOT_RUN_RESULT;
+  return results.find((result) => result.id === id)?.text || NOT_RUN_RESULT;
 }
 
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */

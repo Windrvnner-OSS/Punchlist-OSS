@@ -859,6 +859,8 @@ recorded for a later command.
   several tools. The shared inner pool runs them (`agentCalls.ts`). Reads, folder reads, searches that
   open documents, added questions, and briefs run one at a time. Q&A searches after a question addition join that
   group. Calls start in reply order, and other calls may run side by side. The ledger records results in call order.
+  A turn attaches one projection per workbook. Further reads of that workbook in the same turn ask the model to
+  request them again after the turn.
   In native mode every pending call id gets its own result. A call that a tool declines (no query, an unknown tool,
   a folder or page that is not there, arguments that could not be read) is
   remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's

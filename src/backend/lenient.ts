@@ -39,45 +39,60 @@ function blockEnd(reply: string, start: number, open: string, close: string): nu
 }
 
 /** Complete object blocks in reply order, respecting quoted braces. */
-function blocks(reply: string, outsideLists = false): string[] {
-  const out: string[] = [];
+function* blocks(reply: string) {
   for (let start = 0; start < reply.length; start++) {
-    const open = reply[start];
-    if (open !== '{' && !(outsideLists && open === '[')) continue;
-    const end = blockEnd(reply, start, open, open === '{' ? '}' : ']');
+    if (reply[start] !== '{') continue;
+    const end = blockEnd(reply, start, '{', '}');
     if (end < 0) break;
-    if (open === '{') out.push(reply.slice(start, end + 1));
+    yield { start, end: end + 1 };
     start = end;
   }
-  return out;
 }
 
-/** Read each top-level object once, including repeated objects in the same reply. */
-export function topLevelObjects(text: string): (Record<string, unknown> | null)[] {
-  return blocks(text, true).map((block) => {
-    const parsed = parse(block);
-    return isObject(parsed) ? parsed : null;
-  });
+type JsonReadOptions = { tailFirst?: boolean; fencesFirst?: boolean };
+
+export function bareListIn(text: string): unknown[] | undefined {
+  for (const whole of [text.trim(), ...fencedIn(text)]) {
+    if (!whole.startsWith('[')) continue;
+    const value = parse(whole);
+    if (Array.isArray(value)) return value;
+  }
 }
 
-type JsonReadOptions = { tailFirst?: boolean };
+/** Recognize lists around complete object blocks without treating brackets in prose as block openers. */
+export function objectListsIn(text: string): unknown[][] {
+  const lists: unknown[][] = [];
+  let listStart = -1;
+  let previousEnd = 0;
+  for (const { start, end } of blocks(text)) {
+    const gap = text.slice(previousEnd, start);
+    if (/\[\s*$/.test(gap)) listStart = previousEnd + gap.lastIndexOf('[');
+    else if (!/^\s*,\s*$/.test(gap)) listStart = -1;
+    previousEnd = end;
+    if (listStart < 0) continue;
+    const close = /^\s*,?\s*\]/.exec(text.slice(end));
+    if (!close) continue;
+    const value = parse(text.slice(listStart, end + close[0].length));
+    if (Array.isArray(value)) lists.push(value);
+    listStart = -1;
+  }
+  return lists;
+}
 
 /**
  * The object in a reply. `keys` are the fields that were asked for: of the objects found, the first that has one of them
  * is the answer, so an aside in braces is not mistaken for it. A reply that is nothing but a list is taken as the
  * first key's list. Null when there is nothing to read.
  */
-export function readJson(reply: string, keys: string[], options: JsonReadOptions = {}): Record<string, unknown> | null {
+export function readJson(
+  reply: string, keys: string[], options: JsonReadOptions = {},
+): Record<string, unknown> | null {
   const text = String(reply ?? '').replace(/^﻿/, '').trim();
   if (!text) return null;
-  // a reply that is a list and nothing else
-  for (const whole of [text, ...fencedIn(text)]) {
-    if (!whole.startsWith('[')) continue;
-    const v = parse(whole);
-    if (Array.isArray(v)) return { [keys[0]]: v };
-  }
+  const bare = bareListIn(text);
+  if (bare) return { [keys[0]]: bare };
   let fallback: Record<string, unknown> | null = null;
-  for (const v of objectsIn(text, options)) {
+  for (const v of objectsIn(text, { ...options, fencesFirst: true })) {
     if (keys.some((k) => k in v)) return v;
     fallback ??= v;
   }
@@ -94,15 +109,18 @@ const fencedIn = (text: string) => {
   return [...fences].map((m) => m[1].trim()).filter(Boolean);
 };
 
-/** every object a reply holds, in the order `readJson` looks at them: its answer, and any aside in braces before it */
-export function objectsIn(text: string, { tailFirst = false }: JsonReadOptions = {}): Record<string, unknown>[] {
+/** Every object a reply holds. Complete objects come in reply order unless the caller prioritizes fences. */
+export function objectsIn(
+  text: string, { tailFirst = false, fencesFirst = false }: JsonReadOptions = {},
+): Record<string, unknown>[] {
   const open = text.indexOf('{');
   const close = text.lastIndexOf('}');
   const throughLastBrace = open >= 0 && close > open ? [text.slice(open, close + 1)] : [];
   const throughEnd = open >= 0 ? [text.slice(open)] : [];
+  const fenced = fencedIn(text).filter((f) => f.startsWith('{'));
+  const complete = Array.from(blocks(text), ({ start, end }) => text.slice(start, end));
   const candidates = [
-    ...fencedIn(text).filter((f) => f.startsWith('{')),
-    ...blocks(text),
+    ...(fencesFirst ? [...fenced, ...complete] : [...complete, ...fenced]),
     // A cutoff reader that drops the last row needs the incomplete tail, when there is one (#1162).
     ...(tailFirst ? [...throughEnd, ...throughLastBrace] : [...throughLastBrace, ...throughEnd]),
   ];

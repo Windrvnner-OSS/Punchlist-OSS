@@ -27,7 +27,12 @@ type Attempt = { recs: DealDoc[]; attached: Set<string> };
  * What a batch gave: one answer or failure for each part it was read in, which is the whole batch unless the service
  * refused it as too long and it was read in halves (#451).
  */
-type BatchOutcome = { attempts: Attempt[]; answers: BatchAnswer[]; failures: string[] };
+type BatchOutcome = {
+  attempts: Attempt[];
+  answers: BatchAnswer[];
+  failures: string[];
+  comparisonNotices: string[];
+};
 type BatchReading = { batch: Batch; at: string; step: ResearchStep; outcome: BatchOutcome; attempt?: Attempt };
 
 /** one folder read: its batches, read a few at a time, and what they found */
@@ -100,7 +105,7 @@ export class FolderPass {
    * interleave as they always have.
    */
   private async readBatch(index: number): Promise<void> {
-    const outcome: BatchOutcome = { attempts: [], answers: [], failures: [] };
+    const outcome: BatchOutcome = { attempts: [], answers: [], failures: [], comparisonNotices: [] };
     this.outcomes[index] = outcome;
     await this.readParts(this.fit(this.batches[index]), outcome, false);
   }
@@ -185,7 +190,7 @@ export class FolderPass {
     const send = async (docs: Sent[]) => {
       const dispatch = await kit.send(docs, this.run.spansDeals, share, (doc) => this.run.retryRef(doc),
         this.fast, true, projectWorkbook);
-      reading.outcome.failures.push(...(dispatch.comparisonNotices ?? []));
+      reading.outcome.comparisonNotices.push(...(dispatch.comparisonNotices ?? []));
       return dispatch;
     };
     const initial = await send(reading.batch.recs);
@@ -294,7 +299,8 @@ export class FolderPass {
     const findings = this.findings;
     const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
     const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc, true) };
-    const reasons = this.notReadReasons(missing, failures);
+    const notices = this.outcomes.flatMap(({ comparisonNotices }) => comparisonNotices);
+    const reasons = this.notReadReasons(missing, [...failures, ...notices]);
     const reserve = reasonsFloor(reasons);
     const { names, families, found } = fitFolderPresentation(
       findings, paths, listing, room - reserve, (docs, spare) => this.run.fitFamilyBlocks(docs, spare),

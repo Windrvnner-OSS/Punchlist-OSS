@@ -151,3 +151,13 @@ it('keeps a workbook range uncitable when the provider rejects its attachment', 
     opened.mockRestore();
   }
 });
+
+it('defers a second projection of the same workbook until the next turn', async () => {
+  const grids = [{ name: 'Inputs', grid: [['First page']] }, { name: 'Rates', grid: [['Second page']] }];
+  const second = read({ sheet: 'Rates' });
+  const { turns, run } = chat(grids, [{ tool_calls: [read({ sheet: 'Inputs' }), second] }, second, answer]);
+  await run();
+  expect(turns[1].prompt).toContain('Not attached: ask again after this turn');
+  expect(turns[1].files.map(({ text }) => text)).toEqual([expect.stringContaining('1: First page')]);
+  expect(turns[2].files.map(({ text }) => text)).toEqual([expect.stringContaining('1: Second page')]);
+});

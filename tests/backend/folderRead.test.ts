@@ -443,7 +443,7 @@ describe('reading a whole folder from the chat', () => {
     const followUp = await s.ai.answer({ ...ask('Review the permits folder'), runId: 'run-2' });
     expect(followUp).toMatchObject({ ok: true, value: { text: 'Nothing read yet.' } });
     expect(s.turns.length).toBe(2); expect(s.batches.length).toBe(0); expect(s.priorities.length).toBe(0);
-    expect(s.turns[1].prompt).toContain('The person stopped the research before this tool was used.');
+    expect(s.turns[1].prompt).toContain('Not run.');
   });
   it('tells the main session the folder tool and the per-call cap as set, in every way of calling tools', async () => {
     const s = setup([doc('Permits/A.pdf')], () => ({ text: 'ok', sources: [] }), { width: 12 });
