@@ -122,7 +122,9 @@ export function wrapService(
   ): Promise<T> => {
     const queuedAt = performance.now();
     const priority = (interactiveCall() ?? (operation === 'chat')) ? 1 : 0;
-    const release = await gate.acquire(currentStopSignal(), priority);
+    const admission = gate.acquire(currentStopSignal(), priority);
+    // An available permit lets the connector check credentials before returning to its caller.
+    const release = admission.immediate ?? await admission;
     try {
       markModelJobRan();
       return await (log?.enabled()
@@ -135,13 +137,15 @@ export function wrapService(
   };
   const complete: ModelService['complete'] = (input, report, chars) =>
     invoke('text_completion', input.model, report, (use) => service.complete(input, use, chars));
-  const talk = service.converse?.bind(service);
-  const converse: ModelService['converse'] = talk && ((input, report) =>
-    invoke('chat', input.model, report, (use) => talk(input, use)));
   return new Proxy(service, {
     get(target, key) {
       if (key === 'complete') return complete;
-      if (key === 'converse') return converse;
+      if (key === 'converse') {
+        const talk = target.converse;
+        const converse: ModelService['converse'] = talk && ((input, report) =>
+          invoke('chat', input.model, report, (use) => talk.call(target, input, use)));
+        return converse;
+      }
       const value: unknown = Reflect.get(target, key, target);
       return typeof value === 'function' ? value.bind(target) : value;
     },

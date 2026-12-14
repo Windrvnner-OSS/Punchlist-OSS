@@ -19,11 +19,14 @@ const CLEAN_TO_RISE = 25;
 /** the least time between a change of the limit and the next rise */
 const RISE_EVERY_MS = 60_000;
 
+/** The release is also available synchronously when the queue grants admission on the spot. */
+type Admission = Promise<() => void> & { immediate?: () => void };
+
 export interface ModelGate {
   /**
    * Wait for a call slot and return its idempotent release. A stop before admission rejects with its cut (#2009).
    */
-  acquire(stop?: AbortSignal, priority?: number): Promise<() => void>;
+  acquire(stop?: AbortSignal, priority?: number): Admission;
   beginRun(): (ran?: boolean) => void;
   onLimitChange(callback: (limit: number) => void): void;
   /** the service said it is busy; `retryAfterMs` is the wait it named, if any */
@@ -56,29 +59,32 @@ class Gate implements ModelGate {
     return Math.max(1, Math.min(this.max(), this.current));
   }
 
-  acquire(stop?: AbortSignal, priority = 0): Promise<() => void> {
+  acquire(stop?: AbortSignal, priority = 0): Admission {
     this.syncLimit();
     const granted = Promise.withResolvers<() => void>();
+    let immediate: (() => void) | undefined;
     const queued = queueWork(this.queue, async () => {
       const held = Promise.withResolvers<void>();
       const epoch = this.epoch;
       this.running++;
       let returned = false;
-      granted.resolve(() => {
+      immediate = () => {
         if (returned) return;
         returned = true;
         this.running--;
         if (epoch < this.epoch) this.burstRuns--;
         held.resolve();
-      });
+      };
+      granted.resolve(immediate);
       await held.promise;
     }, priority, stop);
     if (this.queue.isPaused && this.queue.size) this.resumeWhenReady();
     // Admission resolves as soon as the slot is held. The queued promise can reject first if a stop removes it.
-    return Promise.race([granted.promise, queued.then(
+    const admission = Promise.race([granted.promise, queued.then(
       () => granted.promise,
       (error: unknown) => { throw stop?.aborted ? stopCut(error, stop.reason) : error; },
     )]);
+    return Object.assign(admission, { immediate });
   }
 
   onLimitChange(callback: (limit: number) => void): void {
