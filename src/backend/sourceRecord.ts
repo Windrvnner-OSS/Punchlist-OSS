@@ -17,11 +17,7 @@ export interface SourceRecord {
 
 const sameSource = (a: SourceRecord, b: SourceRecord) => JSON.stringify(a) === JSON.stringify(b);
 
-/** the same file or deal, whatever recipe is applied to it */
-export const samePlace = (a: SourceRecord['from'], b: SourceRecord['from']) => JSON.stringify(a) === JSON.stringify(b);
-
-/** `records` with `added` on the end, unless it is there already; a later caller never replaces an earlier one */
-export function withSource(records: readonly SourceRecord[] | undefined, added: SourceRecord | undefined) {
-  const held = records ?? [];
-  return !added || held.some((record) => sameSource(record, added)) ? [...held] : [...held, added];
+/** `records` with `added` on the end, unless it is there already */
+export function withSource(records: readonly SourceRecord[], added: SourceRecord): SourceRecord[] {
+  return records.some((record) => sameSource(record, added)) ? [...records] : [...records, added];
 }

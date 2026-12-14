@@ -21,7 +21,8 @@ import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { isStorableWorkbook } from './modelDocuments';
-import { samePlace, withSource, type SourceRecord } from './sourceRecord';
+import { issuedFile, noteIssued, type Issued } from './issuedFiles';
+import type { SourceRecord } from './sourceRecord';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
 const originalId = (key: string) => key.split('~', 1)[0];
@@ -34,9 +35,7 @@ export function fromStoreName(name: string): { docId: string; name: string } | n
   return match ? { docId: match[1], name: name.slice(match[0].length) } : null;
 }
 
-interface Kept { fileId: string; usedAt: string; sources?: SourceRecord[] }
-/** #411: a file id this keeper replaced, with what it takes to upload the file again if a call still sends the id */
-type Replaced = { key: string; sources: SourceRecord[] };
+interface Kept { fileId: string; usedAt: string }
 /** what happened when one document was sent: it went, or the service rejected it (#1661) */
 /** `reused`: the file was already in the store, so nothing was sent this time */
 export type SendOutcome = { ok: true; reused?: true } | { ok: false; error: string };
@@ -51,7 +50,7 @@ export interface WantedDoc {
   uploadName?: string;
   name: string;
   read: () => Uint8Array | Promise<Uint8Array>;
-  /** #411: where the bytes come from, so the file can be uploaded again when the service lost it */
+  /** #411: where the bytes come from, so the file can be uploaded again if the service no longer holds it */
   source?: SourceRecord;
   /** told what happened to this document, once its send has been tried (#1661) */
   sent?: (outcome: SendOutcome) => void;
@@ -91,12 +90,9 @@ type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
   private readonly encoded = new WeakMap<Kept, Kept & { text: string }>();
-  /**
-   * #411: the ids this keeper replaced (a file uploaded again, or a duplicate removed), for a call that still sends
-   * the old one. Kept in memory for the process only, and for one generation of each file.
-   */
-  private readonly replaced = new Map<string, Replaced>();
-  /** reads a source again (set once the documents exist) */
+  /** #411: the entries this keeper uploaded itself, which it knows were processed (another PC's may still be) */
+  private readonly uploadedHere = new WeakSet<Kept>();
+  /** reads a source again from disk (set once the documents exist) */
   reread?: (source: SourceRecord) => Promise<WantedDoc>;
   private lookedAt = -Infinity;                              // when the store itself was last looked at
   private recheckMs: number;
@@ -132,10 +128,10 @@ export class StoreKeeper {
     let text = '{';
     let separator = '';
     for (const [docId, entry] of this.kept) {
-      const { fileId, usedAt, sources } = entry;
+      const { fileId, usedAt } = entry;
       let cached = this.encoded.get(entry);
-      if (!cached || cached.fileId !== fileId || cached.usedAt !== usedAt || cached.sources !== sources) {
-        cached = { fileId, usedAt, sources, text: `${JSON.stringify(docId)}:${JSON.stringify(entry)}` };
+      if (!cached || cached.fileId !== fileId || cached.usedAt !== usedAt) {
+        cached = { fileId, usedAt, text: `${JSON.stringify(docId)}:${JSON.stringify(entry)}` };
         this.encoded.set(entry, cached);
       }
       text += separator + cached.text;
@@ -183,23 +179,13 @@ export class StoreKeeper {
     return storeName(this.key(doc), doc.uploadName ?? doc.name);
   }
 
-  /** the files the store no longer lists leave the list; they are returned, for another PC's upload that stands in */
-  private forgetGone(there: Map<string, string>): Map<string, Kept> {
-    const gone = new Map<string, Kept>();
-    for (const [docId, k] of this.kept) {
-      if (there.has(k.fileId)) continue;
-      this.kept.delete(docId);
-      gone.set(docId, k);
-      this.dirty = true;
-    }
-    return gone;
-  }
-
   /** Look at what is really in the store: forget what has gone, take note of what another PC uploaded, count the rest. */
   private async look(model?: string) {
     const listed = await this.providerCall(() => this.svc.list(), model);
     const there = new Map(listed.map((f) => [f.id, f.name]));
-    const lost = this.forgetGone(there);
+    for (const [docId, k] of this.kept) {
+      if (!there.has(k.fileId) && this.kept.delete(docId)) this.dirty = true;
+    }
     const known = new Set([...this.kept.values()].map((k) => k.fileId));
     for (const f of listed) {
       if (known.has(f.id)) continue;
@@ -209,29 +195,20 @@ export class StoreKeeper {
       const have = this.kept.get(key);
       if (!have) {
         // Another PC uploaded this file. Its last use is unknown here, so it goes first.
-        this.kept.set(key, { fileId: f.id, usedAt: '', ...this.takenOver(key, lost.get(key)) });
+        this.kept.set(key, { fileId: f.id, usedAt: '' });
         this.dirty = true;
         known.add(f.id);
         continue;
       }
       // two copies of one document (two PCs uploaded it at once): every PC keeps the same one, so they do not undo each other
       const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
-      if (have.fileId !== stay) this.dirty = true;
-      if (have.sources?.length) this.replaced.set(go, { key, sources: have.sources });
-      have.fileId = stay;
+      this.keepFile(have, stay);
       known.add(stay);
       await this.providerCall(() => this.svc.remove(go), model)
         .catch((error) => noted(error, 'removing a surplus store file'));
     }
     this.lookedAt = Date.now();
   }
-  /** #411: an upload by another PC stands in for a file just found gone: its sources carry over, the old id is named */
-  private takenOver(key: string, gone?: Kept): Pick<Kept, 'sources'> {
-    if (!gone?.sources?.length) return {};
-    this.replaced.set(gone.fileId, { key, sources: gone.sources });
-    return { sources: gone.sources };
-  }
-
   /** Take out the documents used longest ago until `room` more will fit. Returns how many were taken out. */
   private async free(room: number, keep: Set<string>, model?: string): Promise<number> {
     let out = 0;
@@ -280,7 +257,7 @@ export class StoreKeeper {
         continue;
       }
       uploaded.add(doc.docId);
-      this.keepUpload(this.key(doc), result.fileId, withSource(this.kept.get(this.key(doc))?.sources, doc.source));
+      this.keepUpload(this.key(doc), result.fileId);
       doc.sent?.({ ok: true });
     }
     return uploaded;
@@ -343,61 +320,67 @@ export class StoreKeeper {
       if (!uploaded.has(doc.docId)) doc.sent?.({ ok: true, reused: true });
       if (kept.usedAt !== now) this.dirty = true;
       kept.usedAt = now;
-      this.addSource(kept, doc.source);
+      noteIssued(kept.fileId, this.key(doc), doc.source ? [doc.source] : []);
       ids[doc.docId] = kept.fileId;
     }
     return ids;
   }
 
-  private addSource(kept: Kept, source?: SourceRecord) {
-    const sources = withSource(kept.sources, source);
-    if (sources.length === (kept.sources?.length ?? 0)) return;
-    kept.sources = sources;
+  /** the copy every PC keeps of a document; unless this keeper uploaded it, it is not known to be processed */
+  private keepFile(have: Kept, fileId: string) {
+    if (have.fileId === fileId) return;
+    have.fileId = fileId;
     this.dirty = true;
+    this.uploadedHere.delete(have);
   }
 
-  /** a file just uploaded under `key`: it is in the list now, with its sources */
-  private keepUpload(key: string, fileId: string, sources: SourceRecord[]) {
-    this.kept.set(key, { fileId, usedAt: this.clock(), ...(sources.length ? { sources } : {}) });
+  /** a file this keeper uploaded under `key` is in the list now */
+  private keepUpload(key: string, fileId: string): Kept {
+    const entry = { fileId, usedAt: this.clock() };
+    this.kept.set(key, entry);
+    this.uploadedHere.add(entry);
     this.dirty = true;
+    return entry;
   }
 
   /**
-   * #411: a call sends files the service refused as missing. Of these, the ones the store no longer lists are read
-   * again from their sources and uploaded again; a file that is still listed is left alone. Nothing is taken out of
-   * the store. An id this keeper holds no source for is left out. Returns each given id's id now.
+   * #411: a call sends files the service refused as missing. Of the files this job was given, the ones the store no
+   * longer lists are read again from their sources and uploaded again (a file that is still listed is left alone).
+   * Nothing is taken out of the store. An id this job was not given is left out. Returns each given id's id now.
+   * Every file that can be put back is, then the failures of the others are thrown together.
    */
   restore(fileIds: string[], model?: string): Promise<Map<string, string>> {
     return this.serial(async () => {
       const listed = new Set((await this.providerCall(() => this.svc.list(), model)).map(({ id }) => id));
       const now = new Map<string, string>();
+      const failures: unknown[] = [];
       for (const id of new Set(fileIds)) {
-        const found = listed.has(id) ? undefined : this.lostFile(id);
-        if (found) now.set(id, await this.fileAgain(id, found, model));
+        const issued = listed.has(id) ? undefined : issuedFile(id);
+        if (!issued) continue;
+        try {
+          now.set(id, await this.fileAgain(issued, listed));
+        } catch (error) {
+          noted(error, 'uploading a file the service lost again');
+          failures.push(error);
+        }
       }
+      if (failures.length === 1) throw failures[0];
+      if (failures.length) throw new AggregateError(failures, 'Several lost files could not be uploaded again');
       return now;
     });
   }
 
-  /** the key and sources of a file id this keeper issued, whether it still holds it or replaced it */
-  private lostFile(fileId: string): Replaced | undefined {
-    const held = [...this.kept].find(([, entry]) => entry.fileId === fileId);
-    if (held) return held[1].sources?.length ? { key: held[0], sources: held[1].sources } : undefined;
-    return this.replaced.get(fileId);
-  }
-
-  private async fileAgain(id: string, { key, sources }: Replaced, model?: string): Promise<string> {
+  private async fileAgain({ key, sources }: Issued, listed: ReadonlySet<string>, model?: string): Promise<string> {
     const current = this.kept.get(key);
-    // another call has put the file back already; a copy this PC never used may be another PC's, still processing
-    if (current && current.fileId !== id && current.usedAt) return current.fileId;
+    // a copy this keeper uploaded and the store lists was put back by another call; a peer's may still be processing
+    if (current && listed.has(current.fileId) && this.uploadedHere.has(current)) return current.fileId;
     const fileId = await this.uploadAgain(key, sources, model);
-    for (const [old, held] of this.replaced) if (held.key === key) this.replaced.delete(old);
-    for (const old of new Set([id, ...current ? [current.fileId] : []])) this.replaced.set(old, { key, sources });
+    noteIssued(fileId, key, sources);
     return fileId;
   }
 
-  /** the first source that can still be read is uploaded; if none can, the failures of all are kept together */
-  private async uploadAgain(key: string, sources: SourceRecord[], model?: string): Promise<string> {
+  /** the first source that can still be read is uploaded; the others' failures are noted, all are thrown if none can */
+  private async uploadAgain(key: string, sources: readonly SourceRecord[], model?: string): Promise<string> {
     const failures: unknown[] = [];
     for (const source of sources) {
       try {
@@ -407,27 +390,14 @@ export class StoreKeeper {
         if (!present) throw new MissingSourceRead(doc.name);
         const result = await this.upload(this.uploadName(doc), await doc.read(), model);
         if (!result.ok) throw result.error;
-        this.keepUpload(key, result.fileId, sources);
-        return result.fileId;
+        for (const earlier of failures) noted(earlier, 'reading a source of a file again');
+        return this.keepUpload(key, result.fileId).fileId;
       } catch (error) {
-        noted(error, 'uploading a file again from one of its sources');
         failures.push(error);
       }
     }
     if (failures.length === 1) throw failures[0];
     throw new AggregateError(failures, 'No source of the file could be read again');
-  }
-
-  /** a place that no longer exists (a preview's file) is taken off every file it was recorded for */
-  forgetSource(from: SourceRecord['from']): Promise<void> {
-    return this.serial(async () => {
-      for (const entry of [...this.kept.values(), ...this.replaced.values()]) {
-        const left = entry.sources?.filter((held) => !samePlace(held.from, from));
-        if (left?.length === entry.sources?.length) continue;
-        entry.sources = left?.length ? left : undefined;
-        this.dirty = true;
-      }
-    });
   }
 
   /** Remove provider copies proven gone and enforce the existing capacity limit. */

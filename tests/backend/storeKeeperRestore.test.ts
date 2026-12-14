@@ -1,8 +1,10 @@
 // @vitest-environment node
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { StoreKeeper, type WantedDoc } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { MissingSourceRead } from '../../src/backend/presence';
+import { inJobFiles, noteIssued } from '../../src/backend/issuedFiles';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import type { SourceRecord } from '../../src/backend/sourceRecord';
 import type { Folder } from '../../src/backend/logRepository';
 
@@ -20,137 +22,181 @@ const doc = (n: number, dealId = 'd1'): WantedDoc => ({
   docId: id(n), name: `Document ${n}.pdf`, source: source(n, dealId),
   read: () => new TextEncoder().encode(`contents ${n}`),
 });
+const notes: ErrorNote[] = [];
+installErrorNotes((note) => notes.push(note));
+afterEach(() => { notes.length = 0; });
 
-/** The files that can be read again now, by deal and document; a deal missing here is a moved or deleted folder. */
-function setup(limit = 3, readable = new Map<string, WantedDoc>()) {
+/** `readable`: the documents that can be read again now, by deal and document; one missing is a moved folder */
+function setup(limit = 3) {
   const svc = new StandInService();
-  const local = new Mem();
-  const keeper = new StoreKeeper(svc, local, { limit, recheckMs: 0 });
-  const wire = (target: StoreKeeper) => {
-    target.reread = async (record) => {
-      const from = record.from as { dealId: string };
-      const found = readable.get(`${from.dealId}/${record.docId}`);
-      if (!found) throw new MissingSourceRead(`${from.dealId} ${record.docId}`);
-      return found;
-    };
+  const keeper = new StoreKeeper(svc, new Mem(), { limit, recheckMs: 0 });
+  const readable = new Map<string, WantedDoc>();
+  keeper.reread = async (record) => {
+    const from = record.from as { dealId: string };
+    const found = readable.get(`${from.dealId}/${record.docId}`);
+    if (!found) throw new MissingSourceRead(`${from.dealId} ${record.docId}`);
+    return found;
   };
-  wire(keeper);
   for (const n of [1, 2, 3, 4]) {
     readable.set(`d1/${id(n)}`, doc(n));
     readable.set(`d2/${id(n)}`, doc(n, 'd2'));
   }
-  return { svc, local, keeper, readable, wire };
+  return { svc, keeper, readable };
 }
 
-describe('a stored file the service lost is uploaded again from its source', () => {
-  it('after the program restarted, from the record saved with the file', async () => {
-    const { svc, local, keeper, wire } = setup();
-    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
-    svc.files.delete(old);
-    const restarted = new StoreKeeper(svc, local, { recheckMs: 0 });
-    wire(restarted);
-    expect(svc.files.has((await restarted.restore([old])).get(old)!)).toBe(true);
-  });
-
-  it('names no file this keeper itself took out of its list: that call gets the service\'s own answer', async () => {
+describe('a file the service lost is uploaded again from the source the job was given it with', () => {
+  it('when this keeper itself rotated it out to make room for other documents', () => inJobFiles(async () => {
     const { svc, keeper } = setup(2);
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     await keeper.ensure([doc(2)]);
     await keeper.ensure([doc(3)]);                            // takes document 1 out of the store
     expect(svc.removed).toContain(old);
-    expect((await keeper.restore([old])).size).toBe(0);
-    const { [id(1)]: again } = await keeper.ensure([doc(1)]);  // the next call that needs it uploads it again
-    expect(svc.files.has(again)).toBe(true);
-  });
+    const restored = (await keeper.restore([old])).get(old)!;
+    expect(svc.files.has(restored)).toBe(true);
+    expect(svc.removed).not.toContain(restored);              // nothing was taken out to make room
+  }));
 
-  it('leaves a file the store still lists alone, though another file in the call is lost', async () => {
-    const { svc, keeper, readable } = setup();
-    const ids = await keeper.ensure([doc(1), doc(2)]);
-    readable.delete(`d1/${id(1)}`);                           // the original of the file still in the store is away
-    svc.files.delete(ids[id(2)]);
-    const restored = await keeper.restore([ids[id(1)], ids[id(2)]]);
-    expect(restored.has(ids[id(1)])).toBe(false);
-    expect(svc.files.has(restored.get(ids[id(2)])!)).toBe(true);
-  });
-
-  it('reads the source of the caller whose id was lost when two deals hold identical bytes', async () => {
-    const { svc, keeper, readable } = setup();
-    const { [id(1)]: old } = await keeper.ensure([doc(1, 'd1')]);
-    await keeper.ensure([doc(1, 'd2')]);                      // the same bytes: a second source for the same file
-    readable.delete(`d2/${id(1)}`);                           // the later caller's folder is gone
+  it('when a look found it gone before the call that holds it was answered', () => inJobFiles(async () => {
+    const { svc, keeper } = setup(5);
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     svc.files.delete(old);
+    await keeper.ensure([doc(2)]);                            // looks at the store and forgets document 1
+    expect(keeper.loaded()).not.toContain(id(1));
     expect(svc.files.has((await keeper.restore([old])).get(old)!)).toBe(true);
-  });
+  }));
 
-  it('keeps every failure when no source of the file can be read', async () => {
-    const { svc, keeper, readable } = setup();
-    const { [id(1)]: old } = await keeper.ensure([doc(1, 'd1')]);
-    await keeper.ensure([doc(1, 'd2')]);
-    readable.clear();
+  it('when another PC uploaded a copy of the same name that is still processing', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    const name = svc.files.get(old)!.name;
     svc.files.delete(old);
-    const error = await keeper.restore([old]).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(AggregateError);
-    expect((error as AggregateError).errors).toHaveLength(2);
-    expect(svc.uploads).toBe(1);
-  });
+    const theirs = await svc.upload({ name, bytes: new Uint8Array([1]) });
+    await keeper.ensure([doc(2)]);                            // takes their copy into the list
+    const restored = (await keeper.restore([old])).get(old)!;
+    expect(restored).not.toBe(theirs);
+    expect(svc.files.has(restored)).toBe(true);
+  }));
 
-  it('names the file now held when a second call still sends the id the first replaced', async () => {
+  it('when duplicate cleanup swapped in a peer copy whose id sorts first', () => inJobFiles(async () => {
+    const { svc, keeper } = setup(20);
+    for (let n = 0; n < 8; n++) await svc.upload({ name: `other ${n}.txt`, bytes: new Uint8Array([n]) });
+    const { [id(1)]: mine } = await keeper.ensure([doc(1)]);
+    expect(mine).toBe('file_9');
+    const theirs = await svc.upload({ name: svc.files.get(mine)!.name, bytes: new Uint8Array([1]) });
+    expect(theirs).toBe('file_10');                           // sorts before file_9
+    await keeper.ensure([doc(2)]);                            // keeps the lower id and removes the other
+    expect(svc.files.has(mine)).toBe(false);
+    const restored = (await keeper.restore([mine])).get(mine)!;
+    expect(restored).not.toBe(theirs);                        // the peer's copy may still be processing
+    expect(svc.files.has(restored)).toBe(true);
+  }));
+
+  it('once for two calls of the job that hold the same lost id', () => inJobFiles(async () => {
     const { svc, keeper } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     svc.files.delete(old);
     const first = (await keeper.restore([old])).get(old)!;
     expect((await keeper.restore([old])).get(old)).toBe(first);
     expect(svc.uploads).toBe(2);
-  });
+  }));
 
-  it('names the file that stays when two PCs uploaded the same document and this one was removed', async () => {
-    const { svc, keeper } = setup();
-    const { [id(1)]: mine } = await keeper.ensure([doc(1)]);
-    const name = svc.files.get(mine)!.name;
-    const theirs = await svc.upload({ name, bytes: new Uint8Array([1]) });
-    await keeper.ensure([doc(2)]);                            // looks at the store and keeps one of the two
-    const gone = [mine, theirs].sort()[1];
-    expect(svc.files.has(gone)).toBe(false);
-    expect((await keeper.restore([gone])).get(gone)).toBeDefined();
-  });
-
-  it('never adopts a copy of the same name another PC uploaded, which may still be processing', async () => {
+  it('and not by the replacement the store also lost', () => inJobFiles(async () => {
     const { svc, keeper } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
-    const name = svc.files.get(old)!.name;
     svc.files.delete(old);
-    const theirs = await svc.upload({ name, bytes: new Uint8Array([1]) });
-    await keeper.ensure([doc(2)]);                            // looks at the store and takes their copy into the list
-    const restored = (await keeper.restore([old])).get(old)!;
-    expect(restored).not.toBe(theirs);
-    expect(svc.files.has(restored)).toBe(true);
+    const second = (await keeper.restore([old])).get(old)!;
+    svc.files.delete(second);
+    const third = (await keeper.restore([old])).get(old)!;
+    expect(third).not.toBe(second);
+    expect(svc.files.has(third)).toBe(true);
+  }));
+
+  it('with the source of the job that holds the id when two deals hold identical bytes', async () => {
+    const { svc, keeper, readable } = setup();
+    const first = await inJobFiles(() => keeper.ensure([doc(1, 'd1')]));
+    const old = first[id(1)];
+    readable.delete(`d2/${id(1)}`);                           // the other deal's folder is gone
+    await inJobFiles(() => keeper.ensure([doc(1, 'd2')]));
+    svc.files.delete(old);
+    await inJobFiles(async () => {
+      noteIssued(old, id(1), [source(1, 'd1')]);
+      expect(svc.files.has((await keeper.restore([old])).get(old)!)).toBe(true);
+    });
+  });
+});
+
+describe('what is not put back', () => {
+  it('a file the job was not given', async () => {
+    const { svc, keeper } = setup();
+    const { [id(1)]: old } = await inJobFiles(() => keeper.ensure([doc(1)]));
+    svc.files.delete(old);
+    await inJobFiles(async () => expect((await keeper.restore([old])).size).toBe(0));
+    expect((await keeper.restore([old])).size).toBe(0);       // no job at all
   });
 
-  it('takes no other file out to make room, even beyond the limit', async () => {
+  it('a file the store still lists, though another file of the call is lost', () => inJobFiles(async () => {
+    const { svc, keeper, readable } = setup();
+    const ids = await keeper.ensure([doc(1), doc(2)]);
+    readable.delete(`d1/${id(1)}`);                           // the original of the listed file is away
+    svc.files.delete(ids[id(2)]);
+    const restored = await keeper.restore([ids[id(1)], ids[id(2)]]);
+    expect(restored.has(ids[id(1)])).toBe(false);
+    expect(svc.files.has(restored.get(ids[id(2)])!)).toBe(true);
+  }));
+
+  it('no file is taken out to make room', () => inJobFiles(async () => {
     const { svc, keeper } = setup(2);
     const ids = await keeper.ensure([doc(1), doc(2)]);
     svc.files.delete(ids[id(1)]);
     await keeper.restore([ids[id(1)]]);
     expect(svc.files.has(ids[id(2)])).toBe(true);
     expect(svc.removed).toEqual([]);
-  });
+  }));
+});
 
-  it('does not name an id it holds no source for', async () => {
-    const { svc, keeper } = setup();
-    const { [id(1)]: old } = await keeper.ensure([{ ...doc(1), source: undefined }]);
+describe('a source that cannot be read', () => {
+  it('still puts back the other lost files, and throws the failures together', () => inJobFiles(async () => {
+    const { svc, keeper, readable } = setup();
+    const ids = await keeper.ensure([doc(1), doc(2), doc(3)]);
+    for (const n of [1, 2, 3]) svc.files.delete(ids[id(n)]);
+    readable.delete(`d1/${id(1)}`);
+    readable.delete(`d1/${id(2)}`);
+    const error = await keeper.restore([ids[id(1)], ids[id(2)], ids[id(3)]]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AggregateError);
+    expect((error as AggregateError).errors).toHaveLength(2);
+    expect(keeper.loaded()).toContain(id(3));                 // the readable one was uploaded again
+  }));
+
+  it('keeps every failure when no source of one file can be read', () => inJobFiles(async () => {
+    const { svc, keeper, readable } = setup();
+    const { [id(1)]: old } = await keeper.ensure([doc(1, 'd1')]);
+    noteIssued(old, id(1), [source(1, 'd2')]);
+    readable.clear();
     svc.files.delete(old);
-    expect((await keeper.restore([old])).size).toBe(0);
-  });
+    const error = await keeper.restore([old]).catch((e: unknown) => e);
+    expect((error as AggregateError).errors).toHaveLength(2);
+    expect(svc.uploads).toBe(1);
+  }));
 
-  it('does not upload a source that no longer hashes to the file (another key)', async () => {
+  it('is noted when a later source of the same file was uploaded', () => inJobFiles(async () => {
+    const { svc, keeper, readable } = setup();
+    const { [id(1)]: old } = await keeper.ensure([doc(1, 'd1')]);
+    noteIssued(old, id(1), [source(1, 'd2')]);
+    readable.delete(`d1/${id(1)}`);
+    svc.files.delete(old);
+    expect(svc.files.has((await keeper.restore([old])).get(old)!)).toBe(true);
+    expect(notes.some(({ what }) => what === 'reading a source of a file again')).toBe(true);
+  }));
+
+  it('is not uploaded if it is another file than the one lost', () => inJobFiles(async () => {
     const { svc, keeper, readable } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     readable.set(`d1/${id(1)}`, { ...doc(1), variant: 'a'.repeat(64) });
     svc.files.delete(old);
     await expect(keeper.restore([old])).rejects.toBeInstanceOf(MissingSourceRead);
-  });
+  }));
 
-  it('does not upload a document the presence check says is gone from this PC', async () => {
+  it('is not uploaded when the presence check says the file left this PC', () => inJobFiles(async () => {
     const { svc, keeper, readable } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     const confirm = async (ids: readonly string[]) => ({
@@ -160,9 +206,9 @@ describe('a stored file the service lost is uploaded again from its source', () 
     svc.files.delete(old);
     await expect(keeper.restore([old])).rejects.toThrow(/left this PC's copy|gone/);
     expect(svc.uploads).toBe(1);
-  });
+  }));
 
-  it('does not run the document callbacks again', async () => {
+  it('does not run the document callbacks again', () => inJobFiles(async () => {
     const { svc, keeper, readable } = setup();
     const sent = vi.fn();
     const check = vi.fn();
@@ -175,14 +221,26 @@ describe('a stored file the service lost is uploaded again from its source', () 
     await keeper.restore([old]);
     expect(sent).not.toHaveBeenCalled();
     expect(check).not.toHaveBeenCalled();
+  }));
+});
+
+describe('what a job is given', () => {
+  it('is kept apart for jobs that run at the same time', async () => {
+    const { svc, keeper } = setup(5);
+    const lose = (n: number) => inJobFiles(async () => {
+      const ids = await keeper.ensure([doc(n)]);
+      svc.files.delete(ids[id(n)]);
+      return keeper.restore([ids[id(1)] ?? ids[id(2)], 'file_x']);
+    });
+    const [one, two] = await Promise.all([lose(1), lose(2)]);
+    expect([one.size, two.size]).toEqual([1, 1]);
   });
 
-  it('forgets a place that no longer exists, whatever recipe was applied to it', async () => {
-    const { local, keeper } = setup();
-    const from = { file: '/tmp/preview.pdf', name: 'List.pdf' };
-    const recipe = { from, docId: id(1), workbook: { sheet: 'A', textHash: 'h' } };
-    await keeper.ensure([{ ...doc(1), source: recipe }]);
-    await keeper.forgetSource(from);
-    expect(local.read('store.json')).not.toContain('preview.pdf');
+  it('is not saved: store.json holds only the file ids and when they were used', async () => {
+    const local = new Mem();
+    const keeper = new StoreKeeper(new StandInService(), local, { recheckMs: 0 });
+    await inJobFiles(() => keeper.ensure([doc(1)]));
+    expect(local.read('store.json')).not.toContain('sources');
+    expect(local.files.size).toBe(1);
   });
 });
