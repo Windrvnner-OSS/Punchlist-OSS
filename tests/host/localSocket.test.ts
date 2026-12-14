@@ -1,4 +1,4 @@
-import { runSyncOutput } from '../processChild';
+import { runChild } from '../processChild';
 import { startChildChannel } from '../childMessage';
 import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
@@ -292,8 +292,7 @@ function windowsPowerShellEnv() {
   return env;
 }
 
-// Allow time to create a local user and start its process on a loaded Windows runner (#1739).
-const WINDOWS_POWERSHELL_TIMEOUT_MS = 100_000;
+// Creating a local user and starting its process on a loaded Windows runner took 75 s in CI (#1739).
 const WINDOWS_PIPE_TEST_TIMEOUT_MS = 150_000;
 
 function windowsPipeCheck(script: string) {
@@ -302,9 +301,14 @@ function windowsPipeCheck(script: string) {
     const host = start('host', endpoint);
     try {
       expect(await message(host)).toBe('listening');
-      runSyncOutput('powershell.exe', [
-        '-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint),
-      ], { stdio: 'inherit', timeout: WINDOWS_POWERSHELL_TIMEOUT_MS, env: windowsPowerShellEnv() });
+      // Asynchronous, so the event loop stays free while PowerShell runs and no fixture deadline waits behind it.
+      const check = await runChild({
+        name: `PowerShell ${script}`, file: 'powershell.exe',
+        args: ['-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint)],
+        options: { env: windowsPowerShellEnv() },
+      });
+      console.info(check.stdout);
+      if (check.code !== 0) throw new Error(`${script} exited with ${check.code ?? check.signal}\n${check.stderr}`);
     } finally {
       await stop(host);
     }
