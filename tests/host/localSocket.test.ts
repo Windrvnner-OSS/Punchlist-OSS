@@ -7,7 +7,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'n
 import { createConnection, createServer, Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
 import { readFrames } from '../../src/host/socketFrames';
@@ -22,6 +22,12 @@ const children = new Set<SocketFixture>();
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'pl-socket-'));
   await buildSocketFixture(join(root, 'build'));
+}, processTimeout);
+
+// A fixture left running into a later test would reach its own deadline while that test blocks the event loop, as the
+// Windows pipe checks do for up to 100 s, and its forced stop would then fail with no time left.
+afterEach(async () => {
+  await Promise.all([...children].map(stop));
 }, processTimeout);
 
 afterAll(async () => {
