@@ -370,8 +370,14 @@ The gateway uses the OpenAI-compatible connector.
 
   If polling a newly uploaded file fails, the app tries to delete that upload before it reports the failure.
 
-  File names sent to North keep every Latin-alphabet character. Only letters of other
-  alphabets become an underscore. The app keeps the original name.
+  File names sent to North keep every Latin-alphabet character. North's My files page says file name encoding is
+  supported only for Latin-alphabet names, so only letters of other alphabets become an underscore. The app keeps
+  the original name.
+
+  A chat that starts a conversation sends `visibility: "hidden"`: North's Chat reference says this is for background
+  interactions, which stay out of the person's chat history. A chat that continues a conversation answered 404
+  is checked with `GET /v1/conversations/{id}`: a 404 there means the conversation is gone. The Chat reference names
+  no error code for it, so none is matched.
 
   Use an endpoint that accepts the bearer token directly.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers from your

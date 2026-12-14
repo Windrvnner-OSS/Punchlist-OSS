@@ -8,13 +8,15 @@
  * - whoami: GET /v1/users/me, first and last name. models: GET /v2/models (paged);
  *   the three tiers are North's names for them from the control file (models.fast and so on).
  * - complete: POST /v1/chat with `stream: false`, the model's name, the system and user messages, and the documents as
- *   `file_ids`. No agent and no tools are named, so North's agent tools read the files (the reference's Chat page, `tools`; decisions: "AI and models").
+ *   `file_ids` (the files "the model can reference"). No agent and no tools are named: the reference's Chat page says
+ *   of `tools` "If None, use agent tools"; a new conversation is sent with `visibility: "hidden"` (background use).
  *   One-off calls never name a conversation; `chat` below carries one on, for the conversations that keep theirs.
  *   The chat agent's turns may name function tools (`tools`, `tool_choice: REQUIRED`): the calls come back as the
  *   assistant message's `tool_calls`, and their results go back on the next turn as `tool` messages, by `tool_call_id`
  *   (native), or in the user message (hybrid, for a service that rejects a client tool's `tool` message).
  * - upload: POST /v1/files (multipart), then GET /v1/files/{id} until its status is "processed", since a file that is
- *   still being processed cannot be read. North takes file names in the Latin alphabet only (the "My files" page),
+ *   still being processed cannot be read. North takes file names in the Latin alphabet only (the My files page: "File name encoding is only
+ *   supported for file names using the Latin alphabet"),
  *   so only letters of other alphabets are replaced; the document id at the front stays and the app keeps the original.
  * - remove: DELETE /v1/files/{id}; one already gone is not an error. list: GET /v1/files, every page.
  *
@@ -51,7 +53,7 @@ interface NorthOptions {
   token: SignInToken;
   /** North's names for the three tiers (control: models.fast, standard, thorough) */
   models: { fast: string; standard: string; thorough: string };
-  /** North's own tools sent with the chat agent's function tools, so North still reads the files (control: north.hostedTools) */
+  /** North's own tools (`north_tool`) sent with the chat agent's function tools (control: north.hostedTools) */
   hostedTools?: string[];
   /** LibreOffice, for reading a spreadsheet as text */
   convert?: Converter;
@@ -230,6 +232,21 @@ export function northService(o: NorthOptions): NorthService {
     cleanup().catch((error: unknown) => noted(error, 'deleting a one-off conversation'));
   }
 
+  /**
+   * The reference names no error code for a conversation that is gone: a chat's 404 is only "Resource not found"
+   * (it could as well be a file or an agent). Get Conversation (GET /v1/conversations/{id}) says: 404 means it is gone.
+   * Any other answer, or none, leaves the chat's own error to be shown.
+   */
+  async function conversationMissing(conversation: string): Promise<boolean> {
+    try {
+      await call('GET', `/v1/conversations/${encodeURIComponent(conversation)}`);
+      return false;
+    } catch (error) {
+      noted(error, 'checking whether a North conversation is gone');
+      return error instanceof NorthError && error.status === 404;
+    }
+  }
+
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
   async function call<T>(
     method: string, path: string, body?: BodyInit, { json = true, continuation = false, model, sentWith }: {
@@ -317,19 +334,25 @@ export function northService(o: NorthOptions): NorthService {
     // what is new. Its system message goes with the first turn only; a conversation North no longer has is 'gone'.
     async converse(input, report) {
       try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
-      catch (e) { if (input.conversation && e instanceof NorthError && e.status === 404 && !/FILE/.test(e.northCode)) throw Object.assign(e, { code: 'gone' }); throw e; }
+      catch (e) {
+        if (input.conversation && e instanceof NorthError && e.status === 404 && await conversationMissing(input.conversation)) {
+          throw Object.assign(e, { code: 'gone' });
+        }
+        throw e;
+      }
     },
     async chat(input, report) {
       let sentToken = '';
       const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
-      // a call that lists tools does not use North's agent tools (`tools` on the reference's Chat page): its own are
-      // named alongside, so the files are still read
+      // `tools` on the reference's Chat page: "If None, use agent tools". A call that lists tools therefore does not
+      // use them, and the control file's north.hostedTools are named alongside (the reference's `north_tool` type)
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
       const model = pick(input.model);
       const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify({
         stream: false, model, max_tokens: limits(input.model).output, messages,
         ...(input.files?.length ? { file_ids: input.files } : {}),
-        ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
+        // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
+        ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
       }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
       const usage = r.usage?.tokens;

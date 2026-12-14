@@ -68,6 +68,7 @@ describe('asking', () => {
         { role: 'user', content: 'What ratio?' },
       ],
       file_ids: [id],
+      visibility: 'hidden',
     });
   });
   it('a model named by its own id is sent as it is', async () => {

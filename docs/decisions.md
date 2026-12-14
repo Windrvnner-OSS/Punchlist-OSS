@@ -868,7 +868,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `revocation_endpoint`; when that is not confirmed the sign-in is still removed and the status says to disconnect the
   app in the account's settings.
 - Decision: A North one-off chat's stored conversation is deleted after its reply unless the call named stored files,
-  which the app reuses across calls.
+  which the app reuses across calls. A North chat that starts a conversation sends `visibility: "hidden"`. A North
+  conversation is gone only when `GET /v1/conversations/{id}` answers 404 after a chat on it did; no error code is
+  matched.
 - Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
   reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
   `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Claude 400 saying the
