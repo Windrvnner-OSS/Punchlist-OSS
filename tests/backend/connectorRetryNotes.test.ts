@@ -11,7 +11,7 @@ import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import { auditScale } from '../fixtures/auditScale';
 import { planServer } from './chatgptStandIn';
 import { fakeApi } from './claudeStandIn';
-import { withoutCleanup } from './northCleanup';
+import { withoutCleanup } from './northKit';
 import { fakeServer } from './openaiStandIn';
 
 const MODELS = { fast: 'audit-fast', standard: 'audit-standard', thorough: 'audit-thorough' };

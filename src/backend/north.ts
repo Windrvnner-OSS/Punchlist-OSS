@@ -33,6 +33,7 @@ import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
@@ -216,41 +217,19 @@ export function northService(o: NorthOptions): NorthService {
   const sized = new Map<string, { output: number; input: number }>();
   const limits = (m: string) => sized.get(pick(m)) ?? limitsOf();
 
-  /**
-   * Every one-off `/v1/chat` creates a stored conversation, and `hidden` conversations are stored too, so the one-off
-   * is deleted (`DELETE /v1/conversations/{id}`: "the conversation, messages, files, snapshots and any other related
-   * data"). A call that named stored files is left: the app keeps those file ids and names them in later calls
-   * (src/backend/storeKeeper.ts `kept`), and the delete may take them. The cleanup is one request that never waits for
-   * a sign-in or retries, and runs after the answer is returned; a failure is noted, never thrown.
-   */
-  function dropOneOffConversation(conversation: string | undefined, files?: readonly string[]): void {
-    if (!conversation || files?.length) return;
-    const path = `/v1/conversations/${encodeURIComponent(conversation)}`;
-    const cleanup = async () => {
+  /** the requests North's conversation endpoints need (src/backend/northConversations.ts) */
+  const conversationCalls = (model: string): ConversationCalls => ({
+    model,
+    async remove(conversation) {
+      const path = `/v1/conversations/${encodeURIComponent(conversation)}`;
       // a signed-out cleanup is dropped (`get(0)` does not wait for a sign-in) and noted
       const token = await o.token.get(0);
       const reply = await fetch(base + path, requestInit(o, token, 'DELETE', true));
       // the provider's code and explanation are kept, read and redacted as for any failed call
       if (!reply.ok) throw await failure(reply, AbortSignal.timeout(CLEANUP_BODY_MS), token);
-    };
-    cleanup().catch((error: unknown) => noted(error, 'deleting a one-off conversation'));
-  }
-
-  /**
-   * The reference names no error code for a conversation that is gone: a chat's 404 is only "Resource not found"
-   * (it could as well be a file or an agent). Get Conversation (GET /v1/conversations/{id}) returns the conversation,
-   * and its own 404 is "Resource not found": the one documented way to tell, so a 404 there is taken as gone. Any
-   * other answer, or none, leaves the chat's own error to be shown.
-   */
-  async function conversationMissing(conversation: string): Promise<boolean> {
-    try {
-      await call('GET', `/v1/conversations/${encodeURIComponent(conversation)}`);
-      return false;
-    } catch (error) {
-      noted(error, 'checking whether a North conversation is gone');
-      return error instanceof NorthError && error.status === 404;
-    }
-  }
+    },
+    find: (conversation) => call('GET', `/v1/conversations/${encodeURIComponent(conversation)}`),
+  });
 
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
   async function call<T>(
@@ -335,10 +314,11 @@ export function northService(o: NorthOptions): NorthService {
       try {
         answered = await this.chat(withJoinedShared(input, recordPromptChars), report);
       } catch (error) {
-        dropOneOffConversation((error as { storedConversation?: string }).storedConversation, input.files);
+        const stored = (error as { storedConversation?: string }).storedConversation;
+        dropOneOffConversation(conversationCalls(pick(input.model)), stored, input.files);
         throw error;
       }
-      dropOneOffConversation(answered.conversation, input.files);
+      dropOneOffConversation(conversationCalls(pick(input.model)), answered.conversation, input.files);
       return answered.text;
     },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only
@@ -347,7 +327,7 @@ export function northService(o: NorthOptions): NorthService {
       try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
       catch (e) {
         const refused = input.conversation && e instanceof NorthError && e.status === 404;
-        if (refused && await conversationMissing(input.conversation!)) throw Object.assign(e, { code: 'gone' });
+        if (refused && await conversationMissing(conversationCalls(pick(input.model)), input.conversation!)) throw Object.assign(e, { code: 'gone' });
         throw e;
       }
     },
