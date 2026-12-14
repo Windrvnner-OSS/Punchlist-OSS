@@ -688,7 +688,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   uploaded again, and the call is repeated once. This works whoever took the file out and whatever id it has had; the
   note ends with the job and nothing is saved or capped for it. A copy another PC uploaded is not reused by a
   recovery. Before this PC first uses such a copy it waits until the service reports it processed. A copy the service
-  could not process is removed, and this PC uploads the file itself. The caller keeps the ids it was given: a later
+  rejected is removed, and this PC uploads the file itself. The caller keeps the ids it was given: a later
   call that holds them is answered 404 again and put
   back from the store's list without another upload. A file lost from a kept conversation's earlier turns is not
   recovered. (#411)

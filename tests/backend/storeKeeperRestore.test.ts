@@ -315,7 +315,9 @@ describe('a copy another PC uploaded is used only once the service has processed
 
   it('is not used while the service has not processed it: the file is uploaded again', () => inJobFiles(async () => {
     const { svc, keeper } = setup();
-    svc.ready = async () => { throw new Error('The service was still processing the file.'); };
+    svc.ready = async () => {
+      throw Object.assign(new Error('The service could not read the file: still processing.'), { code: 'rejected' });
+    };
     const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
     const got = (await keeper.ensure([doc(1)]))[id(1)];
     expect(got).not.toBe(theirs);
@@ -323,6 +325,14 @@ describe('a copy another PC uploaded is used only once the service has processed
     await keeper.ensure([doc(2)]);                            // a look: the document is still the one this PC uploaded
     expect((await keeper.ensure([doc(1)]))[id(1)]).toBe(got);
     expect(notes.some(({ text }) => text.includes('still processing'))).toBe(true);
+  }));
+
+  it('is left alone when the wait fails for another reason, and the call fails with that error', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    svc.ready = async () => { throw new Error('The service was still processing the file.'); };
+    const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
+    await expect(keeper.ensure([doc(1)])).rejects.toThrow('still processing');
+    expect(svc.files.has(theirs)).toBe(true);
   }));
 
   it('is not asked about for a file this keeper uploaded', () => inJobFiles(async () => {

@@ -316,7 +316,7 @@ export class StoreKeeper {
   }
   /**
    * A copy another PC uploaded, not used here yet, may still be processing: it is waited for (every copy at once), and
-   * one the service could not process is taken out of the store and the document is uploaded here (#411).
+   * one the service rejected is taken out of the store and the document is uploaded here (#411).
    */
   private async settlePeerCopies(docs: WantedDoc[], model?: string): Promise<void> {
     const peers = docs.flatMap((doc) => {
@@ -327,10 +327,12 @@ export class StoreKeeper {
       try {
         await this.providerCall(() => this.svc.ready!(kept.fileId), model);
       } catch (error) {
-        noted(error, 'waiting for a copy another PC uploaded to be processed');
-        // an upload the service cannot process is of no use to anyone, and left listed it would win a duplicate cleanup
-        await this.providerCall(() => this.svc.remove(kept.fileId), model)
-          .catch((removing) => noted(removing, 'removing a copy another PC uploaded that was not processed'));
+        // only a file the service rejected is of no use; one that is slow or whose lookup failed is the service's
+        // answer to this call, and the other PC may still be waiting for the copy
+        if ((error as { code?: unknown }).code !== 'rejected') throw error;
+        noted(error, 'a copy another PC uploaded that the service could not process');
+        // left listed, it would win a duplicate cleanup against this PC's own upload
+        await this.providerCall(() => this.svc.remove(kept.fileId), model);
         this.kept.delete(key);
         this.dirty = true;
       }
