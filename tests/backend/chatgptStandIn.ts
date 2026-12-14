@@ -5,6 +5,7 @@ type Item = Record<string, any>;
 /** what a call is answered with: text, a status error, a stream cut short, or a failed or incomplete ending */
 export type Plan =
   | { text: string }
+  | { calls: { id: string; name: string; arguments: string }[] }
   | { status: number; error: { code: string; message?: string; param?: string }; retryAfter?: string }
   | { status: number; detail: string }
   | { drop: true }
@@ -30,6 +31,14 @@ function stream(reply: Exclude<Plan, { status: number } | { drop: true }>) {
     return created + event('response.failed', { response });
   }
   const usage = { input_tokens: 5, output_tokens: 3 };
+  if ('calls' in reply) {
+    const output = reply.calls.map((c) => ({
+      type: 'function_call', call_id: c.id, name: c.name, arguments: c.arguments,
+    }));
+    const response = { id: 'resp_1', status: 'completed', output, usage };
+    return created + output.map((item) => event('response.output_item.done', { item })).join('')
+      + event('response.completed', { response });
+  }
   if ('incomplete' in reply) {
     const output = [message(reply.partial ?? 'part')];
     return created + event('response.incomplete', {
@@ -71,6 +80,12 @@ function planResponse(reply: Plan) {
   return new Response(stream(reply), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 }
 
+/** the call ids of `function_call` items that no later `function_call_output` answers, as the Responses API requires */
+function unansweredCalls(input: Item[]): string[] {
+  const answered = new Set(input.filter((i) => i.type === 'function_call_output').map((i) => i.call_id));
+  return input.filter((i) => i.type === 'function_call' && !answered.has(i.call_id)).map((i) => i.call_id);
+}
+
 export function planServer(
   replies: Plan[] = [], models = ['plan-small', 'plan-mid', 'plan-large'], answer?: (body: Item) => Plan,
 ) {
@@ -91,6 +106,11 @@ export function planServer(
       const error = {
         code: 'subscription_sharing_unsupported_capability', param: bad ?? 'store', message: 'unsupported',
       };
+      return Response.json({ error }, { status: 400 });
+    }
+    const unanswered = unansweredCalls(body.input);
+    if (unanswered.length) {
+      const error = { code: 'invalid_request_error', param: 'input', message: `No tool output for ${unanswered[0]}` };
       return Response.json({ error }, { status: 400 });
     }
     const reply = queue.length ? queue.shift()! : answer?.(body) ?? { text: 'ok' };

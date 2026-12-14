@@ -22,7 +22,7 @@
  * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
  */
 import { openTalk } from './talkStore';
-import { toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
+import { RESULT_IN_MESSAGE, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
@@ -290,6 +290,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const retrieveResponse = (model: string) => async (id: string) =>
     parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
 
+  /** the ChatGPT route resends each call with the arguments as the model wrote them, so they are kept (chatgptTalk.ts) */
+  const withWritten = (call: ToolCall, arguments_: unknown): ToolCall =>
+    o.route === 'chatgpt' && typeof arguments_ === 'string' ? { ...call, raw: arguments_ } : call;
+
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
@@ -306,7 +310,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff);
     if (parts.some((c) => c.type === 'refusal')) throw declined();
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
-      ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));
+      ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
     return { id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls, ...(tokens !== undefined ? { tokens } : {}) };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
@@ -330,7 +334,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     let usage: TokenUse | undefined;
     try {
       const answer = await respond(payload, (counts) => { usage = addUse(usage, counts); });
-      return { ...answer, usage };
+      return { ...answer, usage };  // text, tokens and the tools it called
     } catch (error) {
       // There is no Answer to carry the token counts on a paid refusal.
       if (usage) reportFailed?.(usage);
@@ -386,7 +390,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
-      const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
+      const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE }));
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);
