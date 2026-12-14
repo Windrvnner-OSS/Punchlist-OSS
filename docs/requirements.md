@@ -304,6 +304,7 @@ The gateway uses the OpenAI-compatible connector.
 | `models.service` | `'vertex'` |
 | `models.address` | Required HTTPS publisher root. For global, use `https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/anthropic/models`. |
 | `signIn.clientId` | Google Desktop app OAuth client ID. Required for single sign-on. |
+| `signIn.clientSecret` | The secret Google issued with that Desktop client. Optional; sent only when set. |
 | `models.fast`, `models.standard`, `models.thorough` | Claude publisher model IDs for the three tiers. Change them to the ones you can use. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
@@ -419,6 +420,7 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
+| `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |

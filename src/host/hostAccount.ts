@@ -22,13 +22,13 @@ export function configuredAccount(
   options: { fetch?: typeof fetch; deadline?: () => AbortSignal } = {},
 ) {
   if (!real || !accountSignInOn(config)) return undefined;
-  const { clientId } = config.signIn;
+  const { clientId, clientSecret } = config.signIn;
   switch (config.models.service) {
     case 'north':
       return accountHost(holder, northSignIn({ origin: config.models.address, clientId, fetch: options.fetch }),
         options.deadline);
     case 'vertex':
-      return accountHost(holder, vertexSignIn({ clientId, fetch: options.fetch }), options.deadline);
+      return accountHost(holder, vertexSignIn({ clientId, clientSecret, fetch: options.fetch }), options.deadline);
     default:
       return chatgptHost({ holder, store: session });
   }

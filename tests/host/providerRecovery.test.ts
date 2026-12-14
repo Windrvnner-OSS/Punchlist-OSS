@@ -32,7 +32,7 @@ function deployment(provider: CloudProvider) {
     models: {
       ...control.models, ...MODEL_TIERS, service: provider, address: ADDRESSES[provider], api: 'chat' as const,
     },
-    signIn: { sso: true, apiKey: false, clientId: 'app-client' },
+    signIn: { sso: true, apiKey: false, clientId: 'app-client', clientSecret: '' },
     gateway: {
       ...control.gateway, authorize: `${IDENTITY}/authorize`, token: `${IDENTITY}/token`, scope: 'inference',
     },

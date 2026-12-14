@@ -248,6 +248,7 @@ const SPEC = {
     sso: flag(true, "Offer single sign-on: available on supported providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
     clientId: text('', 'Public OAuth client ID for gateway, Azure (a UUID), Vertex AI, or North sign-in.', 0, 300),
+    clientSecret: text('', 'Client secret issued with the Vertex AI Desktop client; sent only when set.', 0, 300),
   },
   blackline: {
     pipeline: choice<'A' | 'B'>(

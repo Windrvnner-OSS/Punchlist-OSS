@@ -32,6 +32,8 @@ afterEach(() => {
 interface Scenario {
   /** replies to the nth refresh request, counted from 1; the default is a fresh access token */
   refresh?: (attempt: number) => Response | undefined;
+  /** the client secret Google issued with the Desktop client, when the control file names one */
+  clientSecret?: string;
   /** replaces the answer to the authorization code */
   codeReply?: () => Response;
   /** whether the first token reply carries a refresh token (Google always sends one to installed apps) */
@@ -49,7 +51,7 @@ function setup(scenario: Scenario = {}) {
     expect(init?.method).toBe('POST');
     const body = init?.body as URLSearchParams;
     expect(body.get('client_id')).toBe('google-client');
-    expect(body.has('client_secret')).toBe(false);
+    expect(body.get('client_secret') ?? '').toBe(scenario.clientSecret ?? '');
     requests.push(body);
     if (body.get('grant_type') === 'authorization_code') {
       const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
@@ -64,7 +66,8 @@ function setup(scenario: Scenario = {}) {
     return scenario.refresh?.(attempt)
       ?? Response.json({ access_token: `access-${attempt + 1}`, token_type: 'Bearer', expires_in: 3599 });
   };
-  const account = configuredAccount(true, config, holder, memoryStore().store, { fetch: fetcher });
+  const signIn = { ...config.signIn, clientSecret: scenario.clientSecret ?? '' };
+  const account = configuredAccount(true, { ...config, signIn }, holder, memoryStore().store, { fetch: fetcher });
   asked.renew = () => { void account?.renew(); };
   const signin = hostSignIn({ holder, account, apiKey: true, validate: async () => ok(undefined) });
   open.push(signin.close);
@@ -211,4 +214,16 @@ it('tells the person why Google refused a pasted callback code', async () => {
   expect(requests).toHaveLength(1);
   expect(JSON.stringify(result)).toContain('Malformed auth code.');
   expect(JSON.stringify(result)).not.toContain('good-code');
+});
+
+it('sends the client secret on the code and on every refresh, and never reports it', async () => {
+  const secret = 'installed-app-secret';
+  const refuse = () => Response.json({ error: 'invalid_client', error_description: `bad ${secret}` }, { status: 401 });
+  const { account, approve, requests, signin } = setup({ clientSecret: secret, refresh: refuse });
+  expectOk(await signin.complete!((await approve()).href));
+  await account.renew();
+  expect(requests.map((sent) => sent.get('client_secret'))).toEqual([secret, secret]);
+  const status = JSON.stringify(await signin.status());
+  expect(status).toContain('invalid_client');
+  expect(status).not.toContain(secret);
 });

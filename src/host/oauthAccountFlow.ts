@@ -15,6 +15,8 @@ export interface AccountFlowOptions {
   approval: Omit<OAuthOptions, 'clientId' | 'token'>;
   token: string;
   clientId: string;
+  /** a secret issued with the client; Google's installed-app guide makes it optional, so it is sent only when set */
+  clientSecret?: string;
   /** how strictly a token reply is read: its token type and where a missing lifetime comes from */
   reply: Pick<Parameters<typeof accessToken>[1], 'bearer' | 'jwtExpiryFallback'>;
   fetch?: typeof fetch;
@@ -36,6 +38,7 @@ const rotatedToken = (tokens: Tokens) =>
  */
 export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
   const { clientId, token: tokenUrl, fetch: go = fetch } = options;
+  const clientSecretField: Record<string, string> = options.clientSecret ? { client_secret: options.clientSecret } : {};
   const turn = {};
   let refreshToken: string | undefined;
 
@@ -45,17 +48,18 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
    */
   async function request(signal: AbortSignal, fields: Record<string, string>, caller: AbortSignal = signal) {
     const renewing = fields.grant_type === 'refresh_token';
+    const form = { ...fields, client_id: clientId, ...clientSecretField };
     const interrupted = (error?: unknown) => {
       caller.throwIfAborted();
-      if (renewing) throw new RefreshUnavailable(redactedCause(error, tokenRequestSecrets(fields)));
+      if (renewing) throw new RefreshUnavailable(redactedCause(error, tokenRequestSecrets(form)));
       signal.throwIfAborted();
-      throw redactedCause(error, tokenRequestSecrets(fields));
+      throw redactedCause(error, tokenRequestSecrets(form));
     };
-    const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
+    const reply = await exchange(go, tokenUrl, signal, form).catch(interrupted);
     if (renewing && retryableStatus(reply.status)) {
       // an outage's own words (its code and explanation) are kept for the failure log
       const outage = await readTextKeepingRefusal(reply, !reply.ok, signal);
-      const secrets = [fields.refresh_token];
+      const secrets = tokenRequestSecrets(form);
       const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
       throw new RefreshUnavailable(answered);
     }
@@ -63,7 +67,7 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
     const raw = await reply.text().catch(interrupted);
     if (signal.aborted) interrupted();
     const read = jsonOrText(raw);
-    if (!reply.ok) return refused(reply.status, read, fields, renewing && refusalCode(read) === 'invalid_grant');
+    if (!reply.ok) return refused(reply.status, read, form, renewing && refusalCode(read) === 'invalid_grant');
     const body = read as Tokens | null;
     // A renewal that succeeds without a token is an unusable reply, retried like an outage.
     if (renewing && !body?.access_token) {
@@ -76,15 +80,15 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
   }
 
   /** A refused token request: a spent refresh token starts a new sign-in; any other refusal says what it said. */
-  function refused(status: number, body: unknown, fields: Record<string, string>, spent: boolean): undefined {
+  function refused(status: number, body: unknown, form: Record<string, string>, spent: boolean): undefined {
     if (spent) {
       refreshToken = undefined;
       // the provider's own refusal is kept for the failure log, though the person only sees a new approval link
-      noted(refusedReply('The account sign-in refused the refresh token', status, body, tokenRequestSecrets(fields)),
+      noted(refusedReply('The account sign-in refused the refresh token', status, body, tokenRequestSecrets(form)),
         'a spent account sign-in refresh token');
       return undefined;
     }
-    throw refusedReply('The account sign-in refused the token request', status, body, tokenRequestSecrets(fields));
+    throw refusedReply('The account sign-in refused the token request', status, body, tokenRequestSecrets(form));
   }
 
   async function signIn(io: BrowserSignIn): Promise<Credential> {
@@ -114,5 +118,5 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
 const retryableStatus = (status: number) => status >= 500 || status === 408 || status === 429;
 
 function tokenRequestSecrets(fields: Record<string, string>): string[] {
-  return [fields.code, fields.code_verifier, fields.refresh_token].filter(Boolean);
+  return [fields.code, fields.code_verifier, fields.refresh_token, fields.client_secret].filter(Boolean);
 }

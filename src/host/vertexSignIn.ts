@@ -3,6 +3,7 @@ import { oauthAccountFlow } from './oauthAccountFlow';
 
 interface VertexOptions {
   clientId: string;
+  clientSecret?: string;
   fetch?: typeof fetch;
 }
 
@@ -11,7 +12,7 @@ interface VertexOptions {
  * redirect with PKCE and no client secret (it is optional), and a refresh token that is always returned, renewed
  * with a form POST of `grant_type=refresh_token` to the token endpoint. Its reply names no new refresh token.
  */
-export function vertexSignIn({ clientId, fetch }: VertexOptions): AccountFlow {
+export function vertexSignIn({ clientId, clientSecret, fetch }: VertexOptions): AccountFlow {
   return oauthAccountFlow({
     approval: {
       authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -19,6 +20,7 @@ export function vertexSignIn({ clientId, fetch }: VertexOptions): AccountFlow {
     },
     token: 'https://oauth2.googleapis.com/token',
     clientId,
+    clientSecret,
     reply: { bearer: 'required' },
     fetch,
   });
