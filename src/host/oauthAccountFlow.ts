@@ -37,38 +37,21 @@ const rotatedToken = (tokens: Tokens) =>
  * installed-app and North's flows share it). A reply that names no new refresh token leaves the one just used in place.
  */
 export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
-  const { clientId, token: tokenUrl, fetch: go = fetch } = options;
-  const clientSecretField: Record<string, string> = options.clientSecret ? { client_secret: options.clientSecret } : {};
+  const { clientId, token: tokenUrl } = options;
+  const { clientSecret, fetch: go = fetch } = options;
+  const sender: TokenSender = { url: tokenUrl, clientId, clientSecret, go };
   const turn = {};
   let refreshToken: string | undefined;
 
-  /**
-   * One token request. A renewal the service cannot answer, or that outlasts its own deadline, is retried without a
-   * new approval; the caller leaving still ends it (#1892).
-   */
+  /** One token request, read as the shared reply rules say; it keeps or drops the refresh token the reply names. */
   async function request(signal: AbortSignal, fields: Record<string, string>, caller: AbortSignal = signal) {
     const renewing = fields.grant_type === 'refresh_token';
-    const form = { ...fields, client_id: clientId, ...clientSecretField };
-    const interrupted = (error?: unknown) => {
-      caller.throwIfAborted();
-      if (renewing) throw new RefreshUnavailable(redactedCause(error, tokenRequestSecrets(form)));
-      signal.throwIfAborted();
-      throw redactedCause(error, tokenRequestSecrets(form));
-    };
-    const reply = await exchange(go, tokenUrl, signal, form).catch(interrupted);
-    if (renewing && retryableStatus(reply.status)) {
-      // an outage's own words (its code and explanation) are kept for the failure log
-      const outage = await readTextKeepingRefusal(reply, !reply.ok, signal);
-      const secrets = tokenRequestSecrets(form);
-      const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
-      throw new RefreshUnavailable(answered);
+    const answer = await sendTokenRequest(sender, signal, fields, caller);
+    if (!answer.ok) {
+      const spent = renewing && refusalCode(answer.read) === 'invalid_grant';
+      return refused(answer.status, answer.read, answer.form, spent);
     }
-    // A failed body read follows the same path as a failed exchange, not the token parser.
-    const raw = await reply.text().catch(interrupted);
-    if (signal.aborted) interrupted();
-    const read = jsonOrText(raw);
-    if (!reply.ok) return refused(reply.status, read, form, renewing && refusalCode(read) === 'invalid_grant');
-    const body = read as Tokens | null;
+    const body = answer.read as Tokens | null;
     // A renewal that succeeds without a token is an unusable reply, retried like an outage.
     if (renewing && !body?.access_token) {
       throw new RefreshUnavailable(new Error('The renewal reply had no access token'));
@@ -112,6 +95,51 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
     hasRefresh: () => !!refreshToken,
     forget() { refreshToken = undefined; },
   };
+}
+
+interface TokenSender {
+  url: string;
+  clientId: string;
+  clientSecret?: string;
+  go: typeof fetch;
+}
+
+interface TokenAnswer {
+  ok: boolean;
+  status: number;
+  /** the reply's JSON, or its text when it is not JSON */
+  read: unknown;
+  /** the request's form, so a refusal can remove the secrets the request sent */
+  form: Record<string, string>;
+}
+
+/**
+ * Sends one token request. A renewal the service cannot answer, or that outlasts its own deadline, throws
+ * `RefreshUnavailable` so it is retried without a new approval; the caller leaving still ends it (#1892).
+ */
+async function sendTokenRequest(
+  sender: TokenSender, signal: AbortSignal, fields: Record<string, string>, caller: AbortSignal,
+): Promise<TokenAnswer> {
+  const renewing = fields.grant_type === 'refresh_token';
+  const secret: Record<string, string> = sender.clientSecret ? { client_secret: sender.clientSecret } : {};
+  const form = { ...fields, client_id: sender.clientId, ...secret };
+  const interrupted = (error?: unknown) => {
+    caller.throwIfAborted();
+    if (renewing) throw new RefreshUnavailable(redactedCause(error, tokenRequestSecrets(form)));
+    signal.throwIfAborted();
+    throw redactedCause(error, tokenRequestSecrets(form));
+  };
+  const reply = await exchange(sender.go, sender.url, signal, form).catch(interrupted);
+  if (renewing && retryableStatus(reply.status)) {
+    // an outage's own words (its code and explanation) are kept for the failure log
+    const outage = await readTextKeepingRefusal(reply, !reply.ok, signal);
+    const secrets = tokenRequestSecrets(form);
+    throw new RefreshUnavailable(refusedRequest('The account sign-in service answered', reply.status, outage, secrets));
+  }
+  // A failed body read follows the same path as a failed exchange, not the token parser.
+  const raw = await reply.text().catch(interrupted);
+  if (signal.aborted) interrupted();
+  return { ok: reply.ok, status: reply.status, read: jsonOrText(raw), form };
 }
 
 /** A refresh the service could not answer now: an outage, a timeout or a rate limit (408, 429). */
