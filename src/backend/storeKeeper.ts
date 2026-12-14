@@ -93,7 +93,7 @@ export class StoreKeeper {
   private readonly encoded = new WeakMap<Kept, Kept & { text: string }>();
   /**
    * #411: the document behind each file this process stored, kept in memory only (never in store.json), so a file the
-   * service takes out while a call still uses it is uploaded again. The newest `limit` are held.
+   * service takes out while a call still uses it is uploaded again. The newest 2 × `limit` are held.
    */
   private readonly docsByFile = new Map<string, WantedDoc>();
   /** #411: a file's id as a caller still holds it, to the id it has after being uploaded again */
@@ -346,6 +346,17 @@ export class StoreKeeper {
     }
   }
 
+  /** `old`, and the id it led to until now, lead to `fileId`; the document is held under `fileId` only */
+  private replaceId(old: string, fileId: string) {
+    const before = this.currentId(old);
+    if (before === fileId) return;
+    this.renamed.set(old, fileId);
+    this.renamed.set(before, fileId);
+    this.docsByFile.set(fileId, this.docsByFile.get(before)!);
+    this.docsByFile.delete(before);
+    this.prune(this.renamed);
+  }
+
   private currentId(fileId: string): string {
     const next = this.renamed.get(fileId);
     return next === undefined ? fileId : this.currentId(next);
@@ -370,8 +381,7 @@ export class StoreKeeper {
         const fileId = there?.id ?? await this.uploadAgain(doc, model);
         this.kept.set(this.key(doc), { fileId, usedAt: this.clock() });
         this.dirty = true;
-        this.renamed.set(old, fileId);
-        this.prune(this.renamed);
+        this.replaceId(old, fileId);
         this.rememberDoc(fileId, doc);
         now.set(old, fileId);
       }

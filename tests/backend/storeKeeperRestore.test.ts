@@ -13,7 +13,9 @@ class Mem implements Folder {
   write(n: string, t: string) { this.files.set(n, t); }
 }
 const id = (n: number) => `doc_${String(n).padStart(24, '0')}`;
-const doc = (n: number) => ({ docId: id(n), name: `Document ${n}.pdf`, read: () => new TextEncoder().encode(`contents ${n}`) });
+const doc = (n: number) => ({
+  docId: id(n), name: `Document ${n}.pdf`, read: () => new TextEncoder().encode(`contents ${n}`),
+});
 function setup(limit = 3) {
   const svc = new StandInService();
   const local = new Mem();
