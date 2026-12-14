@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runChild } from '../processChild';
+import { withoutVitestEnv } from '../vitestEnv';
 
 export function writeVitestProjectFixture(root: string, repo: string, files: readonly string[]) {
   fs.mkdirSync(path.join(root, 'tests/setup'), { recursive: true });
@@ -21,12 +22,6 @@ export function writeVitestProjectFixture(root: string, repo: string, files: rea
   }
 }
 
-// The CI unit job caps workers with VITEST_MAX_WORKERS, which would override the fixture's own --maxWorkers 1 (#95).
-export function fixtureEnv(base: NodeJS.ProcessEnv, gateDir: string): NodeJS.ProcessEnv {
-  const { VITEST_MAX_WORKERS: _workerCap, ...rest } = base;
-  return { ...rest, PUNCHLIST_GATE_DIR: gateDir, PUNCHLIST_LIVE: '', PUNCHLIST_AI_CHECK: '', PUNCHLIST_AI_KEY: '' };
-}
-
 export async function projectResults(
   root: string, repo: string, gateDir: string, args: string[] = [], env: NodeJS.ProcessEnv = {},
 ) {
@@ -39,7 +34,10 @@ export async function projectResults(
     ],
     options: {
       cwd: root, stdio: ['ignore', 'ignore', 'pipe'],
-      env: fixtureEnv({ ...process.env, ...env }, gateDir),
+      env: {
+        ...withoutVitestEnv(process.env), ...env, PUNCHLIST_GATE_DIR: gateDir, PUNCHLIST_LIVE: '',
+        PUNCHLIST_AI_CHECK: '', PUNCHLIST_AI_KEY: '',
+      },
     },
   });
   if (code !== 0) throw new Error(`Fixture Vitest process exited with ${code ?? signal}: ${stderr}`);
