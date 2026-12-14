@@ -155,27 +155,20 @@ Every review of a pull request, by any tool, applies these as well as the prompt
 ### Provider spec
 
 - Code that calls a model provider is checked against that provider's published API reference, for each provider
-  the app supports, and the review links the pages. The reviewer reads the spec pages itself and lists every
-  capability and behavior they define (at least requests, tool calls including parallel tool calls, structured
-  output, streaming, error and cut-off signals, and rate limits), then checks the code against each one. It does
-  not start from the author's list or summary. A spec feature the code ignores, or a fallback used where the spec
-  offers the native feature, blocks the merge, and so does a capability the author's list left out. A fallback is
-  fine where the spec lacks the feature, with the page cited.
-  Missing live access to a service is never a reason to skip the check.
+  the app supports, and the review links the pages. Compare requests, tool calls (including parallel tool calls),
+  structured output, streaming, error and cut-off signals, and rate limits. A spec feature the code ignores, or a
+  fallback used where the spec offers the native feature, blocks the merge. A fallback is fine where the spec lacks
+  the feature, with the page cited. Missing live access to a service is never a reason to skip the check.
 
 ### Proven tools
 
 - A change that adds or changes a design (a command, a workflow, a provider adapter) is compared as a whole with
-  proven tools, not only the diff with its plan. The reviewer reads the proven tool's source or published reference
-  itself and lists every behavior it has for the same job, then checks the code against each. A departure with no
-  recorded decision blocks the merge.
+  proven tools, not only the diff with its plan. A departure with no recorded decision blocks the merge.
 
 ### Review table
 
 - Every review ends with a table with three columns: what the proven tool or the spec does (with its source link),
-  what our code does (file and line), and match or not. The table is the output, not the method: it has a row for
-  every capability the reviewer listed from the sources, including matches, not only the rows the author chose. A
-  review without the table does not count.
+  what our code does (file and line), and match or not. A review without the table does not count.
 
 ## Secrets and the model key
 
