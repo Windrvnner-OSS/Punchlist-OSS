@@ -61,16 +61,11 @@ export const RequestKeyInformation = define({
   name: 'RequestKeyInformation',
   description: 'Start reading the indexed documents for the deal’s key information',
   confirms: false,
-  input: lookupTarget.extend({
-    automatic: z.boolean().describe('Whether indexing started this lookup'),
-  }),
+  input: lookupTarget,
   targets: (_state, input) => [input.dealId],
-  plan(state, { dealId, automatic }) {
+  plan(state, { dealId }) {
     const deal = Object.hasOwn(state.deals, dealId) ? state.deals[dealId] : undefined;
     if (!deal) return fail(notFound('Deal not found', dealId));
-    if (automatic && (deal.stage !== 'ready' || deal.keyInfoAt)) {
-      return noWrite();
-    }
     return ok({
       dealId,
       // The read itself takes no revision. The reply is applied against the current deal.

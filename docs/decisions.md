@@ -1134,13 +1134,13 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - Decision: With the deal parties known, the fast look and the check agent name the documents an "ok" rests on, each
   with the party it is about, so the party check runs on every item and not only on the sampled ones. An "ok" with
   no label is sent to the standard model (#1739).
-- Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
-  for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
+- Decision: The key-information lookup searches the deal's documents like a checklist item (for the sponsor, the
+  parties and the deal details) and fills the deal parties file from what it finds (#1739).
 - Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
   All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
-- Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
-  check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
+- Decision: The key-information lookup and the first check are separate CLI commands (`look up`, `check`); indexing
+  does not start them, until a GUI exists (#1739).
 
 ## Deal memory notes
 

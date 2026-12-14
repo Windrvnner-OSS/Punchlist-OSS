@@ -384,7 +384,7 @@ stopped command's model calls end instead of running to their limit.
   with their owners' stop (`sharedRead.ts`); their sign-in wait is the host's, so a refused token still waits for its
   replacement. A failed shared read is dropped, never kept.
 - **Work no command waits on is the app's.** A takeover of a round nobody is in, a check the host starts (the poll
-  check), a round that carries on by itself after its request gave up, indexing, descriptions, the owed first pass and
+  check), a round that carries on by itself after its request gave up, indexing, descriptions and
   background watchers are created under the host's stop alone (`store.detached`), so only `stop host` ends them.
   They run outside the request's sign-in wait: background work never waits for sign-in, so a refused or expired token
   fails it as the service not reached. A chat answer outlives its request under the host's stop too, but keeps its
@@ -404,8 +404,7 @@ waiting for an earlier one in its chat asks no model and its reply fails for Ret
 `--no-wait` is unaffected). `Draft all` stops its batch with its caller: workers start nothing new, drafts in flight end as ended, not
 failed, finished drafts stay, and the next run drafts the rest. `check everything` ends the caller's batch calls and
 waits, gives up its turn in the deal's lane when the stop comes first (`stoppableTurn`, `src/backend/laneTurn.ts`)
-and its wait for the deal's key-information lookup (`IndexedFirstPass`), without interrupting the work ahead or the
-lookup, releases its claims and busy state, and records no failed check. When it is the last command waiting on its
+without interrupting the work ahead, releases its claims and busy state, and records no failed check. When it is the last command waiting on its
 round, the stop ends the round's work and this PC leaves it (`left`, and `abandoned` when no other PC is in it); a
 round another command waits on, or the app owns, carries on. `index deal` and `scan docs` end only the caller's wait; the start and the look go on.
 
@@ -890,24 +889,29 @@ recorded for a later command.
   its prose. Retry paths use readable names, and the same folder and query retry unread files (#480, #1430).
 - **Model calls start from a person's action, an event, or one of four background timers.**
   The loose-ends watch (`timings.roundWatch`, 10 seconds by default) starts each deal's once-per-run reports
-  sweep, takes over an unfinished round, and starts a first pass after it marks a dead PC's first-pass round abandoned.
+  sweep, takes over an unfinished round, and, only to carry on a first-pass round a person started, starts a first pass after it marks a dead PC's
+  first-pass round abandoned.
   Each shared round's tick, at the same interval, runs that PC's share of the round.
-  The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them, and a run
-  that found a document new or gone then starts a first pass.
-  A first pass that waits for a check to end starts after two minutes if no check has started.
+  The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them.
   Retries only continue work already started.
 
 ## Checks, and how PCs share them
 
-At the end of local indexing, the app runs the automatic key-information lookup when it is due. It does not
-need a checklist. The first pass started by indexing waits for that lookup to end, whether it succeeds, fails,
-or finds nothing to read. If no lookup is due, the first pass starts without waiting.
-Once a lookup reads documents successfully, the deal's `keyInfoAt` marker prevents another automatic run.
-Startup picks up ready deals with documents and no marker. A failure does not change the marker, and
-`status --deal <deal>` reports the reason. Two PCs that start before either applies can both pay to read the
-documents. Only one completed lookup is applied, so the two reads do not add duplicate lines.
+Indexing does not start the key-information lookup or the first check. A person runs them as separate commands
+(`punchlist look up`, then `punchlist check`) until a GUI starts them. The lookup does not need a checklist.
+Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.
+A failure does not change the marker, and `status --deal <deal>` reports the reason. Two PCs that start before
+either applies can both pay to read the documents. Only one completed lookup is applied, so the two reads do not
+add duplicate lines.
 
-The first pass checks a deal's documents against the checklist once the deal's folders finish indexing. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
+To chain them again (for example a GUI that looks up key information and then checks when indexing ends), call
+`LookUpKeyInformation` and then the check from the Store once the deal's stage becomes `ready`: the stage change
+is written by `recordFinishedIndexing` in `src/app/indexing.ts`, and a folder look that finds new documents
+records its counts in `recordLook` in `src/app/folderWatch.ts`. Both are the places that used to start the lookup.
+The check reads the deal's parties when it starts, so a chain runs the check after the lookup's result is
+applied. A check does not wait for a lookup that is still running.
+
+The first check checks a deal's documents against the checklist. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
 
 The fast model leads every check but a deep one.
 In a first pass, a quick check, or a check of what was left out, the fast model looks at a settled item against

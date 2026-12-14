@@ -46,6 +46,7 @@ office('the intake proof starts a team and indexes its agreement', async () => {
 }, processTimeout);
 
 office('the first lookup records the parties', async () => {
+  done(await pc.json('look', 'up', '--deal', '1'));
   await until('the first lookup to write the target', parties,
     (rows) => rows.some(({ text }: { text: string }) => text.includes('Proseware Holdings')));
   await noFailures(pc);

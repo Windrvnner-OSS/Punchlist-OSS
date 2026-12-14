@@ -6,7 +6,7 @@ import { processTimeout } from '../deadlines';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { tmp, put, pdf, pcApp, newDeal, until, untilIndexed, StandInService } from './kit';
+import { tmp, put, pdf, pcApp, newDeal, until, StandInService } from './kit';
 import { logOf } from './splitKit';
 import {
   isAgentAsk, agentWalks, isDescribeAsk, isAffectsAsk, itemsIn, escapeRegExp,
@@ -14,7 +14,6 @@ import {
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { watchFolders, freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { AddFolders } from '../../src/app/commands/deals';
-import type { nodeAi } from '../../src/backend/ai';
 
 const LIST = () => ({ broad: [], product: [{ id: 'p1', text: 'The term sheet is signed' }], sector: [{ id: 's1', text: 'The financial model has been audited' }] });
 // an item is satisfied only when the document it needs was sent; otherwise it is a gap
@@ -144,7 +143,6 @@ describe('documents added to a data room after it was indexed', () => {
       expect(scan).toMatchObject({ ok: true });
       await until('the new document', () => has(B, dealId, 'Model audit report.pdf'));
       await until('the deal’s counts', () => B.store.get().deals[dealId].folders[0].files === 42); await B.backend.idle();
-      await until('the first pass to look at it', async () => Object.values(await rowsOf(B, dealId)).every((v) => v === 'satisfied'));
       FOLDER_CHECK.every = 300; const again = watchFolders(B.store);
       put(vdr, '02 Legal/Side letter.pdf', pdf('side letter', 1));
       try { await until('the timer to find it', () => has(B, dealId, 'Side letter.pdf')); } finally { again(); }
@@ -178,81 +176,6 @@ describe('documents added to a data room after it was indexed', () => {
       expect(A.store.get().checks[dealId]?.busy).toBeFalsy();
       expect(A.store.get().checks[dealId]?.at).toBeTruthy();
     } finally { docs.freshen = realF; docs.poll = realPoll; FOLDER_CHECK.checkWait = was; await A.backend.idle(); await A.backend.close(); }
-  }, processTimeout);
-
-  it('Check again that finds a new document reads it once: its first pass waits for the check and then has nothing to ask', async () => {
-    const { root, vdr } = dataRoom(); const A = await officePc(root);
-    const dealId = await indexed(A, 'Proseware', vdr);
-    const ai: any = A.backend.ai; const real = ai.firstPass; const log: string[] = []; ai.firstPass = (id: string) => { log.push('first pass'); const at = seen.calls; return real(id).then((r: unknown) => { log.push(`its calls: ${seen.calls - at}`); return r; }); };
-    const check = ai.checkAll; ai.checkAll = async (i: any) => { log.push('check'); const r = await check(i); log.push('check ended'); return r; };
-    try {
-      put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
-      await A.store.checkEverything(dealId); await A.backend.idle();
-      expect(has(A, dealId, 'Model audit report.pdf')).toBe(true);
-      expect(log).toEqual(['check', 'first pass', 'check ended', 'its calls: 0']);       // the first pass starts as the check ends (its own wrapper is inside this one), and asks nothing
-      expect(Object.values(await rowsOf(A, dealId)).every((v) => v === 'satisfied')).toBe(true);
-    } finally { ai.firstPass = real; ai.checkAll = check; await A.backend.idle(); await A.backend.close(); }
-  }, processTimeout);
-
-  it('Check again that does not finish, or a "Check the N left out" that is refused, leaves the new document to its first pass', async () => {
-    const { root, vdr } = dataRoom();
-    const A = await officePc(root, { timing: { giveUp: 100 } });
-    const dealId = await indexed(A, 'Proseware', vdr);
-    const ai = A.backend.ai as ReturnType<typeof nodeAi>;
-    const check = ai.checkAll;
-    try {
-      // the service drops for the whole check; the first pass after it, with the service back, settles the gap
-      put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
-      let interrupted: Awaited<ReturnType<typeof check>> | undefined;
-      ai.checkAll = async (input) => {
-        seen.down = true;
-        try {
-          interrupted = await check(input);
-          return interrupted;
-        } finally { seen.down = false; }
-      };
-      await A.store.checkEverything(dealId);
-      ai.checkAll = check;
-      expect(interrupted).toMatchObject({
-        ok: false,
-        error: {
-          kind: 'rejected',
-          message: expect.stringMatching(/can’t be reached\. The check resumes once .* is back\./),
-        },
-      });
-      await A.backend.idle();
-      await until('the first pass to settle it', async () => Object.values(await rowsOf(A, dealId)).every((v) => v === 'satisfied'));
-      // "Check the N left out" is refused once documents changed; the new document still gets its first pass
-      const rows = await rowsOf(A, dealId); expect(Object.values(rows).every((v) => v === 'satisfied')).toBe(true);
-      fs.rmSync(path.join(vdr, '01 Finance/Model audit report.pdf'));
-      await A.store.checkEverything(dealId); await A.backend.idle();                                             // the gap is back
-      expect(Object.values(await rowsOf(A, dealId)).some((v) => v !== 'satisfied')).toBe(true);
-      put(vdr, '02 Legal/Audit/Model audit report v2.pdf', pdf('the financial model has been audited again', 4));
-      let passes = 0; const real = ai.firstPass; ai.firstPass = (id: string) => { passes++; return real(id); };
-      try { await A.store.checkEverything(dealId, false, true); await A.backend.idle(); } finally { ai.firstPass = real; }
-      expect(passes).toBe(1); expect(has(A, dealId, 'Model audit report v2.pdf')).toBe(true);
-    } finally { ai.checkAll = check; seen.down = false; await A.backend.idle(); await A.backend.close(); }
-  }, processTimeout);
-
-  it('an app closed before the check ends runs the first pass it owes when it opens again', async () => {
-    const { root, vdr } = dataRoom(); const A = await officePc(root);
-    const dealId = await indexed(A, 'Proseware', vdr);
-    const itemIds = Object.keys(await rowsOf(A, dealId));
-    expect(itemIds).toHaveLength(2);
-    put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
-    await A.backend.docs.freshen!(dealId, { quietUntil: Date.now() + 60_000 });                                // a look for a check, and then the window closes
-    await untilIndexed(A, dealId);
-    expect(has(A, dealId, 'Model audit report.pdf')).toBe(true);
-    expect(JSON.parse(fs.readFileSync(path.join(A.dirs.local, 'owed.json'), 'utf8'))).toContain(dealId);
-    await A.backend.close();
-    const B = await officePc(root);
-    try {
-      await B.backend.idle();
-      const rows = await rowsOf(B, dealId);
-      expect(itemIds.map((id) => rows[id])).toEqual(['satisfied', 'satisfied']);
-    } finally {
-      await B.backend.close();
-    }
   }, processTimeout);
 
   it('a run that never ends on one deal holds up no other deal’s look; counts a look could not write are put right by the next', async () => {

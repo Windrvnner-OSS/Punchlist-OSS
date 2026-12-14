@@ -6,7 +6,6 @@
 import { noted } from '../ports/errorNotes';
 import { indexRunEnded } from '../ports/indexProgress';
 import { indexGeneration, startCommittedIndexing } from './indexStarts';
-import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
 import { storeMap } from './storeMap';
 import { noticeEffect } from './noticeIntents';
 import { settled } from './settled';
@@ -18,7 +17,7 @@ import { handledFiles, type Deal, type Folder } from '../domain/model';
 import type { State } from './state';
 import { control } from '../control';
 
-type IndexingWatch = { run: Promise<void>; handoff?: { waiting: Promise<void>; resolve(): void } };
+type IndexingWatch = { run: Promise<void> };
 type Watchers = { active: Map<string, IndexingWatch>; wakers: Map<string, () => void> };
 const watching = new WeakMap<Store, Watchers>();
 
@@ -173,38 +172,17 @@ export function watchIndexing(store: Store, dealId: string, opts: { wanted?: Fol
   return indexingWatch(store, dealId, opts).run;
 }
 
-/** First pass waits until the app takes over the lookup or the indexing watcher ends. */
-export function indexingRecorded(store: Store, dealId: string) {
-  const watch = indexingWatch(store, dealId, {});
-  if (!watch.handoff) {
-    let resolve = () => {};
-    const waiting = new Promise<void>((done) => { resolve = done; });
-    watch.handoff = { waiting, resolve };
-  }
-  return watch.handoff.waiting;
-}
-
 function indexingWatch(store: Store, dealId: string, opts: IndexingOptions): IndexingWatch {
   const { active } = watchers(store);
   const before = active.get(dealId);
   if (before) return before;
   // #2009: the watcher is shared and long-lived: it never takes its starter's stop, only the host's
   const run = store.track(store.detached(() => followIndexing(store, dealId, opts))
-    .finally(() => {
-      releaseIndexedFirstPass(store, dealId);
-      active.delete(dealId);
-    })
+    .finally(() => active.delete(dealId))
     .catch((error) => noted(error, 'following document indexing')));
   const watch = { run };
   active.set(dealId, watch);
   return watch;
-}
-
-function releaseIndexedFirstPass(store: Store, dealId: string) {
-  const watch = watchers(store).active.get(dealId);
-  if (!watch?.handoff) return;
-  watch.handoff.resolve();
-  delete watch.handoff;
 }
 
 /** Commit the finished run's counts before refreshing the page's review progress. */
@@ -214,8 +192,6 @@ async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[]
   const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
   if (!result.ok) return false;
   store.setIndexing(dealId, undefined);
-  startAutomaticKeyInformation(store, dealId);
-  releaseIndexedFirstPass(store, dealId);
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return true;
 }
@@ -345,9 +321,9 @@ export function followDeals(store: Store): () => void {
 
 /**
  * What the app does about indexing as it opens: once the store has started, follow the deals (followDeals) and watch every
- * deal whose indexing had not finished, so it picks up where it stopped and the first pass follows. Ready deals also
- * pick up a key information lookup missed before shutdown. The first start can
- * fail (the backend cannot be reached, or another fault) and a later one succeed, through Retry or the store's own retries;
+ * deal whose indexing had not finished, so it picks up where it stopped. Indexing starts no lookup and no check.
+ * The first start can fail (the backend cannot be reached, or another fault) and a later one succeed, through Retry
+ * or the store's own retries;
  * whichever start succeeds runs this, once. Call once, before `store.boot()`; returns the function that stops it.
  */
 export function pickUpIndexing(store: Store): () => void {
@@ -357,7 +333,6 @@ export function pickUpIndexing(store: Store): () => void {
     stopDeals = followDeals(store);
     for (const deal of Object.values(store.get().deals)) {
       if (deal.stage === 'indexing') void watchIndexing(store, deal.id);
-      else if (deal.stage === 'ready') startAutomaticKeyInformation(store, deal.id);
     }
   };
   // started after the notification that the store is ready, not from inside it (see followDeals)

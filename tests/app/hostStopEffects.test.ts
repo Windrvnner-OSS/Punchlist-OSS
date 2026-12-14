@@ -68,7 +68,7 @@ it('keeps and logs a draft whose service is still busy as the host stops', async
 
 it('keeps and logs a provider failure of a key-information lookup that lands as the host stops', async () => {
   const { store, dealId, stop, failures } = await stoppingHost('keyInformation', 'fails');
-  resultValue(await store.dispatch(RequestKeyInformation, { dealId, automatic: false }));
+  resultValue(await store.dispatch(RequestKeyInformation, { dealId }));
   await stop();
   expect(store.get().deals[dealId].keyInfoError).toContain(PROVIDER_FAILURE);
   expect(failures.read()).toMatchObject([{ what: 'key information', cause: PROVIDER_FAILURE }]);
@@ -87,7 +87,7 @@ it('reports the reassessment failure of a provider failure that lands as the hos
 it('writes nothing for a key-information lookup in flight when the host stops', async () => {
   const { store, dealId, stop, failures } = await stoppingHost('keyInformation');
   const before = store.get().deals[dealId];
-  resultValue(await store.dispatch(RequestKeyInformation, { dealId, automatic: false }));
+  resultValue(await store.dispatch(RequestKeyInformation, { dealId }));
   await stop();
   const after = store.get().deals[dealId];
   expect(after.keyInfoError ?? '').toBe(before.keyInfoError ?? '');

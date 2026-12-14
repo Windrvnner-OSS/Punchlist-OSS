@@ -369,10 +369,8 @@ export interface DocumentService {
    * the last run read. When anything was added, changed or removed, indexing starts on that folder and is followed through
    * poll(), as any run. `same` when nothing changed or no folder could be listed; `running` when a run is under way;
    * `unknown` for a deal this PC has never been asked to index. Left out, folders are read only when indexing is asked for.
-   * `quietUntil` (ms since 1970): a check of everything starts by then, so a run this look starts that ends before it starts
-   * no first pass of its own (the check reads the new documents).
    */
-  freshen?(dealId: string, opts?: { quietUntil?: number }): Promise<Result<'same' | 'running' | 'unknown'>>;
+  freshen?(dealId: string): Promise<Result<'same' | 'running' | 'unknown'>>;
   /** Display data from the indexed revision of a spreadsheet, optionally limited to a requested rectangle. */
   readSheet(dealId: string, ref: DocumentRef, options: SheetPreviewOptions): Promise<Result<SheetReadResult>>;
   /** Local PDF and one-based page. Converted files stay until the next startup sweep. */
