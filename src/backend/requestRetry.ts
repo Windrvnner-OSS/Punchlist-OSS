@@ -8,7 +8,7 @@ import { RETRY_AFTER_MAX_MS, retryDelay } from './requestRetryDelay';
 import { retryWaitFor } from './sleep';
 import { untilStopped } from './stopped';
 
-export { RETRY_AFTER_MAX_MS } from './requestRetryDelay';
+export { RETRY_AFTER_MAX_MS, withJitter } from './requestRetryDelay';
 
 /**
  * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the

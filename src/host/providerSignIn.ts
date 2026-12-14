@@ -16,11 +16,6 @@ export function providerSignIn(c: Control = control) {
     }
     case 'bedrock':
       return (io: BrowserSignIn) => bedrockSignIn(c.bedrock, io);
-    case 'vertex':
-      return (io: BrowserSignIn) => oauthSignIn({
-        authorize: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
-        clientId: c.signIn.clientId, scope: 'https://www.googleapis.com/auth/cloud-platform', prompt: 'select_account',
-      }, io);
     default:
       return undefined;
   }

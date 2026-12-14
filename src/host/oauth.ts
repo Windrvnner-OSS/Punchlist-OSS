@@ -20,7 +20,7 @@ export interface BrowserSignIn {
   pasted?: (submit: (address: string) => boolean) => void;
 }
 
-interface OAuthOptions {
+export interface OAuthOptions {
   authorize: string;
   token: string;
   clientId: string;
@@ -96,13 +96,21 @@ function providerFields(body: object, secrets: string[]) {
   };
 }
 
+/** a refusal field as text: strings as they are, numbers, booleans and objects as JSON */
+const shown = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value));
+
 /** the provider's error code, then its description, as one piece of text */
 function refusalDetail(body: unknown): string {
   const field = (name: string) => (body as Record<string, unknown> | null | undefined)?.[name];
   const error = field('error');
   const nested = typeof error === 'object' ? (error as { message?: unknown } | null)?.message : undefined;
-  const description = field('error_description') ?? nested;
-  return [refusalCode(body), typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
+  // North's error body names `error_code` and `message` instead (its token reference documents both shapes)
+  const description = field('error_description') ?? nested ?? field('message');
+  const code = refusalCode(body) ?? field('error_code');
+  const text = [code, typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
+  const traced = ['error_type', 'request_id', 'trace_id', 'error_uri', 'status_code', 'is_retryable', 'details']
+    .flatMap((name) => (field(name) === undefined || field(name) === null ? [] : [`${name}=${shown(field(name))}`]));
+  return traced.length ? `${text} (${traced.join(', ')})` : text;
 }
 
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
@@ -142,6 +150,12 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   });
 }
 
+/** The provider's own refusal on the callback (RFC 6749 4.1.2.1), kept as it came (#1662). */
+function declinedText(url: URL): string {
+  const said = ['error', 'error_description'].map((name) => url.searchParams.get(name)).filter(Boolean);
+  return said.length ? `Sign-in was declined. ${said.join(': ')}` : 'Sign-in was declined.';
+}
+
 /** Shares one callback between the local browser and pasted remote-browser addresses (#1875). */
 function authorizationCallback(path: string, state: string) {
   let deliver!: (result: Delivered) => void;
@@ -159,7 +173,7 @@ function authorizationCallback(path: string, state: string) {
     if (outcome === 'code') {
       deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
     } else {
-      failed(new Error('Sign-in was declined.'));
+      failed(new Error(declinedText(url)));
     }
   };
   function serve(req: IncomingMessage, res: ServerResponse, origin: string) {
