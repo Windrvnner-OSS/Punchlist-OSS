@@ -1648,7 +1648,7 @@ export function nodeAi(o: AiOptions) {
       reportFamilyPresence(dealId, familyOf.get(id), records, () => o.docs.attachedRoom(dealId));
     const m = await models();
     await sweepReports({
-      dealId, docs, earlier,
+      dealId, docs, earlier, room: all.map((record) => whereIn(dealId)(record)),
       family: familyPresence,
       where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,

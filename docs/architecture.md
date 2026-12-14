@@ -959,7 +959,8 @@ Every issue that an outside advisor raises in a report becomes a finding, whethe
 (`src/backend/reports.ts`, `reportRead.ts`, `reportsKit.ts`). A background sweep runs in two steps after a round or first
 pass, and once each time a PC starts. First, the fast model sorts paths it has not seen into reports. Then the standard
 model reads every available draft of each report, with family clues, prior draft results, and the deal's findings in
-view, so that an issue already covered cites the existing finding instead of raising a new one. Each step is claimed
+view (an open finding's words beside its title), so that an issue already covered cites the existing finding
+instead of raising a new one. A term the advisor only records is not an issue. A document the report relied on that is not in the data room is raised once, worded as resting on the report. Each step is claimed
 and logged in the deal's check log, in the same way as describing documents. Each issue is its own finding, with its
 own ID and the ID of the report that raised it, so two issues of one title never share a finding and a finding is known
 as its report's. A read that stops partway keeps the issues it raised, and the next read lists them as covered. A
