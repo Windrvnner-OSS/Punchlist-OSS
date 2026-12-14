@@ -392,8 +392,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
-- Decision: Tool calls use the service's own native tool calls first. If a service refuses them, the app steps down
-  to hybrid (results sent as a user message), then to tool calls written as JSON in the reply (`models.toolCalls`).
+- Decision: Tool calls use the service's own native tool calls first. If a service refuses the calls or their results,
+  the app steps down to tool calls written as JSON in the reply, in a new conversation (`models.toolCalls`).
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).

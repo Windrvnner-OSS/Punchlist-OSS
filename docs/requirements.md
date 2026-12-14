@@ -426,7 +426,7 @@ The gateway uses the OpenAI-compatible connector.
 | `models.service` | `'north'` |
 | `models.address` | The instance's address, such as `https://north.example.com` (HTTPS, host only). Required. |
 | `models.fast`, `models.standard`, `models.thorough` | The instance's API model identifiers for Fast, Standard, and Thorough. All three are required. |
-| `north.hostedTools` | North's own tools, sent along with the chat agent's tools only when `models.toolCalls` is `'hybrid'` or `'native'`. `npm run ai:check -- north` lists the tools the instance offers. |
+| `north.hostedTools` | North's own tools, sent along with the chat agent's tools only when `models.toolCalls` is `'native'`. `npm run ai:check -- north` lists the tools the instance offers. |
 | `signIn.sso`, `signIn.apiKey` | Which ways to sign in the app offers. |
 | `blackline.pipeline` | `'A'` for a model that may not see a blackline's strikethrough and colors, or `'B'` for one that does. |
 
@@ -449,7 +449,7 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
-| `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default), `'hybrid'`, or `'inline'`. |
+| `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default) or `'inline'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |
