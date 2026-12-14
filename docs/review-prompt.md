@@ -70,7 +70,8 @@ verdict, and no criteria in your own words.
 >   reason to skip this: the code is checked against the spec, not against a running service.
 > - Proven tools: when the change adds or changes a design (a command, a workflow, a provider adapter), compare the
 >   whole design with proven tools (commercial products, widely used open-source projects) and any prior-art notes
->   in the pull request description, not only the diff with its plan. For a change with no design, write "n/a" in the table.
+>   in the pull request description, not only the diff with its plan. For a change with no design, write "n/a" in
+>   the table.
 >
 > A finding blocks the merge only when it is one of these:
 >
