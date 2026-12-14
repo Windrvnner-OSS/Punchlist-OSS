@@ -110,7 +110,7 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
   };
 }
 
-/** A refresh the service could not answer now: an outage, a timeout or a rate limit (408, 429) as Google's client retries. */
+/** A refresh the service could not answer now: an outage, a timeout or a rate limit, (408, 429). */
 const retryableStatus = (status: number) => status >= 500 || status === 408 || status === 429;
 
 function tokenRequestSecrets(fields: Record<string, string>): string[] {

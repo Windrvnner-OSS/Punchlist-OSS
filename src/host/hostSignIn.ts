@@ -110,7 +110,8 @@ function accountSignIn(options: HostSignInOptions, account: AccountHost): HostSi
       if (await account.complete(address)) return ok(undefined);
       // a code the provider refused says why, as `signIn` does
       const problem = account.problem();
-      return problem ? fail({ kind: 'failed', message: problem }) : fail(invalid('That sign-in address was not accepted.'));
+      if (problem) return fail({ kind: 'failed', message: problem });
+      return fail(invalid('That sign-in address was not accepted.'));
     },
     async signOut() {
       try {

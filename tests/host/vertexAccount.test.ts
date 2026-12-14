@@ -135,7 +135,9 @@ it('keeps the refresh token out of the notes when the renewal request fails', as
   const notes: string[] = [];
   installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
   try {
-    const failing = (attempt: number) => { throw new TypeError(`socket closed after refresh-1 was sent (${attempt})`); };
+    const failing = () => {
+      throw new TypeError('socket closed after refresh-1 was sent');
+    };
     const { account, approve, signin } = setup({ refresh: failing });
     expectOk(await signin.complete!((await approve()).href));
     await account.renew();
