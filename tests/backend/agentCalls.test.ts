@@ -1,8 +1,29 @@
-import { describe, expect, it } from 'vitest';
-import { callsProblem, turnOf } from '../../src/backend/agentCalls';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { callsProblem, currentCall, runCalls, turnOf } from '../../src/backend/agentCalls';
+import { AgentRun } from '../../src/backend/agentRun';
+import { STOPPED_TOOL } from '../../src/backend/agentStop';
+import type { AgentKit, Run } from '../../src/backend/agentKit';
 import { topLevelObjects } from '../../src/backend/lenient';
+import { installErrorNotes } from '../../src/ports/errorNotes';
+import { deferred } from '../fixtures/deferred';
+
+const setting = vi.hoisted(() => ({ atOnce: 4 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = { ...actual.control.limits, get modelAtOnce() { return setting.atOnce; } };
+  return { ...actual, control: { ...actual.control, limits } };
+});
+
+function runOver(): AgentRun {
+  const kit = { records: () => [], where: (rec: { name: string }) => rec.name } as unknown as AgentKit;
+  const progress: Run = { steps: [], t0: 0, stopped: false, toolStop: new AbortController() };
+  return new AgentRun(kit, { deals: ['deal'] } as never, progress, {
+    width: 8, searchPage: 25, chars: 375_000, limit: 750_000,
+  });
+}
 
 const call = (tool: string, extra: Record<string, unknown> = {}) => ({ tool, ...extra });
+const nothingSerial = new Set<string>();
 
 describe('turnOf reads a reply as calls and an answer', () => {
   it('reads a string tool as one call', () => {
@@ -60,4 +81,98 @@ describe('callsProblem names a bad shape', () => {
 it('topLevelObjects gives every top-level object of a text, parsed', () => {
   expect(topLevelObjects('a {"x": 1} b {"y": {"z": 2}} [{"w": 3}]')).toEqual([{ x: 1 }, { y: { z: 2 } }, { w: 3 }]);
   expect(topLevelObjects('no objects')).toEqual([]);
+});
+
+describe('runCalls (8.T9: results in call order whatever the finishing order)', () => {
+  it('returns each result at its call\'s position when the last call finishes first', async () => {
+    const gates = [deferred<void>(), deferred<void>(), deferred<void>()];
+    const calls = [call('find'), call('search'), call('brief')];
+    const running = runCalls(runOver(), calls, async (_call, at) => {
+      if (at === 2) gates[0].resolve();
+      if (at === 1) await gates[0].promise.then(() => gates[1].resolve());
+      if (at === 0) await gates[1].promise;
+      return `result ${at}`;
+    }, nothingSerial);
+    const results = await running;
+    expect(results.map((r) => r.text)).toEqual(['result 0', 'result 1', 'result 2']);
+    expect(results.map((r) => r.call)).toEqual(calls);
+  });
+
+  it('runs the one-at-a-time calls one after another in call order, as one part', async () => {
+    const order: string[] = [];
+    const calls = [call('read'), call('find'), call('folder'), call('read')];
+    const results = await runCalls(runOver(), calls, async (c, at) => {
+      order.push(`start ${at}`);
+      await new Promise((resolve) => setTimeout(resolve, at === 0 ? 20 : 1));
+      order.push(`end ${at}`);
+      return String(c.tool);
+    }, new Set(['read', 'folder']));
+    const serial = order.filter((line) => /[023]$/.test(line));
+    expect(serial).toEqual(['start 0', 'end 0', 'start 2', 'end 2', 'start 3', 'end 3']);
+    expect(results.map((r) => r.text)).toEqual(['read', 'find', 'folder', 'read']);
+  });
+
+  it('gives each call its own scope, so one call\'s refusal is not charged to another', async () => {
+    const results = await runCalls(runOver(), [call('find'), call('search'), call('brief')], async (_c, at) => {
+      await new Promise((resolve) => setTimeout(resolve, 3 - at));
+      if (at === 1) {
+        currentCall()!.declined = true;
+        currentCall()!.rerun = () => undefined;
+      }
+      return `r${at}`;
+    }, nothingSerial);
+    expect(results.map((r) => r.declined)).toEqual([false, true, false]);
+    expect(results.map((r) => typeof r.rerun)).toEqual(['undefined', 'function', 'undefined']);
+  });
+});
+
+describe('runCalls (8.T6: a call\'s own error is its result)', () => {
+  afterEach(() => installErrorNotes(undefined));
+
+  it('turns a plain error into that call\'s result, keeps the siblings\' results and notes the error', async () => {
+    const notes: string[] = [];
+    installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
+    const failing = Object.assign(new Error('said 500: internal'), { provider: 'claude', model: 'standard-1' });
+    const results = await runCalls(runOver(), [call('find'), call('search'), call('brief')], async (_c, at) => {
+      if (at === 1) throw failing;
+      return `r${at}`;
+    }, nothingSerial);
+    const failed = expect.stringMatching(/^The tool failed: .*said 500: internal/);
+    expect(results.map((r) => r.text)).toEqual(['r0', failed, 'r2']);
+    expect(results[1].text).toContain('claude');
+    expect(results[1].text).toContain('standard-1');
+    expect(results.map((r) => r.declined)).toEqual([false, true, false]);
+    expect(notes.join('\n')).toMatch(/running a tool call: .*said 500: internal/);
+  });
+
+  it('ends the run on an unreachable error after the started siblings finish, starting no further call', async () => {
+    setting.atOnce = 2;
+    try {
+      const gate = deferred<void>();
+      const started: number[] = [];
+      const unreachable = Object.assign(new Error('could not be reached'), { code: 'unreachable' });
+      const running = runCalls(runOver(), [call('a'), call('b'), call('c'), call('d')], async (_c, at) => {
+        started.push(at);
+        if (at === 0) {
+          await gate.promise;
+          return 'finished late';
+        }
+        gate.resolve();
+        throw unreachable;
+      }, nothingSerial);
+      await expect(running).rejects.toBe(unreachable);
+      expect(started).toEqual([0, 1]);
+    } finally {
+      setting.atOnce = 4;
+    }
+  });
+
+  it('gives a call the person stopped the stopped text', async () => {
+    const run = runOver();
+    const results = await runCalls(run, [call('find')], async () => {
+      run.progress.toolStop.abort();
+      throw Object.assign(new Error('stopped'), { stopCut: true });
+    }, nothingSerial);
+    expect(results[0].text).toBe(STOPPED_TOOL);
+  });
 });

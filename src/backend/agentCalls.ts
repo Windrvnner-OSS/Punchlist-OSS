@@ -5,7 +5,15 @@
  * is never charged to a call running beside it.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { noted } from '../ports/errorNotes';
+import { causeOf, unreachable } from './aiFailure';
+import { STOPPED_TOOL, inToolScope, stoppedBy } from './agentStop';
+import type { AgentRun } from './agentRun';
+import { isDocumentAccessFailure } from './documentAccess';
+import { isChecklistRefusal } from './checklistRunState';
 import { isObject, modelStrings, topLevelObjects } from './lenient';
+import { isStopCut } from './stopCut';
+import { pullParts } from './workerFanIn';
 
 type Call = Record<string, unknown>;
 
@@ -39,6 +47,11 @@ export function callScope(): CallScope {
   return scope;
 }
 
+/** what a call not yet started is told when the person has stopped the research */
+export const NOT_STARTED_TOOL = 'The person stopped the research before this tool was used.';
+
+export type CallResult = { call: Call; text: string; declined: boolean; rerun?: () => void };
+
 const isCall = (value: unknown): value is Call =>
   isObject(value) && typeof value.tool === 'string' && !!value.tool.trim();
 
@@ -69,3 +82,66 @@ function listProblem(list: unknown[]): string | false {
   return bad < 0 ? false : `Call ${bad + 1} of your list is not a tool call: give each call as {"tool": …, …}.`;
 }
 
+/** An error that ends the whole run, not just its call: an unreachable service, a quota, a document access failure. */
+const endsRun = (error: unknown): boolean => unreachable(error) || isDocumentAccessFailure(error)
+  || isChecklistRefusal(error) || isStopCut(error);
+
+/**
+ * Run the calls of one turn and give their results in call order. Calls start in call order; the calls named in
+ * `oneAtATime` (they write shared run state) are one part of the pool and run one after another, the rest side by side.
+ * A call's own error is its result; a run-level error stops further calls, the started ones finish, and the first such
+ * error in call order is thrown.
+ */
+export async function runCalls(
+  run: AgentRun, calls: Call[], use: (call: Call, at: number) => Promise<string>, oneAtATime: ReadonlySet<string>,
+): Promise<CallResult[]> {
+  const results: CallResult[] = [];
+  const fatal: { at: number; error: unknown }[] = [];
+  const turn = new TurnReads();
+  const runOne = async (at: number) => {
+    const scope = new CallScope(turn);
+    const call = calls[at];
+    const text = await inCallScope(scope, () => textOfCall(run, scope, () => use(call, at))).catch((error: unknown) => {
+      fatal.push({ at, error });
+      throw error;
+    });
+    results[at] = { call, text, declined: scope.declined, rerun: scope.rerun };
+  };
+  await pullParts(partsOf(calls, oneAtATime), async (part) => {
+    for (const at of part) await runOne(at);
+  }).catch((error: unknown) => {
+    if (!fatal.length) throw error;
+  });
+  if (fatal.length) throw firstInCallOrder(fatal);
+  return calls.map((call, at) => results[at] ?? { call, text: NOT_STARTED_TOOL, declined: false });
+}
+
+/** the call positions as pool parts: the serial calls as one part where the first of them is, the others alone */
+function partsOf(calls: Call[], oneAtATime: ReadonlySet<string>): number[][] {
+  const serial = calls.flatMap((call, at) => oneAtATime.has(String(call.tool).trim().toLowerCase()) ? [at] : []);
+  const parts = calls.flatMap((_call, at) => serial.includes(at) ? [] : [[at]]);
+  return serial.length ? [...parts, serial].sort((a, b) => a[0] - b[0]) : parts;
+}
+
+/** a call's own failure is its result: the provider's exact text kept, noted, and counted as declined (decision) */
+async function textOfCall(run: AgentRun, scope: CallScope, use: () => Promise<string>): Promise<string> {
+  if (run.progress.stopped || run.progress.toolStop.signal.aborted) return NOT_STARTED_TOOL;
+  try {
+    return await inToolScope(run, use);
+  } catch (error) {
+    if (stoppedBy(run, error)) {
+      noted(error, 'stopping research');
+      return STOPPED_TOOL;
+    }
+    if (endsRun(error)) throw error;
+    noted(error, 'running a tool call');
+    scope.declined = true;
+    return `The tool failed: ${causeOf(error)}`;
+  }
+}
+
+function firstInCallOrder(fatal: { at: number; error: unknown }[]): unknown {
+  const [first, ...later] = [...fatal].sort((a, b) => a.at - b.at);
+  if (later.length) noted(later.map(({ error }) => error), 'finishing a turn of tool calls');
+  return first.error;
+}
