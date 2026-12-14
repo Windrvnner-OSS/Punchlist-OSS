@@ -5,7 +5,6 @@
  * the lines either copy lacks (the sync client can lose lines from the shared copy).
  */
 import type { Folder } from './logRepository';
-import type { AppendOptions } from './folder';
 import type { ObserveAppend } from './journalFolder';
 import { chained } from '../domain/errors';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -138,10 +137,10 @@ function cutTo(folder: Folder, name: string, size: number) {
 }
 
 /** Append a complete record or leave a fragment for the next append to cut (#2071). */
-export function appendLocal(local: Folder, name: string, text: string, options?: AppendOptions): void {
+export function appendLocal(local: Folder, name: string, text: string): void {
   mendLocal(local, name);
   try {
-    local.append(name, text, undefined, options);
+    local.append(name, text);
   } catch (error) {
     if (landed(local, name, text)) {
       noted(error, `appending to ${name} after the local record landed`);

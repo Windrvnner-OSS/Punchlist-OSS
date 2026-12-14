@@ -29,3 +29,21 @@ it('refreshes the generation size after an append writes bytes and then fails', 
   expect(list).toHaveBeenCalledTimes(2);
   expect(folder.read('entries.2.jsonl')).toBe('cc\n');
 });
+
+it('flushes every append unless the log is built without a flush (usage and failure logs)', () => {
+  const folder = memoryFolder();
+  const append = vi.spyOn(folder, 'append');
+  numberedLog(folder, 'usage', () => 1000).append('a\n');
+  expect((append.mock.calls[0] as unknown[])[3]).toBeUndefined();
+});
+
+it('keeps appending to the new file after a rotation without listing again', () => {
+  const folder = memoryFolder();
+  const list = vi.spyOn(folder, 'list');
+  const log = numberedLog(folder, 'entries', () => 12);
+  for (const text of ['aa\n', 'bb\n', 'cc\n']) log.append(text);
+  const listed = list.mock.calls.length;
+  log.append('dd\n');
+  expect(list).toHaveBeenCalledTimes(listed);
+  expect(folder.read('entries.2.jsonl')).toContain('dd\n');
+});
