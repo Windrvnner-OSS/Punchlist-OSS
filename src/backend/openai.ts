@@ -41,6 +41,7 @@ import {
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
+import { redactedCause } from './requestDiagnostics';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
@@ -290,12 +291,13 @@ export function openAiService(o: OpenAiOptions): ModelService {
    * The server no longer has the response a turn carries on from (stored responses expire). The HTTP refusal's shape is
    * not in the reference, so it is not matched: a refused turn asks Retrieve a response, and its 404 says it is gone.
    */
-  async function responseMissing(id: string): Promise<boolean> {
+  async function responseMissing(id: string, model: string): Promise<boolean> {
     try {
-      parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`));
+      parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
       return false;
     } catch (error) {
-      noted(error, 'checking whether a stored response is gone');
+      const identity = { provider: o.route ?? 'openai', model };
+      noted(redactedCause(error, [], identity), 'checking whether a stored response is gone');
       return (error as { status?: number } | null)?.status === 404;
     }
   }
@@ -419,7 +421,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
           input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
       } catch (e) {
-        if (last && refusedTurn(e) && await responseMissing(last)) throw Object.assign(e as Error, { code: 'gone' });
+        const gone = last && refusedTurn(e) && await responseMissing(last, model);
+        if (gone) throw Object.assign(e as Error, { code: 'gone' });
         throw e;
       }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { openAiService } from '../../src/backend/openai';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
@@ -31,5 +32,33 @@ describe('OpenAI Responses statuses', () => {
 
   it.each(['queued', 'in_progress', 'cancelled'])('a %s response is not a finished reply', async (status) => {
     await expect(ask({ id: 'r', status, output: [] })).rejects.toThrow(`(status ${status})`);
+  });
+});
+
+// Retrieve a response: a failed lookup is noted with the provider and the model of the turn that asked for it
+describe('OpenAI response lookup notes', () => {
+  it('names the provider and model when the lookup of a stored response fails', async () => {
+    const calls: string[] = [];
+    const lookup = (async (_url: string | URL | Request, init?: RequestInit) => {
+      calls.push(init?.method ?? 'GET');
+      if (calls.length === 1) return Response.json({ id: 'r1', status: 'completed', output: [] });
+      if (init?.method === 'POST') return Response.json({ error: { message: 'bad turn' } }, { status: 400 });
+      return Response.json({ error: { message: 'stored response missing' } }, { status: 404 });
+    }) as typeof fetch;
+    const service = openAiService({
+      base: 'https://models.example/v1/', key: 'k1', models: MODELS, maxRetries: 0, retryMs: 1, fetch: lookup,
+    });
+    const notes: string[] = [];
+    installErrorNotes(({ text }) => notes.push(text));
+    try {
+      const first = await service.converse!({ model: 'standard', prompt: 'q' });
+      await expect(service.converse!({ model: 'standard', prompt: 'q', conversation: first.conversation }))
+        .rejects.toMatchObject({ code: 'gone' });
+    } finally {
+      installErrorNotes(undefined);
+    }
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/^openai \(mid-model\): /);
+    expect(notes[0]).toContain('stored response missing');
   });
 });
