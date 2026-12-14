@@ -2,7 +2,6 @@
 // The proof (#2009), `stop host` while commands still wait on the model with their callers connected: the host stops
 // promptly, each command ends, the work finished before the stop is kept, and nothing is logged as the service failing.
 import { processDeadlines } from '../setup/processDeadlines';
-import { draftProofTimeout } from '../deadlines';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
@@ -134,7 +133,7 @@ office('the restarted host can draft the remaining questions', async () => {
   const rest = await approved(pc, 'draft', 'all', '--deal', '1');
   // the deal is free: Draft All drafts every question without a found response, the ended ones among them
   expect(rest.data).toHaveLength(questions.length - found.length);
-}, draftProofTimeout);
+}, 120_000);
 
 office('the restarted host can write a new memo and brief and then stop', async () => {
   done(await pc.json('memo', '--to', outputFile(), '--deal', '1'));
