@@ -774,7 +774,10 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   stores the model's exact quotes and pages for the version and date written inside the document when present.
   A check or search can continue while descriptions run in the background (#1799).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
-  first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
+  first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default). On
+  a call answered 404 that still sends a file the store has since taken out reads the file again from the source its job
+  noted when it was given the file (`issuedFiles.ts`, `sourceReread.ts`), uploads it again and repeats once
+  (`fileRecovery.ts`).
   Inline routes cache documents locally.
 
 ## AI calls
