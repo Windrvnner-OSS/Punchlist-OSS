@@ -5,7 +5,8 @@
  * from the model and are passed in; everything else is counted or quoted from the records. `memoDoc.ts` lays it out.
  *
  * Key risks are not findings: one key risk can cover several findings. The model groups related open findings into
- * risks, and each key risk is written up in a paragraph or two from the documents. Smaller risks quote every nonblank paragraph of each finding.
+ * risks, and each key risk is written up in a paragraph or two from the documents. Smaller risks quote every
+ * nonblank paragraph of each finding.
  */
 import type { Deal, Finding, Question, Source } from './model';
 import { byName, byWorkstream, workstreamGrouper } from './order';
