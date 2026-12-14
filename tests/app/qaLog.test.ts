@@ -525,6 +525,21 @@ describe('a .csv log with a retained edit still too young to read', () => {
     expect(store.get().deals[dealId].qaLogs[0]).toMatchObject({ file: 'Lender A Q&A.csv', folder });
   });
 
+  it('waits for a young retained edit even when a mature one was read with it', async () => {
+    const { f, saves } = files();
+    const both = { ...f, read: async (...args: Parameters<typeof f.read>) => {
+      const read = await f.read(...args);
+      return read.ok
+        ? ok({ ...read.value, retainedRetryAfter: 60_000, kept: { ask: [], files: [], steps: [] } })
+        : read;
+    } };
+    const { store, dealId } = await make(both as typeof f, CSV_PATH);
+    const [first] = dealQuestions(store.get(), dealId);
+    await store.dispatch(SetResponse, { dealId, questionId: first.id, response: 'An answer to write' });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'retrying' });
+    expect(saves).toEqual([]);
+  });
+
   it('waits for the person\'s row choice on a retained edit, not saving a workbook that hides the ask', async () => {
     const { f, saves } = files();
     const ask = { question: 'q', cells: [], rows: [], add: [] };
