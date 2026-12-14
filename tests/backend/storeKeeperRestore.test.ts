@@ -80,6 +80,18 @@ describe('a stored file the service lost is restored from its document', () => {
     await expect(keeper.restore([old])).rejects.toThrow('staged copy is gone');
   });
 
+  it('uploads from the renewed document when the remembered one can no longer be read', async () => {
+    const { svc, keeper } = setup();
+    const staged = { ...doc(1), read: () => { throw new Error('staged copy is gone'); } };
+    const renewed = doc(1);
+    const first = await keeper.ensure([{ ...doc(1) }]);
+    const old = first[id(1)];
+    await keeper.ensure([{ ...staged, renew: async () => renewed }]);
+    svc.files.delete(old);
+    const restored = await keeper.restore([old]);
+    expect(svc.files.has(restored.get(old)!)).toBe(true);
+  });
+
   it('does not run the document callbacks again', async () => {
     const { svc, keeper } = setup();
     const sent = vi.fn();

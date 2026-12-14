@@ -48,6 +48,11 @@ export interface WantedDoc {
   uploadName?: string;
   name: string;
   read: () => Uint8Array | Promise<Uint8Array>;
+  /**
+   * #411: the same document as it can be read now, for a document whose `read` stands on something that does not last
+   * (an attachment's staged copy). Used when the file must be uploaded again.
+   */
+  renew?: () => Promise<WantedDoc | undefined>;
   /** told what happened to this document, once its send has been tried (#1661) */
   sent?: (outcome: SendOutcome) => void;
 }
@@ -364,7 +369,9 @@ export class StoreKeeper {
   }
 
   private async uploadAgain(doc: WantedDoc, model?: string): Promise<string> {
-    const result = await this.upload(this.uploadName(doc), await doc.read(), model);
+    const source = await doc.renew?.() ?? doc;
+    await presentWanted([source], () => true);   // finds where this PC holds the document, as `ensure` does before a read
+    const result = await this.upload(this.uploadName(doc), await source.read(), model);
     if (!result.ok) throw result.error;
     this.kept.set(this.key(doc), { fileId: result.fileId, usedAt: this.clock() });
     this.dirty = true;

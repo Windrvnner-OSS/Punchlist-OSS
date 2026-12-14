@@ -1553,7 +1553,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (reuse.length) return await loadAttachment(reuse, name);
       const properties = await fileProperties(name, () => bytes);
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
-      const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
+      const stagedDoc = wantedAt(dealId, record, () => staged);
+      // the staged copy is removed below: a later upload again reads the saved copy (#411)
+      const renew = async () => (await wanted(dealId, [docId]))[0];
+      const loaded = await loadAttachment([{ ...stagedDoc, renew }], name);
       if (!loaded.ok) return loaded;
       const placed = place();
       if (!placed.ok) return placed;
