@@ -7,7 +7,7 @@ import { takeTurn } from './oauth';
 
 export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): AccountHost {
   let readProblem: string | undefined;
-  /** why the last sign-out could not confirm the revocation; the person can disconnect the app in ChatGPT Settings */
+  /** why the last sign-out could not confirm the revocation; the person can disconnect the app in the account's settings */
   let unrevoked: string | undefined;
   const hasRefresh = () => {
     try {
@@ -34,11 +34,11 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Accoun
       if (!kept?.refreshToken) return;
       unrevoked = undefined;
       // Revoked before it is forgotten. If that cannot be confirmed the token is still removed here and the
-      // person is told to disconnect the app in ChatGPT Settings (the sign-in docs, profiles and sessions).
+      // person is told to disconnect the app in the account's settings (the sign-in docs, profiles and sessions).
       await revokeRefreshToken(deps, kept).catch((error: unknown) => {
         noted(error, 'revoking the account refresh token at sign-out');
-        unrevoked = `Signed out here, but ChatGPT did not confirm revoking this PC's access (${errorText(error)}). `
-          + 'Disconnect Punchlist in ChatGPT Settings.';
+        unrevoked = `Signed out here, but the account service did not confirm revoking this PC's access `
+          + `(${errorText(error)}). Disconnect Punchlist in the account's connected apps settings.`;
       });
       deps.store.write({ hostId: kept.hostId, clientId: kept.clientId });
     }),

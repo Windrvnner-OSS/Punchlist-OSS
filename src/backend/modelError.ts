@@ -100,12 +100,18 @@ const CAP_CODES: Partial<Record<Provider, ReadonlySet<string>>> = {
   chatgpt: new Set(['subscription_sharing_usage_limit_exceeded']),
 };
 
-/** The rate-limits page: a usage limit the organization set itself is a 400 `invalid_request_error` with no code. */
-const SELF_SET_LIMIT = 'You have reached your specified API usage limits';
+/**
+ * The rate-limits page: a usage limit the organization or its workspace set itself is a 400 `invalid_request_error`
+ * with no code, and a message that starts with one of these.
+ */
+const SELF_SET_LIMITS = [
+  'You have reached your specified API usage limits',
+  'You have reached your specified workspace API usage limits',
+];
 
 export function quotaFailure(provider: Provider, status: number | undefined, providerCode: string | undefined,
   text: string): ModelError | undefined {
-  if (provider === 'claude' && status === 400 && text.includes(SELF_SET_LIMIT)) {
+  if (provider === 'claude' && status === 400 && SELF_SET_LIMITS.some((start) => text.includes(start))) {
     return unreachableError(text, text, { status, providerCode, reason: 'quota', retryable: false });
   }
   if ((status !== 402 && status !== 429) || !providerCode || !CAP_CODES[provider]?.has(providerCode)) return undefined;

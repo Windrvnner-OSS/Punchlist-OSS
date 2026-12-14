@@ -866,7 +866,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   sign-in check calls `count-tokens:rawPredict` in `global` for a location without it. The Azure sign-in requests the
   `https://ai.azure.com/.default` scope. ChatGPT sign-out revokes the refresh token at the issuer's
   `revocation_endpoint`; when that is not confirmed the sign-in is still removed and the status says to disconnect the
-  app in ChatGPT Settings.
+  app in the account's settings.
 - Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
   reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
   `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Claude 400 saying the

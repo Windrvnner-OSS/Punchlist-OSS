@@ -436,7 +436,9 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   const b = northBody(raw);
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryDelayMs(r.headers) ?? retryAfterMs(b.details?.retry_after_seconds);
-  const retryable = !denied && b.is_retryable !== false && (isBusy || northRetryableCode(code));
+  // `internal_error` is never retryable, whatever the status that carries it
+  const retryable = !denied && b.is_retryable !== false && code !== 'internal_error'
+    && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;

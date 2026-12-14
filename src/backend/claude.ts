@@ -152,7 +152,9 @@ async function sdkReply(
     if (!inspectRefusal) return new Response(raw, response);
   }
   const envelope = errorEnvelope(raw);
-  const text = withoutSecrets(envelope?.message ?? raw, secrets);
+  const requestId = response.headers.get('request-id');
+  const said = withoutSecrets(envelope?.message ?? raw, secrets);
+  const text = requestId ? `${said} (request-id: ${requestId})` : said;
   const providerCode = envelope?.details?.error_code;
   const failure = quotaFailure('claude', status, providerCode, text);
   if (failure) throw requestEnded(failure);

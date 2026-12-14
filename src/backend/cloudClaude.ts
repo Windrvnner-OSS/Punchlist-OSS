@@ -82,10 +82,10 @@ const COUNT_TOKENS_LOCATIONS = new Set(['global', 'us', 'eu', 'asia-southeast1']
  */
 export function countTokensRoot(address: string): string {
   const url = new URL(address);
-  const location = /\/locations\/([\w-]+)\//.exec(url.pathname)?.[1];
-  if (!location || COUNT_TOKENS_LOCATIONS.has(location)) return address;
-  const host = url.host === `${location}-aiplatform.googleapis.com` ? 'aiplatform.googleapis.com' : url.host;
-  return `${url.protocol}//${host}${url.pathname.replace(`/locations/${location}/`, '/locations/global/')}`;
+  const region = /\/locations\/([\w-]+)\//.exec(url.pathname)?.[1];
+  if (!region || COUNT_TOKENS_LOCATIONS.has(region)) return address;
+  const host = url.host === `${region}-aiplatform.googleapis.com` ? 'aiplatform.googleapis.com' : url.host;
+  return `${url.protocol}//${host}${url.pathname.replace(`/locations/${region}/`, '/locations/global/')}`;
 }
 
 function endpointAndBody(o: CloudClaudeOptions, model: string, payload: object, count: boolean) {

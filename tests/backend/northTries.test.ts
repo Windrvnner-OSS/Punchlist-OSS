@@ -78,7 +78,7 @@ describe('North chat that did not finish', () => {
 describe('North inference transport', () => {
   it.each([
     [408, {}], [500, { error_code: 'internal_error' }], [429, { error_code: 'rate_limit_error', is_retryable: false }],
-    [502, null], [504, {}],
+    [502, null], [504, {}], [503, { error_code: 'internal_error' }],
   ])('does not retry status %i: only rate_limit_error and overloaded_error are retryable', async (status, body) => {
     let attempts = 0;
     const north = service(async () => {

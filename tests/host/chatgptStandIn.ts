@@ -27,6 +27,8 @@ export interface Standin {
   /** the form of each call to the revocation endpoint, and the status it answers (an empty 200 unless set) */
   revokeBodies: URLSearchParams[];
   revokeStatus: { code: number };
+  /** the failing revocation reply repeats the token it was sent */
+  revokeEchoesToken?: boolean;
   /** what the next token call answers, in order; the last repeats */
   tokenReplies: ((body: URLSearchParams) => Reply)[];
 }
@@ -44,8 +46,10 @@ export function standIn(issuer = ISSUER): Standin {
       return answer({ body: { issuer, jwks_uri: `${issuer}/jwks`, revocation_endpoint: `${issuer}/revoke` } });
     }
     if (address === `${issuer}/revoke`) {
-      revokeBodies.push(new URLSearchParams(String(init?.body)));
-      return new Response(revokeStatus.code === 200 ? '' : '{"error":"server_error"}', { status: revokeStatus.code });
+      const sent = new URLSearchParams(String(init?.body));
+      revokeBodies.push(sent);
+      const failure = `{"error":"server_error","echo":"${standin.revokeEchoesToken ? sent.get('token') : ''}"}`;
+      return new Response(revokeStatus.code === 200 ? '' : failure, { status: revokeStatus.code });
     }
     if (address === `${issuer}/jwks`) return answer({ body: { keys: [jwk] } });
     if (address === `${issuer}/api/accounts/oauth/token`) {
@@ -56,7 +60,8 @@ export function standIn(issuer = ISSUER): Standin {
     }
     return new Response('not found', { status: 404 });
   });
-  return { fetch: fetcher, tokenBodies, tokenReplies, revokeBodies, revokeStatus };
+  const standin: Standin = { fetch: fetcher, tokenBodies, tokenReplies, revokeBodies, revokeStatus };
+  return standin;
 }
 
 /** a good token reply for a code exchange: the ID token carries the nonce the browser step was given */

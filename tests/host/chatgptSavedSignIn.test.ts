@@ -165,9 +165,21 @@ describe('a saved account sign-in', () => {
     identity.revokeStatus.code = 500;
     expectOk(await signin.signOut!());
     expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
-    expect((await status()).problem).toContain('Disconnect Punchlist in ChatGPT Settings');
+    expect((await status()).problem).toContain('Disconnect Punchlist in the account');
     expectOk(await signin.signIn());
     expect((await status()).problem).toBeUndefined();
+  });
+
+  it('never puts the refresh token in the note about a revocation the service answered with a 5xx', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { identity, host, signin, status } = startHost();
+    await host.renew();
+    identity.revokeStatus.code = 500;
+    identity.revokeEchoesToken = true;
+    expectOk(await signin.signOut!());
+    const problem = (await status()).problem ?? '';
+    expect(problem).toContain('did not confirm revoking');
+    expect(problem).not.toContain('refresh-2');
   });
 
   it('is removed by pasting an API key, which replaces the account', async () => {

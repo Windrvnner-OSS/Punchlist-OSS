@@ -168,20 +168,28 @@ export async function revokeRefreshToken(deps: ChatgptDeps, session: ChatgptSess
   const issuer = deps.issuer ?? ISSUER;
   const go = deps.fetch ?? fetch;
   const wait = AbortSignal.timeout(control.timings.modelWait);
-  const read = await go(`${issuer}/.well-known/openid-configuration`, { signal: wait, redirect: 'error' });
-  const published = jsonOrText(await read.text());
-  const endpoint = (typeof published === 'object' && published ? published : {}) as { revocation_endpoint?: unknown };
-  if (!read.ok || typeof endpoint.revocation_endpoint !== 'string') {
-    const said = typeof published === 'string' ? `: ${published}` : '';
-    throw new Error(`The account sign-in service published no revocation endpoint (status ${read.status}${said})`);
+  const retried = retrier({ sleep: (ms) => sleep(ms, undefined, { signal: wait }) });
+  const discovery = await retried(() => discoveryDocument(go, `${issuer}/.well-known/openid-configuration`, wait));
+  const endpoint = discovery.revocation_endpoint;
+  if (typeof endpoint !== 'string') {
+    throw new Error('The account sign-in service published no revocation endpoint');
   }
   const form = { token: session.refreshToken!, token_type_hint: 'refresh_token', client_id: session.clientId! };
-  const retried = retrier({ sleep: (ms) => sleep(ms, undefined, { signal: wait }) });
-  const { reply, body } = await retried(() => refreshExchange(go, endpoint.revocation_endpoint as string, form, wait));
+  const { reply, body } = await retried(() => refreshExchange(go, endpoint, form, wait));
   if (!reply.ok) {
     const read = jsonOrText(body);
     throw refusedReply('The account sign-in could not be revoked', reply.status, read, [session.refreshToken!]);
   }
+}
+
+/** The issuer's OpenID configuration. A failed read keeps the service's own words; a network failure or 5xx retries. */
+async function discoveryDocument(go: typeof fetch, url: string, signal: AbortSignal): Promise<Record<string, unknown>> {
+  const reply = await go(url, { signal, redirect: 'error' });
+  const body = await reply.text();
+  if (reply.status >= 500) throw new Error(`The account sign-in service answered ${reply.status}: ${body}`);
+  const read = jsonOrText(body);
+  if (!reply.ok) throw refusedReply('The account sign-in service published no configuration', reply.status, read, []);
+  return (typeof read === 'object' && read ? read : {}) as Record<string, unknown>;
 }
 
 /** An exchange already sent stays on the session's turn through its body and any rotation write. */
@@ -198,7 +206,7 @@ async function refreshExchange(
     if (reply.status >= 500 && reply.status < 600) {
       // an outage's own words (its code and explanation) are kept for the failure log
       const outage = await readTextKeepingRefusal(reply, !reply.ok, either);
-      const secrets = [form.refresh_token];
+      const secrets = [form.refresh_token ?? form.token];
       const answered = refusedRequest('The account sign-in service answered', reply.status, outage, secrets);
       throw new RefreshUnavailable(answered);
     }
