@@ -318,7 +318,11 @@ export function northService(o: NorthOptions): NorthService {
     },
     async remove(fileId) {
       const path = `/v1/files/${encodeURIComponent(fileId)}`;
-      const remove = () => call('DELETE', path);
+      // the reference's DeleteFileResponse is `{id, deleted}`: `deleted: false` is a file still held, never silently ignored
+      const remove = async () => {
+        const receipt = await call<{ deleted?: boolean } | null>('DELETE', path);
+        if (receipt?.deleted === false) throw new Error(`${SERVICE} did not delete file ${fileId}`);
+      };
       await confirmFileDeletion(fileId, remove, () => call('GET', path),
         (error) => error instanceof NorthError && error.status === 404, {
           provider: 'north', tries: (o.busyTries ?? control.limits.busyTries) - 1,

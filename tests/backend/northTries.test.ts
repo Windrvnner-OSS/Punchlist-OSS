@@ -54,6 +54,13 @@ const answer = () => json({
   conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
 });
 
+describe('North file deletion', () => {
+  it('reports a delete receipt that says deleted: false', async () => {
+    const north = service(async () => json({ id: 'file_1', deleted: false }), { sleep: async () => {} });
+    await expect(north.remove!('file_1')).rejects.toThrow('did not delete file file_1');
+  });
+});
+
 describe('North chat that did not finish', () => {
   it.each(['ERROR', 'ERROR_LIMIT', 'TIMEOUT', 'QUEUED', 'USER_CANCEL'])('names %s with the error code and context', async (finish) => {
     const north = service(async () => json({
