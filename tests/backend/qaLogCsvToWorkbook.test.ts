@@ -9,6 +9,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { libreOfficeConverter, type Converter } from '../../src/backend/convert';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { sha256 } from '../../src/backend/qaLogFolder';
+import { readZip, partText } from '../../src/backend/zipParts';
+import { decodeCellText } from '../../src/domain/cellText';
 import { CSV_SHEET, parseCsv } from '../../src/domain/sheets';
 import { hasOffice, soffice } from './officePrerequisites';
 
@@ -112,15 +114,17 @@ describe.skipIf(!hasOffice)('a CSV log updated as a workbook', () => {
     expect(fs.readFileSync(path.join(folder, 'Log.csv'), 'utf8')).toBe(text);
   }, processTimeout);
 
-  it('refuses a cell whose CRLF line break the workbook would turn into LF, and writes nothing', async () => {
+  it('keeps a CRLF line break in a cell as Office stores it, `_x000D_` before the line feed', async () => {
     const text = 'No.,Question\r\n1,"Two\r\nlines"\r\n';
     const folder = folderWith('Log.csv', text);
     const stamp = sha256(fs.readFileSync(path.join(folder, 'Log.csv')));
     const saved = await nodeQaLogs({ convert: converter })
       .save({ ...where(folder, 'Log.csv'), sheet: CSV_SHEET, steps: [step(1, 0, 'ok')], stamp });
-    const message = expect.stringContaining('Sheet1!B2');
-    expect(saved).toMatchObject({ ok: false, error: { kind: 'rejected', message } });
-    expect(names(folder)).toEqual(['Log.csv']);
+    expect(saved).toMatchObject({ ok: true, value: { status: 'written', file: 'Log.xlsx' } });
+    const sheetXml = partText(readZip(fs.readFileSync(path.join(folder, 'Log.xlsx'))), 'xl/worksheets/sheet1.xml')!;
+    const stored = />(Two[^<]*lines)</.exec(sheetXml)?.[1];
+    expect(stored).toBe('Two_x000D_\nlines');
+    expect(decodeCellText(stored!)).toBe('Two\r\nlines');
     expect(fs.readFileSync(path.join(folder, 'Log.csv'), 'utf8')).toBe(text);
   }, processTimeout);
 

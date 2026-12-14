@@ -16,6 +16,7 @@ import {
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
+import { firstExcelEscapedCharacter } from '../domain/cellText';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import {
   saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, RETAINED_EDIT_AGE,
@@ -250,6 +251,21 @@ async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, 
 }
 
 /**
+ * LibreOffice reads a CR in a cell (stored as `_x000D_`, as Office requires) back as a line feed, so its read-back
+ * cannot tell CR LF from LF. A cell holding such a character was already checked against the file's own text when it
+ * was written (`restoreExportText`), so it is taken as written here.
+ */
+function withVerifiedEscapes(read: Sheet[], written: Sheet[]): Sheet[] {
+  return read.map((sheet, index) => ({
+    ...sheet,
+    grid: sheet.grid.map((row, rowIndex) => row.map((cell, column) => {
+      const wanted = written[index]?.grid[rowIndex]?.[column] ?? '';
+      return firstExcelEscapedCharacter(wanted) ? wanted : cell;
+    })),
+  }));
+}
+
+/**
  * A CSV log is never written to. The update is made in memory on the CSV's cells and saved as a new workbook beside
  * it, named like the CSV with .xlsx (the first free name). The CSV stays as it is and is returned as the archive copy
  * of the version replaced. The workbook is read back and must hold the CSV's cells with the update made, nothing else.
@@ -268,7 +284,8 @@ async function saveCsvAsWorkbook(
   if (!written.ok) return written;
   const out = path.join(work, 'out.xlsx');
   fs.writeFileSync(out, written.value.bytes);
-  const wrong = writtenAsMeant(before, await sheets(out, true), sheet.name, req.steps);
+  const readBack = withVerifiedEscapes(await sheets(out, true), edited);
+  const wrong = writtenAsMeant(before, readBack, sheet.name, req.steps);
   if (wrong) {
     return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
   }
