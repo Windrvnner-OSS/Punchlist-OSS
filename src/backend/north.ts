@@ -221,9 +221,10 @@ export function northService(o: NorthOptions): NorthService {
     if (files?.length) return;
     const path = `/v1/conversations/${encodeURIComponent(conversation)}`;
     const cleanup = async () => {
-      const init = requestInit(o, await o.token.get(), 'DELETE', true);
-      const reply = await fetch(base + path, init);
-      if (!reply.ok) throw new Error(`${SERVICE} said ${reply.status} deleting a one-off conversation`);
+      const token = await o.token.get();
+      const reply = await fetch(base + path, requestInit(o, token, 'DELETE', true));
+      // the provider's code and explanation are kept, read and redacted as for any failed call
+      if (!reply.ok) throw await failure(reply, AbortSignal.timeout(CLEANUP_BODY_MS), token);
     };
     cleanup().catch((error: unknown) => noted(error, 'deleting a one-off conversation'));
   }
@@ -439,6 +440,8 @@ function northBody(raw: string): NorthBody {
  * North's reference: "Only `rate_limit_error` and `overloaded_error` are retryable" (HTTP 429 and 503); an
  * `internal_error` (500) is not, and a body saying `is_retryable: false` is not.
  */
+/** how long a failed one-off cleanup's error body may take to read */
+const CLEANUP_BODY_MS = 15_000;
 const northRetryableStatus = (status: number) => status === 429 || status === 503;
 const northRetryableCode = (code: string) => code === 'rate_limit_error' || code === 'overloaded_error';
 

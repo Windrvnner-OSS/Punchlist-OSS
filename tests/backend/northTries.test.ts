@@ -5,6 +5,7 @@ import { FAST_QUESTION as question } from './connectorAgentKit';
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { DROP_PHASES, dropReply, timedOutBody } from './fixtures/transportFailure';
 
@@ -422,6 +423,29 @@ describe('North one-off conversations', () => {
       fetch: async (_url, init) => (init?.method === 'DELETE' ? json({ message: 'no' }, 404) : answer()),
     });
     expect(await north.complete(question)).toBe('second answer');
+  });
+
+  it('keeps the provider code and explanation of a refused delete in the note, without the credential', async () => {
+    const notes: string[] = [];
+    installErrorNotes(({ text }) => notes.push(text));
+    try {
+      const refusal = {
+        error_code: 'permission_denied',
+        message: 'Deletion disabled for retention policy',
+        context: { auth: 'good-token' },
+      };
+      const north = northService({
+        address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+        fetch: async (_url, init) => (init?.method === 'DELETE' ? json(refusal, 403) : answer()),
+      });
+      expect(await north.complete(question)).toBe('second answer');
+      await vi.waitFor(() => expect(notes).toHaveLength(1));
+      expect(notes[0]).toContain('permission_denied');
+      expect(notes[0]).toContain('Deletion disabled for retention policy');
+      expect(notes[0]).not.toContain('good-token');
+    } finally {
+      installErrorNotes(undefined);
+    }
   });
 
   it('returns the answer without waiting for a cleanup that is refused for its sign-in', async () => {
