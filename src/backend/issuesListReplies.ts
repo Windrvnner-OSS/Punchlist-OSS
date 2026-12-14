@@ -3,6 +3,7 @@ import type { Ask } from './agentKit';
 import { readJson } from './lenient';
 import { causeOf, unreadBecause } from './aiFailure';
 import { isCutOff } from './limits';
+import { noted } from '../ports/errorNotes';
 
 type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'preparation' | 'unusable' | 'why'> & { strict?: boolean };
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
@@ -51,7 +52,10 @@ export function issuesListReplies(
       // A shown-ID check applies to the whole retained prefix, just as it does to a complete reply (#1162).
       const prefix = JSON.stringify({ points });
       const said = unusable(prefix);
-      if (!said && points.length > 0) return points;
+      if (!said && points.length > 0) {
+        noted(error, 'a cut-off issues-list sorting reply, whose points before the cut were kept');
+        return points;
+      }
       const detail = errorText(error);
       const why = typeof said === 'string' ? `${detail}: ${said}` : detail;
       kept((error as IssueCutoff).text ?? prefix, why, input.model);

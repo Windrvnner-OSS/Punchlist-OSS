@@ -219,6 +219,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The first pass (a deal's first check against the checklist) raises a finding on one citation that opens; an item raises at most one finding.
 - A check matches a problem to a finding by its checklist item, never by its title; a reworded item is a new item.
 - Every issue that an outside advisor raises in a report in the data room is a finding, whether or not a checklist item covers it. An information memorandum is not swept for issues, a note on the limits of the advisor's own work is not an issue, and neither is a term the advisor only records with no problem, risk or action attached.
+- A finding that a checklist item's check raises on an issue an open advisor-report finding already covers is that finding: the item takes it (the finding names the item and gains the check's sources) and no second finding is written. The model proposes the finding by its id among those shown and code checks the id, as for an issues list. Several items on one issue name the same finding; the first records its item on it, and each adds its sources.
 - An outside advisor's report is vetted work and one of the first places to look for an issue or a question, in checks, rechecks, chat, Q&A drafts, and the memo. It is a basis for the app's own work, neither settled nor weighed above the documents themselves. Where the documents it covers are in the data room, it is checked against them; a document an advisor reviewed that is not in the data room is not a gap in a check, chat, draft or memo.
 - Decision: A document an outside advisor's report relied on that is not in the data room is raised once, by the advisor sweep, as a finding whose words say it rests on that advisor's report, that the document is not in the data room, and that it may not apply. A person closes it as covered by the report or asks for the document with a question.
 - An open finding's words are shown to the advisor sweep with its title, so an issue it already covers is not raised a second time.
@@ -790,7 +791,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   from the compacted research summary. (#1667, #1144)
 - A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
   line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
-  under a random code (#1162, #1667).
+  under a random code, except when the text contains its own end line: that record is fenced by a generated code
+  with the id as its label, and the text is never changed (#1162, #1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
   the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the

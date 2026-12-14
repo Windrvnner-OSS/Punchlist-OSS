@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { runChild } from '../processChild';
+import { withoutVitestEnv } from '../vitestEnv';
 
 export function writeVitestProjectFixture(root: string, repo: string, files: readonly string[]) {
   fs.mkdirSync(path.join(root, 'tests/setup'), { recursive: true });
@@ -34,8 +35,8 @@ export async function projectResults(
     options: {
       cwd: root, stdio: ['ignore', 'ignore', 'pipe'],
       env: {
-        ...process.env, ...env, PUNCHLIST_GATE_DIR: gateDir, PUNCHLIST_LIVE: '', PUNCHLIST_AI_CHECK: '',
-        PUNCHLIST_AI_KEY: '',
+        ...withoutVitestEnv(process.env), ...env, PUNCHLIST_GATE_DIR: gateDir, PUNCHLIST_LIVE: '',
+        PUNCHLIST_AI_CHECK: '', PUNCHLIST_AI_KEY: '',
       },
     },
   });

@@ -6,7 +6,7 @@ import { ingestMeaning } from './meaningIngest';
 import type { MeaningSearch } from './meaningSearch';
 import { workbookComments } from './sheetComments';
 import { WordTally, type WordIndex } from './wordIndex';
-import { countInto, mostUsed } from './words';
+import { mostUsed } from './words';
 
 interface SheetSource {
   name: string;
@@ -46,11 +46,7 @@ export async function indexedSheetText(
   converter: Converter | undefined,
 ): Promise<{ words: string[]; comments: number; embed?: (at?: string) => Promise<boolean> }> {
   const tally = new WordTally();
-  const used = new Map<string, number>();
-  const take = (text: string) => {
-    tally.add(text);
-    countInto(used, text);
-  };
+  const take = (text: string) => tally.add(text);
   const sheets = await sheetSources(at, () => sheetsOf(at));
   // Count sheet names first for the word index title, as before.
   for (const sheet of sheets) if (titled(sheet)) take(sheet.name);
@@ -66,5 +62,5 @@ export async function indexedSheetText(
   // An attachment's CSV is moved from its staging path when the document is published.
   const embed = meaning && ((source?: string) =>
     ingestMeaning(meaning, dealId, docId, sheetWindows(sheets, comments, source)));
-  return { words: mostUsed(used), comments: comments.length, embed };
+  return { words: mostUsed(tally.words().counts), comments: comments.length, embed };
 }

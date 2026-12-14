@@ -1,6 +1,6 @@
 /**
- * The receipt each forwarded save returned (#774): its caller's next save is sent on that revision, so it was prepared on
- * what the caller sent, not on the copy's record (which keeps fields the caller never saw).
+ * The receipt each forwarded save returned (#774): its caller's next save is sent on that revision, so it was
+ * prepared on what the caller sent, not on the copy's record (which keeps fields the caller never saw).
  */
 export class ForwardedReceipts {
   private readonly receipts = new Map<string, { rev: number; sent: unknown }>();

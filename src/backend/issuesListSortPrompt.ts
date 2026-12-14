@@ -52,9 +52,13 @@ export function candidateShares(all: IssueCandidate[], room: number): IssueCandi
   return shares;
 }
 
+/** how the prompt names the findings and the points, when the points are not an issues list's */
+export type PromptHeads = { findings: string; points: string };
+
 /** the sort prompt: the part's own points `mine` whole, a share of the candidates, and the points `asked` */
 export function issuesListSortPrompt(
-  c: { points: { text: string }[]; workstreams: readonly string[] }, mine: number[], share: IssueCandidate[],
+  c: { points: { text: string }[]; workstreams: readonly string[]; heads?: PromptHeads },
+  mine: number[], share: IssueCandidate[],
   asked: number[] = mine,
 ): string {
   const findings = share.flatMap((s) => (s.kind === 'finding' ? [{ id: s.id, text: s.text }] : []));
@@ -63,7 +67,7 @@ export function issuesListSortPrompt(
   // the whole list is asked about, or the points named: the same words whichever share is shown, so counted once
   const label = asked.length === c.points.length ? 'the points' : `points ${asked.map((k) => `P${k + 1}`).join(', ')}`;
   return issuesListPrompt(
-    'These are the findings already raised on a deal', findings, 'These are points of an issues list brought in',
-    lines, label, c.workstreams,
+    c.heads?.findings ?? 'These are the findings already raised on a deal', findings,
+    c.heads?.points ?? 'These are points of an issues list brought in', lines, label, c.workstreams,
   );
 }
