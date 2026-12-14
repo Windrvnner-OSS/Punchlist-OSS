@@ -13,7 +13,8 @@ async function chatBody(route: 'azure' | 'gateway' | undefined) {
     maxRetries: 0, retryMs: 1,
     fetch: (async (_url: string | URL | Request, init?: RequestInit) => {
       sent.push(JSON.parse(String(init?.body)));
-      return Response.json({ id: 'c1', choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } }] });
+      const choice = { finish_reason: 'stop', message: { role: 'assistant', content: 'ok' } };
+      return Response.json({ id: 'c1', choices: [choice] });
     }) as typeof fetch,
   });
   await service.complete({ model: 'fast', prompt: 'q' });
