@@ -1,0 +1,35 @@
+name: kept-bisect
+on:
+  push:
+    branches: [claude/ci-kept-bisect]
+permissions:
+  contents: read
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+jobs:
+  kept:
+    name: kept ${{ matrix.ref }} run ${{ matrix.rep }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [b5d77add, 32fbad17, f796a9cc, 5fa293d9]
+        rep: [1, 2]
+    env:
+      PUNCHLIST_GATE_DIR: out/gate/kept-bisect
+      PUNCHLIST_SOCKET_ALT_USER: '1'
+      PUNCHLIST_OFFICE: required
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: ./scripts/ci-install-office-windows.ps1
+      - run: node scripts/socket-test-build.mjs
+      - run: node scripts/host-build.mjs
+      - run: npx vitest run tests/host/cliProofKept.test.ts --reporter=verbose
