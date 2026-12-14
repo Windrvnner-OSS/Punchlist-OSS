@@ -104,9 +104,11 @@ server.
   - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
-  - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_tokens` for Chat Completions.
-  - A Responses reply with status `incomplete`, or a Chat Completions reply with reason `length`, counts as cut off.
-  - A refusal or `content_filter` counts as a decline.
+  - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_completion_tokens` for Chat Completions.
+  - A Responses reply with `incomplete_details.reason` `max_output_tokens`, or a Chat Completions reply with reason
+    `length`, counts as cut off. Any other incomplete reason, and the statuses `queued`, `in_progress` and `cancelled`,
+    fail with the status or reason named. A failed response keeps its `error.code`.
+  - A refusal, `content_filter`, or an Azure prompt-filter 400 with code `content_filter` counts as a decline.
 - **Retries:**
   - A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2).
   - Each retry waits for a numeric `Retry-After` of up to a minute. Without one, it waits `timings.aiRetryWait`
@@ -155,7 +157,11 @@ server.
     Once you hit it, calls fail until it resets.
   - A rate-limit 429 may carry `Retry-After`.
   - The Messages API limits requests to 128 MB.
-  - The app sends `limits.outputTokens` as `max_tokens`.
+  - The app sends `limits.outputTokens` as `max_tokens`, or the model's own `max_tokens` from the models list when
+    that is smaller.
+  - With tools the app sends `tool_choice: auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5.
+  - A failed call keeps the `request-id` header. A refusal keeps `stop_details`. A 400 saying the organization's own
+    usage limit was reached counts as a spend cap.
   - A reply with `stop_reason` set to `max_tokens` or `model_context_window_exceeded` counts as cut off.
   - A reply with `stop_reason: refusal` counts as a decline.
 - **Retries:**
@@ -208,7 +214,7 @@ The gateway uses the OpenAI-compatible connector.
     role.
   - Register a public Microsoft Entra application in that tenant. Configure the `http://localhost` loopback redirect
     under Mobile and desktop applications. Entra matches that redirect across ephemeral ports.
-  - The app requests `https://cognitiveservices.azure.com/.default` and sends the access token as
+  - The app requests `https://ai.azure.com/.default` and sends the access token as
     `Authorization: Bearer`.
   - Entra access tokens typically last 60 to 90 minutes. Punchlist uses the lifetime Entra returns and
     reauthorizes through the browser.
@@ -249,7 +255,9 @@ The gateway uses the OpenAI-compatible connector.
     `MissingAuthenticationToken`, or `IncompleteSignature` (with or without `Exception`), or
     `InvalidSignatureException`.
   - The error type comes from the header or the structured body. A `code` field in the body counts only on a 400.
-  - `AccessDeniedException` and other 403s fail only the call.
+  - `AccessDeniedException` and other 403s fail only the call, except `MPAgreementBeingCreated` (a Marketplace
+    subscription still being created): the call is asked again after 15 minutes, as Bedrock's troubleshooting page says.
+    The page's other Marketplace 403 rows name no error type, so they are not matched.
 - **Endpoints and files:**
   - On Bedrock Runtime, `POST /model/{modelId}/invoke` sends Claude Messages with
     `anthropic_version: bedrock-2023-05-31`.
@@ -288,7 +296,11 @@ The gateway uses the OpenAI-compatible connector.
   - The app calls the Claude publisher model with `POST /{model}:rawPredict` and
     `anthropic_version: vertex-2023-10-16`.
   - PDFs go as complete base64 documents. Text and converted spreadsheets go inline.
-  - The app checks a pasted key with a `POST /count-tokens:rawPredict` call.
+  - The app checks a pasted key with a `POST /count-tokens:rawPredict` call. Token counting is offered in `global`,
+    `us`, `eu` and `asia-southeast1` only, so the check for any other location calls `global`.
+  - Anthropic's Claude on Vertex AI page says regional endpoints serve Claude Sonnet 4.6 and earlier models only, and
+    that newer models need a global or multi-region endpoint. The default tiers are newer, so use location `global`,
+    `us` or `eu`. The app does not tell model generations apart; Google's own refusal is kept as it is.
   - When you offer keys, choose a supported location and a standard model that supports token counting.
   - If the project allowlists publisher models, allow the token-count endpoint too.
 - **Models and limits:** Use Claude model IDs available in the project and location. Choose PDF-capable models for
@@ -361,8 +373,14 @@ The gateway uses the OpenAI-compatible connector.
 
   If polling a newly uploaded file fails, the app tries to delete that upload before it reports the failure.
 
-  File names sent to North keep every Latin-alphabet character. Only letters of other
-  alphabets become an underscore. The app keeps the original name.
+  File names sent to North keep every Latin-alphabet character. North's My files page says file name encoding is
+  supported only for Latin-alphabet names, so only letters of other alphabets become an underscore. The app keeps
+  the original name.
+
+  A chat that starts a conversation sends `visibility: "hidden"`: North's Chat reference says this is for background
+  interactions, which stay out of the person's chat history. A chat that continues a conversation answered 404
+  is checked with `GET /v1/conversations/{id}`, which returns the conversation and answers 404 "Resource not found"
+  otherwise: that 404 is taken as gone. The references name no error code for it, so none is matched.
 
   Use an endpoint that accepts the bearer token directly.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers from your
@@ -378,8 +396,15 @@ The gateway uses the OpenAI-compatible connector.
   - The app's separate `limits.storedFiles` limit counts files, not their size, so North's own limits may be reached
     first.
 - **Retries:**
-  - North's busy responses (408, 429, and 5xx) are tried up to `limits.busyTries` times in all (default 3).
-    A reply marked `is_retryable` is retried the same way.
+  - North documents only `rate_limit_error` (429) and `overloaded_error` (503) as retryable. Those are tried up to
+    `limits.busyTries` times in all (default 3). Any other status, `internal_error` (500) included, and any reply
+    marked `is_retryable: false` is not retried.
+  - Each one-off chat is stored by North, so the app deletes it with `DELETE /v1/conversations/{id}` after the reply.
+    A call that named stored files is left, because the app names those files again in later calls. The delete is one
+    request sent after the answer, with no sign-in wait or retry; a failed delete is noted with the provider's code and
+    explanation and never fails the answer.
+  - A chat that does not finish names its finish reason with the reply's `error_code`, message and `context`. A file
+    delete receipt saying `deleted: false` is an error.
   - The app honors a numeric `Retry-After`, or North's reported wait, up to a minute.
   - With no guidance, it waits `timings.aiRetryWait` (2 seconds by default), and doubles the wait after each retry,
     up to a minute.

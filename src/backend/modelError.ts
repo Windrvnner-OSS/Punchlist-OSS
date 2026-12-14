@@ -93,14 +93,27 @@ const CAP_CODES: Partial<Record<Provider, ReadonlySet<string>>> = {
     'insufficient_quota',
     'credit_balance_exhausted',
     'project_spend_limit_exceeded',
+    'organization_spend_limit_exceeded',
     'api_key_spend_limit_exceeded',
     'organization_usage_limit_exceeded',
   ]),
   chatgpt: new Set(['subscription_sharing_usage_limit_exceeded']),
 };
 
+/**
+ * The rate-limits page: a usage limit the organization or its workspace set itself is a 400 `invalid_request_error`
+ * with no code, and a message that starts with one of these.
+ */
+const SELF_SET_LIMITS = [
+  'You have reached your specified API usage limits',
+  'You have reached your specified workspace API usage limits',
+];
+
 export function quotaFailure(provider: Provider, status: number | undefined, providerCode: string | undefined,
   text: string): ModelError | undefined {
+  if (provider === 'claude' && status === 400 && SELF_SET_LIMITS.some((start) => text.includes(start))) {
+    return unreachableError(text, text, { status, providerCode, reason: 'quota', retryable: false });
+  }
   if ((status !== 402 && status !== 429) || !providerCode || !CAP_CODES[provider]?.has(providerCode)) return undefined;
   return unreachableError(text, text, { status, providerCode, reason: 'quota', retryable: false });
 }
@@ -136,6 +149,9 @@ export function isGenericRefusal(error: unknown): error is ModelError {
   return error instanceof ModelError && error.retryable === false && error.code === undefined && !error.upload;
 }
 
+/** how long Bedrock says to wait for a Marketplace subscription that is still being created */
+export const MARKETPLACE_WAIT_MS = 15 * 60_000;
+
 /** Classify at the connector edge, before the outer quiet retry sees the error. */
 export function classify({ provider, status, headers = new Headers(), providerCode, text, upload, cause = text }:
   Refusal): ModelError | undefined {
@@ -146,6 +162,20 @@ export function classify({ provider, status, headers = new Headers(), providerCo
   const contextCode = (provider === 'openai' || provider === 'chatgpt') && providerCode === 'context_length_exceeded';
   if (!upload && (contextCode || saysTooLong(status, text))) {
     return new ModelError(text, cause, { ...fields, code: 'toolong', retryable: false });
+  }
+  // Azure OpenAI: a prompt the content filter blocks is an HTTP 400 with `code: "content_filter"`, a refusal of that
+  // one prompt (like a declined reply), not of every later request
+  if (status === 400 && providerCode === 'content_filter' && !upload) {
+    return new ModelError(text, cause, { ...fields, code: 'declined', retryable: false });
+  }
+  // Bedrock's common-errors page lists `ThrottlingException` as HTTP 400 (the InvokeModel page says 429): both retry
+  if (provider === 'bedrock' && status === 400 && providerCode === 'ThrottlingException') {
+    return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });
+  }
+  // Bedrock's troubleshooting page: HTTP 403 `MPAgreementBeingCreated` is a Marketplace subscription still being
+  // processed, "Try again after 15 minutes". Its other 403 rows name no error type, so none is matched.
+  if (provider === 'bedrock' && status === 403 && providerCode === 'MPAgreementBeingCreated') {
+    return unreachableError(text, cause, { ...fields, retryAfterMs: MARKETPLACE_WAIT_MS });
   }
   if (status !== 400 && status !== 403 && status !== 413 && (!upload || busy(status)) && shouldRetry(status, headers)) {
     return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });
