@@ -63,6 +63,17 @@ verdict, and no criteria in your own words.
 >   or no named path, is blocker 10.
 > - Command parity: a public command has a typed name, catalog policy and coverage. Check the actual argument route,
 >   response and exit status instead of relying on the registry alone.
+> - Provider spec: a provider the tests can exercise is built to what the tests prove; every other provider is built
+>   to the exact published specification of its organization or developer. For every call to a model provider the
+>   diff adds or touches, and for each provider the app supports, open that provider's published API reference and
+>   compare the code with it: requests, tool calls
+>   (including parallel tool calls), structured output, streaming, error and cut-off signals, and rate limits. Link
+>   the pages. Read the provider adapters, not only the diff. Not having live access to the service is never a
+>   reason to skip this: the code is checked against the spec, not against a running service.
+> - Proven tools: when the change adds or changes a design (a command, a workflow, a provider adapter), compare the
+>   whole design with proven tools (commercial products, widely used open-source projects) and any prior-art notes
+>   in the pull request description, not only the diff with its plan. For a change with no design, write "n/a" in
+>   the table.
 >
 > A finding blocks the merge only when it is one of these:
 >
@@ -109,6 +120,12 @@ verdict, and no criteria in your own words.
 > 12. A caught error that is dropped or replaced with fixed text, or CLI output, an error or a log that loses the
 >     provider's name, the model id or the provider's exact error text. Only a UI screen may show a tidier message,
 >     and it still keeps the real error.
+> 13. Code that calls a model provider and does not match what the tests prove (a provider the tests can exercise)
+>     or that provider's published API reference (every other provider): a spec feature it ignores or a fallback
+>     used where the spec offers the native feature.
+> 14. A design that departs from proven tools with no recorded decision in docs/decisions.md.
+> 15. A review that skipped the spec check (no live access is not a reason) or has no table (below). A table row
+>     marked not a match is a finding under blocker 13 or 14, or a minor finding when neither applies.
 >
 > Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
 > follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.
@@ -122,7 +139,10 @@ verdict, and no criteria in your own words.
 >
 > Post the review on the pull request as a comment review, and follow the same no-attribution rule in it. List the
 > blockers first, each with how to reproduce it, then the minor findings to fix in this pull request, then the issues
-> you filed. End with "Blockers: none" or the count.
+> you filed. Then add a table with one row per provider call and per design compared: what the proven tool or the
+> spec does (with its source link), what our code does (file and line), and match or not. A change with no
+> provider call and no design gets a one-row "n/a" table. A review without the table is incomplete and does not
+> count. End with "Blockers: none" or the count.
 
 ## Rounds
 

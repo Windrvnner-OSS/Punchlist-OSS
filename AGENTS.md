@@ -147,6 +147,31 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   `scripts/check-attribution.mjs` (part of `npm run check`) enforces this for tracked files, the branch's commit
   messages and the identities of the branch's commits.
 
+## Code Review Rules
+
+Every review of a pull request, by any tool, applies these as well as the prompt in
+[docs/review-prompt.md](docs/review-prompt.md), which holds the full checklist and the blockers.
+
+### Provider spec
+
+- A provider the tests can exercise is built to what the tests prove. Every other provider is built to the exact
+  published specification of its organization or developer. The review checks the code that calls each supported
+  provider against that provider's published API reference, and links the pages. Compare requests, tool calls
+  (including parallel tool calls), structured output, streaming, error and cut-off signals, and rate limits. A spec
+  feature the code ignores, or a fallback used where the spec offers the native feature, blocks the merge. A
+  fallback is fine where the spec lacks the feature, with the page cited. Missing live access to a service is never
+  a reason to skip the check.
+
+### Proven tools
+
+- A change that adds or changes a design (a command, a workflow, a provider adapter) is compared as a whole with
+  proven tools, not only the diff with its plan. A departure with no recorded decision blocks the merge.
+
+### Review table
+
+- Every review ends with a table with three columns: what the proven tool or the spec does (with its source link),
+  what our code does (file and line), and match or not. A review without the table does not count.
+
 ## Secrets and the model key
 
 - The Claude API key for live tests lives only in the git-ignored `.env` file, as `PUNCHLIST_AI_KEY=…`. Never print
