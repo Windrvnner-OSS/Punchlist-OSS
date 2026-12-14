@@ -1,3 +1,4 @@
+import { callLog, wrapService } from '../../src/backend/callLog';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import type { Result } from '../../src/domain/result';
@@ -153,8 +154,9 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
   const trace: { dealId: string; reason: string; docs: string[] }[] = [];
   const announced: string[] = [];
   let nextId = 0;
+  const local = options.local as Mem | undefined;
   const ai = nodeAi({
-    service: svc,
+    service: local ? wrapService(svc, undefined, callLog(local)) : svc,
     docs,
     keeper,
     trace: (e) => trace.push(e),

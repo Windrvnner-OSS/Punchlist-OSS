@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { callLog, wrapService } from '../../src/backend/callLog';
-import { recordCallRejection, recordTransportRetry, withCall } from '../../src/backend/callTrace';
+import { recordCallRejection, recordTransportRetry, withCall, withCallReview } from '../../src/backend/callTrace';
 import { createGate } from '../../src/backend/modelGate';
 import { StandInService } from '../../src/backend/service';
 import { memoryFolder } from '../adapters/memoryFolder';
@@ -86,4 +86,16 @@ it('keeps credential retry diagnostics that arrive after the next attempt finish
   expect(log.read()).toMatchObject([{
     attempt: 2, errors: [expect.stringContaining('The provider rejected the credential')],
   }]);
+});
+
+it('publishes a background call that starts after its inherited review has finished', async () => {
+  const log = callLog(memoryFolder());
+  const service = wrapService(new StandInService(), createGate({ max: () => 1 }), log);
+  const start = Promise.withResolvers<void>();
+  const later = await withCallReview(async () => ({
+    call: start.promise.then(() => service.complete(request)),
+  }));
+  start.resolve();
+  await later.call;
+  expect(log.read()).toHaveLength(1);
 });

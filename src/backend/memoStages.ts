@@ -1,3 +1,5 @@
+import { replyOriginal, type OriginalReply } from './aiTrace';
+import { recordCallRejection, reviewedCall } from './callTrace';
 /** Model stages of the deal memo, with the backend's model and shared log paths supplied by the caller. */
 import { canonicalCited, plainCited, type Cited as CitedValue } from '../domain/citedValue';
 import { canonical } from '../domain/versions';
@@ -175,35 +177,36 @@ const rateLine = (finding: MemoFinding) => ({ id: finding.id, text: `(${finding.
 
 async function askMemoRows(key: 'ratings' | 'risks', ask: Ask, deps: Stages) {
   try {
-    const reply = await deps.askJson<Record<string, unknown>>(ask, [key]);
-    return { value: reply?.[key], cut: false };
+    const reply = await deps.askJson<Record<string, unknown> & { [replyOriginal]?: OriginalReply }>(ask, [key]);
+    return { value: reply?.[key], cut: false, raw: reply?.[replyOriginal]?.raw };
   } catch (error) {
     if (!isCutOff(error)) throw error;
     const raw = (error as { text?: string }).text ?? '';
     const rows = listOf(readJson(raw, [key], { tailFirst: true })?.[key]);
+    if (raw) recordCallRejection(error, raw);
     deps.keptFailure(`cut-off memo ${key}`, error);
-    return { value: unfinished(raw) ? rows.slice(0, -1) : rows, cut: true };
+    return { value: unfinished(raw) ? rows.slice(0, -1) : rows, cut: true, raw };
   }
 }
 
-async function ratePart(part: MemoFinding[], model: string, deps: Stages) {
+const ratePart = reviewedCall(async (part: MemoFinding[], model: string, deps: Stages) => {
   const ids = part.map((finding) => finding.id);
   const prompt = memoRatingsPrompt(control.memo, part.map(rateLine));
   const input = { kind: 'memoRatings', split: true, model, system: deps.jsonOnly,
     unusable: stageUnusable(ids, 'ratings'), prompt };
-  const { value: rows, cut } = await askMemoRows('ratings', input, deps);
+  const { value: rows, cut, raw } = await askMemoRows('ratings', input, deps);
   const got = new Map<number, Rating>();
   const { kept, rejected, unshown } = memoRatings(rows, new Set(ids));
-  if (rejected.length) deps.keptFailure('memo ratings', rejectedReply(model, JSON.stringify(rows),
+  if (rejected.length) deps.keptFailure('memo ratings', rejectedReply(model, raw ?? JSON.stringify(rows),
     rejectedMemoRows(rejected)));
   // A cut-off reply must still name only the findings in its part (#1162).
   if (unshown.length) {
-    deps.keptFailure('memo ratings', rejectedReply(model, JSON.stringify(rows), idsNotGiven(unshown) || true));
+    deps.keptFailure('memo ratings', rejectedReply(model, raw ?? JSON.stringify(rows), idsNotGiven(unshown) || true));
     return { got };
   }
   for (const row of kept) got.set(ids.indexOf(row.id), row.rating);
   return { got, ...(cut ? { cut: part.map((_, index) => index).filter((index) => !got.has(index)) } : {}) };
-}
+});
 
 function ratingsFromLog(open: MemoFinding[], log: MemoLine[]) {
   const ratings: Record<string, Rating> = {};
@@ -257,22 +260,22 @@ function mergeTitleReason(groups: RiskGroup[], shown: Set<string>): string | fal
   return echoed.size > 0 && `\n\nUse handles only in findings, not in titles. Remove ${[...echoed].join(', ')}.`;
 }
 
-async function groupPart(part: GroupInput[], model: string, deps: Stages, promptOf: GroupPrompt) {
+const groupPart = reviewedCall(async (part: GroupInput[], model: string, deps: Stages, promptOf: GroupPrompt) => {
   const shown = part.map(({ id }) => id);
   const prompt = promptOf(part, control.memo.riskTitleWords);
   const merge = promptOf === mergeGroupsPrompt;
   const input = { kind: 'memoGroups', model, system: deps.jsonOnly, split: true,
     unusable: stageUnusable(shown, 'risks', merge), prompt };
-  const { value, cut } = await askMemoRows('risks', input, deps);
+  const { value, cut, raw } = await askMemoRows('risks', input, deps);
   if (value === undefined && !cut) throw unreadBecause('The reply did not group the findings.');
   const { kept, rejected } = memoGrouping(value);
-  if (rejected.length) deps.keptFailure('summary groups', rejectedReply(model, JSON.stringify(value),
+  if (rejected.length) deps.keptFailure('summary groups', rejectedReply(model, raw ?? JSON.stringify(value),
     rejectedMemoRows(rejected)));
   const unusable = cut && (unshownIdsReason('', shown, groupingIds(value))
     || (merge && mergeTitleReason(kept, new Set(shown))));
-  if (unusable) deps.keptFailure('summary groups', rejectedReply(model, JSON.stringify(value), unusable));
+  if (unusable) deps.keptFailure('summary groups', rejectedReply(model, raw ?? JSON.stringify(value), unusable));
   return { ...placeGroups(shown, unusable ? [] : kept, cut), accepted: !unusable && rejected.length === 0 };
-}
+});
 
 function placeGroups(shown: string[], groups: RiskGroup[], cut: boolean) {
   const positions = new Map(shown.map((id, index) => [id, index]));

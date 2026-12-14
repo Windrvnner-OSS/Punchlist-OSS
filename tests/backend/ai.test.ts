@@ -1282,10 +1282,18 @@ describe('deal memo model replies', () => {
   it.each([
     ['empty', []],
   ])('falls back to the findings\' own words when the write-up is %s (#806)', async (_name, paragraphs) => {
-    const standIn = await setupMemoReplies([distributionRisk], (call) => citedRiskReply(call, paragraphs));
+    let rejected = '';
+    const standIn = await setupMemoReplies([distributionRisk], (call) => {
+      const reply = citedRiskReply(call, paragraphs);
+      rejected = JSON.stringify(reply);
+      return reply;
+    }, [], new Mem());
     const memo = val(await standIn.ai.memo!('d1'));
     expect(standIn.calls.filter(memoWrite).map(({ model }) => model)).toEqual(['standard', 'standard', 'thorough']);
     expect(memo.risks![0]).toEqual(distributionRisk);
+    expect(await standIn.ai.callLog({ step: 'memo' })).toContainEqual(expect.objectContaining({
+      replies: [rejected], errors: expect.arrayContaining([expect.stringContaining('The write-up was empty')]),
+    }));
   });
 });
 

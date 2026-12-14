@@ -222,7 +222,8 @@ import {
 import { checklistLiveFootprint } from './checklistLiveFootprint';
 import { createListedSend } from './listedSend';
 import {
-  aiFailures, aiRunLogs, askCheckBatches, dealOf, outsideCheckJob, traceCheckItems, traceCompletion, tracedAiEntries,
+  aiFailures, aiRunLogs, askCheckBatches, dealOf, outsideCheckJob, traceCheckItems, traceCompletion,
+  keepHeldChecklistReply, replyOriginal, type OriginalReply, trackChecklistReply, trackOriginalReply, tracedAiEntries,
 } from './aiTrace';
 import type { AiRuns } from '../ports/aiRuns';
 import type { ModelGate } from './modelGate';
@@ -968,7 +969,7 @@ export function nodeAi(o: AiOptions) {
    * question onto another point. A reply cut off, whether the service says so or its JSON is left open, keeps what
    * came before its last entry; a whole reply with a stray quote in it is read as whole. Any other error is thrown.
    */
-  async function askPhrase(model: string, points: PhrasePoint[]) {
+  const askPhrase = reviewedCall(async (model: string, points: PhrasePoint[]) => {
     const ids = points.map((x) => x.id);
     const unusable = phraseUnusable(ids);
     const prompt = phrasePrompt(points.map(phrasePromptLine));
@@ -984,7 +985,7 @@ export function nodeAi(o: AiOptions) {
     if (!reply?.items && asked.raw.trim()) keptFailure('unreadable reply', 'phrase', unreadReply(model, asked.raw));
     const got = phraseGot(phraseEntries(reply, ids), cut);
     return { got, cut, why: got.size ? '' : phraseWhy(cut, reply) };
-  }
+  });
   /** a `phrase` call's reply text, and whether the service said it was cut off; any other error is thrown */
   async function phraseText(ask: Ask): Promise<{ raw: string; cut: boolean }> {
     try {
@@ -1075,24 +1076,15 @@ export function nodeAi(o: AiOptions) {
     complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) },
       keys, kind);
 
-  /** Memo post-fit checks can refuse a parsed reply; keep its original text and the model that actually wrote it. */
-  const memoOriginal = Symbol('memo reply as received');
-  type MemoOriginal = { model: string; raw: string };
-  type DocumentReply = Record<string, unknown> & { paragraphs?: unknown; [memoOriginal]?: MemoOriginal };
-  const trackMemoReply = <T>(input: Ask, reply: T, raw: string): T => {
-    if ((input.kind === 'memoRisk' || input.kind === 'memoSummary') && reply && typeof reply === 'object') {
-      return { ...reply, [memoOriginal]: { model: input.model, raw } };
-    }
-    return reply;
-  };
-  const keptMemoReply = (kind: string, dealId: string, original: MemoOriginal | undefined, why: string) => {
+  type DocumentReply = Record<string, unknown> & { paragraphs?: unknown; [replyOriginal]?: OriginalReply };
+  const keptMemoReply = (kind: string, dealId: string, original: OriginalReply | undefined, why: string) => {
     if (original) keptFailure(kind, dealId, rejectedReply(original.model, original.raw, true, why));
   };
 
   function documentReply(value: DocumentReply, sent: Sent[]) {
-    const original = value[memoOriginal];
+    const original = value[replyOriginal];
     if (!original) return ok({ reply: value, sent });
-    const { [memoOriginal]: _, ...reply } = value;
+    const { [replyOriginal]: _, ...reply } = value;
     return ok({ reply, sent, original });
   }
 
@@ -1116,7 +1108,7 @@ export function nodeAi(o: AiOptions) {
     if (why.error) return null;
     const { raw } = read;
     // an unusable reply was kept by `complete`, try by try; one that is not JSON is kept here, with what repair gave
-    if (read.got) return trackMemoReply(input, read.got as T, raw);
+    if (read.got) return trackOriginalReply(input, read.got as T, raw);
     if (read.unusable) return unread(why, rejectedReply(input.model, undefined, read.unusable));
     // an empty reply was kept by `complete`, try by try
     if (!String(raw ?? '').trim()) return unread(why, emptyReply(input.model));
@@ -1159,7 +1151,7 @@ export function nodeAi(o: AiOptions) {
     });
     if (!said && fixed.got) {
       keptUnread(input, raw, undefined, 'unreadable reply (repaired)');
-      return trackMemoReply(input, fixed.got as T, fixed.raw);
+      return trackOriginalReply(input, fixed.got as T, fixed.raw);
     }
     keptUnread(input, raw);
     // An empty repair was already kept by `complete`.
@@ -1440,7 +1432,8 @@ export function nodeAi(o: AiOptions) {
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
   // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
-  type DescriptionReply = { summary?: unknown; keywords?: unknown; version?: unknown; date?: unknown };
+  type DescriptionReply = { summary?: unknown; keywords?: unknown; version?: unknown; date?: unknown;
+    [replyOriginal]?: OriginalReply };
 
   /** a description as a reply gave it, or null when it has no summary */
   function reviewOf(reply: DescriptionReply | null | undefined): Review | null {
@@ -1453,7 +1446,9 @@ export function nodeAi(o: AiOptions) {
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
    * when the service fails.
    */
-  async function review(dealId: string, doc: DocRecord, current: () => boolean): Promise<Review | null | undefined> {
+  const review = reviewedCall(async (
+    dealId: string, doc: DocRecord, current: () => boolean,
+  ): Promise<Review | null | undefined> => {
     const model = (await models()).fast;
     if (!current()) return null;
     const why: Why = {};
@@ -1468,9 +1463,11 @@ export function nodeAi(o: AiOptions) {
       : await reviewDocument(dealId, doc, model, current, response);
     if (reply === undefined) return;
     const description = reviewOf(reply);
-    if (reply && !description) unusedReply('describe', model, received ?? reply, 'No usable document summary');
+    if (reply && !description) unusedReply(
+      'describe', model, (reply as DescriptionReply)[replyOriginal]?.raw ?? received ?? reply, 'No usable document summary',
+    );
     return description;
-  }
+  });
 
   async function reviewDocument(
     dealId: string, doc: DocRecord, model: string, current: () => boolean, response: { why: Why; unusable: Unusable },
@@ -1567,8 +1564,8 @@ export function nodeAi(o: AiOptions) {
               const reply = await complete({ kind: 'family', model, system: JSON_ONLY, prompt });
               return { text: reply.raw };
             },
-            recordInvented: (handle) =>
-              keptFailure('family slice', dealId, new Error(`Unknown family handle ${handle}`)),
+            recordInvented: (handle, raw) =>
+              keptFailure('family slice', dealId, rejectedReply(model, raw, true, `Unknown family handle ${handle}`)),
           };
         },
       }, (journal) => familyView(dealId, journal)).then(() => void familyRest.succeeded(dealId), (error) => {
@@ -2265,7 +2262,7 @@ export function nodeAi(o: AiOptions) {
     { page, shared, comparisonNotices, required }: {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
     } = {},
-  ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: MemoOriginal }>> {
+  ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: OriginalReply }>> {
     const ranges = documentRanges(kind, deals, prepareWorkbook);
     const keys = readReplyKeys(kind, shape, again?.cited);
     const shown = again?.shown ?? idsOfPage(page, ask);
@@ -2314,8 +2311,8 @@ export function nodeAi(o: AiOptions) {
       ? `it is longer than ${control.memo.summaryWords} words: shorten it to fit without omitting unresolved risks`
       : 'it is empty: write it again with facts only';
     let kept: string[] = [];
-    const logged = new Set<MemoOriginal>();
-    const usable = (reply: DocumentReply | null, original = reply?.[memoOriginal]) => {
+    const logged = new Set<OriginalReply>();
+    const usable = (reply: DocumentReply | null, original = reply?.[replyOriginal]) => {
       const paragraphs = parasOf(reply);
       if (paragraphs.length) kept = paragraphs;
       const words = paragraphs.join(' ').match(/\S+/g)?.length ?? 0;
@@ -2545,10 +2542,10 @@ export function nodeAi(o: AiOptions) {
   /** the party label of each cited place that found its document (party scoping) */
   const labelsFor = (cited: unknown, sent: Sent[], unplaced?: number[]) => citedLabels(cited, sent, where, unplaced);
   /** `check`, listing fewer tracked changes while a refusal as too long can be met that way (#1381) */
-  const checkHandful = (
+  const checkHandful = reviewedCall((
     items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
-  ) => withFewerChanges((share) => check(items, sent, { ...options, share }, planned, ledger));
+  ) => withFewerChanges((share) => check(items, sent, { ...options, share }, planned, ledger)));
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
   async function askChecklistRows(asked: Ask, fix: boolean, contract: RangeReply) {
     const why: Why = {};
@@ -2560,7 +2557,7 @@ export function nodeAi(o: AiOptions) {
     } catch (error) {
       if (!isCutOff(error)) throw error;
       const cut = error as { text?: string; partial?: { items?: unknown } | null };
-      return { reply: cut.partial ?? null, cut: true, cutText: cut.text };
+      return { reply: trackChecklistReply(cut.partial ?? null, asked.model, cut.text), cut: true, cutText: cut.text };
     }
   }
 
@@ -2943,9 +2940,9 @@ export function nodeAi(o: AiOptions) {
         summaryEvidence: () => o.docs.records(dealId).map(({ docId, hash }) => [docId, hash]).sort(),
         rateable: (findings) =>
           memoEvidenceAvailable(o.docs, dealId, findings, missingSource, notice, cleanOf(dealId)),
-        readSummary: (prompt, facts, explicit, parasOf) =>
-          readMemoSummary(dealId, tiers, prompt, facts, explicit, parasOf, notice),
-        writeUp: async (group, findings, ids) => {
+        readSummary: reviewedCall((prompt, facts, explicit, parasOf) =>
+          readMemoSummary(dealId, tiers, prompt, facts, explicit, parasOf, notice)),
+        writeUp: reviewedCall(async (group, findings, ids) => {
           const prompt = riskWriteUpPrompt(group.rating, control.memo, findings, control.memo.riskWords);
           const options = memoRiskReadOptions(tiers.thorough, ids, fit);
           const sourceIds = memoSourceIds(findings);
@@ -2967,7 +2964,7 @@ export function nodeAi(o: AiOptions) {
           }
           return fitMemoRisk(group, result.value, ids, fitConfirmed,
             (why) => keptMemoReply('memo write-up', dealId, result.value.original, why));
-        },
+        }),
       });
       if (!staged.ok) return staged;
       const memo = await memoWithPresentSources(o.docs.confirmPresent, missingSource, dealId, staged.value);
@@ -2986,7 +2983,7 @@ export function nodeAi(o: AiOptions) {
       const prompt = addressesPrompt(i.question, i.answer, control.limits.whyWords);
       const keys = ['verdict', 'why'];
       const wrong = '"verdict" is not "yes", "partly" or "no"';
-      let reply: { verdict?: unknown; why?: unknown } | null;
+      let reply: (DocumentReply & { verdict?: unknown }) | null;
       const refusal: Why = {};
       let model: string;
       try {
@@ -2997,7 +2994,8 @@ export function nodeAi(o: AiOptions) {
       const verdict = verdictOf(reply);
       if (!verdict) {
         const notAVerdict = '"verdict" was not "yes", "partly" or "no".';
-        return unusableFailure(refusal.error ?? unusedReply('addresses', model, reply, notAVerdict));
+        return unusableFailure(refusal.error ??
+          unusedReply('addresses', model, reply?.[replyOriginal]?.raw ?? reply, notAVerdict));
       }
       // the card shows the line as the model wrote it
       return ok({ verdict, why: modelProse(reply, 'why')[0] ?? '' });
@@ -3170,7 +3168,7 @@ export function nodeAi(o: AiOptions) {
       let answered = false, stop: 'unreachable' | 'failed' | null = null;
       const lost = new LostItems();
       const refusals = new Refusals((places) => tokensOf(places.map(text).join('\n')));
-      const ask = async (part: Compare, halves: number): Promise<void> => {
+      const ask = reviewedCall(async (part: Compare, halves: number): Promise<void> => {
         if (stop) return lost.lose(part.mine, stop);     // a half begun after another part's service error
         const { mine } = part; const shown = [...mine, ...part.rest];
         const cutIt = () => askCut(part, (each) => ask(each, halves), lost);
@@ -3225,7 +3223,7 @@ export function nodeAi(o: AiOptions) {
             out.push({ ...pair, why: modelProse(p, 'why')[0] ?? '' });
           }
         }
-      };
+      });
       const next = await pullParts(parts, (part) => ask(part, 3), () => !stop);
       const stopped = stop as 'unreachable' | 'failed' | null;
       loseUnaskedComparisons(lost, parts.slice(next), stopped);
@@ -3799,10 +3797,7 @@ export function nodeAi(o: AiOptions) {
           readFor.delete(id);
           receipt?.delete(id);
           const original = redo?.get(id);
-          if (original) {
-            keptFailure('rejected checklist reply', dealId,
-              rejectedReply(model, JSON.stringify(original.said), true, original.why));
-          }
+          if (original) keepHeldChecklistReply(o, clock, dealId, model, original);
           return false;
         });
         rememberChecklistRead({
@@ -4393,7 +4388,7 @@ export function nodeAi(o: AiOptions) {
   ): Promise<PartReply<DocRecord[] | null> | undefined> {
     const findings = these.flatMap((t) => (t.finding ? [t.finding] : []));
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
-    const { asked, present, lastReply } = await askCombinedRanges(
+    const { asked, present, lastReply, impactText } = await askCombinedRanges(
       workbook, attached, model, (source) => affectsPrompt(attached.dealId, part, findings, items, source),
       part, keptFailure,
     );
@@ -4401,7 +4396,7 @@ export function nodeAi(o: AiOptions) {
     const { reply, cut } = asked;
     // A cut reply is kept as received. An unparseable reply has already been logged by askJson.
     const arrived = asked.text ?? lastReply;
-    const lists = combinedAffectsLists(reply ?? {}, cut, model, arrived, keptRejection);
+    const lists = combinedAffectsLists(reply ?? {}, cut, model, arrived, impactText, keptRejection);
     const open = await saveDescriptions(attached, asked.preparation, lists?.descriptions ?? []);
     // A cutoff before the descriptions is not a description attempt.
     if (!cut || (reply && 'descriptions' in reply)) {
@@ -4415,7 +4410,7 @@ export function nodeAi(o: AiOptions) {
     if (shownOnly(whole, these, part)) return affectedPart(present, these, whole, impactCut);
     // the impact named what was not shown: kept with the reply and why, before it is asked again without the files
     const named = idsNotGiven(unknownInPairs(whole, these.map((t) => t.id), part.map((r) => r.docId)));
-    keptRejection('rejected reply', 'affects', model, arrived ?? JSON.stringify(reply), named || true);
+    keptRejection('rejected reply', 'affects', model, impactText ?? arrived ?? JSON.stringify(reply), named || true);
     attached.refused = named || undefined;
     return undefined;
   }
@@ -4479,9 +4474,9 @@ export function nodeAi(o: AiOptions) {
    * Run `run` with the files of the arrivals that can be described, sent once. They are held while it runs, so no
    * other describe call is made for them; one the reply gave no usable description for is a failed try.
    */
-  async function withDescribed<T>(
+  const withDescribed = reviewedCall(async <T>(
     dealId: string, part: DocRecord[], model: string, run: (attached?: Attached) => Promise<T>,
-  ): Promise<T> {
+  ): Promise<T> => {
     const docs = await describable(dealId, part);
     if (!docs.length) return run();
     try {
@@ -4497,7 +4492,7 @@ export function nodeAi(o: AiOptions) {
       await release(dealId, docs.map((r) => descriptionClaim(r.docId)))
         .catch((error) => noted(error, 'releasing description claims'));
     }
-  }
+  });
   /** the files of `docs` put in the store, or undefined when none could be (their descriptions wait for a read) */
   async function attach(
     dealId: string, docs: DocRecord[], share: ChangeShare, model: string,

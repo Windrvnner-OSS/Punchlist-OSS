@@ -17,6 +17,7 @@ export interface CallContext {
 type RunContext = Omit<CallContext, 'attempt'>;
 type Save = (entry: CallEntry) => void;
 type Reviewed = { entry: CallEntry; save: Save };
+type ReviewScope = { pending?: Reviewed[]; parent?: ReviewScope };
 interface CallError {
   code?: unknown;
   status?: unknown;
@@ -38,7 +39,7 @@ export const withCallPriority = <T>(interactive: boolean, go: () => T): T => pri
 const runs = new AsyncLocalStorage<RunContext>();
 const logical = new AsyncLocalStorage<Trace>();
 const transport = new AsyncLocalStorage<CallEntry>();
-const reviews = new AsyncLocalStorage<Reviewed[]>();
+const reviews = new AsyncLocalStorage<ReviewScope>();
 const returnedReplies = new WeakMap<CallEntry, string>();
 const diagnostics = new WeakMap<CallEntry, Promise<void>[]>();
 
@@ -105,8 +106,14 @@ export function callContext(operation: CallEntry['gen_ai.operation.name']): Call
 /** Read the current queue priority, if one is established. */
 export const interactiveCall = () => priority.getStore();
 
+function pendingReview(): Reviewed[] | undefined {
+  let scope = reviews.getStore();
+  while (scope && !scope.pending) scope = scope.parent;
+  return scope?.pending;
+}
+
 function publish(entry: CallEntry, save: Save): void {
-  const pending = reviews.getStore();
+  const pending = pendingReview();
   if (pending) {
     pending.push({ entry, save });
     return;
@@ -118,12 +125,18 @@ function publish(entry: CallEntry, save: Save): void {
 
 /** Keep the calls distinct while an agent's completed answer is still awaiting its caller's verdict. */
 export async function withCallReview<T>(go: () => Promise<T>): Promise<T> {
-  const pending: Reviewed[] = [];
+  const scope: ReviewScope = { pending: [], parent: reviews.getStore() };
   try {
-    return await reviews.run(pending, go);
+    return await reviews.run(scope, go);
   } finally {
-    for (const { entry, save } of pending) publish(entry, save);
+    publishReview(scope);
   }
+}
+
+function publishReview(scope: ReviewScope): void {
+  const pending = scope.pending ?? [];
+  scope.pending = undefined;
+  for (const { entry, save } of pending) publish(entry, save);
 }
 
 /** Collect one logical row and publish it after all attempts finish. */
@@ -177,7 +190,7 @@ function mergeAttempt(first: CallEntry, entry: CallEntry): void {
 export const withTransportTrace = <T>(entry: CallEntry, go: () => T): T => transport.run(entry, go);
 
 /** Keep the provider error and any rejected reply on the row. */
-export function recordCallError(entry: CallEntry, error: unknown): void {
+export function recordCallError(entry: CallEntry, error: unknown, keepReply = true): void {
   const detail = error as CallError | null;
   entry['error.type'] = String(detail?.code ?? detail?.status ?? detail?.name ?? 'Error');
   entry.errors.push(errorText(error));
@@ -185,7 +198,7 @@ export function recordCallError(entry: CallEntry, error: unknown): void {
     entry.errors.push(detail.reason);
   }
   const reply = detail?.reply ?? detail?.text;
-  if (typeof reply === 'string') entry.replies.push(reply);
+  if (keepReply && typeof reply === 'string') entry.replies.push(reply);
 }
 
 /** Count and record a connector retry on the active invocation. */
@@ -202,14 +215,28 @@ export function rememberCallReply(entry: CallEntry, result: unknown): void {
   if (text !== undefined) returnedReplies.set(entry, text);
 }
 
+function matchingReply(pending: Reviewed[] | undefined, reply: string): CallEntry | undefined {
+  return pending?.filter(({ entry }) => returnedReplies.get(entry) === reply || entry.replies.includes(reply))
+    .at(-1)?.entry;
+}
+
+function rejectOnRow(entry: CallEntry, error: unknown, reply: string, duringAttempts = false): void {
+  recordCallError(entry, error, duringAttempts);
+  if (entry.replies.at(-1) !== reply) entry.replies.push(reply);
+}
+
+/** Bind a later verdict to this reply while its row is still awaiting review. */
+export function captureCallRejection(reply: string): ((error: unknown) => void) | undefined {
+  const entry = pendingReview()?.at(-1)?.entry;
+  return entry && ((error) => rejectOnRow(entry, error, reply));
+}
+
 /** Record an unusable reply discovered above the connector. */
 export function recordCallRejection(error: unknown, reply: string): void {
-  const pending = reviews.getStore();
-  const matching = pending?.filter(({ entry }) => returnedReplies.get(entry) === reply).at(-1);
-  const entry = logical.getStore()?.entry ?? matching?.entry ?? pending?.at(-1)?.entry;
-  if (!entry) return;
-  recordCallError(entry, error);
-  if (entry.replies.at(-1) !== reply) entry.replies.push(reply);
+  const pending = pendingReview();
+  const active = logical.getStore()?.entry;
+  const entry = active ?? matchingReply(pending, reply) ?? pending?.at(-1)?.entry;
+  if (entry) rejectOnRow(entry, error, reply, !!active);
 }
 
 /** Publish attempts after the reader has accepted or rejected the reply. */

@@ -4,14 +4,17 @@ import type { AiRuns } from '../ports/aiRuns';
 import type { CallFilter } from '../ports/calls';
 import { checkBatch, type BatchResult } from './agentCheck';
 import type { AiOptions } from './ai';
-import { keepFailure } from './aiFailure';
+import { keepFailure, rejectedReply } from './aiFailure';
 import { askInOrder } from './askInOrder';
 import { callLog } from './callLog';
-import { tracedCommand, traceFailures, traceModelCall, withCallRun, withCallSubject } from './callTrace';
+import {
+  captureCallRejection, reviewedCall, tracedCommand, traceFailures, traceModelCall, withCallRun, withCallSubject,
+} from './callTrace';
 import { checklistRun } from './checklistRunState';
 import { withFenceCodes } from './fenceCodes';
 import { jobsFor, outsideModelJob } from './jobRunner';
 import type { ModelGate } from './modelGate';
+import { rangeOnly } from './rangeRequests';
 import { withHostStop, withoutSignInRequest } from './signInToken';
 import { usageRecorder, usageWhenOn } from './usageRecorder';
 
@@ -75,7 +78,7 @@ type AsRun = ReturnType<typeof aiRunLogs>['asRun'];
 export function tracedAiEntries(service: Omit<AiService, keyof AiRuns>, asRun: AsRun) {
   return {
     // These commands ask models without writing separate run totals to the usage log.
-    addresses: tracedCommand('addresses', service.addresses!),
+    addresses: tracedCommand('addresses', reviewedCall(service.addresses!)),
     askedAlready: tracedCommand('askedAlready', service.askedAlready!),
     suggestQuestion: tracedCommand('suggestQuestion', service.suggestQuestion!),
     reword: tracedCommand('reword', service.reword!),
@@ -101,4 +104,50 @@ export function askCheckBatches<P extends Parameters<typeof checkBatch>[1]>(
   gate?: ModelGate,
 ): Promise<void> {
   return askInOrder(parts, traceCheckItems((part: P) => checkBatch(run, part)), place, gate);
+}
+
+/** Retain original text for readers that validate a parsed reply after the JSON reader returns. */
+export const replyOriginal = Symbol('model reply as received');
+export type OriginalReply = { model: string; raw: string };
+
+export function trackOriginalReply<T>({ kind, model }: { kind: string; model: string }, reply: T, raw: string): T {
+  if (kind === 'check' || kind === 'glance') return trackChecklistReply(reply, model, raw);
+  if (!reply || typeof reply !== 'object') return reply;
+  // A range-only description follow-up carries forward the previous summary and its original reply.
+  if (kind === 'describe' && rangeOnly(reply as Record<string, unknown>)) return reply;
+  const tracksOriginal = kind === 'describe' || kind === 'memoRisk' || kind === 'memoSummary' || kind === 'memoRatings'
+    || kind === 'memoGroups' || kind === 'addresses';
+  return tracksOriginal
+    ? { ...reply, [replyOriginal]: { model, raw } }
+    : reply;
+}
+
+type ChecklistReplyDiagnostic = { model: string; reject: (error: unknown) => void };
+const checklistReplyDiagnostic = Symbol('checklist reply diagnostic');
+const checklistRows = new WeakMap<object, ChecklistReplyDiagnostic>();
+
+/** Capture the checklist call before a send-back or another range can become the most recent reply. */
+export function trackChecklistReply<T>(reply: T, model: string, raw: string | undefined): T {
+  if (raw === undefined || !reply || typeof reply !== 'object') return reply;
+  const reject = captureCallRejection(raw);
+  return reject ? { ...reply, [checklistReplyDiagnostic]: { model, reject } } : reply;
+}
+
+/** A held correction can refer to a row from any range of the original reply. */
+export function traceChecklistReplyRows(reply: object, rows: Record<string, unknown>[]): void {
+  const detail = (reply as { [checklistReplyDiagnostic]?: ChecklistReplyDiagnostic })[checklistReplyDiagnostic];
+  if (!detail) return;
+  for (const row of rows) {
+    if (row && typeof row === 'object' && !checklistRows.has(row)) checklistRows.set(row, detail);
+  }
+}
+
+export function keepHeldChecklistReply(
+  options: Pick<AiOptions, 'failures'>, clock: () => string, dealId: string, model: string,
+  { said, why }: { why: string; said?: unknown },
+): void {
+  const original = said && typeof said === 'object' ? checklistRows.get(said) : undefined;
+  const error = rejectedReply(original?.model ?? model, JSON.stringify(said), true, why);
+  original?.reject(error);
+  keepFailure(options.failures, 'rejected checklist reply', dealId, error, clock());
 }

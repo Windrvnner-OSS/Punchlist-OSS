@@ -1,3 +1,4 @@
+import { reviewedCall } from './callTrace';
 import { errorText, fail } from '../domain/result';
 import type { Ask } from './agentKit';
 import { readJson } from './lenient';
@@ -40,9 +41,9 @@ export function issuesListReplies(
     return rows;
   }
 
-  async function askIssueSort(
+  const askIssueSort = reviewedCall(async (
     input: IssueAsk, unusable: (text: string) => boolean | string,
-  ): Promise<SortedIssuePoint[]> {
+  ): Promise<SortedIssuePoint[]> => {
     try {
       return await askIssueArray<SortedIssuePoint>({ ...input, unusable }, 'points');
     } catch (error) {
@@ -62,7 +63,7 @@ export function issuesListReplies(
       kept((error as IssueCutoff).text ?? prefix, why, input.model);
       return [];
     }
-  }
+  });
 
   return { askIssueArray, askIssueSort };
 }
