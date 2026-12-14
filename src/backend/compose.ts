@@ -156,6 +156,8 @@ export function composeBackend(o: BackendOptions): Backend {
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
+    // a PC that has indexed a deal can take over a round another PC left on it; indexing starts no check
+    onIndexed: (dealId) => ai.indexedHere(dealId),
     stopping: stopping.signal,
   });
   ai = nodeAi({

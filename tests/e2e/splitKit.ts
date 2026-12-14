@@ -224,8 +224,6 @@ async function indexPair(A: PcApp, B: PcApp, dealId: string, net: Pair['net'], o
   await indexPc(A, dealId, 'the office to index');
   net.now();
   if (!one) await indexPc(B, dealId, 'the laptop to index');
-  // Indexing starts no check; these tests of shared rounds run the first pass a person's command would, once.
-  await Promise.all([startFirstPass(A, dealId), ...(one ? [] : [startFirstPass(B, dealId)])]);
   await A.backend.idle();
   await B.backend.idle();
   net.now();
@@ -237,11 +235,6 @@ async function indexPair(A: PcApp, B: PcApp, dealId: string, net: Pair['net'], o
 async function indexPc(pc: PcApp, dealId: string, what: string) {
   await startIndexing(pc.store, dealId, pc.store.get().deals[dealId].folders);
   await untilIndexed(pc, dealId, undefined, what);
-}
-
-function startFirstPass(pc: PcApp, dealId: string) {
-  const ai = pc.backend.ai as unknown as { firstPass(dealId: string): Promise<unknown> };
-  return ai.firstPass(dealId).catch((error) => noted(error, 'a failure this test lets happen'));
 }
 
 function waitForLaptop(svc: Model, script: Script | undefined, syncDir: string, dealId: string, laptopId: string) {

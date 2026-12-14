@@ -321,9 +321,8 @@ export function followDeals(store: Store): () => void {
 
 /**
  * What the app does about indexing as it opens: once the store has started, follow the deals (followDeals) and watch every
- * deal whose indexing had not finished, so it picks up where it stopped and the first pass follows. Ready deals also
- * pick up a key information lookup missed before shutdown. The first start can
- * fail (the backend cannot be reached, or another fault) and a later one succeed, through Retry or the store's own retries;
+ * deal whose indexing had not finished, so it picks up where it stopped. Indexing starts no lookup and no check.
+ * The first start can fail (the backend cannot be reached, or another fault) and a later one succeed, through Retry or the store's own retries;
  * whichever start succeeds runs this, once. Call once, before `store.boot()`; returns the function that stops it.
  */
 export function pickUpIndexing(store: Store): () => void {

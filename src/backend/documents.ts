@@ -187,7 +187,7 @@ export interface DocumentsOptions {
   /** the same, read at once; null when the deal cannot be read. A document in none of them is left out of checks and questions */
   foldersNow?: (dealId: string) => string[] | null;
   keeper: StoreKeeper;
-  /** Test hook: called when a deal's folders have all been indexed. The app starts nothing from it. */
+  /** Called when a run indexes a deal's folders. The app starts no check from it. */
   onIndexed?: (dealId: string) => void;
   /** this PC's index of every word in each document; without it documents are found by their most-used words only */
   index?: WordIndex;
@@ -1347,7 +1347,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       bytes: tally.bytes, started, readMs: tally.readMs, workMs, atOnce,
     });
     noteTiming(dealId, job.timing);
-    // Test hook: a run started by a look that found nothing new and nothing gone reports nothing
+    // a run started by a look that found nothing new and nothing gone reports nothing
     job.done = true; if (!job.again || told.size) o.onIndexed?.(dealId);
   }
 
