@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { expectOk } from '../expectOk';
-import { inlineTools, nativeTools, toolSpecs } from '../../src/backend/agentPrompts';
+import { inlineTools, toolSpecs } from '../../src/backend/agentPrompts';
 import { nodeAi, type AiOptions } from '../../src/backend/ai';
 import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -57,7 +57,8 @@ const chat = () => Array.from({ length: 1_000 }, (_v, i) => [
 
 const ask = (message: string, history: ReturnType<typeof chat>) =>
   ({ dealId: 'd1', message, history, model: 'standard' });
-const seek = (what: string, page?: number) => ({ tool: 'search', what, query: 'step-in rights', ...(page ? { page } : {}) });
+const seek = (what: string, page?: number) =>
+  ({ tool: 'search', what, query: 'step-in rights', ...(page ? { page } : {}) });
 const calls = (...tools: object[]) => (_c: Call, n: number) => tools[n - 1] ?? answer;
 const result = (turns: Call[], n: number) => {
   const prompt = turns[n - 1].prompt;
@@ -72,7 +73,6 @@ describe('searching the chat itself', () => {
     expect(JSON.stringify(withChat)).toContain('"chat"');
     expect(inlineTools(8)).not.toContain('"chat"');
     expect(inlineTools(8, false, false, true, true)).toContain('"chat"');
-    expect(nativeTools()).toBeTruthy();
   });
 
   it('finds the matching earlier messages among 2,000, fenced, with the assistant\'s replies as data', async () => {
@@ -82,7 +82,9 @@ describe('searching the chat itself', () => {
     expect(found).toContain('Do the lenders hold step-in rights (7)?');
     expect(found).toContain('Step-in rights sit in clause 107.');
     expect(found).not.toContain('Provide permit 12');
-    expect(found).toMatch(/BEGIN DOCUMENT TEXT[\s\S]*Assistant: Step-in rights sit in clause 7\.[\s\S]*END DOCUMENT TEXT/);
+    expect(found).toMatch(
+      /BEGIN DOCUMENT TEXT[\s\S]*Assistant: Step-in rights sit in clause 7\.[\s\S]*END DOCUMENT TEXT/,
+    );
   });
 
   it('pages the results like any other search', async () => {
@@ -90,6 +92,20 @@ describe('searching the chat itself', () => {
     expectOk(await s.ai.answer(ask('What did we say about step-in?', chat())));
     expect(result(s.turns, 2)).toContain('Page 1 of 1.');
     expect(result(s.turns, 3)).toMatch(/no page 2/);
+  });
+
+  it('pages many matches, 25 a page, and ranks the rare match first', async () => {
+    const many = Array.from({ length: 30 }, (_v, i) => [
+      { role: 'me' as const, text: `Is there a step-in right? ${i}` },
+      { role: 'ai' as const, text: `Yes, number ${i}.` },
+    ]).flat();
+    const rare = { role: 'me' as const, text: 'Step-in rights step-in rights step-in rights are the only topic here' };
+    const s = setup(calls(seek('chat'), seek('chat', 2)));
+    expectOk(await s.ai.answer(ask('What did we say about step-in?', [...many, rare])));
+    const first = result(s.turns, 2);
+    expect(first).toContain('Page 1 of 2.');
+    expect(first.indexOf('are the only topic here')).toBeLessThan(first.indexOf('Is there a step-in right?'));
+    expect(result(s.turns, 3)).toContain('Page 2 of 2.');
   });
 
   it('is left out of a search of everything', async () => {

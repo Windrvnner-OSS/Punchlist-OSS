@@ -409,8 +409,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   a service that compacts conversations on its own side (the Claude API and Bedrock, and the Responses API on OpenAI
   and Azure), that service compacts a long chat. On any other service, a chat past `limits.compactAt` is cut to a
   summary of its older requests made by the fast model, followed by the most recent `limits.chatKeepPercent` of its
-  messages as written. A summary that cannot be made fails the answer. The full chat stays saved, and the model can
-  search it with the `chat` target of the search tool.
+  messages as written. A summary that cannot be made fails the answer. The summary is made again for each question,
+  and a service that compacts itself is also sent a summary first when the chat passes
+  `limits.compactShare` of its input limit. A model that refuses compaction shows its provider's error unchanged.
+  Vertex and gateways (open-source servers) take the summary. The full chat stays saved, and the model can search it
+  with the `chat` target of the search tool.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any

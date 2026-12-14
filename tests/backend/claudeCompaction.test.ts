@@ -108,11 +108,14 @@ describe('a new chat conversation on Bedrock', () => {
 });
 
 describe('a compaction block in a reply', () => {
-  it('is kept as returned and sent back unmodified with the next turn, and the held tokens are the last iteration’s', async () => {
-    const sent: { messages: { content: unknown }[] }[] = [];
+  it('is kept as returned and sent back unmodified, and the held tokens are the last iteration’s', async () => {
+    const sent: { messages: { content: unknown }[]; context_management?: unknown }[] = [];
+    const betas: (string | null)[] = [];
     const replies = [
       {
-        content: [{ type: 'compaction', content: 'A summary.', encrypted_content: 'opaque' }, { type: 'text', text: 'ok' }],
+        content: [
+          { type: 'compaction', content: 'A summary.', encrypted_content: 'opaque' }, { type: 'text', text: 'ok' },
+        ],
         usage: {
           input_tokens: 2_000, output_tokens: 100,
           iterations: [
@@ -125,14 +128,20 @@ describe('a compaction block in a reply', () => {
     ];
     const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
       sent.push(JSON.parse(String(init?.body)));
-      return Response.json({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', ...replies.shift()! });
+      betas.push(new Headers(init?.headers).get('anthropic-beta'));
+      const message = { id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn' };
+      return Response.json({ ...message, ...replies.shift()! });
     }) as typeof globalThis.fetch;
     const service = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
     const used: { input: number; output: number }[] = [];
-    const first = await service.converse!({ model: 'fast', prompt: 'a', earlier, compactAt: 125_000 }, (u) => used.push(u as never));
+    const start = { model: 'fast', prompt: 'a', earlier, compactAt: 125_000 };
+    const first = await service.converse!(start, (u) => used.push(u as never));
     expect(first.tokens).toBe(2_100);
     expect(used.reduce((sum, u) => sum + u.input + u.output, 0)).toBe(93_000);   // billed: every iteration
     await service.converse!({ model: 'fast', prompt: 'b', conversation: first.conversation });
+    // the API refuses a request holding a compaction block unless it carries the edit and the beta (a 400)
+    expect(sent[1].context_management).toEqual(sent[0].context_management);
+    expect(betas[1]).toBe('compact-2026-01-12');
     const assistant = sent[1].messages.find((m) => Array.isArray(m.content)
       && m.content.some((b: { type: string }) => b.type === 'compaction'));
     expect(assistant!.content).toEqual([

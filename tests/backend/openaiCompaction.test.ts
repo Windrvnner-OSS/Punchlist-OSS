@@ -8,7 +8,9 @@ import { fakeServer } from './openaiStandIn';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const service = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) =>
-  openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
+  openAiService({
+    base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more,
+  });
 const earlier = [
   { role: 'me' as const, text: 'What is the lock-up?' },
   { role: 'ai' as const, text: 'It is 1.25x.' },
@@ -23,11 +25,13 @@ describe('seededInput and compactionField', () => {
   });
 
   it('names the threshold in the shape the Responses API documents', () => {
-    expect(compactionField(125_000)).toEqual({ context_management: [{ type: 'compaction', compact_threshold: 125_000 }] });
+    expect(compactionField(125_000)).toEqual({
+      context_management: [{ type: 'compaction', compact_threshold: 125_000 }],
+    });
   });
 });
 
-describe.each([undefined, 'azure', 'gateway'] as const)('a new chat conversation on the Responses API (route %s)', (route) => {
+describe.each([undefined, 'azure'] as const)('a new chat conversation on the Responses API (route %s)', (route) => {
   const base = route ? { route } : {};
   const start = async (input: object) => {
     const api = fakeServer({ replies: [{ text: 'ok' }] });
@@ -50,7 +54,7 @@ describe.each([undefined, 'azure', 'gateway'] as const)('a new chat conversation
 });
 
 describe('a conversation carried on', () => {
-  it('sends only the new message, naming the last response, with nothing pruned', async () => {
+  it('sends only the new message, naming the last response, with nothing pruned, and the same compaction', async () => {
     const api = fakeServer({ replies: [{ text: 'one' }, { text: 'two' }] });
     const s = service(api);
     const first = await s.converse!({ model: 'standard', prompt: 'a', earlier, compactAt: 125_000 });
@@ -58,15 +62,18 @@ describe('a conversation carried on', () => {
     const second = api.sent[1].body as { previous_response_id: string; input: unknown[]; context_management?: unknown };
     expect(second.previous_response_id).toBe(first.conversation);
     expect(second.input).toEqual([{ role: 'user', content: [{ type: 'input_text', text: 'b' }] }]);
-    expect(second.context_management).toBeUndefined();
+    // each request of the chain carries the threshold, as the guide's chained requests do
+    expect(second.context_management).toEqual([{ type: 'compaction', compact_threshold: 125_000 }]);
   });
 });
 
 describe('which routes compact on the server’s side', () => {
-  it('the Responses API does; chat completions and the ChatGPT account route take the app’s summary', () => {
+  it('OpenAI and Azure Responses do; gateways, chat completions and the ChatGPT route take the app’s summary', () => {
     const api = fakeServer({});
     expect(service(api).compaction).toBe('server');
     expect(service(api, { route: 'azure' } as never).compaction).toBe('server');
+    // open-source servers
+    expect(service(api, { route: 'gateway' } as never).compaction).toBeUndefined();
     expect(service(api, { api: 'chat' }).compaction).toBeUndefined();
     expect(service(api, { route: 'chatgpt' } as never).compaction).toBeUndefined();
   });

@@ -43,7 +43,8 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     list: documents.list,
     remove: documents.remove,
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
-    // Bedrock documents compaction on InvokeModel; Google's Claude page names none for Vertex
+    // Bedrock documents compaction on InvokeModel (AWS user guide, claude-messages-compaction); Anthropic's compaction
+    // page lists Google Cloud but no Google page gives its request shape, so Vertex takes the app summary
     compaction: o.route.provider === 'bedrock' ? 'server' as const : undefined,
     messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
       const { model, ...payload } = input;

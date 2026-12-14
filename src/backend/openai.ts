@@ -256,6 +256,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions
   const pending = new Map<string, string[]>();                                      // a response's id → the tools it called, still to be answered
+  /** a response's id → the compaction threshold its conversation was started with; every later request carries it */
+  const thresholds = new Map<string, number>();
   /** the tools a response called, asked of the server when this PC did not make it (the conversation began on another PC, or before a restart) */
   async function calledIn(id: string): Promise<string[]> {
     try {
@@ -321,8 +323,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
-    // the Responses API compacts a long conversation itself; chat completions and the ChatGPT account route do not
-    ...(o.api === 'chat' || o.route === 'chatgpt' ? {} : { compaction: 'server' as const }),
+    // OpenAI and Azure Responses compact a long conversation themselves; gateways (open-source servers), chat
+    // completions and the ChatGPT account route do not
+    ...(o.api === 'chat' || o.route === 'chatgpt' || o.route === 'gateway' ? {} : { compaction: 'server' as const }),
     prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
     inlineTextBytes(files) {
       if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data));
@@ -389,16 +392,19 @@ export function openAiService(o: OpenAiOptions): ModelService {
         ...(input.system ? [{ role: 'system', content: input.system }] : []),
         ...(input.earlier ? seededInput(input.earlier) : []),
       ];
+      const threshold = !last && input.earlier?.length ? input.compactAt : last ? thresholds.get(last) : undefined;
       const results = answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text }));
       try {
         r = await respond({
           model, store: true, ...(last ? { previous_response_id: last } : {}),
           ...(tools ? { tools, tool_choice: 'required' } : {}),
-          ...(!last && input.earlier?.length && input.compactAt ? compactionField(input.compactAt) : {}),
+          ...(threshold ? compactionField(threshold) : {}),
           input: [...results, ...opening, { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
       } catch (e) { if (last && gone(e)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
+      if (threshold) thresholds.set(r.id, threshold);
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
+      if (thresholds.size > 200) thresholds.delete(thresholds.keys().next().value!);
       return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
     },
     /** #2275: a conversation the app has finished with is dropped, on the routes that keep it here */

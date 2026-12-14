@@ -865,7 +865,7 @@ describe('a kept conversation', () => {
     expect(two.text).toBe('The response to Q4 still stands; the tariff is R1.2 billion.');
   });
 
-  it('a full conversation is compacted into a new one that is told the earlier chat as text, and no file is uploaded', async () => {
+  it('a full conversation compacts into a new one told the earlier chat as text, with no file uploaded', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     const history = said(['What is the lock-up?']);
@@ -880,7 +880,8 @@ describe('a kept conversation', () => {
   });
 
   it('a service that compacts on its own side is sent the earlier chat as messages, not as prompt text', async () => {
-    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' });
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     const history = said(['What is the lock-up?']);
     val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
@@ -891,7 +892,7 @@ describe('a kept conversation', () => {
     expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
   });
 
-  it('a conversation the service no longer has, or one on another model, is started again from the earlier chat', async () => {
+  it('a conversation the service lost, or one on another model, starts again from the earlier chat', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });
     const gone = val(
       await s.ai.answer(
@@ -953,7 +954,7 @@ describe('a kept conversation', () => {
       const s = setup(broken, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
       const result = await s.ai.answer(ask('And the last one?', { history: longChat() }));
       expect(result.ok).toBe(false);
-      expect(JSON.stringify(result)).toContain('fast');
+      expect(JSON.stringify(result)).toContain('Cannot summarize the earlier conversation with fast');
       expect(s.turns).toHaveLength(0);
     });
 

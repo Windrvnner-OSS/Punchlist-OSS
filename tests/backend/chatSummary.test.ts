@@ -53,7 +53,7 @@ describe('summarizeOlder', () => {
     return { fake, asked };
   };
 
-  it('asks the fast model, shows it the person’s words as written and its own replies fenced, and returns the summary', async () => {
+  it('asks the fast model, shows it the person’s words and fenced replies, and returns the summary', async () => {
     const { fake, asked } = kit(() => ({ summary: 'The person asked about lock-up.' }));
     const summary = await summarizeOlder(fake, chat(2));
     expect(summary).toBe('The person asked about lock-up.');

@@ -78,6 +78,7 @@ const WRITES_AND_KEEPS: Limit[] = [
   ['limits.folderChatsKept', 30, 5, null],
   ['limits.openPdfsKept', 20, 1, null],
   ['limits.historyTurns', 6, 1, null],
+  ['limits.chatKeepPercent', 40, 10, 50],
 ];
 
 const at = (c: Control, path: string): unknown => {

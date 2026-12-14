@@ -312,7 +312,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     return inputTokensOf(usage) + usage.output_tokens;
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
-  const talks = new Map<string, { system?: string; messages: Anthropic.MessageParam[] }>(); let talkN = 0;   // the conversations kept (converse)
+  type Talk = { system?: string; messages: Anthropic.MessageParam[]; compaction?: Compaction };
+  // the conversations kept (converse)
+  const talks = new Map<string, Talk>();
+  let talkN = 0;
   // the model for a call: a tier's name (what the stand-in uses, and older tests) or a model's own id
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   // an API error as the backend reads it: no connection at all, or a service too busy to answer (a rate limit, an
@@ -394,7 +397,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
       const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({ type: 'tool_result', tool_use_id: id, content: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       const messages = withPrompt(c.messages, [...answered, ...docs, { type: 'text', text: input.prompt }]);
-      const compaction = input.earlier?.length && input.compactAt ? compactionFields(input.compactAt) : undefined;
+      // once a conversation is told to compact, every later request carries the edit: the API refuses a request that
+      // holds a compaction block without it
+      if (input.earlier?.length && input.compactAt) c.compaction = compactionFields(input.compactAt);
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;
       try {
@@ -402,7 +407,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           model, max_tokens: MAX_TOKENS, ...(o.transport ? {} : { cache_control: { type: 'ephemeral' } }),
           ...(c.system ? { system: c.system } : {}), messages,
           ...(tools ? { tools, tool_choice: { type: 'any' } } : {}),
-        }, compaction);
+        }, c.compaction);
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');

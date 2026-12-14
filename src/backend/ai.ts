@@ -2835,7 +2835,7 @@ export function nodeAi(o: AiOptions) {
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();
-  /** a service that keeps conversations is sent the whole earlier chat (`earlier`); one that does not, its last messages */
+  /** a service that keeps conversations is sent the whole earlier chat (`earlier`); one that does not, the last few */
   const lastMessages = (history: ChatAnswer['history']) =>
     o.service.converse ? '' : answerHistory(history.slice(-control.limits.historyTurns));
   const service: Omit<AiService, keyof AiRuns> = {

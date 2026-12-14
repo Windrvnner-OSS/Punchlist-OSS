@@ -29,6 +29,18 @@ export function earlierText(kit: Pick<AgentKit, 'serverCompaction'>, question: P
   return kit.serverCompaction || !question.earlier?.length ? '' : answerHistory(question.earlier);
 }
 
+/**
+ * The bytes of the chat's earlier messages the budget for a tool's results counts against `limit`: all of a short chat,
+ * and of one that will be summarized (`KeptConversation.planEarlier`) only the share sent as written, since the
+ * summary replaces the rest.
+ */
+export function earlierContextBytes(
+  kit: Pick<AgentKit, 'serverCompaction'>, question: Pick<AgentQuestion, 'earlier'>, limit: number,
+): number {
+  const bytes = Buffer.byteLength(earlierText(kit, question));
+  return bytes > limit ? Math.floor((limit * control.limits.chatKeepPercent) / 100) : bytes;
+}
+
 export function conversationTools(
   service: Partial<Pick<ModelService, 'converse' | 'release' | 'compaction'>>,
   talk: AgentKit['talk'], stepped: Map<string, ToolMode>, doubted: Set<string>,
@@ -82,8 +94,9 @@ type Message = {
   prompt: string; results?: { id: string; text: string }[]; files: string[]; earlier?: Earlier; compactAt?: number;
 };
 
-function messageTokens(message: Message): number {
+export function messageTokens(message: Message): number {
   return estimateTokens(message.prompt)
+    + (message.earlier?.length ? estimateTokens(answerHistory(message.earlier)) : 0)
     + (message.results?.reduce((total, result) => total + estimateTokens(result.text), 0) ?? 0);
 }
 
@@ -179,8 +192,7 @@ export class KeptConversation {
 
   /** the earlier messages as prompt text, for a service that does not compact on its own side */
   earlierPrompt(): string {
-    const earlier = this.earlierNow();
-    return this.run.kit.serverCompaction || !earlier?.length ? '' : answerHistory(earlier);
+    return earlierText(this.run.kit, { earlier: this.earlierNow() });
   }
 
   /**
