@@ -24,9 +24,9 @@ it('Attachment refuses different unregistered occupant', async () => {
   let refuseJournal = false;
   const shared: Folder = {
     ...real,
-    append(name, bytes) {
+    append(...args) {
       if (refuseJournal) throw Object.assign(new Error('Journal write refused'), { code: 'ENOSPC' });
-      real.append(name, bytes);
+      real.append(...args);
     },
   };
   const office = pc(root, 'office', new StandInService(), { shared });

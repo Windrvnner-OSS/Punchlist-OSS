@@ -418,6 +418,8 @@ for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the fail
 lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
 is marked failed, a check of everything is recorded as failed, a check share's failure is kept in the failure log, a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
+A check batch a PC drops because it slept, rejoined, left or saw the round end is kept in the failure log with the
+reason (`StaleBatch`, `src/backend/staleBatch.ts`).
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
 background description round also ends with the host, never with the read that queued it, and lets go of its claims
 once every document in a group has settled.
@@ -853,6 +855,7 @@ recorded for a later command.
 - **Model call log** (`src/backend/callLog.ts`). With `debug.callLog` enabled (the default), the connector wrapper records
   one row per logical call in the local numbered log. Rows include the run, step, item, agent, provider, model,
   start, duration, queue wait, attempt count, reported token counts, and any error text or rejected replies.
+  The call log is written without a flush per call.
   A call covering multiple items records their IDs as a list. `punchlist calls --run ID --step NAME --item ID`
   matches any item in that list. Usage totals continue to come from the
   separate usage log.

@@ -35,8 +35,8 @@ it('does not mark a peer arrival during a local append as already replayed', () 
   const clock = () => '2026-12-09T00:00:00Z';
   const shared = {
     ...disk,
-    append(name: string, text: string) {
-      disk.append(name, text);
+    append(...args: Parameters<typeof disk.append>) {
+      disk.append(...args);
       const peer = { v: 1, pc: 'home', docId: 'peer', at: clock(), folder: '/deal', rel: 'Peer.pdf' };
       disk.append('docs-home-deal.jsonl', JSON.stringify(peer) + '\n');
     },
@@ -207,7 +207,7 @@ it.each(['append', 'same-length replacement'])('replays a sync %s to its own jou
     ...options,
     shared: {
       ...shared,
-      append(name, text, observe) {
+      append(name, text, observe, options) {
         if (arrive) {
           arrive = false;
           if (kind === 'append') {
@@ -219,7 +219,7 @@ it.each(['append', 'same-length replacement'])('replays a sync %s to its own jou
             shared.write(name, replaced);
           }
         }
-        shared.append(name, text, observe);
+        shared.append(name, text, observe, options);
       },
     },
   });
