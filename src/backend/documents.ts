@@ -33,6 +33,7 @@ import { withoutSignInRequest } from './signInToken';
 import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { control } from '../control';
@@ -69,7 +70,7 @@ import { searchMemo } from './searchMemo';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
-import { makePrivateFolder } from './temporaryFile.mjs';
+import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsRead, wordsIndexed } from './documentWordCoverage';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { collectUnreadFolders } from './unreadFolders';
@@ -739,6 +740,25 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
     }
     saveHashes(true); return null;
+  }
+  /** #411: a preview's bytes in a private file for the length of its call; the keeper reads it again if need be */
+  function keepPreviewFile(name: string, bytes: Uint8Array) {
+    const folder = makeStagingFolder(os.tmpdir());
+    const file = path.join(folder, `preview${shortExt(name)}`);
+    const release = () => {
+      try {
+        fs.rmSync(folder, { recursive: true, force: true });
+      } catch (error) {
+        noted(error, 'removing the issues-list preview file');
+      }
+    };
+    try {
+      fs.writeFileSync(file, bytes);
+    } catch (error) {
+      release();
+      throw error;
+    }
+    return { file, release };
   }
   /** #1739: Prepare an issues-list source without indexing or recording an attachment. */
   function wantedPreview({ docId, doc: name }: DocumentRef, bytes: Uint8Array): WantedDoc {
@@ -1856,7 +1876,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     sightedForModel,
     placesOnDeal,
     closedPlaceOnPc,
-    wantedPreview,
+    wantedPreview, keepPreviewFile,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
     wholeDocumentText: textAt.wholeDocumentText,
