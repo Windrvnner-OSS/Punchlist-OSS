@@ -300,7 +300,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     rejectTooLong(o.route, r);
     requireCompletedReply(r);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
-    if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), cutOff);
+    const said = parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join('');
+    if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff);
     if (parts.some((c) => c.type === 'refusal')) throw declined();
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));

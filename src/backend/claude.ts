@@ -240,7 +240,7 @@ function checkStop(message: Anthropic.Message, text: string, maxTokens: number):
   }
 }
 
-/** a listed model: its display name and its own limits (`max_tokens`: the most it may reply with; `max_input_tokens`) */
+/** a listed model: its display name and its own limits (`max_tokens`, the most it replies with; `max_input_tokens`) */
 type ListedModel = { name: string; limits: { output: number; input: number } };
 
 async function listedModels(client: Anthropic): Promise<Map<string, ListedModel>> {

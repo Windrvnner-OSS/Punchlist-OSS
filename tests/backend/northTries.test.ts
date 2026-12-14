@@ -62,15 +62,17 @@ describe('North file deletion', () => {
 });
 
 describe('North chat that did not finish', () => {
-  it.each(['ERROR', 'ERROR_LIMIT', 'TIMEOUT', 'QUEUED', 'USER_CANCEL'])('names %s with the error code and context', async (finish) => {
-    const north = service(async () => json({
-      conversation_id: 'conv_1', finish_reason: finish, messages: [],
-      error: { error_code: 'internal_error', message: 'it broke', context: { step: 3 } },
-    }));
-    await expect(north.complete(question)).rejects.toThrow(
-      `did not finish the reply (${finish} internal_error: it broke (context: {"step":3}))`,
-    );
-  });
+  it.each(['ERROR', 'ERROR_LIMIT', 'TIMEOUT', 'QUEUED', 'USER_CANCEL'])(
+    'names %s with the error code and context', async (finish) => {
+      const north = service(async () => json({
+        conversation_id: 'conv_1', finish_reason: finish, messages: [],
+        error: { error_code: 'internal_error', message: 'it broke', context: { step: 3 } },
+      }));
+      await expect(north.complete(question)).rejects.toThrow(
+        `did not finish the reply (${finish} internal_error: it broke (context: {"step":3}))`,
+      );
+    },
+  );
 });
 
 describe('North inference transport', () => {

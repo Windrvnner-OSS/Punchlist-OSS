@@ -17,12 +17,15 @@ describe('what the Claude service keeps of a response', () => {
       stop_details: { type: 'refusal', category: 'cyber', explanation: 'blocked' },
       usage: { input_tokens: 1, output_tokens: 1 },
     }));
-    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/declined to answer this.*"category":"cyber"/);
+    await expect(s.complete({ model: 'fast', prompt: 'q' }))
+      .rejects.toThrow(/declined to answer this.*"category":"cyber"/);
   });
 
   it('a failed call keeps the request-id for support', async () => {
     const s = serving(() => json(
-      { type: 'error', error: { type: 'invalid_request_error', message: 'bad input' } }, 400, { 'request-id': 'req_011ABC' },
+      { type: 'error', error: { type: 'invalid_request_error', message: 'bad input' } },
+      400,
+      { 'request-id': 'req_011ABC' },
     ));
     await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/bad input.*request-id: req_011ABC/);
   });

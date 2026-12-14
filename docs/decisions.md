@@ -867,6 +867,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `https://ai.azure.com/.default` scope. ChatGPT sign-out revokes the refresh token at the issuer's
   `revocation_endpoint`; when that is not confirmed the sign-in is still removed and the status says to disconnect the
   app in ChatGPT Settings.
+- Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
+  reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
+  `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Claude 400 saying the
+  organization's own usage limit was reached is a spend cap. An Azure prompt-filter 400 `content_filter` declines
+  that prompt.
 - Decision: Model connectors raise `ModelError` and classify provider codes before error wording. Fetch-based
   connectors share a retry loop, and the direct SDK route keeps the SDK's retry loop.
 - Decision: The shared loop shortens its own backoff by a random 0 to 25%. A delay the service names is not jittered.

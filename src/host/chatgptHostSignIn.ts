@@ -22,7 +22,10 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Accoun
     }
   };
   const host = accountHost(deps.holder, {
-    signIn: (io) => chatgptSignIn(deps, io),
+    signIn: (io) => {
+      unrevoked = undefined;   // a new sign-in ends the note about the last sign-out
+      return chatgptSignIn(deps, io);
+    },
     hasRefresh,
     // Behind a renewal that is still running, so its rotated token is not saved again afterwards. The registration
     // stays: a new sign-in on this PC uses the same host id and client id and registers no second agent.

@@ -179,7 +179,8 @@ export async function revokeRefreshToken(deps: ChatgptDeps, session: ChatgptSess
   const retried = retrier({ sleep: (ms) => sleep(ms, undefined, { signal: wait }) });
   const { reply, body } = await retried(() => refreshExchange(go, endpoint.revocation_endpoint as string, form, wait));
   if (!reply.ok) {
-    throw refusedReply('The account sign-in could not be revoked', reply.status, jsonOrText(body), [session.refreshToken!]);
+    const read = jsonOrText(body);
+    throw refusedReply('The account sign-in could not be revoked', reply.status, read, [session.refreshToken!]);
   }
 }
 

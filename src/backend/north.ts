@@ -163,6 +163,21 @@ type NorthService = ModelService & {
   agentTools(): Promise<string[]>;
 };
 
+/** a chat reply as North's reference gives it; every field but the conversation is optional */
+interface NorthChatReply {
+  conversation_id: string;
+  finish_reason?: string;
+  messages?: {
+    role?: string;
+    content?: unknown;
+    tool_calls?: {
+      tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null };
+    }[] | null;
+  }[];
+  error?: NorthChatError | null;
+  usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null;
+}
+
 /** North's chat `error` object (NorthChatError): its code, message and context are all kept in the failure */
 interface NorthChatError {
   message?: string;
@@ -283,7 +298,7 @@ export function northService(o: NorthOptions): NorthService {
       // named alongside, so the files are still read
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
       const model = pick(input.model);
-      const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: NorthChatError | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
+      const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify({
         stream: false, model, max_tokens: limits(input.model).output, messages,
         ...(input.files?.length ? { file_ids: input.files } : {}),
         ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
@@ -318,7 +333,7 @@ export function northService(o: NorthOptions): NorthService {
     },
     async remove(fileId) {
       const path = `/v1/files/${encodeURIComponent(fileId)}`;
-      // the reference's DeleteFileResponse is `{id, deleted}`: `deleted: false` is a file still held, never silently ignored
+      // the reference's DeleteFileResponse is `{id, deleted}`: `deleted: false` is a file still held, not ignored
       const remove = async () => {
         const receipt = await call<{ deleted?: boolean } | null>('DELETE', path);
         if (receipt?.deleted === false) throw new Error(`${SERVICE} did not delete file ${fileId}`);

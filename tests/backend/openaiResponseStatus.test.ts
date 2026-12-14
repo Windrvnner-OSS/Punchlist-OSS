@@ -4,7 +4,7 @@ import { openAiService } from '../../src/backend/openai';
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const respondWith = (body: unknown) => openAiService({
   base: 'https://models.example/v1/', key: 'k1', models: MODELS, maxRetries: 0, retryMs: 1,
-  fetch: (async () => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })) as typeof fetch,
+  fetch: (async () => Response.json(body)) as typeof fetch,
 });
 const ask = (body: unknown) => respondWith(body).complete({ model: 'fast', prompt: 'q' });
 
@@ -17,10 +17,12 @@ describe('OpenAI Responses statuses', () => {
     })).rejects.toMatchObject({ code: 'cutoff', text: 'part' });
   });
 
-  it.each(['max_messages', 'steered', 'reasoning_deadline_exceeded'])('%s is named, not called a length cut-off', async (reason) => {
-    await expect(ask({ id: 'r', status: 'incomplete', incomplete_details: { reason }, output: [] }))
-      .rejects.toThrow(`(incomplete: ${reason})`);
-  });
+  it.each(['max_messages', 'steered', 'reasoning_deadline_exceeded'])(
+    '%s is named, not called a length cut-off', async (reason) => {
+      await expect(ask({ id: 'r', status: 'incomplete', incomplete_details: { reason }, output: [] }))
+        .rejects.toThrow(`(incomplete: ${reason})`);
+    },
+  );
 
   it('a failed response keeps its error code and message', async () => {
     await expect(ask({ id: 'r', status: 'failed', error: { code: 'server_error', message: 'boom' } }))

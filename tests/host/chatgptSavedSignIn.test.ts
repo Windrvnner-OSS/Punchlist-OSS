@@ -166,6 +166,8 @@ describe('a saved account sign-in', () => {
     expectOk(await signin.signOut!());
     expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
     expect((await status()).problem).toContain('Disconnect Punchlist in ChatGPT Settings');
+    expectOk(await signin.signIn());
+    expect((await status()).problem).toBeUndefined();
   });
 
   it('is removed by pasting an API key, which replaces the account', async () => {
