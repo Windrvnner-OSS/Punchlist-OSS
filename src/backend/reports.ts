@@ -9,7 +9,7 @@ import { unreachable } from './aiFailure';
  * (docs/decisions.md, Findings). A legal, insurance, tax, environmental, model audit, market or any other advisor:
  * anything they flag as an issue is raised, whether or not a checklist item
  * covers it. Where it is unclear whether something is an issue, it is raised; a note on the limits of the advisor's own
- * work is not.
+ * work is not, and neither is a term the advisor only records without attaching a problem, risk or action.
  *
  * The checklist's check raises at most one finding per item, and reads a report only when it is among the documents
  * chosen for an item, so it cannot promise this. This sweep does, in three steps, each written to the deal's check
