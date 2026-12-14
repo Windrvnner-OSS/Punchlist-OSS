@@ -1,0 +1,83 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it, expect } from 'vitest';
+import { docIdFor } from '../../src/domain/documentId';
+import { ok } from '../../src/domain/result';
+import { sha256 } from '../../src/domain/sha256';
+import { MissingSourceRead } from '../../src/backend/presence';
+import { rereadSource } from '../../src/backend/sourceReread';
+import type { SourceRecord } from '../../src/backend/sourceRecord';
+import type { WantedDoc } from '../../src/backend/storeKeeper';
+
+const text = (value: string) => new TextEncoder().encode(value);
+const base = (name = 'Model.xlsx'): WantedDoc => ({ docId: 'doc_a', name, read: () => text('workbook bytes') });
+const docs = (found?: WantedDoc) => ({
+  wanted: async () => found ? [found] : [],
+  wantedPreview: ({ docId, doc }: { docId: string; doc: string }, bytes: Uint8Array) =>
+    ({ docId, name: doc, read: () => bytes }),
+});
+const page = (value: string) => ({ text: value, remaining: [], partial: true, range: undefined });
+const deal: SourceRecord = { from: { dealId: 'd1' }, docId: 'doc_a' };
+
+describe('a stored file is read again from its source', () => {
+  it('a deal document comes back through the deal', async () => {
+    const found = base('Credit Agreement.pdf');
+    expect(await rereadSource(docs(found) as never, undefined)(deal)).toBe(found);
+  });
+
+  it('a deal document that left the deal is a missing source', async () => {
+    await expect(rereadSource(docs() as never, undefined)(deal)).rejects.toBeInstanceOf(MissingSourceRead);
+  });
+
+  it('a section is its own file, keyed by its pages', async () => {
+    const section = { from: 2, to: 4 };
+    const again = await rereadSource(docs(base('A.pdf')) as never, undefined)({ ...deal, section });
+    expect(again.variant).toBe(sha256(text('pages 2-4')));
+  });
+
+  it('a workbook page is read again at its range and must still say the same', async () => {
+    const shown = 'Sheet "A"\n1\t2';
+    const range = { first: 1, last: 2 };
+    const record = {
+      ...deal,
+      workbook: { sheet: 'A', rows: range, columns: range, textHash: sha256(text(shown)) },
+    };
+    const seen: unknown[] = [];
+    const prepare = async (_file: unknown, options?: unknown) => { seen.push(options); return ok(page(shown)); };
+    const again = await rereadSource(docs(base()) as never, prepare as never)(record);
+    expect(seen).toEqual([{ sheet: 'A', rows: range, columns: range }]);
+    expect(again.read()).toEqual(text(shown));
+    const changed = async () => ok(page('Sheet "A"\n1\t3'));
+    const reread = rereadSource(docs(base()) as never, changed as never);
+    await expect(reread(record)).rejects.toBeInstanceOf(MissingSourceRead);
+  });
+
+  it('a whole workbook is read with no range', async () => {
+    const whole = 'whole text';
+    const seen: unknown[] = [];
+    const prepare = async (_file: unknown, options?: unknown) => { seen.push(options); return ok(page(whole)); };
+    const record = { ...deal, workbook: { textHash: sha256(text(whole)) } };
+    await rereadSource(docs(base()) as never, prepare as never)(record);
+    expect(seen).toEqual([undefined]);
+  });
+
+  it('a preview file must still be the file previewed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'reread-'));
+    try {
+      const file = path.join(dir, 'preview.txt');
+      fs.writeFileSync(file, 'the list');
+      const docId = docIdFor(sha256(text('the list')));
+      const record: SourceRecord = { from: { file, name: 'List.txt' }, docId };
+      const again = await rereadSource(docs() as never, undefined)(record);
+      expect(again.read()).toEqual(text('the list'));
+      fs.writeFileSync(file, 'another list');
+      await expect(rereadSource(docs() as never, undefined)(record)).rejects.toBeInstanceOf(MissingSourceRead);
+      fs.rmSync(file);
+      await expect(rereadSource(docs() as never, undefined)(record)).rejects.toThrow();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

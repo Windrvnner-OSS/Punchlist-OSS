@@ -23,7 +23,7 @@ import { documentPresence } from './documentPresence';
 import { documentVerifiedReads, paged, PDF, pdfName } from './documentVerifiedReads';
 import type { IndexProgress } from '../ports/indexProgress';
 import { documentState } from './documentState';
-import { allSighted, hasLocalSighting, MissingSourceRead, recordDepartures } from './presence';
+import { allSighted, hasLocalSighting, recordDepartures } from './presence';
 import { deferChangingFile, deferredFiles } from './settleFiles';
 import { stableHash } from './stableHash';
 import { statKey, type FileStat } from './statKey';
@@ -285,12 +285,6 @@ function indexingConcurrency(options: DocumentsOptions): number {
     }
   }
   return Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
-}
-
-/** The file read again must still be the one whose id was given; a changed file is not sent in its place (#411). */
-function sameFile(docId: string, name: string, bytes: Uint8Array): Uint8Array {
-  if (docIdFor(sha256(bytes)) !== docId) throw new MissingSourceRead(name);
-  return bytes;
 }
 
 export function nodeDocuments(o: DocumentsOptions) {
@@ -746,21 +740,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     saveHashes(true); return null;
   }
-  /**
-   * #1739: Prepare an issues-list source without indexing or recording an attachment. With `again`, the person's file
-   * is read again when the source is sent again (#411), and only while it is still the file previewed.
-   */
-  function wantedPreview(
-    { docId, doc: name }: DocumentRef, bytes: Uint8Array, again?: () => Promise<Uint8Array>,
-  ): WantedDoc {
+  /** #1739: Prepare an issues-list source without indexing or recording an attachment. */
+  function wantedPreview({ docId, doc: name }: DocumentRef, bytes: Uint8Array): WantedDoc {
     const converted = paged(name) && !PDF.test(name);
-    const source = again ? async () => sameFile(docId, name, await again()) : () => bytes;
     return {
       docId, name: converted ? pdfName(name) : name,
-      read: async () => {
-        const held = await source();
-        return converted ? oneConversion(() => previewPdf(name, held, o.convert)) : held;
-      },
+      read: () => converted ? oneConversion(() => previewPdf(name, bytes, o.convert)) : bytes,
     };
   }
 
@@ -1568,10 +1553,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (reuse.length) return await loadAttachment(reuse, name);
       const properties = await fileProperties(name, () => bytes);
       const record = { ...doc, ...fileReadingFields({ ...read, properties }) };
-      const stagedDoc = wantedAt(dealId, record, () => staged);
-      // the staged copy is removed below: a later upload again reads the saved copy (#411)
-      const renew = async () => (await wanted(dealId, [docId]))[0];
-      const loaded = await loadAttachment([{ ...stagedDoc, renew }], name);
+      const loaded = await loadAttachment([wantedAt(dealId, record, () => staged)], name);
       if (!loaded.ok) return loaded;
       const placed = place();
       if (!placed.ok) return placed;

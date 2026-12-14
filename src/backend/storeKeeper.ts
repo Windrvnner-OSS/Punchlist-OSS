@@ -21,9 +21,11 @@ import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { isStorableWorkbook } from './modelDocuments';
+import { sameSource, withSource, type SourceRecord } from './sourceRecord';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
 const originalId = (key: string) => key.split('~', 1)[0];
+const DROPPED_FILE = 'store-dropped.json';
 const OURS = /^(doc_[0-9a-f]{24})(~(?:workbook|[0-9a-f]{64}))?__/;
 export const storeName = (docId: string, name: string) => `${docId}__${name}`;
 
@@ -33,7 +35,9 @@ export function fromStoreName(name: string): { docId: string; name: string } | n
   return match ? { docId: match[1], name: name.slice(match[0].length) } : null;
 }
 
-interface Kept { fileId: string; usedAt: string }
+interface Kept { fileId: string; usedAt: string; sources?: SourceRecord[] }
+/** a file this keeper took out of its list (rotated out, or gone from the store) that a call may still send (#411) */
+type Dropped = { key: string; sources: SourceRecord[] };
 /** what happened when one document was sent: it went, or the service rejected it (#1661) */
 /** `reused`: the file was already in the store, so nothing was sent this time */
 export type SendOutcome = { ok: true; reused?: true } | { ok: false; error: string };
@@ -48,11 +52,8 @@ export interface WantedDoc {
   uploadName?: string;
   name: string;
   read: () => Uint8Array | Promise<Uint8Array>;
-  /**
-   * #411: the same document as it can be read now, for a document whose `read` stands on something that does not last
-   * (an attachment's staged copy). Used when the file must be uploaded again.
-   */
-  renew?: () => Promise<WantedDoc | undefined>;
+  /** #411: where the bytes come from, so the file can be uploaded again when the service lost it */
+  source?: SourceRecord;
   /** told what happened to this document, once its send has been tried (#1661) */
   sent?: (outcome: SendOutcome) => void;
 }
@@ -91,12 +92,11 @@ type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
   private readonly encoded = new WeakMap<Kept, Kept & { text: string }>();
-  /**
-   * #411: the document behind each key in the store, kept in memory only (never in store.json), and the key each file
-   * id this process stored belongs to, so a file the service takes out while a call still sends it is uploaded again.
-   */
-  private readonly docsByKey = new Map<string, WantedDoc>();
-  private readonly keyOfFile = new Map<string, string>();
+  /** #411: files taken out of `kept` that a running call may still send, by old id (saved in store-dropped.json) */
+  private dropped = new Map<string, Dropped>();
+  private droppedSaved = '{}';
+  /** reads a source again (set once the documents exist) */
+  reread?: (source: SourceRecord) => Promise<WantedDoc>;
   private lookedAt = -Infinity;                              // when the store itself was last looked at
   private recheckMs: number;
   private queue: Promise<unknown> = Promise.resolve();
@@ -116,10 +116,19 @@ export class StoreKeeper {
     } catch (error) {
       noted(error, 'reading the kept store files'); /* rebuilt from the store itself on the first check */
     }
+    try {
+      this.dropped = new Map(Object.entries(JSON.parse(local.read(DROPPED_FILE) ?? '{}') as Record<string, Dropped>));
+    } catch (error) {
+      noted(error, 'reading the dropped store files'); // only a file a running call still sends is lost with it
+    }
+    this.droppedSaved = JSON.stringify(Object.fromEntries(this.dropped));
   }
   private save(requireWrite: boolean) {
     try {
       this.local.write('store.json', this.snapshot());
+      const dropped = JSON.stringify(Object.fromEntries(this.dropped));
+      if (dropped !== this.droppedSaved) this.local.write(DROPPED_FILE, dropped);
+      this.droppedSaved = dropped;
     } catch (error) {
       if (requireWrite) throw error;
       noted(error, 'saving the kept store files');
@@ -131,10 +140,10 @@ export class StoreKeeper {
     let text = '{';
     let separator = '';
     for (const [docId, entry] of this.kept) {
-      const { fileId, usedAt } = entry;
+      const { fileId, usedAt, sources } = entry;
       let cached = this.encoded.get(entry);
-      if (!cached || cached.fileId !== fileId || cached.usedAt !== usedAt) {
-        cached = { fileId, usedAt, text: `${JSON.stringify(docId)}:${JSON.stringify(entry)}` };
+      if (!cached || cached.fileId !== fileId || cached.usedAt !== usedAt || cached.sources !== sources) {
+        cached = { fileId, usedAt, sources, text: `${JSON.stringify(docId)}:${JSON.stringify(entry)}` };
         this.encoded.set(entry, cached);
       }
       text += separator + cached.text;
@@ -187,7 +196,7 @@ export class StoreKeeper {
     const listed = await this.providerCall(() => this.svc.list(), model);
     const there = new Map(listed.map((f) => [f.id, f.name]));
     for (const [docId, k] of this.kept) {
-      if (!there.has(k.fileId) && this.kept.delete(docId)) this.dirty = true;
+      if (!there.has(k.fileId)) this.drop(docId);
     }
     const known = new Set([...this.kept.values()].map((k) => k.fileId));
     for (const f of listed) {
@@ -220,11 +229,19 @@ export class StoreKeeper {
     for (const [docId, k] of oldest()) {
       if (this.kept.size + room <= this.limit) break;
       await this.providerCall(() => this.svc.remove(k.fileId), model);
-      this.kept.delete(docId);
-      this.dirty = true;
+      this.drop(docId);
       out++;
     }
     return out;
+  }
+
+  /** Take a file out of the list; a call that still sends its id can have it uploaded again from its sources (#411). */
+  private drop(key: string) {
+    const entry = this.kept.get(key);
+    if (!entry) return;
+    this.kept.delete(key);
+    this.dirty = true;
+    if (entry.sources?.length) this.dropped.set(entry.fileId, { key, sources: entry.sources });
   }
 
   /** Only the provider call can produce an upload failure (#417). */
@@ -261,9 +278,7 @@ export class StoreKeeper {
         continue;
       }
       uploaded.add(doc.docId);
-      this.kept.set(this.key(doc), { fileId: result.fileId, usedAt: this.clock() });
-      this.remember(this.key(doc), result.fileId, doc);
-      this.dirty = true;
+      this.keepUpload(this.key(doc), result.fileId, withSource(this.kept.get(this.key(doc))?.sources, doc.source));
       doc.sent?.({ ok: true });
     }
     return uploaded;
@@ -326,52 +341,85 @@ export class StoreKeeper {
       if (!uploaded.has(doc.docId)) doc.sent?.({ ok: true, reused: true });
       if (kept.usedAt !== now) this.dirty = true;
       kept.usedAt = now;
-      this.remember(this.key(doc), kept.fileId, doc);
+      this.addSource(kept, doc.source);
       ids[doc.docId] = kept.fileId;
     }
     return ids;
   }
 
-  private remember(key: string, fileId: string, doc: WantedDoc) {
-    this.docsByKey.set(key, doc);
-    this.keyOfFile.set(fileId, key);
+  private addSource(kept: Kept, source?: SourceRecord) {
+    const sources = withSource(kept.sources, source);
+    if (sources.length === (kept.sources?.length ?? 0)) return;
+    kept.sources = sources;
+    this.dirty = true;
+  }
+
+  /** a file just uploaded under `key`: it is in the list now, with its sources. `lost`: the ids it replaces */
+  private keepUpload(key: string, fileId: string, sources: SourceRecord[], lost: string[] = []) {
+    this.kept.set(key, { fileId, usedAt: this.clock(), ...(sources.length ? { sources } : {}) });
+    for (const [old, dropped] of this.dropped) if (dropped.key === key) this.dropped.delete(old);
+    // a call that still holds the id just replaced is told the new one (one generation back, never more)
+    for (const old of lost) this.dropped.set(old, { key, sources });
+    this.dirty = true;
   }
 
   /**
-   * #411: the service no longer holds these files, though a call still sends them. Each one this process knows the
-   * document of is found in the store again (another call or PC may have uploaded it) or uploaded from the document.
-   * Nothing is taken out of the store. Returns each given id's id now; an id with no known document is left out.
+   * #411: the service no longer holds these files, though a call still sends them. Each one this keeper has a source
+   * for is read again from where it came from and uploaded again; nothing is taken out of the store. An id with no
+   * source is left out. Returns each given id's id now.
    */
   restore(fileIds: string[], model?: string): Promise<Map<string, string>> {
     return this.serial(async () => {
-      const keys = new Map(fileIds.flatMap((id) => {
-        const key = this.keyOfFile.get(id);
-        return key && this.docsByKey.has(key) ? [[id, key] as const] : [];
-      }));
-      if (!keys.size) return new Map<string, string>();
-      const listed = await this.providerCall(() => this.svc.list(), model);
       const now = new Map<string, string>();
-      for (const [old, key] of keys) {
-        const doc = this.docsByKey.get(key)!;
-        const held = this.kept.get(key)?.fileId;
-        const there = listed.find((f) => f.id === held) ?? listed.find((f) => f.name === this.uploadName(doc));
-        const fileId = there?.id ?? await this.uploadAgain(doc, model);
-        this.kept.set(key, { fileId, usedAt: this.clock() });
-        this.remember(key, fileId, doc);
-        this.dirty = true;
-        now.set(old, fileId);
+      for (const id of new Set(fileIds)) {
+        const key = this.keyOfLost(id);
+        if (!key) continue;
+        const entry = this.kept.get(key);
+        // another call may have uploaded the file again already
+        const sources = entry?.sources ?? this.dropped.get(id)?.sources ?? [];
+        const lost = [id, ...entry ? [entry.fileId] : []];
+        now.set(id, entry && entry.fileId !== id ? entry.fileId : await this.uploadAgain(key, sources, lost, model));
       }
       return now;
     });
   }
 
-  private async uploadAgain(doc: WantedDoc, model?: string): Promise<string> {
-    const source = await doc.renew?.() ?? doc;
-    const [present] = await presentWanted([source], () => true);   // as `ensure` does before a read
-    if (!present) throw new MissingSourceRead(source.name);
-    const result = await this.upload(this.uploadName(doc), await source.read(), model);
-    if (!result.ok) throw result.error;
-    return result.fileId;
+  private keyOfLost(fileId: string): string | undefined {
+    const held = [...this.kept].find(([, entry]) => entry.fileId === fileId);
+    return held?.[1].sources?.length ? held[0] : this.dropped.get(fileId)?.key;
+  }
+
+  /** the first source that can still be read is uploaded; if none can, the failures of all are kept together */
+  private async uploadAgain(key: string, sources: SourceRecord[], lost: string[], model?: string): Promise<string> {
+    const failures: unknown[] = [];
+    for (const source of sources) {
+      try {
+        const doc = await this.reread!(source);
+        if (this.key(doc) !== key) throw new MissingSourceRead(doc.name);
+        const [present] = await presentWanted([doc], () => true);   // as `ensure` does before a read
+        if (!present) throw new MissingSourceRead(doc.name);
+        const result = await this.upload(this.uploadName(doc), await doc.read(), model);
+        if (!result.ok) throw result.error;
+        this.keepUpload(key, result.fileId, sources, lost);
+        return result.fileId;
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    if (failures.length === 1) throw failures[0];
+    throw new AggregateError(failures, 'No source of the file could be read again');
+  }
+
+  /** a source that no longer exists (a preview's file) is taken off every file it was recorded for */
+  forgetSource(source: SourceRecord): Promise<void> {
+    return this.serial(async () => {
+      for (const entry of [...this.kept.values(), ...this.dropped.values()]) {
+        const left = entry.sources?.filter((held) => !sameSource(held, source));
+        if (left?.length === entry.sources?.length) continue;
+        entry.sources = left?.length ? left : undefined;
+        this.dirty = true;
+      }
+    });
   }
 
   /** Remove provider copies proven gone and enforce the existing capacity limit. */
@@ -383,8 +431,7 @@ export class StoreKeeper {
       for (const [key, file] of this.kept) {
         if (!goneIds?.has(originalId(key))) continue;
         await this.svc.remove(file.fileId);
-        this.kept.delete(key);
-        this.dirty = true;
+        this.drop(key);
         removed++;
       }
       return removed + await this.free(0, new Set());

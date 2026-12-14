@@ -108,12 +108,12 @@ export async function issuesListFile(
   o: Pick<AiOptions, 'docs' | 'keeper' | 'service'>, keptFailure: KeepFailure, missingSource: MissingSource,
   input: Parameters<NonNullable<AiService['issuesList']>>[0], model: string,
 ) {
-  const { dealId, doc, bytes, again } = input;
+  const { dealId, doc, bytes } = input;
   const record: Sent = {
     dealId, rec: { docId: doc.docId, name: doc.doc, rel: doc.doc, folder: '', hash: '', size: bytes?.length ?? 0 },
   };
   try {
-    const preview = bytes && o.docs.wantedPreview?.(doc, bytes, again);
+    const preview = bytes && o.docs.wantedPreview?.(doc, bytes);
     const sources = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId], 'model');
     const prepare = issueWorkbookReader(sources[0], o.service.prepareWorkbook);
     const page = prepare && await prepare(record);

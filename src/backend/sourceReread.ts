@@ -1,0 +1,39 @@
+/** Read a stored file's source again from disk (#411). A source that changed or is gone is a `MissingSourceRead`. */
+import fs from 'node:fs';
+import { docIdFor } from '../domain/documentId';
+import { sha256 } from '../domain/sha256';
+import { resultError } from '../domain/result';
+import type { AiOptions } from './ai';
+import { MissingSourceRead } from './presence';
+import type { ModelService } from './service';
+import type { SourceRecord } from './sourceRecord';
+import type { WantedDoc } from './storeKeeper';
+import { wantedSection, wantedWorkbook } from './modelSourceLoading';
+
+type RereadDocs = Pick<AiOptions['docs'], 'wanted'> & Pick<Required<AiOptions['docs']>, 'wantedPreview'>;
+
+async function baseDoc(docs: RereadDocs, { from, docId }: SourceRecord): Promise<WantedDoc> {
+  if ('dealId' in from) {
+    const [doc] = await docs.wanted(from.dealId, [docId], 'model');
+    if (!doc) throw new MissingSourceRead(docId);
+    return doc;
+  }
+  const bytes = new Uint8Array(fs.readFileSync(from.file));
+  if (docIdFor(sha256(bytes)) !== docId) throw new MissingSourceRead(from.name);
+  return docs.wantedPreview({ docId, doc: from.name }, bytes);
+}
+
+/** The source as a document that can be read now, made the way it was first sent. */
+export function rereadSource(docs: RereadDocs, prepareWorkbook: ModelService['prepareWorkbook']) {
+  return async (record: SourceRecord): Promise<WantedDoc> => {
+    const base = await baseDoc(docs, record);
+    const recipe = record.workbook;
+    if (!recipe) return wantedSection(base, record.section);
+    const options = recipe.sheet ? { sheet: recipe.sheet, rows: recipe.rows, columns: recipe.columns } : undefined;
+    const page = await prepareWorkbook?.({ name: base.name, bytes: await base.read() }, options);
+    if (!page?.ok) throw new MissingSourceRead(base.name, page && resultError(page.error));
+    // a workbook that changed since is not sent in place of the one the model was shown
+    if (sha256(new TextEncoder().encode(page.value.text)) !== recipe.textHash) throw new MissingSourceRead(base.name);
+    return wantedSection(wantedWorkbook(base, page?.value), record.section);
+  };
+}
