@@ -153,6 +153,7 @@ import { inWorkers } from './workerFanIn';
 import {
   checkedRecords, itemWords, readDealContext, readDealItems, UnreadCheckRecords, type DealAbout,
   type DealContext,
+  openFindingIdsByItem,
 } from './aiRepositoryReads';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { ulid } from 'ulid';
@@ -535,6 +536,8 @@ interface MarkEvidence {
 interface Owed extends MarkEvidence {
   finding: string;
   why: string;
+  /** the mark is for a finding a person closed, which a check of it may mark (#54) */
+  closedToo?: true;
 }
 /** That everything on a deal was checked: by the first pass getting to the end for the first time, or by a check of everything, quick or deep. */
 interface FullCheck { mode: 'first' | 'quick' | 'deep'; items: number; findings: number; sample?: { size: number; overturned: number } }
@@ -1647,7 +1650,7 @@ export function nodeAi(o: AiOptions) {
       reportFamilyPresence(dealId, familyOf.get(id), records, () => o.docs.attachedRoom(dealId));
     const m = await models();
     await sweepReports({
-      dealId, docs, earlier,
+      dealId, docs, earlier, room: all.map((record) => whereIn(dealId)(record)),
       family: familyPresence,
       where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,
@@ -3454,7 +3457,7 @@ export function nodeAi(o: AiOptions) {
   async function mark(id: string, why: string, evidence: MarkEvidence = {}, closedToo = false): Promise<boolean> {
     const r = await tryMark(id, why, evidence, true, closedToo);
     if (r.kind === 'waits') {
-      await owe(r.dealId, { finding: id, why, ...evidence });
+      await owe(r.dealId, { finding: id, why, ...evidence, ...(closedToo ? { closedToo } : {}) });
       return false;
     }
     return r.kind === 'marked';
@@ -3486,7 +3489,7 @@ export function nodeAi(o: AiOptions) {
   async function payOwed(dealId: string, marked: string[]) {
     for (const owed of owedOf(await lines(dealId))) {
       const { finding, why, round } = owed;
-      const result = await tryMark(finding, why, owed);
+      const result = await tryMark(finding, why, owed, true, owed.closedToo === true);
       if (result.kind === 'waits') continue;
       if (result.kind === 'marked' && !marked.includes(finding)) marked.push(finding);
       await say(dealId, { paid: { finding, why, ...(round ? { round } : {}) } });
@@ -3714,21 +3717,25 @@ export function nodeAi(o: AiOptions) {
       // In a round the finding's id is fixed by the round, so two PCs that raise it write one record. One
       // already there (raised by another PC, or by this one before a restart) is named, not written again.
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
+      let closedAtFixedId: string | undefined;
       if (fixed) {
         const mine = latest.get(it.id);
         if (mine?.result === 'finding' && mine.finding && mine.round && round!.def.id === mine.round) {
           return write(mine.finding);
         }
         const had = checkedRecords(await settled(() => o.repo.get('finding', fixed)));
-        if (had) return write(fixed);
+        // #53: a closed finding keeps its issue, so a new problem is raised beside it, not attached to it.
+        if (had && (had.envelope.data as { status?: string }).status !== 'closed') return write(fixed);
+        if (had) closedAtFixedId = fixed;
       }
       await guards.get(dealId)?.();
-      const id = fixed ?? `f_${(o.newId ?? ulid)()}`;
+      const id = (closedAtFixedId ? undefined : fixed) ?? `f_${(o.newId ?? ulid)()}`;
       // A closed finding keeps its issue. The new one names the earlier finding.
+      const earlier = same?.state === 'closed' ? same.id : closedAtFixedId;
       const data = {
         ...aiFindingData(dealId, id, clock(), { ...f, workstream: f.workstream || checklistWorkstream(it) }),
         itemId: it.id,
-        ...(same?.state === 'closed' ? { earlier: same.id } : {}),
+        ...(earlier ? { earlier } : {}),
       };
       const w = await o.repo.transaction({
         writes: [{ kind: 'finding', id, data, expectedRev: null }], index: { dealId, add: [{ kind: 'finding', id }] },
@@ -4577,6 +4584,10 @@ export function nodeAi(o: AiOptions) {
             done = line.done.items;
           }
         }
+        // #429: a document the service rejected on every try was given but not read, as the checklist rows say
+        for (const record of o.docs.records(dealId)) {
+          if (unreadableMark(record)) read.delete(record.docId);
+        }
         const folders = new Map<string, DealProgress['folders'][number]>();
         const entry = (folder: string) => {
           const counts = folders.get(folder) ?? { folder, files: 0, read: 0 };
@@ -4618,7 +4629,14 @@ export function nodeAi(o: AiOptions) {
         // a document the service rejected on every try, or whose file would not open, was given but not read (#1661)
         const unreadable = new Set(recs.filter((r) => unreadableMark(r)).map((r) => r.docId));
         const items = await shownItems(dealId, latest, done);
-        return ok(items.map((item) => checklistRow(item, latest.get(item.id), name, unreadable)));
+        const flagged = await openFindingIdsByItem(o.repo, dealId);
+        if (!flagged.ok) return flagged;
+        return ok(items.map((item) => {
+          const row = checklistRow(item, latest.get(item.id), name, unreadable);
+          const open = flagged.value.get(item.id);
+          // #2150: an open finding on the item outranks a later line from a round that ended (linking design, 12)
+          return open && row.result !== 'finding' ? { ...row, result: 'finding' as const, findingId: open } : row;
+        }));
     }),
     /** When everything on the deal was last checked, and whether that check's sample suggests a deeper one. No model is asked. */
     checked: unreadChecks(readCheckStatus),
@@ -5439,9 +5457,18 @@ export function nodeAi(o: AiOptions) {
       ];
     }
     const items = x.list.filter((it) => !x.owned(it)); const findings = [...x.findings, ...x.closed].map((f) => ({ key: `finding:${f.id}` }));   // closed findings are checked too
-    if (kind === 'deep') return [...items.map((it) => item(it, 'check', 'deep')), ...findings];
+    // #62: documents indexed since the last check are named for the items they bear on, as a first pass names them
+    // (before any run got to the end every document is fresh, and the checks read them all anyway)
+    const arrivals = x.known && x.fresh.length
+      ? (await affectedPieces(dealId, x, marked)).items : new Map<string, DocRecord[]>();
+    const named = (it: ChecklistItem, piece: Piece): Piece => {
+      const also = arrivals.get(it.id)?.map((record) => record.docId);
+      return also?.length ? { ...piece, also } : piece;
+    };
+    if (kind === 'deep') return [...items.map((it) => named(it, item(it, 'check', 'deep'))), ...findings];
     // every item starts at the fast look; what it has no usable record for is looked for by the agent (#1553)
-    return [...items.map((it) => item(it, 'glance', x.latest.get(it.id) ? 'settled' : 'unsettled')), ...findings];
+    const glance = (it: ChecklistItem) => item(it, 'glance', x.latest.get(it.id) ? 'settled' : 'unsettled');
+    return [...items.map((it) => named(it, glance(it))), ...findings];
   }
   /** the size of the sample a round starts with, written into its plan so every PC draws the same (#1553) */
   const sampleSetting = () => ({

@@ -26,6 +26,8 @@ export interface ReadLine {
   dropped?: string[];
   /** issues the last try gave with no page that opens, so not raised: counted, so none is lost without a trace */
   unplaced?: number;
+  /** #49: how many sections of the report were read, when the service refused it whole as too long */
+  sections?: number;
   /**
    * the report's pages not yet added to findings that cover its issues (one in two versions waits for a person's
    * choice): added by a later sweep
@@ -67,6 +69,8 @@ export interface Known {
   /** the document id of the report whose read raised it, when one did */
   report?: string;
   evidence?: { body: string[]; sources: Source[] };
+  /** an open finding's words, shown beside its title so an issue it covers is recognised whatever its title says */
+  text?: string;
   closed?: boolean;
   /** a person deleted it: an issue it covers is not raised again */
   deleted?: boolean;
@@ -109,6 +113,8 @@ export interface ReportKit {
   dealId: string;
   /** The documents that may be reports, excluding blacklines and closed folders. */
   docs: DocRecord[];
+  /** every document in the data room by its path as the model is shown it, so a read can tell what the room lacks */
+  room: readonly string[];
   /** The other drafts of a document, by id. */
   earlier: Map<string, string[]>;
   /** The shared family clues for the report read. */

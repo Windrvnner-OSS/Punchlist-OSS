@@ -16,6 +16,7 @@ import type { meaningRecords } from './meaningRecords';
 import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
 import type { WorkbookPage } from './modelWorkbook';
+import type { PageRange } from './pdfSections';
 import type { SheetPreviewOptions } from '../ports/sheetRead';
 
 /** a document a model was given, cited by its id (recordIds.ts `docHandle`, #1162) */
@@ -23,6 +24,8 @@ export interface Sent {
   dealId: string;
   rec: DocRecord;
   workbook?: WorkbookPage;
+  /** #49: only these pages of a PDF are sent, because the service refused the whole as too long */
+  section?: PageRange;
   reportBacking?: ComparisonBacking;
 }
 /** Prepare the ranges for a one-shot workbook attachment. */

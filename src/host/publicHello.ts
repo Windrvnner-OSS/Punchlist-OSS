@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream';
 import { control } from '../control';
 import { validateHelloIdentity, WIRE_VERSION, writeFrame, type PublicHostHello, type WireFrame } from './socketFrames';
 
-export type PublicProofHost = Pick<PublicHostHello, 'installId' | 'epoch'> & { key: Buffer };
+export type PublicProofHost = Pick<PublicHostHello, 'installId' | 'epoch' | 'build'> & { key: Buffer };
 type ReadKey = () => Promise<Buffer>;
 
 const timeoutError = () => Object.assign(new Error('Socket hello timed out'), { code: 'ETIMEDOUT' });
@@ -32,7 +32,7 @@ async function nextHello(frames: AsyncIterator<WireFrame>): Promise<WireFrame> {
 
 function proofFor(key: Buffer, challenge: string, host: Omit<PublicHostHello, 'proof'>): Buffer {
   return createHmac('sha256', key)
-    .update(JSON.stringify([challenge, host.version, host.installId, host.epoch]))
+    .update(JSON.stringify([challenge, host.version, host.installId, host.epoch, host.build]))
     .digest();
 }
 
@@ -42,8 +42,8 @@ export function answerPublicHello(peer: Duplex, frames: AsyncIterator<WireFrame>
     const incoming = await nextHello(frames);
     if (incoming.kind !== 'publicClientHello') throw new Error('Expected a public client hello.');
     validateHelloIdentity(incoming, host.installId, incoming.lifecycle === true);
-    const { installId, epoch } = host;
-    const hello = { kind: 'publicHostHello', version: WIRE_VERSION, installId, epoch } as const;
+    const { installId, epoch, build } = host;
+    const hello = { kind: 'publicHostHello', version: WIRE_VERSION, installId, epoch, build } as const;
     await writeFrame(peer, { ...hello, proof: proofFor(host.key, incoming.challenge, hello).toString('hex') });
     return incoming.lifecycle === true;
   });

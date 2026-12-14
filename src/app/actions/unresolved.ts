@@ -33,6 +33,7 @@ const ApplyInput = z.object({
     key: pointKey,
     text,
     workstream: z.string().optional().describe('The workstream the preview showed; refused if it changed since'),
+    need: z.string().optional().describe('The need the preview showed for a gap; refused if it changed since'),
   }))
     .describe('The phrased points to add as questions, as the preview returned them; leave one out to skip it'),
   links: z.array(LinkInput)
@@ -45,7 +46,7 @@ const ApplyInput = z.object({
 /** The preview as plain data: each point's key and wording, each offered link by ids, and the points left unphrased. */
 function plainPreview(preview: UnresolvedPreview) {
   return {
-    points: preview.points.map(({ key, text, workstream, kind }) => ({ key, text, workstream, kind })),
+    points: preview.points.map(({ key, text, workstream, kind, need }) => ({ key, text, workstream, kind, need })),
     links: preview.links.map((link) => ({ point: link.point.key, ...linkApproval(link) })),
     out: preview.out,
   };
@@ -70,8 +71,9 @@ function sentSelection(store: Store, input: z.infer<typeof ApplyInput>) {
     approval: { questionId: link.questionId, fingerprint: link.fingerprint },
   }));
   // #1960: a workstream the preview showed is kept, so a change since is refused rather than silently replaced
-  const points = input.points.map(({ key, text, workstream }) => ({
-    ...pointOf(key), text, ...(workstream === undefined ? {} : { workstream }),
+  // #89: a need the preview showed is kept the same way, so a gap that asks for something else is not logged
+  const points = input.points.map(({ key, text, workstream, need }) => ({
+    ...pointOf(key), text, ...(workstream === undefined ? {} : { workstream }), ...(need === undefined ? {} : { need }),
   }));
   const linked = new Set(input.links.map((link) => link.point));
   const sent: UnresolvedPreview = { points, links: [], out: [] };

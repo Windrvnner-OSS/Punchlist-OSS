@@ -1,3 +1,4 @@
+import { contentMark } from '../../src/domain/versions';
 // @vitest-environment node
 import { expectOk } from '../expectOk';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
@@ -674,7 +675,7 @@ describe('item resolution', () => {
       status: 'resolved', source: { kind: 'document', docId: 'policy', page: 7 },
     });
     const marks = [
-      [{ status: 'resolved', questionId }, { kind: 'response', questionId }],
+      [{ status: 'resolved', questionId }, { kind: 'response', questionId, response: contentMark('Confirmed') }],
       [{ status: 'resolved', note: '  Confirmed on call.  ' }, { kind: 'note', text: '  Confirmed on call.  ' }],
     ] as const;
     for (const [input, source] of marks) {

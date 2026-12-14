@@ -36,7 +36,7 @@ function pauseAfterOwnership() {
 
 async function servePeer(peer) {
   const frames = readFrames(peer);
-  await answerPublicHello(peer, frames, { installId: 'fixture', epoch: 'fixture-epoch', key });
+  await answerPublicHello(peer, frames, { installId: 'fixture', epoch: 'fixture-epoch', build: 'unbuilt', key });
   for await (const request of frames) {
     assert.equal(request.kind, 'request');
     assert.equal(request.method, 'catalog.stageFile');

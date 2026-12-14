@@ -82,6 +82,13 @@ async function rowsOf(store: Store, dealId: string, items?: string[]) {
   return rows.ok && items ? ok(rows.value.filter((row) => items.includes(row.id))) : rows;
 }
 
+/** #2186: A stopped check still hands back every item as it stands, with what was finished before the stop. */
+async function stoppedWithRows(store: Store, input: { dealId: string; items?: string[] }, error: Failure) {
+  if (error.kind !== 'failed') return fail(error);
+  const standing = await rowsOf(store, input.dealId, input.items);
+  return fail(standing.ok ? { ...error, standing: standing.value } : error);
+}
+
 export const CheckEverything = defineAction({
   name: 'CheckEverything',
   description: 'Check everything on a deal again: findings that may no longer stand come back marked',
@@ -99,7 +106,7 @@ export const CheckEverything = defineAction({
     // #2009: a check its stop ended did not fail; a provider failure that lands as the stop fires is a failed check
     if (!result.ok && endedByStop(result)) {
       store.checkStopped(input.dealId, !!input.items);
-      return result;
+      return stoppedWithRows(store, input, result.error);
     }
     if (input.items) store.endItemsCheck(input.dealId);
     else store.recordCheckResult(input.dealId, result);

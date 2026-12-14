@@ -21,12 +21,12 @@ vi.mock('../../src/control', async (importOriginal) => {
   return { ...module, control: { ...module.control, host: { ...module.control.host, outsideAccess: true } } };
 });
 
-const hostHello = { kind: 'publicHostHello', version: WIRE_VERSION, epoch: 'example epoch' } as const;
+const hostHello = { kind: 'publicHostHello', version: WIRE_VERSION, epoch: 'example epoch', build: 'unbuilt' } as const;
 type TestHello = typeof hostHello & { installId: string };
 
 function responseFor(hello: TestHello, challenge: string, key: Buffer) {
   const proof = createHmac('sha256', key)
-    .update(JSON.stringify([challenge, hello.version, hello.installId, hello.epoch])).digest('hex');
+    .update(JSON.stringify([challenge, hello.version, hello.installId, hello.epoch, hello.build])).digest('hex');
   return { ...hello, proof };
 }
 

@@ -1,4 +1,5 @@
 import { plainCited } from '../domain/citedValue';
+import type { Item } from '../domain/checklist';
 import type { Operation, Question } from '../domain/model';
 import { ok, settled } from '../domain/result';
 import { contentMark } from '../domain/versions';
@@ -6,6 +7,7 @@ import type { Command, Plan } from './command';
 import { SetFindingStatus } from './commands/findings';
 import { ApplyItemResolution, resolutionItem, resolutionQuestion } from './commands/itemResolution';
 import { publishResponseCheckNotice } from './responseCheckNotices';
+import { responseSource, staleResponseSource } from './itemStanding';
 import { itemStanding, type State } from './state';
 import type { Store } from './store';
 
@@ -13,6 +15,11 @@ const sessions = new WeakMap<Store, Set<string>>();
 
 type Target = { kind: 'item' | 'finding'; id: string };
 type Criterion = { rev: number; text: string };
+
+/** #2: A person's mark stands, but a response mark whose response has since changed may be judged again. */
+function staleMark(state: State, mark: NonNullable<Item['resolution']>) {
+  return mark.status === 'resolved' && staleResponseSource(state, mark.source);
+}
 
 function criterion(state: State, dealId: string, target: Target): Criterion | undefined {
   if (target.kind === 'finding') {
@@ -22,7 +29,7 @@ function criterion(state: State, dealId: string, target: Target): Criterion | un
     return { rev: finding.rev, text: `Does the answer fully resolve this issue: ${finding.title}. ${detail}` };
   }
   const item = resolutionItem(state, dealId, target.id);
-  if (!item.ok || item.value.off || item.value.resolution) return;
+  if (!item.ok || item.value.off || (item.value.resolution && !staleMark(state, item.value.resolution))) return;
   const rows = state.checklists[dealId];
   const row = Array.isArray(rows) && rows.find(({ id }) => id === target.id);
   if (!row || itemStanding(state, dealId, row).kind !== 'gap') return;
@@ -122,7 +129,7 @@ function writeSettlement(store: Store, question: Question, target: Target, selec
   }
 
   if (target.kind === 'item') return store.dispatch(guarded(ApplyItemResolution), {
-    dealId, itemId: target.id, resolution: { status: 'resolved', source: { kind: 'response', questionId } },
+    dealId, itemId: target.id, resolution: { status: 'resolved', source: responseSource(question) },
     selection: { itemRev: selected.rev, question: { id: questionId, rev } },
   }, { system: true });
   return store.dispatch(guarded(SetFindingStatus), {
