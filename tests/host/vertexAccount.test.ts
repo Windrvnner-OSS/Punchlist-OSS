@@ -34,8 +34,8 @@ interface Scenario {
   refresh?: (attempt: number) => Response | undefined;
   /** the client secret Google issued with the Desktop client, when the control file names one */
   clientSecret?: string;
-  /** replaces the answer to the authorization code */
-  codeReply?: () => Response;
+  /** replaces the answer to the nth request carrying the authorization code, counted from 1 */
+  codeReply?: (attempt: number) => Response | undefined;
   /** whether the first token reply carries a refresh token (Google always sends one to installed apps) */
   firstRefreshToken?: boolean;
 }
@@ -56,7 +56,9 @@ function setup(scenario: Scenario = {}) {
     if (body.get('grant_type') === 'authorization_code') {
       const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
       expect(challenge).toBe(link.searchParams.get('code_challenge'));
-      if (scenario.codeReply) return scenario.codeReply();
+      const attempt = requests.filter((sent) => sent.get('grant_type') === 'authorization_code').length;
+      const replaced = scenario.codeReply?.(attempt);
+      if (replaced) return replaced;
       return Response.json({
         access_token: 'access-1', token_type: 'Bearer', expires_in: 3599, scope: 'x',
         ...(scenario.firstRefreshToken === false ? {} : { refresh_token: 'refresh-1' }),
@@ -228,4 +230,19 @@ it('sends the client secret on the code and on every refresh, and never reports 
   const status = JSON.stringify(await signin.status());
   expect(status).toContain('invalid_client');
   expect(status).not.toContain(secret);
+});
+
+it.each([503, 429, 408])('asks again for the same code after HTTP %s, as Google\'s client does', async (status) => {
+  const busy = (attempt: number) => (attempt === 1 ? new Response('try later', { status }) : undefined);
+  const { approve, holder, requests, signin } = setup({ codeReply: busy });
+  expectOk(await signin.complete!((await approve()).href));
+  expect(requests.map((sent) => sent.get('code'))).toEqual(['good-code', 'good-code']);
+  expect(await holder.get()).toBe('access-1');
+});
+
+it('does not ask again for a code Google refused', async () => {
+  const refuse = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+  const { approve, requests, signin } = setup({ codeReply: refuse });
+  expect((await signin.complete!((await approve()).href)).ok).toBe(false);
+  expect(requests).toHaveLength(1);
 });

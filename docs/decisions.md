@@ -924,6 +924,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   token with it, and shares North's account sign-in flow. A refused refresh token starts a new approval (#1662).
 - Decision: Vertex AI sign-in sends `signIn.clientSecret` with the code and refresh requests only when it is set
   (#1662).
+- Decision: Vertex AI sign-in asks Google for consent on each sign-in (`prompt=consent`), and a code exchange
+  answered with 408, 429 or 5xx is sent again with the same code up to `limits.aiRetries` times (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API

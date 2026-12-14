@@ -1,4 +1,6 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import type { Credential } from '../backend/signInToken';
+import { control } from '../control';
 import { redactedCause } from '../backend/requestDiagnostics';
 import { readTextKeepingRefusal } from '../backend/requestRetry';
 import { accessToken, accountAccessError } from './accessToken';
@@ -46,7 +48,7 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
   /** One token request, read as the shared reply rules say; it keeps or drops the refresh token the reply names. */
   async function request(signal: AbortSignal, fields: Record<string, string>, caller: AbortSignal = signal) {
     const renewing = fields.grant_type === 'refresh_token';
-    const answer = await sendTokenRequest(sender, signal, fields, caller);
+    const answer = await sendWithRetries(sender, signal, fields, caller);
     if (!answer.ok) {
       const spent = renewing && refusalCode(answer.read) === 'invalid_grant';
       return refused(answer.status, answer.read, answer.form, spent);
@@ -140,6 +142,23 @@ async function sendTokenRequest(
   const raw = await reply.text().catch(interrupted);
   if (signal.aborted) interrupted();
   return { ok: reply.ok, status: reply.status, read: jsonOrText(raw), form };
+}
+
+/**
+ * A code exchange the service answers with 408, 429 or 5xx is sent again with the same code, up to `limits.aiRetries`
+ * times with the doubling wait of `timings.aiRetryWait`, as Google's client retries its token POST (RETRY_CONFIG in
+ * google-auth-library-nodejs). A lost reply is not sent again: the one-use code may have been spent. A renewal has
+ * its own retry through `RefreshUnavailable`.
+ */
+async function sendWithRetries(
+  sender: TokenSender, signal: AbortSignal, fields: Record<string, string>, caller: AbortSignal,
+): Promise<TokenAnswer> {
+  for (let attempt = 0; ; attempt++) {
+    const answer = await sendTokenRequest(sender, signal, fields, caller);
+    const again = fields.grant_type !== 'refresh_token' && !answer.ok && retryableStatus(answer.status);
+    if (!again || attempt >= control.limits.aiRetries) return answer;
+    await wait(control.timings.aiRetryWait * 2 ** attempt, undefined, { signal });
+  }
 }
 
 /** A refresh the service could not answer now: an outage, a timeout or a rate limit (408, 429). */
