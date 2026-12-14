@@ -4946,7 +4946,7 @@ export function nodeAi(o: AiOptions) {
   /** Before anything from a batch is written: has this PC slept, or rejoined, since it took the batch? */
   function guard(dealId: string, took: Mine, epoch: number) {
     // this PC has left the round (it closed, or gave up)
-    if (closing || took.left) throw new StaleBatch('this PC is closing or has left the round');
+    if (closing || took.left) throw new StaleBatch('this PC is closing or has left the round', true);
     // the round has ended, or this PC has moved on from it
     if (mine.get(dealId) !== took) throw new StaleBatch('this PC no longer holds the round');
     const quiet = nowMs() - took.lastRenew;
@@ -5090,7 +5090,7 @@ export function nodeAi(o: AiOptions) {
         serviceAnswered(st);
       } catch (e) {
         if (!(e instanceof StaleBatch)) throw e;
-        keptFailure('a check batch dropped as stale', roundId, e);
+        if (!e.byStop) keptFailure('a check batch dropped as stale', roundId, e);
       }
       finally {
         guards.delete(dealId);
@@ -5532,7 +5532,7 @@ export function nodeAi(o: AiOptions) {
       const c0 = given ? ok(given.x) : await open(dealId); if (c0.ok) { const x = c0.value; given = { x, n: seen.get(dealId) ?? 0 };
         const quiet = !x.fresh.length && !x.list.some((it) => { const w = x.why(it); return w === 'new' || w === 'gone'; }) && !(x.first && x.list.some(x.stale)) && !x.reworded().length && !x.findings.some((f) => f.sources.some((src) => src.docId && !x.current.has(src.docId))) && !owedOf(await lines(dealId)).length;
         if (quiet) return { empty: true }; } }
-    if (halted()) throw new StaleBatch('this PC is closing');
+    if (halted()) throw new StaleBatch('this PC is closing', true);
     const id = `r_${ulid()}_${me}`; preparing.add(id);                 // with this PC's id, so two PCs never open rounds of the same id
     await say(dealId, { opening: { id, kind, by: me, ...whoAmI() } });
     const renewOpening = () => void say(dealId, { opening: { id, kind, by: me, ...whoAmI() } })
@@ -5549,7 +5549,7 @@ export function nodeAi(o: AiOptions) {
       const pieces = await prepare(dealId, kind, x, marked, chosen);
       const { v, ob } = await look(dealId);
       // An opening can outlive close while its model call is in flight (#1609).
-      if (halted()) throw new StaleBatch('this PC is closing');
+      if (halted()) throw new StaleBatch('this PC is closing', true);
       const rival = rivalOf(dealId, v, ob, kind, id, known);
       if (rival) {
         await say(dealId, { abandoned: { round: id } });

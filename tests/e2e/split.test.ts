@@ -431,10 +431,13 @@ describe('two PCs share a deal\'s checks', () => {
   it('5c. a PC whose clock jumps past the lapse mid-batch drops that batch, says why, and takes it again', async () => {
     // one PC, no watcher to renew its place in the round: the jump is seen where the batch is about to write
     // a lapse far past the rest of the case, so only the jump crosses it
-    const LAPSE = 5000; let offset = 0; let jumped = false;
+    const LAPSE = 5000;
+    let offset = 0;
+    let jumped = false;
     const jumpOnFirstCall = () => {
       if (jumped) return undefined;
-      jumped = true; offset += 3 * LAPSE;
+      jumped = true;
+      offset += 3 * LAPSE;
       return undefined;
     };
     const p = await pair({
@@ -442,7 +445,8 @@ describe('two PCs share a deal\'s checks', () => {
       nowA: () => Date.now() + offset, timing: { watch: 600_000, lapse: LAPSE, renew: LAPSE },
     });
     try {
-      val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
+      val(await aiOf(p.A).firstPass(p.dealId));
+      await allEnded(p);
       // the first batch's looks were asked twice, and nothing else was
       const asked = looked(p.svcA).flat();
       const twice = [...new Set(asked.filter((n, i) => asked.indexOf(n) !== i))].sort((x, y) => x - y);
