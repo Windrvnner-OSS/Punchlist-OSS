@@ -232,10 +232,13 @@ Whole PDFs and files passed by provider file ID go in dedicated attachment parts
 the system rule identifies their contents as data. Names and paths in document listings label sources for citation
 and navigation. The rule treats those labels as data too.
 
-The compacted conversation retains the person's requests. `keepTranscript` explicitly marks the upload for inline
-connectors, and the request identifies the last attachment as the transcript. The rule applies the exception to the
-person's requests in that transcript. Earlier assistant replies are fenced because they can repeat source text.
-Filenames convey no transcript provenance.
+A new conversation is sent the chat's earlier messages as messages (`earlier`), never as an uploaded file. A service
+with `compaction: 'server'` compacts them itself: the Claude API and Bedrock through `context_management`
+(`claudeCompaction.ts`), and the Responses API through `compact_threshold` (`responsesCompaction.ts`). Other services
+are sent the text, shortened first when the chat passes `limits.compactAt`: the fast model summarizes the older
+messages and the last `limits.chatKeepPercent` of the chat is kept as written (`chatSummary.ts`,
+`KeptConversation.planEarlier`). Earlier assistant replies are fenced because they can repeat source text. The
+search tool's `chat` target searches the whole saved chat.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
 its target lists first as a shared prefix, followed by the arrivals and question.
