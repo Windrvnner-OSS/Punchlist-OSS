@@ -90,7 +90,7 @@ describe('the Windows parts', () => {
       'run: npx vitest run ${{ matrix.files }}']);
   });
 
-  it('keep each 2,000-question draft proof, the kept-edit proof and the disk scale files on a runner of its own', () => {
+  it('keep each draft proof, the kept-edit proof and the disk scale files on a runner of its own', () => {
     for (const file of [
       'tests/host/cliProofDraftInterrupted.test.ts', 'tests/host/cliProofDraftHostDeath.test.ts',
       'tests/host/cliProofKept.test.ts', 'tests/backend/journalScale.test.ts', ...sharedScale,
