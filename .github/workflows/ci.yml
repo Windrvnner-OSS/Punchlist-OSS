@@ -92,6 +92,9 @@ jobs:
           PUNCHLIST_OFFICE: required
           # the scale test has a runner to itself, in the `scale` job
           PUNCHLIST_EXCLUDE_TESTS: tests/backend/check-agent-scale.test.ts
+          # Vitest's default is one worker fewer than the CPUs (three here); the tests start their own CLI and host
+          # processes, so three workers plus those children missed 60 s deadlines on a four-CPU runner (#95)
+          VITEST_MAX_WORKERS: 2
       # a test that skipped must be listed in scripts/skipped-tests-allowance.json
       - run: node scripts/check-skipped-tests.mjs
       - if: always()

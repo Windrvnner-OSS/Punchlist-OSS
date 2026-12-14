@@ -9,12 +9,13 @@ import { expect, test, TestRunner, vi } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { deadlineCredits } from '../setup/deadlineRunner';
 import { writeVitestProjectFixture } from './vitestProjectFixture';
+import { withoutVitestEnv } from '../vitestEnv';
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
 
 async function runShard(root: string, gate: string, isolated: boolean, { override = true, forceColor = false } = {}) {
   expect(TestRunner.getCurrentTest()?.timeout).toBe(processTimeout);
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
+  const env = withoutVitestEnv(process.env);
   env.PUNCHLIST_GATE_DIR = gate;
   env.PUNCHLIST_EXCLUDE_TESTS = '';
   if (forceColor) {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { processTimeout } from '../deadlines';
 import { runChild } from '../processChild';
+import { withoutVitestEnv } from '../vitestEnv';
 
 async function runLadderProbe(fixtures: string, guard: string, stage: string) {
   const repo = process.cwd();
@@ -22,7 +23,7 @@ async function runLadderProbe(fixtures: string, guard: string, stage: string) {
     writeFixture('host-fork.ts', 'tests/scripts/host-fork.ts');
     writeFixture('before.cjs', 'before.cjs');
     for (const file of ['fork-child.cjs', 'worker-control.cjs', 'payload.cjs']) writeFixture(file, file);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('VITEST')));
+    const env = withoutVitestEnv(process.env);
     const result = await runChild({
       name: 'guarded Vitest ladder ' + stage,
       file: process.execPath,
