@@ -162,7 +162,7 @@ export function composeBackend(o: BackendOptions): Backend {
     onIndexed: (dealId) => ai.indexedHere(dealId),
     stopping: stopping.signal,
   });
-  keeper.reread = rereadSource({ ...docs, wantedPreview: docs.wantedPreview }, o.service.prepareWorkbook);
+  keeper.reread = rereadSource(docs, o.service.prepareWorkbook);
   ai = nodeAi({
     failures, service: withFileRecovery(o.service, keeper), linksNow, meaning,
     docs: { ...docs, wordIndex: index },

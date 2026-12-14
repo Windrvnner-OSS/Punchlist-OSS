@@ -400,7 +400,8 @@ export class StoreKeeper {
     const failures: unknown[] = [];
     for (const source of sources) {
       try {
-        const doc = await this.reread!(source);
+        if (!this.reread) throw new Error('A file cannot be read again: no way to read its source was given.');
+        const doc = await this.reread(source);
         if (this.key(doc) !== key) throw new MissingSourceRead(doc.name);
         const [present] = await presentWanted([doc], () => true);   // as `ensure` does before a read
         if (!present) throw new MissingSourceRead(doc.name);

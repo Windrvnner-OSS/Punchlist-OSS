@@ -34,6 +34,6 @@ export function rereadSource(docs: RereadDocs, prepareWorkbook: ModelService['pr
     if (!page?.ok) throw new MissingSourceRead(base.name, page && resultError(page.error));
     // a workbook that changed since is not sent in place of the one the model was shown
     if (sha256(new TextEncoder().encode(page.value.text)) !== recipe.textHash) throw new MissingSourceRead(base.name);
-    return wantedSection(wantedWorkbook(base, page?.value), record.section);
+    return wantedSection(wantedWorkbook(base, page.value), record.section);
   };
 }
