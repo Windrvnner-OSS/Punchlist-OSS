@@ -62,8 +62,8 @@ function createFailureState() {
   process.on('exit', (code) => {
     if (!firstViolation || code !== 0 || Number(process.exitCode)) return;
     // The denial may have been caught and ignored; name it so the forced exit code 1 is never silent (#95).
-    writeSync(2, `Test child ownership violation forced exit code 1: ${firstViolation.stack ?? firstViolation}\n`);
     process.exitCode = 1;
+    writeSync(2, `Test child ownership violation forced exit code 1: ${firstViolation.stack ?? firstViolation}\n`);
   });
   function takeViolation() {
     const error = pendingViolation;
