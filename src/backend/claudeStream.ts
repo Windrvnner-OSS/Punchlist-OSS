@@ -3,13 +3,16 @@ import { AnthropicError, APIConnectionError, APIError } from '@anthropic-ai/sdk'
 import { SERVICE } from '../control';
 import { withoutSecrets } from '../domain/errors';
 import { ModelError } from './modelError';
+import { reportBusyResponse } from './modelGate';
 
 /** A streamed reply is server-sent events, not the JSON document every other call returns. */
 export const isEventStream = (response: Response): boolean =>
   (response.headers.get('content-type') ?? '').includes('text/event-stream');
 
-/** Error events that mean the service is busy or slow, as their HTTP statuses do (the errors page). */
-const BUSY_EVENTS = new Set(['overloaded_error', 'api_error', 'rate_limit_error', 'timeout_error']);
+/** Error events that mean the service is busy or slow, with the HTTP status each stands for (the errors page). */
+const BUSY_EVENTS = new Map([
+  ['overloaded_error', 529], ['api_error', 500], ['rate_limit_error', 429], ['timeout_error', 504],
+]);
 
 /**
  * An `error` event after the stream's 200 has no HTTP status and the SDK does not retry it. A busy type is a failure
@@ -19,7 +22,12 @@ const BUSY_EVENTS = new Set(['overloaded_error', 'api_error', 'rate_limit_error'
 function streamErrorFailure(error: APIError, secrets: string[]): ModelError {
   const said = withoutSecrets(`${SERVICE} said ${error.type}: ${error.apiMessage ?? error.message}`, secrets);
   const fields = { providerCode: error.type ?? undefined };
-  if (BUSY_EVENTS.has(error.type ?? '')) return new ModelError(said, said, fields);
+  const standsFor = BUSY_EVENTS.get(error.type ?? '');
+  if (standsFor) {
+    // the gate on parallel model work slows down as it does for the same error as a status; an event names no wait
+    reportBusyResponse(standsFor, () => undefined);
+    return new ModelError(said, said, fields);
+  }
   return new ModelError(said, said, { retryable: false, ...fields });
 }
 
@@ -38,4 +46,17 @@ export function readStreamFailure(error: unknown, secrets: string[]): ModelError
     return new ModelError(said, said);
   }
   return undefined;
+}
+
+/** Text, or the lines of a chunk, with the key masked. */
+const masked = (value: unknown, secrets: string[]): unknown => {
+  if (typeof value === 'string') return withoutSecrets(value, secrets);
+  return Array.isArray(value) ? value.map((item) => masked(item, secrets)) : value;
+};
+
+/** The SDK logs a malformed event with its raw data; a provider may echo the key in it, so the key is masked. */
+export function redactedLogger(secrets: string[]) {
+  const safe = (level: 'debug' | 'info' | 'warn' | 'error') => (...args: unknown[]) =>
+    console[level](...args.map((arg) => masked(arg, secrets)));
+  return { debug: safe('debug'), info: safe('info'), warn: safe('warn'), error: safe('error') };
 }

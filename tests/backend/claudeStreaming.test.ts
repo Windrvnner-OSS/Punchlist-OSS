@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The direct Claude connector streams every reply (Anthropic's Messages streaming page) and assembles it with the
 // SDK's stream helper. Mid-stream failures follow the errors page: an `error` event has no HTTP status.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
@@ -147,5 +147,19 @@ describe('a provider that echoes the key in a failure', () => {
     const fetch = (async () => Response.json({ error: `bad ${key}` })) as typeof globalThis.fetch;
     const failure = await svc({ fetch }, { key }).complete(question).catch((e) => e);
     expect(seen(failure)).not.toContain(key);
+  });
+
+  it('is masked in what the SDK logs about a malformed event', async () => {
+    const logged: string[] = [];
+    const spies = (['debug', 'info', 'log', 'warn', 'error'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation((...args) => void logged.push(JSON.stringify(args))));
+    const bad = `event: message_start\ndata: {not json ${key}\n\n`;
+    const fetch = (async () => new Response(bad, {
+      status: 200, headers: { 'content-type': 'text/event-stream' },
+    })) as typeof globalThis.fetch;
+    await svc({ fetch }, { key }).complete(question).catch((e) => e);
+    for (const spy of spies) spy.mockRestore();
+    expect(logged.length).toBeGreaterThan(0);
+    expect(logged.join('\n')).not.toContain(key);
   });
 });

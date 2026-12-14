@@ -25,7 +25,7 @@ import {
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
-import { isEventStream, readStreamFailure } from './claudeStream';
+import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -289,7 +289,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function clientFor(key: string): Anthropic {
     if (!client || key !== clientKey) {
       client = new Anthropic({
-        apiKey: key, authToken: null, maxRetries, timeout,
+        apiKey: key, authToken: null, maxRetries, timeout, logger: redactedLogger([key]),
         middleware: [requestRetries(timeout, maxRetries)], ...(o.fetch ? { fetch: o.fetch } : {}),
       });
       clientKey = key;
