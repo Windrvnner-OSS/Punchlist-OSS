@@ -49,7 +49,8 @@ describe('an OpenAI-compatible server', () => {
     const service = openAi(fakeServer(), { route: 'chatgpt', fetch: api.fetch });
     await service.complete(ask);
     await service.converse!(ask);
-    expect(api.sent.map((request) => request.body.text ?? request.body.response_format)).toEqual([undefined, undefined]);
+    const formats = api.sent.map((request) => request.body.text ?? request.body.response_format);
+    expect(formats).toEqual([undefined, undefined]);
   });
 });
 
