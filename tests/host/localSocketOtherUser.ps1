@@ -1,6 +1,7 @@
 param([Parameter(Mandatory = $true)][ValidatePattern('^[a-zA-Z0-9-]+$')][string]$Name)
 
 $ErrorActionPreference = 'Stop'
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
 $user = "pl-" + [Guid]::NewGuid().ToString('N').Substring(0, 12)
 # net user asks for confirmation of a password longer than 14 characters.
 $plain = "aA1!" + [Guid]::NewGuid().ToString('N').Substring(0, 10)
@@ -10,6 +11,7 @@ foreach ($character in $plain.ToCharArray()) { $password.AppendChar($character) 
 $probe = Join-Path $PSScriptRoot 'localSocketAccess.ps1'
 net user $user $plain /add | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the alternate local user.' }
+Write-Output "alternate user created after $($clock.ElapsedMilliseconds) ms"
 try {
     # Start-Process -Credential fails from a non-interactive session; ProcessStartInfo logs the user on directly.
     $start = [System.Diagnostics.ProcessStartInfo]::new("$PSHOME\powershell.exe")
@@ -23,6 +25,7 @@ try {
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $child = [System.Diagnostics.Process]::Start($start)
+    Write-Output "alternate user process started after $($clock.ElapsedMilliseconds) ms"
     $output = $child.StandardOutput.ReadToEndAsync()
     $errors = $child.StandardError.ReadToEndAsync()
     if (-not $child.WaitForExit(12000)) {
@@ -30,10 +33,12 @@ try {
         throw 'The alternate-user pipe probe timed out.'
     }
     Write-Output $output.Result
+    Write-Output "alternate user probe finished after $($clock.ElapsedMilliseconds) ms"
     if ($child.ExitCode -ne 0) {
         throw "The alternate-user pipe probe failed with exit code $($child.ExitCode): $($errors.Result)"
     }
     Write-Output 'Access denied for a different local user.'
 } finally {
     net user $user /delete | Out-Null
+    Write-Output "alternate user deleted after $($clock.ElapsedMilliseconds) ms"
 }

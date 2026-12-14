@@ -1,4 +1,4 @@
-import { runSyncOutput } from '../processChild';
+import { runChild } from '../processChild';
 import { startChildChannel } from '../childMessage';
 import { processDeadlines } from '../setup/processDeadlines';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +7,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'n
 import { createConnection, createServer, Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
 import { readFrames } from '../../src/host/socketFrames';
@@ -22,6 +22,17 @@ const children = new Set<SocketFixture>();
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'pl-socket-'));
   await buildSocketFixture(join(root, 'build'));
+}, processTimeout);
+
+// No test may start with a fixture still running from an earlier one.
+beforeEach(() => {
+  expect([...children].map((fixture) => fixture.child.exitCode)).toEqual([]);
+});
+
+// A fixture left running into a later test would reach its own deadline while that test blocks the event loop, as the
+// Windows pipe checks do for up to 100 s, and its forced stop would then fail with no time left.
+afterEach(async () => {
+  await Promise.all([...children].map(stop));
 }, processTimeout);
 
 afterAll(async () => {
@@ -281,8 +292,7 @@ function windowsPowerShellEnv() {
   return env;
 }
 
-// Allow time to create a local user and start its process on a loaded Windows runner (#1739).
-const WINDOWS_POWERSHELL_TIMEOUT_MS = 100_000;
+// Creating a local user and starting its process on a loaded Windows runner took 75 s in CI (#1739).
 const WINDOWS_PIPE_TEST_TIMEOUT_MS = 150_000;
 
 function windowsPipeCheck(script: string) {
@@ -291,9 +301,14 @@ function windowsPipeCheck(script: string) {
     const host = start('host', endpoint);
     try {
       expect(await message(host)).toBe('listening');
-      runSyncOutput('powershell.exe', [
-        '-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint),
-      ], { stdio: 'inherit', timeout: WINDOWS_POWERSHELL_TIMEOUT_MS, env: windowsPowerShellEnv() });
+      // Asynchronous, so the event loop stays free while PowerShell runs and no fixture deadline waits behind it.
+      const check = await runChild({
+        name: `PowerShell ${script}`, file: 'powershell.exe',
+        args: ['-NoProfile', '-NonInteractive', '-File', script, win32.basename(endpoint)],
+        options: { env: windowsPowerShellEnv() },
+      });
+      console.info(check.stdout);
+      if (check.code !== 0) throw new Error(`${script} exited with ${check.code ?? check.signal}\n${check.stderr}`);
     } finally {
       await stop(host);
     }
