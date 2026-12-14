@@ -36,13 +36,22 @@ async function seedChecklist(pc: Pc) {
   return gaps;
 }
 
+const answersTogether = 6;
+
+async function askAndAnswer(pc: Pc, gap: Standing, index: number): Promise<Link> {
+  const { id } = done(await pc.json('add', 'questions', '--text', `Provide ${gap.text}.`, '--linked-item', gap.id,
+    ...deal));
+  done(await pc.json('answer', 'questions', id, index < fullCount ? fullAnswer : partialAnswer, ...deal));
+  return { itemId: gap.id, questionId: id };
+}
+
 async function answerGaps(pc: Pc, gaps: Standing[]) {
   const linked: Link[] = [];
-  for (const [index, gap] of gaps.entries()) {
-    const { id } = done(await pc.json('add', 'questions', '--text', `Provide ${gap.text}.`, '--linked-item', gap.id,
-      ...deal));
-    done(await pc.json('answer', 'questions', id, index < fullCount ? fullAnswer : partialAnswer, ...deal));
-    linked.push({ itemId: gap.id, questionId: id });
+  // Each command is a process of the built program, and a process start is slow on Windows (#2416), so the gaps
+  // go a few at a time.
+  for (let start = 0; start < gaps.length; start += answersTogether) {
+    const batch = gaps.slice(start, start + answersTogether);
+    linked.push(...await Promise.all(batch.map((gap, at) => askAndAnswer(pc, gap, start + at))));
   }
   const rows = await until('the full answers to settle their gaps', () => standing(pc),
     (rows) => rows.filter(({ standing }) => standing === 'person').length === fullCount);
@@ -96,7 +105,8 @@ async function closeSettled(pc: Pc, linked: Link[]) {
   expect(preview).toHaveLength(fullCount);
   expect(preview).toEqual(expect.arrayContaining(sources.map((source) => expect.objectContaining(source))));
   const before = await statuses(pc);
-  const ids = linked.map(({ questionId }) => questionId);
+  // The questions were made together, so their ids, which the close lists in order, are not in the order of the gaps.
+  const ids = linked.map(({ questionId }) => questionId).sort();
   const { affected, data } = await approved(pc, 'close', 'settled', ...ids, ...deal);
   expect(affected.map(({ id }: { id: string }) => id)).toEqual(ids);
   expect(await statuses(pc)).toEqual(before.map((question) =>
