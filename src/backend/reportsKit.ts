@@ -203,14 +203,21 @@ const unconfirmedPlace = (source: Source) => JSON.stringify([sourcePlaceKey(sour
  * did (an advisor's report is always a source). The record is written as it is stored, with only the
  * sources added, as a mark is. True when they are there, or the finding is gone; false when they cannot be added now
  * (a finding in two versions waits for a person, a store that failed): the sweep owes them and adds them later.
+ * `takenBy`: a checklist item takes the finding in the same write: the first item to do so is recorded on it (later
+ * items name it and add their sources); false too when it is gone, so the item raises its own.
  */
-export async function citeFinding(w: FindingWrites, id: string, add: Source[]): Promise<boolean> {
+export async function citeFinding(
+  w: FindingWrites, id: string, add: Source[], takenBy?: { itemId: string },
+): Promise<boolean> {
   for (let again = 0; again < 2; again++) {
     const r = await settled(() => w.repo.get('finding', id));
     if (!r.ok) return false;
-    if (!r.value) return true;                 // gone: nothing to add to
+    if (!r.value) return !takenBy;             // gone: nothing to add to, and nothing for an item to take
     if (r.value.conflict?.length) return false;
-    const d = r.value.envelope.data as Record<string, unknown> & { sources?: Source[] };
+    type Stored = Record<string, unknown> & { sources?: Source[]; itemId?: string; status?: string };
+    const d = r.value.envelope.data as Stored;
+    // closed since the item's check found its issue: the item raises its own, a person's close is not its answer
+    if (takenBy && d.status === 'closed') return false;
     const had = d.sources ?? [];
     const have = new Set(had.map(sourcePlaceKey));
     const flagged = new Set(had.filter((source) => source.quoteUnconfirmed).map(unconfirmedPlace));
@@ -224,8 +231,9 @@ export async function citeFinding(w: FindingWrites, id: string, add: Source[]): 
       have.add(place);
       return true;
     });
-    if (!fresh.length) return true;
-    const data = { ...d, sources: [...had, ...fresh], updatedAt: w.clock() };
+    const taking = takenBy && !d.itemId ? { itemId: takenBy.itemId } : {};
+    if (!fresh.length && !taking.itemId) return true;
+    const data = { ...d, ...taking, sources: [...had, ...fresh], updatedAt: w.clock() };
     const write = { kind: 'finding' as const, id, data, expectedRev: r.value.rev, keepsSchema: true };
     const wrote = await settled(() => w.repo.transaction({ writes: [write] }));
     if (wrote.ok) {
