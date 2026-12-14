@@ -162,6 +162,15 @@ it.each(methods)('does not report a Claude usage block without its output count 
   expect(seen).toEqual([]);
 });
 
+describe('a failure after the stream began', () => {
+  it('keeps the socket detail of a lost body in the cause chain', async () => {
+    const failure = await svc(fakeApi([{ text: 'part', dropAfterDelta: true }])).complete(question).catch((e) => e);
+    const chain: unknown[] = [];
+    for (let at: unknown = failure; at; at = (at as Error).cause) chain.push(at);
+    expect(JSON.stringify(chain.map((link) => (link as { code?: string }).code))).toContain('UND_ERR_SOCKET');
+  });
+});
+
 describe('a provider that echoes the key in a failure', () => {
   const key = 'sk-ant-echoed-key-123';
   const seen = (failure: Error) =>

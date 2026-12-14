@@ -15,6 +15,14 @@ const BUSY_EVENTS = new Map([
   ['overloaded_error', 529], ['api_error', 500], ['rate_limit_error', 429], ['timeout_error', 504],
 ]);
 
+/** A copy of a failure with the key masked, keeping its name, code and own causes, so socket detail survives. */
+function maskedCopy(error: unknown, secrets: string[], depth = 0): unknown {
+  if (!(error instanceof Error) || depth > 5) return error;
+  const cause = maskedCopy(error.cause, secrets, depth + 1);
+  const copy = new Error(withoutSecrets(error.message, secrets), cause === undefined ? undefined : { cause });
+  return Object.assign(copy, { name: error.name }, 'code' in error ? { code: error.code } : {});
+}
+
 /**
  * An `error` event after the stream's 200 has no HTTP status and the SDK does not retry it. A busy type is the service
  * not delivering the reply: it is `unreachable`, which the connector asks again before showing (as the SDK does for a
@@ -46,7 +54,7 @@ export function readStreamFailure(error: unknown, secrets: string[]): ModelError
   }
   if (error instanceof AnthropicError) {
     const said = withoutSecrets(`${SERVICE} said: ${error.message}`, secrets);
-    return unreachableError(said, said);
+    return unreachableError(said, maskedCopy(error, secrets));
   }
   return undefined;
 }
