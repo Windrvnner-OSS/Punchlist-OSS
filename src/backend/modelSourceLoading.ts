@@ -35,7 +35,7 @@ export function wantedWorkbook(doc: WantedDoc, page?: WorkbookPage): WantedDoc {
 /** #411: the text is read again from the workbook by the range it was cut at, and must still hash the same */
 function workbookRecipe(source: SourceRecord | undefined, page: WorkbookPage, textHash: string) {
   const { range } = page;
-  if (!source || (page.partial && !range)) return undefined;
+  if (!source) return undefined;   // an outline with no range is read again with the same default read, and hashed
   const cut = range && { sheet: range.sheet, rows: range.rows, columns: range.columns };
   return { ...source, workbook: { ...cut, textHash } };
 }

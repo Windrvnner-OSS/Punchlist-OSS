@@ -20,21 +20,14 @@ export function isFileMissing(error: unknown): boolean {
 }
 
 /** a failure of the service (an outage, a refusal) names its status or code; a source that cannot be read does not */
-const isClassified = (error: unknown): boolean => {
+const classifiedFields = (error: unknown): boolean => {
   const { status, code, retryable } = (error ?? {}) as Record<string, unknown>;
   return status !== undefined || code !== undefined || retryable !== undefined;
 };
 
-/** the id the service knows a model tier by, for a note; the tier itself when the service names none */
-async function modelId(service: ModelService, model: string): Promise<string> {
-  try {
-    const id = ((await service.models()) as Record<string, unknown>)[model];
-    return typeof id === 'string' ? id : model;
-  } catch (error) {
-    noted(error, 'listing the models to name the one of a recovered call');
-    return model;
-  }
-}
+/** the failure of the service that ends a restore: the error itself, or the first of several that names one */
+const classifier = (error: unknown): unknown =>
+  classifiedFields(error) ? error : (error instanceof AggregateError ? error.errors.find(classifiedFields) : undefined);
 
 const KEPT_FIELDS = ['providerCode', 'retryable', 'retryAfterMs', 'text', 'upload'] as const;
 
@@ -57,7 +50,7 @@ async function filesPutBack(
     restored = await keeper.restore(input.files, input.model);
   } catch (restoreError) {
     // the restore error ends the call (an outage is an outage), the refusal that led to it stays beside it
-    const classifiedBy = isClassified(restoreError) ? restoreError : error;
+    const classifiedBy = classifier(restoreError) ?? error;
     throw alongside('The file the service lost could not be uploaded again', error, restoreError, classifiedBy);
   }
   const files = input.files.map((id) => restored.get(id) ?? id);
@@ -77,7 +70,7 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
       requireRunningChecklist();
       try {
         const answer = await run({ ...input, files });
-        noted(error, `a file the service lost was uploaded again (model ${await modelId(service, input.model)})`);
+        noted(error, `a file the service lost was uploaded again (model ${input.model})`);
         return answer;
       } catch (second) {
         throw alongside('The call failed again after the file was uploaded again', error, second);

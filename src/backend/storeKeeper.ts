@@ -400,12 +400,13 @@ export class StoreKeeper {
     const failures: unknown[] = [];
     for (const source of sources) {
       try {
-        requireRunningChecklist();
         const doc = await this.reread!(source);
         if (this.key(doc) !== key) throw new MissingSourceRead(doc.name);
         const [present] = await presentWanted([doc], () => true);   // as `ensure` does before a read
         if (!present) throw new MissingSourceRead(doc.name);
-        const result = await this.upload(this.uploadName(doc), await doc.read(), model);
+        const bytes = await doc.read();
+        requireRunningChecklist();                                     // as `uploadAll` does, once the bytes are read
+        const result = await this.upload(this.uploadName(doc), bytes, model);
         if (!result.ok) throw result.error;
         for (const earlier of failures) noted(earlier, 'reading a source of a file again');
         return this.keepUpload(key, result.fileId).fileId;

@@ -150,11 +150,26 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(errorText(error)).toContain('FILE_NOT_FOUND');
   });
 
+  it('several failures while the files are put back are classified by the one that names the outage', async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    keeper.restore = async () => {
+      throw new AggregateError(
+        [new Error('Folder is gone.'), Object.assign(new Error('Service unreachable.'), { code: 'unreachable' })],
+        'Several lost files could not be uploaded again',
+      );
+    };
+    const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
+    expect(error).toMatchObject({ code: 'unreachable' });
+    expect(error).not.toHaveProperty('status', 404);
+  });
+
   it('a refusal that was put right is noted with the model id', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
-    await svc.complete({ model: 'fast', prompt: 'q', files: [old] });
+    await svc.complete({ model: 'model-fast', prompt: 'q', files: [old] });
     const note = notes.find(({ what }) => what.startsWith('a file the service lost was uploaded again'));
     expect(note?.what).toContain('model-fast');
   }));

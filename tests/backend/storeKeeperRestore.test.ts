@@ -3,6 +3,7 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { StoreKeeper, type WantedDoc } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { MissingSourceRead } from '../../src/backend/presence';
+import { checklistRun } from '../../src/backend/checklistRunState';
 import { inJobFiles, noteIssued } from '../../src/backend/issuedFiles';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
 import type { SourceRecord } from '../../src/backend/sourceRecord';
@@ -112,6 +113,20 @@ describe('a file the service lost is uploaded again from the source the job was 
     svc.files.delete(first);
     const again = (await keeper.restore([first])).get(first)!;          // and can put that one back too
     expect(again).not.toBe(first);
+  }));
+
+  it('and not uploaded when the round was stopped while the file was read', () => inJobFiles(async () => {
+    const { svc, keeper } = setup();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    svc.files.delete(old);
+    const stop = { keep() {}, refusal: undefined as Error | undefined };
+    keeper.reread = async () => ({
+      ...doc(1), read: () => { stop.refusal = new Error('Round stopped.'); return doc(1).read(); },
+    });
+    const uploads = svc.uploads;
+    const error = await checklistRun.run(stop, () => keeper.restore([old])).catch((e: unknown) => e);
+    expect(error).toBe(stop.refusal);
+    expect(svc.uploads).toBe(uploads);
   }));
 
   it('and not by the replacement the store also lost', () => inJobFiles(async () => {

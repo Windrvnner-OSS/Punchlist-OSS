@@ -8,6 +8,7 @@ import { ok } from '../../src/domain/result';
 import { sha256 } from '../../src/domain/sha256';
 import { MissingSourceRead } from '../../src/backend/presence';
 import { rereadSource } from '../../src/backend/sourceReread';
+import { wantedWorkbook } from '../../src/backend/modelSourceLoading';
 import type { SourceRecord } from '../../src/backend/sourceRecord';
 import type { WantedDoc } from '../../src/backend/storeKeeper';
 
@@ -22,6 +23,14 @@ const page = (value: string) => ({ text: value, remaining: [], partial: true, ra
 const deal: SourceRecord = { from: { dealId: 'd1' }, docId: 'doc_a' };
 
 describe('a stored file is read again from its source', () => {
+  it('an outline-only workbook upload keeps its source and is read again the same way', async () => {
+    const outline = page('outline of a workbook with a row wider than the budget');
+    const sent = wantedWorkbook({ ...base(), source: deal }, outline as never);
+    expect(sent.source?.workbook).toEqual({ textHash: sha256(text(outline.text)) });
+    const again = await rereadSource(docs(base()) as never, async () => ok(outline) as never)(sent.source!);
+    expect(new TextDecoder().decode(await again.read())).toBe(outline.text);
+  });
+
   it('a deal document comes back through the deal', async () => {
     const found = base('Credit Agreement.pdf');
     expect(await rereadSource(docs(found) as never, undefined)(deal)).toBe(found);
