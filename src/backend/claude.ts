@@ -227,8 +227,13 @@ const inputTokensOf = (u: Anthropic.Usage) =>
   u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
 
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
-function checkStop(reason: Anthropic.Message['stop_reason'], text: string, maxTokens: number): void {
-  if (reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
+function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
+  const reason = message.stop_reason;
+  // the Messages reference: on `refusal`, read `stop_details`; its category and explanation are kept
+  if (reason === 'refusal') {
+    const details = message.stop_details ? ` (${JSON.stringify(message.stop_details)})` : '';
+    throw new Error(`${SERVICE} declined to answer this${details}`);
+  }
   if (reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`, text);
   if (reason === 'model_context_window_exceeded') {
     throw cutOff(`${SERVICE}'s reply was cut off at the context limit`, text);
@@ -323,7 +328,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     if (e instanceof Anthropic.APIError) {
       const error = classify({
         provider: 'claude', status: e.status, headers: e.headers ?? undefined, providerCode: e.errorCode ?? undefined,
-        text: `${SERVICE} said ${e.status ?? ''}: ${e.message}`, upload, cause: e,
+        text: `${SERVICE} said ${e.status ?? ''}: ${e.message}${e.requestID ? ` (request-id: ${e.requestID})` : ''}`,
+        upload, cause: e,
       });
       throw error ?? new ModelError(e.message, e, { status: e.status });
     }
@@ -367,7 +373,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
-      checkStop(r.stop_reason, text, MAX_TOKENS);
+      checkStop(r, text, MAX_TOKENS);
       return text;
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
@@ -397,7 +403,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      checkStop(r.stop_reason, text, MAX_TOKENS);
+      checkStop(r, text, MAX_TOKENS);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
