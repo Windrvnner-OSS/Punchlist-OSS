@@ -153,6 +153,10 @@ export function classify({ provider, status, headers = new Headers(), providerCo
   if (status === 400 && providerCode === 'content_filter' && !upload) {
     return new ModelError(text, cause, { ...fields, code: 'declined', retryable: false });
   }
+  // Bedrock's common-errors page lists `ThrottlingException` as HTTP 400 (the InvokeModel page says 429): both retry
+  if (provider === 'bedrock' && status === 400 && providerCode === 'ThrottlingException') {
+    return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });
+  }
   if (status !== 400 && status !== 403 && status !== 413 && (!upload || busy(status)) && shouldRetry(status, headers)) {
     return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });
   }

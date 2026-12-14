@@ -85,3 +85,8 @@ it('a prompt blocked by the content filter (400 content_filter) is a declined pr
   expect(classify({ provider: 'openai', status: 400, providerCode: 'content_filter', text }))
     .toMatchObject({ code: 'declined', retryable: false, message: text, providerCode: 'content_filter' });
 });
+
+it('Bedrock ThrottlingException on a 400 (its common-errors page) is retried like a 429', () => {
+  expect(classify({ provider: 'bedrock', status: 400, providerCode: 'ThrottlingException', text: 'Too many requests' }))
+    .toMatchObject({ code: 'unreachable', status: 400, providerCode: 'ThrottlingException' });
+});
