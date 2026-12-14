@@ -1,4 +1,8 @@
 // @vitest-environment node
+import { make } from '../app/conversationsKit';
+import { runCalls } from '../fixtures/runCalls';
+import { withStopSignal } from '../../src/backend/signInToken';
+import { endedByStop } from '../../src/backend/stopped';
 // The check agent at the size of a real deal: the repo's 2,400-item checklist against a data room of about 1,000
 // documents in deep folders, some in several drafts, with 100+ planted conflicts and five subjects with no document.
 // The stand-in agent finds each item's subject by name and the stand-in standard model judges what it cites.
@@ -100,7 +104,7 @@ const stages = 13;
 function firstPassScale() {
   const checkpoints = Array.from({ length: stages - 1 }, () => deferred<void>());
   const s = setup(standard, { d1: room }, {
-    shared: new Mem(), installId: 'pc', agent: agent(),
+    shared: new Mem(), local: new Mem(), installId: 'pc', agent: agent(),
     checklist: () => ({ broad: items, product: [], sector: [] }),
   });
   const answer = s.svc.script;
@@ -137,6 +141,17 @@ describe('2,400 items, 1,000 documents: one outcome per item', { concurrent: fal
       else await run.reach(stage);
     });
   }
+
+  it('finds calls for a checklist item inside a multi-item check batch', async () => {
+    const { s } = await run.result;
+    const { store } = make({ ai: s.ai });
+    const item = items[1].id;
+    const entries = await runCalls(store, ['--item', item]);
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries[0]).toMatchObject({
+      step: 'firstPass', item: expect.arrayContaining([items[0].id, item]), agent: 'check',
+    });
+  });
 
   it('keeps all outcomes, conflicts, missing subjects and attachment sources in under 180 seconds', async () => {
     const { s, elapsed } = await run.result;
@@ -245,4 +260,23 @@ it('keeps the search summary and the refusal when an earlier response search fai
       cause: expect.stringMatching(/No usable search reply .*It answered before searching the Q&A log\./),
     },
   });
+});
+
+it('reports a stop between issues-list parts at deal scale', async () => {
+  const file = doc(1, 'Issues.pdf');
+  const points = auditScale((index) => ({ n: String(index + 1), text: texts[index] }));
+  const stop = new AbortController();
+  const s = setup(() => ({ points }), { d1: [file] });
+  const response = s.svc.script;
+  s.svc.script = (call) => {
+    if (!call.prompt.startsWith('These are the findings already raised')) return response(call);
+    const first = Number(/For each of points P(\d+)/.exec(call.prompt)?.[1] ?? 1);
+    stop.abort(new Error('Stopped between sort batches'));
+    const sorted = points.slice(first - 1, first + 399).map(({ n }) => ({ p: Number(n) }));
+    return JSON.stringify({ points: sorted });
+  };
+  const result = await withStopSignal(stop.signal, () => s.ai.issuesList!({
+    dealId: 'd1', doc: { doc: file.name, docId: file.docId }, findings: [], workstreams: [],
+  }));
+  expect(endedByStop(result)).toBe(true);
 });

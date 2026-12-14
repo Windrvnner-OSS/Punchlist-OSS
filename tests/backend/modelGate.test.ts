@@ -14,9 +14,9 @@ async function take(gate: ReturnType<typeof createGate>, count: number) {
   return releases;
 }
 
-/** one clean run: take a slot and give it back */
+/** Complete clean model jobs independently of call permits. */
 async function cleanRuns(gate: ReturnType<typeof createGate>, count: number) {
-  for (let i = 0; i < count; i++) (await gate.acquire())();
+  for (let i = 0; i < count; i++) gate.beginRun()();
 }
 
 describe('createGate', () => {
@@ -118,10 +118,10 @@ describe('createGate', () => {
     const gate = createGate({ max: () => 4 });
     gate.throttled();
     await vi.advanceTimersByTimeAsync(2 * SECOND + MINUTE);
-    for (let i = 0; i < 24; i++) (await gate.acquire())();
-    const release = await gate.acquire();
+    await cleanRuns(gate, 24);
+    const finish = gate.beginRun();
     gate.throttled();
-    release();
+    finish();
     await vi.advanceTimersByTimeAsync(3 * SECOND);
     expect(gate.limit()).toBe(1);
   });
@@ -130,7 +130,7 @@ describe('createGate', () => {
     const gate = createGate({ max: () => 4 });
     gate.throttled();
     await vi.advanceTimersByTimeAsync(2 * SECOND + MINUTE);
-    for (let i = 0; i < 40; i++) (await gate.acquire())(false);
+    for (let i = 0; i < 40; i++) (await gate.acquire())();
     expect(gate.limit()).toBe(2);
   });
 

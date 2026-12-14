@@ -1,3 +1,4 @@
+import { callLog, wrapService } from '../../src/backend/callLog';
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
@@ -364,7 +365,13 @@ export function setup(script: Hook, recs: Record<string, DocRecord[]>, more: Set
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = reviewDocs(recs, { wanted, away, goneRecords, changes: more.changes, pageText, describes });
   const repo = options.repo ?? memRepo(clock); let n = 0;
-  const ai = nodeAi({ service: svc, docs, keeper, usage: (e) => usage.push(e), clock, newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`, retry: { sleep: async () => {} }, ...options, repo });
+  const log = options.local && callLog(options.local);
+  const service = log || options.gate ? wrapService(svc, options.gate, log) : svc;
+  const ai = nodeAi({
+    service, docs, keeper, usage: (entry) => usage.push(entry), clock,
+    newId: () => `01HZZZZZZZZZZZZZZZZ${String(n++).padStart(7, '0')}`,
+    retry: { sleep: async () => {} }, ...options, repo,
+  });
   return {
     ai, svc, all, calls, agentCalls, earlierCalls, fixCalls, affectCalls, verifyCalls, hearCalls,
     describeCalls, usage, repo, recs,

@@ -3,10 +3,12 @@ import { expected, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
 import { ModelError, type ModelErrorFields } from './modelError';
-import { noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
-import { doubled } from './retry';
+import { noteRenewal, noteRequestRetry, redactedCause, type RequestIdentity } from './requestDiagnostics';
+import { RETRY_AFTER_MAX_MS, retryDelay } from './requestRetryDelay';
 import { retryWaitFor } from './sleep';
 import { untilStopped } from './stopped';
+
+export { RETRY_AFTER_MAX_MS } from './requestRetryDelay';
 
 /**
  * A service that could not be reached, or stopped answering: it says so with `code: 'unreachable'` and keeps what the
@@ -29,8 +31,6 @@ export function dropBody(reply: Response): void {
 export function retryFirstMs(override?: number): number {
   return override ?? control.timings.aiRetryWait;
 }
-
-export const RETRY_AFTER_MAX_MS = 60_000;
 
 /** Numeric guidance uses seconds. HTTP dates name the next retry time. */
 export function retryAfterMs(seconds: unknown, now = Date.now()): number | undefined {
@@ -58,10 +58,6 @@ export function shouldRetry(status: number | undefined, headers: Headers): boole
 
 export function busy(status: number | undefined): boolean {
   return status === 408 || status === 409 || status === 429 || (status !== undefined && status >= 500 && status < 600);
-}
-
-function busyWait(retry: number, firstMs: number, afterMs?: number): number {
-  return afterMs === undefined ? doubled(firstMs, retry) : Math.min(afterMs, RETRY_AFTER_MAX_MS);
 }
 
 /** A 401 rejects the credential. A 403 denies only that request. */
@@ -166,10 +162,7 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
     const result = await attempt();
     if (result.kind === 'done') return result.value;
     if (result.kind === 'renew') {
-      const record = (error: unknown) => noteRequestRetry(error, options, result.secrets);
-      // A 401 is enough to renew. Reading its diagnostic must not hold up the next attempt (#2039).
-      if (result.error instanceof Promise) void result.error.then(record, record);
-      else record(result.error);
+      noteRenewal(result.error, options, result.secrets);
       if (result.reset) tries = 0;
       continue;
     }
@@ -180,9 +173,7 @@ export async function retrying<T>(attempt: () => Promise<RetryAttempt<T>>, optio
       throw result.secrets?.length ? redactedCause(result.error, result.secrets) : result.error;
     }
     noteRequestRetry(result.error, options, result.secrets);
-    const next = busyWait(count, options.firstMs, result.after);
-    const delay = result.kind === 'busy' ? Math.min(next, options.busyCapMs ?? next) : next;
-    await wait(result.after === undefined ? delay * (1 - random() / 4) : delay);
+    await wait(retryDelay(result, count, options, random));
   }
 }
 

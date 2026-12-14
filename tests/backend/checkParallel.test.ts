@@ -58,9 +58,9 @@ async function check(atOnce: number, o: { failRun?: number; noTools?: boolean } 
     const mine = ++runs;
     running++;
     peak = Math.max(peak, running);
-    // The first run negotiates native tools alone. Hold only the first concurrent cohort.
-    if (mine === atOnce + 1) together.resolve();
-    if (mine > 1 && mine <= atOnce + 1) await together.promise;
+    // Hold the opening cohort so it must start together.
+    if (mine === atOnce) together.resolve();
+    if (mine <= atOnce) await together.promise;
     else await setImmediate();
     running--;
     if (down.run === mine) throw Object.assign(new Error('service away'), { code: 'unreachable' });
@@ -83,13 +83,13 @@ const settled = async (s: Awaited<ReturnType<typeof check>>['s']) =>
     .sort(([a], [b]) => a.localeCompare(b));
 
 describe('the check agent\'s runs at deal scale', () => {
-  it('find out once that the model takes no tool calls, as one at a time would', async () => {
+  it('step down independently before later runs reuse the tool refusal', async () => {
     const together = await check(4, { noTools: true });
     expect(val(together.first).unsettled).toEqual([]);
     const alone = await check(1, { noTools: true });
     expect(alone.refused()).toBeGreaterThan(0);
-    expect(together.refused()).toBe(alone.refused());
-    expect(together.s.agentCalls.length).toBe(alone.s.agentCalls.length);
+    expect(together.refused()).toBe(4);
+    expect(alone.refused()).toBe(1);
   }, 10_000);
 
   it('go together up to the setting, and write the same results as one at a time', async () => {

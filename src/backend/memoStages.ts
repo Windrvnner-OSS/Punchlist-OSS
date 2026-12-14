@@ -1,3 +1,5 @@
+import { replyOriginal, type OriginalReply } from './aiTrace';
+import { recordCallRejection, reviewedCall } from './callTrace';
 /** Model stages of the deal memo, with the backend's model and shared log paths supplied by the caller. */
 import { canonicalCited, plainCited, type Cited as CitedValue } from '../domain/citedValue';
 import { canonical } from '../domain/versions';
@@ -11,6 +13,7 @@ import { noted } from '../ports/errorNotes';
 import { control, SERVICE } from '../control';
 import { failure, rejectedReply, unreachable, unreadBecause } from './aiFailure';
 import { askInOrder } from './askInOrder';
+import { withCallSubject } from './callTrace';
 import type { ModelGate } from './modelGate';
 import { findingLinksIn } from './findingLinks';
 import { asRecord, asRecords } from './documentData';
@@ -174,35 +177,36 @@ const rateLine = (finding: MemoFinding) => ({ id: finding.id, text: `(${finding.
 
 async function askMemoRows(key: 'ratings' | 'risks', ask: Ask, deps: Stages) {
   try {
-    const reply = await deps.askJson<Record<string, unknown>>(ask, [key]);
-    return { value: reply?.[key], cut: false };
+    const reply = await deps.askJson<Record<string, unknown> & { [replyOriginal]?: OriginalReply }>(ask, [key]);
+    return { value: reply?.[key], cut: false, raw: reply?.[replyOriginal]?.raw };
   } catch (error) {
     if (!isCutOff(error)) throw error;
     const raw = (error as { text?: string }).text ?? '';
     const rows = listOf(readJson(raw, [key], { tailFirst: true })?.[key]);
+    if (raw) recordCallRejection(error, raw);
     deps.keptFailure(`cut-off memo ${key}`, error);
-    return { value: unfinished(raw) ? rows.slice(0, -1) : rows, cut: true };
+    return { value: unfinished(raw) ? rows.slice(0, -1) : rows, cut: true, raw };
   }
 }
 
-async function ratePart(part: MemoFinding[], model: string, deps: Stages) {
+const ratePart = reviewedCall(async (part: MemoFinding[], model: string, deps: Stages) => {
   const ids = part.map((finding) => finding.id);
   const prompt = memoRatingsPrompt(control.memo, part.map(rateLine));
   const input = { kind: 'memoRatings', split: true, model, system: deps.jsonOnly,
     unusable: stageUnusable(ids, 'ratings'), prompt };
-  const { value: rows, cut } = await askMemoRows('ratings', input, deps);
+  const { value: rows, cut, raw } = await askMemoRows('ratings', input, deps);
   const got = new Map<number, Rating>();
   const { kept, rejected, unshown } = memoRatings(rows, new Set(ids));
-  if (rejected.length) deps.keptFailure('memo ratings', rejectedReply(model, JSON.stringify(rows),
+  if (rejected.length) deps.keptFailure('memo ratings', rejectedReply(model, raw ?? JSON.stringify(rows),
     rejectedMemoRows(rejected)));
   // A cut-off reply must still name only the findings in its part (#1162).
   if (unshown.length) {
-    deps.keptFailure('memo ratings', rejectedReply(model, JSON.stringify(rows), idsNotGiven(unshown) || true));
+    deps.keptFailure('memo ratings', rejectedReply(model, raw ?? JSON.stringify(rows), idsNotGiven(unshown) || true));
     return { got };
   }
   for (const row of kept) got.set(ids.indexOf(row.id), row.rating);
   return { got, ...(cut ? { cut: part.map((_, index) => index).filter((index) => !got.has(index)) } : {}) };
-}
+});
 
 function ratingsFromLog(open: MemoFinding[], log: MemoLine[]) {
   const ratings: Record<string, Rating> = {};
@@ -231,7 +235,8 @@ async function rateFindings(
       inLimit: deps.inLimit(model),
     });
     const size = Math.min(room, fit);
-    const done = await inParts(findings, size, (part) => ratePart(part, model, deps));
+    const done = await inParts(findings, size, (part) =>
+      withCallSubject(part.map(({ id }) => id), 'memo', () => ratePart(part, model, deps)));
     if (done.size < size) room = done.size;
     if (done.stopped !== undefined) {
       if (!isCutOff(done.stopped) && !isTooLong(done.stopped)) throw done.stopped;
@@ -245,7 +250,7 @@ async function rateFindings(
   return ratings;
 }
 
-type GroupInput = { id: string; text: string };
+type GroupInput = { id: string; text: string; findingIds: string[] };
 type GroupPrompt = (part: GroupInput[], titleWords: number) => string;
 
 // Merge handles identify members, never the risks named in the memo.
@@ -255,22 +260,22 @@ function mergeTitleReason(groups: RiskGroup[], shown: Set<string>): string | fal
   return echoed.size > 0 && `\n\nUse handles only in findings, not in titles. Remove ${[...echoed].join(', ')}.`;
 }
 
-async function groupPart(part: GroupInput[], model: string, deps: Stages, promptOf: GroupPrompt) {
+const groupPart = reviewedCall(async (part: GroupInput[], model: string, deps: Stages, promptOf: GroupPrompt) => {
   const shown = part.map(({ id }) => id);
   const prompt = promptOf(part, control.memo.riskTitleWords);
   const merge = promptOf === mergeGroupsPrompt;
   const input = { kind: 'memoGroups', model, system: deps.jsonOnly, split: true,
     unusable: stageUnusable(shown, 'risks', merge), prompt };
-  const { value, cut } = await askMemoRows('risks', input, deps);
+  const { value, cut, raw } = await askMemoRows('risks', input, deps);
   if (value === undefined && !cut) throw unreadBecause('The reply did not group the findings.');
   const { kept, rejected } = memoGrouping(value);
-  if (rejected.length) deps.keptFailure('summary groups', rejectedReply(model, JSON.stringify(value),
+  if (rejected.length) deps.keptFailure('summary groups', rejectedReply(model, raw ?? JSON.stringify(value),
     rejectedMemoRows(rejected)));
   const unusable = cut && (unshownIdsReason('', shown, groupingIds(value))
     || (merge && mergeTitleReason(kept, new Set(shown))));
-  if (unusable) deps.keptFailure('summary groups', rejectedReply(model, JSON.stringify(value), unusable));
+  if (unusable) deps.keptFailure('summary groups', rejectedReply(model, raw ?? JSON.stringify(value), unusable));
   return { ...placeGroups(shown, unusable ? [] : kept, cut), accepted: !unusable && rejected.length === 0 };
-}
+});
 
 function placeGroups(shown: string[], groups: RiskGroup[], cut: boolean) {
   const positions = new Map(shown.map((id, index) => [id, index]));
@@ -295,7 +300,8 @@ async function groupInParts(rows: GroupInput[], model: string, deps: Stages, pro
     inLimit: deps.inLimit(model) });
   let accepted = true;
   const done = await inParts(rows, size, async (part) => {
-    const grouped = await groupPart(part, model, deps, prompt);
+    const grouped = await withCallSubject(part.flatMap(({ findingIds }) => findingIds), 'memo', () =>
+      groupPart(part, model, deps, prompt));
     accepted &&= grouped.accepted;
     return grouped;
   });
@@ -322,7 +328,9 @@ async function mergeGroups(groups: Grouped[], model: string, deps: Stages) {
   let current: RiskGroup[] = groups;
   let complete = true;
   while (current.length > 1) {
-    const rows = current.map((group, index) => ({ id: `risk_${index + 1}`, text: group.title }));
+    const rows = current.map((group, index) => ({
+      id: `risk_${index + 1}`, text: group.title, findingIds: group.findings,
+    }));
     const byHandle = new Map(rows.map(({ id }, index) => [id, current[index]]));
     const merged = await groupInParts(rows, model, deps, mergeGroupsPrompt);
     complete &&= merged.complete;
@@ -346,6 +354,7 @@ async function groupFindings(open: MemoFinding[], ratings: Record<string, Rating
   if (saved) return saved;
   const rows = open.map((finding) => ({
     id: finding.id,
+    findingIds: [finding.id],
     text: `(${finding.workstream || 'no workstream'}, ${ratings[finding.id] ?? 'unrated'}): ${finding.title}`,
   }));
   const part = await groupInParts(rows, m.standard, deps, riskGroupsPrompt);
@@ -385,7 +394,7 @@ async function writeRisks(grouped: Grouped[], byId: Map<string, MemoFinding>, lo
       const earlier = saved.get(hash);
       if (earlier) return { hash, earlier, written: earlier };
       const findings = group.findings.map((id) => byId.get(id)!);
-      const { body, sources } = await deps.writeUp(group, findings, ids);
+      const { body, sources } = await withCallSubject(group.findings, 'memo', () => deps.writeUp(group, findings, ids));
       return { hash, earlier, written: { body, sources } };
     }, async (group, result) => {
       if (!result.written.body?.length) return;

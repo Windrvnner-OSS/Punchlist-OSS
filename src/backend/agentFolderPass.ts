@@ -3,7 +3,7 @@ import { noted } from '../ports/errorNotes';
 import { errorText } from '../domain/result';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { markerPieces, sourcePlaceKey } from '../domain/cite';
-import { control } from '../control';
+import { pullParts } from './workerFanIn';
 import { fitCountedEntries } from './countedPresentation';
 import { fitFolderPresentation, type FolderFinding } from './agentFolderResult';
 import { cites, dealDocKey, foundAt, withEarlierCoverage, withPlaces, type AgentRun } from './agentRun';
@@ -75,17 +75,19 @@ export class FolderPass {
    */
   async readAll(): Promise<void> {
     this.fast = (await this.run.kit.models()).fast;
-    const worker = async () => {
-      while (!this.broke && !this.run.progress.stopped && this.nextBatch < this.batches.length) {
-        const index = this.nextBatch++;
+    try {
+      await pullParts(this.batches, async (_batch, index) => {
+        this.nextBatch++;
         try {
           await this.readBatch(index);
-        } catch (e) {
-          this.broke ??= e;
+        } catch (error) {
+          this.broke ??= error;
+          throw error;
         }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(control.limits.folderAtOnce, this.batches.length) }, worker));
+      }, () => !this.run.progress.stopped);
+    } catch (error) {
+      this.broke ??= error;
+    }
     for (const { answers } of this.outcomes) {
       for (const answer of answers) this.recordRead(answer);
     }

@@ -43,9 +43,6 @@ const BATCHES: Limit[] = [
   ['limits.workbookCells', 2000, 1, null],
   ['limits.meaningIngestBatch', 256, 1, null],
   ['limits.workstreamReplyTokens', 16, 1, null],
-  ['limits.describeAtOnce', 4, 1, null],
-  ['limits.sameAtOnce', 4, 1, null],
-  ['limits.folderAtOnce', 3, 1, null],
   ['limits.modelAtOnce', 4, 1, null],
   ['limits.checklistBatch', 120, 10, null],
   ['limits.sameBatch', 3000, 100, null],
@@ -59,6 +56,7 @@ const BATCHES: Limit[] = [
 
 /** limits on how much the model or a person writes into a record, and how much the app keeps */
 const WRITES_AND_KEEPS: Limit[] = [
+  ['debug.callLogBytes', 20_000_000, 1_000, null],
   ['limits.meaningCacheBytes', 384 * 1024 * 1024, 0, null],
   ['limits.meaningCacheDocumentBytes', 8 * 1024 * 1024, 0, null],
   ['limits.convertedWorkbooksKept', 2, 1, null],

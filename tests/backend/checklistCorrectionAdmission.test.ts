@@ -107,7 +107,7 @@ function correctionWork(loss: 'omitted' | 'unreadable' | 'zero' | 'wide') {
     replied = true;
     return { items: loss === 'zero' ? [healthy] : [invalid] };
   }, { d1: records }, {
-    shared, width: loss === 'wide' ? 1 : 3, failures,
+    shared, local: new Mem(), width: loss === 'wide' ? 1 : 3, failures,
     checklist: () => ({ broad: [terms, permit], product: [], sector: [] }),
     wanted: async (id, ids) => {
       const files = await wanted(id, ids);
@@ -143,6 +143,14 @@ it('keeps a healthy correction peer without crediting the held owner on an uncla
     expect(held).toMatchObject({ result: 'unsettled', why: wantedOmission });
     expect(held?.docs ?? []).toEqual([]);
     expect(lines.find(({ item }) => item === permit.id)).toMatchObject({ result: 'ok', docs: [license.docId] });
+    const rows = await check.ai.callLog();
+    expect(rows).toContainEqual(expect.objectContaining({
+      item: [terms.id, permit.id],
+      replies: [JSON.stringify({ items: [invalid] })],
+      errors: [expect.stringContaining(unusable)],
+    }));
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ replies: [], errors: [] });
     expect(check.failures.lines).toContainEqual(expect.objectContaining({
       id: 'd1', cause: expect.stringContaining(unusable), reply: JSON.stringify(invalid),
     }));

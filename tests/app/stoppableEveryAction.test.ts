@@ -117,6 +117,7 @@ type StoppedBy =
 const NO_MODEL: StoppedBy = { by: 'no model call' };
 const MODEL_PATHS = {
   usageLog: [NO_MODEL],
+  callLog: [NO_MODEL],
   rankDocuments: [NO_MODEL],
   research: [NO_MODEL],
   stop: [NO_MODEL],
@@ -144,7 +145,7 @@ const MODEL_PATHS = {
   matchWorkstreams: [{ by: 'its request', actions: ['PreviewChecklistImport', 'ReviewChecklistImport'] }],
   sameMeaning: [{ by: 'its request', actions: ['PreviewChecklistImport', 'ReviewChecklistImport'] }],
   issuesList: [{ by: 'its request', actions: ['PreviewIssuesList', 'ApplyIssuesList'] }],
-} satisfies Record<keyof AiService, StoppedBy[]>;
+} satisfies Record<Exclude<keyof AiService, 'jobs'>, StoppedBy[]>;
 
 /** The public actions that wait on a model call and end with their request, by the inventory above. */
 const waitingOnTheModel = [...new Set(Object.values(MODEL_PATHS).flat()

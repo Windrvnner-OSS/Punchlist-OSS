@@ -54,6 +54,11 @@ export function stopProofObservation(script, source, id) {
       observer: 'observeProofPending', append: 'observeProofPending(sidecar, values);',
     },
     {
+      file: '/src/backend/callLog.ts', anchor: 'const queuedAt = performance.now();',
+      observer: 'observeProofCallAdmission',
+      append: 'observeProofCallAdmission(callContext(operation).step);',
+    },
+    {
       file: '/src/backend/ai.ts', anchor: watcher,
       observer: 'observeProofWatch', append: 'observeProofWatch();',
     },

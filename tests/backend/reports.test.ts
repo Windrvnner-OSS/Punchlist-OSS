@@ -977,6 +977,21 @@ describe('third-party reports in the app’s checks', () => {
     expect(val(await a.repo.list('finding', 'd1')).length).toBe(n);
   });
 
+  it('logs a cut-off report rejection on the call that named an unshown finding', async () => {
+    const docs = recs().filter((record) => record.name === 'Market Consultant Report.pdf');
+    const rejected = '{"issues":[{"covered":"f_not_shown"},{"title":"Second issue"},{"title":"unfinished';
+    const reports = (call: Call) => call.files.length ? rejected : sortReply(call.prompt);
+    const s = setupReports(script, { d1: docs }, { shared: new Mem(), local: new Mem(), installId: 'pc1',
+      checklist, reports });
+    await deal(s.repo);
+    val(await s.ai.firstPass('d1'));
+    await s.ai.settled();
+    expect(await s.ai.callLog({ step: 'reports' })).toContainEqual(expect.objectContaining({
+      replies: expect.arrayContaining([rejected]),
+      errors: expect.arrayContaining([expect.stringContaining('f_not_shown')]),
+    }));
+  });
+
   it('a read reply cut off mid-issue keeps the whole issues before the cut and asks on after them: it is '
     + 'never asked again shorter, so no issue is lost', async () => {
     const five = ['A1 issue', 'A2 issue', 'A3 issue', 'A4 issue', 'A5 issue'];

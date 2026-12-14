@@ -1,3 +1,4 @@
+import { callLog, wrapService } from '../../src/backend/callLog';
 import { withEvidenceDocs } from './evidenceDocsKit';
 import { expectOk } from '../expectOk';
 import type { Result } from '../../src/domain/result';
@@ -16,7 +17,7 @@ import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
 const describing = vi.hoisted(() => ({
-  tries: 3, rest: 60_000, atOnce: 4, modelAtOnce: 4, heard: 50, arrivals: 100,
+  tries: 3, rest: 60_000, modelAtOnce: 4, heard: 50, arrivals: 100,
   builtInSynonyms: true,
   riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
 }));
@@ -31,7 +32,6 @@ vi.mock('../../src/control', async (original) => {
     get briefCacheMax() { return sizing.briefCacheMax; },
     get briefCacheKept() { return sizing.briefCacheKept; },
     get describeTries() { return describing.tries; },
-    get describeAtOnce() { return describing.atOnce; },
     get modelAtOnce() { return describing.modelAtOnce; },
     get heardBatch() { return describing.heard; },
     get arrivals() { return describing.arrivals; },
@@ -154,8 +154,9 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
   const trace: { dealId: string; reason: string; docs: string[] }[] = [];
   const announced: string[] = [];
   let nextId = 0;
+  const local = options.local as Mem | undefined;
   const ai = nodeAi({
-    service: svc,
+    service: local ? wrapService(svc, undefined, callLog(local)) : svc,
     docs,
     keeper,
     trace: (e) => trace.push(e),
