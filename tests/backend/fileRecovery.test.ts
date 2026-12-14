@@ -94,7 +94,7 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(north.chats).toHaveLength(0);
   }));
 
-  it('a call that fails again keeps the first refusal beside the last error', () => inJobFiles(async () => {
+  it('a call that fails again raises its own last error and keeps the first refusal', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
@@ -104,8 +104,38 @@ describe('a file North no longer holds is uploaded again', () => {
     );
     const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
     expect(error).toMatchObject({ status: 404, providerCode: 'FILE_NOT_FOUND' });
-    expect(errorText(error)).toContain('First refusal.');
     expect(errorText(error)).toContain('Second refusal.');
+    expect(notes.some(({ what, text }) => what.startsWith('the refusal before') && text.includes('First refusal.')))
+      .toBe(true);
+  }));
+
+  it('a local read error of a source does not take the place of the service\'s refusal', async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    keeper.restore = async () => {
+      throw Object.assign(new Error('no such file'), { code: 'ENOENT', syscall: 'open' });
+    };
+    const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
+    expect(error).toMatchObject({ status: 404 });
+    expect(error).not.toHaveProperty('code', 'ENOENT');
+  });
+
+  it('a round stopped after the files were put back keeps the refusal that led there', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    const stop = { keep() {}, refusal: undefined as Error | undefined };
+    const restore = keeper.restore.bind(keeper);
+    keeper.restore = async (...a) => {
+      const restored = await restore(...a);
+      stop.refusal = new Error('Round stopped.');
+      return restored;
+    };
+    const error = await checklistRun.run(stop, () => svc.complete({ model: 'fast', prompt: 'q', files: [old] }))
+      .catch((e: Error) => e);
+    expect(error).toBe(stop.refusal);
+    expect(notes.some(({ what }) => what.startsWith('the refusal before a stopped round'))).toBe(true);
   }));
 
   it('the call keeps its own ids; a later call holding them is put back with no upload', () => inJobFiles(async () => {

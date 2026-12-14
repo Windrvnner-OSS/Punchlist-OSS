@@ -319,6 +319,9 @@ describe('a copy another PC uploaded is used only once the service has processed
     const theirs = await svc.upload({ name: keeper['uploadName'](doc(1)), bytes: new Uint8Array([1]) });
     const got = (await keeper.ensure([doc(1)]))[id(1)];
     expect(got).not.toBe(theirs);
+    expect(svc.files.has(theirs)).toBe(false);               // it would win a later duplicate cleanup if left listed
+    await keeper.ensure([doc(2)]);                            // a look: the document is still the one this PC uploaded
+    expect((await keeper.ensure([doc(1)]))[id(1)]).toBe(got);
     expect(notes.some(({ text }) => text.includes('still processing'))).toBe(true);
   }));
 

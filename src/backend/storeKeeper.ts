@@ -315,22 +315,26 @@ export class StoreKeeper {
     }, !!onFailure);
   }
   /**
-   * A copy another PC uploaded, not used here yet, may still be processing: it is waited for, and one the service
-   * could not process is forgotten (it is not ours to remove) so the document is uploaded here (#411).
+   * A copy another PC uploaded, not used here yet, may still be processing: it is waited for (every copy at once), and
+   * one the service could not process is taken out of the store and the document is uploaded here (#411).
    */
   private async settlePeerCopies(docs: WantedDoc[], model?: string): Promise<void> {
-    for (const doc of docs) {
-      const key = this.key(doc);
-      const kept = this.kept.get(key);
-      if (!kept || kept.usedAt !== '' || !this.svc.ready) continue;
+    const peers = docs.flatMap((doc) => {
+      const kept = this.kept.get(this.key(doc));
+      return kept && kept.usedAt === '' && this.svc.ready ? [{ key: this.key(doc), kept }] : [];
+    });
+    await Promise.all(peers.map(async ({ key, kept }) => {
       try {
         await this.providerCall(() => this.svc.ready!(kept.fileId), model);
       } catch (error) {
         noted(error, 'waiting for a copy another PC uploaded to be processed');
+        // an upload the service cannot process is of no use to anyone, and left listed it would win a duplicate cleanup
+        await this.providerCall(() => this.svc.remove(kept.fileId), model)
+          .catch((removing) => noted(removing, 'removing a copy another PC uploaded that was not processed'));
         this.kept.delete(key);
         this.dirty = true;
       }
-    }
+    }));
   }
 
   /** An await for another upload must not authorize stale reuse of an already-uploaded copy. */

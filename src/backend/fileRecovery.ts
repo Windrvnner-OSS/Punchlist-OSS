@@ -22,7 +22,9 @@ export function isFileMissing(error: unknown): boolean {
 /** a failure of the service (an outage, a refusal) names its status or code; a source that cannot be read does not */
 const classifiedFields = (error: unknown): boolean => {
   const { status, code, retryable } = (error ?? {}) as Record<string, unknown>;
-  return status !== undefined || code !== undefined || retryable !== undefined;
+  // a code of the file system (ENOENT) names a source that could not be read, not a failure of the service
+  const local = typeof error === 'object' && error !== null && 'syscall' in error;
+  return !local && (status !== undefined || code !== undefined || retryable !== undefined);
 };
 
 /** the failure of the service that ends a restore: the error itself, or the first of several that names one */
@@ -47,6 +49,16 @@ function alongside(what: string, first: unknown, last: unknown, classifiedBy: un
 }
 
 type Files = { files?: string[]; model: string };
+
+/** A stopped checklist round ends the call; the refusal that led here is kept. */
+function stopIfStopped(refusal: unknown): void {
+  try {
+    requireRunningChecklist();
+  } catch (stop) {
+    noted(refusal, 'the refusal before a stopped round ended the recovery of a file');
+    throw stop;
+  }
+}
 
 /** upload the files the service lost again; the ids to send now, or the error that ends the call */
 async function filesPutBack(
@@ -74,13 +86,15 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
     } catch (error) {
       if (!input.files?.length || !isFileMissing(error)) throw error;
       const files = await filesPutBack(input as Files & { files: string[] }, error, keeper);
-      requireRunningChecklist();
+      stopIfStopped(error);
       try {
         const answer = await run({ ...input, files });
         noted(error, `a file the service lost was uploaded again (model ${input.model})`);
         return answer;
       } catch (second) {
-        throw alongside('The call failed again after the file was uploaded again', error, second);
+        // the answer to the repeat is the call's own failure, classified as any other; the first refusal is kept
+        noted(error, `the refusal before a file was uploaded again (model ${input.model})`);
+        throw second;
       }
     }
   }
