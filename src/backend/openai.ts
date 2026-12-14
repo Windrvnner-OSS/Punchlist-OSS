@@ -418,7 +418,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
           model, store: true, ...(last ? { previous_response_id: last } : {}), ...(tools ? { tools, tool_choice: 'required' } : {}),
           input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
-      } catch (e) { if (last && refusedTurn(e) && await responseMissing(last)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
+      } catch (e) {
+        if (last && refusedTurn(e) && await responseMissing(last)) throw Object.assign(e as Error, { code: 'gone' });
+        throw e;
+      }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
       return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
     },
