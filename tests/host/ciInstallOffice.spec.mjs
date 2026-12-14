@@ -79,7 +79,7 @@ function runInstaller(context, { failures = 0, missingExe = 0 } = {}) {
 
 // Each attempt is bounded: Chocolatey's own limit is 45 minutes, longer than the 30-minute job, so one hung
 // download would end the job before any retry ran.
-const installArgs = 'install libreoffice-fresh --no-progress -y --execution-timeout 150';
+const installArgs = 'install libreoffice-fresh --no-progress -y --execution-timeout 400';
 
 for (const { name, failures, missingExe, attempts } of [
   { name: 'successful install', attempts: 1 },
