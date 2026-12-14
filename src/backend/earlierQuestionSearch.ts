@@ -8,16 +8,22 @@ import { recordWordCounts } from './recordSearch';
 import type { retrier } from './retry';
 import { reasonedTries } from './retryReason';
 
+/**
+ * The answer goes in the reply's "text" like any answer of the loop: a rule to answer "None." beside the loop's "one
+ * JSON object and nothing else" had the model reply a bare "None.", which cannot be read.
+ */
+const NONE_IN_TEXT = 'When none does, put exactly "None." (with the full stop) in "text" and nothing else.';
 /** what the chat agent's loop is told when it looks for earlier responses: it has the Q&A log and nothing else */
 const EARLIER_RULES = 'You are looking through a deal\'s Q&A log for responses already given to a question like the '
   + 'one you are asked about. Search it with "what": "qa", in your own words, as often as you need. Then answer '
   + 'with only the ids, exactly as listed, of the questions that already ask what this question asks, one on '
-  + 'each line, so that their response answers it as it is asked. A question that only touches the same '
-  + 'subject does not count. When none does, answer "None." and nothing else.';
+  + 'each line of "text", so that their response answers it as it is asked. A question that only touches the same '
+  + `subject does not count. ${NONE_IN_TEXT}`;
 const ASKED_RULES = 'Search the deal’s Q&A questions using "what": "qa" before answering. '
   + 'Err on the side of caution. Name a question only if it clearly asks for exactly what the point lacks, '
   + 'so that its answer would settle the point. The same subject, alike wording or a related ask is not a match. '
-  + 'If in doubt, answer "None." and nothing else. Otherwise return only the permanent id as listed, on its own.';
+  + 'If in doubt, put "None." in "text" and nothing else. Otherwise put only the permanent id as listed in "text", '
+  + 'on its own.';
 
 type EarlierAnswer = {
   text: string;
