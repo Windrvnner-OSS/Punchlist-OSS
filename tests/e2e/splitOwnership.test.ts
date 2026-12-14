@@ -17,7 +17,7 @@ function pairsWithAnIdlePc(items: number, pairs: number) {
 
 describe('the two-PC cases give both PCs work', () => {
   it('a 100-item round leaves a PC with no block in fewer than 1 pair in 10,000', () => {
-    // 100 items in blocks of PAIR_BLOCK: a split that leaves one PC idle made 6b time out waiting for both to work
+    // a split that leaves one PC idle makes 6b time out waiting for both PCs to work (10 items a block: 1 in 500)
     expect(pairsWithAnIdlePc(100, 20_000)).toBeLessThan(1 / 10_000);
   });
 });

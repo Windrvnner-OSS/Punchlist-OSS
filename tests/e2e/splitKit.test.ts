@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +7,15 @@ import { sameLog } from './splitKit';
 const line = (n: number, pc: string) => `${JSON.stringify({ v: 1, n, pc, at: `2026-01-01T00:00:0${n}Z` })}\n`;
 
 describe('sameLog: two sync folders hold the same check log', () => {
-  const dirs = () => ['log-a-', 'log-b-'].map((name) => fs.mkdtempSync(path.join(os.tmpdir(), name)));
+  const made: string[] = [];
+  const dirs = () => ['log-a-', 'log-b-'].map((name) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), name));
+    made.push(dir);
+    return dir;
+  });
+  afterEach(() => {
+    for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
 
   it('is false while one folder lacks a line the other has, and true once it has arrived', () => {
     const [a, b] = dirs();
