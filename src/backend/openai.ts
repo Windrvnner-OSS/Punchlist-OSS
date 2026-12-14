@@ -40,6 +40,7 @@ import {
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
+import { chatCap } from './chatCap';
 import { refusedTurn, responseMissing } from './openaiResponses';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
@@ -312,7 +313,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
   async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
-    const r = await post<ChatReply>('/chat/completions', { ...payload, max_completion_tokens: MAX_TOKENS });
+    const r = await post<ChatReply>('/chat/completions', { ...payload, ...chatCap(o.route, MAX_TOKENS) });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
