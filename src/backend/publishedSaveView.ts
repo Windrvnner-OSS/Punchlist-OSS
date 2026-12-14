@@ -18,6 +18,8 @@ function physicalName(parsed: ParsedName): string {
 export class PublishedSaveView {
   private readonly records = new Map<string, SealedSave>();
   private readonly verifiedPaths = new Map<string, string>();
+  // Names whose save is already remembered. A name never changes, so it is parsed once, not on every discovery.
+  private readonly rememberedNames = new Set<string>();
   private projection?: ReturnType<PublishedSaveView['buildProjection']>;
 
   remember(sealed: SealedSave): boolean {
@@ -37,8 +39,9 @@ export class PublishedSaveView {
       discovered.push(sealed);
     } };
     for (const name of names) {
-      if (!name.startsWith(`${kind}.`)) continue;
+      if (!name.startsWith(`${kind}.`) || this.rememberedNames.has(name)) continue;
       const parsed = parsePublishedName(name);
+      if (parsed && this.records.has(parsed.digest)) this.rememberedNames.add(name);
       if (!parsed || known(parsed.digest) || this.records.has(parsed.digest)) continue;
       if (!scan.blocked.has(physicalName(parsed))) this.discover(name, parsed, collect);
     }
