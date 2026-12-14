@@ -1,6 +1,7 @@
 'use strict';
 
 const { ChildProcess } = require('node:child_process');
+const { writeSync } = require('node:fs');
 const { isMainThread, parentPort } = require('node:worker_threads');
 const { int32, isExactSelf, effectiveHandleSignal, debugPid } = require('./processChildGuardSignals.cjs');
 const { installWorkerWrapper } = require('./processChildGuardWorkerOptions.cjs');
@@ -59,7 +60,10 @@ function createFailureState() {
     return true;
   }
   process.on('exit', (code) => {
-    if (firstViolation && code === 0 && !Number(process.exitCode)) process.exitCode = 1;
+    if (!firstViolation || code !== 0 || Number(process.exitCode)) return;
+    // The denial may have been caught and ignored; name it so the forced exit code 1 is never silent (#95).
+    writeSync(2, `Test child ownership violation forced exit code 1: ${firstViolation.stack ?? firstViolation}\n`);
+    process.exitCode = 1;
   });
   function takeViolation() {
     const error = pendingViolation;
