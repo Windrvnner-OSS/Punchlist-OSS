@@ -11,8 +11,7 @@ import { storeMap } from '../storeMap';
 
 type LookupOutcome = KeyInformationResult & { message?: string; undoOpId?: string };
 type LookupResult = Result<LookupOutcome>;
-type PendingLookup = { latest: Promise<LookupResult>; automatic?: Promise<LookupResult> };
-const pending = storeMap<PendingLookup>();
+const pending = storeMap<Promise<LookupResult>>();
 const emptyRoom = () => ok({ sent: 0, parties: [], details: '', message: 'No documents to look up' });
 
 async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
@@ -23,7 +22,7 @@ async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
   return inventory.ok && inventory.value.length === 0;
 }
 
-async function runLookup(store: Store, dealId: string, automatic: boolean): Promise<LookupResult> {
+async function runLookup(store: Store, dealId: string): Promise<LookupResult> {
   const missing = dealMissing(store, dealId);
   if (missing) return missing;
   if (await knownEmpty(store, dealId)) return emptyRoom();
@@ -48,15 +47,12 @@ async function runLookup(store: Store, dealId: string, automatic: boolean): Prom
       ? ok({ ...outcome.value, ...(undoOpId ? { undoOpId } : {}) })
       : emptyRoom();
   };
-  const started = await store.dispatch(RequestKeyInformation, { dealId, automatic }, {
+  const started = await store.dispatch(RequestKeyInformation, { dealId }, {
     onEffect, quiet: true, noRetry: true,
   });
   if (!started.ok) return started;
   await store.settled(started.value.opId);
   if (writeFailure) await recordWriteFailure(store, dealId, writeFailure);
-  if (!ended && automatic && store.get().deals[dealId]?.keyInfoAt) {
-    return ok({ sent: 0, parties: [], details: '', message: 'Already looked up' });
-  }
   return ended ?? fail({ kind: 'failed', message: 'The key information lookup did not finish' });
 }
 
@@ -72,43 +68,17 @@ async function recordWriteFailure(
   if (!saved.ok && deal?.keyInfoAt === previousLookupAt) keepKeyInformationWriteFailure(local, deal, message);
 }
 
-function startLookup(store: Store, dealId: string, automatic: boolean): Promise<LookupResult> {
+/** Lookups for one deal run one after another. */
+function startLookup(store: Store, dealId: string): Promise<LookupResult> {
   const running = pending(store);
   const active = running.get(dealId);
-  if (automatic && active?.automatic) return active.automatic;
-  const run = automatic
-    ? () => runAutomaticLookupIfDue(store, dealId)
-    : () => runLookup(store, dealId, false);
-  const work = active ? active.latest.then(run, run) : run();
+  const run = () => runLookup(store, dealId);
+  const work = active ? active.then(run, run) : run();
   const lookup = work.finally(() => {
-    const current = running.get(dealId);
-    if (current?.latest === lookup) running.delete(dealId);
-    else if (current?.automatic === lookup) delete current.automatic;
+    if (running.get(dealId) === lookup) running.delete(dealId);
   });
-  running.set(dealId, { latest: lookup, automatic: automatic ? lookup : active?.automatic });
+  running.set(dealId, lookup);
   return lookup;
-}
-
-async function runAutomaticLookupIfDue(store: Store, dealId: string): Promise<LookupResult> {
-  // #1739: A successful manual lookup consumes the automatic opportunity, but a failed read does not.
-  return automaticKeyInformationDue(store, dealId) && store.get().deals[dealId]?.stage === 'ready'
-    ? runLookup(store, dealId, true)
-    : ok({ sent: 0, parties: [], details: '' });
-}
-
-export function automaticKeyInformationDue(store: Store, dealId: string): boolean {
-  const deal = store.get().deals[dealId];
-  return !store.quiescing && !!store.services.ai.keyInformation && !!deal && !deal.keyInfoAt;
-}
-
-export function startAutomaticKeyInformation(store: Store, dealId: string) {
-  if (!automaticKeyInformationDue(store, dealId) || store.get().deals[dealId]?.stage !== 'ready') return;
-  // #2009: an automatic lookup starts from a watcher or a look, and outlives any request that happened to run it
-  return store.track(store.detached(() => startLookup(store, dealId, true)));
-}
-
-export function pendingKeyInformation(store: Store, dealId: string) {
-  return pending(store).get(dealId)?.automatic;
 }
 
 export const LookUpKeyInformation = defineAction({
@@ -116,5 +86,5 @@ export const LookUpKeyInformation = defineAction({
   description: 'Look up the deal’s key information in its indexed documents',
   confirms: false,
   input: lookupTarget,
-  run: (store, { dealId }) => startLookup(store, dealId, false),
+  run: (store, { dealId }) => startLookup(store, dealId),
 });

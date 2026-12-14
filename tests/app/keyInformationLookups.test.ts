@@ -1,0 +1,86 @@
+// The key-information lookup runs only when a person asks for it; indexing never starts it.
+import { expect, it, vi } from 'vitest';
+import { LookUpKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { watchIndexing } from '../../src/app/indexing';
+import { fail, ok } from '../../src/domain/result';
+import type { KeyInformationResult } from '../../src/ports';
+import { make } from './dealKit';
+import { gate } from '../fixtures/gate';
+
+const folder = { path: 'C:/Deals/Proseware', label: 'Data room', files: 120, size: '1 MB' };
+const indexed = { ...folder, indexed: 120, reviewed: 0 };
+const progress = { folders: [indexed], log: [], done: true };
+const party = { role: 'Target', name: 'Proseware', sources: [
+  { docId: 'doc_0', doc: 'Sale agreement.pdf', loc: 'p. 1' },
+] };
+
+function services() {
+  const keyInformation = vi.fn(async () => ok({ sent: 1, parties: [party], details: '' }));
+  const list = async () => ok(Array.from({ length: 120 }, (_, index) => ({
+    docId: `doc_${index}`, name: `Room document ${index}.pdf`, folder: '', pages: 1,
+  })));
+  const docs = { list, poll: async () => ok(progress), freshen: async () => ok('running' as const) };
+  return { ai: { keyInformation }, docs, keyInformation };
+}
+
+async function deal(made: ReturnType<typeof make>) {
+  await made.store.boot();
+  const created = await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder] });
+  if (!created.ok || !created.value.created?.id) throw new Error('Could not create deal');
+  return created.value.created.id;
+}
+
+async function lookUpTarget(made: ReturnType<typeof make>, dealId: string) {
+  await vi.waitFor(() => expect(made.store.get().deals[dealId].target).toBe('Proseware'));
+}
+
+it('does not look up key information when local indexing finishes', async () => {
+  const hooks = services();
+  const made = make(hooks);
+  const dealId = await deal(made);
+  await watchIndexing(made.store, dealId);
+  expect(made.store.get().deals[dealId].stage).toBe('ready');
+  await made.store.quiesce();
+  expect(hooks.keyInformation).not.toHaveBeenCalled();
+  expect(made.store.get().deals[dealId].target).toBeFalsy();
+});
+
+it('looks up key information when asked, after a failed lookup', async () => {
+  const hooks = services();
+  const keyInformation = vi.fn()
+    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'Lookup unavailable' }))
+    .mockImplementation(hooks.keyInformation);
+  const made = make({ ...hooks, ai: { keyInformation } });
+  const dealId = await deal(made);
+  expect(await LookUpKeyInformation.run(made.store, { dealId })).toMatchObject({ ok: false });
+  expect(made.store.get().deals[dealId].keyInfoError).toBe('Lookup unavailable');
+  expect(await LookUpKeyInformation.run(made.store, { dealId })).toMatchObject({ ok: true });
+  await lookUpTarget(made, dealId);
+  expect(made.store.get().deals[dealId].keyInfoError).toBe('');
+});
+
+it('returns a fresh result for a lookup asked while another is running', async () => {
+  const hooks = services();
+  const entered = gate<void>();
+  const release = gate<void>();
+  const firstReply = { sent: 1, parties: [party], details: '' };
+  const secondReply: KeyInformationResult = { sent: 1, parties: [], details: 'The purchase price is $2 million.' };
+  const keyInformation = vi.fn(async () => ok(secondReply)).mockImplementationOnce(async () => {
+    entered.resolve();
+    await release.promise;
+    return ok(firstReply);
+  });
+  const made = make({ ...hooks, ai: { keyInformation } });
+  const dealId = await deal(made);
+  const first = LookUpKeyInformation.run(made.store, { dealId });
+  let second: typeof first;
+  try {
+    await entered.promise;
+    second = LookUpKeyInformation.run(made.store, { dealId });
+  } finally {
+    release.resolve();
+  }
+  expect(await first).toMatchObject({ ok: true, value: firstReply });
+  expect(await second).toMatchObject({ ok: true, value: secondReply });
+});

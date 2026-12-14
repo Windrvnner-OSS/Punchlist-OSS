@@ -19,15 +19,13 @@ const checkIsRunning = (state: State, dealId: string): boolean => !!state.checks
 
 /**
  * The deal's folders are listed first, and anything added, changed or removed since they were read is indexed before
- * the check. It waits at most `checkWait`: a large upload goes on being read, and a first pass checks it later.
+ * the check. It waits at most `checkWait`: a large upload goes on being read, and a later check covers it.
  */
 async function waitForFolders(store: Store, dealId: string): Promise<Failure | undefined> {
   let waited: ReturnType<typeof setTimeout> | undefined;
-  // a run that ends in time leaves its new documents to this check, which reads everything
-  const by = Date.now() + FOLDER_CHECK.checkWait;
   const timeout = new Promise<void>((resolve) => { waited = setTimeout(resolve, FOLDER_CHECK.checkWait); });
   // #2009: a stop ends the wait; the look goes on for whoever else joined it
-  const looked = Promise.race([freshen(store, dealId, { forCheckBy: by }), timeout]);
+  const looked = Promise.race([freshen(store, dealId), timeout]);
   try {
     const outcome = await untilStopped(looked, currentStopSignal(), () => undefined);
     if (outcome && typeof outcome === 'object') return outcome.failed;

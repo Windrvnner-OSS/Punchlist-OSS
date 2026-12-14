@@ -9,7 +9,6 @@
  */
 import { indexRunEnded } from '../ports/indexProgress';
 import type { Store } from './store';
-import { startAutomaticKeyInformation } from './actions/lookUpKeyInformation';
 import { RecordIndexingProgress } from './commands/deals';
 import { withProgress } from './indexing';
 import { lookAgain } from './relink';
@@ -24,7 +23,6 @@ export const FOLDER_CHECK = {
   every: control.timings.folderCheck, poll: 600, /** how long a check waits for new documents to be read */ checkWait: control.timings.checkFolderWait,
   /** A run without progress is no longer followed for this look. */
   stuck: control.timings.folderWatchStuck,
-  /** how long before the check gives up waiting the run must end for the check to cover its documents in place of a first pass */ margin: 10_000,
 };
 
 /**
@@ -40,38 +38,32 @@ type FolderLookOutcome = Outcome | { ended: 'stopped' | 'gaveUp'; failed: Failur
 interface Look { listed: Promise<void>; done: Promise<FolderLookOutcome> }
 const looks = storeMap<Look>();
 
-/** The active folder look records finished indexing before handing off the key-information lookup. */
-export function folderLookRecorded(store: Store, dealId: string): Promise<unknown> | undefined {
-  return looks(store).get(dealId)?.done;
-}
-
 /**
  * Look at a deal's folders again and, when that starts a run, follow it to its end and write the new counts to the
  * deal. Returns the outcome when there is nothing more to wait for. One look a deal at a time: a second
- * call joins the first. `forCheckBy`: a check will start by then at the latest; a run that ends well before it
- * leaves its documents to that check.
+ * call joins the first.
  */
-export function freshen(store: Store, dealId: string, opts: { forCheckBy?: number } = {}): Promise<FolderLookOutcome> {
-  return begin(store, dealId, opts).done;
+export function freshen(store: Store, dealId: string): Promise<FolderLookOutcome> {
+  return begin(store, dealId).done;
 }
 
 /** the same look, resolving with how it ended */
 export async function freshenOutcome(store: Store, dealId: string): Promise<Outcome> {
-  const outcome = await begin(store, dealId, {}).done;
+  const outcome = await begin(store, dealId).done;
   return typeof outcome === 'object' && 'ended' in outcome ? outcome.ended : outcome;
 }
 
 /** the same look, resolving once the folders have been listed: the run it starts, if any, is followed on its own */
-const listed = (store: Store, dealId: string) => begin(store, dealId, {}).listed;
+const listed = (store: Store, dealId: string) => begin(store, dealId).listed;
 
-function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Look {
+function begin(store: Store, dealId: string): Look {
   const map = looks(store);
   const had = map.get(dealId);
   if (had) return had;
   let onListed = () => {};
   const lst = new Promise<void>((r) => { onListed = r; });
   // #2009: callers join this look: it never takes the stop of the caller that started it, only the host's
-  const done = store.track(settled(() => store.detached(async () => ok(await look(store, dealId, opts, onListed))))
+  const done = store.track(settled(() => store.detached(async () => ok(await look(store, dealId, onListed))))
     .then((result): FolderLookOutcome => result.ok ? result.value : { failed: result.error })
     .finally(() => {
       onListed();
@@ -82,16 +74,9 @@ function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Loo
   return l;
 }
 
-/** the time before which a look for a check holds off the run's end, when the check starts late enough for it */
-function quietOption(forCheckBy: number | undefined) {
-  if (forCheckBy === undefined || forCheckBy - FOLDER_CHECK.margin <= Date.now()) return undefined;
-  return { quietUntil: forCheckBy - FOLDER_CHECK.margin };
-}
-
 async function look(
   store: Store,
   dealId: string,
-  opts: { forCheckBy?: number },
   onListed: () => void,
 ): Promise<FolderLookOutcome> {
   const docs = store.services.docs;
@@ -102,12 +87,12 @@ async function look(
   // a deal still being indexed is followed by watchIndexing
   if (store.quiescing || !docs.freshen || !d0 || d0.stage !== 'ready') return 'notLooked';
   const freshenRun = docs.freshen;
-  const r = await settled(() => freshenRun(dealId, quietOption(opts.forCheckBy)));
+  const r = await settled(() => freshenRun(dealId));
   onListed();
   if (!r.ok) return { failed: r.error };
   if (r.value === 'unknown') return 'notLooked';
   // `same` is followed as a run is: the first poll that is done sets the counts a look before could not write
-  const followed = await followRun(store, dealId, r.value === 'running');
+  const followed = await followRun(store, dealId);
   return r.value === 'same' && followed === 'finished' ? 'same' : followed;
 }
 
@@ -115,7 +100,7 @@ async function look(
  * A run followed until it ends. Whatever the look found, the deal's counts are then set to what this PC has indexed,
  * so counts a look before could not write (it gave up, or the write was refused) are put right by the next one.
  */
-async function followRun(store: Store, dealId: string, startedRun: boolean): Promise<FolderLookOutcome> {
+async function followRun(store: Store, dealId: string): Promise<FolderLookOutcome> {
   const docs = store.services.docs;
   const progress = { last: -1, since: store.now() };
   let failures = 0;
@@ -134,7 +119,7 @@ async function followRun(store: Store, dealId: string, startedRun: boolean): Pro
       const message = p.value.why;
       return message ? { ended: 'stopped', failed: { kind: 'failed', message } } : 'stopped';
     }
-    if (indexRunEnded(p.value)) return finished(store, dealId, p.value, startedRun);
+    if (indexRunEnded(p.value)) return finished(store, dealId, p.value);
     if (isStuck(progress, p.value.folders, store.now())) return 'gaveUp';
     await store.wait(FOLDER_CHECK.poll);
   }
@@ -142,9 +127,9 @@ async function followRun(store: Store, dealId: string, startedRun: boolean): Pro
 
 /** the end of a run: finished once its counts are on the deal, else the refusal of their write */
 async function finished(
-  store: Store, dealId: string, p: { folders: Folder[]; log: string[]; deferred?: boolean }, startedRun: boolean,
+  store: Store, dealId: string, p: { folders: Folder[]; log: string[]; deferred?: boolean },
 ): Promise<Outcome> {
-  const refusal = await record(store, dealId, p, startedRun);
+  const refusal = await record(store, dealId, p);
   if (refusal) return { failed: refusal };
   return p.deferred ? 'deferred' : 'finished';
 }
@@ -169,7 +154,6 @@ async function record(
   store: Store,
   dealId: string,
   p: { folders: Folder[]; log: string[] },
-  startedRun: boolean,
 ): Promise<Failure | undefined> {
   let refusal: Failure | undefined;
   for (let tries = 0; tries < control.limits.recordTries; tries++) {
@@ -179,7 +163,7 @@ async function record(
     const folders = withProgress(d.folders, p.folders);
     const same = folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size
       && f.indexed === d.folders[i].indexed && f.unread === d.folders[i].unread);
-    const written = await recordLook(store, dealId, folders, p.log.length ? p.log : d.log, same, startedRun);
+    const written = await recordLook(store, dealId, folders, p.log.length ? p.log : d.log, same);
     refusal = written.ok ? undefined : written.error;
     if (written.ok) break;
     if (store.quiescing) break;
@@ -191,14 +175,12 @@ async function record(
 }
 
 async function recordLook(
-  store: Store, dealId: string, folders: Folder[], log: string[], same: boolean, startedRun: boolean,
+  store: Store, dealId: string, folders: Folder[], log: string[], same: boolean,
 ): Promise<{ ok: true } | { ok: false; error: Failure | undefined }> {
   if (!same) {
     const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
     if (!result.ok) return { ok: false, error: result.error };
   }
-  // Replacing a file can finish a new run with unchanged counts.
-  if (!same || startedRun) startAutomaticKeyInformation(store, dealId);
   return { ok: true };
 }
 

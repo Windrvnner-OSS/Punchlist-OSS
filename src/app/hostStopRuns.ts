@@ -5,8 +5,8 @@
 import { withHostStop, withoutSignInRequest, withStopSignal } from '../backend/signInToken';
 
 /**
- * Runs background work a request starts that must outlive it (an index start or watcher, a folder look, an automatic
- * lookup, a check round) under the host's stop only. Background work never waits for sign-in (#1739), so it runs
+ * Runs background work a request starts that must outlive it (an index start or watcher, a folder look, a check
+ * round) under the host's stop only. Background work never waits for sign-in (#1739), so it runs
  * outside the request's sign-in wait too.
  */
 export function detachedRun<T>(stopping: AbortSignal | undefined, run: () => T): T {

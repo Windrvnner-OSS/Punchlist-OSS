@@ -97,6 +97,7 @@ async function heldDraft({ host, draft, vdr }: Awaited<ReturnType<typeof hostWit
   const folder = { path: vdr, label: 'Data room', files: 1, size: '1 KB' };
   resultValue(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [folder], indexHere: true }));
   const dealId = Object.values(store.get().deals)[0].id;
+  await vi.waitFor(() => expect(store.get().deals[dealId].stage).toBe('ready'), { timeout: 20_000 });
   resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
   const questionId = Object.keys(store.get().questions)[0];
   resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
@@ -122,7 +123,9 @@ it('a folder switch lets a request in flight and a started draft finish, unstopp
   expect(await waiting).toEqual(ok('finished'));
   expectOk(await switching);
   expect(savedFolder(localPath)).toBe(other);
-  expect(store.get().questions[questionId].draft?.status).not.toMatch(/failed|pending/);
+  // the stand-in's reply is not the search's JSON, so the draft ends failed on that, never on a stop
+  expect(store.get().questions[questionId].draft?.status).not.toBe('pending');
+  expect(store.get().questions[questionId].draft?.error).not.toContain(HOST_STOPPING);
   await host.close();
 }, processTimeout);
 

@@ -59,6 +59,7 @@ test('first ingestion writes a sourced party to deal memory', async () => {
     const room = path.join(root, 'room');
     put(room, 'Legal/Purchase agreement.pdf', pdf('The target is Proseware Holdings.'));
     await startTeam(pc, root, room, 1, 'Key Information Proof');
+    done(await pc.json('look', 'up', '--deal', '1'));
 
     const memory = await until('the sourced target to be written', async () => (
       done(await pc.json('memory', 'parties', '--deal', '1')).memory
