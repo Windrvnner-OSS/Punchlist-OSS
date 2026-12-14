@@ -21,9 +21,13 @@ vi.mock('../../src/control', async (original) => {
 });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
+/** the cleanup of a one-off conversation is answered here, so each test counts only the calls it is about */
+const withoutCleanup = (fetch: typeof globalThis.fetch): typeof globalThis.fetch => async (url, init) =>
+  init?.method === 'DELETE' && String(url).includes('/v1/conversations/') ? new Response('{}') : fetch(url, init);
 const service = (fetch: typeof globalThis.fetch, more: Partial<Parameters<typeof northService>[0]> = {}) =>
   northService({
-    address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
+    address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+    fetch: withoutCleanup(fetch),
     sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1, ...more,
   });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
@@ -362,4 +366,38 @@ it('gives up on a file still processing after timings.processWait', async () => 
     vi.useRealTimers();
     await completion;
   }
+});
+
+describe('North one-off conversations', () => {
+  const deletes = (files?: string[]) => {
+    const asked: string[] = [];
+    const north = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+      fetch: async (url, init) => {
+        if (init?.method === 'DELETE') asked.push(new URL(String(url)).pathname);
+        return init?.method === 'DELETE' ? json({}) : answer();
+      },
+    });
+    return { asked, ask: () => north.complete({ ...question, ...(files ? { files } : {}) }) };
+  };
+
+  it('deletes the stored conversation a one-off chat created (DELETE /v1/conversations/{id})', async () => {
+    const { asked, ask } = deletes();
+    expect(await ask()).toBe('second answer');
+    expect(asked).toEqual(['/api/v1/conversations/conv_1']);
+  });
+
+  it('leaves the conversation of a call that named stored files, which the app names again later', async () => {
+    const { asked, ask } = deletes(['file_1']);
+    expect(await ask()).toBe('second answer');
+    expect(asked).toEqual([]);
+  });
+
+  it('notes a failed delete and still returns the answer', async () => {
+    const north = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+      fetch: async (_url, init) => (init?.method === 'DELETE' ? json({ message: 'no' }, 404) : answer()),
+    });
+    expect(await north.complete(question)).toBe('second answer');
+  });
 });

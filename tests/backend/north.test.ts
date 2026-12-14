@@ -285,7 +285,8 @@ describe('failures', () => {
     await new Promise((r) => setTimeout(r, 50)); expect(holder.signedIn()).toBe(false);
     holder.set(live);
     expect(await answer).toBe('ok');
-    expect(north.seen.map((s) => s.auth)).toEqual(['Bearer stale-token', `Bearer ${live}`]);
+    // the second call is the answer, the third the cleanup of its one-off conversation
+    expect(north.seen.map((s) => s.auth)).toEqual(['Bearer stale-token', `Bearer ${live}`, `Bearer ${live}`]);
   });
   it('nobody signing in for too long fails as unreachable, and nothing is sent without a token', async () => {
     const north = await northStandIn(); close = north.close;
@@ -404,7 +405,8 @@ it('reports North usage including a cut-off', async () => {
   const replies = [{ usage }, {}, { usage, finish_reason: 'MAX_TOKENS' }];
   const svc = northService({
     address: 'https://north.example.test', token: tokenHolder({ token: 'test' }), models: TIERS,
-    fetch: async () => Response.json({ conversation_id: 'conv', ...replies.shift() }),
+    fetch: async (_url, init) => init?.method === 'DELETE'
+      ? Response.json({}) : Response.json({ conversation_id: 'conv', ...replies.shift() }),
   });
   const seen: unknown[] = [];
   const input = { model: 'fast', prompt: 'q' };

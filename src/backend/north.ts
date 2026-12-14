@@ -208,6 +208,21 @@ export function northService(o: NorthOptions): NorthService {
   const sized = new Map<string, { output: number; input: number }>();
   const limits = (m: string) => sized.get(pick(m)) ?? limitsOf();
 
+  /**
+   * Every one-off `/v1/chat` creates a stored conversation, and `hidden` conversations are stored too, so the one-off
+   * is deleted (`DELETE /v1/conversations/{id}`: "the conversation, messages, files, snapshots and any other related
+   * data"). A call that named stored files is left: the app keeps those file ids and names them in later calls
+   * (src/backend/storeKeeper.ts `kept`), and the delete may take them. A failed delete is noted, never thrown.
+   */
+  async function dropOneOffConversation(conversation: string, files?: readonly string[]) {
+    if (files?.length) return;
+    try {
+      await call('DELETE', `/v1/conversations/${encodeURIComponent(conversation)}`);
+    } catch (error) {
+      noted(error, 'deleting a one-off conversation');
+    }
+  }
+
   /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
   async function call<T>(
     method: string, path: string, body?: BodyInit, { json = true, continuation = false, model }: {
@@ -284,7 +299,9 @@ export function northService(o: NorthOptions): NorthService {
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
-      return (await this.chat(withJoinedShared(input, recordPromptChars), report)).text;
+      const answered = await this.chat(withJoinedShared(input, recordPromptChars), report);
+      await dropOneOffConversation(answered.conversation, input.files);
+      return answered.text;
     },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only
     // what is new. Its system message goes with the first turn only; a conversation North no longer has is 'gone'.
