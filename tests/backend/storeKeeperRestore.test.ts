@@ -43,15 +43,6 @@ function setup(limit = 3, readable = new Map<string, WantedDoc>()) {
 }
 
 describe('a stored file the service lost is uploaded again from its source', () => {
-  it('after more documents than the store holds have rotated through', async () => {
-    const { svc, keeper } = setup(2);
-    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
-    for (const n of [2, 3, 4]) await keeper.ensure([doc(n)]);
-    expect(svc.files.has(old)).toBe(false);
-    const restored = (await keeper.restore([old])).get(old)!;
-    expect(svc.files.has(restored)).toBe(true);
-  });
-
   it('after the program restarted, from the record saved with the file', async () => {
     const { svc, local, keeper, wire } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
@@ -61,34 +52,25 @@ describe('a stored file the service lost is uploaded again from its source', () 
     expect(svc.files.has((await restarted.restore([old])).get(old)!)).toBe(true);
   });
 
-  it('after this keeper itself took the file out to make room (the original #411 case)', async () => {
+  it('names no file this keeper itself took out of its list: that call gets the service\'s own answer', async () => {
     const { svc, keeper } = setup(2);
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     await keeper.ensure([doc(2)]);
     await keeper.ensure([doc(3)]);                            // takes document 1 out of the store
     expect(svc.removed).toContain(old);
-    const restored = (await keeper.restore([old])).get(old)!;
-    expect(svc.files.has(restored)).toBe(true);
-    expect(svc.removed).not.toContain(restored);              // nothing else was taken out to make room
+    expect((await keeper.restore([old])).size).toBe(0);
+    const { [id(1)]: again } = await keeper.ensure([doc(1)]);  // the next call that needs it uploads it again
+    expect(svc.files.has(again)).toBe(true);
   });
 
-  it('after a look found the file gone from the store', async () => {
-    const { svc, keeper } = setup(5);
-    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
-    svc.files.delete(old);
-    await keeper.ensure([doc(2)]);                            // looks at the store and forgets document 1
-    expect(keeper.loaded()).not.toContain(id(1));
-    expect(svc.files.has((await keeper.restore([old])).get(old)!)).toBe(true);
-  });
-
-  it('saves nothing about a file that was uploaded again and is not lost any more', async () => {
-    const { svc, local, keeper } = setup(2);
-    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
-    await keeper.ensure([doc(2)]);
-    await keeper.ensure([doc(3)]);
-    await keeper.ensure([doc(1)]);                            // used again: uploaded again, no longer dropped
-    expect(JSON.parse(local.read('store-dropped.json')!)[old]).toBeUndefined();
-    expect(svc.uploads).toBe(4);
+  it('leaves a file the store still lists alone, though another file in the call is lost', async () => {
+    const { svc, keeper, readable } = setup();
+    const ids = await keeper.ensure([doc(1), doc(2)]);
+    readable.delete(`d1/${id(1)}`);                           // the original of the file still in the store is away
+    svc.files.delete(ids[id(2)]);
+    const restored = await keeper.restore([ids[id(1)], ids[id(2)]]);
+    expect(restored.has(ids[id(1)])).toBe(false);
+    expect(svc.files.has(restored.get(ids[id(2)])!)).toBe(true);
   });
 
   it('reads the source of the caller whose id was lost when two deals hold identical bytes', async () => {
@@ -112,14 +94,24 @@ describe('a stored file the service lost is uploaded again from its source', () 
     expect(svc.uploads).toBe(1);
   });
 
-  it('names the file now held when another call already uploaded it again', async () => {
+  it('names the file now held when a second call still sends the id the first replaced', async () => {
     const { svc, keeper } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     svc.files.delete(old);
     const first = (await keeper.restore([old])).get(old)!;
-    const { [id(1)]: held } = await keeper.ensure([doc(1)]);
-    expect(held).toBe(first);
+    expect((await keeper.restore([old])).get(old)).toBe(first);
     expect(svc.uploads).toBe(2);
+  });
+
+  it('names the file that stays when two PCs uploaded the same document and this one was removed', async () => {
+    const { svc, keeper } = setup();
+    const { [id(1)]: mine } = await keeper.ensure([doc(1)]);
+    const name = svc.files.get(mine)!.name;
+    const theirs = await svc.upload({ name, bytes: new Uint8Array([1]) });
+    await keeper.ensure([doc(2)]);                            // looks at the store and keeps one of the two
+    const gone = [mine, theirs].sort()[1];
+    expect(svc.files.has(gone)).toBe(false);
+    expect((await keeper.restore([gone])).get(gone)).toBeDefined();
   });
 
   it('never adopts a copy of the same name another PC uploaded, which may still be processing', async () => {
@@ -128,8 +120,10 @@ describe('a stored file the service lost is uploaded again from its source', () 
     const name = svc.files.get(old)!.name;
     svc.files.delete(old);
     const theirs = await svc.upload({ name, bytes: new Uint8Array([1]) });
+    await keeper.ensure([doc(2)]);                            // looks at the store and takes their copy into the list
     const restored = (await keeper.restore([old])).get(old)!;
     expect(restored).not.toBe(theirs);
+    expect(svc.files.has(restored)).toBe(true);
   });
 
   it('takes no other file out to make room, even beyond the limit', async () => {
@@ -183,11 +177,12 @@ describe('a stored file the service lost is uploaded again from its source', () 
     expect(check).not.toHaveBeenCalled();
   });
 
-  it('forgets a source that no longer exists, for every file it was recorded for', async () => {
+  it('forgets a place that no longer exists, whatever recipe was applied to it', async () => {
     const { local, keeper } = setup();
-    const preview = { from: { file: '/tmp/preview.pdf', name: 'List.pdf' }, docId: id(1) };
-    await keeper.ensure([{ ...doc(1), source: preview }]);
-    await keeper.forgetSource(preview);
+    const from = { file: '/tmp/preview.pdf', name: 'List.pdf' };
+    const recipe = { from, docId: id(1), workbook: { sheet: 'A', textHash: 'h' } };
+    await keeper.ensure([{ ...doc(1), source: recipe }]);
+    await keeper.forgetSource(from);
     expect(local.read('store.json')).not.toContain('preview.pdf');
   });
 });

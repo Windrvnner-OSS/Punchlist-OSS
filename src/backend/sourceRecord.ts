@@ -15,7 +15,10 @@ export interface SourceRecord {
   workbook?: { sheet?: string; rows?: SheetRange; columns?: SheetRange; textHash: string };
 }
 
-export const sameSource = (a: SourceRecord, b: SourceRecord) => JSON.stringify(a) === JSON.stringify(b);
+const sameSource = (a: SourceRecord, b: SourceRecord) => JSON.stringify(a) === JSON.stringify(b);
+
+/** the same file or deal, whatever recipe is applied to it */
+export const samePlace = (a: SourceRecord['from'], b: SourceRecord['from']) => JSON.stringify(a) === JSON.stringify(b);
 
 /** `records` with `added` on the end, unless it is there already; a later caller never replaces an earlier one */
 export function withSource(records: readonly SourceRecord[] | undefined, added: SourceRecord | undefined) {

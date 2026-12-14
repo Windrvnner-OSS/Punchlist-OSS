@@ -684,8 +684,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   sends it is uploaded again, so the store can briefly hold more.
 - Each stored file carries a record of where its bytes come from (the deal document, with its section or workbook
   range, or a preview's kept file). A file the service no longer holds when a call sends it is read again from that
-  source and uploaded again, and the call is repeated once. Nothing is held in memory or capped for this. Another
-  PC's upload of the same name is never adopted. (#411)
+  source and uploaded again, and the call is repeated once. Only a file the service no longer lists is uploaded
+  again; another PC's upload of the same name is not used until this PC has used it. A call that still sends an id this
+  PC itself rotated out gets the service's own answer, and the next call uploads the file again. (#411)
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
   read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
   in that deal (#1678).

@@ -33,7 +33,7 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
       try {
         restored = await keeper.restore(input.files, input.model);
       } catch (restoreError) {
-        throw alongside('The file the service lost could not be uploaded again', error, restoreError);
+        throw alongside('The file the service lost could not be uploaded again', restoreError, error);
       }
       const files = input.files.map((id) => restored.get(id) ?? id);
       // nothing to put back (the lost file is not a document of the store): the service's own answer stands

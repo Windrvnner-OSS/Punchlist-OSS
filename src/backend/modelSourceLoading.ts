@@ -124,7 +124,7 @@ export async function issuesListFile(
   const release = async () => {
     if (!kept) return;
     kept.release();
-    await o.keeper.forgetSource(previewSource(kept.file, doc));
+    await o.keeper.forgetSource(previewSource(kept.file, doc).from);
   };
   const record: Sent = {
     dealId, rec: { docId: doc.docId, name: doc.doc, rel: doc.doc, folder: '', hash: '', size: bytes?.length ?? 0 },
