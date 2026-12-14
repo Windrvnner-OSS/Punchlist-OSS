@@ -28,7 +28,8 @@ it('leaves the lookup and the first check to their own commands once indexing en
     settleMs: 0,
   });
   const lookup = vi.spyOn(backend.ai, 'keyInformation').mockResolvedValue(ok({ sent: 0, parties: [], details: '' }));
-  const firstPass = vi.spyOn(backend.ai as typeof backend.ai & { firstPass(dealId: string): Promise<unknown> }, 'firstPass');
+  const withFirstPass = backend.ai as typeof backend.ai & { firstPass(dealId: string): Promise<unknown> };
+  const firstPass = vi.spyOn(withFirstPass, 'firstPass');
   const runtime = createFolderRuntime(root, backend, { ...hostServices(backend), local: new MemoryLocal() });
   try {
     resultValue(await runtime.ready());
@@ -38,10 +39,14 @@ it('leaves the lookup and the first check to their own commands once indexing en
     }));
     const dealId = created.created?.id ?? '';
     await beginIndexing(store, dealId, store.get().deals[dealId].folders);
-    await waitForStep(
-      new Promise<void>((done) => { const off = store.subscribe((s) => { if (s.deals[dealId]?.stage === 'ready') { off(); done(); } }); }),
-      'the deal to be ready', 25_000,
-    );
+    const ready = new Promise<void>((done) => {
+      const off = store.subscribe((state) => {
+        if (state.deals[dealId]?.stage !== 'ready') return;
+        off();
+        done();
+      });
+    });
+    await waitForStep(ready, 'the deal to be ready', 25_000);
     await backend.idle();
     expect(lookup).not.toHaveBeenCalled();
     expect(firstPass).not.toHaveBeenCalled();

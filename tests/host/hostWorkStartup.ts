@@ -88,7 +88,8 @@ test('unattached host finishes indexing and discovers moved and new documents', 
     writeFileSync(sideLetter, pdf('A newly filed side letter.'));
     time.advance(FOLDER_CHECK.every);
     await waitForStep(looked.promise, 'the folder check to discover the side letter', 10_000);
-    // the folder look records the new counts after the fake clock advances; the loop advances it, so no event can replace it
+    // the folder look records the new counts after the fake clock advances;
+    // this loop advances it, so no event can replace it
     await vi.waitFor(async () => {
       time.advance(FOLDER_CHECK.poll);
       const row = resultValue(await runtime.backend.repo.get('deal', known.id));

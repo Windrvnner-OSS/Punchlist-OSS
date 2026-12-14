@@ -114,7 +114,10 @@ export async function untilIndexed(pc: PcApp, dealId: string, ms?: number, what 
   }, ms);
 }
 
-/** create a deal with one data-room folder on this PC and index it, as the New deal dialog does; then runs its first pass; resolves when that has ended */
+/**
+ * Create a deal with one data-room folder on this PC and index it, as the New deal dialog does, then run its
+ * first pass; resolves when that has ended.
+ */
 export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTimeout?: number) {
   const r = await pc.store.dispatch(CreateDeal, { name, folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] });
   if (!r.ok) throw chained(r.error.message, r.error);
