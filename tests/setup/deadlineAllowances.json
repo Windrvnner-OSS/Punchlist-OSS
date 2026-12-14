@@ -681,6 +681,12 @@
       "kind": "test",
       "timeout": 240000,
       "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": "processTimeout",
+      "count": 1,
+      "processReason": "It makes 2,048 durable commits: 3.1 s in its CI part and over 8 s alone on a Windows runner."
     }
   ],
   "tests/backend/localChanges.test.ts": [

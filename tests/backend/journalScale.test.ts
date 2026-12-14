@@ -132,4 +132,4 @@ test('varied retained receipts and links survive replacement and restart at deal
   const appends = appended.mock.calls.reduce((total, [, text]) => total + Buffer.byteLength(text), 0);
   expect(rewrites.reduce((total, bytes) => total + bytes, 0)).toBeLessThanOrEqual(placement + appends);
   expect(scanJournalFrames(fs.readFileSync(file)).damage).toEqual([]);
-});
+}, processTimeout);
