@@ -41,6 +41,7 @@ import {
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
+import { compactionField, seededInput } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
 
@@ -320,6 +321,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
+    // the Responses API compacts a long conversation itself; chat completions and the ChatGPT account route do not
+    ...(o.api === 'chat' || o.route === 'chatgpt' ? {} : { compaction: 'server' as const }),
     prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
     inlineTextBytes(files) {
       if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data));
@@ -381,10 +384,18 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const before = last ? pending.get(last) ?? await calledIn(last) : [];
       const tools = input.tools?.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false }));
       let r: Awaited<ReturnType<typeof respond>>;
+      // a new conversation starts with the instructions and the earlier chat, which the server may compact
+      const opening = last ? [] : [
+        ...(input.system ? [{ role: 'system', content: input.system }] : []),
+        ...(input.earlier ? seededInput(input.earlier) : []),
+      ];
+      const results = answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text }));
       try {
         r = await respond({
-          model, store: true, ...(last ? { previous_response_id: last } : {}), ...(tools ? { tools, tool_choice: 'required' } : {}),
-          input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
+          model, store: true, ...(last ? { previous_response_id: last } : {}),
+          ...(tools ? { tools, tool_choice: 'required' } : {}),
+          ...(!last && input.earlier?.length && input.compactAt ? compactionField(input.compactAt) : {}),
+          input: [...results, ...opening, { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
       } catch (e) { if (last && gone(e)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
