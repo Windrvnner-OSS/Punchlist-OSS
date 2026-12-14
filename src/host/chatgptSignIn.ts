@@ -158,6 +158,31 @@ async function refresh(
   return accessToken(tokens, { error: accountAccessError });
 }
 
+/**
+ * Sign-out revokes the refresh token at the `revocation_endpoint` of the issuer's OpenID configuration: a form POST of
+ * `token`, `token_type_hint=refresh_token` and the issued `client_id`; an empty 200 is success, also for a token
+ * already invalid (OpenAI's "Sign in with ChatGPT" token-sharing docs, profiles and sessions). A network failure or
+ * 5xx is retried with backoff. Throws when revocation could not be confirmed, with the service's own words.
+ */
+export async function revokeRefreshToken(deps: ChatgptDeps, session: ChatgptSession): Promise<void> {
+  const issuer = deps.issuer ?? ISSUER;
+  const go = deps.fetch ?? fetch;
+  const wait = AbortSignal.timeout(control.timings.modelWait);
+  const read = await go(`${issuer}/.well-known/openid-configuration`, { signal: wait, redirect: 'error' });
+  const published = jsonOrText(await read.text());
+  const endpoint = (typeof published === 'object' && published ? published : {}) as { revocation_endpoint?: unknown };
+  if (!read.ok || typeof endpoint.revocation_endpoint !== 'string') {
+    const said = typeof published === 'string' ? `: ${published}` : '';
+    throw new Error(`The account sign-in service published no revocation endpoint (status ${read.status}${said})`);
+  }
+  const form = { token: session.refreshToken!, token_type_hint: 'refresh_token', client_id: session.clientId! };
+  const retried = retrier({ sleep: (ms) => sleep(ms, undefined, { signal: wait }) });
+  const { reply, body } = await retried(() => refreshExchange(go, endpoint.revocation_endpoint as string, form, wait));
+  if (!reply.ok) {
+    throw refusedReply('The account sign-in could not be revoked', reply.status, jsonOrText(body), [session.refreshToken!]);
+  }
+}
+
 /** An exchange already sent stays on the session's turn through its body and any rotation write. */
 async function refreshExchange(
   go: typeof fetch, url: string, form: Record<string, string>, wait: AbortSignal,
