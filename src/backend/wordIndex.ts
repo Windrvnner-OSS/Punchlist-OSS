@@ -56,12 +56,15 @@ export class WordTally {
   private readonly title: string[] = [];
 
   add(text: string, first = text): void {
-    for (const w of indexWords(text)) {
+    const words = indexWords(text);
+    for (const w of words) {
       this.counts.set(w, (this.counts.get(w) ?? 0) + 1);
       this.length++;
     }
     const { titleWords } = control.limits;
-    for (const w of this.title.length < titleWords ? indexWords(first) : []) {
+    // The title comes from the same words when `first` is the text itself (#2275).
+    const titleSource = first === text ? words : indexWords(first);
+    for (const w of this.title.length < titleWords ? titleSource : []) {
       if (this.title.length >= titleWords) break;
       if (!this.title.includes(w)) this.title.push(w);
     }
