@@ -426,7 +426,7 @@ The gateway uses the OpenAI-compatible connector.
 | `models.service` | `'north'` |
 | `models.address` | The instance's address, such as `https://north.example.com` (HTTPS, host only). Required. |
 | `models.fast`, `models.standard`, `models.thorough` | The instance's API model identifiers for Fast, Standard, and Thorough. All three are required. |
-| `north.hostedTools` | North's own tools, sent with the chat tools only when `models.toolCalls` is `'native'`. `npm run ai:check -- north` lists them. |
+| `north.hostedTools` | North's own tools, sent with native tool calls. `npm run ai:check -- north` lists them. |
 | `signIn.sso`, `signIn.apiKey` | Which ways to sign in the app offers. |
 | `blackline.pipeline` | `'A'` for a model that may not see a blackline's strikethrough and colors, or `'B'` for one that does. |
 
