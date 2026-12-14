@@ -253,6 +253,7 @@ const SPEC = {
     sso: flag(true, "Offer single sign-on: available on supported providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
     clientId: text('', 'Public OAuth client ID for gateway, Azure (a UUID), Vertex AI, or North sign-in.', 0, 300),
+    clientSecret: text('', 'Client secret issued with the Vertex AI Desktop client; sent only when set.', 0, 300),
   },
   blackline: {
     pipeline: choice<'A' | 'B'>(
@@ -715,12 +716,13 @@ const valueAt = (c: Control, path: string): unknown => {
 /** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use it. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
-/** Offer account sign-in only when its service is selected and single sign-on is enabled (North also needs a client). */
+/**
+ * Offer account sign-in, which keeps a refresh token, only when its service is selected and single sign-on is
+ * enabled (North and Vertex AI also need a client).
+ */
 export const accountSignInOn = (c: Pick<Control, 'models' | 'signIn'>) =>
-  c.signIn.sso && (c.models.service === 'chatgpt' || (c.models.service === 'north' && !!c.signIn.clientId));
-
-/** Whether the account sign-in is the North one rather than the ChatGPT one. */
-export const northAccountSignIn = (c: Pick<Control, 'models'>) => c.models.service === 'north';
+  c.signIn.sso && (c.models.service === 'chatgpt'
+    || ((c.models.service === 'north' || c.models.service === 'vertex') && !!c.signIn.clientId));
 
 function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
