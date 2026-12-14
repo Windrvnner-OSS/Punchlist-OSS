@@ -121,6 +121,14 @@ describe('the OpenAI-compatible connector', () => {
     expect(api.sent.at(-1)!.body.input[0]).toMatchObject({ type: 'function_call_output', call_id: one.calls![0].id });
   });
 
+  it('a turn refused with a bare 404 is "gone" only when GET /responses/{id} also finds nothing', async () => {
+    const api = fakeServer({ bareMissing: true }); const s = svc(api);
+    const known = await s.converse!({ model: 'standard', prompt: 'q' }); api.responses.clear();
+    await expect(s.converse!({ model: 'standard', prompt: 'q', conversation: known.conversation }))
+      .rejects.toMatchObject({ code: 'gone' });
+    expect(api.gets).toContain(known.conversation);
+  });
+
   it('a conversation the server no longer has is "gone", so the app carries on in a new one; a model without tools fails with its status', async () => {
     const api = fakeServer(); const s = svc(api);
     await expect(s.converse!({ model: 'standard', prompt: 'q', conversation: 'resp_expired' })).rejects.toMatchObject({ code: 'gone' });   // asked of the server: 404

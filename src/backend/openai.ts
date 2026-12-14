@@ -31,6 +31,7 @@ import type { Converter } from './convert';
 import { directWorkbookReader, isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
 import {
@@ -285,8 +286,20 @@ export function openAiService(o: OpenAiOptions): ModelService {
       throw missing;
     }
   }
-  /** the server no longer has the response a turn carries on from (stored responses expire) */
-  const gone = (e: unknown) => { const x = e as { status?: number; param?: string; message?: string }; return (x.status === 400 || x.status === 404) && (x.param === 'previous_response_id' || /previous.?response/i.test(x.message ?? '')); };
+  /**
+   * The server no longer has the response a turn carries on from (stored responses expire). The HTTP refusal's shape is
+   * not in the reference, so it is not matched: a refused turn asks Retrieve a response, and its 404 says it is gone.
+   */
+  async function responseMissing(id: string): Promise<boolean> {
+    try {
+      parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`));
+      return false;
+    } catch (error) {
+      noted(error, 'checking whether a stored response is gone');
+      return (error as { status?: number } | null)?.status === 404;
+    }
+  }
+  const refusedTurn = (e: unknown) => [400, 404].includes((e as { status?: number } | null)?.status ?? 0);
 
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
@@ -405,7 +418,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
           model, store: true, ...(last ? { previous_response_id: last } : {}), ...(tools ? { tools, tool_choice: 'required' } : {}),
           input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
-      } catch (e) { if (last && gone(e)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
+      } catch (e) { if (last && refusedTurn(e) && await responseMissing(last)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
       return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
     },
