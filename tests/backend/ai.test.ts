@@ -885,6 +885,7 @@ describe('a kept conversation', () => {
     const history = said(['What is the lock-up?']);
     val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
     expect(s.turns[2].earlier).toEqual(history);
+    expect(s.turns[2].compactAt).toBe(20_000);
     expect(s.turns[2].prompt).not.toContain('Earlier in this conversation:');
     expect(s.turns[3].earlier).toBeUndefined();                       // the conversation keeps it: not sent again
     expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);

@@ -77,7 +77,9 @@ export interface Turn {
 }
 
 /** a turn's message to the kept conversation */
-type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[]; earlier?: Earlier };
+type Message = {
+  prompt: string; results?: { id: string; text: string }[]; files: string[]; earlier?: Earlier; compactAt?: number;
+};
 
 function messageTokens(message: Message): number {
   return estimateTokens(message.prompt)
@@ -309,7 +311,7 @@ export class KeptConversation {
       preparation: turn.preparation,
       ...(this.mode !== 'inline' ? { tools: turn.specs } : {}),
       ...(message.results ? { results: message.results } : {}),
-      ...(message.earlier ? { earlier: message.earlier } : {}),
+      ...(message.earlier ? { earlier: message.earlier, compactAt: message.compactAt } : {}),
       alreadyMissing: this.alreadyMissing,
       ...(tried ? { tried } : {}),
       ...(reason ? { reason } : {}),
@@ -348,9 +350,10 @@ export class KeptConversation {
   }
 
   /** a new conversation on a service that compacts on its own side is sent the earlier chat as messages */
-  private earlierFor(fresh: boolean): { earlier?: Earlier } {
+  private earlierFor(fresh: boolean): Pick<Message, 'earlier' | 'compactAt'> {
     const { kit, question } = this.run;
-    return fresh && kit.serverCompaction && question.earlier?.length ? { earlier: question.earlier } : {};
+    if (!fresh || !kit.serverCompaction || !question.earlier?.length) return {};
+    return { earlier: question.earlier, compactAt: this.compactAt(question.model) };
   }
 
   /**

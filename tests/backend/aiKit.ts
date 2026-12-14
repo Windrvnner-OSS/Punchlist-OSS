@@ -92,6 +92,7 @@ export type Call = {
   files: { id: string; name: string; text: string }[];
   /** the chat's earlier messages, when the conversation this call starts was sent them */
   earlier?: { role: 'me' | 'ai'; text: string }[];
+  compactAt?: number;
 };
 
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();

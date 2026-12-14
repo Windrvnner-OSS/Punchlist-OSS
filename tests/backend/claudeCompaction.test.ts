@@ -1,0 +1,156 @@
+// @vitest-environment node
+// A chat's earlier messages and the provider's own compaction on the Claude routes: the request shapes follow
+// https://platform.claude.com/docs/en/build-with-claude/compaction-threshold and the Bedrock compaction page.
+import { describe, it, expect } from 'vitest';
+import { claudeService } from '../../src/backend/claude';
+import { cloudClaudeService } from '../../src/backend/cloudClaude';
+import { billedTokens, compactionFields, seededMessages } from '../../src/backend/claudeCompaction';
+import { tokenHolder } from '../../src/backend/signInToken';
+import { claudeTiers } from '../fixtures/claudeTiers';
+import { fakeApi } from './claudeStandIn';
+
+const earlier = [
+  { role: 'me' as const, text: 'What is the lock-up?' },
+  { role: 'ai' as const, text: 'It is 1.25x.' },
+];
+
+describe('seededMessages', () => {
+  it('turns the earlier chat into alternating messages, with the model’s replies fenced as data', () => {
+    const messages = seededMessages(earlier);
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(messages[0].content).toBe('What is the lock-up?');
+    expect(String(messages[1].content)).toMatch(/^BEGIN DOCUMENT TEXT \S+\nIt is 1\.25x\.\nEND DOCUMENT TEXT \S+$/);
+  });
+
+  it('merges two messages of the person in a row and keeps a chat that starts with the model’s reply', () => {
+    const messages = seededMessages([
+      { role: 'ai', text: 'Hello' },
+      { role: 'me', text: 'one' },
+      { role: 'me', text: 'two' },
+    ]);
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user']);
+    expect(messages[2].content).toBe('one\n\ntwo');
+  });
+});
+
+describe('compactionFields', () => {
+  it('asks for compaction at the app’s own threshold, and never below the 50,000 tokens the API allows', () => {
+    expect(compactionFields(125_000).context_management.edits[0]).toEqual({
+      type: 'compact_20260112', trigger: { type: 'input_tokens', value: 125_000 },
+    });
+    expect(compactionFields(20_000).context_management.edits[0].trigger.value).toBe(50_000);
+    expect(compactionFields(125_000).betas).toEqual(['compact-2026-01-12']);
+  });
+});
+
+describe('billedTokens', () => {
+  it('sums every iteration, the compaction among them, since the top-level counts leave it out', () => {
+    const usage = {
+      input_tokens: 23_000, output_tokens: 1_000,
+      iterations: [
+        { type: 'compaction', input_tokens: 180_000, output_tokens: 3_500 },
+        { type: 'message', input_tokens: 23_000, output_tokens: 1_000 },
+      ],
+    };
+    expect(billedTokens(usage as never)).toEqual({ input: 203_000, output: 4_500, cacheRead: 0, cacheWrite: 0 });
+    expect(billedTokens({ input_tokens: 5, output_tokens: 2 } as never).input).toBe(5);
+  });
+});
+
+describe('a new chat conversation on the Claude API', () => {
+  const run = async (input: object) => {
+    const api = fakeApi([{ text: 'ok' }]);
+    const headers: string[] = [];
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      headers.push(new Request(url, init).headers.get('anthropic-beta') ?? '');
+      return api.fetch(url, init);
+    }) as typeof globalThis.fetch;
+    const service = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
+    await service.converse!({ model: 'fast', prompt: 'And the margin?', ...input });
+    return { body: api.sent[0], beta: headers[0] };
+  };
+
+  it('is sent the earlier chat as messages and asks the API to compact at the given threshold', async () => {
+    const { body, beta } = await run({ earlier, compactAt: 125_000 });
+    expect(body.context_management).toEqual({
+      edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value: 125_000 } }],
+    });
+    expect(beta).toContain('compact-2026-01-12');
+    const roles = (body.messages as { role: string }[]).map((m) => m.role);
+    expect(roles).toEqual(['user', 'assistant', 'user']);
+  });
+
+  it('asks for no compaction in a conversation that has no earlier chat', async () => {
+    const { body, beta } = await run({});
+    expect(body.context_management).toBeUndefined();
+    expect(beta).not.toContain('compact-2026-01');
+  });
+});
+
+describe('a new chat conversation on Bedrock', () => {
+  it('carries the beta and the compaction edit in the InvokeModel body', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(String(init?.body)));
+      return Response.json({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 5, output_tokens: 1 } });
+    }) as typeof globalThis.fetch;
+    const service = cloudClaudeService({
+      route: { provider: 'bedrock', region: 'us-east-1' }, address: 'https://cloud.example/models',
+      key: tokenHolder({ waitMs: 100, token: 'a-key' }), models: { fast: 'f', standard: 's', thorough: 't' },
+      fetch, retryMs: 1,
+    });
+    await service.converse!({ model: 'fast', prompt: 'q', earlier, compactAt: 125_000 });
+    expect(bodies[0].anthropic_beta).toEqual(['compact-2026-01-12']);
+    expect(bodies[0].context_management).toEqual({
+      edits: [{ type: 'compact_20260112', trigger: { type: 'input_tokens', value: 125_000 } }],
+    });
+  });
+});
+
+describe('a compaction block in a reply', () => {
+  it('is kept as returned and sent back unmodified with the next turn, and the held tokens are the last iteration’s', async () => {
+    const sent: { messages: { content: unknown }[] }[] = [];
+    const replies = [
+      {
+        content: [{ type: 'compaction', content: 'A summary.', encrypted_content: 'opaque' }, { type: 'text', text: 'ok' }],
+        usage: {
+          input_tokens: 2_000, output_tokens: 100,
+          iterations: [
+            { type: 'compaction', input_tokens: 90_000, output_tokens: 900 },
+            { type: 'message', input_tokens: 2_000, output_tokens: 100 },
+          ],
+        },
+      },
+      { content: [{ type: 'text', text: 'again' }], usage: { input_tokens: 2_200, output_tokens: 50 } },
+    ];
+    const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json({ id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn', ...replies.shift()! });
+    }) as typeof globalThis.fetch;
+    const service = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
+    const used: { input: number; output: number }[] = [];
+    const first = await service.converse!({ model: 'fast', prompt: 'a', earlier, compactAt: 125_000 }, (u) => used.push(u as never));
+    expect(first.tokens).toBe(2_100);
+    expect(used.reduce((sum, u) => sum + u.input + u.output, 0)).toBe(93_000);   // billed: every iteration
+    await service.converse!({ model: 'fast', prompt: 'b', conversation: first.conversation });
+    const assistant = sent[1].messages.find((m) => Array.isArray(m.content)
+      && m.content.some((b: { type: string }) => b.type === 'compaction'));
+    expect(assistant!.content).toEqual([
+      { type: 'compaction', content: 'A summary.', encrypted_content: 'opaque' }, { type: 'text', text: 'ok' },
+    ]);
+  });
+});
+
+describe('which Claude routes compact on the provider’s side', () => {
+  const cloud = (provider: 'bedrock' | 'vertex') => cloudClaudeService({
+    route: provider === 'bedrock' ? { provider, region: 'us-east-1' } : { provider },
+    address: 'https://cloud.example/models', key: tokenHolder({ waitMs: 100, token: 'a-key' }),
+    models: { fast: 'f', standard: 's', thorough: 't' },
+  });
+
+  it('the Claude API and Bedrock do; Vertex takes the app’s own summary until Google documents compaction', () => {
+    expect(claudeService({ key: 'test', models: claudeTiers }).compaction).toBe('server');
+    expect(cloud('bedrock').compaction).toBe('server');
+    expect(cloud('vertex').compaction).toBeUndefined();
+  });
+});

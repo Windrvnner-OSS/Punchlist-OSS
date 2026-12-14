@@ -27,6 +27,9 @@ import {
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
+import {
+  billedTokens, compactionBlocks, compactionFields, seededMessages, withCompaction, withPrompt, type Compaction,
+} from './claudeCompaction';
 
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
@@ -50,7 +53,7 @@ interface ClaudeOptions {
     messages(input: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message>;
     parts(ids: string[] | undefined): (Anthropic.DocumentBlockParam | Anthropic.TextBlockParam)[];
     checkSignIn(): Promise<void>;
-  } & Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook'>;
+  } & Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook' | 'compaction'>;
 }
 
 // Decision: a refused credential waits for replacement, without losing the provider diagnostic if the wait ends.
@@ -282,8 +285,15 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       }
     }
   }
-  const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input), true, input.model);
+  /** `compaction`: the provider compacts the conversation itself; the cloud routes carry the beta in the body */
+  const send = (input: Anthropic.MessageCreateParamsNonStreaming, compaction?: Compaction) => {
+    const body = compaction ? withCompaction(input, compaction) : input;
+    if (o.transport) {
+      return o.transport.messages(compaction ? { ...body, anthropic_beta: compaction.betas } as typeof body : body);
+    }
+    const headers = compaction ? { 'anthropic-beta': compaction.betas.join(',') } : undefined;
+    return call((client) => client.messages.create(body, { headers }), true, input.model);
+  };
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),
@@ -294,15 +304,12 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function countUsage(usage: Anthropic.Usage | undefined, report?: ReportUse): number | undefined {
     // a block missing either count is not counted: the call shows as unreported rather than as a part of its cost
     if (typeof usage?.input_tokens !== 'number' || typeof usage.output_tokens !== 'number') return undefined;
-    const input = inputTokensOf(usage);
-    const output = usage.output_tokens;
-    use.input += input;
-    use.output += output;
-    report?.({
-      input, output, cacheRead: usage.cache_read_input_tokens ?? 0,
-      cacheWrite: usage.cache_creation_input_tokens ?? 0,
-    });
-    return input + output;
+    const billed = billedTokens(usage);
+    use.input += billed.input;
+    use.output += billed.output;
+    report?.(billed);
+    // what the conversation holds is the last iteration's size, which the top-level counts are
+    return inputTokensOf(usage) + usage.output_tokens;
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   const talks = new Map<string, { system?: string; messages: Anthropic.MessageParam[] }>(); let talkN = 0;   // the conversations kept (converse)
@@ -331,6 +338,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
+    // the API compacts a long conversation itself (src/backend/claudeCompaction.ts); a cloud route says whether it does
+    compaction: o.transport ? o.transport.compaction : 'server',
     prepareWorkbook: o.transport?.prepareWorkbook ?? directWorkbookReader(o.convert),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
@@ -376,7 +385,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     async converse(input, report) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
-      const fresh = () => ({ system: input.system, messages: [] });
+      const fresh = () => ({ system: input.system, messages: input.earlier ? seededMessages(input.earlier) : [] });
       const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
@@ -384,7 +393,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       // the message, where the chat sends results that way (hybrid)
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
       const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({ type: 'tool_result', tool_use_id: id, content: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
-      const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content: [...answered, ...docs, { type: 'text', text: input.prompt }] }];
+      const messages = withPrompt(c.messages, [...answered, ...docs, { type: 'text', text: input.prompt }]);
+      const compaction = input.earlier?.length && input.compactAt ? compactionFields(input.compactAt) : undefined;
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;
       try {
@@ -392,13 +402,17 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           model, max_tokens: MAX_TOKENS, ...(o.transport ? {} : { cache_control: { type: 'ephemeral' } }),
           ...(c.system ? { system: c.system } : {}), messages,
           ...(tools ? { tools, tool_choice: { type: 'any' } } : {}),
-        });
+        }, compaction);
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       checkStop(r.stop_reason, text, MAX_TOKENS);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
-      const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
+      const toolUses = calls.map((x): Anthropic.ToolUseBlockParam => (
+        { type: 'tool_use', id: x.id, name: x.name, input: x.args }));
+      const kept: Anthropic.ContentBlockParam[] = [
+        ...compactionBlocks(r.content), ...(text ? [{ type: 'text' as const, text }] : []), ...toolUses,
+      ];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
       talks.set(id, c);
       return {

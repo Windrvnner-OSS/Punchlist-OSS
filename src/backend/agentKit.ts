@@ -84,6 +84,7 @@ export type TalkAsk = Ask & {
   reason?: string;
   alreadyMissing?: ReadonlySet<string>;
   earlier?: Earlier;
+  compactAt?: number;
 };
 /** what a turn of a kept conversation gives back */
 export type Talked = {

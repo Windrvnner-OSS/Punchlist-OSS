@@ -43,6 +43,8 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     list: documents.list,
     remove: documents.remove,
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
+    // Bedrock documents compaction on InvokeModel; Google's Claude page names none for Vertex
+    compaction: o.route.provider === 'bedrock' ? 'server' as const : undefined,
     messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
       const { model, ...payload } = input;
       return request<Anthropic.Message>(o, model, payload);

@@ -126,6 +126,8 @@ export interface ConverseInput {
   results?: { id: string; text: string }[];
   /** the chat's earlier messages, oldest first, for a conversation that starts here; left out in one carried on */
   earlier?: Earlier;
+  /** with `earlier`: the tokens at which a service that compacts on its own side shortens the conversation */
+  compactAt?: number;
 }
 /** a chat's finished messages: the person's (`me`) and the model's (`ai`) */
 export type Earlier = { role: 'me' | 'ai'; text: string }[];
@@ -216,7 +218,7 @@ export class StandInService implements ModelService {
     // Keep the identity on this call while the host waits for its credential between converse and complete.
     const asked = {
       model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
-      ...(input.earlier ? { earlier: input.earlier } : {}),
+      ...(input.earlier ? { earlier: input.earlier, compactAt: input.compactAt } : {}),
     };
     const text = await this.complete(asked, report);
     conversation.said.push(prompt, text);
@@ -245,6 +247,7 @@ export class StandInService implements ModelService {
 interface StandInInput extends Omit<CompleteInput, 'files'> {
   /** the chat's earlier messages, when the conversation this call starts was sent them */
   earlier?: Earlier;
+  compactAt?: number;
   files: { id: string; name: string; text: string }[];
   /** the kept conversation this call is a turn of, so a script can tell runs that go together apart */
   conversation?: string;
