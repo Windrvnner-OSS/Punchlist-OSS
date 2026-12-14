@@ -208,7 +208,7 @@ The gateway uses the OpenAI-compatible connector.
     role.
   - Register a public Microsoft Entra application in that tenant. Configure the `http://localhost` loopback redirect
     under Mobile and desktop applications. Entra matches that redirect across ephemeral ports.
-  - The app requests `https://cognitiveservices.azure.com/.default` and sends the access token as
+  - The app requests `https://ai.azure.com/.default` and sends the access token as
     `Authorization: Bearer`.
   - Entra access tokens typically last 60 to 90 minutes. Punchlist uses the lifetime Entra returns and
     reauthorizes through the browser.

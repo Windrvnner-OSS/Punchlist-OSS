@@ -27,7 +27,7 @@ const HOST_INPUTS: Partial<Record<string, readonly HostInput[]>> = {
   ],
   'src/host/providerSignIn.ts': [
     { after: /^case\s+$/, values: ['azure', 'bedrock', 'vertex'] },
-    { after: /(?:^|[\s{])scope:\s*$/, values: ['https://cognitiveservices.azure.com/.default'] },
+    { after: /(?:^|[\s{])scope:\s*$/, values: ['https://ai.azure.com/.default'] },
     { after: /(?:^|[\s{])authorize:\s*$/, values: ['https://accounts.google.com/o/oauth2/v2/auth'] },
   ],
   'src/host/platform.ts': [

@@ -79,3 +79,9 @@ it('returns a quota Failure with the complete diagnostic in its structured cause
     error: { kind: 'unreachable', reason: 'quota', message: diagnostic, cause: diagnostic },
   });
 });
+
+it('a prompt blocked by the content filter (400 content_filter) is a declined prompt with its text kept', () => {
+  const text = "The prompt triggered the service's content management policy.";
+  expect(classify({ provider: 'openai', status: 400, providerCode: 'content_filter', text }))
+    .toMatchObject({ code: 'declined', retryable: false, message: text, providerCode: 'content_filter' });
+});

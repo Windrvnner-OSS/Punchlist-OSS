@@ -148,6 +148,11 @@ export function classify({ provider, status, headers = new Headers(), providerCo
   if (!upload && (contextCode || saysTooLong(status, text))) {
     return new ModelError(text, cause, { ...fields, code: 'toolong', retryable: false });
   }
+  // Azure OpenAI: a prompt the content filter blocks is an HTTP 400 with `code: "content_filter"`, a refusal of that
+  // one prompt (like a declined reply), not of every later request
+  if (status === 400 && providerCode === 'content_filter' && !upload) {
+    return new ModelError(text, cause, { ...fields, code: 'declined', retryable: false });
+  }
   if (status !== 400 && status !== 403 && status !== 413 && (!upload || busy(status)) && shouldRetry(status, headers)) {
     return unreachableError(text, cause, { ...fields, retryAfterMs: retryDelayMs(headers) });
   }
