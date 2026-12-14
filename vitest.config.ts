@@ -34,6 +34,8 @@ const serialFiles = [
   'tests/cli/openaiProvider.test.ts', // four provider proofs of 42 to 47 s against a 60 s deadline
   'tests/e2e/data-room-away-midway.test.ts', // 31 to 51 s against 60 s, by what ran beside it
   'tests/e2e/data-room-shut.test.ts',
+  'tests/backend/folderLookPermissions.test.ts', // 78 to 161 s for 15 tests in CI; two hit the 60 s deadline
+  'tests/host/cliProofMemoStop.test.ts', // a 6 s built-CLI proof waited 54 s for its memo command beside heavy files
   // The proof-stop Windows job hit simultaneous pipe-restriction timeouts during host startup.
   ...(process.platform === 'win32' ? [
     'tests/host/cliProofStopEvery.test.ts',
