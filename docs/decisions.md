@@ -679,10 +679,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
-  least 10), in the model service's file store and never touches other files.
-- On North, a file the store took out while a call still sends it is uploaded again from its document and the call
-  repeated once. A conversation transcript the store lost is uploaded again from the conversation's text. (#411)
+- The app keeps `limits.storedFiles` of its own files per person, a control-file setting (default 500, at least 10),
+  in the model service's file store and never touches other files. A file the service took out while a call still
+  sends it is uploaded again, so the store can briefly hold more.
+- Each stored file carries a record of where its bytes come from (the deal document, with its section or workbook
+  range, or a preview's kept file). A file the service no longer holds when a call sends it is read again from that
+  source and uploaded again, and the call is repeated once. Nothing is held in memory or capped for this. Another
+  PC's upload of the same name is never adopted. (#411)
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
   read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
   in that deal (#1678).
