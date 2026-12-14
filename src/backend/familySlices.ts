@@ -1,3 +1,4 @@
+import { reviewedCall } from './callTrace';
 import { chained } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import type { CheckedComparison } from './familyComparisons';
@@ -152,9 +153,10 @@ type SliceCheck = {
   checked: CheckedPairs;
   scores: ReadonlyMap<string, number>;
   checkComparisons(proposals: ComparisonProposal[]): Promise<CheckedComparison[]>;
-  recordInvented(handle: string): void;
+  recordInvented(handle: string, raw: string): void;
   retry?: RetryOptions;
 };
+type ReplyCheck = SliceCheck & { raw: string };
 type Reply = { text: string; interrupted?: boolean; reason?: string };
 
 function objectWith(value: unknown, keys: string[]): value is Record<string, unknown> {
@@ -180,16 +182,16 @@ function parseReply(reply: Reply) {
   return { families, comparisons };
 }
 
-function resolveHandle(context: SliceCheck, handle: unknown) {
+function resolveHandle(context: ReplyCheck, handle: unknown) {
   if (typeof handle !== 'string') throw new Error('Invalid family slice handle');
   const id = context.slice.handles.get(handle);
   if (id !== undefined) return id;
-  if (!context.slice.knownHandles.has(handle)) context.recordInvented(handle);
+  if (!context.slice.knownHandles.has(handle)) context.recordInvented(handle, context.raw);
   throw new Error('Family slice handle was not shown: ' + handle);
 }
 
 function checkComparison(
-  context: SliceCheck, value: unknown, shown: ReadonlySet<string>,
+  context: ReplyCheck, value: unknown, shown: ReadonlySet<string>,
 ): ComparisonProposal {
   if (!objectWith(value, ['candidate', 'scope', 'original', 'clean'])
     || (value.scope !== 'full' && value.scope !== 'partial')) {
@@ -206,7 +208,7 @@ function checkComparison(
 }
 
 function checkFamily(
-  context: SliceCheck, value: unknown, comparisons: ReadonlySet<string>, checked: CheckedPairs,
+  context: ReplyCheck, value: unknown, comparisons: ReadonlySet<string>, checked: CheckedPairs,
 ) {
   if (!Array.isArray(value) || value.length < 2) throw new Error('Invalid family proposal');
   const ids = new Set(value.map((handle) => {
@@ -237,7 +239,7 @@ function separateOverlaps(families: ReturnType<typeof checkFamily>[]) {
   return unique.filter((family) => idsOf(family).every((id) => counts.get(id) === 1));
 }
 
-async function validateReply(context: SliceCheck, reply: Reply) {
+async function validateReply(context: ReplyCheck, reply: Reply) {
   const proposed = parseReply(reply);
   const shown = new Set(context.slice.pairs.map(candidatePairKey));
   const shownComparisons = new Set(context.slice.comparisonPairs.map((pair) => JSON.stringify(pair)));
@@ -250,7 +252,7 @@ async function validateReply(context: SliceCheck, reply: Reply) {
 
 /** Return an outcome only after every record is validated in the same successful attempt. */
 export async function readFamilySlice(context: SliceCheck, send: (prompt: string) => Promise<Reply>) {
-  const attempt = await retrier(context.retry)(async () => {
+  const attempt = await retrier(context.retry)(reviewedCall(async () => {
     let reply: Reply;
     try {
       reply = await send(context.slice.prompt);
@@ -260,8 +262,8 @@ export async function readFamilySlice(context: SliceCheck, send: (prompt: string
       noted(error, 'reading complete family slice reply');
       return { cutoff: chained('Incomplete family slice reply', error) };
     }
-    return { outcome: await validateReply(context, reply) };
-  }, (result) => !!result.cutoff);
+    return { outcome: await validateReply({ ...context, raw: reply.text }, reply) };
+  }), (result) => !!result.cutoff);
   if (attempt.cutoff) throw attempt.cutoff;
   return attempt.outcome;
 }

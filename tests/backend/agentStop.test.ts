@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import type { AgentRun } from '../../src/backend/agentRun';
 import { inToolScope } from '../../src/backend/agentStop';
 import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { control } from '../../src/control';
 import { nodeAi } from '../../src/backend/ai';
 import { openAiService } from '../../src/backend/openai';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -50,7 +51,7 @@ function stoppableFolder() {
         aborts++;
         reject(init.signal?.reason);
       }, { once: true });
-      if (blocked === 3) blockedBatch.resolve();
+      if (blocked === control.limits.modelAtOnce) blockedBatch.resolve();
     });
   };
   const service = openAiService({
@@ -76,9 +77,9 @@ test.each(['person', 'host'])('handles a %s stop during a connector folder batch
   try {
     const input = { ...ask('Check the permits.'), runId: 'stoppable' };
     const result = withStopSignal(ambient.signal, () => ai.answer(input));
-    // Three parallel workers are blocked only after the first one has recorded its successful batch.
+    // Every slot is blocked after the first job has recorded its successful batch.
     await Promise.race([blockedBatch, result]);
-    expect(state().blocked).toBe(3);
+    expect(state().blocked).toBe(control.limits.modelAtOnce);
     if (kind === 'person') {
       expect(await ai.stop!('stoppable')).toMatchObject({ ok: true, value: true });
       expect(await result).toMatchObject({

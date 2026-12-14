@@ -99,8 +99,9 @@ it.each([
 
 it('rejects and journals an invented handle', async () => {
   const context = await setup();
-  await expect(readFamilySlice(context, async () => ({ text: payload([['D1', 'D999']]) }))).rejects.toThrow();
-  expect(context.recordInvented).toHaveBeenCalledWith('D999');
+  const text = payload([['D1', 'D999']]);
+  await expect(readFamilySlice(context, async () => ({ text }))).rejects.toThrow();
+  expect(context.recordInvented).toHaveBeenCalledWith('D999', text);
 });
 
 it('rejects handles from another slice', async () => {

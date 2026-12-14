@@ -53,3 +53,10 @@ export function retryWaits(value: readonly number[], note: string): Entry<readon
       ? null : `must list whole millisecond delays from 1 to ${TIMER_MAX.toLocaleString('en-US')}`,
   };
 }
+
+/** on or off */
+export const flag = (value: boolean, note: string): Entry<boolean> => ({
+  value,
+  note,
+  problem: (v) => typeof v === 'boolean' ? null : 'must be true or false',
+});

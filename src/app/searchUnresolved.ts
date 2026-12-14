@@ -1,14 +1,17 @@
+import { withCallRun } from '../backend/callTrace';
+import { currentStopSignal } from '../backend/signInToken';
+import { noted } from '../ports/errorNotes';
 import { fail, failureText } from '../domain/result';
 import type { Question } from '../domain/model';
 import { recordFailure } from './failureLog';
 import { settled } from './settled';
-import { cutByStop, stoppedNow } from '../backend/stopped';
+import { cutByStop, isStopCut } from '../backend/stopped';
 import type { Unresolved } from './state';
 import type { Store } from './store';
 import type { UnresolvedLink } from './unresolvedLinks';
 
 export type SearchProgress = { count: (remaining: number) => void };
-const WORKERS = 4;
+
 
 /** Search in parallel, then allocate offers in point order, regardless of reply order (#1961). */
 export async function searchUnresolved(
@@ -17,17 +20,17 @@ export async function searchUnresolved(
   const byId = new Map(pool.map((q) => [q.id, q]));
   const questions = pool.map(({ id, text }) => ({ id, text }));
   const names: (string | null | undefined)[] = [];
-  let next = 0;
   let remaining = points.length;
   progress?.count(remaining);
-  const worker = async () => {
-    while (!stoppedNow() && next < points.length) {
-      const index = next++;
-      names[index] = await searchedQuestion(store, dealId, points[index], questions, byId);
-      progress?.count(--remaining);
-    }
-  };
-  await Promise.all(Array.from({ length: WORKERS }, worker));
+  await store.services.ai.jobs.map(points, async (point, index) => {
+    const item = point.itemId ?? point.findingId ?? point.key;
+    const search = () => searchedQuestion(store, dealId, point, questions, byId);
+    names[index] = await withCallRun('askedAlready', search, item);
+    progress?.count(--remaining);
+  }, currentStopSignal(), 1).catch((error) => {
+    if (!isStopCut(error)) throw error;
+    noted(error, 'stopping unresolved search jobs');
+  });
   const links: UnresolvedLink[] = [];
   const ask: Unresolved[] = [];
   const out: Unresolved[] = [];

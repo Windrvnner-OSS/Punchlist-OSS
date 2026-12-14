@@ -72,7 +72,7 @@ it('rebuilds a waiting non-PDF description on startup and retries it without a r
   }
 });
 
-it('retries an unsettled family read on the next watcher round', async () => {
+it.each([false, true])('retries an unsettled family read on the next watcher round (invented: %s)', async (invented) => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(start);
   const clock = () => new Date().toISOString();
@@ -84,8 +84,10 @@ it('retries an unsettled family read on the next watcher round', async () => {
   const view = familyViews();
   let readable = false;
   const wholeDocumentText = vi.fn(async () => readable ? { text: words.join(' '), pages: null } : null);
-  const fixture = setup(() => ({ decisions: { families: [], comparisons: [] } }), { d1: records }, {
-    clock, timing: { watch: control.timings.describeRest * 2 },
+  const decisions = { families: invented ? [['D1', 'D999']] : [], comparisons: [] };
+  const reply = JSON.stringify({ decisions });
+  const fixture = setup(() => reply, { d1: records }, {
+    clock, local: new Mem(), timing: { watch: control.timings.describeRest * 2 },
     docs: withEvidenceDocs({
       records: () => records, familyJournal: (id) => journal.read(id),
       attachedRoom: () => 'Attachments', wanted: async () => [],
@@ -107,7 +109,10 @@ it('retries an unsettled family read on the next watcher round', async () => {
     await vi.advanceTimersByTimeAsync(1);
     await fixture.ai.settled();
     expect(wholeDocumentText).toHaveBeenCalledTimes(4);
-    expect(view(journal.read('d1')).outcomes).toHaveLength(1);
+    expect(view(journal.read('d1')).outcomes).toHaveLength(invented ? 0 : 1);
+    if (invented) expect(await fixture.ai.callLog()).toContainEqual(expect.objectContaining({
+      replies: [reply], errors: expect.arrayContaining([expect.stringContaining('Unknown family handle D999')]),
+    }));
   } finally {
     await fixture.ai.close();
     vi.useRealTimers();

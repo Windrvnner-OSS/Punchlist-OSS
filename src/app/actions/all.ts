@@ -16,6 +16,7 @@ import { DraftAll, StopDraftAll } from './draftAll';
 import { MakeDealMemo } from './dealMemo';
 import { IndexDeal } from './indexDeal';
 import { Usage } from './usage';
+import { Calls } from './calls';
 import { IndexingProgress } from './indexingProgress';
 import { LookUpKeyInformation } from './lookUpKeyInformation';
 import { LookForNewDocuments } from './lookForNewDocuments';
@@ -70,7 +71,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
   ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
-  Usage, KeepText, ReadKeptText, DiscardKeptText,
+  Usage, Calls, KeepText, ReadKeptText, DiscardKeptText,
   LookForNewDocuments, LookUpKeyInformation, SearchDeal, SearchAllDeals,
   ScanDealFolder, MissingFolders, LocateDealFolder, UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,

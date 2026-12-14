@@ -648,7 +648,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
-  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`, `modelAtOnce`);
+  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
@@ -775,12 +775,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   in a log kept on each PC; nothing is estimated and no price is applied. (#1739)
 - Decision: Token logging has one switch in the control file, `debug.usageLog`, on by default. Off, no run is written to
   the log. (#1739)
-- Decision: The check agent's runs and the deal memo's risk write-ups go together, up to `limits.modelAtOnce` (default 4)
-  at a time on each PC; what each run found is written in order. The standard model's reads of cited documents stay one
-  at a time. (#1996)
-- Decision: A busy reply from any model connector halves the limit once for a burst of replies and holds new runs back for
-  the wait the service named (at most a minute, else 2 seconds); after 25 runs with no busy reply the limit rises by one,
-  no more than once a minute, back up to `limits.modelAtOnce`. (#1996)
+- Decision: Every model call takes one permit on its PC. Top-level model jobs share a separate admission queue with
+  the same adaptive limit, `limits.modelAtOnce` (default 4). Interactive work has priority in both queues. (#1996)
+- Decision: Checklist runs and memo risk write-ups hold job admission through ordered placement. Standard-model
+  reads of cited documents stay serial. Each run can step down from native tools, and later runs reuse that result.
+  (#1996)
+- Decision: A busy reply from any connector halves both limits once per burst and holds new calls for the retry wait
+  (at most a minute, else 2 seconds). After 25 clean runs the limits rise by one, at most once a minute. (#1996)
+- Decision: `debug.callLog` (on by default) keeps one local entry per logical model call, including queue wait,
+  attempts, token counts, exact errors and failed or rejected replies. `calls` filters by run, step and item. (#1996)
+- Decision: The numbered call log drops its oldest files at `debug.callLogBytes` (20 MB). A newest entry that alone
+  exceeds the cap is kept whole. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
   (`limits.fingerprintBytes`, 100 MB) each have one global cap per PC and drop the oldest entries first; synced and
   undo records and damaged-file copies are never trimmed, and entries are stored shorter with every field kept. (#1739)
