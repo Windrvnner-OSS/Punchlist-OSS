@@ -273,6 +273,7 @@ import { PunchlistFolderFault, punchlistJournal } from './punchlistFolderFault';
 import { retrier, type RetryOptions } from './retry';
 import { asData, asRecord, asRecords, withDataRule } from './documentData';
 import { earlierQuestionSearch } from './earlierQuestionSearch';
+import { coveredNote, namedReportFinding, takeCoveringFinding, type StoredRow } from './findingCoverage';
 import { scopeRule } from './partyScope';
 import { citedLabels, scopeVerdict, UNLABELED_REASONS } from './partyScopeVerdict';
 import {
@@ -3705,6 +3706,26 @@ export function nodeAi(o: AiOptions) {
       };
       await say(dealId, line); latest.set(it.id, { v: 1, at: '', ...line });
     };
+    /**
+     * An advisor-report finding this item's new finding repeats is taken for the item (findingCoverage.ts), and the
+     * item's line says so and keeps the check's own words. True when the item's row is written.
+     */
+    const takeReportFinding = async (
+      it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>, rows: StoredRow[], tombstones: StoredRow[],
+      standardSelection?: true,
+    ) => {
+      const named = namedReportFinding(rows, latest.get(it.id));
+      const fast = (await models()).fast;
+      const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
+      const covering = named ?? await takeCoveringFinding({
+        fast, budget, limit: inLimit(fast), workstreams: WORKSTREAMS, askSort: askIssueSort, writes,
+        keep: (error) => keptFailure('finding coverage', dealId, error), unreachable,
+      }, rows, tombstones, it.id, f);
+      if (!covering) return false;
+      know(it.id, covering, 'open');
+      await note(it, 'finding', covering, { standardSelection, why: coveredNote(f) });
+      return true;
+    };
     const raise = async (it: ChecklistItem, f: Extract<Seen, { kind: 'finding' }>, standardSelection?: true) => {
       const write = (finding?: string) => note(it, 'finding', finding, { standardSelection });
       // Another PC may have deleted or raised this finding while the model was checking it.
@@ -3714,6 +3735,7 @@ export function nodeAi(o: AiOptions) {
       if (deleted.has(it.id)) return write(); // A deleted finding is not recreated.
       const same = taken.get(it.id);
       if (same?.state === 'open') return write(same.id); // Name the open finding on this row.
+      if (!same && await takeReportFinding(it, f, findings, tombstones, standardSelection)) return;
       // In a round the finding's id is fixed by the round, so two PCs that raise it write one record. One
       // already there (raised by another PC, or by this one before a restart) is named, not written again.
       const fixed = round ? findingIdFor(dealId, round.def.docs, it.id) : undefined;
