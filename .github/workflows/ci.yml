@@ -296,6 +296,21 @@ jobs:
         run: >-
           node --require ./tests/processChildGuard.cjs --test --experimental-test-isolation=none
           tests/host/ciInstallOffice.spec.mjs
+      # Chocolatey keeps the 360 MB LibreOffice installer in its download folder and reuses it when its checksum
+      # matches, so the folder is cached by week and a slow vendor download is not on the path of every run (#95).
+      - id: office-download
+        if: >-
+          matrix.part != 'host-journal' && matrix.part != 'host-journal-scale'
+          && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
+        shell: pwsh
+        run: |
+          "path=$env:TEMP\chocolatey\libreoffice-fresh" >> $env:GITHUB_OUTPUT
+          "week=$(Get-Date -UFormat '%G-W%V')" >> $env:GITHUB_OUTPUT
+      - if: steps.office-download.outcome == 'success'
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.office-download.outputs.path }}
+          key: libreoffice-installer-${{ steps.office-download.outputs.week }}
       - if: >-
           matrix.part != 'host-journal' && matrix.part != 'host-journal-scale'
           && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
