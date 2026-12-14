@@ -132,7 +132,7 @@ A completed ChatGPT account sign-in is saved on this PC and renewed at start. No
 The workflow runs:
 
 - static checks
-- twelve test shards, weighted by `tests/unit-times.json`
+- twelve test shards, split by each file's recorded time in `.vitest-timings.json` (`vitest-shard-balancer`)
 - a `scale` job that runs `tests/backend/check-agent-scale.test.ts` alone on its own runner. Its 180 s wall-clock
   budget is not relaxed, and the shards leave the file out.
 - a Linux job that runs the host confirmation tests together, so `scripts/check-host-confirmation-tests.mjs` reads
@@ -229,8 +229,9 @@ file with one worker on an idle runner.
 `scripts/check-skipped-tests.mjs` reports unlisted skips and files Vitest never discovers. Each allowance entry must
 name an open issue or an already verified decision.
 
-A timed shard uses `tests/unit-times.json`. New files get the recorded median unless a known long file needs an
-initial weight from earlier runs. Replace those estimates with Linux timings after the next CI run.
+A shard run reads `.vitest-timings.json`. A file with no time gets the median. On the main branch the merge job reads every
+shard's blob report and blends each file's new time into the file, which the next run restores from the Actions cache.
+The committed copy is only the first-run seed.
 
 Vitest writes `vitest-running.txt` under `PUNCHLIST_GATE_DIR` as test files start and finish. A canceled CI unit
 shard prints the last snapshot from its own gate folder, before the process and memory diagnostics.

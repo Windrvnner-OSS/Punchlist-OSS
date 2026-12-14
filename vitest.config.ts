@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { insideGate } from './scripts/gate-dir.mjs';
 import { excludedByEnv, isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
 import { RunningTestFiles } from './scripts/vitest-running-files.ts';
-import { TimedShards } from './scripts/vitest-shard.ts';
+import { DurationSequencer, TimingsReporter } from 'vitest-shard-balancer';
 // check:all sets this folder so the run leaves a machine-readable result (scripts/gate-compare.mjs)
 const gateDir = insideGate(process.env.PUNCHLIST_GATE_DIR);
 // These scale cases miss their existing deadlines when they share the CPU with other test files (#95).
@@ -43,6 +43,9 @@ const serialFiles = [
     'tests/host/cliProofStopKeeps.test.ts',
   ] : []),
 ];
+// A CI shard also writes the blob its merge run reads. Asked for on the command line it would replace the reporters.
+const shardBlob = (gateDir: string) =>
+  (process.env.PUNCHLIST_SHARD_BLOB ? [['blob', { outputFile: path.join('out/blob', `${path.basename(gateDir)}.json`) }] as const] : []);
 const deadlineHooksUrl = new URL('./tests/setup/deadlineHooks.ts', import.meta.url);
 const deadlineHooks = fileURLToPath(deadlineHooksUrl).split(path.sep).join('/');
 export default defineConfig({ plugins: [{
@@ -73,7 +76,8 @@ export default defineConfig({ plugins: [{
       test: { name: path.basename(file, '.test.ts'), include: [file], sequence: { groupOrder: index + 1 } },
     })),
   ] } : { include: testInclude }),
-  sequence: { sequencer: TimedShards },
+  // CI shards are split by each file's recorded time; the timings file is renewed by a merge-reports run (#95)
+  sequence: { sequencer: DurationSequencer },
   // the live tests and the AI check make paid calls: scripts/vitest-files.mjs says when they run
   exclude: [...configDefaults.exclude, ...liveExclude(process.env), ...excludedByEnv(process.env)],
   // and no other test sees a key the shell holds, unless the run asked for live calls or the AI check
@@ -83,6 +87,8 @@ export default defineConfig({ plugins: [{
       'default',
       ['json', { outputFile: path.join(gateDir, 'vitest.json') }],
       new RunningTestFiles(path.join(gateDir, 'vitest-running.txt')),
+      new TimingsReporter(),
+      ...shardBlob(gateDir),
     ],
   } : {}),
 } });
