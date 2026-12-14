@@ -25,7 +25,8 @@ interface Options {
 }
 
 type Message = Anthropic.MessageParam;
-type MessagesRequest = Omit<Anthropic.MessageCreateParamsNonStreaming, 'stream'> & { stream?: boolean } & Record<string, unknown>;
+type MessagesRequest =
+  Omit<Anthropic.MessageCreateParamsNonStreaming, 'stream'> & { stream?: boolean } & Record<string, unknown>;
 type StoredFile = { name: string; type: string; text: string };
 
 const CREATED_AT = '2026-11-14T00:00:00Z';
@@ -96,7 +97,7 @@ const messageOf = (reply: Reply): {
 
 const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 
-/** The events of Anthropic's streaming page, in its order: the usage starts in message_start and ends in message_delta. */
+/** The events of Anthropic's streaming page, in its order; usage starts in message_start, ends in message_delta. */
 function streamEvents(reply: Reply): { first: string; rest: string } {
   const message = messageOf(reply);
   const { usage, ...start } = message;
@@ -114,7 +115,7 @@ function streamEvents(reply: Reply): { first: string; rest: string } {
     : event('content_block_stop', { type: 'content_block_stop', index: 0 })
       + event('message_delta', {
         type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null },
-        usage: { output_tokens: usage?.output_tokens ?? 0 },
+        usage: { ...usage, output_tokens: usage?.output_tokens ?? 0 },
       }) + event('message_stop', { type: 'message_stop' });
   return { first, rest };
 }

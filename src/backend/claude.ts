@@ -21,11 +21,12 @@ import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError'
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
-  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
+  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retrying, retryDelayMs, retryDroppedRequest,
+  shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
-import { isEventStream, streamErrorFailure } from './claudeStream';
+import { busyEvent, isEventStream, streamErrorFailure } from './claudeStream';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -254,8 +255,8 @@ async function listedModelNames(client: Anthropic): Promise<Map<string, string>>
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
-  // the client's timeout is the control file's, as on the other connectors; every reply is streamed, as the spec advises
-  // for a large limits.outputTokens, and the timeout still bounds one request, reply included
+  // the client's timeout is the control file's, as on the other connectors; every reply is streamed, as the spec
+  // advises for a large limits.outputTokens, and the timeout still bounds one request, reply included
   const timeout = o.timeoutMs ?? control.timings.modelCall;
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   let client: Anthropic | null = null, clientKey = '';
@@ -292,9 +293,19 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     }
   }
   // The direct service streams every reply (spec: long replies and long requests); the cloud transports answer whole.
-  const send = (input: Anthropic.MessageCreateParamsNonStreaming) => o.transport
-    ? o.transport.messages(input)
-    : call((client) => client.messages.stream(input).finalMessage(), true, input.model);
+  // A busy `error` event after the stream's 200 has no HTTP status, so the SDK does not retry it: it is retried here,
+  // as the same error would be as a status, up to limits.aiRetries.
+  const streamed = (input: Anthropic.MessageCreateParamsNonStreaming) => retrying<Anthropic.Message>(async () => {
+    try {
+      return { kind: 'done', value: await call((c) => c.messages.stream(input).finalMessage(), true, input.model) };
+    } catch (error) {
+      const event = busyEvent(unwrapped(error));
+      if (!event) throw error;
+      return { kind: 'busy', error: event };
+    }
+  }, { provider: 'claude', model: input.model, tries: maxRetries, firstMs: control.timings.aiRetryWait });
+  const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
+    o.transport ? o.transport.messages(input) : streamed(input);
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),

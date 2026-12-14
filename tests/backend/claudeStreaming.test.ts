@@ -1,9 +1,15 @@
 // @vitest-environment node
 // The direct Claude connector streams every reply (Anthropic's Messages streaming page) and assembles it with the
 // SDK's stream helper. Mid-stream failures follow the errors page: an `error` event has no HTTP status.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
+
+// a quick first wait, so the retries of a busy event run at test speed
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  return { ...actual, control: { ...actual.control, timings: { ...actual.control.timings, aiRetryWait: 1 } } };
+});
 
 
 const question = { model: 'fast', prompt: 'What ratio?' };
@@ -83,5 +89,29 @@ describe('a streamed Claude call', () => {
     const fetch = (async () => Response.json({ id: 'msg_1', type: 'message' })) as typeof globalThis.fetch;
     const failure = await svc({ fetch }).complete(question).catch((e) => e);
     expect(failure.message).toContain('request ended without sending any chunks');
+  });
+});
+
+describe('a busy error event after the first delta', () => {
+  const busy = { text: 'part', streamError: { type: 'overloaded_error', message: 'Overloaded' } };
+
+  it('is retried quietly, as the same error as an HTTP status is', async () => {
+    const api = fakeApi([busy, { text: 'whole' }]);
+    await expect(svc(api, { maxRetries: 2 }).complete(question)).resolves.toBe('whole');
+    expect(api.sent).toHaveLength(2);
+  });
+
+  it('is reported unreachable, with the provider text, once the retries are spent', async () => {
+    const api = fakeApi([busy, busy, busy, { text: 'never' }]);
+    const failure = await svc(api, { maxRetries: 2 }).complete(question).catch((e) => e);
+    expect(failure).toMatchObject({ code: 'unreachable', message: expect.stringContaining('Overloaded') });
+    expect(api.sent).toHaveLength(3);
+  });
+
+  it('is not retried when it is another kind of error event', async () => {
+    const refused = { text: 'part', streamError: { type: 'invalid_request_error', message: 'no' } };
+    const api = fakeApi([refused, { text: 'never' }]);
+    await expect(svc(api, { maxRetries: 2 }).complete(question)).rejects.toThrow(/no/);
+    expect(api.sent).toHaveLength(1);
   });
 });
