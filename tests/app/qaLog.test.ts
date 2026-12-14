@@ -448,31 +448,46 @@ it('keeps a binary Excel import ineligible for log adoption', async () => {
 });
 
 describe('MoveQaLogFile, the relink after a .csv log was saved as a workbook', () => {
-  const move = (dealId: string, over: Partial<Parameters<typeof MoveQaLogFile.plan>[1]> = {}) => ({
-    dealId, name: 'Lender A Q&A', from: 'Lender A Q&A.xlsx', folder: 'X:\\Deals\\Proseware\\Q&A',
-    file: 'Lender A Q&A (2).xlsx', ...over,
-  });
+  /** The input for the move, made from the log as the deal holds it now. */
+  type Store = Awaited<ReturnType<typeof make>>['store'];
+  const move = (store: Store, dealId: string, over: Record<string, unknown> = {}) => {
+    const { file, folder, sheet, headerRow, headers, mapping } = store.get().deals[dealId].qaLogs[0];
+    return { dealId, name: 'Lender A Q&A', link: { file, folder, sheet, headerRow, headers, mapping },
+      file: 'Lender A Q&A (2).xlsx', ...over };
+  };
   it('points the log at the workbook and keeps its layout and history', async () => {
     const { f } = files();
     const { store, dealId } = await make(f);
     const had = store.get().deals[dealId].qaLogs[0];
-    expectOk(await store.dispatch(MoveQaLogFile, move(dealId)));
+    expectOk(await store.dispatch(MoveQaLogFile, move(store, dealId)));
     expect(store.get().deals[dealId].qaLogs[0]).toMatchObject({ ...had, file: 'Lender A Q&A (2).xlsx' });
   });
   it('is refused when the log was linked to another file meanwhile or has no such name', async () => {
     const { f } = files();
     const { store, dealId } = await make(f);
-    const meanwhile = await store.dispatch(MoveQaLogFile, move(dealId, { from: 'Other.csv' }));
+    const link = { ...move(store, dealId).link, file: 'Other.csv' };
+    const meanwhile = await store.dispatch(MoveQaLogFile, move(store, dealId, { link }));
     expect(!meanwhile.ok && meanwhile.error.message).toBe('The linked Q&A log changed');
-    const unknown = await store.dispatch(MoveQaLogFile, move(dealId, { name: 'No such log' }));
+    const unknown = await store.dispatch(MoveQaLogFile, move(store, dealId, { name: 'No such log' }));
     expect(!unknown.ok && unknown.error.kind).toBe('notFound');
   });
   it('is refused when the log was moved to another folder meanwhile', async () => {
     const { f } = files();
     const { store, dealId } = await make(f);
+    const planned = move(store, dealId);
     const folder = 'X:\\Deals\\Proseware\\Elsewhere';
     expectOk(await store.dispatch(MoveQaLogFolder, { dealId, name: 'Lender A Q&A', folder }));
-    const stale = await store.dispatch(MoveQaLogFile, move(dealId, { folder: 'X:\\Deals\\Proseware\\Q&A' }));
+    const stale = await store.dispatch(MoveQaLogFile, planned);
+    expect(!stale.ok && stale.error.message).toBe('The linked Q&A log changed');
+  });
+  it('is refused when the log\'s column mapping was changed meanwhile', async () => {
+    const { f } = files();
+    const { store, dealId } = await make(f);
+    const planned = move(store, dealId);
+    const had = store.get().deals[dealId].qaLogs[0];
+    const mapping = { ...had.mapping, response: null };
+    expectOk(await store.dispatch(RestoreQaLogs, { dealId, logs: [{ ...had, mapping }] }));
+    const stale = await store.dispatch(MoveQaLogFile, planned);
     expect(!stale.ok && stale.error.message).toBe('The linked Q&A log changed');
   });
   it('is refused when another deal already uses the workbook', async () => {
@@ -485,7 +500,7 @@ describe('MoveQaLogFile, the relink after a .csv log was saved as a workbook', (
       path: 'X:\\Deals\\Proseware\\Q&A\\Lender A Q&A (2).xlsx', sheet: 'Log', headerRow: 1, columns,
       mapping: suggestMapping(columns), make: true, rows: LOG,
     }));
-    const taken = await store.dispatch(MoveQaLogFile, move(dealId));
+    const taken = await store.dispatch(MoveQaLogFile, move(store, dealId));
     expect(!taken.ok && taken.error.message).toMatch(/already uses “Lender A Q&A \(2\).xlsx”/);
   });
 });

@@ -107,6 +107,13 @@ export const MoveQaLogFolder = define({
   },
 });
 
+/** What a workbook made from a log depends on: where the log is and how its table reads. */
+export const LINK_FIELDS = {
+  file: true, folder: true, sheet: true, headerRow: true, headers: true, mapping: true,
+} as const;
+const linkOf = (log: Pick<QaLog, keyof typeof LINK_FIELDS>) => JSON.stringify(
+  [log.file, log.folder, log.sheet, log.headerRow, log.headers, log.mapping]);
+
 /**
  * A .csv log is saved as a workbook beside it, and the workbook is the deal's log from then on. The CSV is left as it
  * was. No Undo: the workbook is written, and the CSV is the archive copy the update records.
@@ -118,8 +125,8 @@ export const MoveQaLogFile = define({
   input: z.object({
     dealId: DealId,
     name: z.string().min(1).describe('The name of the linked log'),
-    from: z.string().min(1).describe('The .csv file the log was linked to, which the move is refused without'),
-    folder: z.string().min(1).describe('The folder the log was linked in, which the move is refused without'),
+    link: QaLog.pick(LINK_FIELDS)
+      .describe('The association the workbook was made from, which the move is refused without'),
     file: z.string().min(1).describe('The file name of the workbook, in the same folder'),
   }),
   targets: (_s, i) => [i.dealId],
@@ -127,8 +134,8 @@ export const MoveQaLogFile = define({
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
     const had = d.qaLogs.find((l) => l.name === input.name);
     if (!had) return fail(notFound('This deal has no log of that name', input.name));
-    // the log may have been linked to another file while the workbook was being made
-    if (had.file !== input.from || had.folder !== input.folder) return fail(rejected('The linked Q&A log changed'));
+    // the association (file, folder, layout) may have changed while the workbook was being made
+    if (linkOf(had) !== linkOf(input.link)) return fail(rejected('The linked Q&A log changed'));
     const taken = fileTaken(state, d.id, input.file, had.folder);
     if (taken) return fail(rejected(taken));
     const moved = QaLog.parse({ ...had, file: input.file });
