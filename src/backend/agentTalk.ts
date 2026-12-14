@@ -17,6 +17,8 @@ import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, typ
 import type { ModelService, ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import type { Entry } from './agentLedger';
+import { ANSWER_SHOWN, LAST_TURN_RESULT } from './agentCalls';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 
 export function conversationTools(
@@ -114,6 +116,7 @@ async function askModelTurn(
     await conversation.refused(turn, turn.system, error);
     return send();
   });
+  if (reply) conversation.noteSent();
   conversation.unreadWhy = reply ? undefined : why.error;
   return reply;
 }
@@ -155,7 +158,7 @@ export class KeptConversation {
     this.count = new RequestCount(this.id ? was!.tokens : 0);
     this.transcript = kit.talk ? thread?.transcript : undefined;
     this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
-    this.calls = this.id && was?.call ? [was.call] : [];
+    this.calls = this.id ? was?.calls ?? [] : [];
   }
 
   /**
@@ -200,12 +203,21 @@ export class KeptConversation {
     this.id = talked.conversation;
     const estimate = this.messageTokens(message) + (talked.extraTokens ?? 0) + (fresh ? systemTokens(system) : 0);
     this.count.record(estimate, talked.tokens);
-    this.told = this.run.ledger.entries.length;
+    this.noteSent();
     if (fresh) this.listed.clear();
     this.attached = now;
     this.alreadyMissing = new Set(preparation.missing.keys());
     this.calls = talked.calls ?? [];
     this.unreadWhy = talked.reply ? undefined : talked.unread;
+  }
+
+  noteSent(): void {
+    this.told = this.run.ledger.entries.length;
+  }
+
+  private compactBefore(): number {
+    const newest = this.run.ledger.entries.length - 1;
+    return this.told < 0 ? newest : Math.min(newest, this.told);
   }
 
   private messageTokens(message: Message): number {
@@ -235,13 +247,13 @@ export class KeptConversation {
     const fresh = !this.id;
     this.release();
     const fixed = this.fixedTokens(turn, system);
-    const entries = this.run.ledger.entries;
-    if (entries.length - (this.run.ledger.checkpoint?.covers ?? 0) > 1) {
+    if (this.compactBefore() > (this.run.ledger.checkpoint?.covers ?? 0)) {
       noted(error, 'compacting a refused chat request');
       try {
         const previous = this.run.ledger.checkpoint;
         const budget = Math.min(this.compactAt(this.run.question.model), this.inputLimit);
-        const checkpoint = await compactResearch(this.run, budget, fixed, this.inputLimit, 'half');
+        const before = this.compactBefore();
+        const checkpoint = await compactResearch(this.run, budget, fixed, this.inputLimit, 'half', before);
         this.applyCheckpoint(checkpoint, previous);
       } catch (compactionError) {
         noted(compactionError, 'shortening a refused chat request');
@@ -272,7 +284,7 @@ export class KeptConversation {
       const limit = inputLimit.toLocaleString('en-US');
       throw new Error(`The fixed request exceeds the input limit of ${limit} tokens for ${question.model}.`);
     }
-    if ((ledger.checkpoint?.covers ?? 0) < ledger.entries.length - 1) {
+    if ((ledger.checkpoint?.covers ?? 0) < this.compactBefore()) {
       await this.compactTo(freshSize, trigger, fixed);
     }
     if (freshSize() > inputLimit) {
@@ -284,12 +296,13 @@ export class KeptConversation {
     const { ledger } = this.run;
     const previous = ledger.checkpoint;
     const original = size();
-    let checkpoint = await compactResearch(this.run, target, fixed, this.inputLimit);
+    const before = this.compactBefore();
+    let checkpoint = await compactResearch(this.run, target, fixed, this.inputLimit, 'budget', before);
     try {
       ledger.checkpoint = checkpoint;
       const firstSize = size();
-      if (firstSize >= target && checkpoint.covers < ledger.entries.length - 1) {
-        ledger.checkpoint = await compactResearch(this.run, target, fixed, this.inputLimit, 'all');
+      if (firstSize >= target && checkpoint.covers < before) {
+        ledger.checkpoint = await compactResearch(this.run, target, fixed, this.inputLimit, 'all', before);
         if (size() < firstSize) checkpoint = ledger.checkpoint;
         else ledger.checkpoint = checkpoint;
       }
@@ -340,6 +353,8 @@ export class KeptConversation {
       ...(doc.workbook?.shown && { shown: doc.workbook.shown }),
       ...(doc.workbook?.whole && { wholeWorkbook: true as const }),
     }));
+    const skippedCalls = this.run.ledger.entries.slice(this.told).flatMap((entry) =>
+      entry.text === LAST_TURN_RESULT && entry.callAt !== undefined ? [this.calls[entry.callAt]] : []).filter(Boolean);
     return {
       id: this.id,
       model: question.model,
@@ -348,7 +363,8 @@ export class KeptConversation {
       questions: [...this.run.questionsShown],
       ...(listedHandles ? { listedHandles } : {}),
       ...(this.transcript ? { transcript: this.transcript } : {}),
-      ...(this.calls[0] ? { call: this.calls[0] } : {}),
+      ...(this.calls.length ? { calls: this.calls } : {}),
+      ...(skippedCalls.length ? { skippedCalls } : {}),
     };
   }
 
@@ -372,15 +388,15 @@ export class KeptConversation {
   }
 
   /**
-   * What the turn sends: in full in a new conversation (or on this question's first turn), else what the last tool
-   * found and what is new; natively, what the last tool found is that call's result. The conversation keeps what was
-   * attached to it: a document goes again only in a new conversation or a new read.
+   * A new conversation or question receives its full prompt. Later turns send new research and notices, with each
+   * native result assigned to its own call id. A document goes again only in a new conversation or a new read.
    */
   private message(turn: Turn, fresh: boolean, now: string): Message {
-    const found = this.told < 0 ? '' : this.run.ledger.entries.slice(this.told).map(({ text }) => text).join('\n\n');
+    const entries = this.told < 0 ? [] : this.run.ledger.entries.slice(this.told);
     const asResult = this.mode === 'native' && !fresh && this.calls.length > 0;
-    const results = asResult ? this.results(found) : undefined;
-    const body = this.messageBody(turn, fresh, now, asResult ? undefined : found);
+    const results = asResult ? this.results(entries) : undefined;
+    const found = entries.filter(({ callAt }) => !asResult || callAt === undefined).map(({ text }) => text);
+    const body = this.messageBody(turn, fresh, now, found.length ? found.join('\n\n') : undefined);
     const documents = fresh || now !== this.attached ? turn.files : [];
     const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
     const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
@@ -394,14 +410,18 @@ export class KeptConversation {
     return found === undefined ? rest : `${found}\n\n${rest}`;
   }
 
-  /** the results of the model's tool calls: what the last tool found, for the first; one tool is run at a time */
-  private results(found: string): { id: string; text: string }[] {
-    const text = (i: number) =>
-      this.told < 0 ? 'The answer was shown to the person.' : i ? 'Not run: one tool at a time.' : found;
-    return this.calls.map((id, i) => ({ id, text: text(i) }));
+  private results(entries: readonly Entry[]): { id: string; text: string }[] {
+    const textByCall = new Map(entries.map(({ callAt, text }) => [callAt, text]));
+    const skipped = new Set(this.run.question.thread?.skippedCalls);
+    return this.calls.map((id, at) => {
+      const text = this.told < 0
+        ? skipped.has(id) ? LAST_TURN_RESULT : ANSWER_SHOWN
+        : textByCall.get(at) ?? 'See the instructions in the message that follows.';
+      return { id, text };
+    });
   }
 
-  /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */
+  /** what is new since the last turn besides the tool results: documents opened and attached, and the turn */
   private newSince(turn: Turn, now: string): string {
     const newDocs = this.run.shown().filter((doc) => !this.listed.has(doc));
     const opensSince = newDocs.length

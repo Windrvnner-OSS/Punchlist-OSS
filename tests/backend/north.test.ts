@@ -104,6 +104,31 @@ describe('asking', () => {
     const next = await svc.converse!({ model: 'standard', prompt: 'Turn 2.', tools, results: [{ id: 'call_1_0', text: 'Found on p. 3.' }], conversation: first.conversation });
     expect(north.chats[1].messages).toEqual([{ role: 'tool', tool_call_id: 'call_1_0', content: 'Found on p. 3.' }, { role: 'user', content: 'Turn 2.' }]); expect(next.text).toBe('done'); expect(next.calls).toBeUndefined();
   });
+  it('sends every pending North result with its own call id and text', async () => {
+    const queries = ['First', 'Second', 'Third'];
+    const chats: ChatBody[] = [];
+    const fetch: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as ChatBody;
+      chats.push(body);
+      const calls = queries.map((query, index) => ({
+        tool_call_id: `call_${index + 1}`, function: { name: 'search', arguments: JSON.stringify({ query }) },
+      }));
+      return Response.json(body.conversation
+        ? { conversation_id: 'conv_1', messages: [{ role: 'assistant', content: 'Done.' }] }
+        : { conversation_id: 'conv_1', finish_reason: 'TOOL_CALL', messages: [{ tool_calls: calls }] });
+    };
+    const svc = northService({
+      address: 'https://models.example', token: tokenHolder({ waitMs: 2000, token: 'fixture' }), models: TIERS, fetch,
+    });
+    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
+    const first = await svc.converse!({ model: 'standard', prompt: 'Look up all three.', tools });
+    const results = first.calls!.map(({ id }, index) => ({ id, text: queries[index] }));
+    expect(results).toHaveLength(3);
+    await svc.converse!({ model: 'standard', prompt: 'Continue.', conversation: first.conversation, results, tools });
+    expect(chats[1].messages?.filter(({ role }) => role === 'tool')).toEqual(
+      results.map(({ id, text }) => ({ role: 'tool', tool_call_id: id, content: text })),
+    );
+  });
   it('a call with cut-off arguments is marked unreadable; one with none has no arguments', async () => {
     const replies = [
       { calls: [{ name: 'search', arguments: '{"query":' }] },
@@ -169,7 +194,9 @@ describe('asking', () => {
       toolCalls: mode,
     });
     const r = await ai.answer({ dealId: 'd1', message: 'What is the lock-up ratio?', history: [], model: 'standard', attachments: [{ doc: DOC.name, docId: 'doc_1' }] });
-    return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('call one tool'))) };
+    const turns = north.chats.filter((body) => body.conversation || (body.messages ?? []).some(({ role, content }) =>
+      role === 'system' && String(content).includes('call one or more tools')));
+    return { north, r, turns };
   }
   it.each(['inline', 'hybrid', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
     const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);

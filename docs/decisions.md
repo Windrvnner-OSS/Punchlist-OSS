@@ -366,9 +366,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and each matching word counted once (#1218, #1889).
 - `chats` lists saved conversations newest activity first (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
-  (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
-  file (`src/control.ts`). The turn cap and the stop after the same call fails twice are the only stops on a check's calls; its cost per
-  deal is not otherwise bounded (#1066).
+  (default 25) turns. A turn is one model reply, whatever number of tool calls it carries. One search run in a chat
+  takes up to `limits.searchCalls` (default 15) calls. Both limits are settings in the control file (`src/control.ts`).
+  The turn cap and the stop after the same call fails twice are the only stops on a check's calls. Its cost per deal
+  is not otherwise bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
@@ -392,7 +393,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
-- Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
+- Tool calls run inline by default. The hybrid and native modes are set by `models.toolCalls`. In every mode a turn
+  may carry several calls. Inline replies use one call object or a `{"tool_calls":[...]}` wrapper.
+- Decision: A turn's tool calls all run under the shared limit. Tools that change which documents were opened or
+  attach files, and tools that add questions, run one at a time in call order. Other calls can run side by side.
+  Results return in call order. A tool error ends the run after started calls settle.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
@@ -400,9 +405,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The model can ask for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
 - Decision: Chats in every scope can search findings and Q&A before any documents are indexed. (#1554)
-- Decision: A chat that runs out of turns without an answer shows its research notes separately and without sources.
-  (#473)
-- Decision: Chat compacts older research into a model summary before the input limit, keeping the latest result
+- Decision: A chat that runs out of turns without an answer shows its research notes separately and without sources
+  (#473). The last turn asks for an answer in the prompt. If it also carries tool calls, those calls are skipped.
+- Decision: Chat compacts older research into a model summary before the input limit, keeping untold results
   and pasted-question results verbatim. Original results stay in the run and can be requested again.
   On the kept route, a fresh conversation also receives the uploaded transcript of earlier messages as a separate file.
   (#1144, #1540, #1542)

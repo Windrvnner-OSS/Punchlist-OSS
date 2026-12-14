@@ -5,7 +5,7 @@
  *
  * Tool results stay in an ordered run ledger. Before each turn, a shared budget step counts the complete request or
  * the kept conversation plus its next message. Compaction summarizes older research and starts a fresh conversation.
- * The newest result and pasted-question results stay verbatim. The conversation transcript is kept separately.
+ * Untold results and pasted-question results stay verbatim. The conversation transcript is kept separately.
  *
  * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
@@ -17,7 +17,10 @@ import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
 import { noted } from '../ports/errorNotes';
-import { toolCall } from './agentLedger';
+import {
+  callsIn, callsProblem, INLINE_CALLS, LAST_TURN_RESULT, readAgentReply, searchKind, STOPPED_BEFORE_TOOL,
+  TOOL_CALLS, useCalls,
+} from './agentCalls';
 import { answerProblem } from './quoteCheck';
 import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
@@ -67,9 +70,9 @@ type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
 const replyShape = (idsOnly: boolean) =>
-  `{"tool": …} or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
+  `{"tool": …}, ${INLINE_CALLS}, or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
 /** the fields a turn's reply is read for */
-const REPLY_KEYS = ['tool', 'text'];
+const REPLY_KEYS = ['tool', 'text', TOOL_CALLS];
 
 export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
   const limits: Limits = {
@@ -219,18 +222,19 @@ class Answering {
 
   private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
-    const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (this.answerBeforeCorrection && (tool || !renderUnitParagraphs(readUnits(reply.text).units).length)) {
+    const turn = callsIn(reply);
+    const answer = turn.answer?.reply;
+    if (this.answerBeforeCorrection && (!answer || (!ending && turn.calls.length)
+      || !renderUnitParagraphs(readUnits(answer.text).units).length)) {
       return this.answerBeforeCorrection.finish();
     }
-    if (!tool || ending) return this.answered(reply, ending);
-    if (modelStrings(reply, 'notes').length) run.notes = modelStrings(reply, 'notes').join(' ');
-    const result = await inToolScope(run, () => this.usedTool(tool, reply)).catch((error: unknown) => {
-      if (!stoppedBy(run, error)) throw error;
-      noted(error, 'stopping chat research');
-      return STOPPED_TOOL;
-    });
-    run.addToolResult(toolCall(tool, reply), result, tool === 'add_questions' && !!this.question.pasted);
+    if (turn.notes) run.notes = turn.notes;
+    if (ending || !turn.calls.length) {
+      for (const { at, tool } of turn.calls) run.addToolResult(tool, LAST_TURN_RESULT, false, { callAt: at });
+      return this.answered({ ...answer, notes: turn.notes }, ending);
+    }
+    await useCalls(run, turn, this.failures, ({ tool, reply }) => this.runTool(tool, reply),
+      ({ tool }) => tool === 'add_questions' && !!this.question.pasted);
     return null;
   }
 
@@ -286,7 +290,7 @@ class Answering {
       specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
-      unusable: (text) => this.namesUngiven(text),
+      unusable: (text, reply) => this.namesUngiven(text, reply),
     };
   }
 
@@ -295,14 +299,16 @@ class Answering {
    * #1665), or false: a document or question id it was not shown, or a citation of a document it did not open.
    * One it opened that is gone since counts as opened: `fit` drops its citation.
    */
-  private namesUngiven(text: string): string | false {
+  private namesUngiven(text: string, reply = readAgentReply(text, REPLY_KEYS)): string | false {
+    const problem = callsProblem(reply);
+    if (problem) return problem;
     const { kit, run } = this;
     const prepared = this.turnNow?.preparation;
     const check = docsUnusable(
       run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown],
       run.gone, run.keptListedHandles(prepared),
     );
-    return check(run.textForIdCheck(text, REPLY_KEYS, prepared));
+    return check(run.textForIdCheck(text, REPLY_KEYS, prepared, reply));
   }
 
   /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
@@ -349,21 +355,24 @@ class Answering {
     return rows.map((q) => ({ id: q.id, text: q.text ?? '', askedBy: q.askedBy ?? '', n: q.n ?? null }));
   }
 
-  /** the tool used, and a note to the model when its call was declined for the second time */
-  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    const outsidePool = this.kit.gapSearch && (tool !== 'search' || reply.what !== 'qa');
-    const found = outsidePool ? this.run.refuse('Use the Q&A search: set "what" to "qa".')
-      : await this.useTool(tool, reply);
-    const declined = this.run.takeRefused();
-    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
+  private runTool(tool: string, reply: Record<string, unknown>): Promise<string> {
+    const { run } = this;
+    return inToolScope(run, async () => {
+      const outsidePool = this.kit.gapSearch && (tool !== 'search' || reply.what !== 'qa');
+      return outsidePool ? run.refuse('Use the Q&A search: set "what" to "qa".') : this.useTool(tool, reply);
+    }).catch((error: unknown) => {
+      if (!stoppedBy(run, error)) throw error;
+      noted(error, 'stopping chat research');
+      return STOPPED_TOOL;
+    });
   }
 
   /** the tool the main session asked for, used; what it found, for the next turn */
   private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    if (this.stopped) return 'The person stopped the research before this tool was used.';
+    if (this.stopped) return STOPPED_BEFORE_TOOL;
     if (tool === UNREADABLE_CALL) return this.run.refuse(unreadableCall(reply.called));
     if (tool === 'search') {
-      const asked = String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
+      const asked = searchKind(reply);
       const what = SEARCHES.find((w) => w === asked) ?? 'documents';
       const query = modelStrings(reply, 'query').join(' ');
       if (!query) return this.run.refuse('You asked for a search without a query: give "query".');

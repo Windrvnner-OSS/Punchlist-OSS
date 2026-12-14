@@ -10,8 +10,7 @@ import { readAgentDocuments } from './agentWorkbookRead';
 import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, sourceKey, type Preparation } from './presentSources';
 import { checklistRefusal, requireRunningChecklist } from './checklistRunState';
-import { toolCall } from './agentLedger';
-import { expected } from '../domain/errors';
+import { callsIn, callsProblem, LAST_TURN_RESULT, readAgentReply, useCalls } from './agentCalls';
 import { noted } from '../ports/errorNotes';
 import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
@@ -146,11 +145,15 @@ class CheckLoop {
     // why the last turn could not be read, when the service or the repair said (a failure keeps its reason)
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
-    if (modelStrings(reply, 'notes').length) this.run.notes = modelStrings(reply, 'notes').join(' ');
-    const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (!tool) return this.answered(reply, this.isLast(turnNumber));
-    if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-    this.run.addToolResult(toolCall(tool, reply), await this.usedTool(tool, reply));
+    const last = this.isLast(turnNumber);
+    const turn = callsIn(reply);
+    if (turn.notes) this.run.notes = turn.notes;
+    if (last) {
+      for (const { at, tool } of turn.calls) this.run.addToolResult(tool, LAST_TURN_RESULT, false, { callAt: at });
+    }
+    if (turn.answer && (last || !turn.calls.length)) return this.answered(turn.answer.reply, last);
+    if (this.itemsBeforeCorrection || last) return this.afterFailedCorrection('capped');
+    await useCalls(this.run, turn, this.failures, ({ tool, reply }) => this.useTool(tool, reply));
     return null;
   }
 
@@ -225,23 +228,23 @@ class CheckLoop {
       specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook),
       keys: CHECK_KEYS,
       shape: CHECK_SHAPE,
-      unusable: (text) => this.unusable(text),
+      unusable: (text, reply) => this.unusable(text, reply),
     };
   }
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
-  private unusable(text: string): string | false {
+  private unusable(text: string, reply = readAgentReply(text, CHECK_KEYS)): string | false {
+    const problem = callsProblem(reply);
+    if (problem) return problem;
     const prepared = this.turnNow?.preparation;
     const listed = this.run.keptListedHandles(prepared);
     const pending = this.run.whole.filter((doc) => !this.attached.some((sent) => sameDoc(sent, doc)));
     const given = [...this.attached, ...pending];
     const named = docsUnusable(given, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
-    return named(this.run.textForIdCheck(text, CHECK_KEYS, prepared)) || this.namesStrangeItem(text);
-  }
-
-  private namesStrangeItem(text: string): string | false {
-    const asked = answersIn(parsed(text)).map((a) => a.id);
-    return unknownValuesReason(asked, this.question.items);
+    const answered = reply ? callsIn(reply).answer?.reply : undefined;
+    const asked = answersIn(answered).map(({ id }) => id);
+    return named(this.run.textForIdCheck(text, CHECK_KEYS, prepared, reply))
+      || unknownValuesReason(asked, this.question.items);
   }
 
   private prompt(listing: string, turnLine: string, docLine: (s: Sent) => string): string {
@@ -257,13 +260,6 @@ class CheckLoop {
   /** whether this turn is the run's last: the turns are spent, or a call has failed twice */
   private isLast(turnNumber: number): boolean {
     return turnNumber === this.limits.turns || this.failures.tripped;
-  }
-
-  /** the tool used, and a note to the model when its call was declined for the second time */
-  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    const found = await this.useTool(tool, reply);
-    const declined = this.run.takeRefused();
-    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
   }
 
   /** the tool the model asked for, used; what it found, for the next turn */
@@ -331,17 +327,6 @@ function mergeCorrection(before: CheckedItem[] | undefined, corrected: CheckedIt
     if (!earlier || keepsSourcePlaces(earlier.where, item.where)) byId.set(item.id, item);
   }
   return [...byId.values()];
-}
-
-/** a reply's text as JSON; null when it is not */
-function parsed(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    // a reply that is not JSON is read as having no answer in it, and the check asks again
-    expected(error, SyntaxError);
-    return null;
-  }
 }
 
 /** the answers a reply holds: an item's id, its result, its places as given and what it says is missing */

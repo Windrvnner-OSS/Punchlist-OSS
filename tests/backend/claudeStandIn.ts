@@ -11,6 +11,7 @@ export interface Reply {
   text?: string;
   down?: boolean;
   tool?: { id: string; name: string; input: Record<string, unknown> };
+  tools?: NonNullable<Reply['tool']>[];
 }
 
 interface Options {
@@ -81,10 +82,12 @@ function replyTo(input: MessagesRequest, files: Map<string, StoredFile>, options
 
 function messageResponse(reply: Reply) {
   if (reply.status) return json(reply.body ?? claudeErrorBody('invalid_request_error', 'bad'), reply.status);
-  const content = reply.tool ? [{ type: 'tool_use', ...reply.tool }] : [{ type: 'text', text: reply.text ?? 'ok' }];
+  const tools = reply.tools ?? (reply.tool ? [reply.tool] : []);
+  const content = tools.length ? tools.map((tool) => ({ type: 'tool_use', ...tool }))
+    : [{ type: 'text', text: reply.text ?? 'ok' }];
   return json({
     id: 'msg_1', type: 'message', role: 'assistant', model: 'x', content,
-    stop_reason: reply.stop ?? (reply.tool ? 'tool_use' : 'end_turn'),
+    stop_reason: reply.stop ?? (tools.length ? 'tool_use' : 'end_turn'),
     usage: reply.usage === null ? undefined : { input_tokens: 10, output_tokens: 2, ...reply.usage },
   });
 }

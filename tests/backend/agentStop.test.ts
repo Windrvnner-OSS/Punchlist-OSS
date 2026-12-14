@@ -31,14 +31,19 @@ function stoppableFolder() {
   let keptId = '';
   let turns = 0;
   let sent = 0;
+  let finalPrompt = '';
   let aborts = 0;
   const fetch: typeof globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     const id = ++sent;
     if (body.model !== 'fast') {
       turns++;
-      return response(turns === 1 ? { tool: 'folder', folder: 'Permits', lookFor: 'expiry' }
-        : { text: [[{ sentence: quote, cites: [1] }]], sources: [quotedPage(keptId, 1, quote)] }, id);
+      if (turns === 1) return response({ tool_calls: [
+        { tool: 'folder', folder: 'Permits', lookFor: 'expiry' },
+        { tool: 'folder', folder: 'Permits', lookFor: 'renewals' },
+      ] }, id);
+      finalPrompt = JSON.stringify(body.input);
+      return response({ text: [[{ sentence: quote, cites: [1] }]], sources: [quotedPage(keptId, 1, quote)] }, id);
     }
     if (!keptId) {
       const text = JSON.stringify(body.input);
@@ -68,7 +73,8 @@ function stoppableFolder() {
         .map(({ docId, name }) => ({ docId, name, read: () => Buffer.from('%PDF-1.7\n') })),
     }),
   });
-  return { ai, quote, blockedBatch: blockedBatch.promise, result: () => ({ blocked, keptId, turns, aborts }) };
+  const result = () => ({ blocked, keptId, turns, aborts, finalPrompt });
+  return { ai, quote, blockedBatch: blockedBatch.promise, result };
 }
 
 test.each(['person', 'host'])('handles a %s stop during a connector folder batch', async (kind) => {
@@ -85,6 +91,7 @@ test.each(['person', 'host'])('handles a %s stop during a connector folder batch
       expect(await result).toMatchObject({
         ok: true, value: { ending: 'stopped', text: `${quote} [^1]`, sources: [{ docId: state().keptId }] },
       });
+      expect(state().finalPrompt).toContain('The person stopped the research before this tool was used.');
     } else {
       ambient.abort(new Error('Host is stopping'));
       expect(await result).toMatchObject({ ok: false, error: { kind: 'unreachable' } });

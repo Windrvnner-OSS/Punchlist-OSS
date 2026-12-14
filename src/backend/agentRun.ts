@@ -14,7 +14,7 @@ import { questionIdsIn } from './qaRow';
 import { docHandle, documentHandlesIn, type ListedRef, listedDocumentRef, pathWithHandle } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
-import { isObject, readJson } from './lenient';
+import { currentCall, textWithoutListedReads } from './agentCalls';
 import { familyNoteFor } from './agentTree';
 import { fittedFamilyBlocks, type TreeKit } from './agentTreeKit';
 import {
@@ -79,8 +79,6 @@ export class AgentRun {
   readonly closed = new Set<string>();
   /** what the main session has learned so far, as it last wrote it */
   notes = '';
-  /** whether the tool just used declined its call (`refuse`), until the loop reads it */
-  private declined = false;
   /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
   readable: DealDoc[] | undefined;
   private readonly trees = new Map<string, TreeKit>();
@@ -180,34 +178,20 @@ export class AgentRun {
     }
   }
 
-  rerunResult?: () => void;
+  set rerunResult(rerun: () => void) {
+    currentCall()!.rerun = rerun;
+  }
 
-  addToolResult(call: string, text: string, pinned = false): Entry {
+  addToolResult(
+    call: string, text: string, pinned = false, { callAt, rerun }: { callAt?: number; rerun?: () => void } = {},
+  ): Entry {
     this.noteListing(text);
-    const rerun = this.rerunResult;
-    this.rerunResult = undefined;
-    return this.ledger.add(call, text, rerun, pinned);
+    return this.ledger.add(call, text, rerun, pinned, callAt);
   }
 
-  /** handles shown in listings are valid read arguments before their documents can be cited */
-  textForIdCheck(text: string, keys: string[], preparation?: Preparation): string {
-    const shown = new Set(this.keptListedHandles(preparation));
-    if (!shown.size) return text;
-    const reply = readJson(text, keys);
-    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply, shown));
-    // Native tool calls reach the same check as a list of calls (ai.ts checkedText).
-    const calls = reply?.[keys[0]];
-    if (!Array.isArray(calls) || !text.trimStart().startsWith('[')) return text;
-    return JSON.stringify(calls.map((call) => isObject(call) && call.name === 'read' && isObject(call.args)
-      ? { ...call, args: this.withoutListedReads(call.args, shown) } : call));
-  }
-
-  private withoutListedReads(
-    args: Record<string, unknown>, shown: ReadonlySet<string>,
-  ): Record<string, unknown> {
-    if (!Array.isArray(args.docs)) return args;
-    const docs = args.docs.filter((name) => typeof name !== 'string' || !shown.has(name));
-    return { ...args, docs };
+  /** Handles from listings are valid read arguments before their documents can be cited. */
+  textForIdCheck(text: string, keys: string[], preparation?: Preparation, reply?: Record<string, unknown> | null) {
+    return textWithoutListedReads(text, keys, new Set(this.keptListedHandles(preparation)), reply);
   }
 
   private readRecords(): DealDoc[] {
@@ -353,20 +337,15 @@ export class AgentRun {
    * conversation is compacted, so earlier results and the next one together stay within it (#480)
    */
   room(): number {
-    return (this.pages.limit - this.held()) / 2;
+    return currentCall()?.room ?? (this.pages.limit - this.held()) / 2;
   }
 
   /** a tool's result that declines the call as asked: the loop counts it toward stopping a call that keeps failing */
   refuse(text: string): string {
-    this.declined = true;
+    const call = currentCall();
+    if (!call) throw new Error('A tool can decline only inside its call scope');
+    call.declined = true;
     return text;
-  }
-
-  /** whether the tool used last declined its call; read once for each tool */
-  takeRefused(): boolean {
-    const declined = this.declined;
-    this.declined = false;
-    return declined;
   }
 
   /** a new step, shown as being worked on */
@@ -379,8 +358,9 @@ export class AgentRun {
   /** the read tool: attach documents to the main session from its next turn; what it found, for the prompt */
   read(named: string[], width: number): string {
     const { picked, missing } = this.pickRead(named);
-    const result = this.readDocs(picked, width, missing);
-    return this.whole.length ? result : this.refuse(result);
+    const batch = this.firstReadBatch(picked, width);
+    const result = this.attachReadBatch(picked, batch, width, missing);
+    return batch.length ? result : this.refuse(result);
   }
 
   pickRead(named: string[]) {
@@ -403,29 +383,40 @@ export class AgentRun {
   }
 
   firstReadBatch(docs: DealDoc[], width: number) {
-    return batchesOf(docs, this.kit.cleanDrafts, width)[0]?.recs ?? [];
+    const existing = currentCall()?.reads.attached ? this.whole : [];
+    const batch = batchesOf([...existing, ...docs], this.kit.cleanDrafts, width)[0]?.recs ?? [];
+    if (!existing.length) return batch;
+    return batch.filter((doc) => docs.some((asked) => sameDoc(asked, doc))
+      || !existing.some((sent) => sameDoc(sent, doc)));
   }
 
   attachReadBatch(
     docs: DealDoc[], batch: DealDoc[], width: number, missing: string[], workbooks = new Map<DealDoc, WorkbookPage>(),
+    available = docs,
   ): string {
-    this.whole = batch.map((doc) => this.selectForRead(doc, workbooks.get(doc)));
-    for (const s of this.whole) {
+    const state = currentCall()?.reads;
+    const earlier = state?.attached ? this.whole : [];
+    const selectedNow = batch.map((doc) => this.selectForRead(doc, workbooks.get(doc)));
+    this.whole = [...earlier.map((doc) => selectedNow.find((sent) => sameDoc(sent, doc)) ?? doc),
+      ...selectedNow.filter((doc) => !earlier.some((sent) => sameDoc(sent, doc)))];
+    if (state) state.attached = true;
+    for (const s of selectedNow) {
       const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
       const step: ResearchStep = { kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true };
       this.steps.push(step);
       this.stepDoc.set(step, s);
     }
-    const selected = this.readableHandles(this.whole);
+    const selected = this.readableHandles(selectedNow);
     const requested = selected.length ? `You asked to read ${selected.join(', ')}.`
       : 'No document was attached.';
-    const left = this.readableHandles(docs.filter((doc) => !this.whole.some((sent) => sameDoc(sent, doc))));
+    const left = this.readableHandles(docs.filter((doc) => !available.includes(doc)
+      || !this.whole.some((sent) => sameDoc(sent, doc))));
     for (const handle of [...selected, ...left]) this.listedHandles.add(handle);
     const notAttached = left.length
       ? ` Not attached: ${left.join('; ')}. Ask for them next, by id: ${width} at most at a time.`
       : '';
     const notFound = missing.length ? ` Not found:\n${asData(missing.join('; '))}\n${NAME_A_DOCUMENT}` : '';
-    return `${this.chosenReadNotes()}${requested}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
+    return `${this.chosenReadNotes()}${requested}${notAttached}${notFound}${this.familyBlocks(selectedNow)}`;
   }
 
   /** Closed documents are not named in the read tool's model-facing summary. */

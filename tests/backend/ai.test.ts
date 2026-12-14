@@ -55,6 +55,7 @@ import {
   holdUntil, recordMatches, qid, listedIds, itemsIn, affectedAs, affectedMatching,
   clauseChanges, wasLines, agentReads, agentFinds, OK, expectAskedAgainNaming, namedUngiven,
 } from './reviewKit';
+import { failureLog } from '../../src/backend/failureLog';
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -980,19 +981,70 @@ describe('a kept conversation', () => {
     expect(val(await none.ai.answer(ask('What is the lock-up?')))).not.toHaveProperty('offer');
   });
 
+  it.each(['inline', 'native'] as const)('%s: runs sibling calls before answering', async (toolCalls) => {
+    const turn = (_call: Call, index: number) => index === 1 ? { tool_calls: [
+      { tool: 'search', what: 'qa', query: 'first' },
+      { text: 'Premature.' },
+      { tool: 'search', what: 'findings', query: 'second' },
+    ] } : { text: 'Finished.' };
+    const setupResult = setup(citedSearchReply, undefined, { talks: true, turn, toolCalls });
+    const seen = spied(setupResult);
+    expect(val(await setupResult.ai.answer(ask('Search for both'))).text).toBe('Finished.');
+    const text = toolCalls === 'native' ? seen[1].results?.map((result) => result.text).join('\n') : seen[1].prompt;
+    expect(text).toMatch(/first[\s\S]*Not used:[\s\S]*second/);
+    if (toolCalls === 'native') {
+      expect(seen[1].results?.map(({ text }) => text)).toEqual([
+        expect.stringContaining('first'), expect.stringContaining('Not used:'), expect.stringContaining('second'),
+      ]);
+    }
+  });
+
+  it('re-asks a malformed inline batch and records the exact rejected reply', async () => {
+    const raw = '{"tool_calls":[{"tool":"search","what":"qa","query":"first"},1]}';
+    const failures = failureLog(new Mem());
+    const turn = (_call: Call, index: number) => index === 1 ? raw : { text: 'Corrected.' };
+    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'inline', turn, failures });
+    expect(val(await s.ai.answer(ask('Search the Q&A log'))).text).toBe('Corrected.');
+    expect(s.turns[1].prompt).toContain('Call 2 in "tool_calls" is not a tool call.');
+    expect(failures.read()).toContainEqual(expect.objectContaining({ reply: raw }));
+  });
+
+  it('takes a final mixed answer and carries every pending native id into the next question', async () => {
+    const turn = (_call: Call, index: number) => {
+      if (index === 1) return { tool: 'search', what: 'qa', query: 'first' };
+      if (index === 2) return { tool_calls: [
+        { tool: 'search', what: 'qa', query: 'skipped first' },
+        { text: 'Final answer.' },
+        { tool: 'search', what: 'qa', query: 'skipped second' },
+      ] };
+      return { text: 'Next answer.' };
+    };
+    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turns: 2, turn });
+    const seen = spied(s);
+    const first = val(await s.ai.answer(ask('First question')));
+    expect(first.text).toBe('Final answer.');
+    expect(first.thread?.calls).toHaveLength(3);
+    const second = val(await s.ai.answer(ask('Next question', { thread: first.thread })));
+    expect(second.text).toBe('Next answer.');
+    const texts = ['Not run: last turn.', 'The answer was shown to the person.', 'Not run: last turn.'];
+    expect(seen[2].results).toEqual(first.thread?.calls?.map((id, index) => ({ id, text: texts[index] })));
+  });
+
   it('native: a result goes back as its call\'s result, and the next question answers the last call first; a model that refuses tool results steps down to hybrid in the same conversation', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(seen[0].tools!.map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'add_questions', 'answer']);
-    expect(seen[0].system).toMatch(/^You are researching .*call one tool: search, read, folder, brief, add_questions or answer\./s);
+    expect(seen[0].system).toMatch(/^You are researching .*call one or more tools:/s);
+    expect(seen[0].system).toContain('search, read, folder, brief, add_questions or answer.');
     expect(seen[0].results).toBeUndefined();
     expect(seen[1].results).toHaveLength(1);
     expect(seen[1].results![0].text).toMatch(/^You searched documents for “ratio”\./);
     expect(seen[1].prompt).toMatch(/This is turn 2 of at most \d+\.$/);
     expect(one.text).toBe(ratioAnswer);
-    expect(one.thread!.call).toMatch(/^call_/);
+    expect(one.thread!.calls![0]).toMatch(/^call_/);
     val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread })));
-    expect(seen[2].results).toEqual([{ id: one.thread!.call, text: 'The answer was shown to the person.' }]); expect(seen[2].prompt).toContain('Question: And the margin?');
+    expect(seen[2].results).toEqual([{ id: one.thread!.calls![0], text: 'The answer was shown to the person.' }]);
+    expect(seen[2].prompt).toContain('Question: And the margin?');
     const n = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); n.svc.noToolResults = true; const asked = spied(n);
     const two = val(await n.ai.answer(ask('What is the lock-up?'))); expect(two.text).toBe(ratioAnswer);
     expect(asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null])).toEqual([[true, false, null], [true, true, 'conv_1'], [true, false, 'conv_1']]);   // refused, then sent as a message

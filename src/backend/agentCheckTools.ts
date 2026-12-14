@@ -1,3 +1,4 @@
+import { INLINE_CALLS, INLINE_TURN, NATIVE_TURN, TOOL_CALLS } from './agentCalls';
 import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
 /**
  * What the check agent (agentCheckLoop.ts) tells its model and what its two tree tools answer: `open_folder` shows the
@@ -37,13 +38,14 @@ const ANSWER_HELP = 'Your answer for the items, once you have what you need: for
 
 // #2248: The standard check revises rows by range. The check agent uses its read tool.
 export const CHECK_ROWS_KEYS = ['items', 'ranges'];
-export const CHECK_KEYS = ['tool', 'items'];
-export const CHECK_SHAPE = '{"tool": …} or {"items": [{"id": "…", "result": "ok" | "finding" | "gap", '
+export const CHECK_KEYS = ['tool', 'items', TOOL_CALLS];
+export const CHECK_SHAPE = `{"tool": …}, ${INLINE_CALLS}, or `
+  + '{"items": [{"id": "…", "result": "ok" | "finding" | "gap", '
   + '"where": […]}]}';
 
 /** the tools as JSON blocks in the reply: the system prompt of every turn */
 export const inlineCheckTools = (width: number, workbooks = true) => [
-  `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
+  `${ROLE} ${INLINE_TURN}`,
   '{"tool": "open_folder", "folder": "Finance/Facilities", "page": 1, "notes": "what you have learned so far"}',
   `  ${FOLDER_HELP}`,
   '{"tool": "find", "query": "a few words to search for", "page": 1, "notes": "…"}',
@@ -59,7 +61,8 @@ export const inlineCheckTools = (width: number, workbooks = true) => [
 
 /** the same tools, called natively */
 export const CHECK_NATIVE = [
-  `${ROLE} Each turn, call one tool: open_folder, find, read or answer.`,
+  `${ROLE} Each turn, call one or more tools: open_folder, find, read or answer.`,
+  NATIVE_TURN,
   CITE_RULE,
   '"notes" carry what you have learned from one turn to the next.',
 ].join('\n');

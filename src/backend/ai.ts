@@ -79,6 +79,7 @@ import type {
   FailureLog, ResponsesChecked, UnreadFolder,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Finding, type Source } from '../domain/model';
+import { readAgentReply, TOOL_CALLS, usableAgentReply } from './agentCalls';
 import { replyOfCall, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import { type ToolMode, chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { conversationTools } from './agentTalk';
@@ -867,7 +868,8 @@ export function nodeAi(o: AiOptions) {
       fence = fenceCodeReason(text);
       attempt.cut = unfinished(text);
       if (text.trim() && !attempt.cut) {
-        const read = await usableJson(text, keys, { kind: replyKind, unusable });
+        const read = keys.includes(TOOL_CALLS)
+          ? await usableAgentReply(text, keys, unusable) : await usableJson(text, keys, { kind: replyKind, unusable });
         attempt.got = read.got;
         attempt.unusable = read.unusable;
       }
@@ -1323,8 +1325,9 @@ export function nodeAi(o: AiOptions) {
   const doubted = new Set<string>();
   /** a turn's reply: the first tool it called, as the JSON block would name it ("answer" is the answer itself), or its text read as that block */
   const replyOf = (r: Conversed, keys: string[]) => {
-    const c = r.calls?.[0];
-    return c ? replyOfCall(c) : json(r.text, ...keys);
+    const calls = r.calls ?? [];
+    if (calls.length > 1) return { [TOOL_CALLS]: calls.map(replyOfCall) };
+    return calls[0] ? replyOfCall(calls[0]) : readAgentReply(r.text, keys);
   };
   /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({

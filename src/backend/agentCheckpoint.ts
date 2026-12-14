@@ -102,23 +102,23 @@ async function fitSummary(
   throw new Error('The summary did not shrink enough to fit within the input limit.');
 }
 
-/** Keep the newest result and all pinned results when replacing the older prefix. */
+/** Keep untold and pinned results when replacing the older prefix. */
 export async function compactResearch(
   run: AgentRun,
   budget: number,
   fixed: number,
   inputLimit: number,
   mode: 'budget' | 'half' | 'all' = 'budget',
+  limit = run.ledger.entries.length - 1,
 ): Promise<Checkpoint> {
   const { ledger, kit, question } = run;
   const entries = ledger.entries;
   const start = ledger.checkpoint?.covers ?? 0;
-  const limit = entries.length - 1;
-  const required = requiredTokens(entries, fixed);
+  const required = requiredTokens(entries, fixed, limit);
   if (required > inputLimit || start >= limit) {
     throw new Error(`The request and required research cannot fit within the input limit for ${question.model}.`);
   }
-  const end = checkpointEnd(entries, start, required, budget, mode);
+  const end = checkpointEnd(entries, start, required, budget, mode, limit);
   const tier = await kit.summaryTier?.() ?? { model: question.model, limit: inputLimit };
   const shown = new Set([
     ...run.opened.map((doc) => run.idOf(doc)),
@@ -133,17 +133,15 @@ export async function compactResearch(
     .catch((error: unknown) => { throw chained(`Cannot compact research with ${tier.model}`, error); });
 }
 
-/** Count the newest result and every older pinned result once. */
-function requiredTokens(entries: readonly Entry[], fixed: number): number {
-  const reserve = estimateTokens(entries.at(-1)?.text ?? '');
-  const pinned = entries.slice(0, -1).filter((entry) => entry.pinned);
-  return fixed + reserve + pinned.reduce((total, entry) => total + estimateTokens(entry.text), 0);
+function requiredTokens(entries: readonly Entry[], fixed: number, limit: number): number {
+  return entries.reduce((total, entry, index) =>
+    entry.pinned || index >= limit ? total + estimateTokens(entry.text) : total, fixed);
 }
 
 function checkpointEnd(
   entries: readonly Entry[], start: number, required: number, budget: number, mode: 'budget' | 'half' | 'all',
+  limit: number,
 ): number {
-  const limit = entries.length - 1;
   if (mode === 'all') return limit;
   if (mode === 'half') return Math.ceil((start + limit) / 2);
   let accounted = required;

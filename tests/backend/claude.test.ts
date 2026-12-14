@@ -264,6 +264,25 @@ describe('conversations', () => {
     const r = await s.converse!({ model: 'fast', prompt: 'again' });
     expect((api.sent[1].messages as unknown[]).length).toBe(1); expect(r.text).toBe('ok');
   });
+  it('sends every pending Claude result with its own call id and text', async () => {
+    const inputs = ['First', 'Second', 'Third'].map((query, index) =>
+      ({ id: `toolu_${index + 1}`, name: 'search', input: { query } }));
+    const api = fakeApi([{ tools: inputs }, { text: 'Done.' }]);
+    const service = svc(api);
+    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
+    const first = await service.converse!({ model: 'standard', prompt: 'Look up all three.', tools });
+    const results = first.calls!.map(({ id }, index) => ({ id, text: inputs[index].input.query }));
+    expect(results).toHaveLength(3);
+    await service.converse!({
+      model: 'standard', prompt: 'Continue.', conversation: first.conversation, results, tools,
+    });
+    const messages = api.sent[1].messages as { content: { type: string }[] }[];
+    const content = messages.at(-1)?.content;
+    expect(Array.isArray(content) && content.filter(({ type }) => type === 'tool_result')).toEqual(
+      results.map(({ id, text }) => ({ type: 'tool_result', tool_use_id: id, content: text })),
+    );
+  });
+
   it('with tools, the model must call one; the call comes back with its arguments, and the next turn answers it first, as a tool result', async () => {
     const api = fakeApi([{ tool: { id: 'toolu_1', name: 'search', input: { query: 'lock-up' } } }, { tool: { id: 'toolu_2', name: 'answer', input: { text: 'It is 1.25x.' } } }, { text: 'fine' }]); const s = svc(api);
     const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];

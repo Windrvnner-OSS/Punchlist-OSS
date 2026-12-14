@@ -166,7 +166,8 @@ describe('a check run', () => {
         const mention = answerOf({ id: ITEM, result: 'gap', need: `The listed draft ${away} could not be opened.` });
         const cited = answerOf({ id: ITEM, result: 'ok', where: [{ doc: away, page: 1 }] });
         validation = Promise.all([
-          check(JSON.stringify([{ name: 'read', args: { docs: [away] } }])),
+          check(JSON.stringify([{ name: 'read', args: { docs: [away] } }]), { tool: 'read', docs: [away] }),
+          check(JSON.stringify({ tool_calls: [{ tool: 'read', docs: [away] }, { tool: 'find', query: 'SPA' }] })),
           check(JSON.stringify({ tool: 'read', docs: [records[0].docId] })),
           check(JSON.stringify(mention)),
           check(JSON.stringify(cited)),
@@ -186,7 +187,7 @@ describe('a check run', () => {
     const done = await agent(kit).check(question());
     expect(resultOf(seen, 2)).toContain(`Attachments/SPA.pdf (id: ${away})`);
     const refused = expect.stringMatching(NOT_GIVEN);
-    expect(await validation).toEqual([false, refused, false, refused]);
+    expect(await validation).toEqual([false, false, refused, false, refused]);
     expect(done.docs).toEqual([away]);
   });
 });

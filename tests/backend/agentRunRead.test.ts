@@ -1,6 +1,7 @@
 import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
 import { AgentRun, withPlaces } from '../../src/backend/agentRun';
+import { currentCall, inCallScope } from '../../src/backend/agentCalls';
 import { KeptConversation } from '../../src/backend/agentTalk';
 import type { AgentKit, Run } from '../../src/backend/agentKit';
 import type { DocRecord } from '../../src/backend/documents';
@@ -67,7 +68,7 @@ describe('the read tool finds a document by the name it has', () => {
     expect(retry(handle(deferred))).toBe(false);
 
     const unknown = handle(unseen).replace(/.$/, 'f');
-    run.addToolResult('Read', run.read([unknown], 8));
+    run.addToolResult('Read', inCallScope(() => run.read([unknown], 8)));
     expect(run.ledger.entries[2].text).toMatch(fenced(unknown));
     expect(retry(unknown)).toMatch(NOT_GIVEN);
     expect(retry(handle(unseen))).toMatch(NOT_GIVEN);
@@ -98,7 +99,7 @@ describe('the read tool finds a document by the name it has', () => {
   });
 
   it('says which name it did not find, without the wrapping', () => {
-    expect(runOver(['SPA.docx']).read(['[Lease.pdf]'], 5)).toMatch(fenced('Lease.pdf'));
+    expect(inCallScope(() => runOver(['SPA.docx']).read(['[Lease.pdf]'], 5))).toMatch(fenced('Lease.pdf'));
   });
 });
 
@@ -153,7 +154,7 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
   });
 
   it('attaches nothing and says so when no document is named', () => {
-    expect(runWithBlacklines(3).run.read([], 8)).toContain('No document was attached');
+    expect(inCallScope(() => runWithBlacklines(3).run.read([], 8))).toContain('No document was attached');
   });
 
   it('counts only the attached of a person\'s given files as searched, and names the rest', () => {
@@ -189,18 +190,22 @@ describe('the read tool re-asks for a document left out, by the id it was named 
 describe('the read tool declines a call that attached nothing', () => {
   it('declines names that are not there, and not a read that attached a document', () => {
     const run = runOver(['SPA.docx']);
-    run.read(['Lease.pdf'], 5);
-    expect(run.takeRefused()).toBe(true);
-    expect(run.takeRefused()).toBe(false);
-    run.read(['SPA.docx'], 5);
-    expect(run.takeRefused()).toBe(false);
+    expect(() => run.refuse('out of scope')).toThrow('inside its call scope');
+    inCallScope(() => {
+      run.read(['Lease.pdf'], 5);
+      expect(currentCall()?.declined).toBe(true);
+    });
+    inCallScope(() => {
+      run.read(['SPA.docx'], 5);
+      expect(currentCall()?.declined).toBe(false);
+    });
   });
 });
 
 it('requires a handle to read one of two attachments with the same displayed path', () => {
   const path = 'Attachments/Side letter.pdf';
   const run = runOver([path, path, 'Room/Legal/Side letter.pdf']);
-  expect(run.read([path], 5)).toMatch(fenced(path));
+  expect(inCallScope(() => run.read([path], 5))).toMatch(fenced(path));
   expect(run.whole).toEqual([]);
   run.read(['d1'], 5);
   expect(run.whole.map((s) => s.rec.docId)).toEqual(['d1']);
@@ -210,14 +215,14 @@ it('does not unwrap an ambiguous path to a different attachment', () => {
   const literal = 'Attachments/Side letter.pdf]';
   const unwrapped = 'Attachments/Side letter.pdf';
   const run = runOver([literal, literal, unwrapped]);
-  expect(run.read([literal], 5)).toContain('No document was attached');
+  expect(inCallScope(() => run.read([literal], 5))).toContain('No document was attached');
   expect(run.whole).toEqual([]);
 });
 
 it('requires a handle to read one of two data room documents that share a path', () => {
   const path = 'Room/Legal/SPA.docx';
   const run = runOver([path, path]);
-  expect(run.read([path], 5)).toMatch(fenced(path));
+  expect(inCallScope(() => run.read([path], 5))).toMatch(fenced(path));
   expect(run.whole).toEqual([]);
 });
 
@@ -229,7 +234,7 @@ it('binds every unique path and no shared path across 2,000 documents', () => {
   run.read(sample, 5);
   expect(run.whole.map((s) => s.rec.name)).toEqual(sample);
   const ambiguous = shared.slice(0, 5);
-  expect(run.read(ambiguous, 5)).toMatch(fenced(ambiguous.join('; ')));
+  expect(inCallScope(() => run.read(ambiguous, 5))).toMatch(fenced(ambiguous.join('; ')));
 });
 
 it('keeps 2,000 quiet documents out of a restored listing without losing access', () => {

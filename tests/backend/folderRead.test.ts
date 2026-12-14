@@ -181,6 +181,23 @@ describe('reading a whole folder from the chat', () => {
     setting.modelAtOnce = 3;
   });
 
+  it('lists the document opened by a search in the same turn as a folder pass', async () => {
+    const permit = doc('Permits/Permit.pdf', { summary: 'The local permit.' });
+    const target = doc('Finance/Revenue forecast.pdf', { summary: 'Revenue forecast and projections.' });
+    const reads: string[] = [];
+    const s = setup([permit, target], (_call, turn) => turn === 1 ? { tool_calls: [
+      { tool: 'folder', folder: 'Permits', lookFor: 'permit expiry' },
+      { tool: 'search', what: 'documents', query: 'Revenue forecast' },
+    ] } : { text: 'Finished.' }, {
+      talks: true,
+      reads: () => { reads.push('folder'); return { text: '', sources: [] }; },
+      helps: () => { reads.push('search'); return { text: '', sources: [] }; },
+    });
+    expectOk(await s.ai.answer(ask('Read the permits and find the revenue forecast.')));
+    expect(reads).toEqual(['folder', 'search']);
+    expect(s.turns[1].prompt.split('Documents opened since (cite them by id):')[1]).toContain(target.name);
+  });
+
   it('remembers what the last conversations read of a folder, as many as limits.folderChatsKept says', async () => {
     setting.folderChatsKept = 5;
     const { all } = room();

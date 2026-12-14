@@ -17,6 +17,7 @@ export type Reply = {
   refusal?: string;
   down?: boolean;
   call?: { name: string; args: Record<string, unknown> };
+  calls?: NonNullable<Reply['call']>[];
 };
 /** what a reply is chosen from: the whole conversation as text (system, user turns and tool results), its files' text, whether tools were offered */
 const responseTokens = (reply: Reply, input: number) => {
@@ -72,10 +73,10 @@ function attachedText(content: unknown, stored: (id: string) => string) {
 /** a chat completion answering `reply`, with the tokens the stand-in reports for `promptTokens` of input */
 function chatCompletion(id: string, reply: Reply, toolCalls: Item[] | undefined, promptTokens: number) {
   const message = {
-    role: 'assistant', content: reply.call ? null : reply.text ?? 'ok', refusal: reply.refusal ?? null,
+    role: 'assistant', content: toolCalls?.length ? null : reply.text ?? 'ok', refusal: reply.refusal ?? null,
     ...(toolCalls ? { tool_calls: toolCalls } : {}),
   };
-  const finish = reply.finish ?? (reply.call ? 'tool_calls' : 'stop');
+  const finish = reply.finish ?? (toolCalls?.length ? 'tool_calls' : 'stop');
   return { id, choices: [{ index: 0, message, finish_reason: finish }], usage: chatTokens(reply, promptTokens) };
 }
 
@@ -107,9 +108,13 @@ export function fakeServer(o: FakeOptions = {}) {
       const attachedText = history.map((item) => fileText(item.content)).filter(Boolean).join(' ');
       const r = pick({ system, said, files: attachedText, tools: !!b.tools });
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
-      const id = `resp_${++n}`; const call = r.call ? { type: 'function_call', call_id: `call_${++n}`, name: r.call.name, arguments: JSON.stringify(r.call.args) } : null;
-      const output = call ? [call] : [{ type: 'message', role: 'assistant', content: r.refusal ? [{ type: 'refusal', refusal: r.refusal }] : [{ type: 'output_text', text: r.text ?? 'ok' }] }];
-      if (b.store) responses.set(id, { history: [...history, ...output], calls: call ? [call.call_id] : [] });
+      const id = `resp_${++n}`;
+      const calls = (r.calls ?? (r.call ? [r.call] : [])).map(({ name, args }) =>
+        ({ type: 'function_call', call_id: `call_${++n}`, name, arguments: JSON.stringify(args) }));
+      const content = r.refusal ? [{ type: 'refusal', refusal: r.refusal }]
+        : [{ type: 'output_text', text: r.text ?? 'ok' }];
+      const output = calls.length ? calls : [{ type: 'message', role: 'assistant', content }];
+      if (b.store) responses.set(id, { history: [...history, ...output], calls: calls.map(({ call_id }) => call_id) });
       const reason = r.finish === 'length' ? 'max_output_tokens' : 'content_filter';
       return json({
         id, object: 'response', status: r.finish ? 'incomplete' : 'completed',
@@ -128,8 +133,10 @@ export function fakeServer(o: FakeOptions = {}) {
       const said = m.map((x) => (x.role === 'user' || x.role === 'tool' ? textOf(x.content) : '')).filter(Boolean).join('\n');
       const r = pick({ system: m.filter((x) => x.role === 'system').map((x) => textOf(x.content)).join('\n'), said, files: m.flatMap((x) => fileIds(x.content)).map((id) => files.get(id)?.text ?? '').join(' '), tools: !!b.tools });
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
-      const tool_calls = r.call ? [{ id: `call_${++n}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] : undefined;
-      return json(chatCompletion(`c${++n}`, r, tool_calls, o.inputTokens ?? Math.round(JSON.stringify(m).length / 4)));
+      const tools = (r.calls ?? (r.call ? [r.call] : [])).map(({ name, args }) =>
+        ({ id: `call_${++n}`, type: 'function', function: { name, arguments: JSON.stringify(args) } }));
+      return json(chatCompletion(`c${++n}`, r, tools.length ? tools : undefined,
+        o.inputTokens ?? Math.round(JSON.stringify(m).length / 4)));
     }
     if (p === '/v1/models' && req.method === 'GET') {
       return json(modelList());

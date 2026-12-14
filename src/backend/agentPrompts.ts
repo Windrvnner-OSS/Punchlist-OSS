@@ -1,3 +1,4 @@
+import { INLINE_TURN, NATIVE_TURN } from './agentCalls';
 import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
 /**
  * What the chat agent (agent.ts) tells the models: its tools, as the JSON blocks of a reply (`inlineTools`) or as the
@@ -82,7 +83,7 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
 export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true) => [
-  `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
+  `${ROLE} ${INLINE_TURN}`,
   '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
     + '"page": 1, "notes": "what you have learned so far, with document and page"}',
   `  ${SEARCH_HELP}`,
@@ -106,9 +107,10 @@ export const inlineTools = (width: number, adding = false, idsOnly = false, work
     + 'kept.',
 ].join('\n');
 
-/** the same tools, called natively (`native` and `hybrid`): the model calls one each turn */
+/** the same tools, called natively (`native` and `hybrid`): one or more calls each turn */
 export const nativeTools = (adding = false, idsOnly = false) => [
-  `${ROLE} Each turn, call one tool: search, read, folder, brief${adding ? ', add_questions' : ''} or answer.`,
+  `${ROLE} Each turn, call one or more tools: search, read, folder, brief${adding ? ', add_questions' : ''} or answer.`,
+  NATIVE_TURN,
   idsOnly ? 'Put the requested ids in the "text" of your answer.' : `${CITE_RULE} ${UNIT_RULE}`,
   '"notes" carry what you have learned from one turn to the next.',
 ].join('\n');

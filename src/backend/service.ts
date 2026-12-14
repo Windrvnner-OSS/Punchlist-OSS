@@ -207,9 +207,9 @@ export class StandInService implements ModelService {
     conversation.said.push(prompt, text);
     const tokens = Math.round([conversation.system ?? '', ...conversation.said].join('').length * this.tokensPerChar);
     // Stand-in scripts express tool calls in text.
-    const call = input.tools ? callOf(text, input.tools.map((t) => t.name)) : null;
-    const calls = call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {};
-    return { text: call ? '' : text, conversation: id, tokens, ...calls };
+    const calls = input.tools ? callsOf(text, input.tools.map((t) => t.name)) : [];
+    const pending = calls.map((call) => ({ id: `call_${++this.n}`, ...call }));
+    return { text: calls.length ? '' : text, conversation: id, tokens, ...(pending.length ? { calls: pending } : {}) };
   }
 
   private standInConversation(input: ConverseInput) {
@@ -256,10 +256,16 @@ export function replyOfCall(call: ToolCall): Record<string, unknown> {
 }
 
 /** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */
-function callOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> } | null {
-  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return null; }
-  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
-  const { tool, ...args } = r as Record<string, unknown>;
-  const name = typeof tool === 'string' ? tool : 'text' in args ? 'answer' : '';
-  return tools.includes(name) ? { name, args } : null;
+function callsOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> }[] {
+  let reply: unknown;
+  try { reply = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return []; }
+  if (!reply || typeof reply !== 'object' || Array.isArray(reply)) return [];
+  const wrapper = (reply as Record<string, unknown>).tool_calls;
+  const members: unknown[] = Array.isArray(wrapper) ? wrapper : [reply];
+  return members.flatMap((member) => {
+    if (!member || typeof member !== 'object' || Array.isArray(member)) return [];
+    const { tool, ...args } = member as Record<string, unknown>;
+    const name = typeof tool === 'string' ? tool : 'text' in args || 'items' in args ? 'answer' : '';
+    return tools.includes(name) ? [{ name, args }] : [];
+  });
 }

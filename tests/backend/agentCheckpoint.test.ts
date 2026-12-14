@@ -98,8 +98,9 @@ function compactionRun(kit: AgentKit, fixed = 0) {
     compact: true, full, files: [], preparation: prepareSources([]), listing: '', turnLine: '', docLine: () => '',
     system: '', native: '', specs: [], keys: [], shape: '', unusable: () => false,
   };
-  const fitRequest = () => new KeptConversation(run, () => 125_000).fit(turn, '');
-  return { run, full, fitRequest, turn };
+  const conversation = new KeptConversation(run, () => 125_000);
+  const fitRequest = () => conversation.fit(turn, '');
+  return { run, full, fitRequest, turn, conversation };
 }
 
 test.each([7_000, 40_000])('compacts older research with a 90k newest result and %i fixed tokens', async (fixed) => {
@@ -190,4 +191,22 @@ test('tries the transcript upload again after a failed one, not once per run', a
     installErrorNotes(undefined);
   }
   expect(uploads).toHaveLength(2);
+});
+
+test('keeps all ten untold results verbatim when compacting chat research', async () => {
+  const kit = {
+    inputLimit: () => 180_000,
+    askJson: async () => ({ summary: 'Earlier evidence was reviewed.' }),
+    records: () => [],
+  } as unknown as AgentKit;
+  const { run, fitRequest, conversation } = compactionRun(kit);
+  run.ledger.add('earlier search', 'a'.repeat(240_000));
+  conversation.noteSent();
+  const batch = Array.from({ length: 10 }, (_, index) =>
+    run.ledger.add('search', `  Result ${index}\n${'b'.repeat(39_000)}\n`, undefined, false, index));
+
+  await fitRequest();
+
+  expect(run.ledger.checkpoint?.covers).toBe(1);
+  for (const entry of batch) expect(run.ledger.numbered()).toContain(entry.text);
 });
