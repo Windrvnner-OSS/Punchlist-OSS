@@ -2,6 +2,7 @@
 // copy of the data room and its own sync folder, a link between the sync folders that stands in for OneDrive (and can
 // be paused, each way), a stand-in model that is slow enough for the PCs to overlap, and short times for liveness.
 import { chained } from '../../src/domain/errors';
+import { PAIR_BLOCK } from './pairBlocks';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmp, put, pdf, pcApp, until, untilIndexed, StandInService, type PcApp } from './kit';
@@ -282,7 +283,7 @@ export async function pair(o: PairOptions = {}): Promise<Pair> {
     }
   };
   try {
-    const common = { batch: o.batch, checklist, timing: { ...FAST, ...o.timing } };
+    const common = { batch: o.batch ?? (o.one ? undefined : PAIR_BLOCK), checklist, timing: { ...FAST, ...o.timing } };
     const A = await pcApp(root, 'Office', {
       ...common, service: o.serviceA ?? svcA, user: o.users?.[0] ?? 'adoe',
       shared: sync.A, inTouch: () => touch.A, now: o.nowA, clock: o.clockA,
@@ -332,6 +333,19 @@ export function logOf(dir: string, dealId: string): (RLine & Record<string, any>
 export const roundsOf = (dir: string, dealId: string) => view(logOf(dir, dealId)).rounds;
 /** the lines both PCs have written for the deal: a wait that watches it restarts while either PC makes progress */
 export const linesWritten = (p: Pair) => logOf(p.sync.A, p.dealId).length + logOf(p.sync.B, p.dealId).length;
+/** whether two sync folders hold the same lines of a deal's check log, whichever file each line is in */
+export function sameLog(dirA: string, dirB: string, dealId: string): boolean {
+  const lines = (dir: string) => logOf(dir, dealId).map((line) => JSON.stringify(line)).sort();
+  return JSON.stringify(lines(dirA)) === JSON.stringify(lines(dirB));
+}
+/** wait until both PCs hold the same check log: all that can still differ is what the sync has not carried across */
+export async function allSynced(p: Pair, ms = 20000) {
+  const agree = () => {
+    p.net.now();
+    return sameLog(p.sync.A, p.sync.B, p.dealId);
+  };
+  await until('both PCs to hold the same check log', agree, ms, () => linesWritten(p));
+}
 /** wait until every round on the deal has ended, as both PCs see it */
 export async function allEnded(p: Pair, ms = 20000) {
   const everyRoundEnded = () => {
