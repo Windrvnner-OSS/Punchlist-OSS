@@ -376,8 +376,8 @@ The gateway uses the OpenAI-compatible connector.
 
   A chat that starts a conversation sends `visibility: "hidden"`: North's Chat reference says this is for background
   interactions, which stay out of the person's chat history. A chat that continues a conversation answered 404
-  is checked with `GET /v1/conversations/{id}`: a 404 there means the conversation is gone. The Chat reference names
-  no error code for it, so none is matched.
+  is checked with `GET /v1/conversations/{id}`, which returns the conversation and answers 404 "Resource not found"
+  otherwise: that 404 is taken as gone. The references name no error code for it, so none is matched.
 
   Use an endpoint that accepts the bearer token directly.
 - **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers from your

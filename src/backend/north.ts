@@ -234,8 +234,9 @@ export function northService(o: NorthOptions): NorthService {
 
   /**
    * The reference names no error code for a conversation that is gone: a chat's 404 is only "Resource not found"
-   * (it could as well be a file or an agent). Get Conversation (GET /v1/conversations/{id}) says: 404 means it is gone.
-   * Any other answer, or none, leaves the chat's own error to be shown.
+   * (it could as well be a file or an agent). Get Conversation (GET /v1/conversations/{id}) returns the conversation,
+   * and its own 404 is "Resource not found": the one documented way to tell, so a 404 there is taken as gone. Any
+   * other answer, or none, leaves the chat's own error to be shown.
    */
   async function conversationMissing(conversation: string): Promise<boolean> {
     try {
