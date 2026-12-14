@@ -1,9 +1,7 @@
 import { runSync } from '../plainNodeSync.mjs';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { rolldown } from 'rolldown';
 import { checkMeaningModels, verifySmokeStaging } from '../../scripts/check-meaning-models.mjs';
-import { buildCli } from '../../scripts/cli-build.mjs';
 
 async function launch(models) {
   await checkMeaningModels(models);
@@ -11,17 +9,12 @@ async function launch(models) {
   const scratch = mkdtempSync(resolve('out/meaning-staged-'));
   try {
     const program = join(scratch, 'dist-cli');
-    await buildCli(program, { realModel: false, models: {} });
     const runner = join(scratch, 'runner.mjs');
-    const bundle = await rolldown({
-      input: 'tests/host/meaningStagedWorker.ts',
-      external: [/^node:/, '@huggingface/transformers'],
+    const build = runSync(process.execPath, ['tests/host/meaningStagedBuild.mjs', program, runner], {
+      stdio: 'inherit', timeout: 180_000,
     });
-    try {
-      await bundle.write({ file: runner, format: 'esm' });
-    } finally {
-      await bundle.close();
-    }
+    if (build.error) throw build.error;
+    if (build.status !== 0) throw new Error(`Staged model build failed: ${build.signal ?? build.status}`);
     const bundled = join(program, 'meaning-models');
     const result = runSync(process.execPath, [runner, bundled, program, scratch], {
       stdio: 'inherit', timeout: 180_000,

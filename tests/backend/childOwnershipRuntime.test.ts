@@ -106,7 +106,9 @@ async function rejectedLaunch(name: string, operation: string) {
   expect(result.output).toContain(shell ? (platform === 'win32' ? 'cmd.exe' : 'sh') : executable);
   expect(result.output).toContain('collection');
   expect(result.marker).toBe(false);
-  expect(result.code).not.toBe(0);
+  // A denial the program caught still forces exit code 1, and the output names it with its stack (#95).
+  expect(result.code).toBe(1);
+  expect(result.output).toContain('Test child ownership violation forced exit code 1: Error');
 }
 
 test.each([
