@@ -520,7 +520,7 @@ describe('a .csv log with a retained edit still too young to read', () => {
     const [first] = dealQuestions(store.get(), dealId);
     await store.dispatch(SetResponse, { dealId, questionId: first.id, response: 'An answer to write' });
     const result = await updateQaLog(store, dealId);
-    expect(result.kind).not.toBe('failed');
+    expect(result).toEqual({ kind: 'canceled', logChanged: true });
     const folder = 'X:\\Deals\\Proseware\\Elsewhere';
     expect(store.get().deals[dealId].qaLogs[0]).toMatchObject({ file: 'Lender A Q&A.csv', folder });
   });

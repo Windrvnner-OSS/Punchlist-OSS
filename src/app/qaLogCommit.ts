@@ -129,7 +129,8 @@ export async function finishLogWrite(
     return unmerged ? { ...result, unmerged } : result;
   };
   const moved = written.file ? await moveToWorkbook(store, dealId, log, written.file) : ok(log);
-  if (!moved.ok) return settleThen(moved);
+  // A move that failed leaves the deal on the CSV, so the retained edits stay pending, not settled into the workbook.
+  if (!moved.ok) return moved;
   // The retained edits stay pending, so the next update merges them again.
   if (!moved.value) return ok(changedLog);
   const linked = moved.value;
