@@ -39,7 +39,7 @@ punchlist --help
    `http://127.0.0.1`. If the browser is on that PC, sign-in finishes by itself. If it is not, the page does not load.
    Copy the whole address from the browser's address bar, run `punchlist login --callback`, and paste it at the
    `Sign-in address:` prompt. The address works once, for 10 minutes, and only while the Punchlist host that printed
-   the link is still running. Pasting the address works for ChatGPT and North account sign-in. Other single sign-on
+   the link is still running. Pasting the address works for ChatGPT, North and Vertex AI account sign-in. Other single sign-on
    methods, such as Azure, must finish in a browser on the same PC.
    Enter API keys and the pasted address at the prompt, or pipe them in. Never put them on the command line.
 3. **Create a deal.** Point it at the deal folder:

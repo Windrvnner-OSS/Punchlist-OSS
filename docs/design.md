@@ -276,7 +276,7 @@ statuses and keeps the item marks.
 `login` reads a key through hidden input or stdin, never from an argument.
 
 - `login --sso` selects account authorization, for providers that use it.
-- For ChatGPT and configured North accounts, open the link it returns. If loopback cannot reach the host, enter the
+- For ChatGPT, configured North and Vertex AI accounts, open the link it returns. If loopback cannot reach the host, enter the
   final browser address with `login --callback`. If a registered callback port cannot bind and paste is available,
   the host records the bind error without recording callback values.
 - The link and the address work once, within 10 minutes, and only on the host that issued the link. If that host

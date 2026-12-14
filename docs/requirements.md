@@ -48,7 +48,7 @@ end-to-end suite uses Anthropic. See [Development](development.md#test-and-check
 - `signIn.sso` turns on account authorization, for providers that offer it.
 - `punchlist login` signs in. With the key method on, it takes a key from a hidden prompt or from stdin.
 - `punchlist login --sso` picks account authorization explicitly, when it is enabled.
-- Access tokens, pasted keys, and North account state are kept in memory only.
+- Access tokens, pasted keys, and North and Vertex AI account state are kept in memory only.
 - The ChatGPT account sign-in is the exception. It is saved in this PC's own app folder, so a restart signs in again
   by itself. `punchlist login --logout` removes it.
 - A refused or expired credential needs renewal or a new sign-in.

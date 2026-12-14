@@ -901,7 +901,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   counts as an outage (#1739).
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
-- Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
+- Decision: ChatGPT, configured North and Vertex AI account sign-in return an approval link and accept a loopback or pasted
   callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground service
   wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Decision: The ChatGPT account sign-in (host id, client id and refresh token) is saved in this PC's own app folder
@@ -910,7 +910,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
   that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
   one. A missing sign-in file means signed out. A damaged file is set aside with its cause and is never silently
-  replaced. Access tokens, pasted keys and North account state stay in memory (#1739).
+  replaced. Access tokens, pasted keys and North and Vertex AI account state stay in memory (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
   A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops
