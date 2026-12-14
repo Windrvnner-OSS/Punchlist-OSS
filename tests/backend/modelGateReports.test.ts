@@ -40,7 +40,7 @@ describe('a busy reply is reported to the gate', () => {
     expect(throttled.mock.calls).toEqual([[0], [0]]);
   });
 
-  it.each([['rate_limit_error', 429], ['overloaded_error', 529]])(
+  it.each([['rate_limit_error', 429], ['overloaded_error', 529], ['api_error', 500], ['timeout_error', 504]])(
     'by the Claude connector for a %s event after the stream began, with no wait, as for HTTP %i',
     async (type) => {
       const report = vi.spyOn(gateReporting, 'reportBusyResponse');
