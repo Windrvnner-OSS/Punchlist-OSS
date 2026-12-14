@@ -94,6 +94,24 @@ describe.skipIf(!hasOffice)('an edit kept aside in the log\'s folder', { timeout
     expect((await rowsOf(folder, FILE))[6][2]).toBe('sroe: answered by phone');
   });
 
+  it('a .csv log whose folder cannot be listed for a moment waits before becoming a workbook', async () => {
+    const { folder, store, dealId, csv, csvBytes } = await csvWithKeptEdit();
+    const list = fs.readdirSync;
+    let refusing = true;
+    vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: fs.PathLike, ...rest: unknown[]) => {
+      if (refusing && String(dir) === folder && new Error().stack?.includes('keptEdits')) {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      }
+      return (list as (...args: unknown[]) => unknown)(dir, ...rest);
+    }) as typeof fs.readdirSync);
+    expect((await updateQaLog(store, dealId)).kind).toBe('retrying');
+    expect(store.get().deals[dealId].qaLogs[0].file).toBe(CSV_FILE);
+    expect(fs.readFileSync(csv)).toEqual(csvBytes);
+    refusing = false;
+    expect((await updateQaLog(store, dealId)).kind).toBe('updated');
+    expect((await rowsOf(folder, FILE))[6][2]).toBe('sroe: answered by phone');
+  });
+
   it('comes back at the next update: their cells and rows go in, a cell both changed keeps the log\'s and is ' +
     'reported, and their version goes to the archive', async () => {
     const { folder, store, dealId, q } = await setup();
