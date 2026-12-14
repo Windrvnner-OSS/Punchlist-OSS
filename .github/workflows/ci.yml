@@ -195,10 +195,12 @@ jobs:
           - part: proof-csv-log
             files: >-
               tests/host/cliProofCsvLog.test.ts
+          - part: proof-kept
+            files: >-
+              tests/host/cliProofKept.test.ts
           - part: proof-qa
             files: >-
               tests/host/cliProofItemResolution.test.ts
-              tests/host/cliProofKept.test.ts
               tests/host/cliProofQa.test.ts
           - part: proofs
             files: >-
