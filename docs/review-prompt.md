@@ -64,13 +64,18 @@ verdict, and no criteria in your own words.
 > - Command parity: a public command has a typed name, catalog policy and coverage. Check the actual argument route,
 >   response and exit status instead of relying on the registry alone.
 > - Provider spec: for every call to a model provider the diff adds or touches, and for each provider the app
->   supports, open that provider's published API reference and compare the code with it: requests, tool calls
->   (including parallel tool calls), structured output, streaming, error and cut-off signals, and rate limits. Link
->   the pages. Read the provider adapters, not only the diff. Not having live access to the service is never a
->   reason to skip this: the code is checked against the spec, not against a running service.
-> - Proven tools: when the change adds or changes a design (a command, a workflow, a provider adapter), compare the
->   whole design with proven tools (commercial products, widely used open-source projects) and any prior-art notes
->   in the pull request description, not only the diff with its plan. For a change with no design, write "n/a" in the table.
+>   supports, open that provider's published API reference and build your own list of everything it defines for that
+>   call: requests, tool calls (including parallel tool calls), structured output, streaming, error and cut-off
+>   signals, rate limits, and anything else the pages cover. Build the list from the pages, not from the author's
+>   list, table or summary. Then check the code against each item on it. Read the provider adapters, not only the
+>   diff. Link the pages. Not having live access to the service is never a reason to skip this: the code is checked
+>   against the spec, not against a running service. Anything on your list that the author's material left out is a
+>   finding in its own right.
+> - Proven tools: when the change adds or changes a design (a command, a workflow, a provider adapter), read the
+>   source or published reference of the commercial products and widely used open-source projects that do the same
+>   job, and list every behavior they have for it. Check the whole design against each item, not only the diff with
+>   its plan, and also against any prior-art notes in the pull request description. For a change with no design,
+>   write "n/a" in the table.
 >
 > A finding blocks the merge only when it is one of these:
 >
@@ -120,8 +125,9 @@ verdict, and no criteria in your own words.
 > 13. Code that calls a model provider and does not match that provider's published API reference: a spec feature it
 >     ignores or a fallback used where the spec offers the native feature.
 > 14. A design that departs from proven tools with no recorded decision in docs/decisions.md.
-> 15. A review that skipped the spec check (no live access is not a reason) or has no table (below). A table row
->     marked not a match is a finding under blocker 13 or 14, or a minor finding when neither applies.
+> 15. A review that skipped the spec check (no live access is not a reason), built its table from the author's
+>     list instead of its own, or has no table (below). A table row marked not a match is a finding under blocker
+>     13 or 14, or a minor finding when neither applies.
 >
 > Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
 > follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.
@@ -135,10 +141,11 @@ verdict, and no criteria in your own words.
 >
 > Post the review on the pull request as a comment review, and follow the same no-attribution rule in it. List the
 > blockers first, each with how to reproduce it, then the minor findings to fix in this pull request, then the issues
-> you filed. Then add a table with one row per provider call and per design compared: what the proven tool or the
-> spec does (with its source link), what our code does (file and line), and match or not. A change with no
-> provider call and no design gets a one-row "n/a" table. A review without the table is incomplete and does not
-> count. End with "Blockers: none" or the count.
+> you filed. Then add a table with one row per item on your own lists (provider capabilities and design behaviors),
+> matches included: what the proven tool or the spec does (with its source link), what our code does (file and line),
+> and match or not. The table is the output of your lists, not a replacement for them, and it does not shrink to the
+> author's rows. A change with no provider call and no design gets a one-row "n/a" table. A review without the table
+> is incomplete and does not count. End with "Blockers: none" or the count.
 
 ## Rounds
 
