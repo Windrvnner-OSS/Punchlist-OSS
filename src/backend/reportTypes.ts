@@ -26,6 +26,8 @@ export interface ReadLine {
   dropped?: string[];
   /** issues the last try gave with no page that opens, so not raised: counted, so none is lost without a trace */
   unplaced?: number;
+  /** #49: how many sections of the report were read, when the service refused it whole as too long */
+  sections?: number;
   /**
    * the report's pages not yet added to findings that cover its issues (one in two versions waits for a person's
    * choice): added by a later sweep

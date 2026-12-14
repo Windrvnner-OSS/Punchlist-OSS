@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { contentMark } from '../../src/domain/versions';
 import { expect, test, vi } from 'vitest';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -62,7 +63,7 @@ test.each(['gap', 'finding'] as const)('a full answer settles a linked %s with a
   });
   if (target === 'gap') {
     expect(store.get().items[id].resolution).toEqual({
-      status: 'resolved', source: { kind: 'response', questionId: question.id },
+      status: 'resolved', source: { kind: 'response', questionId: question.id, response: contentMark(answer) },
     });
   } else {
     expect(store.get().findings[id]).toMatchObject({

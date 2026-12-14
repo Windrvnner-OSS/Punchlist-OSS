@@ -140,7 +140,7 @@ function outsideAccess() {
 function acceptFakePeer(peer: Duplex) {
   vi.mocked(connectLocal).mockResolvedValue(peer as Awaited<ReturnType<typeof connectLocal>>);
   vi.mocked(receivePublicHello).mockResolvedValue({
-    kind: 'publicHostHello', version: WIRE_VERSION, installId: 'profile', epoch: 'epoch', proof: '',
+    kind: 'publicHostHello', version: WIRE_VERSION, installId: 'profile', epoch: 'epoch', build: 'unbuilt', proof: '',
   });
 }
 

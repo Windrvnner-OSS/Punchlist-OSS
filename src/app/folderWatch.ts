@@ -14,7 +14,7 @@ import { RecordIndexingProgress } from './commands/deals';
 import { withProgress } from './indexing';
 import { lookAgain } from './relink';
 import { control } from '../control';
-import type { Folder } from '../domain/model';
+import { handledFiles, type Folder } from '../domain/model';
 import { ok, type Failure } from '../domain/result';
 import { settled } from './settled';
 import { storeMap } from './storeMap';
@@ -151,7 +151,7 @@ async function finished(
 
 /** whether the number of indexed files has stayed the same for longer than `FOLDER_CHECK.stuck` */
 function isStuck(progress: { last: number; since: number }, folders: Folder[], now: number): boolean {
-  const got = folders.reduce((a, f) => a + f.indexed, 0);
+  const got = folders.reduce((a, f) => a + handledFiles(f), 0);
   if (got !== progress.last) {
     progress.last = got;
     progress.since = now;
@@ -178,7 +178,7 @@ async function record(
     if (!d || d.stage !== 'ready') return undefined;
     const folders = withProgress(d.folders, p.folders);
     const same = folders.every((f, i) => f.files === d.folders[i].files && f.size === d.folders[i].size
-      && f.indexed === d.folders[i].indexed);
+      && f.indexed === d.folders[i].indexed && f.unread === d.folders[i].unread);
     const written = await recordLook(store, dealId, folders, p.log.length ? p.log : d.log, same, startedRun);
     refusal = written.ok ? undefined : written.error;
     if (written.ok) break;

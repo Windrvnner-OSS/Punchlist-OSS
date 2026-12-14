@@ -1,5 +1,7 @@
-import type { ItemResolution } from '../domain/checklist';
-import type { Finding, Tombstone } from '../domain/model';
+import type { ItemResolution, ResolutionSource } from '../domain/checklist';
+import { plainCited } from '../domain/citedValue';
+import type { Finding, Question, Tombstone } from '../domain/model';
+import { contentMark } from '../domain/versions';
 import type { ChecklistRow } from '../ports';
 import type { Conflict, State } from './state';
 
@@ -30,7 +32,7 @@ export interface ItemStanding {
   gone?: Tombstone;
 }
 export function itemStanding(
-  state: Pick<State, 'items' | 'findings' | 'tombstones' | 'conflicts' | 'dealLoad'>,
+  state: Pick<State, 'items' | 'findings' | 'tombstones' | 'conflicts' | 'dealLoad' | 'questions'>,
   dealId: string, row: ChecklistRow, flags = openFindingsByItem(state, dealId),
 ): ItemStanding {
   const id = row.result === 'finding' ? row.findingId : undefined;
@@ -56,12 +58,33 @@ export function itemStanding(
   return marked ?? { kind: 'gone', gone };
 }
 
+type ResponseSource = Extract<ResolutionSource, { kind: 'response' }>;
+
+/** A response source records the response it settled on, as ninja records the command hash of a built output. */
+export function responseSource(question: Pick<Question, 'id' | 'response'>): ResponseSource {
+  return { kind: 'response', questionId: question.id, response: contentMark(plainCited(question.response)) };
+}
+
+/**
+ * #2 (linking design, sections 10 and 13): a response source whose question is gone, or whose response was
+ * changed or withdrawn since it settled the item, is stale. The mark stays recorded, but it settles nothing
+ * until a person or a new judged answer replaces it.
+ */
+export function staleResponseSource(state: Pick<State, 'questions'>, source: ResolutionSource): boolean {
+  if (source.kind !== 'response') return false;
+  const question = state.questions[source.questionId];
+  return !question || responseSource(question).response !== source.response;
+}
+
 /** The standing a person's resolution mark gives an item, if it has one. */
 function markStanding(
-  state: Pick<State, 'items' | 'conflicts'>, dealId: string, itemId: string,
+  state: Pick<State, 'items' | 'conflicts' | 'questions'>, dealId: string, itemId: string,
 ): ItemStanding | undefined {
   const item = state.items[itemId];
   const mark = item?.dealId === dealId && !state.conflicts[itemId] ? item.resolution : undefined;
-  if (mark?.status === 'resolved') return { kind: 'person', source: mark.source };
+  if (mark?.status === 'resolved') {
+    if (staleResponseSource(state, mark.source)) return { kind: 'gap' };
+    return { kind: 'person', source: mark.source };
+  }
   return mark?.status === 'not-resolved' ? { kind: 'gap' } : undefined;
 }

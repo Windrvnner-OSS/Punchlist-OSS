@@ -61,3 +61,17 @@ export async function readDealContext(repo: Repository, dealId: string): Promise
   const memory = DealMemory.default([]).parse(about.memory);
   return ok({ about, parties: memoryText({ memory }, PARTIES_TOPIC) });
 }
+
+/** The open finding each checklist item has, by item id: the first one a deal lists for it (#2150). */
+export async function openFindingIdsByItem(repo: Repository, dealId: string): Promise<Result<Map<string, string>>> {
+  const found = await repo.list('finding', dealId);
+  if (!found.ok) return found;
+  const byItem = new Map<string, string>();
+  for (const { envelope } of found.value) {
+    const data = envelope.data as { id?: string; itemId?: string; status?: string };
+    if (data.itemId && data.id && (data.status ?? 'open') === 'open' && !byItem.has(data.itemId)) {
+      byItem.set(data.itemId, data.id);
+    }
+  }
+  return ok(byItem);
+}
