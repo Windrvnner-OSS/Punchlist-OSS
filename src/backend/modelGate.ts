@@ -1,11 +1,13 @@
 /**
- * The gate on parallel model work: how many agent runs (and memo write-ups) go at once on this PC.
+ * Adaptive concurrency for provider calls and model jobs (#1996, #2009).
  *
  * Decision: parallel model work defaults to `limits.modelAtOnce` (4) at a time. A busy reply from the service halves
- * the limit, once for a burst of replies, and holds new starts back for the retry wait. After `CLEAN_TO_RISE` runs with
- * no busy reply the limit rises by one, no more than once a minute. A caller takes a permit with `acquire`, does its
- * own work in its own context, and gives the permit back in `finally`; the gate never starts a caller's work itself.
+ * the limit, once for a burst of replies, and holds new calls back for the retry wait. After `CLEAN_TO_RISE` model
+ * jobs with no busy reply the limit rises by one, no more than once a minute. A caller takes a permit with
+ * `acquire`, does its work in its own context, and gives the permit back in `finally`. A stop removes waiters.
  */
+import PQueue from 'p-queue';
+import { queueWork } from './queueWork';
 import { control } from '../control';
 import { busy, RETRY_AFTER_MAX_MS } from './requestRetry';
 import { stopCut } from './stopCut';
@@ -17,30 +19,26 @@ const CLEAN_TO_RISE = 25;
 /** the least time between a change of the limit and the next rise */
 const RISE_EVERY_MS = 60_000;
 
+/** The release is also available synchronously when the queue grants admission on the spot. */
+type Admission = Promise<() => void> & { immediate?: () => void };
+
 export interface ModelGate {
   /**
-   * waits for a slot; the answer gives it back (once, however often it is called). `ran` false says the slot was
-   * given back without asking anything, which is not a clean run. A waiter whose `stop` fires first leaves the queue
-   * and rejects with the stop's cut, taking no slot (#2009).
+   * Wait for a call slot and return its idempotent release. A stop before admission rejects with its cut (#2009).
    */
-  acquire(stop?: AbortSignal): Promise<(ran?: boolean) => void>;
+  acquire(stop?: AbortSignal, priority?: number): Admission;
+  beginRun(): (ran?: boolean) => void;
+  onLimitChange(callback: (limit: number) => void): void;
   /** the service said it is busy; `retryAfterMs` is the wait it named, if any */
   throttled(retryAfterMs?: number): void;
   /** how many may run at once now */
   limit(): number;
 }
 
-interface Permit {
-  /** the cut this run began under */
-  epoch: number;
-  /** `busyReplies` when it began: unchanged at its end means it met no busy reply */
-  busyAtStart: number;
-  returned: boolean;
-}
-
 class Gate implements ModelGate {
   private readonly now: () => number;
-  private readonly waiting: (() => void)[] = [];
+  private readonly queue: PQueue;
+  private readonly listeners = new Set<(limit: number) => void>();
   private running = 0;
   private current = Infinity;
   private epoch = 0;
@@ -54,29 +52,59 @@ class Gate implements ModelGate {
 
   constructor(private readonly max: () => number, now?: () => number) {
     this.now = now ?? (() => Date.now());
+    this.queue = new PQueue({ concurrency: this.limit() });
   }
 
   limit(): number {
     return Math.max(1, Math.min(this.max(), this.current));
   }
 
-  acquire(stop?: AbortSignal): Promise<(ran?: boolean) => void> {
-    if (stop?.aborted) return Promise.reject(stopCut(undefined, stop.reason));
-    return new Promise((resolve, reject) => {
-      const grant = () => {
-        stop?.removeEventListener('abort', leave);
-        const permit: Permit = { epoch: this.epoch, busyAtStart: this.busyReplies, returned: false };
-        resolve((ran = true) => this.permitBack(permit, ran));
+  acquire(stop?: AbortSignal, priority = 0): Admission {
+    this.syncLimit();
+    const granted = Promise.withResolvers<() => void>();
+    let immediate: (() => void) | undefined;
+    const queued = queueWork(this.queue, async () => {
+      const held = Promise.withResolvers<void>();
+      const epoch = this.epoch;
+      this.running++;
+      let returned = false;
+      immediate = () => {
+        if (returned) return;
+        returned = true;
+        this.running--;
+        if (epoch < this.epoch) this.burstRuns--;
+        held.resolve();
       };
-      // #2009: a stopped waiter leaves the queue before it is granted, so it holds no slot and the others keep theirs
-      const leave = () => {
-        this.waiting.splice(this.waiting.indexOf(grant), 1);
-        reject(stopCut(undefined, stop?.reason));
-      };
-      stop?.addEventListener('abort', leave, { once: true });
-      this.waiting.push(grant);
-      this.start();
-    });
+      granted.resolve(immediate);
+      await held.promise;
+    }, priority, stop);
+    if (this.queue.isPaused && this.queue.size) this.resumeWhenReady();
+    // Admission resolves as soon as the slot is held. The queued promise can reject first if a stop removes it.
+    const admission = Promise.race([granted.promise, queued.then(
+      () => granted.promise,
+      (error: unknown) => { throw stop?.aborted ? stopCut(error, stop.reason) : error; },
+    )]);
+    return Object.assign(admission, { immediate });
+  }
+
+  onLimitChange(callback: (limit: number) => void): void {
+    this.listeners.add(callback);
+  }
+
+  beginRun(): (ran?: boolean) => void {
+    const busyAtStart = this.busyReplies;
+    return (ran = true) => {
+      if (!ran) return;
+      this.clean = busyAtStart === this.busyReplies ? this.clean + 1 : 0;
+      this.riseIfClean();
+    };
+  }
+
+  private syncLimit(): void {
+    const limit = this.limit();
+    if (this.queue.concurrency === limit) return;
+    this.queue.concurrency = limit;
+    for (const callback of this.listeners) callback(limit);
   }
 
   throttled(retryAfterMs?: number): void {
@@ -86,41 +114,29 @@ class Gate implements ModelGate {
     const sameBurst = this.burstRuns > 0 || this.now() < this.pausedUntil;
     const wait = Math.min(retryAfterMs ?? DEFAULT_PAUSE_MS, RETRY_AFTER_MAX_MS);
     this.pausedUntil = Math.max(this.pausedUntil, this.now() + wait);
+    if (wait > 0) {
+      this.queue.pause();
+      if (this.queue.size) this.resumeWhenReady();
+    }
     if (sameBurst) return;
     this.current = Math.max(1, Math.floor(this.limit() / 2));
     this.changedAt = this.now();
     this.epoch++;
     this.burstRuns = this.running;
+    this.syncLimit();
   }
 
-  /** start waiting runs while there are slots and no pause */
-  private start(): void {
-    while (this.waiting.length && this.running < this.limit()) {
-      if (this.now() < this.pausedUntil) {
-        this.wakeAfterPause();
-        return;
-      }
-      this.running++;
-      this.waiting.shift()!();
-    }
-  }
-
-  private wakeAfterPause(): void {
-    if (this.wake) return;
-    this.wake = setTimeout(() => {
+  private resumeWhenReady(): void {
+    if (this.now() >= this.pausedUntil) {
+      if (this.wake) clearTimeout(this.wake);
       this.wake = undefined;
-      this.start();
-    }, Math.max(0, this.pausedUntil - this.now()));
-  }
-
-  private permitBack(permit: Permit, ran: boolean): void {
-    if (permit.returned) return;
-    permit.returned = true;
-    this.running--;
-    if (permit.epoch < this.epoch) this.burstRuns--;
-    if (ran) this.clean = permit.busyAtStart === this.busyReplies ? this.clean + 1 : 0;
-    this.riseIfClean();
-    this.start();
+      this.queue.start();
+    } else if (!this.wake) {
+      this.wake = setTimeout(() => {
+        this.wake = undefined;
+        this.resumeWhenReady();
+      }, this.pausedUntil - this.now());
+    }
   }
 
   /** after enough clean runs, and a minute since the limit last changed, one more may run at once */
@@ -130,6 +146,7 @@ class Gate implements ModelGate {
     this.current = this.limit() + 1;
     this.changedAt = this.now();
     this.clean = 0;
+    this.syncLimit();
   }
 }
 

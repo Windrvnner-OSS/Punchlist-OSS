@@ -9,12 +9,12 @@ import { absentReply } from './citedReplyKit';
 import { findAsk } from '../../src/backend/agentPrompts';
 import { TestRunner, describe, it, expect, vi } from 'vitest';
 import { control } from '../../src/control';
-const setting = vi.hoisted(() => ({ folderAtOnce: 3, folderChatsKept: 30 }));
+const setting = vi.hoisted(() => ({ modelAtOnce: 3, folderChatsKept: 30 }));
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
   const limits = {
     ...actual.control.limits,
-    get folderAtOnce() { return setting.folderAtOnce; },
+    get modelAtOnce() { return setting.modelAtOnce; },
     get folderChatsKept() { return setting.folderChatsKept; },
   };
   return { ...actual, control: { ...actual.control, limits } };
@@ -154,8 +154,8 @@ const gridReads = (seen: { tag?: string }) => (call: Call) => {
 };
 
 describe('reading a whole folder from the chat', () => {
-  it.each([1, 3, 6])('reads %i batches of a folder at the same time, as limits.folderAtOnce says', async (atOnce) => {
-    setting.folderAtOnce = atOnce;
+  it.each([1, 3, 6])('reads %i batches of a folder at the same time, as limits.modelAtOnce says', async (atOnce) => {
+    setting.modelAtOnce = atOnce;
     const { all } = room();
     let inFlight = 0;
     let most = 0;
@@ -178,7 +178,7 @@ describe('reading a whole folder from the chat', () => {
     expectOk(r);
     expect(s.batches.length).toBe(50);
     expect(most).toBe(atOnce);
-    setting.folderAtOnce = 3;
+    setting.modelAtOnce = 3;
   });
 
   it('remembers what the last conversations read of a folder, as many as limits.folderChatsKept says', async () => {

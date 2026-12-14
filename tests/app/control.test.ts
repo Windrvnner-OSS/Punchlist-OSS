@@ -17,7 +17,10 @@ describe('the host timers', () => {
 
 describe('the control file', () => {
   it('enables the failure log with a 20 MB cap by default', () => {
-    expect(control.debug).toMatchObject({ failureLog: true, failureLogBytes: 20_000_000, hostLogBytes: 20_000_000 });
+    expect(control.debug).toMatchObject({
+      failureLog: true, failureLogBytes: 20_000_000, hostLogBytes: 20_000_000,
+      callLog: true, callLogBytes: 20_000_000,
+    });
   });
 
   it('defaults_to_medium_meaning_search', () => {

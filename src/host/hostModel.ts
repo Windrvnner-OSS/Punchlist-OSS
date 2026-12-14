@@ -1,3 +1,4 @@
+import { wrapService, type callLog } from '../backend/callLog';
 import { StandInService, type ModelService } from '../backend/service';
 import { currentStopSignal, signedInOrRenewing, type SignInToken, type TokenHolder } from '../backend/signInToken';
 import type { Converter } from '../backend/convert';
@@ -37,8 +38,10 @@ export function hostKeyProbe(token: SignInToken, real = realBuild()) {
  * Decision (#1739): the shipped program talks to the configured model service with the shared sign-in; every other
  * build keeps the stand-in for tests.
  */
-export function hostService(holder: SignInToken, convert?: Converter, real = realBuild()): ModelService {
-  return real ? modelService({ token: holder, convert }).service : hostModel(holder);
+export function hostService(
+  holder: SignInToken, convert?: Converter, real = realBuild(), log?: ReturnType<typeof callLog>,
+): ModelService {
+  return real ? modelService({ token: holder, convert, log }).service : wrapService(hostModel(holder), undefined, log);
 }
 
 /**

@@ -3,6 +3,7 @@ import { inspect, types } from 'node:util';
 import { secretSpellings, withoutSecrets } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { noted } from '../ports/errorNotes';
+import { recordTransportRetry, trackTransportDiagnostic } from './callTrace';
 
 export interface RequestIdentity {
   provider?: string;
@@ -161,5 +162,14 @@ function diagnosticCopy(value: object, secrets: string[]): object {
 /** A recovered failure never reaches the call's outer model-error tagging. Tag it before recording it. */
 export function noteRequestRetry(error: unknown, identity: RequestIdentity, secrets: string[] = []): void {
   const diagnostic = typeof error === 'object' && error !== null ? error : new Error(errorText(error));
-  noted(redactedCause(diagnostic, secrets, identity), 'retrying a model request');
+  const safe = redactedCause(diagnostic, secrets, identity);
+  recordTransportRetry(safe);
+  noted(safe, 'retrying a model request');
+}
+
+/** A 401 is enough to renew. Reading its diagnostic must not hold up the next attempt (#2039). */
+export function noteRenewal(error: Error | Promise<Error>, identity: RequestIdentity, secrets?: string[]): void {
+  const record = (cause: unknown) => noteRequestRetry(cause, identity, secrets);
+  if (error instanceof Promise) trackTransportDiagnostic(error.then(record, record));
+  else record(error);
 }

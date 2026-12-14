@@ -185,9 +185,7 @@ describe('a check while a folder may not be opened by this person', () => {
     setting.atOnce = 4;
   });
 
-  it('a folder that opens during the first run holds back none of the runs that go together after it', async () => {
-    // the first run is asked alone, so the folder it opens is open for the runs that follow: the same runs as one at
-    // a time (#1996)
+  it('rechecks items held by overlapping runs when their folder opens', async () => {
     setting.atOnce = 4;
     let closedNow = true;
     const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
@@ -201,9 +199,7 @@ describe('a check while a folder may not be opened by this person', () => {
       onAnswer: () => { closedNow = false; },
     });
     await deal(s.repo);
-    // the first four items are one run; the folder opens as the check agent first answers them, so the next run is
-    // not held. PPA term (c2) was held by that first run: a held gap is flagged, so the check searches it again,
-    // now in the open folder, and it is satisfied; nothing else is searched twice
+    // Both opening asks can start before the folder opens. Their two held items are searched again.
     val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([
       ['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'],
@@ -211,6 +207,6 @@ describe('a check while a folder may not be opened by this person', () => {
     ]);
     const runs = s.agentCalls.filter((c) => /This is turn 1 of/.test(c.prompt))
       .map((c) => recordMatches(c.prompt).map((m) => m[1]).join(' '));
-    expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2']);
+    expect(runs).toEqual(['c1 c2 c3 c4', 'c5 c6', 'c2 c5']);
   });
 });
