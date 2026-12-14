@@ -490,7 +490,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Standard waives a routed arrival only when newly verified evidence supports the row (#417).
 - Decision: A confirmed departure ends the dependency and is named. A judgment with no explicit evidence left is
   not settled. A document in a removed folder is no longer needed for a new judgment and is named (#417).
-- Decision: A document that is not in the data room at the time of indexing or at the time of use cannot be cited.
+- Decision: A document that is missing from the data room when it is indexed or when it is used cannot be cited.
   The file itself confirms presence before every model call and when a citation is accepted. A read with no document
   evidence is not sent (#417).
 - An attachment is present on any PC that can read the matching shared copy when it is checked (#417).
@@ -874,8 +874,28 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Check parts opt in to a direct Claude cache breakpoint on the last repeated document (#455).
 - Decision: Connectors retry 408, 409, 429 and 5xx, honoring Retry-After. An `x-should-retry` header overrides
   the default retry status, after credential refusals, spend caps and non-retryable request refusals are classified.
+  North retries only 429 and 503 (`rate_limit_error`, `overloaded_error`), as its reference says.
   The budget is `limits.aiRetries` (default 2), except North uses `limits.busyTries` total attempts and
   `limits.dropTries` additional attempts after connection drops (#1110, #1886).
+- Decision: Each connector is built to its provider's published specification where it cannot be tested live; a
+  stand-in built from the spec's own examples tests it. Claude requests with tools use `tool_choice: auto`. The Vertex
+  sign-in check calls `count-tokens:rawPredict` in `global` for a location without it. The Azure sign-in requests the
+  `https://ai.azure.com/.default` scope. ChatGPT sign-out revokes the refresh token at the issuer's
+  `revocation_endpoint`; when that is not confirmed the sign-in is still removed and the status says to disconnect the
+  app in the account's settings.
+- Decision: A North one-off chat's stored conversation is deleted after its reply unless the call named stored files,
+  which the app reuses across calls. A North chat that starts a conversation sends `visibility: "hidden"`. A North
+  conversation is gone only when `GET /v1/conversations/{id}` answers 404 after a chat on it did; no error code is
+  matched. A North chat reply with no `finish_reason` stands unless it carries an `error`. An OpenAI-compatible turn
+  refused with a 400 or 404 is a conversation that is gone only when Retrieve a response answers 404 for its
+  previous response; the refusal's own wording is not matched.
+- Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
+  reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
+  `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Bedrock 403 whose error type is
+  `MPAgreementBeingCreated` (a Marketplace subscription still being created) is asked again after 15 minutes, as
+  its troubleshooting page says; no other 403 is retried. A Claude 400 saying the
+  organization's own usage limit was reached is a spend cap. An Azure prompt-filter 400 `content_filter` declines
+  that prompt.
 - Decision: Model connectors raise `ModelError` and classify provider codes before error wording. Fetch-based
   connectors share a retry loop, and the direct SDK route keeps the SDK's retry loop.
 - Decision: The shared loop shortens its own backoff by a random 0 to 25%. A delay the service names is not jittered.
@@ -917,16 +937,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   counts as an outage (#1739).
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
-- Decision: ChatGPT and configured North account sign-in return an approval link and accept a loopback or pasted
-  callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground service
-  wait (`timings.modelWait`), independently of the browser deadline (#1739).
+- Decision: ChatGPT, configured North and Vertex AI account sign-in return an approval link and accept a loopback or
+  pasted callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground
+  service wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Decision: The ChatGPT account sign-in (host id, client id and refresh token) is saved in this PC's own app folder
   (`local/account-session.json`), with an owner-only file mode on macOS and Linux (on Windows it takes the per-user
   app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
-  remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
+  revoke and remove the refresh token and keep the host and client ids, so a new sign-in registers no second
+  agent. A save
   that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
   one. A missing sign-in file means signed out. A damaged file is set aside with its cause and is never silently
-  replaced. Access tokens, pasted keys and North account state stay in memory (#1739).
+  replaced. Access tokens, pasted keys and North and Vertex AI account state stay in memory (#1739).
 - Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
   persist, the host keeps the refresh token and starts another cycle after the first retry wait (#1892).
   A request waiting on that renewal stays paused until the renewal succeeds, the caller disconnects, the host stops
@@ -936,6 +957,22 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A North token reply with a missing or null lifetime uses the JWT expiry (#1739).
 - Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
   address through `login --callback` (#1739).
+- Decision: Vertex AI single sign-on keeps the refresh token Google returns in host memory only, renews the access
+  token with it, and shares North's account sign-in flow. A refused refresh token starts a new approval (#1662).
+- Decision: Vertex AI sign-in sends `signIn.clientSecret` with the code and refresh requests only when it is set
+  (#1662).
+- Decision: A Vertex AI or North code exchange answered as retryable (next decision), or not answered, is sent
+  again with the same code up to `limits.aiRetries` times; a renewal answered the same way is retried without a new approval (#1662).
+- Decision: A refused account token request is retried only when the reply's boolean `is_retryable` says so; a reply
+  without it follows the status (408, 429, 5xx). This applies to code exchanges and renewals alike, so a renewal
+  marked not retryable ends with the provider's error instead of cycling (#1662).
+- Decision: A retried code exchange waits the time the service names (`Retry-After` or `details.retry_after_seconds`,
+  at most a minute), else the doubling wait shortened by the shared random 0 to 25%. A renewal keeps its own fixed retry wait (`timings.aiRetryWait`) (#1662).
+- Decision: Each refusal answered before a code exchange is sent again is kept in the failure log, with the
+  `request_id`, `error_type`, `trace_id`, `error_uri`, `status_code`, `is_retryable` and `details` it names (#1662).
+- Decision: A Vertex AI code reply that lists scopes must include the requested one; a reply with no `scope` is
+  accepted (#1662).
+- Decision: A declined sign-in callback keeps the provider's `error` and `error_description` (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API

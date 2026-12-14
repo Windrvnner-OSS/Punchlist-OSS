@@ -148,6 +148,40 @@ describe('a saved account sign-in', () => {
     expectOk(await signin.signOut!());
   });
 
+  it('revokes the refresh token at the revocation endpoint when signing out', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { identity, host, signin } = startHost();
+    await host.renew();
+    expectOk(await signin.signOut!());
+    expect(identity.revokeBodies.map((body) => Object.fromEntries(body))).toEqual([
+      { token: 'refresh-2', token_type_hint: 'refresh_token', client_id: ISSUED },
+    ]);
+  });
+
+  it('still signs out when revocation is not confirmed, and says so with the service\'s words', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { identity, host, signin, status } = startHost();
+    await host.renew();
+    identity.revokeStatus.code = 500;
+    expectOk(await signin.signOut!());
+    expect(onDisk()).toEqual({ hostId: saved.hostId, clientId: ISSUED });
+    expect((await status()).problem).toContain('Disconnect Punchlist in the account');
+    expectOk(await signin.signIn());
+    expect((await status()).problem).toBeUndefined();
+  });
+
+  it('never puts the refresh token in the note about a revocation the service answered with a 5xx', async () => {
+    fs.writeFileSync(file(), JSON.stringify(saved));
+    const { identity, host, signin, status } = startHost();
+    await host.renew();
+    identity.revokeStatus.code = 500;
+    identity.revokeEchoesToken = true;
+    expectOk(await signin.signOut!());
+    const problem = (await status()).problem ?? '';
+    expect(problem).toContain('did not confirm revoking');
+    expect(problem).not.toContain('refresh-2');
+  });
+
   it('is removed by pasting an API key, which replaces the account', async () => {
     fs.writeFileSync(file(), JSON.stringify(saved));
     const { signin } = startHost();

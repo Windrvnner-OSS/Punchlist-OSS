@@ -46,6 +46,7 @@ it.each([
   ['openai', 'insufficient_quota'],
   ['openai', 'credit_balance_exhausted'],
   ['openai', 'project_spend_limit_exceeded'],
+  ['openai', 'organization_spend_limit_exceeded'],
   ['openai', 'api_key_spend_limit_exceeded'],
   ['openai', 'organization_usage_limit_exceeded'],
   ['chatgpt', 'subscription_sharing_usage_limit_exceeded'],
@@ -77,4 +78,44 @@ it('returns a quota Failure with the complete diagnostic in its structured cause
     ok: false,
     error: { kind: 'unreachable', reason: 'quota', message: diagnostic, cause: diagnostic },
   });
+});
+
+it('a prompt blocked by the content filter (400 content_filter) is a declined prompt with its text kept', () => {
+  const text = "The prompt triggered the service's content management policy.";
+  expect(classify({ provider: 'openai', status: 400, providerCode: 'content_filter', text }))
+    .toMatchObject({ code: 'declined', retryable: false, message: text, providerCode: 'content_filter' });
+});
+
+it('Bedrock ThrottlingException on a 400 (its common-errors page) is retried like a 429', () => {
+  expect(classify({ provider: 'bedrock', status: 400, providerCode: 'ThrottlingException', text: 'Too many requests' }))
+    .toMatchObject({ code: 'unreachable', status: 400, providerCode: 'ThrottlingException' });
+});
+
+// the troubleshooting page: "Try again after 15 minutes"
+describe('a Bedrock 403 whose error type is MPAgreementBeingCreated', () => {
+  const text = 'Your AWS Marketplace subscription for this model is still being processed';
+
+  it('is the service not being ready yet, to ask again after 15 minutes', () => {
+    expect(classify({ provider: 'bedrock', status: 403, providerCode: 'MPAgreementBeingCreated', text }))
+      .toMatchObject({
+        code: 'unreachable', status: 403, providerCode: 'MPAgreementBeingCreated', retryAfterMs: 900_000,
+      });
+  });
+
+  it.each([
+    ['bedrock', 'AccessDeniedException'],
+    ['vertex', 'MPAgreementBeingCreated'],
+  ] as const)('is not asked again for %s with %s', (provider, providerCode) => {
+    expect(classify({ provider, status: 403, providerCode, text })).toMatchObject({ retryable: false });
+    expect(classify({ provider, status: 403, providerCode, text })).not.toMatchObject({ code: 'unreachable' });
+  });
+});
+
+it.each([
+  'You have reached your specified API usage limits',
+  'You have reached your specified workspace API usage limits',
+])('Claude\'s self-set usage limit "%s" (a 400 with no code) is a quota failure', (start) => {
+  const text = `${start}. You will regain access on 2027-01-01 at 00:00 UTC.`;
+  expect(classify({ provider: 'claude', status: 400, text }))
+    .toMatchObject({ reason: 'quota', retryable: false, code: 'unreachable', message: text });
 });

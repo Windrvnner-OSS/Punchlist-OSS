@@ -31,6 +31,8 @@ interface CloudClaudeOptions {
   fetch?: typeof fetch;
   probeModel?: string;
   retryMs?: number;
+  /** how a wait before a retry is made; a test hands in its own */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
@@ -76,8 +78,23 @@ function documentPart(file: InlineDocument):
   };
 }
 
+/** the locations where Vertex's `count-tokens:rawPredict` is offered (Anthropic's Vertex page) */
+const COUNT_TOKENS_LOCATIONS = new Set(['global', 'us', 'eu', 'asia-southeast1']);
+
+/**
+ * Decision: the sign-in check of a Vertex address in a location without `count-tokens:rawPredict` calls the `global`
+ * endpoint, which the spec lists, so the check still authorizes the caller without running inference.
+ */
+export function countTokensRoot(address: string): string {
+  const url = new URL(address);
+  const region = /\/locations\/([\w-]+)\//.exec(url.pathname)?.[1];
+  if (!region || COUNT_TOKENS_LOCATIONS.has(region)) return address;
+  const host = url.host === `${region}-aiplatform.googleapis.com` ? 'aiplatform.googleapis.com' : url.host;
+  return `${url.protocol}//${host}${url.pathname.replace(`/locations/${region}/`, '/locations/global/')}`;
+}
+
 function endpointAndBody(o: CloudClaudeOptions, model: string, payload: object, count: boolean) {
-  const root = o.address.replace(/\/$/, '');
+  const root = (count && o.route.provider === 'vertex' ? countTokensRoot(o.address) : o.address).replace(/\/$/, '');
   const version = VERSIONS[o.route.provider];
   const modelId = encodeURIComponent(model);
   if (o.route.provider === 'vertex') {
@@ -194,15 +211,16 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       providerCode: typeof providerCode === 'string' ? providerCode : undefined, text, cause: said,
     });
     if (!error || !isKind(error, 'unreachable')) throw error ?? new ModelError(text, said, { status: reply.status });
-    const after = retryDelayMs(reply.headers);
+    const exact = error.retryAfterMs !== undefined && retryDelayMs(reply.headers) === undefined;
+    const after = exact ? error.retryAfterMs : retryDelayMs(reply.headers);
     if (shouldRetry(reply.status, reply.headers)) reportBusyResponse(reply.status, () => after);
     const exhausted = unreachableError(`${SERVICE} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
       status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
     });
-    return { kind: 'busy', error: exhausted, after, secrets };
+    return { kind: 'busy', error: exhausted, after, exact, secrets };
   }, {
     provider: o.route.provider, model,
-    tries: control.limits.aiRetries, firstMs: retryFirstMs(o.retryMs),
+    tries: control.limits.aiRetries, firstMs: retryFirstMs(o.retryMs), wait: o.sleep,
   });
 }
 

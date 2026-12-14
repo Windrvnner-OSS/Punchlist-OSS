@@ -13,6 +13,10 @@ import { ok, resultValue } from '../../src/domain/result';
 import { createFolderRuntime, hostServices } from '../../src/host/runtime';
 import { MemoryLocal } from '../adapters/local';
 import { pdf, put } from '../e2e/kit';
+import { processDeadlines } from '../setup/processDeadlines';
+
+// Two real hosts and an indexing run exceed the 5 s default on a loaded Windows runner.
+vi.setConfig(processDeadlines('testTimeout'));
 
 type WithFirstPass = { firstPass(dealId: string): Promise<unknown> };
 const roots: string[] = [];

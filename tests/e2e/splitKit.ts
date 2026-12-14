@@ -79,6 +79,12 @@ export function stallFreeClock(step = 100) {
   };
 }
 
+/** what a PC's failure log holds: why it dropped work, among what it carried on from (empty when nothing was kept) */
+export function keptFailures(pc: PcApp): string {
+  const file = path.join(pc.dirs.local, 'failures.1.jsonl');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+}
+
 export const ITEM = (i: number) => ({ id: `c${i}`, text: `Clause ${i} of the finance documents is in order` });
 export const numOf = (text: string) => +(/Clause (\d+)/.exec(text)?.[1] ?? 0);
 

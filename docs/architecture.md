@@ -214,7 +214,14 @@ contract tests in `tests/adapters/contract.ts`.
 setting chooses North, a direct OpenAI-compatible or Claude API, a custom model gateway, Azure OpenAI, Bedrock,
 Vertex AI, or a ChatGPT account. The gateway, Azure and the ChatGPT account reuse the OpenAI-compatible
 connector, and Bedrock and Vertex use the Claude Messages
-connector with a provider-specific transport. [Setup requirements](requirements.md) describes each route. Everything
+connector with a provider-specific transport. The direct Claude connector streams its replies through the SDK's
+stream helper, as Anthropic's spec advises (`src/backend/claudeStream.ts` reads what the helper raises); Bedrock and
+Vertex answer whole. The SDK does not retry a failure after the stream began, so the connector asks again, up to
+`limits.aiRetries`, for a busy `error` event, a lost body or a stream that ends early, and then reports it
+`unreachable` with the provider's text. The app's retry policy (`src/backend/retry.ts`) leaves `unreachable` alone,
+and does not replay a kept conversation turn, so the connector's retry is what covers those turns. A failure before
+the reply starts is retried by the SDK. These are two budgets, as Codex CLI keeps `request_max_retries` and
+`stream_max_retries` apart (`codex-rs/model-provider-info/src/lib.rs`). [Setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
 `withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
@@ -424,6 +431,8 @@ for the stop marks the error (`stopCut`, `src/backend/stopCut.ts`), and the fail
 lands as the stop fires has no mark and is kept and logged as any other. The same rule holds wherever a failure might be the stop's (`endedByStop`): a suggestion check
 is marked failed, a check of everything is recorded as failed, a check share's failure is kept in the failure log, a checklist
 review keeps the failure in its preview, and an unresolved point search logs it.
+A check batch a PC drops because it slept, rejoined, left or saw the round end is kept in the failure log with the
+reason (`StaleBatch`, `src/backend/staleBatch.ts`).
 Index jobs end at a file boundary on `stop host`: the file being read finishes, earlier files stay recorded. A
 background description round also ends with the host, never with the read that queued it, and lets go of its claims
 once every document in a group has settled.
@@ -437,12 +446,12 @@ To add a command that makes model calls, set `stoppable: true` on its `defineAct
 work it starts under `store.detached`, a read that later callers join under `store.shared`, and give a command
 effect no stop scope of its own.
 
-For a ChatGPT or configured North account, `login --sso` starts a pending authorization and returns its link. A newer
-browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the ChatGPT
-session (`local/account-session.json` in this PC's app folder, outside the shared folder) and renews it from the
-refresh token at start and when the access token runs out. North account state stays in memory only. When sign-in
-succeeds, the caller waits for the Store to load the session before another command can use it. `Model` reports the
-available tiers and saves a preferred tier locally.
+For a ChatGPT, configured North or Vertex AI account, `login --sso` starts a pending authorization and returns its link.
+A newer browser attempt replaces it. The loopback callback or `login --callback` can complete it. The host saves the
+ChatGPT session (`local/account-session.json` in this PC's app folder, outside the shared folder) and renews it from the
+refresh token at start and when the access token runs out. North and Vertex AI account state stays in memory only. When
+sign-in succeeds, the caller waits for the Store to load the session before another command can use it. `Model` reports
+the available tiers and saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -857,6 +866,7 @@ recorded for a later command.
 - **Model call log** (`src/backend/callLog.ts`). With `debug.callLog` enabled (the default), the connector wrapper records
   one row per logical call in the local numbered log. Rows include the run, step, item, agent, provider, model,
   start, duration, queue wait, attempt count, reported token counts, and any error text or rejected replies.
+  The call log is written without a flush per call.
   A call covering multiple items records their IDs as a list. `punchlist calls --run ID --step NAME --item ID`
   matches any item in that list. Usage totals continue to come from the
   separate usage log.

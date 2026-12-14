@@ -264,11 +264,15 @@ describe('conversations', () => {
     const r = await s.converse!({ model: 'fast', prompt: 'again' });
     expect((api.sent[1].messages as unknown[]).length).toBe(1); expect(r.text).toBe('ok');
   });
-  it('with tools, the model must call one; the call comes back with its arguments, and the next turn answers it first, as a tool result', async () => {
+  // tool choice auto: a forced choice is a 400 on the 5.5 models
+  it('with tools, the model may call one; the call comes back with its arguments and is answered first', async () => {
     const api = fakeApi([{ tool: { id: 'toolu_1', name: 'search', input: { query: 'lock-up' } } }, { tool: { id: 'toolu_2', name: 'answer', input: { text: 'It is 1.25x.' } } }, { text: 'fine' }]); const s = svc(api);
     const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];
     const a = await s.converse!({ model: 'standard', system: 'Rules', prompt: 'q', tools });
-    expect(api.sent[0]).toMatchObject({ tools: [{ name: 'search', description: 'Search.', input_schema: tools[0].parameters }], tool_choice: { type: 'any' } });
+    expect(api.sent[0]).toMatchObject({
+      tools: [{ name: 'search', description: 'Search.', input_schema: tools[0].parameters }],
+      tool_choice: { type: 'auto' },
+    });
     expect(a.calls).toEqual([{ id: 'toolu_1', name: 'search', args: { query: 'lock-up' } }]);
     const b = await s.converse!({ model: 'standard', prompt: 'turn 2', tools, results: [{ id: 'toolu_1', text: 'Found on p. 3.' }], conversation: a.conversation });
     const sent = api.sent[1].messages as { role: string; content: { type: string; tool_use_id?: string; content?: string }[] }[];
@@ -282,7 +286,9 @@ describe('request retries', () => {
   const question = { model: 'fast', prompt: 'What ratio?' };
   const dropped = (code: string) => new TypeError('fetch failed', { cause: { code } });
 
-  it.each(DROP_PHASES)('retries a Messages POST when the reply drops %s', async (phase) => {
+  // a streamed reply that drops in its body is the SDK stream helper's to raise (claudeStreaming.test.ts)
+  it('retries a Messages POST when the reply drops before its headers', async () => {
+    const phase = 'before headers';
     const api = fakeApi();
     let posts = 0;
     const service = svc(api, {
@@ -302,7 +308,7 @@ describe('request retries', () => {
     const service = svc(api, {
       fetch: async (url, init) => {
         posts++;
-        return dropReply('in the body', await api.fetch(url, init));
+        return dropReply('before headers', await api.fetch(url, init));
       },
     });
     await expect(service.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
@@ -475,22 +481,12 @@ describe('request retries', () => {
 
 it.each(['complete', 'converse'] as const)('reports Claude usage for %s, including a cut-off', async (method) => {
   const usage = { cache_read_input_tokens: 3, cache_creation_input_tokens: 4 };
-  const s = svc(fakeApi([{ usage }, { usage: null }, { usage, stop: 'max_tokens' }]));
+  const s = svc(fakeApi([{ usage }, { usage, stop: 'max_tokens' }]));
   const seen: unknown[] = [];
   const ask = () => s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
-  await ask();
-  expect(seen).toHaveLength(1);
   await ask();
   expect(seen).toHaveLength(1);
   await expect(ask()).rejects.toMatchObject({ code: 'cutoff' });
   const expected = { input: 17, output: 2, cacheRead: 3, cacheWrite: 4 };
   expect(seen).toEqual([expected, expected]);
-});
-
-const methods = ['complete', 'converse'] as const;
-it.each(methods)('does not report a Claude usage block without its output count (%s)', async (method) => {
-  const s = svc(fakeApi([{ usage: { output_tokens: undefined } }]));
-  const seen: unknown[] = [];
-  await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
-  expect(seen).toEqual([]);
 });

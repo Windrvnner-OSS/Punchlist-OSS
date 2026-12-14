@@ -107,6 +107,31 @@ describe('a new chat conversation on Google Cloud (Google managed)', () => {
   });
 });
 
+const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+
+/** A reply as the streaming API sends it: a compaction block arrives whole in one delta (Anthropic's compaction page). */
+function streamed(reply: { content: { type: string; [k: string]: unknown }[]; usage: Record<string, unknown> }) {
+  const { iterations, ...usage } = reply.usage;
+  const start = { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, usage };
+  const blocks = reply.content.map((block, index) => {
+    if (block.type === 'compaction') {
+      const { content, ...opening } = block;
+      return event('content_block_start', { type: 'content_block_start', index, content_block: { ...opening, content: null } })
+        + event('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'compaction_delta', content } })
+        + event('content_block_stop', { type: 'content_block_stop', index });
+    }
+    return event('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
+      + event('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: block.text } })
+      + event('content_block_stop', { type: 'content_block_stop', index });
+  });
+  const end = event('message_delta', {
+    type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null },
+    usage: { ...reply.usage, ...(iterations ? { iterations } : {}) },
+  }) + event('message_stop', { type: 'message_stop' });
+  const body = event('message_start', { type: 'message_start', message: start }) + blocks.join('') + end;
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
 describe('a new chat conversation on Bedrock', () => {
   it('carries the beta and the compaction edit in the InvokeModel body', async () => {
     const bodies: Record<string, unknown>[] = [];
@@ -146,11 +171,10 @@ describe('a compaction block in a reply', () => {
       },
       { content: [{ type: 'text', text: 'again' }], usage: { input_tokens: 2_200, output_tokens: 50 } },
     ];
-    const fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
       sent.push(JSON.parse(String(init?.body)));
-      betas.push(new Headers(init?.headers).get('anthropic-beta'));
-      const message = { id: 'm', type: 'message', role: 'assistant', model: 'x', stop_reason: 'end_turn' };
-      return Response.json({ ...message, ...replies.shift()! });
+      betas.push(new Request(url, init).headers.get('anthropic-beta'));
+      return streamed(replies.shift()!);
     }) as typeof globalThis.fetch;
     const service = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
     const used: { input: number; output: number }[] = [];

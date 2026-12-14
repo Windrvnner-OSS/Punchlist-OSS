@@ -181,7 +181,12 @@ const SPEC = {
     ),
   },
   north: {
-    hostedTools: words([], "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native modes, so that North still reads the attached files: a call that lists tools does not use North's default tools. North's reference does not name them; `npm run ai:check -- north` lists the ones its agents show.", 0, 20),
+    hostedTools: words([],
+      "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native " +
+      "modes: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
+      "lists tools does not. North's reference does not name them; `npm run ai:check -- north` lists the " +
+      "ones its agents show.",
+      0, 20),
   },
   gateway: {
     authorize: endpoint('The organization’s OAuth authorization endpoint.'),
@@ -248,6 +253,7 @@ const SPEC = {
     sso: flag(true, "Offer single sign-on: available on supported providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
     clientId: text('', 'Public OAuth client ID for gateway, Azure (a UUID), Vertex AI, or North sign-in.', 0, 300),
+    clientSecret: text('', 'Client secret issued with the Vertex AI Desktop client; sent only when set.', 0, 300),
   },
   blackline: {
     pipeline: choice<'A' | 'B'>(
@@ -536,9 +542,9 @@ const SPEC = {
     modelCall: time(
       10 * MINUTE,
       'How long one request to the model service may take, reply included, before it counts as the ' +
-      'service not being reached (the check then carries on later). No connector streams, so a ' +
-      'long reply on a slow model must arrive whole within it. This is also the local meaning search ' +
-      'worker’s inactivity window while it has work it can run and each request’s wait for a replacement.',
+      'service not being reached (the check then carries on later). The direct Claude connector streams, but one ' +
+      'request still ends at this time. This is also the local meaning search worker’s inactivity window while ' +
+      'it has work it can run and each request’s wait for a replacement.',
       2 * MINUTE,
     ),
     modelRetryEvery: time(5 * MINUTE, 'After that, how often the check tries again in the background.', 30 * SECOND),
@@ -712,12 +718,13 @@ const valueAt = (c: Control, path: string): unknown => {
 /** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use it. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
-/** Offer account sign-in only when its service is selected and single sign-on is enabled (North also needs a client). */
+/**
+ * Offer account sign-in, which keeps a refresh token, only when its service is selected and single sign-on is
+ * enabled (North and Vertex AI also need a client).
+ */
 export const accountSignInOn = (c: Pick<Control, 'models' | 'signIn'>) =>
-  c.signIn.sso && (c.models.service === 'chatgpt' || (c.models.service === 'north' && !!c.signIn.clientId));
-
-/** Whether the account sign-in is the North one rather than the ChatGPT one. */
-export const northAccountSignIn = (c: Pick<Control, 'models'>) => c.models.service === 'north';
+  c.signIn.sso && (c.models.service === 'chatgpt'
+    || ((c.models.service === 'north' || c.models.service === 'vertex') && !!c.signIn.clientId));
 
 function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
