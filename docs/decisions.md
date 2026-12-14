@@ -901,9 +901,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   counts as an outage (#1739).
 - Decision: `SignIn` accepts a key, starts a configured account flow, or reports status. A refused or unreachable key
   check keeps the current key (#1739).
-- Decision: ChatGPT, configured North and Vertex AI account sign-in return an approval link and accept a loopback or pasted
-  callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground service
-  wait (`timings.modelWait`), independently of the browser deadline (#1739).
+- Decision: ChatGPT, configured North and Vertex AI account sign-in return an approval link and accept a loopback or
+  pasted callback. The host tries refresh before browser sign-in. A refresh exchange uses the existing foreground
+  service wait (`timings.modelWait`), independently of the browser deadline (#1739).
 - Decision: The ChatGPT account sign-in (host id, client id and refresh token) is saved in this PC's own app folder
   (`local/account-session.json`), with an owner-only file mode on macOS and Linux (on Windows it takes the per-user
   app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
@@ -921,9 +921,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: If the North loopback port is occupied, sign-in keeps that redirect and accepts the final browser
   address through `login --callback` (#1739).
 - Decision: Vertex AI single sign-on keeps the refresh token Google returns in host memory only, renews the access
-  token with it, and shares North's account sign-in flow. A refused refresh token starts a new approval.
-- Decision: Vertex AI sign-in sends `signIn.clientSecret` with the code and refresh requests only when it is set, as
-  Google's own clients send the secret issued with an installed-app client.
+  token with it, and shares North's account sign-in flow. A refused refresh token starts a new approval (#1662).
+- Decision: Vertex AI sign-in sends `signIn.clientSecret` with the code and refresh requests only when it is set
+  (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API

@@ -108,8 +108,8 @@ LibreOffice.
 - If only single sign-on is enabled, `login` starts it.
 - `login --sso` starts single sign-on explicitly.
 - `login --status` reports status without starting anything.
-- For a ChatGPT, North or Vertex AI account, `login --callback` reads the completed browser address through hidden input or
-  stdin, if loopback did not reach the host.
+- For a ChatGPT, North or Vertex AI account, `login --callback` reads the completed browser address through hidden input
+  or stdin, if loopback did not reach the host.
 
 `login --sso` starts one pending sign-in, held in the host's memory for 10 minutes. `login --callback` finishes it
 only on that same running host. These cases refuse the earlier link and address, and `login --sso` must run again:
@@ -119,8 +119,8 @@ only on that same running host. These cases refuse the earlier link and address,
 
 A link works once.
 
-A completed ChatGPT account sign-in is saved on this PC and renewed at start. North's and Vertex AI's last as long as the host.
-`login --logout` signs out and removes it.
+A completed ChatGPT account sign-in is saved on this PC and renewed at start. North's and Vertex AI's last as long as
+the host. `login --logout` signs out and removes it.
 
 `login --status` shows the host's `waiting` flag when a request is paused on credential replacement.
 `tests/host/signInShared.test.ts` covers replacement from a second connection, disconnect and host shutdown.
