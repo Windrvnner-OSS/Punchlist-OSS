@@ -137,7 +137,7 @@ const connectors = {
     }),
 };
 
-it.each(Object.entries(connectors))('%s reports its busy statuses but not 409 or a vetoed 503', async (name, connect) => {
+it.each(Object.entries(connectors))('%s reports its busy status, not 409 or a vetoed 503', async (name, connect) => {
   const throttle = vi.spyOn(modelGate, 'throttled').mockImplementation(() => {});
   for (const status of [408, 409, 503]) {
     throttle.mockClear();

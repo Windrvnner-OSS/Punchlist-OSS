@@ -7,7 +7,7 @@ import { takeTurn } from './oauth';
 
 export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): AccountHost {
   let readProblem: string | undefined;
-  /** why the last sign-out could not confirm the revocation; the person can disconnect the app in the account's settings */
+  /** why the last sign-out could not confirm the revocation; the person can disconnect the app themselves */
   let unrevoked: string | undefined;
   const hasRefresh = () => {
     try {

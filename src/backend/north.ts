@@ -457,8 +457,8 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   const retryable = !denied && b.is_retryable !== false && code !== 'internal_error'
     && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
-  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}`, [token]);
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
-  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}${context}`;
+  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}`, [token]);
+  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }

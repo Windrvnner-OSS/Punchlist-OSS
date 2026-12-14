@@ -58,6 +58,17 @@ const answer = () => json({
   conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
 });
 
+describe('North error context', () => {
+  it('keeps the context of a failure but never a credential echoed in it', async () => {
+    const north = service(async () => json(
+      { error_code: 'invalid_request', message: 'bad', context: { authorization: 'Bearer good-token' } }, 400,
+    ));
+    const failure = north.complete(question);
+    await expect(failure).rejects.toThrow('"authorization"');
+    await expect(failure).rejects.not.toThrow('good-token');
+  });
+});
+
 describe('North file deletion', () => {
   it('reports a delete receipt that says deleted: false', async () => {
     const north = service(async () => json({ id: 'file_1', deleted: false }), { sleep: async () => {} });
