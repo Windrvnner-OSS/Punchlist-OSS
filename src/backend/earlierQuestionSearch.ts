@@ -12,7 +12,7 @@ import { reasonedTries } from './retryReason';
  * The answer goes in the reply's "text" like any answer of the loop: a rule to answer "None." beside the loop's "one
  * JSON object and nothing else" had the model reply a bare "None.", which cannot be read.
  */
-const NONE_IN_TEXT = 'When none does, put "None." in "text" and nothing else.';
+const NONE_IN_TEXT = 'When none does, put exactly "None." (with the full stop) in "text" and nothing else.';
 /** what the chat agent's loop is told when it looks for earlier responses: it has the Q&A log and nothing else */
 const EARLIER_RULES = 'You are looking through a deal\'s Q&A log for responses already given to a question like the '
   + 'one you are asked about. Search it with "what": "qa", in your own words, as often as you need. Then answer '

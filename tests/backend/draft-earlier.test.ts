@@ -66,7 +66,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
     await questions(s.repo, [answered(1, 'Which lock-up ratio applies?')]);
     val(await draftOf(s));
     const rules = s.earlierCalls[0].system ?? '';
-    expect(rules).toContain('put "None." in "text"');
+    expect(rules).toContain('put exactly "None." (with the full stop) in "text"');
     expect(rules).not.toMatch(/answer "None\." and nothing else/);
   });
 
