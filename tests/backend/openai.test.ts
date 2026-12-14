@@ -49,7 +49,7 @@ describe('the OpenAI-compatible connector', () => {
           { role: 'system', content: 'Be brief.' },
           { role: 'user', content: [{ type: 'file', file: { file_id: id } }, { type: 'text', text: 'And now?' }] },
         ],
-        max_tokens: 32000,
+        max_completion_tokens: 32000,
       },
     });
     expect(api.files.get(id)).toMatchObject({ name: 'doc_1__Credit Agreement.pdf', type: 'application/pdf', purpose: 'user_data' });

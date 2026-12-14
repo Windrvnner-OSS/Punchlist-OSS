@@ -104,7 +104,7 @@ server.
   - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
-  - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_tokens` for Chat Completions.
+  - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_completion_tokens` for Chat Completions.
   - A Responses reply with status `incomplete`, or a Chat Completions reply with reason `length`, counts as cut off.
   - A refusal or `content_filter` counts as a decline.
 - **Retries:**

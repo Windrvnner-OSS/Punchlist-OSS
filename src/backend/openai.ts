@@ -106,12 +106,30 @@ function readOpenAiText(
   });
 }
 
+const declinedReply = () => new Error(`${SERVICE} declined to answer this`);
+
+/**
+ * An `incomplete` response by its documented reason (`incomplete_details.reason`): `max_output_tokens` is a length
+ * cut-off and `content_filter` a refusal. `max_messages`, `steered` and `reasoning_deadline_exceeded` are not a
+ * length limit.
+ */
+function incompleteReply(reason: string | undefined, text: string, cutOff: (text: string) => Error): Error {
+  if (reason === 'content_filter') return declinedReply();
+  if (reason === 'max_output_tokens') return cutOff(text);
+  return new Error(`${SERVICE} did not finish the reply (incomplete: ${reason ?? 'no reason given'})`);
+}
+
 /** Decision: No error is thrown away. Keep the provider's explanation of a failed response. */
 function requireCompletedReply(reply: Responded): void {
+  // the Response object's `status` also lists `cancelled`, `queued` and `in_progress`; none is a finished reply
+  if (reply.status === 'cancelled' || reply.status === 'queued' || reply.status === 'in_progress') {
+    throw new Error(`${SERVICE} did not finish the reply (status ${reply.status})`);
+  }
   if (reply.status !== 'failed') return;
   const refusal = reply.error;
   const message = refusal?.message;
-  throw new Error(`${SERVICE} did not finish the reply${message ? `: ${message}` : ''}`, {
+  const code = refusal?.code ? ` (${refusal.code})` : '';
+  throw new Error(`${SERVICE} did not finish the reply${code}${message ? `: ${message}` : ''}`, {
     cause: refusal?.diagnostic,
   });
 }
@@ -232,7 +250,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  const declined = () => new Error(`${SERVICE} declined to answer this`);
+  const declined = declinedReply;
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
@@ -282,7 +300,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     rejectTooLong(o.route, r);
     requireCompletedReply(r);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
-    if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
+    if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), cutOff);
     if (parts.some((c) => c.type === 'refusal')) throw declined();
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));
@@ -291,7 +309,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
   async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
-    const r = await post<ChatReply>('/chat/completions', { ...payload, max_tokens: MAX_TOKENS });
+    const r = await post<ChatReply>('/chat/completions', { ...payload, max_completion_tokens: MAX_TOKENS });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,

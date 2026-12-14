@@ -46,6 +46,7 @@ it.each([
   ['openai', 'insufficient_quota'],
   ['openai', 'credit_balance_exhausted'],
   ['openai', 'project_spend_limit_exceeded'],
+  ['openai', 'organization_spend_limit_exceeded'],
   ['openai', 'api_key_spend_limit_exceeded'],
   ['openai', 'organization_usage_limit_exceeded'],
   ['chatgpt', 'subscription_sharing_usage_limit_exceeded'],
