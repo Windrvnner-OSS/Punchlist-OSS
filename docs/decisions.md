@@ -914,7 +914,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The ChatGPT account sign-in (host id, client id and refresh token) is saved in this PC's own app folder
   (`local/account-session.json`), with an owner-only file mode on macOS and Linux (on Windows it takes the per-user
   app folder's access rules), not in the shared folder, so each PC signs in once and the host renews it at start. Closing the host keeps it. `login --logout` and a pasted API key
-  revoke (logout) and remove the refresh token and keep the host and client ids, so a new sign-in registers no second agent. A save
+  revoke and remove the refresh token and keep the host and client ids, so a new sign-in registers no second
+  agent. A save
   that fails after a rotation fails that sign-in, and the running host keeps the new token in memory for the next
   one. A missing sign-in file means signed out. A damaged file is set aside with its cause and is never silently
   replaced. Access tokens, pasted keys and North account state stay in memory (#1739).
