@@ -100,6 +100,7 @@ describe('the control file', () => {
     const kept = [
       'limits.compactShare', 'limits.partShare', 'limits.textShare', 'limits.samplePercent',
       'limits.dealNameMax', 'limits.folderLabelMax', 'limits.deepOfferPercent', 'limits.dealOverlapPercent',
+      'limits.chatKeepPercent',
     ];
     const refused: string[] = [];
     for (const [group, values] of Object.entries(control)) {
