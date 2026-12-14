@@ -48,8 +48,26 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
+  # The recorded test-file times that split the unit shards: the newest saved by a main run, else the committed seed.
+  # One job picks them so that all twelve shards split from the same file (#95).
+  timings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: .vitest-timings.json
+          key: vitest-timings-none
+          restore-keys: vitest-timings-
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vitest-timings
+          path: .vitest-timings.json
+          include-hidden-files: true
+
   # the unit, backend and end-to-end tests, in twelve shards at once
   unit:
+    needs: timings
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -60,6 +78,10 @@ jobs:
       PUNCHLIST_GATE_DIR: out/gate/ci-unit-${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vitest-timings
+          path: .
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -95,6 +117,14 @@ jobs:
           # Vitest's default is one worker fewer than the CPUs (three here); the tests start their own CLI and host
           # processes, so three workers plus those children missed 60 s deadlines on a four-CPU runner (#95)
           VITEST_MAX_WORKERS: 2
+          # each shard also writes the report the merge-timings job reads
+          PUNCHLIST_SHARD_BLOB: 1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blob-${{ matrix.shard }}
+          path: out/blob/ci-unit-${{ matrix.shard }}.json
+          if-no-files-found: ignore
       # a test that skipped must be listed in scripts/skipped-tests-allowance.json
       - run: node scripts/check-skipped-tests.mjs
       - if: always()
@@ -108,6 +138,39 @@ jobs:
           fi
           ps -eo pid,etime,pcpu,pmem,stat,args --sort=-pcpu | head -20
           free -m
+
+  # Blends this run's per-file times into the recorded ones and saves them for the next run. Only the main branch saves
+  # them where other runs can restore them. The merge run fails when a test file ran in no shard (#95).
+  merge-timings:
+    needs: [timings, unit]
+    if: >-
+      always() && needs.timings.result == 'success'
+      && (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    env:
+      PUNCHLIST_GATE_DIR: out/gate/ci-merge
+      PUNCHLIST_EXCLUDE_TESTS: tests/backend/check-agent-scale.test.ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vitest-timings
+          path: .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: blob-*
+          path: .vitest-reports
+          merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run --merge-reports=.vitest-reports
+      - uses: actions/cache/save@v4
+        with:
+          path: .vitest-timings.json
+          key: vitest-timings-${{ github.run_id }}
 
   # The check agent at the size of a real deal keeps its 180 s wall-clock budget, so it runs alone on a runner: shared
   # with other test files it took 225 s once (#131).
@@ -195,10 +258,12 @@ jobs:
           - part: proof-csv-log
             files: >-
               tests/host/cliProofCsvLog.test.ts
+          - part: proof-kept
+            files: >-
+              tests/host/cliProofKept.test.ts
           - part: proof-qa
             files: >-
               tests/host/cliProofItemResolution.test.ts
-              tests/host/cliProofKept.test.ts
               tests/host/cliProofQa.test.ts
           - part: proofs
             files: >-
@@ -253,12 +318,15 @@ jobs:
             files: >-
               tests/backend/journalDisk.test.ts
               tests/backend/journalProcess.test.ts
-              tests/backend/journalScale.test.ts
               tests/backend/localChanges.test.ts
               tests/backend/sharedFolderAdapter.test.ts
               tests/backend/sharedFolderAdapterPlacementFailure.test.ts
               tests/backend/sharedFolderRecovery.test.ts
               tests/backend/sharedFolderRecoveryScale.test.ts
+          # The 12,288 flushes take two to three times as long beside the other journal files (#95).
+          - part: host-journal-scale
+            files: >-
+              tests/backend/journalScale.test.ts
           # Keep the two disk measurements away from each other and the other flush-heavy tests.
           - part: host-shared-scale
             files: >-
@@ -292,7 +360,8 @@ jobs:
           node --require ./tests/processChildGuard.cjs --test --experimental-test-isolation=none
           tests/host/ciInstallOffice.spec.mjs
       - if: >-
-          matrix.part != 'host-journal' && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
+          matrix.part != 'host-journal' && matrix.part != 'host-journal-scale'
+          && matrix.part != 'host-shared-scale' && matrix.part != 'host-successive-scale'
         run: ./scripts/ci-install-office-windows.ps1
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs

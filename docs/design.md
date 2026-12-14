@@ -188,8 +188,8 @@ refused. Read the topic again before you retry.
 
 `look up` searches the selected deal's documents for its sponsor, parties and deal details.
 
-- It also starts by itself when a new deal's documents are indexed. The first automatic check starts after the
-  lookup ends.
+- Indexing does not start it, and it does not start the first check. A check run while a lookup is still running
+  does not wait for it.
 - It appends new parties with verified sources to `parties`. A party is one line, found by its name. A role it finds
   for a listed party joins that line (`Sponsor / Buyer`) with its source; no written text is removed.
 - It appends deal information, and the reasons for citation or format refusals, to `details`. Existing text stays.

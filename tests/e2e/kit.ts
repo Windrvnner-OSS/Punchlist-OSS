@@ -114,13 +114,19 @@ export async function untilIndexed(pc: PcApp, dealId: string, ms?: number, what 
   }, ms);
 }
 
-/** create a deal with one data-room folder on this PC and index it, as the New deal dialog does; resolves when its first pass has ended */
+/**
+ * Create a deal with one data-room folder on this PC and index it, as the New deal dialog does, then run its
+ * first pass; resolves when that has ended.
+ */
 export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTimeout?: number) {
   const r = await pc.store.dispatch(CreateDeal, { name, folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] });
   if (!r.ok) throw chained(r.error.message, r.error);
   const id = Object.values(pc.store.get().deals).find((d) => d.name === `Project ${name}` || d.name === name)!.id;
   await startIndexing(pc.store, id, pc.store.get().deals[id].folders);
   await untilIndexed(pc, id, indexingTimeout);
+  // Indexing starts no check; the tests that need the deal's first pass run it here, as a person's command would.
+  await until('the deal to be ready', () => pc.store.get().deals[id].stage === 'ready');
+  await (pc.backend.ai as typeof pc.backend.ai & { firstPass(dealId: string): Promise<unknown> }).firstPass(id);
   await pc.backend.idle();
   return id;
 }

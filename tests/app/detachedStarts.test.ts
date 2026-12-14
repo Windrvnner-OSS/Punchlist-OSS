@@ -1,12 +1,11 @@
 // @vitest-environment node
-// #2009: work a stoppable request starts that must outlive it (an index run, a folder look, an automatic lookup, a
-// check round it triggered) runs under the host's stop only, so a caller stop leaves it running and the host's ends it.
+// #2009: work a stoppable request starts that must outlive it (an index run, a folder look, a check round it
+// triggered) runs under the host's stop only, so a caller stop leaves it running and the host's ends it.
 import { expect, it, vi } from 'vitest';
 import { CheckPolling } from '../../src/app/checkPolling';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { freshenOutcome } from '../../src/app/folderWatch';
 import { indexCommittedFolders, watchIndexing } from '../../src/app/indexing';
-import { startAutomaticKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
 import { currentStopSignal, tokenHolder, withStopSignal } from '../../src/backend/signInToken';
 import { ok } from '../../src/domain/result';
 import { make } from './dealKit';
@@ -36,7 +35,7 @@ async function readyDeal(overrides: Parameters<typeof make>[0]) {
   return { ...made, dealId: created.value.created.id };
 }
 
-/** A deal whose indexing has finished, with no automatic lookup started for it. */
+/** A deal whose indexing has finished. */
 async function indexedDeal(overrides: Parameters<typeof make>[0]) {
   const made = await readyDeal(overrides);
   await made.store.dispatch(RecordIndexingProgress, { dealId: made.dealId, ...progress });
@@ -65,18 +64,6 @@ it('starts indexing a caller committed under the host\'s stop only', async () =>
   };
   const { store, dealId } = await readyDeal({ docs: { index } });
   underStoppedCaller(() => indexCommittedFolders(store, dealId, [folder.path]));
-  await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
-  expect(seen).toEqual([host.signal]);
-});
-
-it('runs the automatic key-information lookup under the host\'s stop only', async () => {
-  const seen: unknown[] = [];
-  const keyInformation = async () => {
-    seen.push(currentStopSignal());
-    return ok({ sent: 1, parties: [], details: '' });
-  };
-  const { store, dealId } = await indexedDeal({ ai: { keyInformation } });
-  underStoppedCaller(() => startAutomaticKeyInformation(store, dealId));
   await vi.waitFor(() => expect(seen.length).toBeGreaterThan(0));
   expect(seen).toEqual([host.signal]);
 });

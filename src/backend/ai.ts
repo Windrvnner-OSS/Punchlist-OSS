@@ -6062,6 +6062,8 @@ export function nodeAi(o: AiOptions) {
     responses: entries.responses,
     /** wait until nothing this PC started in the background is still running (for tests and an orderly close) */
     async settled() { for (;;) { const run = [...background, ...[...mine.values()].map((m) => m.running).filter(Boolean)]; if (!run.length) return; await Promise.allSettled(run); } },
+    /** This PC has finished indexing the deal's documents, so it can take over a round left on them (`looseEnds`). */
+    indexedHere(dealId: string) { indexed.add(dealId); },
     /** Start looking out for loose ends on this PC's deals (see `looseEnds`): the shell, and the backend put together for tests, call this once the app is open. */
     watchDeals() {
       if (watchAll) return;

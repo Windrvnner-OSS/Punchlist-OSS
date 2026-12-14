@@ -30,7 +30,7 @@ it('leaves 20 seconds outside the waits in the unattached host indexing test', (
   const pollTimeouts = Array.from(indexingTest.matchAll(/\}, \{ timeout: ([\d_]+), message:/g));
   expect(stepTimeouts).toHaveLength(Array.from(indexingTest.matchAll(/\bwaitForStep\(/g)).length);
   expect(pollTimeouts).toHaveLength(Array.from(indexingTest.matchAll(/\bvi\.waitFor\(/g)).length);
-  expect([...stepTimeouts, ...pollTimeouts]).toHaveLength(4);
+  expect([...stepTimeouts, ...pollTimeouts]).toHaveLength(3);
   const total = [...stepTimeouts, ...pollTimeouts].reduce((sum, [, timeout]) =>
     sum + (timeout ? Number(timeout.replaceAll('_', '')) : processTimeout / 2), 0);
   expect(total).toBeLessThanOrEqual(waitedTestTimeout - 20_000);

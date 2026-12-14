@@ -952,6 +952,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Offline search uses checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on Windows
   on Arm are outside the supported and tested target (#1823).
 - Set organization name, model provider and shared settings in `src/control.ts` before building the program.
+- CI unit shards are split by each test file's recorded time in `.vitest-timings.json`, using `vitest-shard-balancer`; the
+  main run's merge job renews that file (#95).
 - Import-only or line-splitting edits may grow oversized test files. Splitting them is tracked separately (#2153, #2162).
 
 ## Working rules
@@ -1134,13 +1136,13 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - Decision: With the deal parties known, the fast look and the check agent name the documents an "ok" rests on, each
   with the party it is about, so the party check runs on every item and not only on the sampled ones. An "ok" with
   no label is sent to the standard model (#1739).
-- Decision: When a deal is first ingested, the app looks up its key information like a checklist item (it searches
-  for the sponsor, the parties and the deal details) and fills the deal parties file from what it finds (#1739).
+- Decision: The key-information lookup searches the deal's documents like a checklist item (for the sponsor, the
+  parties and the deal details) and fills the deal parties file from what it finds (#1739).
 - Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
   All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
-- Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
-  check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
+- Decision: The key-information lookup and the first check are separate CLI commands (`look up`, `check`); indexing
+  does not start them, until a GUI exists (#1739).
 
 ## Deal memory notes
 

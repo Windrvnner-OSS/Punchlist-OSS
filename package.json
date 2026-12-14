@@ -36,7 +36,8 @@
     "simple-git-hooks": "2.14.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.7",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.0",
+    "vitest-shard-balancer": "0.1.0"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.8.0",
