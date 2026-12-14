@@ -899,15 +899,17 @@ recorded for a later command.
 
 ## Checks, and how PCs share them
 
-At the end of local indexing, the app runs the automatic key-information lookup when it is due. It does not
-need a checklist. The first pass started by indexing waits for that lookup to end, whether it succeeds, fails,
-or finds nothing to read. If no lookup is due, the first pass starts without waiting.
-Once a lookup reads documents successfully, the deal's `keyInfoAt` marker prevents another automatic run.
-Startup picks up ready deals with documents and no marker. A failure does not change the marker, and
-`status --deal <deal>` reports the reason. Two PCs that start before either applies can both pay to read the
-documents. Only one completed lookup is applied, so the two reads do not add duplicate lines.
+Indexing does not start the key-information lookup or the first check. A person runs them as separate commands
+(`punchlist look up`, then `punchlist check`) until a GUI starts them. The lookup does not need a checklist.
+Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.
+A failure does not change the marker, and `status --deal <deal>` reports the reason. Two PCs that start before
+either applies can both pay to read the documents. Only one completed lookup is applied, so the two reads do not
+add duplicate lines.
 
-The first pass checks a deal's documents against the checklist once the deal's folders finish indexing. A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding (with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and `checkAll` in `src/backend/ai.ts`).
+The first check (`punchlist check`) checks a deal's documents against the checklist.
+A person can ask for another check, either quick or deep. Each item comes out as satisfied, a finding
+(with a source that opens), a gap, or not settled, and a run never stops to ask anything (`firstPass` and
+`checkAll` in `src/backend/ai.ts`).
 
 The fast model leads every check but a deep one.
 In a first pass, a quick check, or a check of what was left out, the fast model looks at a settled item against
