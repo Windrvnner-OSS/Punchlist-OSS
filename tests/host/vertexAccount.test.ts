@@ -355,3 +355,11 @@ it('shortens its own doubling wait by the shared random 0 to 25%, but not a wait
   expect(accountRetryWait(named, 1)).toBe(2000);
   vi.restoreAllMocks();
 });
+
+it('keeps what a 200 reply that is not JSON said, with the request secrets removed', async () => {
+  const proxyPage = () => new Response('offline good-code', { status: 200 });
+  const { approve, signin } = setup({ codeReply: proxyPage });
+  const result = JSON.stringify(await signin.complete!((await approve()).href));
+  expect(result).toContain('not JSON');
+  expect(result).not.toContain('good-code');
+});

@@ -9,7 +9,7 @@ import { accessToken, accountAccessError } from './accessToken';
 import { noted } from '../ports/errorNotes';
 import { RefreshUnavailable, type AccountFlow } from './accountHost';
 import {
-  authorize, exchange, jsonOrText, nonce, refusalCode, refreshSignal, refusedReply, refusedRequest,
+  authorize, exchange, jsonOrText, parsedReply, nonce, refusalCode, refreshSignal, refusedReply, refusedRequest,
   takeTurn, type BrowserSignIn, type OAuthOptions,
 } from './oauth';
 
@@ -168,7 +168,18 @@ async function sendTokenRequest(
     throw new RefreshUnavailable(
       refusedRequest('The account sign-in service answered', reply.status, raw, tokenRequestSecrets(form)));
   }
-  return { ok: reply.ok, status: reply.status, read: jsonOrText(raw), headers: reply.headers, form };
+  // A 200 reply that is not JSON (a proxy's page) keeps its parse failure, redacted, like any failed exchange.
+  const read = reply.ok ? okReply(raw, form, interrupted) : jsonOrText(raw);
+  return { ok: reply.ok, status: reply.status, read, headers: reply.headers, form };
+}
+
+/** The JSON of a 200 reply; text that is not JSON ends the request through `interrupted`, its secrets removed. */
+function okReply(raw: string, form: Record<string, string>, interrupted: (error?: unknown) => never): unknown {
+  try {
+    return parsedReply<unknown>(raw, 'The account sign-in service', tokenRequestSecrets(form));
+  } catch (error) {
+    return interrupted(error);
+  }
 }
 
 /**
