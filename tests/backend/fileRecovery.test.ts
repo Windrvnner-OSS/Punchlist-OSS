@@ -5,12 +5,16 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { withFileRecovery, isFileMissing } from '../../src/backend/fileRecovery';
 import { northStandIn } from './northStandIn';
 import { Mem } from './reviewKit';
+import { errorText } from '../../src/domain/result';
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
 const id = (n: number) => `doc_${String(n).padStart(24, '0')}`;
 const doc = (n: number) => ({
   docId: id(n), name: `Doc ${n}.pdf`, read: () => new TextEncoder().encode(`%PDF-1.7 ${n}`),
+  source: { from: { dealId: 'd1' }, docId: id(n) },
 });
+/** what can be read again now: the documents by id; a document not listed is gone from its folder */
+const readable = new Map<string, ReturnType<typeof doc>>();
 let close: (() => Promise<void>) | undefined;
 afterEach(async () => { await close?.(); close = undefined; });
 
@@ -22,6 +26,13 @@ async function setUp() {
     sleep: async () => {}, pollMs: 1,
   });
   const keeper = new StoreKeeper(raw, new Mem(), { recheckMs: 0 });
+  readable.clear();
+  for (const n of [1, 2, 3]) readable.set(id(n), doc(n));
+  keeper.reread = async ({ docId }) => {
+    const found = readable.get(docId);
+    if (!found) throw new Error('the folder is gone');
+    return found;
+  };
   return { north, raw, keeper, svc: withFileRecovery(raw, keeper) };
 }
 const lose = (north: Awaited<ReturnType<typeof setUp>>['north'], fileId: string) => north.files.delete(fileId);
@@ -64,19 +75,29 @@ describe('a file North no longer holds is uploaded again', () => {
       .rejects.toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
   });
 
-  it('a document that cannot be read raises that error with North\'s answer as its cause', async () => {
+  it('a document that cannot be read raises that error, with North\'s answer in the failure', async () => {
     const { north, keeper, svc } = await setUp();
-    let readable = true;
-    const { [id(1)]: old } = await keeper.ensure([{ ...doc(1), read: () => {
-      if (!readable) throw new Error('staged copy is gone');
-      return new Uint8Array([1]);
-    } }]);
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
-    readable = false;
+    readable.delete(id(1));
     const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
-    expect(error).toMatchObject({ message: expect.stringContaining('staged copy is gone') });
-    expect((error as Error).message).toContain('FILE_NOT_FOUND');            // what North had said stays in the text
-    expect(((error as Error).cause as Error).message).toContain('staged copy is gone');
+    expect(error).toBeInstanceOf(AggregateError);
+    expect(errorText(error)).toContain('the folder is gone');
+    expect(errorText(error)).toContain('FILE_NOT_FOUND');                    // what North had said is kept
+  });
+
+  it('a call that fails again keeps the first refusal beside the last error, with its status and code', async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    north.faults.push(
+      { path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'First refusal.' },
+      { path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'Second refusal.' },
+    );
+    const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
+    expect(error).toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
+    expect(errorText(error)).toContain('First refusal.');
+    expect(errorText(error)).toContain('Second refusal.');
   });
 
   it('repeats only once: a second miss is raised', async () => {

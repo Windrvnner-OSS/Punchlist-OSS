@@ -1,11 +1,9 @@
 /**
  * A call that sends files can reach the model service after the service took one of them out of its store (the store
  * holds a limited number, and the one used longest ago goes first). The file is still in the deal's folders, so the
- * app uploads it again and repeats the call once (#411). Nothing is deleted to make room. A conversation transcript is
- * the agent's own file and is put back by the agent (agentTalk.ts).
+ * app uploads it again from where it came from and repeats the call once (#411). Nothing is deleted to make room.
  */
-import { chained } from '../domain/errors';
-import { errorText } from '../domain/result';
+import { copiedFields } from '../domain/errors';
 import type { ModelService } from './service';
 import type { StoreKeeper } from './storeKeeper';
 
@@ -13,6 +11,13 @@ import type { StoreKeeper } from './storeKeeper';
 export function isFileMissing(error: unknown): boolean {
   const { status, northCode } = (error ?? {}) as { status?: number; northCode?: unknown };
   return status === 404 && typeof northCode === 'string' && /FILE/.test(northCode);
+}
+
+/** The error that ends the call (its status and code kept) with the first refusal beside it, so neither is lost. */
+function alongside(what: string, first: unknown, last: unknown): Error {
+  const { northCode } = (last ?? {}) as { northCode?: unknown };
+  const kept = { ...copiedFields(last), ...(northCode === undefined ? {} : { northCode }) };
+  return Object.assign(new AggregateError([first], what, { cause: last }), kept);
 }
 
 type Files = { files?: string[]; model: string };
@@ -28,15 +33,16 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
       try {
         restored = await keeper.restore(input.files, input.model);
       } catch (restoreError) {
-        throw chained(
-          `${(restoreError as Error).message} (the file could not be uploaded again after: ${errorText(error)})`,
-          restoreError,
-        );
+        throw alongside('The file the service lost could not be uploaded again', error, restoreError);
       }
       const files = input.files.map((id) => restored.get(id) ?? id);
       // nothing to put back (the lost file is not a document of the store): the service's own answer stands
       if (files.every((id, i) => id === input.files![i])) throw error;
-      return run({ ...input, files });
+      try {
+        return await run({ ...input, files });
+      } catch (second) {
+        throw alongside('The call failed again after the file was uploaded again', error, second);
+      }
     }
   }
   return new Proxy(service, {
