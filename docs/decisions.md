@@ -788,7 +788,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   from the compacted research summary. (#1667, #1144)
 - A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
   line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
-  under a random code (#1162, #1667).
+  under a random code, except when the text contains its own end line: that record is fenced by a generated code
+  with the id as its label, and the text is never changed (#1162, #1667).
 - A model reply naming an id it was not shown, or one that must name a question and names none, is a failed
   reply and is asked again with the first request, and the new request quotes what it named and tells it to name only
   the ids on the lines that open and close each item, whatever the number of items (#1105, #1162, #1665). In a chat, the

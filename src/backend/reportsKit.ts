@@ -2,7 +2,7 @@
  * What the backend gives the third-party reports sweep (reports.ts): the deal's findings as the sweep compares a report
  * with them, the writes it makes to them, the documents it may read, and when it runs.
  */
-import { noted } from '../ports/errorNotes';
+import { noted, notedFailure } from '../ports/errorNotes';
 import { chained } from '../domain/errors';
 import { TIMER_MAX } from '../control';
 import { citedParagraphsFromModel, renderPieces, sourcePlaceKey, stripMarkers } from '../domain/cite';
@@ -189,7 +189,7 @@ export async function raiseFinding(w: FindingWrites, dealId: string, id: string,
   };
   const index = { dealId, add: [{ kind: 'finding' as const, id }] };
   const writes = [{ kind: 'finding' as const, id, data, expectedRev: null }];
-  const wrote = await settled(() => w.repo.transaction({ writes, index }));
+  const wrote = notedFailure(await settled(() => w.repo.transaction({ writes, index })), `writing finding ${id}`);
   if (!wrote.ok) return false;
   w.announce?.('finding', id);
   return true;
@@ -210,7 +210,7 @@ export async function citeFinding(
   w: FindingWrites, id: string, add: Source[], takenBy?: { itemId: string },
 ): Promise<boolean> {
   for (let again = 0; again < 2; again++) {
-    const r = await settled(() => w.repo.get('finding', id));
+    const r = notedFailure(await settled(() => w.repo.get('finding', id)), `reading finding ${id} to cite it`);
     if (!r.ok) return false;
     if (!r.value) return !takenBy;             // gone: nothing to add to, and nothing for an item to take
     if (r.value.conflict?.length) return false;
@@ -236,6 +236,7 @@ export async function citeFinding(
     const data = { ...d, ...taking, sources: [...had, ...fresh], updatedAt: w.clock() };
     const write = { kind: 'finding' as const, id, data, expectedRev: r.value.rev, keepsSchema: true };
     const wrote = await settled(() => w.repo.transaction({ writes: [write] }));
+    if (!wrote.ok && wrote.error.kind !== 'conflict') notedFailure(wrote, `citing finding ${id}`);
     if (wrote.ok) {
       w.announce?.('finding', id);
       return true;

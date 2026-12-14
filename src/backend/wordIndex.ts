@@ -62,9 +62,10 @@ export class WordTally {
       this.length++;
     }
     const { titleWords } = control.limits;
+    if (this.title.length >= titleWords) return;
     // The title comes from the same words when `first` is the text itself (#2275).
     const titleSource = first === text ? words : indexWords(first);
-    for (const w of this.title.length < titleWords ? titleSource : []) {
+    for (const w of titleSource) {
       if (this.title.length >= titleWords) break;
       if (!this.title.includes(w)) this.title.push(w);
     }
