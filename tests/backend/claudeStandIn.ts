@@ -8,9 +8,17 @@ export interface Reply {
   status?: number;
   body?: unknown;
   stop?: string;
+  /** `stop_details` of the reply, such as a refusal's category */
+  stopDetails?: Record<string, unknown>;
   text?: string;
   down?: boolean;
   tool?: { id: string; name: string; input: Record<string, unknown> };
+  /** a streamed reply ends with this `error` event after its first delta (HTTP status stays 200) */
+  streamError?: { type: string; message: string };
+  /** a streamed reply's body is lost after its first delta */
+  dropAfterDelta?: boolean;
+  /** a streamed reply ends cleanly after its first delta, without message_stop */
+  endEarly?: boolean;
 }
 
 interface Options {
@@ -21,7 +29,8 @@ interface Options {
 }
 
 type Message = Anthropic.MessageParam;
-type MessagesRequest = Anthropic.MessageCreateParamsNonStreaming & Record<string, unknown>;
+type MessagesRequest =
+  Omit<Anthropic.MessageCreateParamsNonStreaming, 'stream'> & { stream?: boolean } & Record<string, unknown>;
 type StoredFile = { name: string; type: string; text: string };
 
 const CREATED_AT = '2026-11-14T00:00:00Z';
@@ -79,14 +88,66 @@ function replyTo(input: MessagesRequest, files: Map<string, StoredFile>, options
   return options.answer?.(readTurn(input, files)) ?? options.replies?.shift() ?? {};
 }
 
-function messageResponse(reply: Reply) {
-  if (reply.status) return json(reply.body ?? claudeErrorBody('invalid_request_error', 'bad'), reply.status);
-  const content = reply.tool ? [{ type: 'tool_use', ...reply.tool }] : [{ type: 'text', text: reply.text ?? 'ok' }];
-  return json({
-    id: 'msg_1', type: 'message', role: 'assistant', model: 'x', content,
-    stop_reason: reply.stop ?? (reply.tool ? 'tool_use' : 'end_turn'),
-    usage: reply.usage === null ? undefined : { input_tokens: 10, output_tokens: 2, ...reply.usage },
+type Block = { type: string; [key: string]: unknown };
+const messageOf = (reply: Reply): {
+  id: string; type: string; role: string; model: string; content: Block[]; stop_reason: string;
+  usage?: Record<string, number | undefined>;
+} => ({
+  id: 'msg_1', type: 'message', role: 'assistant', model: 'x',
+  content: reply.tool ? [{ type: 'tool_use', ...reply.tool }] : [{ type: 'text', text: reply.text ?? 'ok' }],
+  stop_reason: reply.stop ?? (reply.tool ? 'tool_use' : 'end_turn'),
+  usage: reply.usage === null ? undefined : { input_tokens: 10, output_tokens: 2, ...reply.usage },
+});
+
+const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+
+/** The events of Anthropic's streaming page, in its order; usage starts in message_start, ends in message_delta. */
+function streamEvents(reply: Reply): { first: string; rest: string } {
+  const message = messageOf(reply);
+  const { usage, ...start } = message;
+  const opening: Block = reply.tool ? { type: 'tool_use', ...reply.tool, input: {} } : { type: 'text', text: '' };
+  const delta: Block = reply.tool
+    ? { type: 'input_json_delta', partial_json: JSON.stringify(reply.tool.input) }
+    : { type: 'text_delta', text: reply.text ?? 'ok' };
+  const first = event('message_start', {
+    type: 'message_start', message: { ...start, content: [], stop_reason: null, ...(usage ? { usage } : {}) },
+  }) + event('content_block_start', { type: 'content_block_start', index: 0, content_block: opening })
+    + event('ping', { type: 'ping' })
+    + event('content_block_delta', { type: 'content_block_delta', index: 0, delta });
+  const rest = reply.streamError
+    ? event('error', { type: 'error', error: reply.streamError })
+    : event('content_block_stop', { type: 'content_block_stop', index: 0 })
+      + event('message_delta', {
+        type: 'message_delta',
+        delta: {
+          stop_reason: message.stop_reason, stop_sequence: null,
+          ...(reply.stopDetails ? { stop_details: reply.stopDetails } : {}),
+        },
+        usage: { ...usage, output_tokens: usage?.output_tokens ?? 0 },
+      }) + event('message_stop', { type: 'message_stop' });
+  return { first, rest };
+}
+
+function streamResponse(reply: Reply): Response {
+  const { first, rest } = streamEvents(reply);
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(first));
+      if (reply.dropAfterDelta) {
+        controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }));
+        return;
+      }
+      if (!reply.endEarly) controller.enqueue(encoder.encode(rest));
+      controller.close();
+    },
   });
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } });
+}
+
+function messageResponse(reply: Reply, streaming: boolean) {
+  if (reply.status) return json(reply.body ?? claudeErrorBody('invalid_request_error', 'bad'), reply.status);
+  return streaming ? streamResponse(reply) : json(messageOf(reply));
 }
 
 function fileDescription(id: string, file: StoredFile, size = 1) {
@@ -130,7 +191,7 @@ export function fakeApi(script: Reply[] | Options = []) {
       const reply = replyTo(input, files, options);
       if (reply.down) throw new TypeError('fetch failed');
       sent.push(input);
-      return messageResponse(reply);
+      return messageResponse(reply, input.stream === true);
     }
     if (path === '/v1/models') {
       const models = options.models ?? [{ id: 'claude-haiku-5-5', display_name: 'Claude Haiku 5.5' }];

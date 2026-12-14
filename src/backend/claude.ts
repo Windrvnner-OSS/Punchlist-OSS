@@ -22,10 +22,12 @@ import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
-  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
+  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retrying, retryDelayMs, retryDroppedRequest,
+  shouldRetry,
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
+import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -93,6 +95,20 @@ class RequestEnded extends Error {
   }
 }
 
+/** The stream helper rewraps every error that is not the SDK's own, keeping the original as its cause. */
+function unwrapped(error: unknown): unknown {
+  const original = error instanceof Anthropic.AnthropicError ? error.cause : undefined;
+  return original instanceof RequestEnded ? original : error;
+}
+
+/** A failure that the middleware or the stream reader has already read: the caller needs no further reading. */
+function alreadyClassified(error: unknown, secrets: string[]): ModelError | undefined {
+  if (error instanceof RequestEnded) {
+    return error.original instanceof ModelError ? error.original : unreachable(error.original);
+  }
+  return readStreamFailure(error, secrets);
+}
+
 /** Undici reports a lost response body as a terminated stream. */
 const replyDropped = (error: unknown) => error instanceof TypeError && error.message === 'terminated';
 
@@ -104,8 +120,11 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
       const secrets = requestSecrets(request.headers);
       const received = await untilAbort(signal, async () => {
         const received = await next({ ...request, signal });
+        const streaming = streamedBody(options?.body);
+        // a stream goes to the SDK as it arrives; the SDK reads it, raises its errors and keeps the connection busy
+        if (streaming && isEventStream(received)) return received;
         if (received.status === 200 && (received.body || method === 'DELETE')) {
-          return finishRead(received, secrets, method === 'DELETE');
+          return finishRead(received, secrets, method === 'DELETE', streaming);
         }
         return received;
       });
@@ -168,7 +187,9 @@ async function sdkReply(
 
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
  * the complete response. */
-async function finishRead(response: Response, secrets: string[], deleting: boolean): Promise<Response> {
+async function finishRead(
+  response: Response, secrets: string[], deleting: boolean, streaming: boolean,
+): Promise<Response> {
   let body: ArrayBuffer;
   try {
     body = await response.arrayBuffer();
@@ -180,11 +201,19 @@ async function finishRead(response: Response, secrets: string[], deleting: boole
   const text = new TextDecoder().decode(body);
   try {
     readJsonBody(text, secrets, deleting ? response : undefined);
+    // a streamed request answered with a document (a proxy's) is refused with its text, which the SDK could not read
+    if (streaming) {
+      const said = withoutSecrets(text, secrets);
+      throw new ModelError(said, said);
+    }
   } catch (error) {
     throw requestEnded(error);
   }
   return new Response(body, response);
 }
+
+/** The request asked for a streamed reply. */
+const streamedBody = (body: unknown): boolean => (body as { stream?: unknown } | null | undefined)?.stream === true;
 
 /** Settle the attempt at its deadline even if the fetch has not reacted to its abort signal yet. */
 function untilAbort<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
@@ -270,8 +299,8 @@ async function listedModels(
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
-  // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
-  // without streaming (unset, it refuses a reply that could take longer than ten minutes)
+  // the client's timeout is the control file's, as on the other connectors; every reply is streamed, as the spec
+  // advises for a large limits.outputTokens, and the timeout still bounds one request, reply included
   const timeout = o.timeoutMs ?? control.timings.modelCall;
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   let client: Anthropic | null = null, clientKey = '';
@@ -286,7 +315,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function clientFor(key: string): Anthropic {
     if (!client || key !== clientKey) {
       client = new Anthropic({
-        apiKey: key, authToken: null, maxRetries, timeout,
+        apiKey: key, authToken: null, maxRetries, timeout, logger: redactedLogger([key]),
         middleware: [requestRetries(timeout, maxRetries)], ...(o.fetch ? { fetch: o.fetch } : {}),
       });
       clientKey = key;
@@ -307,8 +336,21 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       }
     }
   }
+  // The direct service streams every reply (spec: long replies and long requests); the cloud transports answer whole.
+  // The SDK does not retry a failure after the stream began, so it is asked again here, up to limits.aiRetries, as the
+  // SDK does for a failure before the reply: a busy event, a lost body, a stream that ended early. Spent, it is
+  // `unreachable`, which the app's own retry policy leaves alone.
+  const streamed = (input: Anthropic.MessageCreateParamsNonStreaming) => retrying<Anthropic.Message>(async () => {
+    try {
+      return { kind: 'done', value: await call((c) => c.messages.stream(input).finalMessage(), true, input.model) };
+    } catch (error) {
+      const lost = readStreamFailure(unwrapped(error), [clientKey]);
+      if (lost?.code !== 'unreachable') throw error;
+      return { kind: 'busy', error: lost, secrets: [clientKey] };
+    }
+  }, { provider: 'claude', model: input.model, tries: maxRetries, firstMs: control.timings.aiRetryWait });
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input), true, input.model);
+    o.transport ? o.transport.messages(input) : streamed(input);
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),
@@ -339,11 +381,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens); a reply cut off at the one throws with
   // `code: 'cutoff'`, a request refused as longer than the other with `code: 'toolong'`, so the backend asks about less (limits.ts)
   const sizes = modelLimits(pick);
-  const failed = (e: unknown, upload = false): never => {
-    if (e instanceof RequestEnded) {
-      if (e.original instanceof ModelError) throw e.original;
-      throw unreachable(e.original);
-    }
+  const failed = (thrown: unknown, upload = false): never => {
+    const e = unwrapped(thrown);
+    const known = alreadyClassified(e, [clientKey]);
+    if (known) throw known;
     if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(e);
     if (e instanceof Anthropic.APIError) {
       const error = classify({
