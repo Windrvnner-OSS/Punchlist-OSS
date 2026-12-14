@@ -922,11 +922,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   address through `login --callback` (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
-- Decision: The direct Claude connector streams every reply (`messages.stream`, assembled by the SDK) and reads an
-  `error` event after the stream's 200 by its type: `overloaded_error`, `api_error`, `rate_limit_error` and
-  `timeout_error` are retried inside the SDK's one retry budget (`limits.aiRetries`), as is a stream that ends before
-  `message_stop`, then are `unreachable`; any other type is a refusal that keeps the provider's text. A 200 that is not
-  a stream is refused with its text. Bedrock and Vertex answer whole.
+- Decision: The direct Claude connector streams every reply (`messages.stream`, assembled by the SDK). Anthropic's SDK
+  does not retry a failure after the stream began, so a busy `error` event, a lost body or a stream that ends early is
+  a failure the retry policy every AI call has (`src/backend/retry.ts`) asks again quietly, up to `limits.aiRetries`,
+  and shows only when those are used up. Any other `error` event is a refusal. Each keeps the provider's type and text.
+  Bedrock and Vertex answer whole.
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).

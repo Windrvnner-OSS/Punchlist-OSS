@@ -25,7 +25,7 @@ import {
   unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
-import { readStreamFailure, retryableFault, streamFault } from './claudeStream';
+import { isEventStream, readStreamFailure } from './claudeStream';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -118,8 +118,11 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
       const secrets = requestSecrets(request.headers);
       const received = await untilAbort(signal, async () => {
         const received = await next({ ...request, signal });
+        const streaming = streamedBody(options?.body);
+        // a stream goes to the SDK as it arrives; the SDK reads it, raises its errors and keeps the connection busy
+        if (streaming && isEventStream(received)) return received;
         if (received.status === 200 && (received.body || method === 'DELETE')) {
-          return finishRead(received, secrets, method === 'DELETE', streamedBody(options?.body));
+          return finishRead(received, secrets, method === 'DELETE', streaming);
         }
         return received;
       });
@@ -130,7 +133,7 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
       return response;
     } catch (error) {
       if (error instanceof RequestEnded) throw error;
-      if (!signal.aborted && (retryableFault(error) || retryDroppedRequest(error, method, inference))) throw error;
+      if (!signal.aborted && retryDroppedRequest(error, method, inference)) throw error;
       throw requestEnded(error);
     }
   }, maxRetries, timeoutMs);
@@ -191,10 +194,11 @@ async function finishRead(
     const cause = error instanceof Error ? error : new Error(String(error));
     throw new Anthropic.APIConnectionError({ cause });
   }
-  if (streaming) return readStream(body, response, secrets);
   const text = new TextDecoder().decode(body);
   try {
     readJsonBody(text, secrets, deleting ? response : undefined);
+    // a streamed request answered with a document (a proxy's) is refused with its text, which the SDK could not read
+    if (streaming) throw new ModelError(withoutSecrets(text, secrets), text);
   } catch (error) {
     throw requestEnded(error);
   }
@@ -203,17 +207,6 @@ async function finishRead(
 
 /** The request asked for a streamed reply. */
 const streamedBody = (body: unknown): boolean => (body as { stream?: unknown } | null | undefined)?.stream === true;
-
-/**
- * A streamed reply is read whole inside the attempt, so a busy `error` event, a stream that ends before
- * `message_stop`, and a lost body all go through the SDK's one retry budget. A reply that is not a stream is refused.
- */
-async function readStream(body: ArrayBuffer, response: Response, secrets: string[]): Promise<Response> {
-  const fault = await streamFault(body, response, secrets);
-  if (fault instanceof ModelError) throw requestEnded(fault);
-  if (fault) throw new Anthropic.APIConnectionError({ cause: fault });
-  return new Response(body, response);
-}
 
 /** Settle the attempt at its deadline even if the fetch has not reacted to its abort signal yet. */
 function untilAbort<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {

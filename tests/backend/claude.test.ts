@@ -282,7 +282,9 @@ describe('request retries', () => {
   const question = { model: 'fast', prompt: 'What ratio?' };
   const dropped = (code: string) => new TypeError('fetch failed', { cause: { code } });
 
-  it.each(DROP_PHASES)('retries a Messages POST when the reply drops %s', async (phase) => {
+  // a streamed reply that drops in its body is the SDK stream helper's to raise (claudeStreaming.test.ts)
+  it('retries a Messages POST when the reply drops before its headers', async () => {
+    const phase = 'before headers';
     const api = fakeApi();
     let posts = 0;
     const service = svc(api, {
@@ -302,7 +304,7 @@ describe('request retries', () => {
     const service = svc(api, {
       fetch: async (url, init) => {
         posts++;
-        return dropReply('in the body', await api.fetch(url, init));
+        return dropReply('before headers', await api.fetch(url, init));
       },
     });
     await expect(service.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
