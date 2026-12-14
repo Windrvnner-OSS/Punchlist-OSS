@@ -931,6 +931,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   does not retry a failure after the stream began, so a busy `error` event, a lost body or a stream that ends early is
   a failure the retry policy every AI call has (`src/backend/retry.ts`) asks again quietly, up to `limits.aiRetries`,
   and shows only when those are used up. Any other `error` event is a refusal. Each keeps the provider's type and text.
+  Two budgets, each `limits.aiRetries`: the SDK's for a request that fails before the reply starts, and the retry
+  policy's for a failure after it starts, as Codex CLI keeps `request_max_retries` and `stream_max_retries` apart.
   Bedrock and Vertex answer whole.
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
