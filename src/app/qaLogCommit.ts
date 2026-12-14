@@ -1,4 +1,5 @@
 import type { QaLog, Question, UnreadLogRow } from '../domain/model';
+import { control } from '../control';
 import { qaLogPath } from '../domain/qaLogPath';
 import { errorText, fail, ok, type Result } from '../domain/result';
 import type { LogWrite } from '../domain/logWrite';
@@ -94,11 +95,18 @@ export function lastLogWrite(
   };
 }
 
-/** The workbook a .csv log was saved as becomes the deal's log; the workbook is on disk whatever this returns. */
+/**
+ * The workbook a .csv log was saved as becomes the deal's log. The workbook is on disk whatever this returns, so a
+ * revision conflict is planned again; any other refusal names the workbook the update went to.
+ */
 async function moveToWorkbook(
   store: Store, dealId: string, log: QaLog, file: string,
 ): Promise<Result<QaLog>> {
-  const moved = await store.dispatch(MoveQaLogFile, { dealId, name: log.name, file }, { quiet: true });
+  const input = { dealId, name: log.name, from: log.file, file };
+  let moved = await store.dispatch(MoveQaLogFile, input, { quiet: true });
+  for (let again = 1; again < control.limits.recordTries && !moved.ok && moved.error.kind === 'conflict'; again++) {
+    moved = await store.dispatch(MoveQaLogFile, input, { quiet: true });
+  }
   if (!moved.ok) return fail({ ...moved.error, message: `The update was saved as ${file}, but the deal still ` +
     `points to ${log.file}: ${errorText(moved.error)}` });
   const now = store.get().deals[dealId]?.qaLogs.find((candidate) => candidate.name === log.name);

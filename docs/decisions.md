@@ -191,7 +191,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   .csv Q&A log is made on the CSV's cells in memory and saved as a new `<name>.xlsx` beside it (the first free name);
   the CSV is left as it is, is named as the update's archive copy, and the deal's log is the workbook from then on.
   The workbook is read back and must hold the CSV's cells with the update made and nothing else, else nothing is
-  saved. An update with nothing to write converts nothing. Reading a CSV is unchanged.
+  saved: a cell the workbook cannot hold exactly (a CR LF line break inside a cell, say) refuses the update, naming the
+  cell. An update with nothing to write converts nothing. Reading a CSV is unchanged.
 - Decision: In a CSV file a quote opens a quoted cell only at the start of the cell, or as the second quote of a doubled
   one. Anywhere else it is cell text, as in 12" pipe. The reader follows this one rule.
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is

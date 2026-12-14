@@ -241,13 +241,21 @@ async function writeLogFile(
     .catch((error: unknown): WriteResult & { retryTake?: true } =>
       ({ ...fail({ kind: 'failed', message: errorText(error), cause: error }), stamp: saved.stamp }));
   const moved = written.value.file ? { moved: true as const } : {};
-  const now = written.value.file ? logOf(store, dealId) : current() ? log : undefined;
-  if (!finished.ok && finished.retryTake && tries > 1 && now && !store.quiescing) {
-    // A .csv log saved as a workbook is retried on the workbook, never saved a second time.
-    const again = await writeLogFile(store, dealId, place, files, now, tries - 1, saved.archive ? saved : undefined);
+  const next = retryTarget(store, dealId, log, written.value.file, current);
+  if (!finished.ok && finished.retryTake && tries > 1 && next && !store.quiescing) {
+    const again = await writeLogFile(store, dealId, place, files, next, tries - 1, saved.archive ? saved : undefined);
     return { ...again, ...moved };
   }
   return { ...finished, stamp: finished.stamp ?? saved.stamp, retainedRetryAfter, ...moved };
+}
+
+/**
+ * The log a retried take runs against: the one just written to. A .csv log saved as a workbook (`file`) is retried
+ * on the workbook, so it is never saved a second time.
+ */
+function retryTarget(store: Store, dealId: string, log: QaLog, file: string | undefined, current: () => boolean) {
+  if (file) return logOf(store, dealId);
+  return current() ? log : undefined;
 }
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;

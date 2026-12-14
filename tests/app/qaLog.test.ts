@@ -4,7 +4,7 @@ import { chained } from '../../src/domain/errors';
 import { describe, it, expect } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
-import { KeepQaLog, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
+import { KeepQaLog, MoveQaLogFile, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaChanged } from '../../src/app/state';
 import { entriesOf } from '../../src/app/commands/keptVersions';
@@ -445,4 +445,38 @@ it('keeps a binary Excel import ineligible for log adoption', async () => {
   expect(logChoice(store, dealId, path)).toBeNull();
   await expect(keepImportedLog(store, dealId, { ...importedLog, path })).resolves.toMatchObject({ ok: true });
   expect(logOf(store, dealId)).toBeUndefined();
+});
+
+describe('MoveQaLogFile, the relink after a .csv log was saved as a workbook', () => {
+  const move = (dealId: string, over: Partial<Parameters<typeof MoveQaLogFile.plan>[1]> = {}) => ({
+    dealId, name: 'Lender A Q&A', from: 'Lender A Q&A.xlsx', file: 'Lender A Q&A (2).xlsx', ...over,
+  });
+  it('points the log at the workbook and keeps its layout and history', async () => {
+    const { f } = files();
+    const { store, dealId } = await make(f);
+    const had = store.get().deals[dealId].qaLogs[0];
+    expectOk(await store.dispatch(MoveQaLogFile, move(dealId)));
+    expect(store.get().deals[dealId].qaLogs[0]).toMatchObject({ ...had, file: 'Lender A Q&A (2).xlsx' });
+  });
+  it('is refused when the log was linked to another file meanwhile or has no such name', async () => {
+    const { f } = files();
+    const { store, dealId } = await make(f);
+    const meanwhile = await store.dispatch(MoveQaLogFile, move(dealId, { from: 'Other.csv' }));
+    expect(!meanwhile.ok && meanwhile.error.message).toBe('The linked Q&A log changed');
+    const unknown = await store.dispatch(MoveQaLogFile, move(dealId, { name: 'No such log' }));
+    expect(!unknown.ok && unknown.error.kind).toBe('notFound');
+  });
+  it('is refused when another deal already uses the workbook', async () => {
+    const { f } = files();
+    const { store, dealId } = await make(f);
+    await store.dispatch(CreateDeal, { name: 'Contoso', folders: [] });
+    const other = Object.keys(store.get().deals).find((id) => id !== dealId)!;
+    await store.loadDeal(other);
+    expectOk(await keepImportedLog(store, other, {
+      path: 'X:\\Deals\\Proseware\\Q&A\\Lender A Q&A (2).xlsx', sheet: 'Log', headerRow: 1, columns,
+      mapping: suggestMapping(columns), make: true, rows: LOG,
+    }));
+    const taken = await store.dispatch(MoveQaLogFile, move(dealId));
+    expect(!taken.ok && taken.error.message).toMatch(/already uses “Lender A Q&A \(2\).xlsx”/);
+  });
 });
