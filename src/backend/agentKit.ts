@@ -203,11 +203,8 @@ export interface AgentKit {
   rules: string;
   now(): number;
 }
-/**
- * how the chat agent calls its tools: the JSON block in the reply, tool calls with results as a message, or tool calls
- * and tool results
- */
-export type ToolMode = 'inline' | 'hybrid' | 'native';
+/** how the chat agent calls its tools: the JSON block in the reply, or tool calls and tool results */
+export type ToolMode = 'inline' | 'native';
 export interface AgentOptions {
   /** about how many turns the main session takes before it is asked to answer with what it has (25) */
   turns?: number;

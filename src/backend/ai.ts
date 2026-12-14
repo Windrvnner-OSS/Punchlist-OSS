@@ -595,7 +595,7 @@ async function readCorrection(
   return replyCorrection(prompt, previous, said);
 }
 
-/** North can refuse a native tool result with a 500 even after the connector's busy retries (#1886). */
+/** A service can refuse a native tool result, North with a 500 even after the connector's busy retries. */
 function refusesToolMode(error: unknown, hasResults: boolean): boolean {
   const { code, status } = (error ?? {}) as { code?: string; status?: number };
   if (code === 'unreachable') return hasResults && status === 500 && !quotaFailure(error);
@@ -1363,7 +1363,7 @@ export function nodeAi(o: AiOptions) {
   const talkJson = reviewedCall(async (input: Talk, keys: string[], shape: string): Promise<Talked> => {
     const r = await converseWhole(input, keys);
     // the model took tool results: an earlier passing 500 is forgotten
-    if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);
+    if (input.results?.length) doubted.delete(`${input.model}\ninline`);
     await refuseUnusable(r, input, keys);
     const got = replyOf(r, keys);
     const empty = !String(r.text ?? '').trim();

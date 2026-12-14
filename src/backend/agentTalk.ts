@@ -64,7 +64,7 @@ export interface Turn {
   docLine(sent: Sent): string;
   /** the system prompt with the tools as JSON blocks, and what a reply must hold */
   system: string;
-  /** the system prompt of a native or hybrid turn, and the tools as the service's own function tools */
+  /** the system prompt of a native turn, and the tools as the service's own function tools */
   native: string;
   specs: ToolSpec[];
   keys: string[];
@@ -426,13 +426,14 @@ export class KeptConversation {
       this.release();
       return this.ask(turn, tried);
     }
-    // tool results refused: sent as a message, in the same conversation. A 500 may be a passing error rather than a
-    // refusal (North answers both with one), so it moves this answer to hybrid, and the model for the run only when it
-    // comes again before the model has taken tool results
+    // tool results refused: the JSON block in the reply, in a new conversation. A 500 may be a passing error rather
+    // than a refusal (North answers both with one), so it moves this answer to the reply text, and the model for the
+    // run only when it comes again before the model has taken tool results
     if (code === 'tools' && hadResults) {
       const sure = [400, 422].includes((error as { status?: number })?.status as number);
-      this.mode = 'hybrid';
+      this.mode = 'inline';
       kit.steppedDown?.(question.model, this.mode, sure);
+      this.release();
       return this.ask(turn, tried + 1);   // the turn's try in the conversation
     }
     if (code === 'tools' && this.mode !== 'inline') {

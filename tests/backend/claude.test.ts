@@ -11,7 +11,7 @@ import { commentWorkbook } from './fixtures/commentWorkbook';
 import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
-import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
+import { agentReply, answerOn, AGENT_ANSWER, SEARCH_RESULT } from './connectorAgentKit';
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
 import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
 
@@ -154,7 +154,7 @@ describe('the Claude chat agent', () => {
     } });
   }
 
-  it.each(['inline', 'hybrid', 'native'] as const)(
+  it.each(['inline', 'native'] as const)(
     'answers in %s mode by reading the attached PDF after a tool search',
     async (mode) => {
       const api = agentApi();
@@ -176,11 +176,6 @@ describe('the Claude chat agent', () => {
         expect(followUp?.content).toEqual(expect.arrayContaining([
           expect.objectContaining({ type: 'text', text: expect.stringContaining(SEARCH_RESULT) }),
         ]));
-      }
-      if (mode === 'hybrid') {
-        expect(followUp?.content[0]).toEqual({
-          type: 'tool_result', tool_use_id: 'toolu_search', content: HYBRID_RESULT,
-        });
       }
       if (mode === 'inline') {
         expect(followUp?.content).not.toEqual(expect.arrayContaining([

@@ -106,7 +106,7 @@ export const inlineTools = (width: number, adding = false, idsOnly = false, work
     + 'kept.',
 ].join('\n');
 
-/** the same tools, called natively (`native` and `hybrid`): the model calls one each turn */
+/** the same tools, called natively (`native`): the model calls one each turn */
 export const nativeTools = (adding = false, idsOnly = false) => [
   `${ROLE} Each turn, call one tool: search, read, folder, brief${adding ? ', add_questions' : ''} or answer.`,
   idsOnly ? 'Put the requested ids in the "text" of your answer.' : `${CITE_RULE} ${UNIT_RULE}`,
