@@ -155,9 +155,10 @@ Every review of a pull request, by any tool, applies these as well as the prompt
 ### Provider spec
 
 - Code that calls a model provider is checked against that provider's published API reference, for each provider
-  the app supports, and the review links the pages. A spec feature the code ignores, or a fallback used where the
-  spec offers the native feature, blocks the merge. A fallback is fine where the spec lacks the feature, with the
-  page cited. Missing live access to a service is never a reason to skip the check.
+  the app supports, and the review links the pages. Compare requests, tool calls (including parallel tool calls),
+  structured output, streaming, error and cut-off signals, and rate limits. A spec feature the code ignores, or a
+  fallback used where the spec offers the native feature, blocks the merge. A fallback is fine where the spec lacks
+  the feature, with the page cited. Missing live access to a service is never a reason to skip the check.
 
 ### Proven tools
 
@@ -166,8 +167,8 @@ Every review of a pull request, by any tool, applies these as well as the prompt
 
 ### Review table
 
-- Every review ends with a table: what the proven tool or the spec does (with its source), what our code does (with
-  file and line), and whether they match. A review without the table does not count.
+- Every review ends with a table with three columns: what the proven tool or the spec does (with its source link),
+  what our code does (file and line), and match or not. A review without the table does not count.
 
 ## Secrets and the model key
 
