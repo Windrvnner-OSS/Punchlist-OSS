@@ -89,6 +89,8 @@ it('asks Google for the sign-in, not the ChatGPT account', async () => {
   expect(link().searchParams.get('scope')).toBe('https://www.googleapis.com/auth/cloud-platform');
   expect(link().searchParams.get('code_challenge_method')).toBe('S256');
   expect(link().searchParams.has('access_type')).toBe(false);
+  // gcloud's installed-app flow defaults to prompt=consent, so Google issues a refresh token on every sign-in
+  expect(link().searchParams.get('prompt')).toBe('consent');
   expect(new URL(link().searchParams.get('redirect_uri')!).hostname).toBe('127.0.0.1');
 });
 

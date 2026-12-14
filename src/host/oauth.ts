@@ -101,8 +101,10 @@ function refusalDetail(body: unknown): string {
   const field = (name: string) => (body as Record<string, unknown> | null | undefined)?.[name];
   const error = field('error');
   const nested = typeof error === 'object' ? (error as { message?: unknown } | null)?.message : undefined;
-  const description = field('error_description') ?? nested;
-  return [refusalCode(body), typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
+  // North's error body names `error_code` and `message` instead (its token reference documents both shapes)
+  const description = field('error_description') ?? nested ?? field('message');
+  const code = refusalCode(body) ?? field('error_code');
+  return [code, typeof description === 'string' ? description : undefined].filter(Boolean).join(': ');
 }
 
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
