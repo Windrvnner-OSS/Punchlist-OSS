@@ -682,7 +682,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files.
 - On North, a file the store took out while a call still sends it is uploaded again from its document and the call
-  repeated once; the app remembers the source of its newest 2 × `limits.storedFiles` files for this. (#411)
+  repeated once. A conversation transcript the store lost is uploaded again from the conversation's text. (#411)
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
   read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
   in that deal (#1678).

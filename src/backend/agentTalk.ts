@@ -17,6 +17,7 @@ import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, typ
 import type { ModelService, ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
+import { isFileMissing } from './fileRecovery';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 
 export function conversationTools(
@@ -129,6 +130,8 @@ export class KeptConversation {
   transcript: string | undefined;
   /** whether this run has put the conversation so far in the store as a transcript */
   private kept = false;
+  /** whether the transcript was uploaded again since the last answered turn (#411) */
+  private transcriptTried = false;
   /** how much of the run's results the conversation has been told; -1 before its first turn in this run */
   private told = -1;
   /** the documents actually listed in this model context */
@@ -190,14 +193,30 @@ export class KeptConversation {
         return this.ask(turn, tried, reason, shortened || fresh);
       }
       if (turn.compact && codeOf(e) === 'toolong') throw e;
+      if (isFileMissing(e) && await this.transcriptAgain()) return this.ask(turn, tried, reason, shortened);
       return this.afterFailure(e, turn, fresh, !!message.results, tried);
     }
+  }
+
+  /**
+   * #411: the service no longer holds the transcript file (documents are put back by the service wrapper before the
+   * error gets here). The conversation's text is still in the question, so it is uploaded again; once until a turn
+   * is answered.
+   */
+  private async transcriptAgain(): Promise<boolean> {
+    const { kit, question } = this.run;
+    if (this.transcriptTried || !this.transcript || !question.transcript?.trim() || !kit.keepTranscript) return false;
+    this.transcriptTried = true;
+    this.kept = false;
+    await this.keepTranscript();
+    return this.kept;
   }
 
   private recordReply(
     talked: Talked, message: Message, fresh: boolean, now: string, system: string, preparation: Preparation,
   ): void {
     this.id = talked.conversation;
+    this.transcriptTried = false;
     const estimate = this.messageTokens(message) + (talked.extraTokens ?? 0) + (fresh ? systemTokens(system) : 0);
     this.count.record(estimate, talked.tokens);
     this.told = this.run.ledger.entries.length;

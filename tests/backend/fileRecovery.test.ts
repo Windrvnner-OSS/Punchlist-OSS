@@ -82,6 +82,7 @@ describe('a file North no longer holds is uploaded again', () => {
   it('repeats only once: a second miss is raised', async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
     const miss = { path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'File gone.' };
     north.faults.push(miss, miss, miss);
     await expect(svc.complete({ model: 'fast', prompt: 'q', files: [old] })).rejects.toMatchObject({ status: 404 });
@@ -95,72 +96,16 @@ describe('a file North no longer holds is uploaded again', () => {
   });
 });
 
-describe('a compacted agent transcript North no longer holds', () => {
-  it('is uploaded again from its text, and a removed one is forgotten', async () => {
-    const { north, svc } = await setUp();
-    const bytes = new TextEncoder().encode('earlier turns');
-    const old = await svc.upload!({ name: 'transcript-a.txt', bytes, transcript: true });
-    lose(north, old);
-    expect(await svc.complete({ model: 'fast', prompt: 'q', files: [old] })).toContain('transcript-a.txt');
-    const stored = north.files.size;
-    await svc.complete({ model: 'fast', prompt: 'q again', files: [old] });
-    expect(north.files.size).toBe(stored);
-    const dropped = await svc.upload!({ name: 'transcript-b.txt', bytes, transcript: true });
-    await svc.remove!(dropped);
-    await expect(svc.complete({ model: 'fast', prompt: 'q', files: [dropped] }))
+describe('a lost file the keeper holds no document for', () => {
+  it('is not repeated when nothing could be put back', async () => {
+    const { north, raw } = await setUp();
+    const stored = await raw.upload({ name: 'transcript.txt', bytes: new TextEncoder().encode('t'), transcript: true });
+    north.files.delete(stored);
+    const keeper = { restore: async () => new Map<string, string>() };
+    const svc = withFileRecovery(raw, keeper);
+    await expect(svc.complete({ model: 'fast', prompt: 'q', files: [stored] }))
       .rejects.toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
-  });
-});
-
-describe('a transcript that two calls lose together', () => {
-  it('is uploaded once, and the copy that replaced it is the one a removal takes out', async () => {
-    const { north, svc } = await setUp();
-    const old = await svc.upload!({ name: 'transcript-c.txt', bytes: new TextEncoder().encode('t'), transcript: true });
-    lose(north, old);
-    await Promise.all([
-      svc.complete({ model: 'fast', prompt: 'a', files: [old] }),
-      svc.complete({ model: 'fast', prompt: 'b', files: [old] }),
-    ]);
-    expect(north.files.size).toBe(1);
-    await svc.remove!(old);
-    expect(north.files.size).toBe(0);
-  });
-
-  it('is not uploaded again when it is still there and only a document was lost', async () => {
-    const { north, keeper, svc } = await setUp();
-    const bytes = new TextEncoder().encode('t');
-    const kept = await svc.upload!({ name: 'transcript-d.txt', bytes, transcript: true });
-    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
-    lose(north, old);
-    await svc.complete({ model: 'fast', prompt: 'a', files: [old, kept] });
-    expect([...north.files.values()].filter((f) => f.filename === 'transcript-d.txt')).toHaveLength(1);
-  });
-});
-
-describe('a call that lost a transcript another call has already uploaded again', () => {
-  it('repeats with the new id and uploads nothing more', async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    let slowCall = true;
-    const ids = ['X', 'Y'];
-    const missing = Object.assign(new Error('gone'), { status: 404, northCode: 'FILE_NOT_FOUND' });
-    const fake = {
-      complete: async (input: { files?: string[] }) => {
-        if (input.files?.[0] !== 'X') return 'ok';
-        if (slowCall) { slowCall = false; await held; }
-        throw missing;
-      },
-      upload: async () => ids.shift()!,
-      list: async () => [],
-      remove: async () => {},
-    };
-    const svc = withFileRecovery(fake as never, { restore: async () => new Map() });
-    await svc.upload!({ name: 't.txt', bytes: new Uint8Array([1]), transcript: true });    // gets id X
-    const slow = svc.complete({ model: 'fast', prompt: 'a', files: ['X'] });
-    await expect(svc.complete({ model: 'fast', prompt: 'b', files: ['X'] })).resolves.toBe('ok');
-    release();
-    await expect(slow).resolves.toBe('ok');
-    expect(ids).toEqual([]);                                  // exactly one more upload (Y)
+    expect(north.chats).toHaveLength(0);
   });
 });
 

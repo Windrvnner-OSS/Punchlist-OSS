@@ -92,12 +92,11 @@ export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
   private readonly encoded = new WeakMap<Kept, Kept & { text: string }>();
   /**
-   * #411: the document behind each file this process stored, kept in memory only (never in store.json), so a file the
-   * service takes out while a call still uses it is uploaded again. The newest 2 × `limit` are held.
+   * #411: the document behind each key in the store, kept in memory only (never in store.json), and the key each file
+   * id this process stored belongs to, so a file the service takes out while a call still sends it is uploaded again.
    */
-  private readonly docsByFile = new Map<string, WantedDoc>();
-  /** #411: a file's id as a caller still holds it, to the id it has after being uploaded again */
-  private readonly renamed = new Map<string, string>();
+  private readonly docsByKey = new Map<string, WantedDoc>();
+  private readonly keyOfFile = new Map<string, string>();
   private lookedAt = -Infinity;                              // when the store itself was last looked at
   private recheckMs: number;
   private queue: Promise<unknown> = Promise.resolve();
@@ -263,6 +262,7 @@ export class StoreKeeper {
       }
       uploaded.add(doc.docId);
       this.kept.set(this.key(doc), { fileId: result.fileId, usedAt: this.clock() });
+      this.remember(this.key(doc), result.fileId, doc);
       this.dirty = true;
       doc.sent?.({ ok: true });
     }
@@ -326,63 +326,39 @@ export class StoreKeeper {
       if (!uploaded.has(doc.docId)) doc.sent?.({ ok: true, reused: true });
       if (kept.usedAt !== now) this.dirty = true;
       kept.usedAt = now;
-      this.rememberDoc(kept.fileId, doc);
+      this.remember(this.key(doc), kept.fileId, doc);
       ids[doc.docId] = kept.fileId;
     }
     return ids;
   }
 
-  private rememberDoc(fileId: string, doc: WantedDoc) {
-    this.docsByFile.delete(fileId);
-    this.docsByFile.set(fileId, doc);
-    this.prune(this.docsByFile);
-  }
-
-  /** the newest twice-the-store's-limit entries stay: a call that still holds an id outlasts a full store's rotation */
-  private prune(held: Map<string, unknown>) {
-    for (const oldest of held.keys()) {
-      if (held.size <= this.limit * 2) break;
-      held.delete(oldest);
-    }
-  }
-
-  /** `old`, and the id it led to until now, lead to `fileId`; the document is held under `fileId` only */
-  private replaceId(old: string, fileId: string) {
-    const before = this.currentId(old);
-    if (before === fileId) return;
-    this.renamed.set(old, fileId);
-    this.renamed.set(before, fileId);
-    this.docsByFile.set(fileId, this.docsByFile.get(before)!);
-    this.docsByFile.delete(before);
-    this.prune(this.renamed);
-  }
-
-  private currentId(fileId: string): string {
-    const next = this.renamed.get(fileId);
-    return next === undefined ? fileId : this.currentId(next);
+  private remember(key: string, fileId: string, doc: WantedDoc) {
+    this.docsByKey.set(key, doc);
+    this.keyOfFile.set(fileId, key);
   }
 
   /**
    * #411: the service no longer holds these files, though a call still sends them. Each one this process knows the
-   * document of is found in the store again (another PC may have uploaded it) or uploaded from the document. Nothing
-   * is taken out of the store. Returns each given id's id now; an id with no known document is left out.
+   * document of is found in the store again (another call or PC may have uploaded it) or uploaded from the document.
+   * Nothing is taken out of the store. Returns each given id's id now; an id with no known document is left out.
    */
   restore(fileIds: string[], model?: string): Promise<Map<string, string>> {
     return this.serial(async () => {
-      const docs = new Map(fileIds.flatMap((id) => {
-        const doc = this.docsByFile.get(this.currentId(id));
-        return doc ? [[id, doc] as const] : [];
+      const keys = new Map(fileIds.flatMap((id) => {
+        const key = this.keyOfFile.get(id);
+        return key && this.docsByKey.has(key) ? [[id, key] as const] : [];
       }));
-      if (!docs.size) return new Map<string, string>();
+      if (!keys.size) return new Map<string, string>();
       const listed = await this.providerCall(() => this.svc.list(), model);
       const now = new Map<string, string>();
-      for (const [old, doc] of docs) {
-        const there = listed.find((f) => f.name === this.uploadName(doc));
+      for (const [old, key] of keys) {
+        const doc = this.docsByKey.get(key)!;
+        const held = this.kept.get(key)?.fileId;
+        const there = listed.find((f) => f.id === held) ?? listed.find((f) => f.name === this.uploadName(doc));
         const fileId = there?.id ?? await this.uploadAgain(doc, model);
-        this.kept.set(this.key(doc), { fileId, usedAt: this.clock() });
+        this.kept.set(key, { fileId, usedAt: this.clock() });
+        this.remember(key, fileId, doc);
         this.dirty = true;
-        this.replaceId(old, fileId);
-        this.rememberDoc(fileId, doc);
         now.set(old, fileId);
       }
       return now;

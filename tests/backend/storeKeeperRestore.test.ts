@@ -31,6 +31,17 @@ describe('a stored file the service lost is restored from its document', () => {
     expect((await keeper.restore([old])).get(old)).toBeDefined();
   });
 
+  it('can restore twice when a call sends one lost file beside one still there', async () => {
+    const { svc, keeper } = setup();
+    const ids = await keeper.ensure([doc(1), doc(2)]);
+    svc.files.delete(ids[id(1)]);
+    const both = [ids[id(1)], ids[id(2)]];
+    expect((await keeper.restore(both)).get(ids[id(2)])).toBe(ids[id(2)]);
+    const again = await keeper.restore(both);
+    expect(svc.files.has(again.get(ids[id(1)])!)).toBe(true);
+    expect(svc.uploads).toBe(3);
+  });
+
   it('follows an id through two replacements', async () => {
     const { svc, keeper } = setup();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);

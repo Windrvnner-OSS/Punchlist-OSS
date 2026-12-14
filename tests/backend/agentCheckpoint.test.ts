@@ -191,3 +191,43 @@ test('tries the transcript upload again after a failed one, not once per run', a
   }
   expect(uploads).toHaveLength(2);
 });
+
+test('uploads the conversation transcript again, once, when the service says it no longer has it (#411)', async () => {
+  const missing = Object.assign(new Error('File file_old not found.'), { status: 404, northCode: 'FILE_NOT_FOUND' });
+  const uploads: string[] = [];
+  const dropped: string[] = [];
+  const sent: string[][] = [];
+  const kit = {
+    inputLimit: () => 180_000,
+    records: () => [],
+    keepTranscript: async (text: string) => {
+      uploads.push(text);
+      return uploads.length === 1 ? 'file_old' : 'file_new';
+    },
+    drop: async (id: string) => { dropped.push(id); },
+    talk: async (input: { files?: string[] }) => {
+      sent.push(input.files ?? []);
+      if (input.files?.includes('file_old')) throw missing;
+      return { reply: { text: 'ok' }, conversation: 'c1', tokens: 10 };
+    },
+  } as unknown as AgentKit;
+  const { run, turn } = compactionRun(kit);
+  run.question.transcript = 'Person: What is the lock-up?';
+  const talk = new KeptConversation(run, () => 125_000);
+  await expect(talk.ask({ ...turn, compact: false })).resolves.toEqual({ text: 'ok' });
+  expect(uploads).toEqual(['Person: What is the lock-up?', 'Person: What is the lock-up?']);
+  expect(sent.map((files) => files.at(-1))).toEqual(['file_old', 'file_new']);
+  expect(dropped).toEqual(['file_old']);
+});
+
+test('raises the original error when the transcript is lost and the text to upload again is gone (#411)', async () => {
+  const missing = Object.assign(new Error('File file_old not found.'), { status: 404, northCode: 'FILE_NOT_FOUND' });
+  const kit = {
+    inputLimit: () => 180_000,
+    records: () => [],
+    talk: async () => { throw missing; },
+  } as unknown as AgentKit;
+  const { run, turn } = compactionRun(kit);
+  const talk = new KeptConversation(run, () => 125_000);
+  await expect(talk.ask({ ...turn, compact: false })).rejects.toBe(missing);
+});
