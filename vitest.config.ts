@@ -44,8 +44,10 @@ const serialFiles = [
   ] : []),
 ];
 // A CI shard also writes the blob its merge run reads. Asked for on the command line it would replace the reporters.
-const shardBlob = (gateDir: string) =>
-  (process.env.PUNCHLIST_SHARD_BLOB ? [['blob', { outputFile: path.join('out/blob', `${path.basename(gateDir)}.json`) }] as const] : []);
+const shardBlob = (gateDir: string) => {
+  if (!process.env.PUNCHLIST_SHARD_BLOB) return [];
+  return [['blob', { outputFile: path.join('out/blob', `${path.basename(gateDir)}.json`) }] as const];
+};
 const deadlineHooksUrl = new URL('./tests/setup/deadlineHooks.ts', import.meta.url);
 const deadlineHooks = fileURLToPath(deadlineHooksUrl).split(path.sep).join('/');
 export default defineConfig({ plugins: [{
