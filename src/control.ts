@@ -471,6 +471,8 @@ const SPEC = {
       + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5),
     openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1),
     historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1),
+    chatKeepPercent: count(40, 'Percent of a long chat, most recent first, that is sent as written when its older '
+      + 'messages are summarized (at least two messages).', 10, 50),
     describeTries: count(3,
       'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
       + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '

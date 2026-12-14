@@ -312,7 +312,7 @@ class Answering {
     research = this.run.ledger.numbered(),
   ): string {
     const { question, run } = this;
-    const earlier = history ? question.history || earlierText(this.kit, question) : '';
+    const earlier = history ? question.history || this.conversation.earlierPrompt() : '';
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
     return [
       question.about ? `${question.about}\n` : '',

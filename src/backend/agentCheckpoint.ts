@@ -19,14 +19,15 @@ const systemTokens = () => estimateTokens(withDataRule({ prompt: '', system: SYS
 
 type Summarize = (text: string) => Promise<string>;
 
+/** `system` and `kind` default to the research summary; a chat's own summary (chatSummary.ts) names its own */
 export function modelSummary(
   kit: Pick<AgentKit, 'askJson'>, model: string, shown: ReadonlySet<string>,
-  preparation = prepareSources([]),
+  preparation = prepareSources([]), system = SYSTEM, kind = 'chat compaction',
 ): Summarize {
   return async (prompt) => {
     const why: { error?: Error } = {};
     const reply = await kit.askJson({
-      kind: 'chat compaction', model, system: SYSTEM, prompt, preparation, why,
+      kind, model, system, prompt, preparation, why,
       unusable: (text) => {
         const summary = readJson(text, ['summary'])?.summary;
         if (typeof summary !== 'string' || !summary.trim()) return 'The summary was empty or not JSON.';
@@ -39,9 +40,11 @@ export function modelSummary(
   };
 }
 
-async function summarizePart(text: string, limit: number, summarize: Summarize): Promise<string> {
+export async function summarizePart(
+  text: string, limit: number, summarize: Summarize, overhead = systemTokens(),
+): Promise<string> {
   const prompt = asData(text);
-  if (estimateTokens(prompt) + systemTokens() <= limit) {
+  if (estimateTokens(prompt) + overhead <= limit) {
     try {
       return await summarize(prompt);
     } catch (error) {
@@ -51,8 +54,8 @@ async function summarizePart(text: string, limit: number, summarize: Summarize):
   }
   const middle = Math.floor(text.length / 2);
   if (!middle) throw new Error('The summary request cannot fit within the input limit.');
-  const left = await summarizePart(text.slice(0, middle), limit, summarize);
-  const right = await summarizePart(text.slice(middle), limit, summarize);
+  const left = await summarizePart(text.slice(0, middle), limit, summarize, overhead);
+  const right = await summarizePart(text.slice(middle), limit, summarize, overhead);
   return `${left}\n${right}`;
 }
 

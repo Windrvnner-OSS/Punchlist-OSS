@@ -928,6 +928,59 @@ describe('a kept conversation', () => {
     expect(s.turns[0].prompt).toContain('Person: Question 10?');
   });
 
+  describe('a chat too long for the model is summarized by the fast model', () => {
+    const isSummary = (c: Call) => !!c.system?.includes('Summarize the supplied conversation');
+    const longChat = () => said(Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility?`));
+    const script = (c: Call, n: number) =>
+      isSummary(c) ? { summary: `Earlier talk, part ${n}.` } : citedSearchReply(c);
+
+    it('sends a summary of the older messages and the recent share as written', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const history = longChat();
+      val(await s.ai.answer(ask('And the last one?', { history })));
+      const summaries = s.calls.filter(isSummary);
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0].model).toBe('fast');
+      expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
+      expect(s.turns[0].prompt).toContain('Earlier talk, part 1.');
+      expect(s.turns[0].prompt).toContain('Question number 1000 about the facility?');
+      expect(s.turns[0].prompt).not.toContain('Question number 1 about the facility?');
+      expect(history).toHaveLength(2000);
+    });
+
+    it('fails the turn with the model named when the summary cannot be made', async () => {
+      const broken = (c: Call) => isSummary(c) ? 'not json' : citedSearchReply(c);
+      const s = setup(broken, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const result = await s.ai.answer(ask('And the last one?', { history: longChat() }));
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).toContain('fast');
+      expect(s.turns).toHaveLength(0);
+    });
+
+    it('sends a short chat as it is, with no summary call', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      val(await s.ai.answer(ask('And the last one?', { history: said(['One?', 'Two?']) })));
+      expect(s.calls.filter(isSummary)).toHaveLength(0);
+    });
+
+    it('summarizes first for a service that compacts itself when the chat would not fit its input', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' });
+      s.svc.inputLimit = () => 30_000;
+      val(await s.ai.answer(ask('And the last one?', { history: longChat() })));
+      // the limit also bounds the summary's own input, so the older messages are summarized in parts
+      expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
+      expect(s.turns[0].earlier![0].text).toContain('Summary of the earlier conversation:');
+      expect(s.turns[0].earlier!.length).toBeLessThan(2000);
+    });
+
+    it('sends the whole chat to a service that compacts itself when it fits', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' });
+      val(await s.ai.answer(ask('And the last one?', { history: longChat() })));
+      expect(s.calls.filter(isSummary)).toHaveLength(0);
+      expect(s.turns[0].earlier).toHaveLength(2000);
+    });
+  });
+
   it('carries on a saved thread even when it opened no documents', async () => {
     const turn = () => ({ text: 'No documents opened.', sources: [] });
     const s = setup(citedSearchReply, {}, { talks: true, turn });

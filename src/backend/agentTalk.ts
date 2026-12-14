@@ -19,6 +19,7 @@ import { estimateTokens, RequestCount } from './agentBudget';
 import { withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 import { answerHistory } from './fencedPrompts';
+import { SUMMARY_LABEL, splitEarlier, summarizeOlder } from './chatSummary';
 
 /**
  * The chat's earlier messages as prompt text, for a service that keeps conversations but does not compact them on its
@@ -142,6 +143,8 @@ export class KeptConversation {
   private mode: ToolMode;
   /** the model's tool calls still to be answered: the last answer's, at first */
   private calls: string[];
+  /** the chat's earlier messages as they are sent, once planned: older ones summarized when the chat is too long */
+  private planned: Earlier | undefined;
 
   constructor(
     private readonly run: AgentRun,
@@ -169,12 +172,45 @@ export class KeptConversation {
     return this.count.next(this.messageTokens(this.message(turn, false, now))) * charsPerToken;
   }
 
+  /** the chat's earlier messages as the model is sent them (`planEarlier` has run once a conversation is new) */
+  earlierNow(): Earlier | undefined {
+    return this.planned ?? this.run.question.earlier;
+  }
+
+  /** the earlier messages as prompt text, for a service that does not compact on its own side */
+  earlierPrompt(): string {
+    const earlier = this.earlierNow();
+    return this.run.kit.serverCompaction || !earlier?.length ? '' : answerHistory(earlier);
+  }
+
+  /**
+   * A chat too long to send is cut to a summary of its older messages (fast model) and its recent share as written,
+   * once per run; the full chat stays saved. A service that compacts on its own side is sent the whole chat unless it
+   * would not fit the input at all.
+   */
+  async planEarlier(): Promise<void> {
+    const { kit, question } = this.run;
+    const all = question.earlier;
+    if (this.planned || !all?.length) return;
+    const limit = kit.serverCompaction
+      ? (this.inputLimit * control.limits.compactShare) / 100
+      : this.compactAt(question.model);
+    const { older, recent } = splitEarlier(all, control.limits.chatKeepPercent);
+    if (estimateTokens(answerHistory(all)) <= limit || !older.length) {
+      this.planned = all;
+      return;
+    }
+    const summary = await summarizeOlder(kit, older);
+    this.planned = [{ role: 'ai', text: `${SUMMARY_LABEL}\n${summary}` }, ...recent];
+  }
+
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */
   async ask(turn: Turn, tried = 0, reason = '', shortened = false): Promise<Record<string, unknown> | null> {
     const { kit, question } = this.run;
     const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
     if (turn.compact) await this.fit(turn, system);
     else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.release();
+    if (!this.id) await this.planEarlier();
     const fresh = !this.id;
     const now = JSON.stringify(turn.files);
     const message = this.message(turn, fresh, now);
@@ -261,6 +297,7 @@ export class KeptConversation {
     const now = JSON.stringify(turn.files);
     if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
     this.release();
+    await this.planEarlier();
     const freshSize = () => systemTokens(system) + this.messageTokens(this.message(turn, true, now));
     const fresh = freshSize();
     if (fresh < trigger) return;
@@ -352,8 +389,9 @@ export class KeptConversation {
   /** a new conversation on a service that compacts on its own side is sent the earlier chat as messages */
   private earlierFor(fresh: boolean): Pick<Message, 'earlier' | 'compactAt'> {
     const { kit, question } = this.run;
-    if (!fresh || !kit.serverCompaction || !question.earlier?.length) return {};
-    return { earlier: question.earlier, compactAt: this.compactAt(question.model) };
+    const earlier = this.earlierNow();
+    if (!fresh || !kit.serverCompaction || !earlier?.length) return {};
+    return { earlier, compactAt: this.compactAt(question.model) };
   }
 
   /**
