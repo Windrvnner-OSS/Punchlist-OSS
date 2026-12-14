@@ -264,11 +264,11 @@ describe('conversations', () => {
     const r = await s.converse!({ model: 'fast', prompt: 'again' });
     expect((api.sent[1].messages as unknown[]).length).toBe(1); expect(r.text).toBe('ok');
   });
-  it('with tools, the model must call one; the call comes back with its arguments, and the next turn answers it first, as a tool result', async () => {
+  it('with tools, the model may call one (tool choice auto: forced choice is a 400 on the 5.5 models); the call comes back with its arguments, and the next turn answers it first, as a tool result', async () => {
     const api = fakeApi([{ tool: { id: 'toolu_1', name: 'search', input: { query: 'lock-up' } } }, { tool: { id: 'toolu_2', name: 'answer', input: { text: 'It is 1.25x.' } } }, { text: 'fine' }]); const s = svc(api);
     const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: { query: { type: 'string' } } } }];
     const a = await s.converse!({ model: 'standard', system: 'Rules', prompt: 'q', tools });
-    expect(api.sent[0]).toMatchObject({ tools: [{ name: 'search', description: 'Search.', input_schema: tools[0].parameters }], tool_choice: { type: 'any' } });
+    expect(api.sent[0]).toMatchObject({ tools: [{ name: 'search', description: 'Search.', input_schema: tools[0].parameters }], tool_choice: { type: 'auto' } });
     expect(a.calls).toEqual([{ id: 'toolu_1', name: 'search', args: { query: 'lock-up' } }]);
     const b = await s.converse!({ model: 'standard', prompt: 'turn 2', tools, results: [{ id: 'toolu_1', text: 'Found on p. 3.' }], conversation: a.conversation });
     const sent = api.sent[1].messages as { role: string; content: { type: string; tool_use_id?: string; content?: string }[] }[];

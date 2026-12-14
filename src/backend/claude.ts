@@ -388,10 +388,11 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;
       try {
+        // tool_choice `auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5 (define-tools page)
         r = await send({
           model, max_tokens: MAX_TOKENS, ...(o.transport ? {} : { cache_control: { type: 'ephemeral' } }),
           ...(c.system ? { system: c.system } : {}), messages,
-          ...(tools ? { tools, tool_choice: { type: 'any' } } : {}),
+          ...(tools ? { tools, tool_choice: { type: 'auto' } } : {}),
         });
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
