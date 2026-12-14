@@ -358,7 +358,7 @@ export interface AiOptions {
     | 'prepareWorkbook'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
-  docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure' | 'forgetSource'>; repo: Repository;
+  docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
   /** notify the Store about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
@@ -3251,7 +3251,7 @@ export function nodeAi(o: AiOptions) {
       try {
         got = await readIssuesList(i.doc.doc, file.value, fast, askIssueArray);
       } finally {
-        await file.value.release();
+        file.value.release();
       }
       if (!got.ok) return got;
       const read = got.value;

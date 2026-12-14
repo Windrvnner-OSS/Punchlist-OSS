@@ -775,8 +775,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   A check or search can continue while descriptions run in the background (#1799).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
   first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default). On
-  North, a call that still sends a file the store has since taken out reads it again from the source recorded with
-  the file (`sourceRecord.ts`, `sourceReread.ts`), uploads it again and repeats once (`fileRecovery.ts`).
+  a call answered 404 that still sends a file the store has since taken out reads the file again from the source its job
+  noted when it was given the file (`issuedFiles.ts`, `sourceReread.ts`), uploads it again and repeats once
+  (`fileRecovery.ts`).
   Inline routes cache documents locally.
 
 ## AI calls

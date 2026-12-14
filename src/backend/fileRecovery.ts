@@ -7,17 +7,24 @@ import { copiedFields } from '../domain/errors';
 import type { ModelService } from './service';
 import type { StoreKeeper } from './storeKeeper';
 
-/** North answers a file it does not hold with a 404 whose code names a file (a file still processing is a 400) */
+/**
+ * A call that sends files and is answered 404 may have lost one (North's reference documents a file lookup that answers
+ * 404 for a missing file and names no code for a chat; a conversation North lacks is already marked `gone`). The keeper
+ * checks the answer against the store's own listing, so a 404 for anything else changes nothing.
+ */
 export function isFileMissing(error: unknown): boolean {
-  const { status, northCode } = (error ?? {}) as { status?: number; northCode?: unknown };
-  return status === 404 && typeof northCode === 'string' && /FILE/.test(northCode);
+  const { status, code } = (error ?? {}) as { status?: number; code?: unknown };
+  return status === 404 && code !== 'gone';
 }
 
-/** The error that ends the call (its status and code kept) with the first refusal beside it, so neither is lost. */
+const KEPT_FIELDS = ['providerCode', 'retryable', 'retryAfterMs', 'text', 'upload'] as const;
+
+/** The error that ends the call, its classification and fields kept, with the first refusal beside it. */
 function alongside(what: string, first: unknown, last: unknown): Error {
-  const { northCode } = (last ?? {}) as { northCode?: unknown };
-  const kept = { ...copiedFields(last), ...(northCode === undefined ? {} : { northCode }) };
-  return Object.assign(new AggregateError([first], what, { cause: last }), kept);
+  const fields = (last ?? {}) as Record<string, unknown>;
+  const present = KEPT_FIELDS.filter((key) => fields[key] !== undefined);
+  const kept = Object.fromEntries(present.map((key) => [key, fields[key]]));
+  return Object.assign(new AggregateError([first], what, { cause: last }), copiedFields(last), kept);
 }
 
 type Files = { files?: string[]; model: string };

@@ -5,7 +5,9 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { withFileRecovery, isFileMissing } from '../../src/backend/fileRecovery';
 import { northStandIn } from './northStandIn';
 import { Mem } from './reviewKit';
+import { inJobFiles } from '../../src/backend/issuedFiles';
 import { errorText } from '../../src/domain/result';
+import { curable } from '../../src/backend/retry';
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
 const id = (n: number) => `doc_${String(n).padStart(24, '0')}`;
@@ -38,16 +40,16 @@ async function setUp() {
 const lose = (north: Awaited<ReturnType<typeof setUp>>['north'], fileId: string) => north.files.delete(fileId);
 
 describe('a file North no longer holds is uploaded again', () => {
-  it('complete: repeats once with the new id', async () => {
+  it('complete: repeats once with the new id', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
     expect(await svc.complete({ model: 'fast', prompt: 'q', files: [old] })).toContain(id(1));
     expect(north.chats).toHaveLength(1);   // the refused call is not recorded
     expect(north.chats[0].file_ids).not.toEqual([old]);
-  });
+  }));
 
-  it('converse: repeats on the same conversation', async () => {
+  it('converse: repeats on the same conversation', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
@@ -55,9 +57,9 @@ describe('a file North no longer holds is uploaded again', () => {
     const next = await svc.converse!({ model: 'fast', prompt: 'q', files: [old], conversation: first.conversation });
     expect(next.text).toContain(id(1));
     expect(north.chats[1].conversation).toEqual({ id: first.conversation });
-  });
+  }));
 
-  it('a later call that still holds the old id is recovered without another upload', async () => {
+  it('a later call that still holds the old id is recovered without another upload', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
@@ -65,17 +67,17 @@ describe('a file North no longer holds is uploaded again', () => {
     const stored = north.files.size;
     await svc.complete({ model: 'fast', prompt: 'b', files: [old] });
     expect(north.files.size).toBe(stored);
-  });
+  }));
 
-  it('a file with no remembered document raises North\'s own error', async () => {
+  it('a file with no remembered document raises North\'s own error', () => inJobFiles(async () => {
     const { north, raw, svc } = await setUp();
     const old = await raw.upload({ name: `${id(1)}__Doc.pdf`, bytes: new TextEncoder().encode('x') });
     lose(north, old);
     await expect(svc.complete({ model: 'fast', prompt: 'q', files: [old] }))
       .rejects.toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
-  });
+  }));
 
-  it('a document that cannot be read raises that error, with North\'s answer in the failure', async () => {
+  it('a document that cannot be read raises that error with North\'s answer in it', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
@@ -84,9 +86,11 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(error).toBeInstanceOf(AggregateError);
     expect(errorText(error)).toContain('the folder is gone');
     expect(errorText(error)).toContain('FILE_NOT_FOUND');                    // what North had said is kept
-  });
+    expect(curable(error)).toBe(false);                                      // the doomed call is not sent again
+    expect(north.chats).toHaveLength(0);
+  }));
 
-  it('a call that fails again keeps the first refusal beside the last error, with its status and code', async () => {
+  it('a call that fails again keeps the first refusal beside the last error', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
@@ -95,12 +99,12 @@ describe('a file North no longer holds is uploaded again', () => {
       { path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'Second refusal.' },
     );
     const error = await svc.complete({ model: 'fast', prompt: 'q', files: [old] }).catch((e: Error) => e);
-    expect(error).toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
+    expect(error).toMatchObject({ status: 404, providerCode: 'FILE_NOT_FOUND' });
     expect(errorText(error)).toContain('First refusal.');
     expect(errorText(error)).toContain('Second refusal.');
-  });
+  }));
 
-  it('repeats only once: a second miss is raised', async () => {
+  it('repeats only once: a second miss is raised', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     lose(north, old);
@@ -108,17 +112,17 @@ describe('a file North no longer holds is uploaded again', () => {
     north.faults.push(miss, miss, miss);
     await expect(svc.complete({ model: 'fast', prompt: 'q', files: [old] })).rejects.toMatchObject({ status: 404 });
     expect(north.faults).toHaveLength(1);
-  });
+  }));
 
-  it('leaves calls without files and a lost conversation alone', async () => {
+  it('leaves calls without files and a lost conversation alone', () => inJobFiles(async () => {
     const { svc } = await setUp();
     await expect(svc.converse!({ model: 'fast', prompt: 'q', conversation: 'conv_lost' }))
       .rejects.toMatchObject({ code: 'gone' });
-  });
+  }));
 });
 
 describe('a lost file the keeper holds no document for', () => {
-  it('is not repeated when nothing could be put back', async () => {
+  it('is not repeated when nothing could be put back', () => inJobFiles(async () => {
     const { north, raw } = await setUp();
     const stored = await raw.upload({ name: 'transcript.txt', bytes: new TextEncoder().encode('t'), transcript: true });
     north.files.delete(stored);
@@ -127,14 +131,15 @@ describe('a lost file the keeper holds no document for', () => {
     await expect(svc.complete({ model: 'fast', prompt: 'q', files: [stored] }))
       .rejects.toMatchObject({ status: 404, northCode: 'FILE_NOT_FOUND' });
     expect(north.chats).toHaveLength(0);
-  });
+  }));
 });
 
 describe('isFileMissing', () => {
-  it('is a 404 that names a file, not a file still being processed', () => {
-    expect(isFileMissing({ status: 404, northCode: 'FILE_NOT_FOUND' })).toBe(true);
-    expect(isFileMissing({ status: 400, northCode: 'FILE_NOT_READY' })).toBe(false);
-    expect(isFileMissing({ status: 404, northCode: 'CONVERSATION_NOT_FOUND' })).toBe(false);
+  it('is a 404 other than a conversation North does not have', () => {
+    expect(isFileMissing({ status: 404, providerCode: 'FILE_NOT_FOUND' })).toBe(true);
+    expect(isFileMissing({ status: 404 })).toBe(true);
+    expect(isFileMissing({ status: 404, code: 'gone' })).toBe(false);
+    expect(isFileMissing({ status: 400, providerCode: 'FILE_NOT_READY' })).toBe(false);
     expect(isFileMissing(new Error('x'))).toBe(false);
   });
 });

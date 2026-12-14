@@ -121,11 +121,7 @@ export async function issuesListFile(
 ) {
   const { dealId, doc, bytes } = input;
   const kept = bytes && o.docs.keepPreviewFile?.(doc.doc, bytes);
-  const release = async () => {
-    if (!kept) return;
-    kept.release();
-    await o.keeper.forgetSource(previewSource(kept.file, doc).from);
-  };
+  const release = () => kept && kept.release();
   const record: Sent = {
     dealId, rec: { docId: doc.docId, name: doc.doc, rel: doc.doc, folder: '', hash: '', size: bytes?.length ?? 0 },
   };
@@ -140,11 +136,11 @@ export async function issuesListFile(
     const file = await send(page?.value);
     if (file) return ok({ ...file, prepare, send, release });
     const cause = `${doc.doc} left this PC's copy or is not available here.`;
-    await release();
+    release();
     missingSource({ dealId, rec: doc }, cause);
     return fail({ kind: 'failed', message: 'The file could not be read', cause });
   } catch (error) {
-    await release();
+    release();
     keptFailure('sending issues list', doc.docId, error);
     return failure(error, 'The file could not be read');
   }
