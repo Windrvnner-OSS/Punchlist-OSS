@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { setImmediate } from 'node:timers/promises';
 import { expect, it } from 'vitest';
 import { askInOrder } from '../../src/backend/askInOrder';
-import { currentStopSignal, withStopSignal } from '../../src/backend/signInToken';
+import { currentStopSignal, withHostStop, withStopSignal } from '../../src/backend/signInToken';
 import { usageRecorder } from '../../src/backend/usageRecorder';
 import { createGate } from '../../src/backend/modelGate';
 
@@ -91,6 +91,48 @@ it('cancels waiting jobs and keeps every finished write after stop', async () =>
   await expect(jobs).rejects.toMatchObject({ stopCut: true });
   expect(started).toEqual([0, 1, 2, 3]);
   expect(written.slice().sort()).toEqual(started);
+});
+
+it('drains running calls and both admission queues on the host stop', async () => {
+  const { createJobRunner } = await import('../../src/backend/jobRunner');
+  const { wrapService } = await import('../../src/backend/callLog');
+  const { StandInService } = await import('../../src/backend/service');
+  const { stopCut } = await import('../../src/backend/stopCut');
+  const gate = createGate({ max: () => 4 });
+  const runner = createJobRunner(gate);
+  const host = new AbortController();
+  const saturated = Promise.withResolvers<void>();
+  const reached: string[] = [];
+  const cleaned: string[] = [];
+  const service = wrapService(new StandInService(async ({ prompt }) => {
+    reached.push(prompt);
+    if (reached.length === 4) saturated.resolve();
+    const stop = currentStopSignal();
+    if (!stop) return prompt;
+    try {
+      return await new Promise<never>((_, reject) => {
+        stop.addEventListener('abort', () => reject(stopCut(undefined, stop.reason)), { once: true });
+      });
+    } finally {
+      await setImmediate();
+      cleaned.push(prompt);
+    }
+  }), gate);
+  const call = (prompt: string) => service.complete({ model: 'standard', prompt });
+  const batch = withHostStop(host.signal, () =>
+    runner.map(parts, (part) => call(`draft ${part}`), currentStopSignal()));
+  await saturated.promise;
+  const waiting = ['memo', 'brief', 'ask'].map((name) => withHostStop(host.signal, () => call(name)));
+  const drained = Promise.allSettled([batch, ...waiting]);
+  host.abort(new Error('The host is closing this Punchlist folder'));
+
+  expect(await drained).toEqual(Array.from({ length: 4 }, () => ({
+    status: 'rejected', reason: expect.objectContaining({ stopCut: true }),
+  })));
+  const started = ['draft 0', 'draft 1', 'draft 2', 'draft 3'];
+  expect(reached).toEqual(started);
+  expect(cleaned).toEqual(started);
+  await expect(runner.map(['new run'], call)).resolves.toEqual(['new run']);
 });
 
 it('admits an interactive job ahead of 42 waiting draft jobs', async () => {

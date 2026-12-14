@@ -56,6 +56,7 @@ const BATCHES: Limit[] = [
 
 /** limits on how much the model or a person writes into a record, and how much the app keeps */
 const WRITES_AND_KEEPS: Limit[] = [
+  ['debug.callLogBytes', 20_000_000, 1_000, null],
   ['limits.meaningCacheBytes', 384 * 1024 * 1024, 0, null],
   ['limits.meaningCacheDocumentBytes', 8 * 1024 * 1024, 0, null],
   ['limits.convertedWorkbooksKept', 2, 1, null],

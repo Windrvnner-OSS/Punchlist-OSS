@@ -416,6 +416,7 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
+| `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |
 | `limits.inputTokens` | The most tokens one request may send, documents included (default 180,000). Keep it below the models' context window, less the output limit. The app does not check this. |
 | `debug.failureLog` | Keep a debugging log on this PC with the error text reported by model calls (default on). Read it with `failures`. |

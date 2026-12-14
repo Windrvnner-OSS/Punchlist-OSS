@@ -42,3 +42,8 @@ export function observeProofWatch() {
   const file = process.env.PUNCHLIST_PROOF_CHECK_WATCH;
   if (file) appendFileSync(file, 'checked\n');
 }
+
+export function observeProofCallAdmission(step: string) {
+  const file = process.env.PUNCHLIST_PROOF_CALL_ADMISSION;
+  if (file) appendFileSync(file, `${step}\n`);
+}

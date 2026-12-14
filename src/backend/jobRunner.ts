@@ -25,14 +25,14 @@ export function createJobRunner(gate: ModelGate): JobRunner {
       const restore = AsyncLocalStorage.snapshot();
       const failed = new AbortController();
       const waiting = stop ? AbortSignal.any([stop, failed.signal]) : failed.signal;
-      const failures: unknown[] = [];
+      const failures = new Map<number, unknown>();
       const pending = parts.map((part, index) => queueWork(queue, () => restore(async () => {
         const run = { ran: false };
         const finish = gate.beginRun();
         try {
           return await inside.run(run, () => withCallPriority(priority > 0, () => job(part, index)));
         } catch (error) {
-          failures.push(error);
+          failures.set(index, error);
           failed.abort(error);
           throw error;
         } finally {
@@ -40,8 +40,10 @@ export function createJobRunner(gate: ModelGate): JobRunner {
         }
       }), priority, waiting));
       const outcomes = await Promise.allSettled(pending);
-      if (failures.length) {
-        const [primary, ...secondary] = failures;
+      if (failures.size) {
+        // Only started jobs count, in input order, after every started job has drained.
+        const [primary, ...secondary] = [...failures].sort(([first], [second]) => first - second)
+          .map(([, error]) => error);
         noteSecondary(secondary, 'finishing other model jobs');
         throw primary;
       }

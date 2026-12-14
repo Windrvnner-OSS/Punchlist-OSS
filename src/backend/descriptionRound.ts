@@ -49,14 +49,18 @@ export async function describeQueue(
   const width = shared ? Math.ceil(control.limits.modelAtOnce / CLAIM_BATCH_SIZE) * CLAIM_BATCH_SIZE : ids.length;
   while (ids.length) {
     const group = ids.splice(0, width);
+    const round = new DescriptionGroup(group, settled);
     try {
       const records = openDescriptions(port, dealId, group);
-      if (shared) await describeShared(port, dealId, records);
-      else await describeJobs(port, dealId, records);
-      settled(group);
+      if (shared) await describeShared(port, dealId, records, round);
+      else await describeJobs(port, dealId, records, round);
     } catch (error) {
       noted(error, 'describing a group of documents');
-      settled([...group, ...ids.splice(0)]);
+      round.failed = true;
+    }
+    round.finish();
+    if (round.failed) {
+      settled(ids.splice(0));
       return false;
     }
   }
@@ -71,7 +75,46 @@ function openDescriptions(port: DescriptionPort, dealId: string, ids: string[]) 
   });
 }
 
-async function describeShared(port: DescriptionPort, dealId: string, records: DocRecord[]) {
+/** Publish finished reads while their peers drain. The last read is published after shared claims are released. */
+class DescriptionGroup {
+  private readonly pending: Set<string>;
+  private readonly errors = new Map<number, unknown>();
+  private last?: string;
+  failed = false;
+
+  constructor(ids: string[], private readonly settled: (ids: string[]) => void) {
+    this.pending = new Set(ids);
+  }
+
+  read(id: string, last: boolean) {
+    if (last) {
+      this.last = id;
+    } else {
+      this.pending.delete(id);
+      this.settled([id]);
+    }
+  }
+
+  fail(index: number, error: unknown) {
+    this.failed = true;
+    this.errors.set(index, error);
+  }
+
+  finish() {
+    if (this.last !== undefined) {
+      this.pending.delete(this.last);
+      this.settled([this.last]);
+    }
+    for (const [, error] of [...this.errors].sort(([first], [second]) => first - second)) {
+      noted(error, 'describing a group of documents');
+    }
+    if (this.pending.size) this.settled([...this.pending]);
+  }
+}
+
+async function describeShared(
+  port: DescriptionPort, dealId: string, records: DocRecord[], round: DescriptionGroup,
+) {
   const claims: string[][] = [];
   const available: DocRecord[] = [];
   try {
@@ -85,7 +128,7 @@ async function describeShared(port: DescriptionPort, dealId: string, records: Do
       claims.push(keys);
       available.push(...free);
     }
-    await describeJobs(port, dealId, available);
+    await describeJobs(port, dealId, available, round);
   } finally {
     for (const keys of claims) {
       await port.release(dealId, keys).catch((error) => noted(error, 'releasing description claims'));
@@ -93,9 +136,27 @@ async function describeShared(port: DescriptionPort, dealId: string, records: Do
   }
 }
 
-async function describeJobs(port: DescriptionPort, dealId: string, records: DocRecord[]) {
-  await (port.jobs ?? jobsFor()).map(records, (record) =>
-    withCallSubject(record.docId, 'describe', () => describeOne(port, dealId, record)), currentStopSignal(), 0);
+async function describeJobs(
+  port: DescriptionPort, dealId: string, records: DocRecord[], round: DescriptionGroup,
+) {
+  const stop = currentStopSignal();
+  const failed = new AbortController();
+  const admission = stop ? AbortSignal.any([stop, failed.signal]) : failed.signal;
+  let remaining = records.length;
+  await (port.jobs ?? jobsFor()).map(records, async (record, index) => {
+    try {
+      await withCallSubject(record.docId, 'describe', () => describeOne(port, dealId, record));
+      round.read(record.docId, remaining === 1);
+    } catch (error) {
+      round.fail(index, error);
+      failed.abort(error);
+    } finally {
+      remaining--;
+    }
+  }, admission, 0).catch((error) => {
+    if (!failed.signal.aborted || !isStopCut(error)) throw error;
+    noted(error, 'stopping description job admission');
+  });
 }
 
 /**
