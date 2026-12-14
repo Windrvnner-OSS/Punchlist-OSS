@@ -313,7 +313,7 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     };
   };
   const sortWith = async (sort: (c: Call) => unknown) => {
-    const s = setup(stand(ten, { sort }), { d1: rec }, { shared: new Mem(), installId: 'pc' });
+    const s = setup(stand(ten, { sort }), { d1: rec }, { shared: new Mem(), installId: 'pc', local: new Mem() });
     return { s, r: await ask(s), sorts: s.calls.filter(isSort) };
   };
 
@@ -366,15 +366,21 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
 
   it('never takes an id it was not shown from a cut-off reply: the points are asked again (#1162)', async () => {
     let n = 0;
+    let rejected = '';
     const sort = (c: Call) => {
       n++;
       const asked = pointsAsked(c);
       const row = (p: number, same: string) => ({ p, workstream: n === 1 ? 'Financial' : 'Legal', same });
       if (n > 1) return { points: asked.map((p) => row(p, p === 2 ? 'f5' : '')) };
       const points = [row(1, 'f5'), row(2, 'f9999')];
-      throw cutOff('cut off', JSON.stringify({ points }).slice(0, -2) + ',{"p":3,"works');
+      rejected = JSON.stringify({ points }).slice(0, -2) + ',{"p":3,"works';
+      throw cutOff('cut off', rejected);
     };
     const { r, s, sorts } = await sortWith(sort);
+    expect(await s.ai.callLog({ step: 'issuesList' })).toContainEqual(expect.objectContaining({
+      replies: expect.arrayContaining([rejected]),
+      errors: expect.arrayContaining([expect.stringContaining('f9999')]),
+    }));
     expect(sorts.slice(1).flatMap(pointsAsked)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(val(r).points[0].workstream).toBe('Legal');
     expect(val(r).points[1].same).toEqual({ finding: 'f5' });

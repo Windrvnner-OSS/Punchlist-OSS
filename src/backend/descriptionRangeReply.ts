@@ -38,6 +38,7 @@ export async function askCombinedRanges(
   part: DocRecord[], keptFailure: KeepFailure,
 ) {
   let lastReply: string | undefined;
+  let impactText: string | undefined;
   let last: (NonNullable<Awaited<ReturnType<typeof askCombined>>> & { preparation: Preparation }) | undefined;
   let present = part;
   const why: NonNullable<Ask['why']> = {};
@@ -60,13 +61,15 @@ export async function askCombinedRanges(
         },
       };
       const result = await askCombined(kit, input, attached, contract, keptFailure);
+      // A later range can revise the descriptions while leaving the earlier impact in place.
+      if (result?.reply && 'affected' in result.reply) impactText = result.text ?? lastReply;
       last = result && codeOf(why.error) !== SOURCE_GONE ? { ...result, preparation: text.preparation } : undefined;
       present = presentCombinedSources(attached, part, text.preparation, why);
       const sent = presentDocs(dispatch.got, text.preparation);
       return { sent, reply: result?.cut ? null : result?.reply ?? null };
     },
   }));
-  return { asked: last && { ...last, reply: answer.reply ?? last.reply }, present, lastReply };
+  return { asked: last && { ...last, reply: answer.reply ?? last.reply }, present, lastReply, impactText };
 }
 
 /** An impact read with no accessible arrivals cannot fall back to a read of their paths (#417). */

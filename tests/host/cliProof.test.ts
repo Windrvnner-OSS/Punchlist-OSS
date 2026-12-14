@@ -89,6 +89,14 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(sum('calls')).toBeGreaterThan(0);
   expect(sum('unreported')).toBe(sum('calls'));
   expect(sum('inputTokens')).toBe(0);
+  const { entries } = done(await pc.json('calls', '--item', gapItem.id));
+  expect(entries).toEqual(expect.arrayContaining([expect.objectContaining({
+    agent: 'check', item: expect.arrayContaining([gapItem.id]), runId: expect.any(String),
+    'gen_ai.request.model': expect.any(String), 'error.type': null,
+  })]));
+  expect(done(await pc.json('calls', '--run', entries[0].runId, '--item', gapItem.id)).entries).toEqual(
+    entries.filter((entry: { runId: string }) => entry.runId === entries[0].runId),
+  );
   // No draft has failed, so the failure log is empty.
   expect(done(await pc.json('failures'))).toEqual([]);
 }, processTimeout);

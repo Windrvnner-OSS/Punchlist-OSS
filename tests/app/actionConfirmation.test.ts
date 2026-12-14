@@ -31,7 +31,7 @@ const shared = [
   'ListDeals', 'GetDeal', 'ReadMemory', 'ListQuestions',
   'AddParties', 'EditMemory', 'EditParties', 'LookUpKeyInformation',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
-  'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus', 'Usage',
+  'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus', 'Usage', 'Calls',
   'ListAvailableDeals', 'SearchAllDeals',
   'ListDocuments', 'GetDocument',
   'ReadSuggestions',

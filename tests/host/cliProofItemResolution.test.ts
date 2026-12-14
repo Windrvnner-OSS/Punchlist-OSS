@@ -36,13 +36,31 @@ async function seedChecklist(pc: Pc) {
   return gaps;
 }
 
+/** Gaps asked one at a time with `add questions --linked-item`, so that flag stays proven. */
+const askedOneByOne = new Set([0, 1, fullCount, fullCount + 1]);
+
+/** The questions `add unresolved` created for the other gaps, in one confirmed batch. */
+async function askTogether(pc: Pc, gaps: Standing[]): Promise<Map<string, string>> {
+  const bulk = new Set(gaps.filter((_, index) => !askedOneByOne.has(index)).map(({ id }) => `i:${id}`));
+  const preview = done(await pc.json('add', 'unresolved', '--preview', ...deal));
+  const points = preview.points.filter(({ key }: { key: string }) => bulk.has(key));
+  expect(points).toHaveLength(bulk.size);
+  const { data } = await approved(pc, 'add', 'unresolved', '--points', JSON.stringify(points), '--links', '[]',
+    ...deal);
+  expect(data).toMatchObject({ added: bulk.size, linked: 0 });
+  return new Map((data.results as { point: string; questionId: string }[]).map((r) => [r.point, r.questionId]));
+}
+
 async function answerGaps(pc: Pc, gaps: Standing[]) {
   const linked: Link[] = [];
+  const together = await askTogether(pc, gaps);
   for (const [index, gap] of gaps.entries()) {
-    const { id } = done(await pc.json('add', 'questions', '--text', `Provide ${gap.text}.`, '--linked-item', gap.id,
-      ...deal));
-    done(await pc.json('answer', 'questions', id, index < fullCount ? fullAnswer : partialAnswer, ...deal));
-    linked.push({ itemId: gap.id, questionId: id });
+    const id = askedOneByOne.has(index)
+      ? done(await pc.json('add', 'questions', '--text', `Provide ${gap.text}.`, '--linked-item', gap.id, ...deal)).id
+      : together.get(`i:${gap.id}`);
+    expect(id).toBeDefined();
+    done(await pc.json('answer', 'questions', id as string, index < fullCount ? fullAnswer : partialAnswer, ...deal));
+    linked.push({ itemId: gap.id, questionId: id as string });
   }
   const rows = await until('the full answers to settle their gaps', () => standing(pc),
     (rows) => rows.filter(({ standing }) => standing === 'person').length === fullCount);
@@ -98,7 +116,8 @@ async function closeSettled(pc: Pc, linked: Link[]) {
   const before = await statuses(pc);
   const ids = linked.map(({ questionId }) => questionId);
   const { affected, data } = await approved(pc, 'close', 'settled', ...ids, ...deal);
-  expect(affected.map(({ id }: { id: string }) => id)).toEqual(ids);
+  // The close list follows the log's order, which is not the order the questions were asked in.
+  expect(affected.map(({ id }: { id: string }) => id).sort()).toEqual([...ids].sort());
   expect(await statuses(pc)).toEqual(before.map((question) =>
     (ids.includes(question.id) ? { ...question, status: 'closed' } : question)));
   done(await pc.json('undo', data.undo.handle));
@@ -142,7 +161,7 @@ test('the built CLI checks the whole deal and settles linked gaps with sources a
     rmSync(program.dir, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
-// A Linux run takes about 90 s (2,400 items checked, 120 answers); the deadline leaves room for slower disks.
+// A Linux run takes about 55 s (2,400 items checked, 120 answers); the deadline leaves room for slower disks.
 }, processTimeout * 6);
 
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));

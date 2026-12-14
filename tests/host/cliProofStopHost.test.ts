@@ -2,7 +2,7 @@
 // The proof (#2009), `stop host` while commands still wait on the model with their callers connected: the host stops
 // promptly, each command ends, the work finished before the stop is kept, and nothing is logged as the service failing.
 import { processDeadlines } from '../setup/processDeadlines';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { allPages, approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
@@ -20,7 +20,9 @@ let root: string;
 let pc: Pc;
 let holds: Holds;
 beforeAll(async () => {
-  program = await buildProofProgram('tests/cli/proof/standInHold.ts', { proofPageSize: questions.length });
+  program = await buildProofProgram('tests/cli/proof/standInStopEvery.ts', {
+    observeStopProof: true, proofPageSize: questions.length,
+  });
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-stop-host-'));
   holds = holdsUnder(root);
@@ -34,7 +36,7 @@ afterAll(async () => {
 const CHECKLIST = ['Section: Legal', 'The lock-up ratio is the same in the credit agreement and the term sheet',
   'The term sheet is signed'].join('\n');
 const questions = portfolioQuestions();
-/** Draft All's workers (src/app/actions/draftAll.ts). */
+/** The shipped job and provider concurrency caps (limits.modelAtOnce). */
 const WORKERS = 4;
 /**
  * How long `stop host` may take with calls held: far under a model call's own time limit (`timings.modelCall`, ten
@@ -61,7 +63,9 @@ async function draftsThat(...statuses: string[]) {
 office('the deal is checked and receives the Q&A log', async () => {
   expect(questions.length).toBeGreaterThanOrEqual(2_000);
   const { file } = await qaWorkbook(root, undefined, questions);
-  pc = profile(program.file, path.join(root, 'pc'), holds.env);
+  pc = profile(program.file, path.join(root, 'pc'), {
+    ...holds.env, PUNCHLIST_PROOF_CALL_ADMISSION: admissionLog(),
+  });
   await startTeam(pc, root, writeDataRoom(root));
   const checklist = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   done(await pc.json('import', 'items', '--preview-handle', checklist.preview));
@@ -73,26 +77,32 @@ office('the deal is checked and receives the Q&A log', async () => {
 
 const finished = 20;
 let found: string[];
+const admissionLog = () => path.join(root, 'admission.txt');
 const outputFile = () => path.join(root, 'out', 'memo.docx');
 
 office('stop host ends Draft All, a memo, a brief and an ask waiting on the model', async () => {
   const out = path.join(root, 'out');
   mkdirSync(out);
+  holds.hold('DRAFT', finished);
+  const waiting = await pc.json('draft', 'all', '--deal', '1');
+  expect(waiting.code).toBe(3);
+  const batch = startCli(pc, program.file, holds.env, '--approve', waiting.body.data.receipt);
+  // Fill all provider permits with running drafts, leaving the rest of the batch queued for job admission.
+  await holds.held('DRAFT', WORKERS);
+  await until('the first drafts to finish', () => draftsThat('found', 'none'), (ids) => ids.length === finished);
+  expect(await draftsThat('pending')).toHaveLength(WORKERS);
+
+  const admissionsBefore = readFileSync(admissionLog(), 'utf8').length;
   for (const kind of ['MEMO', 'BRIEF', 'CHAT'] as const) holds.hold(kind);
   const running = [
     startCli(pc, program.file, holds.env, 'memo', '--to', outputFile(), '--deal', '1'),
     startCli(pc, program.file, holds.env, 'brief', '--deal', '1'),
     startCli(pc, program.file, holds.env, 'ask', '--message', 'What is the lock-up?', '--deal', '1'),
+    batch,
   ];
-  for (const kind of ['MEMO', 'BRIEF', 'CHAT'] as const) await holds.held(kind);
-  holds.hold('DRAFT', finished);
-  const waiting = await pc.json('draft', 'all', '--deal', '1');
-  expect(waiting.code).toBe(3);
-  running.push(startCli(pc, program.file, holds.env, '--approve', waiting.body.data.receipt));
-  // every worker holds its next draft; Draft All starts last, as its held searches fill the model calls allowed at
-  // once (`limits.modelAtOnce`), which the memo's write-ups also wait on
-  await holds.held('DRAFT', WORKERS);
-  await until('the first drafts to finish', () => draftsThat('found', 'none'), (ids) => ids.length === finished);
+  await until('memo, brief and ask to reach provider admission',
+    async () => readFileSync(admissionLog(), 'utf8').slice(admissionsBefore).split('\n'),
+    (steps) => ['memo', 'dealBrief', 'answer'].every((step) => steps.includes(step)));
 
   // the callers stay connected while the host stops
   expect(done(await withinDeadline(pc.json('stop', 'host')))).toEqual({ host: 'stopped' });
@@ -102,9 +112,9 @@ office('stop host ends Draft All, a memo, a brief and an ask waiting on the mode
   expect(JSON.parse(memo.out).error.message).toBe('The deal memo stopped');
   expect(JSON.parse(brief.out).error).toMatchObject({ code: 'failed', message: HOST_STOPPING });
   expect(JSON.parse(ask.out).data.state).toBe('failed');
-  // each held call ended with the host's stop, none was left to run out its time limit
+  // Running calls were cut and permit waiters never reached the provider.
   expect(holds.count('DRAFT', 'ended')).toBe(WORKERS);
-  for (const kind of ['MEMO', 'BRIEF', 'CHAT'] as const) expect(holds.count(kind, 'ended'), kind).toBe(1);
+  for (const kind of ['MEMO', 'BRIEF', 'CHAT'] as const) expect(holds.count(kind, 'asked'), kind).toBe(0);
   for (const kind of ['DRAFT', 'MEMO', 'BRIEF', 'CHAT'] as const) holds.release(kind);
 }, processTimeout);
 

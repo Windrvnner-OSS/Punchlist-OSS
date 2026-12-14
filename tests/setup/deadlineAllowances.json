@@ -77,14 +77,6 @@
       ]
     }
   ],
-  "tests/app/deletedElsewhereSuggestions.test.ts": [
-    {
-      "kind": "test",
-      "timeout": 10000,
-      "count": 2,
-      "processReason": "Took 1.72 / 1.80 s alone and 2.24 / 2.42 s under suite load."
-    }
-  ],
   "tests/app/deletedTwiceScale.test.ts": [
     {
       "kind": "test",

@@ -17,7 +17,7 @@ import type { QaLogFiles } from './qaLogs';
 import type { FailureLog } from './failures';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
-import type { UsageEntry, UsageFilter } from './usage';
+import type { AiRuns } from './aiRuns';
 import type { ModelThread } from './modelThread';
 import type { Repository } from './repository';
 export type { ConversationStore, KeptMessage } from './conversations';
@@ -47,8 +47,7 @@ export type ResponsesChecked = {
 };
 export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
 
-export interface AiService {
-  usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
+export interface AiService extends AiRuns {
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
   rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocuments>>;
 

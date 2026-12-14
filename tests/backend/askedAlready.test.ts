@@ -1,4 +1,10 @@
 // @vitest-environment node
+import { searchUnresolved } from '../../src/app/searchUnresolved';
+import { make } from '../app/conversationsKit';
+import { runCalls } from '../fixtures/runCalls';
+import type { Question } from '../../src/domain/model';
+import type { Unresolved } from '../../src/app/state';
+import { Mem } from './reviewKit';
 import { expectOk } from '../expectOk';
 import { expect, it } from 'vitest';
 import { deal, doc, earlierFinds, finding, qid, setup, val } from './reviewKit';
@@ -85,4 +91,49 @@ it('refuses to decide none when an eligible question could not be indexed', asyn
   const questions = [{ id: qid('903'), text: 'Please provide the incorporation certificate.' }, exact];
   const result = await env.ai.askedAlready!({ dealId: 'd1', point: 'Financial statements', questions });
   expect(result).toMatchObject({ ok: false, error: { kind: 'failed' } });
+});
+
+it('writes default-config unresolved search rows for all 120 checklist gaps', async () => {
+  const env = setup(earlierFinds('Seabrook', /incorporation certificate/), {}, { local: new Mem() });
+  const { store } = make({ ai: env.ai });
+  const pool = [exact, ...Array.from({ length: 2000 }, (_, index) => ({
+    id: qid(index + 1000), text: `Please confirm the permit timetable for site ${index}.`,
+  }))] as Question[];
+  const points: Unresolved[] = Array.from({ length: 120 }, (_, index) => ({
+    kind: 'gap', itemId: `item_${index}`, key: `i:item_${index}`, what: exact.text, need: '', workstream: 'Legal',
+  }));
+  const result = await searchUnresolved(store, 'd1', points, pool);
+  expect(result.ask).toHaveLength(points.length);
+  const all = await env.ai.callLog();
+  expect.soft(all).toHaveLength(points.length * 2);
+  const entries = await runCalls(store, ['--step', 'askedAlready']);
+  expect(entries).toHaveLength(points.length * 2);
+  for (const { itemId } of points) {
+    expect(entries.filter((entry) => 'item' in entry && entry.item === itemId)).toMatchObject([
+      { step: 'askedAlready', agent: 'askedAlready' }, { step: 'askedAlready', agent: 'askedAlready' },
+    ]);
+  }
+});
+
+it('starts an unresolved search ahead of 42 waiting background drafts', async () => {
+  const { createGate } = await import('../../src/backend/modelGate');
+  const gate = createGate({ max: () => 1 });
+  const env = setup(earlierFinds('Seabrook', /incorporation certificate/), {}, { gate });
+  const { store } = make({ ai: env.ai });
+  const running = Promise.withResolvers<void>();
+  const order: string[] = [];
+  const drafts = env.ai.jobs.map(Array.from({ length: 43 }, (_, index) => index), async (index) => {
+    if (index === 0) await running.promise;
+    order.push('draft');
+  }, undefined, 0);
+  const point: Unresolved = {
+    kind: 'gap', itemId: 'item', key: 'i:item', what: exact.text, need: '', workstream: 'Legal',
+  };
+  const search = searchUnresolved(store, 'd1', [point], [exact as Question], {
+    count: (remaining) => { if (!remaining) order.push('search'); },
+  });
+  expect(order).toEqual([]);
+  running.resolve();
+  await Promise.all([drafts, search]);
+  expect(order).toEqual(['draft', 'search', ...Array<string>(42).fill('draft')]);
 });

@@ -354,6 +354,8 @@ it('stop host ends a share waiting for model capacity while a busy reply holds s
     },
     throttled: (after) => shared.throttled(after),
     limit: () => shared.limit(),
+    beginRun: () => shared.beginRun(),
+    onLimitChange: (callback) => shared.onLimitChange(callback),
   };
   const a = await room('office', new Mem(), { stopping: stopping.signal, gate });
   await deal(a.repo);

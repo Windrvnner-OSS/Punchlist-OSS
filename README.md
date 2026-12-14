@@ -92,6 +92,7 @@ More commands:
 - `read files`, `read pages` and `read sheets` show the source behind a citation.
 - `memo` writes the deal memo as a Word file and a PDF.
 - `conflicts` lists records that two PCs edited differently. Punchlist keeps both versions until you choose one.
+- `calls` reads this PC’s model call log and filters it by run, step, or item.
 - `failures` lists what failed on this PC: model calls, with the error text the provider reported, and work this PC dropped, with the reason.
 
 Run `punchlist <command> --help` for any command. Add `--format json` for structured output. Big actions,

@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
+import { callLog, wrapService } from '../../src/backend/callLog';
 import { directWorkbookReader } from '../../src/backend/modelDocuments';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
@@ -58,6 +59,7 @@ describe('descriptions during arrival screening (#1442)', () => {
   it('keeps the impact when a description names a document that was not attached or has no summary', async () => {
     const unseen = 'doc_ffffffffffffffffffffffff';
     const { s, recs } = await settledDeal({
+      local: new Mem(),
       affects: (c) => (c.files.length ? {
         descriptions: [{ docId: unseen, summary: 'Not shown.' }, { docId: affectsShown(c).docs[0], summary: ' ' }],
         ...affectedAs(c, 'C1 N1'),
@@ -67,12 +69,16 @@ describe('descriptions during arrival screening (#1442)', () => {
     val(await s.ai.firstPass('d1'));
     expect(s.affectCalls.map((c) => c.files.length)).toEqual([1]);
     expect(summaryOf(recs, 30)).toBeUndefined();
+    expect(await s.ai.callLog()).toContainEqual(expect.objectContaining({
+      replies: expect.arrayContaining([expect.stringContaining(unseen)]),
+      errors: expect.arrayContaining([expect.stringContaining('No usable arrival summary')]),
+    }));
   });
 
   it('asks for impact again without the files when it names an id that was not shown; descriptions stay', async () => {
     const failures = new MemoryFailures();
     const { s, recs } = await settledDeal({
-      failures,
+      failures, local: new Mem(),
       affects: (c) => (c.files.length
         ? { descriptions: [{ docId: affectsShown(c).docs[0], summary: 'A notice.' }], affected: ['i_unknown N1'] }
         : affectedAs(c, 'C1 N1')),
@@ -88,6 +94,10 @@ describe('descriptions during arrival screening (#1442)', () => {
     expect(kept).toHaveLength(1);
     expect(kept[0].cause).toContain('"i_unknown"');
     expect(kept[0].reply).toContain('i_unknown N1');
+    expect(await s.ai.callLog()).toContainEqual(expect.objectContaining({
+      replies: expect.arrayContaining([kept[0].reply]),
+      errors: expect.arrayContaining([expect.stringContaining('i_unknown')]),
+    }));
   });
 
   it('keeps a cut-off reply as it was cut when its impact names an id that was not shown', async () => {
@@ -103,6 +113,17 @@ describe('descriptions during arrival screening (#1442)', () => {
     const kept = failures.lines.filter((line) => line.what === 'rejected reply');
     expect(kept).toHaveLength(1);
     expect(kept[0].reply).toBe('{"affected": ["i_unknown N1"], "descriptions": [{"docId": "cut off here')
+  });
+
+  it('logs an unshown ID in the retained prefix of a text-only cutoff', async () => {
+    const reply = '{"affected":["i_unknown N1","another pair","unfinished';
+    const { s, recs } = await settledDeal({ local: new Mem(), affects: () => reply });
+    recs.d1.push(DESCRIBED(30));
+    val(await s.ai.firstPass('d1'));
+    expect(await s.ai.callLog()).toContainEqual(expect.objectContaining({
+      replies: expect.arrayContaining([reply]),
+      errors: expect.arrayContaining([expect.stringContaining('i_unknown')]),
+    }));
   });
 
   it('sends the lists as a shared prefix beside the files, and reads the descriptions', async () => {
@@ -226,7 +247,7 @@ describe('descriptions during arrival screening (#1442)', () => {
   });
 });
 
-it('revises a workbook description while screening new arrivals', async () => {
+it.each([false, true])('revises a workbook description while screening new arrivals (unshown: %s)', async (unshown) => {
   const workbook = doc(52, 'Permits.xlsx');
   const recs = { d1: [DESCRIBED(1)] };
   const sheets = [{ name: 'Permits', grid: Array.from({ length: 2001 }, (_, row) => [`Permit ${row + 1}`]) }];
@@ -235,17 +256,24 @@ it('revises a workbook description while screening new arrivals', async () => {
   const service = Object.assign(new StandInService(), { prepareWorkbook: directWorkbookReader(convert) });
   const agent = agentReads(recs);
   const reads: string[] = [];
+  const local = new Mem();
+  let firstReply = '';
   service.script = (call) => {
     if (isAgentAsk(call)) return JSON.stringify(agent(call));
     if (!isAffectsAsk(call)) return JSON.stringify(settled(call));
+    if (!call.files.length) return JSON.stringify({ affected: [] });
     reads.push(call.files[0].text);
     const row = { first: 2001, last: 2001 };
     const range = { docs: [workbook.docId], sheet: 'Permits', rows: row, columns: { first: 1, last: 1 } };
-    if (reads.length === 1) return JSON.stringify({ affected: [], ranges: [range] });
+    if (reads.length === 1) {
+      firstReply = JSON.stringify({ affected: unshown ? ['i_unknown N1'] : [], ranges: [range] });
+      return firstReply;
+    }
     return JSON.stringify({ descriptions: [{ docId: workbook.docId, summary: 'Renewals' }] });
   };
   const { ai, repo } = setup(settled, recs, {
-    service, keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
+    local, service: wrapService(service, undefined, callLog(local)),
+    keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0 }),
     checklist: () => LIST, describes: true,
     wanted: async (_deal, ids) => recs.d1.filter((rec) => ids.includes(rec.docId)).map(({ docId, name }) =>
       ({ docId, name, read: () => name === workbook.name ? bytes : new Uint8Array() })),
@@ -257,4 +285,7 @@ it('revises a workbook description while screening new arrivals', async () => {
   expect(reads).toHaveLength(2);
   expect(reads[1]).toContain('2001: Permit 2001');
   expect(recs.d1.find(({ docId }) => docId === workbook.docId)?.summary).toBe('Renewals');
+  if (unshown) expect(await ai.callLog()).toContainEqual(expect.objectContaining({
+    replies: [firstReply], errors: expect.arrayContaining([expect.stringContaining('i_unknown')]),
+  }));
 });
