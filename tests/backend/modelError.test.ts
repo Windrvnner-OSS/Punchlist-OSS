@@ -90,3 +90,9 @@ it('Bedrock ThrottlingException on a 400 (its common-errors page) is retried lik
   expect(classify({ provider: 'bedrock', status: 400, providerCode: 'ThrottlingException', text: 'Too many requests' }))
     .toMatchObject({ code: 'unreachable', status: 400, providerCode: 'ThrottlingException' });
 });
+
+it('Claude\'s self-set usage limit (a 400 with no code) is a quota failure, not a generic refusal', () => {
+  const text = 'You have reached your specified API usage limits. You will regain access on 2027-01-01 at 00:00 UTC.';
+  expect(classify({ provider: 'claude', status: 400, text }))
+    .toMatchObject({ reason: 'quota', retryable: false, code: 'unreachable', message: text });
+});
