@@ -37,18 +37,28 @@ export async function previewIssuesSource(store: Store, dealId: string, source: 
   if (!opened.ok) return opened;
   const { bytes, name } = opened.value;
   const doc = { doc: name, docId: docIdFor(sha256(bytes)) };
-  const read = await readPoints(store, dealId, doc, bytes);
+  const again = typeof source === 'string' ? async () => reopened(store, source) : undefined;
+  const read = await readPoints(store, dealId, doc, bytes, again);
   return read.ok ? ok({ ...read.value, file: opened.value }) : read;
 }
 
-async function readPoints(store: Store, dealId: string, doc: DocumentRef, bytes?: Uint8Array) {
+/** the person's file as it is now, read the way the preview read it (#411) */
+async function reopened(store: Store, source: ImportSource): Promise<Uint8Array> {
+  const opened = await openImportFile(store, source);
+  if (!opened.ok) throw new Error(opened.error.message, { cause: opened.error });
+  return opened.value.bytes;
+}
+
+async function readPoints(
+  store: Store, dealId: string, doc: DocumentRef, bytes?: Uint8Array, again?: () => Promise<Uint8Array>,
+) {
   const ai = store.services.ai;
   if (!ai.issuesList) return fail(rejected('Issues list reading is unavailable'));
   const findings = dealFindings(store.get(), dealId).map((finding) => ({
     id: finding.id, title: finding.title, text: finding.body.map(plainCited).join('\n\n'),
   }));
   const read = await settled(() => ai.issuesList!({
-    dealId, doc, findings, workstreams: WORKSTREAMS, ...(bytes ? { bytes } : {}),
+    dealId, doc, findings, workstreams: WORKSTREAMS, ...(bytes ? { bytes } : {}), ...(again ? { again } : {}),
   }));
   return read.ok ? ok({ doc, points: read.value.points }) : read;
 }

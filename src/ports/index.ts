@@ -200,6 +200,8 @@ export interface AiService extends AiRuns {
     dealId: string;
     doc: DocumentRef;
     bytes?: Uint8Array;
+    /** reads the person's file again (a file chosen by path), so a source the service lost is sent again (#411) */
+    again?: () => Promise<Uint8Array>;
     findings: { id: string; title: string; text: string }[];
     workstreams: readonly string[];
   }): Promise<Result<{ points: IssuePoint[] }>>;

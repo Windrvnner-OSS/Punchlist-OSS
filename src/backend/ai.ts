@@ -320,7 +320,7 @@ export interface AiDocs extends EvidenceDocuments {
   attachedRoom(dealId: string): string;
   wanted(dealId: string, docIds: string[], mode?: 'model' | 'plan'): Promise<WantedDoc[]>;
   wantedPreview?(
-    doc: { docId: string; doc: string }, bytes: Uint8Array,
+    doc: { docId: string; doc: string }, bytes: Uint8Array, again?: () => Promise<Uint8Array>,
   ): { docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> };
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
