@@ -28,6 +28,7 @@ import { useOwnTempFolder } from './ownTemp';
 import { installIdentity, startOwned } from './ownership';
 import { endPeer } from './peerGone';
 import { requestFailed } from './requestFailed';
+import { hostBuildId } from './buildId';
 import { answerPublicHello, type PublicProofHost } from './publicHello';
 import { publishPublicHostKey } from './publicHostKey';
 import {
@@ -123,7 +124,9 @@ async function publicPeerHandler(
   install: Install, local: Pick<PublicProofHost, 'installId' | 'epoch'>, host: RunningHost,
   setup: ReturnType<typeof hostSetup>, peers: Set<Duplex>, ending: HostEnding,
 ) {
-  const proof = { ...local, key: await publishPublicHostKey(install, local.installId) };
+  // #1958: The host names the build it runs, so a client from another build can replace it.
+  const build = hostBuildId(process.argv[1] ?? '');
+  const proof = { ...local, build, key: await publishPublicHostKey(install, local.installId) };
   return (peer: Duplex) => {
     peers.add(peer);
     peer.once('close', () => peers.delete(peer));

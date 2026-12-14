@@ -193,9 +193,9 @@ it('overlays the live file totals only for folders still linked to the deal', ()
   const unlinked = Folder.parse({ path: '/Southridge/Banking', label: 'Banking', files: 400, indexed: 391, size: '9 MB' });
   deal.folders = [legal, finance];
   state.indexing[dealId] = { folders: [{ ...legal, files: 120, indexed: 120 }, unlinked], log: [] };
-  expect(indexingTotals(state, deal)).toEqual({ folders: 2, files: 160, indexed: 160 });
+  expect(indexingTotals(state, deal)).toEqual({ folders: 2, files: 160, indexed: 160, unread: 0 });
   delete state.indexing[dealId];
-  expect(indexingTotals(state, deal)).toEqual({ folders: 2, files: 152, indexed: 120 });
+  expect(indexingTotals(state, deal)).toEqual({ folders: 2, files: 152, indexed: 120, unread: 0 });
 });
 
 it('supplies Deleted notes newest first and removable issues lists by name, time and file id', () => {

@@ -100,7 +100,7 @@ test('a client survives a host that drops it while the handshake is written', as
   const endpoint = process.platform === 'win32'
     ? `\\\\.\\pipe\\punchlist-dropping-${randomUUID()}`
     : join(root, 'dropping.sock');
-  const host = { installId: 'fixture', epoch: 'following-hello', key: Buffer.alloc(32) };
+  const host = { installId: 'fixture', epoch: 'following-hello', build: 'unbuilt', key: Buffer.alloc(32) };
   const exchanges: Promise<unknown>[] = [];
   let healthy = false;
   const dropping = createServer((peer) => {

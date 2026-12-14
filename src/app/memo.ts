@@ -42,7 +42,26 @@ async function memoSummary(store: Store, dealId: string, signal?: AbortSignal) {
   if (checklistFailure) return fail({ kind: 'failed', message: checklistFailure });
   // a run stopped while the deal loaded must not start a model request (#2009)
   if (signal?.aborted) return fail(rejected(MEMO_STOPPED));
-  return settled(() => store.services.ai.memo!(dealId));
+  return askMemoWhileStable(store, dealId);
+}
+
+/** What the memo's summary is written from: each finding and its revision, so a change while it is written shows. */
+const findingsBasis = (state: State, dealId: string) =>
+  dealFindings(state, dealId).map((finding) => `${finding.id}:${finding.rev}`).sort().join(',');
+
+export const MEMO_FINDINGS_CHANGED = 'The findings changed while the memo was written. Make the memo again';
+
+/**
+ * #92: The summary is written from the findings as they stood when it was asked for. If one changed meanwhile, the
+ * model is asked again, so the summary and the counts beside it come from one reading of the deal.
+ */
+async function askMemoWhileStable(store: Store, dealId: string) {
+  for (let asked = 0; ; asked++) {
+    const basis = findingsBasis(store.get(), dealId);
+    const summary = await settled(() => store.services.ai.memo!(dealId));
+    if (!summary.ok || findingsBasis(store.get(), dealId) === basis) return summary;
+    if (asked >= control.limits.aiRetries) return fail(rejected(MEMO_FINDINGS_CHANGED));
+  }
 }
 
 type MemoDestination = { to: string };

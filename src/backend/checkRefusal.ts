@@ -9,6 +9,8 @@ interface RefusalContext<I> {
   recs: unknown[];
   list: I[];
   findings: unknown[];
+  /** the findings a person has closed: a check reassesses them against new documents (#52) */
+  closed: unknown[];
   /** the ids of the documents on the deal now */
   here: string[];
   /** whether a person now owns the finding raised on a checklist item, so a check leaves the item alone */
@@ -30,7 +32,7 @@ export async function refusedCheck<I, X extends RefusalContext<I>>(
   port: CheckRefusalPort<X>, dealId: string, kind: RoundKind, x: X, chosen?: string[],
 ): Promise<string | undefined> {
   if (!x.recs.length) return 'No documents have been indexed for this deal yet';
-  const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length;
+  const nothing = !x.list.filter((it) => !x.owned(it)).length && !x.findings.length && !x.closed.length;
   if (kind !== 'items' && nothing) return port.nothingToCheck(kind);
   if (kind === 'items') return port.unchosen(x, chosen ?? []);
   return kind === 'rest' ? restRefusal(port, dealId, x) : undefined;
