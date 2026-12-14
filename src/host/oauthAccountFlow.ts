@@ -2,6 +2,7 @@ import type { Credential } from '../backend/signInToken';
 import { redactedCause } from '../backend/requestDiagnostics';
 import { readTextKeepingRefusal } from '../backend/requestRetry';
 import { accessToken, accountAccessError } from './accessToken';
+import { noted } from '../ports/errorNotes';
 import { RefreshUnavailable, type AccountFlow } from './accountHost';
 import {
   authorize, exchange, jsonOrText, nonce, refusalCode, refreshSignal, refusedReply, refusedRequest,
@@ -46,12 +47,12 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
     const renewing = fields.grant_type === 'refresh_token';
     const interrupted = (error?: unknown) => {
       caller.throwIfAborted();
-      if (renewing) throw new RefreshUnavailable(error);
+      if (renewing) throw new RefreshUnavailable(redactedCause(error, tokenRequestSecrets(fields)));
       signal.throwIfAborted();
       throw redactedCause(error, tokenRequestSecrets(fields));
     };
     const reply = await exchange(go, tokenUrl, signal, { ...fields, client_id: clientId }).catch(interrupted);
-    if (renewing && reply.status >= 500) {
+    if (renewing && retryableStatus(reply.status)) {
       // an outage's own words (its code and explanation) are kept for the failure log
       const outage = await readTextKeepingRefusal(reply, !reply.ok, signal);
       const secrets = [fields.refresh_token];
@@ -78,6 +79,9 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
   function refused(status: number, body: unknown, fields: Record<string, string>, spent: boolean): undefined {
     if (spent) {
       refreshToken = undefined;
+      // the provider's own refusal is kept for the failure log, though the person only sees a new approval link
+      noted(refusedReply('The account sign-in refused the refresh token', status, body, tokenRequestSecrets(fields)),
+        'a spent account sign-in refresh token');
       return undefined;
     }
     throw refusedReply('The account sign-in refused the token request', status, body, tokenRequestSecrets(fields));
@@ -105,6 +109,9 @@ export function oauthAccountFlow(options: AccountFlowOptions): AccountFlow {
     forget() { refreshToken = undefined; },
   };
 }
+
+/** A refresh the service could not answer now: an outage, a timeout or a rate limit (408, 429) as Google's client retries. */
+const retryableStatus = (status: number) => status >= 500 || status === 408 || status === 429;
 
 function tokenRequestSecrets(fields: Record<string, string>): string[] {
   return [fields.code, fields.code_verifier, fields.refresh_token].filter(Boolean);

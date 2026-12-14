@@ -64,7 +64,7 @@ OAuth for a custom model gateway or Azure OpenAI works like this:
 
 Google Vertex AI uses Google's installed-app flow (authorization code with PKCE S256, a `http://127.0.0.1`
 loopback redirect, no client secret). Google returns a refresh token, which the host keeps in memory only and uses to
-renew the access token before it expires. Use `punchlist login --sso`, `--callback` and `--status` as for North. A
+renew the access token when it expires. Use `punchlist login --sso`, `--callback` and `--status` as for North. A
 refresh token Google refuses starts a new approval attempt; a restart of the host asks for a new approval.
 
 Bedrock uses the IAM Identity Center device authorization flow instead.

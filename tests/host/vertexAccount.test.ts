@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { expectOk } from '../expectOk';
 import { tokenHolder, withSignInCap } from '../../src/backend/signInToken';
 import { control } from '../../src/control';
@@ -8,7 +8,14 @@ import { resultValue, ok } from '../../src/domain/result';
 import { configuredAccount } from '../../src/host/hostAccount';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { modelService } from '../../src/backend/model';
+import { installErrorNotes } from '../../src/ports/errorNotes';
 import { memoryStore } from './chatgptStandIn';
+
+vi.mock(import('../../src/control'), async (actual) => {
+  const real = await actual();
+  const { timings } = real.control;
+  return { ...real, control: { ...real.control, timings: { ...timings, aiRetryWait: 50 } } };
+});
 
 const config = {
   ...control,
@@ -25,6 +32,8 @@ afterEach(() => {
 interface Scenario {
   /** replies to the nth refresh request, counted from 1; the default is a fresh access token */
   refresh?: (attempt: number) => Response | undefined;
+  /** replaces the answer to the authorization code */
+  codeReply?: () => Response;
   /** whether the first token reply carries a refresh token (Google always sends one to installed apps) */
   firstRefreshToken?: boolean;
 }
@@ -45,6 +54,7 @@ function setup(scenario: Scenario = {}) {
     if (body.get('grant_type') === 'authorization_code') {
       const challenge = createHash('sha256').update(body.get('code_verifier')!).digest('base64url');
       expect(challenge).toBe(link.searchParams.get('code_challenge'));
+      if (scenario.codeReply) return scenario.codeReply();
       return Response.json({
         access_token: 'access-1', token_type: 'Bearer', expires_in: 3599, scope: 'x',
         ...(scenario.firstRefreshToken === false ? {} : { refresh_token: 'refresh-1' }),
@@ -110,12 +120,46 @@ it('opens a new approval when Google refuses the refresh token as spent', async 
   expect(requests.filter((sent) => sent.get('grant_type') === 'refresh_token')).toHaveLength(1);
 });
 
-it('retries a Google outage without asking for a new approval', async () => {
-  const outage = (attempt: number) => (attempt === 1 ? new Response('unavailable', { status: 503 }) : undefined);
-  const { account, approve, signin } = setup({ refresh: outage });
+it.each([503, 429, 408])('retries a refresh Google answers with HTTP %s, with no new approval', async (status) => {
+  const outage = (attempt: number) => (attempt === 1 ? new Response('try later', { status }) : undefined);
+  const { account, approve, holder, requests, signin } = setup({ refresh: outage });
   expectOk(await signin.complete!((await approve()).href));
   await account.renew();
+  await expect.poll(() => requests.length, { timeout: 3000 }).toBe(3);
+  expect(requests[2].get('refresh_token')).toBe('refresh-1');
+  await expect.poll(() => holder.get(), { timeout: 3000 }).toBe('access-3');
   expect(resultValue(await signin.status()).link).toBeUndefined();
+});
+
+it('keeps the refresh token out of the notes when the renewal request fails', async () => {
+  const notes: string[] = [];
+  installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
+  try {
+    const failing = (attempt: number) => { throw new TypeError(`socket closed after refresh-1 was sent (${attempt})`); };
+    const { account, approve, signin } = setup({ refresh: failing });
+    expectOk(await signin.complete!((await approve()).href));
+    await account.renew();
+    expect(notes.join('\n')).toContain('socket closed');
+    expect(notes.join('\n')).not.toContain('refresh-1');
+  } finally {
+    installErrorNotes(undefined);
+  }
+});
+
+it('keeps what Google said when it refuses the refresh token as spent', async () => {
+  const notes: string[] = [];
+  installErrorNotes(({ what, text }) => notes.push(`${what}: ${text}`));
+  try {
+    const spent = () => Response.json({ error: 'invalid_grant', error_description: 'Token has been revoked' }, {
+      status: 400,
+    });
+    const { account, approve, signin } = setup({ refresh: spent });
+    expectOk(await signin.complete!((await approve()).href));
+    await account.renew();
+    expect(notes.join('\n')).toContain('Token has been revoked');
+  } finally {
+    installErrorNotes(undefined);
+  }
 });
 
 it('stays signed in until expiry, then asks again, when the reply carries no refresh token', async () => {
@@ -124,6 +168,7 @@ it('stays signed in until expiry, then asks again, when the reply carries no ref
   await account.renew();
   expect(requests).toHaveLength(1);
   expect(await holder.get()).toBe('access-1');
+  expect(holder.signedIn()).toBe(true);
 });
 
 it('forgets the refresh token when signed out, so nothing renews', async () => {
@@ -155,4 +200,13 @@ it('retries a refused model call with the renewed access token, with no new appr
   await expect(asked()).resolves.toBe('Answer');
   expect(credentials).toEqual(['Bearer access-1', 'Bearer access-2']);
   expect(resultValue(await signin.status()).link).toBeUndefined();
+});
+
+it('tells the person why Google refused a pasted callback code', async () => {
+  const refuse = { error: 'invalid_grant', error_description: 'Malformed auth code.' };
+  const { approve, requests, signin } = setup({ codeReply: () => Response.json(refuse, { status: 400 }) });
+  const result = await signin.complete!((await approve()).href);
+  expect(requests).toHaveLength(1);
+  expect(JSON.stringify(result)).toContain('Malformed auth code.');
+  expect(JSON.stringify(result)).not.toContain('good-code');
 });
