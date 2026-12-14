@@ -140,7 +140,8 @@ const connectCodes = new Set([
 export type RetryAttempt<T> =
   | { kind: 'done'; value: T }
   | { kind: 'renew'; error: Error | Promise<Error>; reset?: boolean; secrets?: string[] }
-  | { kind: 'busy' | 'drop'; error: Error; after?: number; secrets?: string[] };
+  /** `exact`: `after` is a wait the provider's documentation fixes, so the usual cap on a named wait does not apply */
+  | { kind: 'busy' | 'drop'; error: Error; after?: number; exact?: boolean; secrets?: string[] };
 
 interface RequestRetries extends RequestIdentity {
   tries: number;

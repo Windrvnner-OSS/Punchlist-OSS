@@ -42,7 +42,7 @@ export function callLog(
   cap = () => control.debug.callLogBytes,
   enabled = () => control.debug.callLog,
 ) {
-  const files = numberedLog(folder, 'calls', cap);
+  const files = numberedLog(folder, 'calls', cap, { flush: false });
   return {
     enabled,
     append(entry: CallEntry): void {

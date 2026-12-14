@@ -11,7 +11,7 @@ export function providerSignIn(c: Control = control) {
       const authority = `https://login.microsoftonline.com/${c.azure.tenant}/oauth2/v2.0`;
       return (io: BrowserSignIn) => oauthSignIn({
         authorize: `${authority}/authorize`, token: `${authority}/token`, clientId: c.signIn.clientId,
-        scope: 'https://cognitiveservices.azure.com/.default', prompt: 'select_account', redirectHost: 'localhost',
+        scope: 'https://ai.azure.com/.default', prompt: 'select_account', redirectHost: 'localhost',
       }, io);
     }
     case 'bedrock':
