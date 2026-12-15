@@ -886,7 +886,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
   they were, and the result lists the chosen items' rows (#1739).
 - A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186). A
-  check left incomplete returns them in its failure instead.
+  check left incomplete returns them, with the rest of its summary, in its failure instead.
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
   returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").

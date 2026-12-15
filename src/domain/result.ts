@@ -73,6 +73,8 @@ export type Failure =
     cause?: unknown;
     /** The checklist rows as they stand after an incomplete or stopped check (#2186). */
     standing?: readonly unknown[];
+    /** What the incomplete whole check came to: its counts and spot-check result, as a complete check returns them. */
+    summary?: unknown;
     unreadFolders?: { id: string; path: string }[];
     unchecked?: { items: number; findings: number };
   };

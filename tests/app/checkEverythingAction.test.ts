@@ -240,6 +240,12 @@ describe('the check everything action', () => {
         unreadFolders: [],
         unchecked,
         standing: expect.any(Array),
+        summary: expect.objectContaining({
+          checklistItems: SUMMARY.checklistItems,
+          itemsInRound: SUMMARY.itemsInRound,
+          findingsInRound: SUMMARY.findingsInRound,
+          offerDeep: SUMMARY.offerDeep,
+        }),
       },
     });
     expect(made.store.get().checks[dealId]).toMatchObject({ at: null, failedAt: null, left: unchecked });

@@ -99,6 +99,7 @@ function checkResult(summary: CheckSummary, standing: Result<ChecklistRow[]>, it
     kind: 'failed',
     reason: 'incomplete',
     message,
+    summary: outcome,
     ...(standing.ok ? { standing: standing.value } : { cause: errorText(standing.error) }),
     unreadFolders: (unread ?? []).map(({ id, path }) => ({ id, path })),
     unchecked: summary.unchecked ?? { items: 0, findings: 0 },
