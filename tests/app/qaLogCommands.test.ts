@@ -14,6 +14,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import * as model from '../../src/domain/model';
 import * as logPaths from '../../src/domain/qaLogPath';
 import * as transitions from '../../src/domain/transitions';
+import { render } from '../../src/cli/output';
 import { ok, resultValue } from '../../src/domain/result';
 import { emptyDeal, make } from './dealKit';
 import { files, importedLog, PATH } from './qaLogFixture';
@@ -83,6 +84,17 @@ it('reports who has a busy workbook open', async () => {
   expect(await call('QaLogStatus', { deal: dealId })).toMatchObject({
     ok: true, value: { data: { state: 'waiting', waitingBy: 'Lender A' } },
   });
+});
+
+it('shows the busy workbook holder in the log command text', async () => {
+  const { call, dealId, link, store, workbook } = await fixture();
+  await link();
+  await call('CreateQuestion', { dealId, text: 'New question?' });
+  workbook.f.save = async () => ok({ status: 'later', reason: 'busy', by: 'Lender A' });
+  await updateQaLog(store, dealId);
+  store.closing();
+  const status = await call('QaLogStatus', { deal: dealId });
+  expect(render('log', null, status, 'text').text).toContain('locked for editing by Lender A.');
 });
 
 it('keeps a pending edit until the matching file and hash are placed', async () => {
