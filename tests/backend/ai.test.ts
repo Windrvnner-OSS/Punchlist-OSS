@@ -1012,7 +1012,7 @@ describe('a kept conversation', () => {
     expect(seen[2].prompt).toContain('Question: And the margin?');
     const n = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); n.svc.noToolResults = true; const asked = spied(n);
     const two = val(await n.ai.answer(ask('What is the lock-up?'))); expect(two.text).toBe(ratioAnswer);
-    const asking = asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null])
+    const asking = asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null]);
     // refused, then asked in the reply text
     expect(asking).toEqual([[true, false, null], [true, true, 'conv_1'], [false, false, null]]);
     expect(asked[2].prompt).toMatch(/You searched documents for “ratio”\./);

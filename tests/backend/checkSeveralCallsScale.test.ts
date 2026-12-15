@@ -20,10 +20,19 @@ vi.mock('../../src/control', async (original) => {
 const SIZE = 2_000;
 const BATCH = 4;
 const pad = (n: number) => String(n).padStart(4, '0');
+const TOPICS = ['Credit Agreement', 'Lease', 'Fee Letter', 'Permit', 'Hedging Letter', 'Insurance Policy', 'Board Minutes',
+  'Tax Opinion', 'Grid Connection', 'Offtake Contract'];
+const KINDS = ['amendment', 'schedule', 'certificate', 'side letter', 'consent', 'notice', 'report', 'undertaking'];
+/** a subject with its own wording and a number no other has: the name of its document and what an item asks of it */
+const subjectOf = (n: number) => `${TOPICS[n % TOPICS.length]} ${KINDS[(n * 7) % KINDS.length]} ${pad(n)}`;
+const ASKS = ['{} is in place', 'Confirm that the {} has been signed', 'Is the {} up to date?',
+  'Provide the {} and any related correspondence', 'The {} has no open conditions'];
 const ROOM: DocRecord[] = Array.from({ length: SIZE }, (_v, i) => (
-  rec(i + 1, `Section ${i % 40}/Subject${pad(i)}.pdf`, `Summary of subject${pad(i)}`)));
+  rec(i + 1, `Section ${i % 40}/${subjectOf(i)}.pdf`, `Summary of the ${subjectOf(i).toLowerCase()}`)));
 const itemId = (n: number) => `i_${String(n).padStart(24, '0')}`;
-const CHECKLIST = Array.from({ length: SIZE }, (_v, i) => ({ id: itemId(i), text: `Subject${pad(i)} is in place` }));
+const CHECKLIST = Array.from({ length: SIZE }, (_v, i) => ({
+  id: itemId(i), text: ASKS[i % ASKS.length].replace('{}', subjectOf(i)),
+}));
 
 /** a kit over the 2,000-document room: a find is answered by the documents whose name holds the query */
 const roomKit = (say: Parameters<typeof kitWith>[0]) => kitWith(say, {
@@ -41,7 +50,7 @@ const batchQuestion = (batch: number) => {
   return question({ message, items: items.map((item) => item.id) });
 };
 /** the six subjects a batch looks for: its items' own, then two documents beside them */
-const subjectsOf = (batch: number) => Array.from({ length: 6 }, (_v, k) => `Subject${pad(batch * BATCH + k)}`);
+const subjectsOf = (batch: number) => Array.from({ length: 6 }, (_v, k) => subjectOf(batch * BATCH + k));
 const gaps = (batch: number) => answerOf(...batchItems(batch).map((item) => ({
   id: item.id, result: 'gap', need: item.text,
 })));
@@ -76,7 +85,7 @@ describe('check batches of a 2,000-document room and a 2,000-item checklist (8.T
   it('the whole checklist, batch after batch, finishes in fewer turns with the same outcomes', async () => {
     let turnsTogether = 0;
     let turnsApart = 0;
-    for (let batch = 0; batch < SIZE / BATCH; batch += 25) {
+    for (let batch = 0; batch < SIZE / BATCH; batch++) {
       const together = await checked(batch, 6);
       const apart = await checked(batch, 1);
       turnsTogether += together.prompts.length;
@@ -84,11 +93,12 @@ describe('check batches of a 2,000-document room and a 2,000-item checklist (8.T
       expect(together.done.items).toEqual(apart.done.items);
     }
     expect(turnsTogether).toBeLessThan(turnsApart);
-  });
+    expect(turnsApart).toBe(SIZE / BATCH * 7);
+  }, 30_000);
 
   it.each([5, 25])('a run of limits.chatTurns (%i) replies of five calls each ends capped', async (turns) => {
     setting.chatTurns = turns;
-    const say = (n: number) => ({ tool: Array.from({ length: 5 }, (_v, k) => find(`Subject${pad(n * 5 + k)}`)) });
+    const say = (n: number) => ({ tool: Array.from({ length: 5 }, (_v, k) => find(subjectOf(n * 5 + k))) });
     const { kit, seen } = roomKit(say);
     const done = await checkAgent(kit).check(batchQuestion(0));
     expect(done.outcome).toBe('capped');
