@@ -24,8 +24,8 @@ Every provider serves three tiers of model:
 - Standard, for answers and drafts.
 - Thorough, a fallback after Standard fails twice on automated checks, and an option in chat when enabled.
 
-The control file sets which model serves each tier. Output never names a vendor. It calls the service by the name in
-`names.service` ("Intelligence" by default).
+The control file sets which model serves each tier. Screens call the service by the name in `names.service`
+("Intelligence" by default). CLI output, errors and logs name the provider and the model.
 
 | Provider | `models.service` | API and sign-in |
 | --- | --- | --- |

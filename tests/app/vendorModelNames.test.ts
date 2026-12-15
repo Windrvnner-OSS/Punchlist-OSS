@@ -13,7 +13,7 @@ import { nodeSession } from '../../src/backend/session';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { Mem } from '../adapters/memRepo';
 import { northStandIn } from '../backend/northStandIn';
-import { appVendorProblems, srcSources } from './vendorNamesKit';
+import { serviceNameProblems, srcSources } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
 import { decisionEntries } from '../../scripts/allowance.mjs';
 
@@ -28,14 +28,14 @@ async function shownModels(service: Pick<ModelService, 'models' | 'whoami'>, pic
   return loaded.value.models;
 }
 
-describe('vendor names in command paths and in the shown model list', () => {
-  it('accounts for each vendor name in app, CLI, and host code', () => {
+describe('the service name in app, CLI and host text, and the shown model list', () => {
+  it('accounts for each default service name in app, CLI, and host code', () => {
     const allowance = JSON.parse(readFileSync('scripts/vendor-names-allowance.json', 'utf8'));
     const options = {
       decisions: decisionEntries(readFileSync('docs/decisions.md', 'utf8')),
       verified: JSON.parse(readFileSync('scripts/verified-decisions.json', 'utf8')),
     };
-    expect(appVendorProblems(srcSources(), (file) => readFileSync(file, 'utf8'), allowance, options)).toEqual([]);
+    expect(serviceNameProblems(srcSources(), (file) => readFileSync(file, 'utf8'), allowance, options)).toEqual([]);
   });
 
   it('uses tier labels for known models and for a custom identifier', async () => {
