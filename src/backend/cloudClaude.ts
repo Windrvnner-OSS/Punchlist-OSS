@@ -201,7 +201,10 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       return { kind: 'drop', error, secrets };
     }
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
-    const said = withoutSecrets(raw || (reply.headers.get(BEDROCK_ERROR_HEADER) ?? ''), secrets);
+    // the Bedrock error type header and the body both say what went wrong: keep both
+    const errorType = reply.headers.get(BEDROCK_ERROR_HEADER);
+    const both = errorType && !raw.includes(errorType) ? [errorType, raw].filter(Boolean).join(': ') : raw;
+    const said = withoutSecrets(both, secrets);
     const text = `${who} said ${reply.status}: ${said}`;
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
