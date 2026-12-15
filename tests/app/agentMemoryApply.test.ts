@@ -1,9 +1,8 @@
 import { expect, test } from 'vitest';
-import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { EditMemory } from '../../src/app/commands/dealMemory';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { render } from '../../src/cli/output';
-import { fail, ok } from '../../src/domain/result';
+import { ok } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
 
 test('one undo restores every memory topic written by a deal chat', async () => {
