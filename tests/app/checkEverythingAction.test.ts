@@ -163,6 +163,25 @@ function countingCheck(made: { store: Store }, seen: unknown[] = []) {
   };
 }
 
+/** The failed check as the CLI shows it, in text and JSON: exit 1, the recovery command, every folder ID and path. */
+function expectFailureRendered(result: Result<unknown>) {
+  for (const format of ['text', 'json'] as const) {
+    const rendered = render('check', null, result as Result<never>, format);
+    expect(rendered.code).toBe(1);
+    expect(rendered.text).toContain('punchlist check');
+    for (const { id, path } of UNREAD_FOLDERS) {
+      expect(rendered.text).toContain(id);
+      expect(rendered.text).toContain(path);
+    }
+    if (format === 'json') {
+      expect(JSON.parse(rendered.text)).toMatchObject({
+        ok: false,
+        error: { code: 'failed', unreadFolders: UNREAD_FOLDERS },
+      });
+    }
+  }
+}
+
 afterEach(() => { delete (globalThis as any).__check; });
 
 describe('the check everything action', () => {
@@ -172,33 +191,64 @@ describe('the check everything action', () => {
     expect(found).toMatchObject({ kind: 'action', confirms: false });
   });
 
-  it('reads rows once after the check and returns exact unread folder paths and IDs', async () => {
+  it('fails on every run with unread folders and reports every folder ID and path', async () => {
     const made = make();
-    await made.store.boot();
-    await made.store.dispatch(CreateDeal, { name: 'Data room check', folders: [] });
-    const dealId = Object.values(made.store.get().deals)[0].id;
-    const get = vi.spyOn(made.store, 'get');
-    made.store.services.ai.checkAll = async () => {
-      get.mockClear();
-      return { ok: true, value: { ...SUMMARY, at: null, unread: UNREAD_SUMMARY } };
-    };
+    const dealId = await largeDeal(made);
+    const rows = await made.store.services.ai.checklist!(dealId);
+    expectOk(rows);
+    made.store.services.ai.checkAll = async () => ({ ok: true, value: SUMMARY });
+    expectOk(await CheckEverything.run(made.store, { dealId }));
 
+    made.store.services.ai.checkAll = async () => ({
+      ok: true,
+      value: { ...SUMMARY, at: null, unread: UNREAD_SUMMARY },
+    });
+    for (const run of [1, 2]) {
+      const result = await CheckEverything.run(made.store, { dealId });
+      expect(result, `run ${run}`).toMatchObject({
+        ok: false,
+        error: {
+          kind: 'failed',
+          reason: 'incomplete',
+          message: 'Not complete: the folders Room/Reports, Room/Reports 1, Room/Reports 10, '
+            + 'Room/Reports 100, Room/Reports 101 and 2 more could not be opened. 1 to update, 2 new findings',
+          unreadFolders: UNREAD_FOLDERS,
+          standing: rows.value,
+        },
+      });
+      if (result.ok) throw new Error('Expected an incomplete check failure');
+      expectFailureRendered(result);
+      expect(made.store.get().checks[dealId]).toMatchObject({ at: SUMMARY.at, failedAt: null });
+    }
+  });
+
+  it.each([
+    { items: 2, findings: 0, omitted: '2 checklist items' },
+    { items: 0, findings: 1, omitted: '1 finding' },
+  ])('fails with $omitted unchecked and keeps the work left to check', async ({ items, findings, omitted }) => {
+    const unchecked = { items, findings };
+    const made = make({ checkAll: async () => ({ ok: true, value: { ...SUMMARY, at: null, unchecked } }) });
+    const dealId = await largeDeal(made);
     const result = await CheckEverything.run(made.store, { dealId });
 
-    expect(get).toHaveBeenCalledTimes(1);
-    expect(result.ok && result.value).toMatchObject({
-      at: null,
-      unread: UNREAD_PATHS,
-      unreadFolders: UNREAD_FOLDERS,
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'failed',
+        reason: 'incomplete',
+        message: `Not complete: ${omitted} could not be checked: 1 to update, 2 new findings`,
+        unreadFolders: [],
+        unchecked,
+        standing: expect.any(Array),
+        summary: expect.objectContaining({
+          checklistItems: SUMMARY.checklistItems,
+          itemsInRound: SUMMARY.itemsInRound,
+          findingsInRound: SUMMARY.findingsInRound,
+          offerDeep: SUMMARY.offerDeep,
+        }),
+      },
     });
-    if (!result.ok) throw new Error('Expected check success', { cause: result.error });
-    const outcome = { ok: true, value: { kind: 'action', data: result.value } } as const;
-    for (const format of ['text', 'json'] as const) {
-      const rendered = render('check', null, outcome, format);
-      const body = JSON.parse(rendered.text);
-      const data = format === 'json' ? body.data : body;
-      expect(data.unreadFolders).toEqual(UNREAD_FOLDERS);
-    }
+    expect(made.store.get().checks[dealId]).toMatchObject({ at: null, failedAt: null, left: unchecked });
   });
 
   it('keeps the unread folder progress notice compact', () => {
@@ -268,6 +318,24 @@ describe('the check everything action', () => {
 
     expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual(failure);
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
+  });
+
+  it('names the unread folders and keeps the checklist read failure as the cause when both happen', async () => {
+    const unread = UNREAD_SUMMARY;
+    const made = make({ checkAll: async () => ({ ok: true, value: { ...SUMMARY, at: null, unread } }) });
+    const dealId = await largeDeal(made);
+    made.store.services.ai.checklist = async () => ({ ok: false, error: { kind: 'unreachable', message: 'offline' } });
+
+    expect(await CheckEverything.run(made.store, { dealId })).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'failed',
+        reason: 'incomplete',
+        message: expect.stringContaining('Not complete: the folders Room/Reports'),
+        unreadFolders: UNREAD_FOLDERS,
+        cause: 'offline',
+      },
+    });
   });
 
   it('marks findings for reassessment on the mock backend and reports how many', async () => {

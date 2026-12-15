@@ -601,7 +601,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
   deferred for room, and does not present the evidence as complete (#417).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
-- A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
+- Indexing continues past folders this PC cannot open. A whole check with folders no PC has read or with unchecked
+  items or findings reports "Not complete" and exits 1, keeping the work already recorded.
 - The app never deletes documents.
 - Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
@@ -900,7 +901,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
   they were, and the result lists the chosen items' rows (#1739).
-- A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186).
+- A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186). A
+  check left incomplete returns them, with the rest of its summary, in its failure instead.
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
   returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").
