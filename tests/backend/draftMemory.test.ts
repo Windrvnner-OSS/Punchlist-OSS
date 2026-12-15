@@ -162,10 +162,11 @@ it('answers a draft for a large deal on the last turn of the check agent budget'
   expect(used).toBe(turns);
 });
 
-it('retries a failed draft from the last accepted memory state', async () => {
+it('retries a failed draft with its acknowledged memory edit', async () => {
   const { ai, svc } = await room();
   const converse = svc.converse.bind(svc);
   let attempt = 0;
+  let retryView: string | undefined;
   vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
     if (input.tools?.length !== 1 || input.tools[0].name !== 'memory') return converse(input);
     if (!input.conversation) {
@@ -175,30 +176,40 @@ it('retries a failed draft from the last accepted memory state', async () => {
         : { command: 'view', path };
       return { text: '', conversation: `draft ${attempt}`, calls: [{ id: 'memory', name: 'memory', args }] };
     }
-    if (attempt === 1) throw Object.assign(new Error('Provider temporarily unavailable'), { status: 503 });
-    expect(input.results?.[0].text).toContain(previous);
+    if (attempt === 1) {
+      expect(input.results?.[0]).toMatchObject({ isError: false });
+      throw Object.assign(new Error('Provider temporarily unavailable'), { status: 503 });
+    }
+    retryView = input.results?.[0].text;
     return { text: '{"status":"none"}', conversation: input.conversation };
   });
 
-  expect(val(await ai.draft(draft))).toEqual({ status: 'none', text: '', sources: [] });
+  expect(val(await ai.draft(draft))).toEqual({
+    status: 'none', text: '', sources: [], memory: [{ topic: 'facility', text: updated }],
+  });
   expect(attempt).toBe(2);
+  expect(retryView).toContain(updated);
 });
 
 const unsuccessfulReplies = ['exhausted retries', 'cut-off'] as const;
 
-it.each(unsuccessfulReplies)('keeps only the final draft attempt’s edits after %s', async (kind) => {
+it.each(unsuccessfulReplies)('keeps the first draft attempt’s acknowledged edit after %s', async (kind) => {
   const { ai, svc } = await room({ retry: { retries: 1, sleep: async () => {} } });
   const converse = svc.converse.bind(svc);
   const message = 'Provider stopped before delivering the final reply';
   let attempt = 0;
+  let retryView: string | undefined;
   vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
     if (input.tools?.[0]?.name !== 'memory') return converse(input);
     if (!input.conversation) {
       attempt++;
-      const args = { command: 'str_replace', path, old_str: '80', new_str: String(80 + attempt) };
+      const args = attempt === 1
+        ? { command: 'str_replace', path, old_str: '80', new_str: '90' }
+        : { command: 'view', path };
       return { text: '', conversation: `draft ${attempt}`, calls: [{ id: 'edit', name: 'memory', args }] };
     }
     expect(input.results?.[0]).toMatchObject({ isError: false });
+    if (attempt === 2) retryView = input.results?.[0].text;
     if (kind === 'cut-off') throw cutOff(message);
     throw Object.assign(new Error(message), { status: 503 });
   });
@@ -206,10 +217,11 @@ it.each(unsuccessfulReplies)('keeps only the final draft attempt’s edits after
   expect(await ai.draft(draft)).toMatchObject({
     ok: false, error: {
       cause: expect.stringContaining(message),
-      agentMemory: { memory: [{ topic: 'facility', text: 'Historical facility was 82 million.' }] },
+      agentMemory: { memory: [{ topic: 'facility', text: updated }] },
     },
   });
   expect(attempt).toBe(2);
+  expect(retryView).toContain(updated);
 });
 
 it('does not accept draft text from a turn still calling a tool when the budget expires', async () => {

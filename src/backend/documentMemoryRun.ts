@@ -39,7 +39,7 @@ async function readMemoryAttempt(
   }
 }
 
-/** Keep changes from accepted document rounds, starting each retry from the last accepted round. */
+/** Keep the net changes from accepted document rounds and failed reads with acknowledged edits. */
 export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number) {
   const original = new Map(topics.map(({ topic, text }) => [topic, text]));
   const current = new Map(original);
@@ -58,15 +58,20 @@ export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number
     for (const note of attempt.notes) notes.add(note);
   }
 
-  async function send(input: Request) {
-    // A fresh attempt starts from the accepted rounds, dropping the failed attempt's edits.
-    pending = undefined;
+  async function read(input: Request) {
     const memory = [...current].map(([topic, text]) => ({ topic, text }));
-    const read = () => withMemoryDirectory(memory, (tool) => readMemoryAttempt(input, tool, maxIterations));
-    const attempt = await readWithAttachmentRecovery(input.files, read, ({ result }) =>
+    const attempt = await withMemoryDirectory(memory, (tool) => readMemoryAttempt(input, tool, maxIterations));
+    // Carry acknowledged edits forward before either attachment recovery or the caller can retry.
+    if (!attempt.result.ok) accept(attempt);
+    return attempt;
+  }
+
+  async function send(input: Request) {
+    pending = undefined;
+    const attempt = await readWithAttachmentRecovery(input.files, () => read(input), ({ result }) =>
       result.ok ? undefined : result.error);
-    pending = attempt;
     if (!attempt.result.ok) throw attempt.result.error;
+    pending = attempt;
     return { text: attempt.result.text, accept: () => acceptCurrent(attempt) };
   }
 
@@ -77,7 +82,7 @@ export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number
   }
 
   function outcome() {
-    // No retry followed the final attempt, so its writes survive a failed or cut-off reply.
+    // Keep the final reply's edits even if its text could not be used.
     acceptCurrent();
     return { changes: [...changes.values()], notes: [...notes] };
   }

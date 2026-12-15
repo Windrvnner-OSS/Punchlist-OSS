@@ -35,8 +35,9 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   views and edits memory files with the memory tool's commands, run by the SDK's handler on a directory made from the
   deal's topics (`src/backend/memoryDirectory.ts`, the parties topic is not in it). Its reply lists the parties, which
   are appended only when their citations are verified. The chat agent, the check agent, the draft read and the standard
-  and quick checks run the same conversation. Memory commands within a turn run in order. If a standalone document
-  read loses its attachment, the read restarts once with a fresh directory made from the last accepted round's topics.
+  and quick checks run the same conversation. Memory commands within a turn run in order. When a standalone document
+  read retries after a transient failure, it stages a fresh directory with the acknowledged edits applied and
+  returns their net changes even if the retry fails. A lost attachment triggers one such restart.
   In `ask --all-deals`, the memory tool offers only `view`. It stages topics other than parties in one read-only
   subfolder per deal, named by its permanent deal ID. The prompt lists each deal as `deal id: deal name`.
   A writable run returns the topics it changed. A draft reply writes those changes with the question update,

@@ -80,12 +80,12 @@ test('does not resubmit tool results after a kept conversation fails ambiguously
   expect(service.conversations.size).toBe(0);
 });
 
-test('restores a lost attachment and restarts from the last accepted memory round', async () => {
+test('restores a lost attachment and restarts with the acknowledged memory edit', async () => {
   const path = '/memories/price';
   const source = { name: 'Agreement.pdf', bytes: new Uint8Array([1]) };
   const view = { tool: 'memory', command: 'view', path };
-  const create = { tool: 'memory', command: 'create', path, file_text: 'Accepted' };
-  const replace = { tool: 'memory', command: 'str_replace', path, old_str: 'Accepted', new_str: 'Discard this edit' };
+  const create = { tool: 'memory', command: 'create', path, file_text: '80' };
+  const replace = { tool: 'memory', command: 'str_replace', path, old_str: '80', new_str: '90' };
   const missing = () => Object.assign(new Error('The agreement was removed from the store.'), { status: 404 });
   const raw = new StandInService(({ conversation, files, prompt }) => {
     if (files.length) {
@@ -94,11 +94,11 @@ test('restores a lost attachment and restarts from the last accepted memory roun
       return JSON.stringify(view);
     }
     if (conversation === 'conv_2') {
-      expect(prompt).toContain('Discard this edit');
+      expect(prompt).toContain('90');
       raw.files.delete(original);
       throw missing();
     }
-    if (conversation === 'conv_3') expect(prompt).toContain('Accepted');
+    if (conversation === 'conv_3') expect(prompt).toContain('90');
     return 'Final answer.';
   });
   const original = await raw.upload(source);
@@ -117,7 +117,7 @@ test('restores a lost attachment and restarts from the last accepted memory roun
   restarted.accept();
 
   expect(restarted.text).toBe('Final answer.');
-  expect(run.outcome().changes).toEqual([{ topic: 'price', text: 'Accepted' }]);
+  expect(run.outcome().changes).toEqual([{ topic: 'price', text: '90' }]);
   expect(restore).toHaveBeenCalledExactlyOnceWith([original], 'standard');
   expect(calls.mock.calls.map(([input]) => input.conversation)).toEqual([
     undefined, 'conv_1', undefined, 'conv_2', undefined, undefined, 'conv_3',

@@ -51,6 +51,23 @@ describe('key-information memory tools', () => {
     expect(fixture.calls[1].prompt).toContain('/memories/Conditions');
   });
 
+  it('carries an acknowledged memory edit into a key-information retry', async () => {
+    const path = '/memories/Price';
+    let retryView = '';
+    const fixture = setup((call, turn) => {
+      if (turn === 1) return { tool: 'memory', command: 'create', path, file_text: '£5 million' };
+      if (turn === 2) throw Object.assign(new Error('Provider temporarily unavailable'), { status: 503 });
+      if (call.files.length) return { tool: 'memory', command: 'view', path };
+      retryView = call.prompt;
+      return { parties: [] };
+    }, { d1: [FA] }, { talks: true });
+
+    const result = val(await fixture.ai.keyInformation({ dealId: 'd1', memory: [] }));
+
+    expect(retryView).toContain('£5 million');
+    expect(result.changes).toEqual([{ topic: 'Price', text: '£5 million' }]);
+  });
+
   it('discards file writes from a refused attempt that is retried', async () => {
     const fixture = setup((call, turn) => {
       if (turn === 1) return { tool: 'memory', command: 'create', path: '/memories/Price', file_text: 'Unverified' };

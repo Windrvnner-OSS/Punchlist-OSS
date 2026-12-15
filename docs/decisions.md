@@ -1238,8 +1238,10 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
   the model reads topics through the tool's view command (#1739).
 - Decision: All-deals chat stages memory read-only under each permanent deal ID and lists the deals as
   `deal id: deal name` in the prompt (#1739).
-- Decision: Memory commands in one model turn run in the order issued (#1739). When a standalone document read loses
-  its attachment, it restarts once from the last accepted memory state (#411).
+- Decision: Memory commands in one model turn run in the order issued (#1739). A standalone document read that
+  loses its attachment restarts once (#411).
+- Decision: A standalone document read retried after a transient failure stages memory with the acknowledged edits
+  applied and returns their net changes even if the retry fails.
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
 - Decision: A check item that names no party concerns the target. A document about another party does not satisfy an

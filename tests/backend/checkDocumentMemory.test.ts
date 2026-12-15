@@ -64,25 +64,33 @@ it.each(modes)('journals memory changes made during a %s document check', async 
   expect(val(await repo.get('deal', dealId))?.envelope.data).toMatchObject({ memory: data.memory });
 });
 
-it.each(modes)('keeps the acknowledged edit and diagnostic when a %s check memory turn fails', async (mode) => {
-  const { ai, svc, failures } = await room();
+it.each(modes)('keeps the acknowledged edit and diagnostic when a %s check memory retry fails', async (mode) => {
+  const { ai, svc, failures } = await room(undefined, { retry: { retries: 1, waitMs: 0 } });
   const model = mode === 'quick' ? 'fast' : 'standard';
   const message = 'HTTP 400: integration refused the memory tool';
   const converse = svc.converse.bind(svc);
+  let attempts = 0;
+  let retryView: string | undefined;
   vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
     if (input.model !== model || input.tools?.length !== 1 || input.tools[0].name !== 'memory') {
       return converse(input);
     }
     if (!input.conversation) {
-      const args = { command: 'str_replace', path, old_str: '80', new_str: '90' };
+      attempts++;
+      const args = attempts === 1
+        ? { command: 'str_replace', path, old_str: '80', new_str: '90' }
+        : { command: 'view', path };
       return { text: '', conversation: 'check', calls: [{ id: 'edit', name: 'memory', args }] };
     }
     expect(input.results?.[0]).toMatchObject({ id: 'edit', isError: false });
+    if (attempts === 1) throw Object.assign(new Error('Provider temporarily unavailable'), { status: 503 });
+    retryView = input.results?.[0].text;
     throw new ModelError(message, undefined, { status: 400, retryable: false });
   });
 
   const result = await ai.checkAll({ dealId, deep: mode === 'standard' });
 
+  expect(retryView).toContain('Historical facility was 90 million.');
   expect(val(result)).toMatchObject({
     at: null, unchecked: { items: 1 },
     memory: [{ topic: 'facility', text: 'Historical facility was 90 million.' }],
