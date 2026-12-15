@@ -58,4 +58,35 @@ describe('a refused request names the provider that refused it and keeps the pro
     const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
     expect((failure as Error).message).toBe(`${PROVIDER_NAMES.north} said 400 bad_request: ${SAID}`);
   });
+  it('keeps the body of a refused Bedrock call that also carries the error type header', async () => {
+    const service = cloudClaudeService({
+      route: { provider: 'bedrock', region: 'us-west-2' }, address: 'https://cloud.example',
+      key: tokenHolder({ token: 'k', waitMs: 0 }), models: MODELS,
+      fetch: (async () => Response.json({ message: SAID }, {
+        status: 403, headers: { 'x-amzn-errortype': 'AccessDeniedException' },
+      })) as typeof fetch,
+    });
+    const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
+    expect((failure as Error).message).toContain(SAID);
+  });
+
+  it('keeps the body of a refused model list probe', async () => {
+    const forbidden = (async () => Response.json({ error: { message: SAID } }, { status: 403 })) as typeof fetch;
+    const service = openAiService({ base: 'https://models.example/v1/', key: 'k', models: MODELS, fetch: forbidden,
+      maxRetries: 0, retryMs: 1 });
+    const failure = await service.checkSignIn?.().catch((e: Error) => e);
+    expect(String((failure as Error).message)).toContain(SAID);
+  });
+
+  it('keeps the error North put on an assistant message', async () => {
+    const reply = { conversation_id: 'c1', finish_reason: 'ERROR', messages: [
+      { role: 'assistant', error: SAID, error_context: { step: 'tool' } }] };
+    const service = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'north-token', waitMs: 0 }), models: MODELS,
+      fetch: (async () => Response.json(reply)) as typeof fetch,
+    });
+    const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
+    expect((failure as Error).message).toContain(SAID);
+    expect((failure as Error).message).toContain('"step":"tool"');
+  });
 });

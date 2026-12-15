@@ -38,7 +38,7 @@ import { conversationMissing, dropOneOffConversation, type ConversationCalls } f
 import { classify, ModelError } from './modelError';
 import { limitsOf } from './limits';
 import {
-  lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields,
+  assistantMessageErrors, lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields,
 } from './northFinish';
 import {
   confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
@@ -210,6 +210,8 @@ interface NorthChatReply {
   messages?: {
     role?: string;
     content?: unknown;
+    error?: string | null;
+    error_context?: Record<string, unknown> | null;
     tool_calls?: {
       tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null };
     }[] | null;
@@ -376,10 +378,11 @@ export function northService(o: NorthOptions): NorthService {
       const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(
         c.tool_call_id || c.id || `call_${i + 1}`, c.function?.name ?? '', c.function?.arguments));
       const finish = r.finish_reason;
+      const messageErrors = assistantMessageErrors(said);
       try {
         // see claude.ts
-        if (finish === 'MAX_TOKENS') throw lengthCutOff(finish, r.error, [sentToken], text);
-        requireFinished(finish, calls.length, [sentToken], r.error);
+        if (finish === 'MAX_TOKENS') throw lengthCutOff(finish, r.error, [sentToken], text, messageErrors);
+        requireFinished(finish, calls.length, [sentToken], r.error, messageErrors);
       } catch (error) {
         // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
         throw Object.assign(error as Error, { storedConversation: r.conversation_id });

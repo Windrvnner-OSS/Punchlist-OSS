@@ -393,7 +393,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     },
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
     async checkSignIn() {
-      const r = await request('/models', undefined, { skipBody: () => true });
+      const r = await request('/models', undefined, { skipBody: (status) => status < 300 || (status === 404 && o.route !== 'azure') });
       if (!r.ok && (r.status !== 404 || o.route === 'azure')) {
         parseReply(r);
       }

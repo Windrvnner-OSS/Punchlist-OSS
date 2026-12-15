@@ -13,7 +13,7 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
+  busy, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -180,11 +180,6 @@ function hasRetryDiagnostic(reply: Response): boolean {
 function readCloudText(reply: Response, provider: Route['provider'], signal: AbortSignal): Promise<string> {
   const { status } = reply;
   const authStatus = credentialRefused(status) || permissionDenied(status);
-  // A Bedrock error type header takes precedence over the optional body (#1886, #1900).
-  if (authStatus && provider === 'bedrock' && reply.headers.has(BEDROCK_ERROR_HEADER)) {
-    dropBody(reply);
-    return Promise.resolve('');
-  }
   const headerRefuses = status === 400 && provider === 'bedrock' && bedrockAuthFailure(reply, undefined);
   if (authStatus || headerRefuses || hasRetryDiagnostic(reply)) {
     return readDiagnosticText(reply, signal, (error) => `(its text could not be read: ${causeOf(error)})`);
