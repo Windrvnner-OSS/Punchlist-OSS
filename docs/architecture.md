@@ -32,7 +32,8 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   memory has no topics. Edits to the memory and deal header share the deal's version history, conflict resolution,
   and Undo. The backend reads the parties topic from that record for check and draft prompts.
   `LookUpKeyInformation` uses the check agent to select documents for a standard-model read. It appends parties
-  only when their citations are verified and appends deal details without replacing existing text. The private
+  only when their citations are verified and applies add, replace, rename and remove operations to the `##` sections
+  of the deal details. The private
   apply command checks the deal's current memory and puts both topics and any header fills in one Undo.
   Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
   place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
@@ -55,7 +56,8 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
 - Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
   The app closes a gap or a finding itself when an answer settles it, shows what settled it, and offers Undo.
-  A person decides changes to their own edits or reviews.
+  A person decides changes to their own edits or reviews,
+  except the deal details, which the key-information lookup may change and `undo` restores.
   The backend adds findings and may mark a finding "to reassess".
   Any automatic update to AI-written content can be undone.
 

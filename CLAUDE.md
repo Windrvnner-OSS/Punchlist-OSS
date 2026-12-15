@@ -198,8 +198,9 @@ Every review of a pull request, by any tool, applies these as well as the prompt
   records follow the next bullet.
 - The app may update its own AI-written content when documents change, and `undo` restores the earlier text.
   The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
-  undo it. A person decides anything that changes their own edits or reviews. Big actions, including deletes,
-  require approval first and keep their `undo`.
+  undo it. A person decides anything that changes their own edits or reviews,
+  except the deal details, which the key-information lookup may change and `undo` restores. Big actions, including
+  deletes, require approval first and keep their `undo`.
   Deleting a deal asks twice and has no `undo`.
 - Command output and help use en-US. Keep the user's source text verbatim. Screens name services through the control
   file; CLI output, errors and logs keep the provider's name and the model id.

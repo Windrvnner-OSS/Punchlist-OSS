@@ -207,7 +207,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An open finding that the documents may have overtaken is marked "May be out of date",
   with its reason and `refresh findings` updates it from the documents.
 - The app may update its own AI-written content when documents change, and `undo` restores the earlier text.
-  A person decides changes to their own edits or reviews.
+  A person decides changes to their own edits or reviews,
+  except the deal details, which the key-information lookup may change and `undo` restores.
 - The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
   undo it (#2).
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
@@ -1188,6 +1189,9 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
   All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
+- Decision: The deal details topic is `##` sections the model names, renames and removes through add, replace,
+  rename and remove operations on sections shown under neutral handles. The lookup may replace or remove a section a
+  person wrote, and one `undo` restores it. A refused operation fails the whole details batch (#1739).
 - Decision: The key-information lookup and the first check are separate CLI commands (`look up`, `check`); indexing
   does not start them, until a GUI exists (#1739).
 
