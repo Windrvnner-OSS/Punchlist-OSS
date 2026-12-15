@@ -14,7 +14,7 @@ const chat = (pairs: number): Earlier => Array.from({ length: pairs }, (_, i) =>
 ]).flat();
 
 describe('keptUserMessages', () => {
-  it('keeps the person’s most recent messages that fit the budget, as written and in order, and none of the replies', () => {
+  it('keeps the person’s newest messages that fit the budget, as written, in order, and no replies', () => {
     const earlier = chat(1_000);
     const kept = keptUserMessages(earlier, 100);
     expect(kept.length).toBeGreaterThan(5);
@@ -35,13 +35,14 @@ describe('keptUserMessages', () => {
 });
 
 describe('withCheckpoint', () => {
-  it('puts the person’s recent messages before the checkpoint, then the summary, then the chat from the checkpoint', () => {
+  it('puts the person’s recent messages, then the summary, then the chat from the checkpoint', () => {
     const earlier = chat(10).map((message, i) => ({ ...message, id: `m${i}` }));
     const placed = withCheckpoint(earlier, { text: 'Before.', upTo: 'm16' });
     const summary = { role: 'ai', text: `${SUMMARY_LABEL}\nBefore.` };
     const at = placed.findIndex((message) => message.text.startsWith(SUMMARY_LABEL));
     expect(placed[at]).toEqual(summary);
-    expect(placed.slice(0, at).every((message) => message.role === 'me' && Number(message.id!.slice(1)) < 16)).toBe(true);
+    const before = placed.slice(0, at);
+    expect(before.every((message) => message.role === 'me' && Number(message.id!.slice(1)) < 16)).toBe(true);
     expect(placed.slice(at + 1)).toEqual(earlier.slice(16));
   });
 });
