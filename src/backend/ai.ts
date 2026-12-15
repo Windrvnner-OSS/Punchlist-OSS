@@ -1081,9 +1081,12 @@ export function nodeAi(o: AiOptions) {
     askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false),
     (reply, said, model) => keptRejection('rejected reply (cut off)', 'issuesList', model, reply, said));
 
-  const repairJson = ({ kind, model, preparation }: Ask, raw: string, keys: string[], shape?: string) =>
-    complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) },
-      keys, kind);
+  /** the repair names the reply schema of the ask it repairs */
+  const repairJson = ({ kind, model, preparation, schema }: Ask, raw: string, keys: string[], shape?: string) =>
+    complete({
+      kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape),
+      ...(schema ? { schema } : {}),
+    }, keys, kind);
 
   type DocumentReply = Record<string, unknown> & { paragraphs?: unknown; [replyOriginal]?: OriginalReply };
   const keptMemoReply = (kind: string, dealId: string, original: OriginalReply | undefined, why: string) => {
@@ -3055,7 +3058,10 @@ export function nodeAi(o: AiOptions) {
           const unusable = (text: string) => unshownIdsReason(text, ids)
             || (namesOneShown(text, ids) ? false : NAMES_NONE);
           const reply = await askJson<{ question?: unknown }>(
-            { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable, strict: true, schema: SUGGEST_QUESTION_SCHEMA },
+            {
+              kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable, strict: true,
+              schema: SUGGEST_QUESTION_SCHEMA,
+            },
             ['question'],
           ) as { question?: unknown };
           const named = namedId(String(reply.question ?? ''), ids);
