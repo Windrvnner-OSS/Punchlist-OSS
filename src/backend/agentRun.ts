@@ -390,6 +390,8 @@ export class AgentRun {
 
   firstReadBatch(docs: DealDoc[], width: number) {
     const left = unreadInTurn(this.whole, docs, width);
+    // the turn's width is used up: batchesOf puts a first document in a batch whatever its width
+    if (!left.width) return [];
     return batchesOf(left.docs, this.kit.cleanDrafts, left.width)[0]?.recs ?? [];
   }
 

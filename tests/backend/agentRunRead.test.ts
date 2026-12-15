@@ -1,6 +1,6 @@
 import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
-import { CallScope, inCallScope } from '../../src/backend/agentCalls';
+import { CallScope, TurnReads, inCallScope } from '../../src/backend/agentCalls';
 import { readJson } from '../../src/backend/lenient';
 import { AgentRun, withPlaces } from '../../src/backend/agentRun';
 import { KeptConversation } from '../../src/backend/agentTalk';
@@ -121,6 +121,19 @@ describe('the read tool finds a document by the name it has', () => {
 
   it('says which name it did not find, without the wrapping', () => {
     expect(readInCall(runOver(['SPA.docx']), ['[Lease.pdf]'], 5)).toMatch(fenced('Lease.pdf'));
+  });
+});
+
+describe('a turn\'s second read stays within the turn\'s attachment width', () => {
+  it('attaches nothing more once the width is used, and names the document as not attached', () => {
+    const run = runOver(['SPA.docx', 'Lease.pdf']);
+    const turn = new TurnReads();
+    const read = (name: string) => inCallScope(new CallScope(turn), () => run.read([name], 1));
+    read('SPA.docx');
+    const second = read('Lease.pdf');
+    expect(run.whole.map((s) => s.rec.name)).toEqual(['SPA.docx']);
+    expect(second).toContain('No document was attached.');
+    expect(second).toContain('Not attached: d1');
   });
 });
 
