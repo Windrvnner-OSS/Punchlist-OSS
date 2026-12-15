@@ -34,9 +34,9 @@ vi.mock('../../src/control', async (original) => {
 const MANY = Array.from({ length: 6 }, (_, i) => rec(20 + i, `Many/File ${i}.pdf`));
 
 describe('the check agent offers its own tools', () => {
-  it('names open_folder, find, read and answer, in the reply block and as function tools', () => {
+  it('offers check tools in the reply block and as function tools', () => {
     const names = checkToolSpecs(8).map((t) => t.name);
-    expect(names).toEqual(['open_folder', 'find', 'read', 'answer']);
+    expect(names).toEqual(['open_folder', 'find', 'read', 'memory', 'answer']);
     for (const name of names.filter((n) => n !== 'answer')) expect(inlineCheckTools(8)).toContain(`"${name}"`);
   });
 

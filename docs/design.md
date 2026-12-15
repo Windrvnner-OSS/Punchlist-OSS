@@ -219,8 +219,9 @@ A check that fails or is stopped returns no `standing`.
 If the rows cannot be read after a check finishes, `check` returns the read failure, as it does for chosen items.
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
-finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
-were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
+finding. The recheck leaves other items, the date of the last check, and the offer to check in depth as they were.
+If the check edits deal memory, the result lists the changed topics and `undo <undoOpId>` restores them together.
+The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
 
 The check summary keeps three counts apart. `checklistItems` is every item on the checklist. `itemsInRound` and

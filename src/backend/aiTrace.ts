@@ -2,7 +2,7 @@ import { type Result, settled } from '../domain/result';
 import type { AiService } from '../ports';
 import type { AiRuns } from '../ports/aiRuns';
 import type { CallFilter } from '../ports/calls';
-import { checkBatch, type BatchResult } from './agentCheck';
+import { checkBatch, type BatchResults } from './agentCheck';
 import type { AiOptions } from './ai';
 import { keepFailure, rejectedReply } from './aiFailure';
 import { askInOrder } from './askInOrder';
@@ -100,7 +100,7 @@ export function tracedAiEntries(service: Omit<AiService, keyof AiRuns>, asRun: A
 export function askCheckBatches<P extends Parameters<typeof checkBatch>[1]>(
   parts: readonly P[],
   run: Parameters<typeof checkBatch>[0],
-  place: (part: P, result: Map<string, BatchResult>) => Promise<void>,
+  place: (part: P, result: BatchResults) => Promise<void>,
   gate?: ModelGate,
 ): Promise<void> {
   return askInOrder(parts, traceCheckItems((part: P) => checkBatch(run, part)), place, gate);

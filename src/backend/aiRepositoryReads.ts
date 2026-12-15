@@ -50,7 +50,7 @@ export async function readDealItems(repo: Repository, dealId: string) {
 }
 
 export type DealAbout = Partial<Pick<Deal, 'name' | 'product' | 'sector'>>;
-export type DealContext = { about: DealAbout & Record<string, unknown>; parties: string };
+export type DealContext = { about: DealAbout & Record<string, unknown>; parties: string; memory: Deal['memory'] };
 
 /** Read the deal header and its parties from the same stored version. */
 export async function readDealContext(repo: Repository, dealId: string): Promise<Result<DealContext | null>> {
@@ -59,7 +59,7 @@ export async function readDealContext(repo: Repository, dealId: string): Promise
   const about = result.value?.envelope.data as DealContext['about'] | undefined;
   if (!about) return ok(null);
   const memory = DealMemory.default([]).parse(about.memory);
-  return ok({ about, parties: memoryText({ memory }, PARTIES_TOPIC) });
+  return ok({ about, parties: memoryText({ memory }, PARTIES_TOPIC), memory });
 }
 
 /** The open finding each checklist item has, by item id: the first one a deal lists for it (#2150). */

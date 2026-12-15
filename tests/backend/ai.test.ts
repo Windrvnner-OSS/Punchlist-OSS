@@ -945,7 +945,7 @@ describe('a kept conversation', () => {
   it('hybrid: search, read and answer go as tools, and a tool\'s result goes back in the next message', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'hybrid' }); const seen = spied(s);
     const r = val(await s.ai.answer(ask('What is the lock-up?')));
-    const tools = ['search', 'read', 'folder', 'brief', 'add_questions', 'answer'];
+    const tools = ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer'];
     expect(seen.map((i) => i.tools?.map((t) => t.name))).toEqual([tools, tools]);
     expect(seen.every((i) => !i.results)).toBe(true);
     expect(seen[1].prompt).toMatch(/^You searched documents for “ratio”\./); expect(r.text).toBe(ratioAnswer);
@@ -993,8 +993,12 @@ describe('a kept conversation', () => {
   it('native: a result goes back as its call\'s result, and the next question answers the last call first; a model that refuses tool results steps down to hybrid in the same conversation', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    expect(seen[0].tools!.map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'add_questions', 'answer']);
-    expect(seen[0].system).toMatch(/^You are researching .*call one tool: search, read, folder, brief, add_questions or answer\./s);
+    expect(seen[0].tools!.map((t) => t.name)).toEqual(
+      ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer'],
+    );
+    expect(seen[0].system).toMatch(
+      /^You are researching .*call one tool: search, read, folder, brief, add_questions, memory or answer\./s,
+    );
     expect(seen[0].results).toBeUndefined();
     expect(seen[1].results).toHaveLength(1);
     expect(seen[1].results![0].text).toMatch(/^You searched documents for “ratio”\./);

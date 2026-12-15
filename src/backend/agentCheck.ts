@@ -6,6 +6,7 @@
  */
 import { causeOf } from './aiFailure';
 import type { Source } from '../domain/model';
+import type { MemoryChange } from '../ports';
 import { asRecord, asRecords, ID_ON_MARKERS } from './documentData';
 import type { Checked, CheckQuestion } from './agentCheckLoop';
 
@@ -30,11 +31,14 @@ interface CheckRun {
   agent: { check(question: CheckQuestion): Promise<Checked> };
   model: string;
   dealId: string;
+  memory?: CheckQuestion['memory'];
   /** the deal's party scope rule (partyScope.ts), put in the message the agent is asked */
   scope?: string;
   /** keeps why a run carried on after an error, such as a correction that failed after items were answered */
   kept?: (cause: string) => void;
 }
+export type CheckMemoryResult = Pick<Checked, 'memory' | 'memoryNotes'>;
+export type BatchResults = Map<string, BatchResult> & CheckMemoryResult;
 type Trail = { q: string; n: number }[];
 export type BatchResult =
   | { kind: 'ok' | 'finding'; where: Source[]; trail: Trail; labels?: { doc: string; about: unknown }[] }
@@ -58,6 +62,7 @@ const questionFor = (run: CheckRun, items: CheckedItemText[]): CheckQuestion => 
   history: '',
   must: {},
   items: items.map((it) => it.id),
+  memory: run.memory,
 });
 
 /** one item's result from what the agent answered; an item it did not answer is a gap with the batch's trail */
@@ -74,7 +79,7 @@ function resultOf(done: Checked, id: string): BatchResult {
 }
 
 /** a batch of items checked; throws only when the service cannot be reached */
-export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promise<Map<string, BatchResult>> {
+export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promise<BatchResults> {
   const done = await run.agent.check(questionFor(run, items));
   const out = new Map<string, BatchResult>();
   if (!done.refusal && done.cause && done.outcome !== 'failed') run.kept?.(done.cause);
@@ -85,7 +90,22 @@ export async function checkBatch(run: CheckRun, items: CheckedItemText[]): Promi
     }
     out.set(it.id, done.outcome === 'failed' ? { kind: 'weak', why: failedWhy(done) } : resultOf(done, it.id));
   }
-  return out;
+  return Object.assign(out, checkMemory(done));
+}
+
+function checkMemory({ memory, memoryNotes }: CheckMemoryResult): CheckMemoryResult {
+  return { ...(memory?.length ? { memory } : {}), ...(memoryNotes?.length ? { memoryNotes } : {}) };
+}
+
+/** Keep the last file change per topic in the check journal's existing order. */
+export function combineCheckMemory(results: CheckMemoryResult[]): CheckMemoryResult {
+  const changes = new Map<string, MemoryChange>();
+  const notes: string[] = [];
+  for (const { memory, memoryNotes } of results) {
+    for (const change of memory ?? []) changes.set(change.topic, change);
+    notes.push(...memoryNotes ?? []);
+  }
+  return checkMemory({ memory: [...changes.values()], memoryNotes: notes });
 }
 
 const RECHECK = `This finding was raised on the deal earlier. ${ID_ON_MARKERS} Find the documents that show `
@@ -106,10 +126,12 @@ export const FIND_FOR = `${ID_ON_MARKERS} Find the documents that answer the req
  * service not being reachable, throws.
  */
 export async function findDocuments(
-  run: CheckRun, request: { id: string; text: string }, lead = RECHECK,
+  run: CheckRun, request: { id: string; text: string },
+  { lead = RECHECK, memory }: { lead?: string; memory?: (result: CheckMemoryResult) => void | Promise<void> } = {},
 ): Promise<string[]> {
   const question = questionFor(run, [request]);
   const done = await run.agent.check({ ...question, message: `${lead}\n\n${asRecord(request.id, request.text)}` });
+  await memory?.(checkMemory(done));
   if (done.outcome === 'failed' && !done.docs.length) throw new Error(failedWhy(done));
   if (done.cause) run.kept?.(done.cause);
   // a document it chose but could not open stays among them: the read that follows then fails on it, and a document

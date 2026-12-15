@@ -17,12 +17,15 @@ import { keepsSourcePlaces } from '../domain/cite';
 import { answerProblem } from './quoteCheck';
 import { asData } from './documentData';
 import type { Source } from '../domain/model';
-import type { Research } from '../ports';
+import type { MemoryChange, Research } from '../ports';
+import type { BetaLocalFilesystemMemoryTool } from '@anthropic-ai/sdk/tools/memory/node';
+import { withMemoryDirectory } from './memoryDirectory';
+import { memoryToolSpec, runMemoryCommand } from './memoryTool';
 import { modelStrings, list as listOf } from './lenient';
 import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import {
-  agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
+  agentLimits, codeOf, namedTool, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
 } from './agentKit';
 import { AgentRun } from './agentRun';
 import { sameDoc } from './agentBatches';
@@ -61,6 +64,8 @@ export interface Checked {
   cause?: string;
   /** Original refusal for checklist placement, before it is projected to rows. */
   refusal?: Error;
+  memory?: MemoryChange[];
+  memoryNotes?: string[];
 }
 type CheckLimits = ReturnType<typeof agentLimits>;
 type CheckOptions = Omit<AgentOptions, 'folderDocs'>;
@@ -74,9 +79,16 @@ const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 export function checkAgent(kit: AgentKit, opts: CheckOptions = {}) {
   const limits: CheckLimits = agentLimits(opts);
   return {
-    check(question: CheckQuestion): Promise<Checked> {
+    async check(question: CheckQuestion): Promise<Checked> {
       const progress: Run = { steps: [], t0: kit.now(), stopped: false, toolStop: new AbortController() };
-      return new CheckLoop(kit, question, progress, limits).work();
+      const loop = new CheckLoop(kit, question, progress, limits);
+      const topics = question.memory ?? await kit.memoryTopics?.(question.deals[0]) ?? [];
+      const { result, changes, notes } = await withMemoryDirectory(topics, (tool) => loop.work(tool));
+      return {
+        ...result,
+        ...(changes.length ? { memory: changes } : {}),
+        ...(notes.length ? { memoryNotes: notes } : {}),
+      };
     },
   };
 }
@@ -90,6 +102,7 @@ class CheckLoop {
   /** the tool calls the tools declined: one declined twice ends the tools */
   private readonly failures = new ToolFailures();
   private readonly unread = new Set<string>();
+  private memoryTool?: BetaLocalFilesystemMemoryTool;
   private turnNow: Turn | undefined;
   private itemsBeforeCorrection?: CheckedItem[];
 
@@ -116,7 +129,8 @@ class CheckLoop {
     return this.kit.talk ? this.conversation.held(this.turnNow, charsPerToken) : this.turnNow.full(true).length;
   }
 
-  async work(): Promise<Checked> {
+  async work(memoryTool: BetaLocalFilesystemMemoryTool): Promise<Checked> {
+    this.memoryTool = memoryTool;
     try {
       for (let turnNumber = 1; turnNumber <= this.limits.turns; turnNumber++) {
         const done = await this.takeTurn(turnNumber);
@@ -147,10 +161,10 @@ class CheckLoop {
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
     if (modelStrings(reply, 'notes').length) this.run.notes = modelStrings(reply, 'notes').join(' ');
-    const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
+    const tool = namedTool(reply);
     if (!tool) return this.answered(reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-    this.run.addToolResult(toolCall(tool, reply), await this.usedTool(tool, reply));
+    await this.usedTool(tool, reply);
     return null;
   }
 
@@ -210,6 +224,7 @@ class CheckLoop {
 
   private turnOf(turnNumber: number, files: string[], listing: string, preparation: Preparation): Turn {
     const { kit, limits } = this;
+    const memory = !!this.memoryTool;
     const failed = this.failures.tripped ? ` ${FAILED_TWICE}` : '';
     const ending = this.isLast(turnNumber)
       ? `${failed} It is your last: answer now from what you have, with no tool. An item with no document is a gap.`
@@ -220,12 +235,13 @@ class CheckLoop {
     return {
       full: () => this.prompt(listing, turnLine, docLine),
       files, preparation, listing, turnLine, docLine,
-      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook)}\n\n${kit.rules}`,
-      native: CHECK_NATIVE,
-      specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook),
+      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook, memory)}\n\n${kit.rules}`,
+      native: CHECK_NATIVE(memory),
+      specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook, memory),
       keys: CHECK_KEYS,
       shape: CHECK_SHAPE,
-      unusable: (text) => this.unusable(text),
+      // Memory command arguments are file data. They may include references from earlier runs.
+      unusable: (text, reply) => memory && namedTool(reply) === memoryToolSpec.name ? false : this.unusable(text),
     };
   }
 
@@ -259,16 +275,23 @@ class CheckLoop {
     return turnNumber === this.limits.turns || this.failures.tripped;
   }
 
-  /** the tool used, and a note to the model when its call was declined for the second time */
-  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
+  /** Record what the tool found and warn when a research call was declined for the second time. */
+  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<void> {
     const found = await this.useTool(tool, reply);
+    const call = toolCall(tool, reply);
+    if (typeof found !== 'string') {
+      this.run.addToolResult(call, found.text, false, found.isError);
+      return;
+    }
     const declined = this.run.takeRefused();
-    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
+    const text = declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
+    this.run.addToolResult(call, text);
   }
 
   /** the tool the model asked for, used; what it found, for the next turn */
-  private useTool(tool: string, reply: Record<string, unknown>): string | Promise<string> {
+  private useTool(tool: string, reply: Record<string, unknown>) {
     const { run, tree, limits } = this;
+    if (tool === memoryToolSpec.name && this.memoryTool) return runMemoryCommand(this.memoryTool, reply);
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {
       const path = modelStrings(reply, 'folder', 'path').join(' ');
@@ -283,9 +306,8 @@ class CheckLoop {
       const names = listOf(reply.docs).map(String);
       return readAgentDocuments(run, names, limits.width, reply, (doc) => this.unread.add(doc.rec.docId));
     }
-    return run.refuse(
-      `There is no tool:\n${asData(tool)}\nUse "open_folder", "find" or "read", or answer.`,
-    );
+    const tools = this.memoryTool ? '"open_folder", "find", "read" or "memory"' : '"open_folder", "find" or "read"';
+    return run.refuse(`There is no tool:\n${asData(tool)}\nUse ${tools}, or answer.`);
   }
 
   /** the items as the model answered them: each in this batch once, its places kept only where a document stands */

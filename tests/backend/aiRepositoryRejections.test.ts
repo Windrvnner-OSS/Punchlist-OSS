@@ -307,10 +307,25 @@ it.each(['one deal', 'several deals'])('reports unread search sections across %s
     : { text: 'The log could not be read.', sources: [] }, { d1: [doc(1, 'Facility agreement.pdf')], d2: [] });
   try {
     vi.spyOn(repo, 'list').mockRejectedValue(new Error(unavailable));
-    vi.spyOn(repo, 'get').mockRejectedValue(new Error(unavailable));
+    const get = repo.get.bind(repo);
+    vi.spyOn(repo, 'get').mockImplementation((kind, id) => scope === 'one deal' && kind === 'deal' && id === 'd1'
+      ? get(kind, id) : Promise.reject(new Error(unavailable)));
     const where = scope === 'one deal' ? {} : { dealId: undefined, dealIds: ['d1', 'd2'] };
     await expect(ai.answer(ask('Search for lender consent', where))).resolves.toMatchObject({ ok: true });
     expect(calls[1].prompt).toMatch(/Questions in another deal.*could not be read just now/);
+  } finally {
+    await ai.close();
+  }
+});
+
+it('preserves a failed deal memory read before starting a chat', async () => {
+  const { ai, repo, all } = setup(() => ({ text: 'The lender signed.', sources: [] }), {});
+  try {
+    const get = repo.get.bind(repo);
+    vi.spyOn(repo, 'get').mockImplementation((kind, id) => kind === 'deal' && id === 'd1'
+      ? Promise.reject(new Error(unavailable)) : get(kind, id));
+    await expect(ai.answer(ask('What did the lender sign?'))).resolves.toEqual(refused());
+    expect(all).toHaveLength(0);
   } finally {
     await ai.close();
   }

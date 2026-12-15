@@ -188,6 +188,7 @@ describe('a check while a folder may not be opened by this person', () => {
   it('rechecks items held by overlapping runs when their folder opens', async () => {
     setting.atOnce = 4;
     let closedNow = true;
+    let openingAnswers = 0;
     const DOCS = [SHUT(1, 'PPA.pdf'), ...Array.from({ length: 5 }, (_, i) => OPEN(i + 2, `Doc${i}.pdf`))];
     const items = [
       'Doc0 is signed', 'PPA term is 20 years', 'Doc1 is signed', 'Doc2 is signed', 'PPA tariff is fixed',
@@ -196,10 +197,13 @@ describe('a check while a folder may not be opened by this person', () => {
     const s = kit(DOCS, items, named, {
       readable: (r) => r.rel.startsWith('Open/') || !closedNow,
       closed: (r) => closedNow && r.rel.startsWith('Legal/'),
-      onAnswer: () => { closedNow = false; },
+      onAnswer: () => {
+        openingAnswers++;
+        if (openingAnswers === 2) closedNow = false;
+      },
     });
     await deal(s.repo);
-    // Both opening asks can start before the folder opens. Their two held items are searched again.
+    // The folder opens after both opening asks have answered. Their two held items are searched again.
     val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([
       ['c1', 'satisfied'], ['c2', 'satisfied'], ['c3', 'satisfied'], ['c4', 'satisfied'], ['c5', 'satisfied'],

@@ -229,7 +229,9 @@ import {
 import type { AiRuns } from '../ports/aiRuns';
 import type { ModelGate } from './modelGate';
 import { reviewedCall, traceModelOperation } from './callTrace';
-import { checkText, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
+import {
+  checkText, combineCheckMemory, findDocuments, FIND_FOR, type BatchResult, type CheckMemoryResult,
+} from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { dealOverlap, type DealOverlap } from './dealOverlap';
 import { treeKit } from './agentTreeKit';
@@ -349,6 +351,8 @@ export interface AiDocs extends EvidenceDocuments {
   notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
 export interface AiOptions {
+  /** Send agent memory from work with no foreground command to the host's Store. */
+  applyBackgroundMemory?: (dealId: string, result: CheckMemoryResult) => Promise<void>;
   /** where a failure that was met and carried on from is kept */
   failures?: FailureLog;
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
@@ -523,6 +527,7 @@ export interface CheckLine extends RLine, MemoLine {
   /** Work this PC has taken on. The claim lapses at `until` unless renewed. */
   claim?: Claim;
   release?: { keys: string[]; pc: string };
+  agentMemory?: CheckMemoryResult;
   /** A mark that waits for a person to choose between a finding's versions. */
   owed?: Owed;
   /** A mark owed earlier was written or is no longer needed. */
@@ -1967,8 +1972,11 @@ export function nodeAi(o: AiOptions) {
   async function findFor(dealId: string, request: string): Promise<string[]> {
     if (!o.docs.records(dealId).length) return [];                     // nothing in the data room to look through
     const model = (await models()).fast;
-    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
-    return findDocuments(run, { id: 'read', text: request }, FIND_FOR);
+    const agent = checkAgent(agentKit, agentOpts);
+    const run = { agent, model, dealId, kept: keptCheck(dealId) };
+    return findDocuments(run, { id: 'read', text: request }, {
+      lead: FIND_FOR, memory: (result) => completeDocumentMemory(dealId, result),
+    });
   }
   /** a second round's agent that failed adds nothing: the first answer stands; an unreachable service still throws */
   function sameUnlessUnreachable(e: unknown): string[] {
@@ -2020,6 +2028,7 @@ export function nodeAi(o: AiOptions) {
     confirm: o.docs.confirmPresent, missing: missingSource,
   });
   const dealIds = async (): Promise<string[]> => resultValue(await o.repo.list('deal', '_')).map(({ id }) => id);
+  const memoryTopics = async (dealId: string) => resultValue(await loadDealContext(dealId))?.memory ?? [];
   /**
    * The other deals that hold some of this deal's documents: the same files, by content, in another deal's data room
    * (see `dealOverlap`; `limits.dealOverlap*` set when it is raised). Worked out again only when this deal's documents
@@ -2069,6 +2078,7 @@ export function nodeAi(o: AiOptions) {
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
+    memoryTopics,
     explicitEvidence: (dealId, ids) => explicitChatDocuments(o.docs, dealId, ids),
     inputLimit: inLimit,
     models,
@@ -2484,7 +2494,7 @@ export function nodeAi(o: AiOptions) {
   const guards = new Map<string, () => Promise<void>>();
   async function say(dealId: string, line: Omit<CheckLine, 'v' | 'at' | 'n'>, unguarded = false) {
     // only what a batch settles is held back when the PC has slept or rejoined: lines that say who is in a round, and what it is, are always written
-    const settles = line.item || line.looked || line.verified || line.sample || line.skipped;
+    const settles = line.item || line.looked || line.verified || line.sample || line.skipped || line.agentMemory;
     if (!unguarded && settles) await guards.get(dealId)?.();
     if (!seen.has(dealId)) await lines(dealId);
     const n = (seen.get(dealId) ?? 0) + 1; seen.set(dealId, n);
@@ -2492,6 +2502,19 @@ export function nodeAi(o: AiOptions) {
     if (checkLog) appendOwn(checkLog, o.local, name, text);
     else held.set(name, (held.get(name) ?? '') + text);
     return at;
+  }
+  async function recordCheckMemory(dealId: string, round: string | undefined, result: CheckMemoryResult) {
+    const { memory, memoryNotes } = result;
+    if (round && (memory?.length || memoryNotes?.length)) {
+      await say(dealId, { round, agentMemory: { memory, memoryNotes } });
+    }
+  }
+  /** A shared round keeps its agent's edits for completion. A standalone run hands them to the app now. */
+  async function completeDocumentMemory(dealId: string, result: CheckMemoryResult, roundId?: string) {
+    const { memory, memoryNotes } = result;
+    if (!memory?.length && !memoryNotes?.length) return;
+    if (roundId) await recordCheckMemory(dealId, roundId, result);
+    else await o.applyBackgroundMemory?.(dealId, { memory, memoryNotes });
   }
   /**
    * Work another PC has claimed on a deal and not yet released, as of now: its name, by key. Claims are read from the
@@ -2878,6 +2901,7 @@ export function nodeAi(o: AiOptions) {
       return agent.answer({
         deals, withDeal: !input.dealId, model: input.model, message: input.message,
         about: adding.about, history: answerHistory(input.history.slice(-control.limits.historyTurns)), must, mustNames,
+        ...(input.dealId ? { memory: await memoryTopics(input.dealId) } : {}),
         ...chatContinuation(input, adding.pasted),
       });
     },
@@ -3337,27 +3361,41 @@ export function nodeAi(o: AiOptions) {
   /** the documents the check agent chooses to read to find out whether a finding stands; none is picked for it */
   async function readsFor(
     dealId: string, f: Pick<Raised, 'id' | 'title' | 'body' | 'origin' | 'sources'>, model: string,
+    recover: (error: unknown) => string[], roundId?: string,
   ): Promise<string[]> {
     const text = `${f.title}. ${plainFindingDetail(f)}`;
-    const run = { agent: checkAgent(agentKit, agentOpts), model, dealId, kept: keptCheck(dealId) };
-    return findDocuments(run, { id: f.id, text });
+    const agent = checkAgent(agentKit, agentOpts);
+    const run = { agent, model, dealId, kept: keptCheck(dealId) };
+    let memory: CheckMemoryResult = {};
+    try {
+      return await findDocuments(run, { id: f.id, text }, {
+        memory: (result) => {
+          memory = result;
+        },
+      });
+    } catch (error) {
+      return recover(error);
+    } finally {
+      await completeDocumentMemory(dealId, memory, roundId);
+    }
   }
   /**
    * `readsFor` for a finding no arrival was named for, once for the fast and the standard look. Empty when the agent
    * could not be run; throws when the service cannot be reached.
    */
-  function findingDocs(dealId: string, round: string, f: Raised, model: string): Promise<string[]> {
-    const key = `${round}/${f.id}`;
+  function findingDocs(dealId: string, round: RoundState | 'heard', f: Raised, model: string): Promise<string[]> {
+    const roundId = round === 'heard' ? undefined : round.def.id;
+    const key = `${roundId ?? 'heard'}/${f.id}`;
     const had = foundFor.get(key);
     if (had) return had;
-    const found = readsFor(dealId, f, model).catch((e: unknown) => {
-      if (unreachable(e) || isDocumentAccessFailure(e)) {
-        foundFor.delete(key);                                                      // a resumed round asks again
-        throw e;
-      }
+    const found = readsFor(dealId, f, model, (e) => {
+      if (unreachable(e) || isDocumentAccessFailure(e)) throw e;
       noted(e, 'searching for finding documents');
       foundFor.delete(key);                                                        // the next look asks the agent again
-      return [] as string[];
+      return [];
+    }, roundId).catch((error) => {
+      foundFor.delete(key);
+      throw error;
     });
     foundFor.set(key, found);
     return found;
@@ -3411,7 +3449,7 @@ export function nodeAi(o: AiOptions) {
       const departed = requireResolvedEvidence(dealId, selected.unresolved, missingSource);
       if (explicit.length && !required.size) return fail({ kind: 'failed', message: departed.join(' ') });
       await confirm();
-      const found = await readsFor(dealId, f, m.fast).catch((error: unknown) => {
+      const found = await readsFor(dealId, f, m.fast, (error) => {
         if (unreachable(error) || isDocumentAccessFailure(error)) throw error;
         keptFailure('finding reassessment documents', f.id, error);
         return [];
@@ -3947,8 +3985,10 @@ export function nodeAi(o: AiOptions) {
      * and reads, and answers each item. What it cites goes to the standard model (`settle`) as the check always did; a
      * gap is written with the searches that came up empty, and a weak look keeps what an earlier check recorded.
      */
+    const memoryRound = round?.def.id;
     const agentRun = {
-      agent: checkAgent(agentKit, agentOpts), model: m.fast, dealId, kept: keptCheck(dealId),
+      agent: checkAgent(agentKit, agentOpts),
+      model: m.fast, dealId, memory: deal.memory, kept: keptCheck(dealId),
       ...(rule ? { scope: agentScope(rule) } : {}),
     };
     /** items in the batches the agent takes, `control.limits.checkBatch` at a time */
@@ -4024,8 +4064,10 @@ export function nodeAi(o: AiOptions) {
     const search = async (items: ChecklistItem[], routed?: ReadonlyMap<string, ReadonlySet<string>>) => {
       // every open gap is searched for again on every check, even on documents it was searched on before (decisions.md)
       const recovery = routed && snapshotChecklistPlacement(routed, readFor);
-      await askCheckBatches(batches(items), agentRun,
-        (part, out) => place(part, out, recovery), o.gate);
+      await askCheckBatches(batches(items), agentRun, async (part, out) => {
+        await recordCheckMemory(dealId, memoryRound, out);
+        await place(part, out, recovery);
+      }, o.gate);
     };
     const selection = {
       named, baselineIds, standardOwn, requiredPlaceIds, legacyStandardHolds, requiredCheckIds, width, round,
@@ -4162,6 +4204,7 @@ export function nodeAi(o: AiOptions) {
       for (const it of open.filter((it) => named.get(it.id)?.length)) judge(it, 'held', []);
       // agent runs go together, up to `limits.modelAtOnce`; each is judged in order (askInOrder.ts, #1996)
       await askCheckBatches(batches(searchable), agentRun, async (part, out) => {
+        await recordCheckMemory(dealId, memoryRound, out);
         for (const it of part) reportGlance(it, out.get(it.id)!, judge, markUnlabeled);
       }, o.gate);
       /** what a pass writes once its look is on the log (#1553): its result, with the places it rests on */
@@ -4558,6 +4601,10 @@ export function nodeAi(o: AiOptions) {
     byTarget.set(target.id, had);
   }
 
+  type CheckMemoryWaiter = {
+    dealId: string; stop?: AbortSignal; roundId?: string; finishedInBackground: Set<string>;
+  };
+  const foregroundChecks = new Set<CheckMemoryWaiter>();
   const extras = {
     /**
      * Check everything on a deal again, on a person's asking: every checklist item and every open finding against the
@@ -4584,8 +4631,15 @@ export function nodeAi(o: AiOptions) {
     async checkAll(
       input: { dealId: string; deep?: boolean; only?: 'left'; items?: string[] },
     ): Promise<Result<CheckSummary>> {
-      if (input.items) return request(input.dealId, 'items', input.items);
-      return request(input.dealId, input.only === 'left' ? 'rest' : input.deep ? 'deep' : 'quick');
+      const { dealId, items, only, deep } = input;
+      const kind = items ? 'items' : only === 'left' ? 'rest' : deep ? 'deep' : 'quick';
+      const check: CheckMemoryWaiter = { dealId, stop: currentStopSignal(), finishedInBackground: new Set() };
+      foregroundChecks.add(check);
+      try {
+        return await request(dealId, kind, items, check);
+      } finally {
+        foregroundChecks.delete(check);
+      }
     },
     /**
      * How far the review of a deal has got, from what is recorded: no model is asked.
@@ -4919,7 +4973,7 @@ export function nodeAi(o: AiOptions) {
     const p = ts[0].p; const f = x.findings.find((y) => y.id === findingOf(p)) ?? x.closed.find((y) => y.id === findingOf(p));
     if (!f) { await say(dealId, { skipped: { round: R.def.id, key: p.key, why: 'It is no longer on the deal' } }); return; }
     const named = p.also ?? []; let v: Awaited<ReturnType<typeof verify>> = null;
-    const found = named.length ? [] : await findingDocs(dealId, R.def.id, f, x.m.fast);
+    const found = named.length ? [] : await findingDocs(dealId, R, f, x.m.fast);
     const looker = nd === 'fast' ? x.m.fast : x.m.standard;
     const why: Why = {};
     try {
@@ -5240,7 +5294,7 @@ export function nodeAi(o: AiOptions) {
         return;
       }
       st.noOwnerSince = undefined;
-      if (st.running || (st.nextTry && nowMs() < st.nextTry)) return;
+      if (st.running || laneBusy(dealId) || (st.nextTry && nowMs() < st.nextTry)) return;
       if (await finishIfDone(dealId, v, R, false)) return;
       if (!touch && outTooLong()) return;
       if (myWork(dealId, v, R, ob).todo.length) void runShare(dealId, st, R.def.kind);
@@ -5251,23 +5305,50 @@ export function nodeAi(o: AiOptions) {
       st.ticking = false;
     }
   }
+  const finishing = new Map<string, Promise<boolean>>();
   /**
    * The round is finished when every piece is done. Whoever sees that first reads the log again and writes `done`
    * (and `full` when everything was checked), and hears the responses if the round raised findings. Two PCs may both
    * write it; both say the same. True when the round has ended.
    */
   async function finishIfDone(dealId: string, v: View, R: RoundState, foreground: boolean): Promise<boolean> {
-    if (R.end) return true; if (undone(R, factsOf(v, R)).length) return false;
-    const v2 = view(await lines(dealId)); const R2 = v2.rounds.get(R.def.id); if (!R2 || R2.end) return true;
+    if (R.end) return true;
+    if (undone(R, factsOf(v, R)).length) return false;
+    // The polling watcher and the running share may both reach the same end on this PC.
+    const current = finishing.get(R.def.id);
+    if (current) return current;
+    const finish = finishRound(dealId, R.def.id, foreground).finally(() => { finishing.delete(R.def.id); });
+    finishing.set(R.def.id, finish);
+    return finish;
+  }
+
+  async function finishRound(dealId: string, roundId: string, foreground: boolean): Promise<boolean> {
+    const v2 = view(await lines(dealId));
+    const R2 = v2.rounds.get(roundId);
+    if (!R2 || R2.end) return true;
     const facts = factsOf(v2, R2); if (undone(R2, facts).length) return false;
     const x = checkedRecords(await settled(() => open(dealId, R2, foreground)));
     const t = tally(dealId, R2, facts);
     // a recheck of chosen items covers no documents: its `done` line leaves them out (#1739)
     const covered = R2.def.kind === 'items' ? {} : { docs: R2.def.docList };
     const unread = R2.def.kind === 'items' ? [] : unreadFolders(dealId);
-    await say(dealId, {
-      done: { items: x.list.map((it) => it.id), ...covered, round: R2.def.id, unchecked: t.unchecked },
-    });
+    const waiters = [...foregroundChecks].filter((check) => check.dealId === dealId);
+    const backgroundMemory = !!o.applyBackgroundMemory
+      && !waiters.some((check) => check.roundId === roundId && !check.stop?.aborted);
+    if (backgroundMemory) {
+      // A command resolving its join may still pick up this summary after the write of done.
+      for (const check of waiters) check.finishedInBackground.add(roundId);
+    }
+    try {
+      await say(dealId, {
+        done: { items: x.list.map((it) => it.id), ...covered, round: R2.def.id, unchecked: t.unchecked },
+      });
+    } catch (error) {
+      if (backgroundMemory) {
+        for (const check of waiters) check.finishedInBackground.delete(roundId);
+      }
+      throw error;
+    }
     // a folder in the data room that no PC could open has never been read: a check is not of everything while there is one
     const firstFull: FullCheck | undefined = !x.everChecked && x.list.length && !x.unsettled().length
       ? { mode: 'first', items: x.list.length, findings: x.findings.length } : undefined;
@@ -5277,7 +5358,12 @@ export function nodeAi(o: AiOptions) {
       : t.unchecked.items || t.unchecked.findings ? undefined
       : R2.def.kind === 'rest' ? completes(dealId, v2, R2)
       : { mode: R2.def.kind, items: t.items, findings: t.findings, ...(t.sample ? { sample: t.sample } : {}) };
-    const at = finishedAt(v2, R2); if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
+    const at = finishedAt(v2, R2);
+    try {
+      if (full) await say(dealId, { full: { ...full, round: R2.def.id, ...(at ? { done: at } : {}) } });
+    } finally {
+      if (backgroundMemory) await applyRoundMemory(dealId, v2, roundId);
+    }
     // a finding raised now may already be answered by a response given earlier; a recheck of chosen items hears
     // about the findings it raised only (#1739)
     const raisedIds = t.raised.map((p) => findingIdFor(dealId, R2.def.docs, itemOf(p)));
@@ -5335,8 +5421,18 @@ export function nodeAi(o: AiOptions) {
     const { latest, done } = await outcomes(dealId, all);
     return (await shownItems(dealId, latest, done)).length;
   }
+  function roundMemory(v: View, roundId: string): CheckMemoryResult {
+    return combineCheckMemory((v.lines as CheckLine[]).flatMap(({ round, agentMemory }) =>
+      round === roundId && agentMemory ? [agentMemory] : []));
+  }
+
+  async function applyRoundMemory(dealId: string, v: View, roundId: string) {
+    if (!o.applyBackgroundMemory) return;
+    const result = roundMemory(v, roundId);
+    if (result.memory?.length || result.memoryNotes?.length) await o.applyBackgroundMemory(dealId, result);
+  }
   /** What a person who asked is told when the round has ended. */
-  async function summaryOf(dealId: string, v: View, R: RoundState): Promise<CheckSummary> {
+  async function summaryOf(dealId: string, v: View, R: RoundState, memoryApplied = false): Promise<CheckSummary> {
     // two PCs may both write `full` for a round: the one that counts is the same on every PC, as for any line written twice
     const t = tally(dealId, R, factsOf(v, R));
     const full = (v.lines as CheckLine[]).filter((l) => l.full && l.full.round === R.def.id)
@@ -5344,6 +5440,7 @@ export function nodeAi(o: AiOptions) {
     const kind = R.def.kind === 'deep' ? 'deep' : 'quick';
     const unread = full || R.def.kind === 'items' ? [] : unreadFolders(dealId);
     const sampleArg = t.sample ? { sample: t.sample } : {};
+    const memory = memoryApplied ? {} : roundMemory(v, R.def.id);
     return {
       at: full ? full.full?.done ?? full.at : null,
       checklistItems: await checklistSize(dealId, v.lines as CheckLine[]),
@@ -5354,6 +5451,7 @@ export function nodeAi(o: AiOptions) {
       sample: t.sample,
       offerDeep: !!deeper({ mode: kind, items: t.items, findings: t.findings, ...sampleArg }),
       unchecked: t.unchecked,
+      ...memory,
       ...(unread.length ? { unread } : {}),
     };
   }
@@ -5789,29 +5887,33 @@ export function nodeAi(o: AiOptions) {
    * for the round to end: `done` gives the summary, `abandoned` says the check could not finish.
    */
   /** how a request's round ended: written off (`stalled`) */
-  type CheckMark = { stalled: boolean };
+  type CheckMark = { stalled: boolean; waiter?: CheckMemoryWaiter };
   async function request(
-    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[],
+    waiter?: CheckMemoryWaiter, restarts = 0,
   ): Promise<Result<CheckSummary>> {
     // #2009: this command owns the rounds it waits on; once it ends, a round left with no owner carries on by itself
     const owner = ownership.ownerStop();
     try {
-      return await requestRun(dealId, kind, items, restarts);
+      return await requestRun(dealId, kind, items, waiter, restarts);
     } finally {
+      if (waiter) waiter.roundId = undefined;
       if (owner) ownership.finish(owner);
     }
   }
   async function requestRun(
-    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items?: string[], restarts = 0,
+    dealId: string, kind: 'quick' | 'deep' | 'rest' | 'items', items: string[] | undefined,
+    waiter: CheckMemoryWaiter | undefined, restarts: number,
   ): Promise<Result<CheckSummary>> {
-    const mark = { stalled: false }; const r = await checkOnce(dealId, kind, mark, items);
+    const mark = { stalled: false, waiter };
+    const r = await checkOnce(dealId, kind, mark, items);
     // #2009: a stopped request ends with its stop's reason, and is not asked again. A failure the stop did not cause
     // (`stopNotOutage`), even one that lands as it fires, is kept with what was said.
     if (!r.ok && currentStopSignal()?.aborted) return stopNotOutage(r);
     // a round that stalled under a check the person is still waiting on carries on by itself, as the first pass does, rather than
     // ending "could not finish" for the person to press again, by the same rule as the first pass; twice at most, so a check that cannot finish ends
     // it is asked again as it was asked: "the rest" stays the rest, and is refused as usual if the documents have changed since
-    if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, items, restarts + 1);
+    if (!r.ok && mark.stalled && restarts < 2) return request(dealId, kind, items, waiter, restarts + 1);
     return r;
   }
   /** `mark.stalled` is set when the request ends because its round was written off */
@@ -5830,6 +5932,7 @@ export function nodeAi(o: AiOptions) {
         if (!round.ok) return round;
         const ended = endedNow();
         if (ended) return ended;
+        if (mark.waiter) mark.waiter.roundId = round.value;
         await workShare(rounds, dealId, round.value);
         return waitEnd(dealId, round.value, kind, mark);
       });
@@ -5883,10 +5986,23 @@ export function nodeAi(o: AiOptions) {
       if (!read.ok) return read;
       const { v, ob } = read.value;
       const R = v.rounds.get(id);
-      if (R?.end?.kind === 'done') return ok(await summaryOf(dealId, v, R));
+      if (R?.end?.kind === 'done') {
+        const memoryApplied = mark?.waiter?.finishedInBackground.has(id);
+        const applying = memoryApplied && finishing.get(id);
+        if (applying) {
+          await applying;
+          continue;
+        }
+        return ok(await summaryOf(dealId, v, R, memoryApplied));
+      }
       // a round that ended for an older one: this command follows it there, as its owner, and waits on that round's end
       // (its ids only fall, so following ends; the same as a workflow that continues as a new run)
-      if (R?.end?.kind === 'abandoned' && R.end.to) { id = R.end.to; joined = false; continue; }
+      if (R?.end?.kind === 'abandoned' && R.end.to) {
+        id = R.end.to;
+        joined = false;
+        if (mark?.waiter) mark.waiter.roundId = undefined;
+        continue;
+      }
       if (!R || R.end?.kind === 'abandoned') {
         if (mark) mark.stalled = true;
         return fail({ kind: 'failed', message: COULD_NOT });
@@ -5903,7 +6019,11 @@ export function nodeAi(o: AiOptions) {
       }
       if (outTooLong() && othersIn(dealId, R, ob)) { keepNote(dealId, { round: id, kind }); return fail({ kind: 'rejected', message: NOT_SYNCING }); }
       // every command that waits owns the round it waits on, also when another command of this PC joined it first
-      if (!joined || !st || st.round !== id) { await join(dealId, R, ownership.ownerStop()); joined = true; }
+      if (!joined || !st || st.round !== id) {
+        await join(dealId, R, ownership.ownerStop());
+        joined = true;
+        if (mark?.waiter) mark.waiter.roundId = id;
+      }
       await sleepUnlessStopped(poll, false);
     }
   }
@@ -6063,7 +6183,13 @@ export function nodeAi(o: AiOptions) {
       settled(() => withHostStop(o.stopping, () => extras.checkAll(input)), thrownCheckFailure),
     responses: entries.responses,
     /** wait until nothing this PC started in the background is still running (for tests and an orderly close) */
-    async settled() { for (;;) { const run = [...background, ...[...mine.values()].map((m) => m.running).filter(Boolean)]; if (!run.length) return; await Promise.allSettled(run); } },
+    async settled() {
+      for (;;) {
+        const run = [...background, ...finishing.values(), ...[...mine.values()].map((m) => m.running).filter(Boolean)];
+        if (!run.length) return;
+        await Promise.allSettled(run);
+      }
+    },
     /** This PC has finished indexing the deal's documents, so it can take over a round left on them (`looseEnds`). */
     indexedHere(dealId: string) { indexed.add(dealId); },
     /** Start looking out for loose ends on this PC's deals (see `looseEnds`): the shell, and the backend put together for tests, call this once the app is open. */

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
+import { applyAgentMemory, type AppliedAgentMemory } from '../agentMemory';
 import { checkOutcome } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
@@ -37,6 +38,7 @@ async function waitForFolders(store: Store, dealId: string): Promise<Failure | u
 }
 
 type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean; items?: string[] };
+type AppliedCheck = CheckSummary & AppliedAgentMemory;
 
 /**
  * Claim the deal’s check synchronously. The caller releases the claim when it publishes the result.
@@ -60,9 +62,20 @@ export function runCheck(
     if (failed) return fail({ ...failed, message: `Not complete: ${failed.message}` });
     // `onlyLeft`: only what the latest check left out; offered only while the documents are the ones it checked
     const only = input.onlyLeft ? { only: 'left' as const } : {};
-    if (input.items) return check({ dealId: input.dealId, items: input.items });
-    return check({ dealId: input.dealId, deep: input.deep ?? false, ...only });
+    return check(input.items ? { dealId: input.dealId, items: input.items }
+      : { dealId: input.dealId, deep: input.deep ?? false, ...only });
   }));
+}
+
+export async function applyCheckMemory(
+  store: Store, dealId: string, result: Result<CheckSummary>, person: string | undefined,
+): Promise<Result<AppliedCheck>> {
+  if (!result.ok) return result;
+  return settled(async () => {
+    const { memory, memoryNotes, ...summary } = result.value;
+    const applied = await applyAgentMemory(store, dealId, { memory, memoryNotes }, person);
+    return applied.ok ? ok({ ...summary, ...applied.value }) : applied;
+  });
 }
 
 const checkEverythingInput = z.object({
@@ -70,7 +83,7 @@ const checkEverythingInput = z.object({
   deep: z.boolean().optional().describe('Check every finding in full, in place of a quick sample'),
   onlyLeft: z.boolean().optional().describe('Check only what the latest check left out'),
   items: z.array(z.string().min(1)).min(1).optional()
-    .describe('Check only these checklist items again, in full; nothing else on the deal changes'),
+    .describe('Recheck only these items and their findings in full. Memory edits may be saved with one Undo.'),
 });
 const ITEMS_ALONE = 'Checking chosen items again takes no deep or only-left option';
 
@@ -98,6 +111,7 @@ export const CheckEverything = defineAction({
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
     if (input.items && (input.deep || input.onlyLeft)) return fail({ kind: 'rejected', message: ITEMS_ALONE });
+    const person = store.get().user?.name;
     const run = runCheck(store, input);
     if (!run.ok) return run;
     const result = await run.value;
@@ -109,8 +123,11 @@ export const CheckEverything = defineAction({
     if (input.items) store.endItemsCheck(input.dealId);
     else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
-    const outcome = checkOutcome(result.value);
+    // Read standing before saving memory so a read failure cannot hide the Undo handle.
     const standing = await rowsOf(store, input.dealId, input.items);
-    return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
+    if (!standing.ok) return standing;
+    const finished = await applyCheckMemory(store, input.dealId, result, person);
+    if (!finished.ok) return finished;
+    return ok({ ...checkOutcome(finished.value), standing: standing.value });
   },
 });

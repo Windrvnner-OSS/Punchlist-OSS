@@ -82,6 +82,7 @@ export interface BackendOptions {
 export interface Backend {
   repo: Repository;
   ai: AiService & Pick<ReturnType<typeof nodeAi>, 'usage'>;
+  onBackgroundMemory?(apply: NonNullable<AiOptions['applyBackgroundMemory']>): void;
   docs: DocumentService;
   /** spreadsheets in and out, through LibreOffice (the converter) */
   sheets?: SpreadsheetCodec;
@@ -160,8 +161,10 @@ export function composeBackend(o: BackendOptions): Backend {
     onIndexed: (dealId) => ai.indexedHere(dealId),
     stopping: stopping.signal,
   });
+  let applyBackgroundMemory: AiOptions['applyBackgroundMemory'];
   ai = nodeAi({
     failures, service: o.service, linksNow, meaning,
+    applyBackgroundMemory: async (dealId, result) => applyBackgroundMemory?.(dealId, result),
     docs: { ...docs, wordIndex: index },
     keeper, repo, shared, local, installId, clock, usage: usageLog(local).append,
     // Announce records written here like peer changes so the Store reads them again.
@@ -194,6 +197,7 @@ export function composeBackend(o: BackendOptions): Backend {
 
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: docs.trimModelStore,
+    onBackgroundMemory: (apply) => { applyBackgroundMemory = apply; },
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({
       convert: o.convert, storageRoots: [o.localPath, o.workPath, o.sharedPath, ...(o.privateRoots ?? [])],
