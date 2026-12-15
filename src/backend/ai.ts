@@ -248,6 +248,7 @@ import {
   unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
+import { reserveCheckMemory } from './checkMemoryHandoff';
 import { documentMemoryResult, documentMemoryRun, type DocumentMemoryRun, withMemoryInstructions }
   from './documentMemoryRun';
 import {
@@ -2637,8 +2638,15 @@ export function nodeAi(o: AiOptions) {
   ) {
     const [items, sent, how, planned, ledger] = args;
     const memory = documentMemoryRun(topics, memoryTurns);
-    const checked = await checkHandful(items, sent, { ...how, memory }, planned, ledger);
-    if (checked) await completeDocumentMemory(dealId, documentMemoryResult(memory), round);
+    let checked: Awaited<ReturnType<typeof checkHandful>>;
+    try {
+      checked = await checkHandful(items, sent, { ...how, memory }, planned, ledger);
+    } catch (error) {
+      await completeDocumentMemory(dealId, documentMemoryResult(memory), round).catch((saveError) =>
+        noted(saveError, 'recording accepted memory after a check batch failed'));
+      throw error;
+    }
+    await completeDocumentMemory(dealId, documentMemoryResult(memory), round);
     return checked;
   }
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
@@ -2962,15 +2970,20 @@ export function nodeAi(o: AiOptions) {
       if (!ready.value) return ok({ status: 'none', text: '', sources: [] });
       const { earlier, tiers, parties, topics } = ready.value;
       const memory = documentMemoryRun(topics, memoryTurns);
-      const r = await readDraft(i.dealId, i.questionText, earlier, tiers, parties, memory);
-      if (!r.ok) return r;
-      // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
-      const reply = r.value.reply;
-      if (draftOverTarget(renderUnitParagraphs(readUnits(reply.text).units), listOf(reply.sources).length)) {
-        return notRead('The drafted response was over its length target, even after being asked again.');
-      }
-      const draft = await draftedResponse(fitConfirmed, mainIn, r.value, earlier);
-      return ok({ ...draft, ...documentMemoryResult(memory) });
+      const result = await settled(async () => {
+        const read = await readDraft(i.dealId, i.questionText, earlier, tiers, parties, memory);
+        if (!read.ok) return read;
+        // A response still over its target after revision is never kept, cut or whole.
+        const { reply } = read.value;
+        if (draftOverTarget(renderUnitParagraphs(readUnits(reply.text).units), listOf(reply.sources).length)) {
+          return notRead('The drafted response was over its length target, even after being asked again.');
+        }
+        return ok(await draftedResponse(fitConfirmed, mainIn, read.value, earlier));
+      });
+      const accepted = documentMemoryResult(memory);
+      if (result.ok) return ok({ ...result.value, ...accepted });
+      if (!accepted.memory?.length && !accepted.memoryNotes?.length) return result;
+      return fail({ ...result.error, agentMemory: accepted });
     },
     async reassess(i) {
       const f = await record<Pick<Finding, 'title' | 'body' | 'origin' | 'sources'>>('finding', i.findingId);
@@ -4671,7 +4684,12 @@ export function nodeAi(o: AiOptions) {
   }
 
   type CheckMemoryWaiter = {
-    dealId: string; stop?: AbortSignal; roundId?: string; finishedInBackground: Set<string>;
+    dealId: string;
+    stop?: AbortSignal;
+    roundId?: string;
+    summarizedRound?: string;
+    rounds: Set<string>;
+    finishedInBackground: Set<string>;
   };
   const foregroundChecks = new Set<CheckMemoryWaiter>();
   const extras = {
@@ -4702,10 +4720,13 @@ export function nodeAi(o: AiOptions) {
     ): Promise<Result<CheckSummary>> {
       const { dealId, items, only, deep } = input;
       const kind = items ? 'items' : only === 'left' ? 'rest' : deep ? 'deep' : 'quick';
-      const check: CheckMemoryWaiter = { dealId, stop: currentStopSignal(), finishedInBackground: new Set() };
+      const check: CheckMemoryWaiter = {
+        dealId, stop: currentStopSignal(), rounds: new Set(), finishedInBackground: new Set(),
+      };
       foregroundChecks.add(check);
       try {
-        return await request(dealId, kind, items, check);
+        const result = await settled(() => request(dealId, kind, items, check), thrownCheckFailure);
+        return await withInterruptedCheckMemory(check, result);
       } finally {
         foregroundChecks.delete(check);
       }
@@ -5490,9 +5511,47 @@ export function nodeAi(o: AiOptions) {
     const { latest, done } = await outcomes(dealId, all);
     return (await shownItems(dealId, latest, done)).length;
   }
-  function roundMemory(v: View, roundId: string): CheckMemoryResult {
-    return combineCheckMemory((v.lines as CheckLine[]).flatMap(({ round, agentMemory }) =>
-      round === roundId && agentMemory ? [agentMemory] : []));
+  // A stopped foreground request can hand off journal entries before its shared round finishes.
+  const handedOffMemory = new Map<string, Map<string, number>>();
+  function roundMemory(v: View, roundId: string, releases?: (() => void)[]): CheckMemoryResult {
+    const handedOff = handedOffMemory.get(roundId) ?? new Map<string, number>();
+    const available = (v.lines as CheckLine[]).filter(({ round, agentMemory, n, pc = '' }) =>
+      round === roundId && agentMemory && (n === undefined || n > (handedOff.get(pc) ?? 0)));
+    if (releases && available.length) {
+      const reserved = new Map(handedOff);
+      for (const { pc = '', n } of available) {
+        if (n !== undefined) reserved.set(pc, Math.max(n, reserved.get(pc) ?? 0));
+      }
+      handedOffMemory.set(roundId, reserved);
+      releases.push(() => {
+        if (handedOffMemory.get(roundId) === reserved) handedOffMemory.set(roundId, handedOff);
+      });
+    }
+    return combineCheckMemory(available.flatMap(({ agentMemory }) => agentMemory ? [agentMemory] : []));
+  }
+
+  async function withInterruptedCheckMemory(
+    waiter: CheckMemoryWaiter, result: Result<CheckSummary>,
+  ): Promise<Result<CheckSummary>> {
+    const rounds = [...waiter.rounds].filter((round) => !waiter.finishedInBackground.has(round));
+    if (!rounds.some((round) => round !== waiter.summarizedRound)) return result;
+    try {
+      const v = view(await lines(waiter.dealId));
+      const releases: (() => void)[] = [];
+      const memory = combineCheckMemory(rounds.flatMap((round) => {
+        if (waiter.finishedInBackground.has(round)) return [];
+        // The regular summary already contains the final joined round.
+        if (round === waiter.summarizedRound) return [];
+        return [roundMemory(v, round, releases)];
+      }));
+      if (!memory.memory?.length && !memory.memoryNotes?.length) return result;
+      const combined = result.ok ? combineCheckMemory([memory, result.value]) : memory;
+      reserveCheckMemory(combined.memory, () => { for (const release of releases.reverse()) release(); });
+      return result.ok ? ok({ ...result.value, ...combined }) : fail({ ...result.error, agentMemory: combined });
+    } catch (error) {
+      noted(error, 'reading accepted memory from an interrupted check');
+      return result;
+    }
   }
 
   async function applyRoundMemory(dealId: string, v: View, roundId: string) {
@@ -6001,7 +6060,10 @@ export function nodeAi(o: AiOptions) {
         if (!round.ok) return round;
         const ended = endedNow();
         if (ended) return ended;
-        if (mark.waiter) mark.waiter.roundId = round.value;
+        if (mark.waiter) {
+          mark.waiter.roundId = round.value;
+          mark.waiter.rounds.add(round.value);
+        }
         await workShare(rounds, dealId, round.value);
         return waitEnd(dealId, round.value, kind, mark);
       });
@@ -6062,7 +6124,9 @@ export function nodeAi(o: AiOptions) {
           await applying;
           continue;
         }
-        return ok(await summaryOf(dealId, v, R, memoryApplied));
+        const summary = await summaryOf(dealId, v, R, memoryApplied);
+        if (mark?.waiter) mark.waiter.summarizedRound = id;
+        return ok(summary);
       }
       // a round that ended for an older one: this command follows it there, as its owner, and waits on that round's end
       // (its ids only fall, so following ends; the same as a workflow that continues as a new run)
@@ -6091,7 +6155,10 @@ export function nodeAi(o: AiOptions) {
       if (!joined || !st || st.round !== id) {
         await join(dealId, R, ownership.ownerStop());
         joined = true;
-        if (mark?.waiter) mark.waiter.roundId = id;
+        if (mark?.waiter) {
+          mark.waiter.roundId = id;
+          mark.waiter.rounds.add(id);
+        }
       }
       await sleepUnlessStopped(poll, false);
     }

@@ -1,11 +1,15 @@
 import { samePerson } from '../domain/names';
-import { fail, ok, signedOut, type Result } from '../domain/result';
-import type { MemoryChange } from '../ports';
+import {
+  fail, failureText, ok, signedOut, type AgentMemoryChanges, type AppliedAgentMemory, type Failure, type Result,
+} from '../domain/result';
+import { releaseCheckMemory } from '../backend/checkMemoryHandoff';
+import { withoutStopSignal } from '../backend/signInToken';
+import { settled } from './settled';
 import { notedFailure } from '../ports/errorNotes';
 import type { Store } from './store';
 
-export type AgentMemory = { memory?: MemoryChange[]; memoryNotes?: string[] };
-export type AppliedAgentMemory = { memoryTopics?: string[]; memoryNotes?: string[]; undoOpId?: string };
+export type AgentMemory = AgentMemoryChanges;
+export type { AppliedAgentMemory };
 
 export async function applyAgentMemory(
   store: Store, dealId: string, { memory, memoryNotes }: AgentMemory, person: string | undefined,
@@ -14,28 +18,50 @@ export async function applyAgentMemory(
   if (!memory?.length) return ok(notes);
   const admit = () => samePerson(store.get().user?.name, person) ? undefined
     : fail(signedOut('Sign-in changed. Run login.'));
-  const saved = await store.writeAgentMemory(dealId, memory, admit);
-  if (!saved.ok) return saved;
+  const saved = await settled(() => store.writeAgentMemory(dealId, memory, admit));
+  if (!saved.ok) {
+    releaseCheckMemory(memory);
+    return saved;
+  }
   const { opId, unchanged } = saved.value;
   return ok({
     ...notes, memoryTopics: memory.map(({ topic }) => topic), ...(unchanged ? {} : { undoOpId: opId }),
   });
 }
 
+/** Keep the operation's own failure and publish the outcome of saving memory alongside it. */
+export async function applyFailureMemory(
+  store: Store, dealId: string, { agentMemory, ...failure }: Failure, person: string | undefined,
+): Promise<Failure> {
+  if (!agentMemory?.memory?.length && !agentMemory?.memoryNotes?.length) return failure;
+  const notes = [...agentMemory.memoryNotes ?? [], 'The check did not finish.'];
+  const input = { ...agentMemory, memoryNotes: notes };
+  const saved = await withoutStopSignal(() => settled(() => applyAgentMemory(store, dealId, input, person)));
+  const memoryNote = saved.ok ? saved.value : {
+    memoryNotes: [...notes, `Could not save deal memory: ${failureText(saved.error)}`],
+  };
+  return { ...failure, memoryNote };
+}
+
+export function showAgentMemory(
+  store: Store, dealId: string, { memoryTopics, memoryNotes, undoOpId }: AppliedAgentMemory,
+) {
+  for (const note of memoryNotes ?? []) {
+    store.toast(note, 'warn', undefined, false, undefined, undefined, [dealId]);
+  }
+  if (undoOpId && memoryTopics?.length) {
+    const text = `Updated deal memory (${memoryTopics.join(', ')})`;
+    store.toast(text, 'done', { label: 'Undo', opId: undoOpId }, false, undefined, undefined, [dealId]);
+  }
+}
+
 export async function applyBackgroundAgentMemory(
   store: Store, dealId: string, result: AgentMemory, person: string | undefined,
 ) {
   const saved = await applyAgentMemory(store, dealId, result, person);
-  for (const note of result.memoryNotes ?? []) {
-    store.toast(note, 'warn', undefined, false, undefined, undefined, [dealId]);
-  }
-  if (!saved.ok) {
+  if (saved.ok) showAgentMemory(store, dealId, saved.value);
+  else {
+    showAgentMemory(store, dealId, { memoryNotes: result.memoryNotes });
     notedFailure(saved, 'saving background check memory');
-    return;
-  }
-  const { memoryTopics, undoOpId } = saved.value;
-  if (undoOpId && memoryTopics?.length) {
-    const text = `Updated deal memory (${memoryTopics.join(', ')})`;
-    store.toast(text, 'done', { label: 'Undo', opId: undoOpId }, false, undefined, undefined, [dealId]);
   }
 }

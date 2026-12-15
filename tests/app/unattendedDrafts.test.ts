@@ -92,7 +92,10 @@ async function interruptedDrafts() {
   const held = new Promise<void>((resolve) => { finish = resolve; });
   store.services.ai.draft = async ({ questionId }) => {
     await (questionId === returned.id ? returning : held);
-    return ok({ status: 'found', text: 'The cap is specified in the credit agreement.', sources: [] });
+    return ok({
+      status: 'found', text: 'The cap is specified in the credit agreement.', sources: [],
+      memory: [{ topic: 'Facility', text: 'The credit agreement specifies the cap.' }],
+    });
   };
   const transact = repo.transaction.bind(repo);
   try {
@@ -124,6 +127,7 @@ async function interruptedDrafts() {
 test('pending deal work adopts kept draft text and fails the orphan before a route opens', async () => {
   const { saved, dealId, returned, orphan, request } = await interruptedDrafts();
   const { store, repo } = recoveryApp(saved);
+  const before = resultValue(await repo.get('deal', dealId))?.envelope.rev;
   const draft = vi.spyOn(store.services.ai, 'draft');
   const gaps = vi.spyOn(store.services.ai, 'gaps');
   const list = vi.spyOn(repo, 'list');
@@ -137,6 +141,11 @@ test('pending deal work adopts kept draft text and fails the orphan before a rou
         status: 'found', opId: request.opId, text: 'The cap is specified in the credit agreement.',
       });
       expect(abandoned.draft?.status).toBe('failed');
+      const deal = resultValue(await repo.get('deal', dealId))?.envelope;
+      expect(deal).toMatchObject({
+        rev: (before ?? 0) + 1,
+        data: { memory: [{ topic: 'Facility', text: 'The credit agreement specifies the cap.' }] },
+      });
     });
     expect(list.mock.calls.filter(([kind]) => kind === 'question')).toEqual([['question', dealId]]);
     expect(draft).not.toHaveBeenCalled();

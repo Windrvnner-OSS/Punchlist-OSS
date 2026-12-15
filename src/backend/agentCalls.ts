@@ -119,6 +119,16 @@ function listProblem(list: unknown[]): string | false {
 const endsRun = (error: unknown): boolean => unreachable(error) || isDocumentAccessFailure(error)
   || isChecklistRefusal(error) || isStopCut(error) || error instanceof UnreadQaLog;
 
+/** Calls that share state start only after the preceding call has finished. */
+export async function runCallsInOrder<T>(
+  calls: readonly T[], use: (call: T) => Promise<void>, keepGoing = () => true,
+): Promise<void> {
+  for (const call of calls) {
+    if (!keepGoing()) break;
+    await use(call);
+  }
+}
+
 /**
  * Run the calls of one turn and give their results in call order. Calls start in call order; the calls named in
  * `oneAtATime` (they write shared run state) are one part of the pool and run one after another, the rest side by side.
@@ -147,13 +157,11 @@ export async function runCalls(
     results[at] = { call, ...result, declined: scope.declined, failed: scope.failed, rerun: scope.rerun, at };
   };
   let pulled: unknown;
-  await pullParts(partsOf(calls, oneAtATime), async (part) => {
-    // a serial part starts no further call once a run-level error has ended the run
-    for (const at of part) if (!fatal.length) await runOne(at);
-  }).catch((error: unknown) => {
-    if (!fatal.length) throw error;
-    pulled = error;
-  });
+  await pullParts(partsOf(calls, oneAtATime), (part) => runCallsInOrder(part, runOne, () => !fatal.length))
+    .catch((error: unknown) => {
+      if (!fatal.length) throw error;
+      pulled = error;
+    });
   if (fatal.length) {
     settle(results.filter(Boolean));
     throw firstInCallOrder(fatal, pulled);

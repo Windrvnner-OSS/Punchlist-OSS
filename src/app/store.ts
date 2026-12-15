@@ -84,6 +84,7 @@ import { draftWaits } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { applyCheckMemory, runCheck } from './actions/checkEverything';
+import { showAgentMemory } from './agentMemory';
 import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
@@ -94,7 +95,7 @@ import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { dismissKeptNotice, keepLocalNotice, readKeptNotices, type KeptNotice } from './keptNotices';
 import { withdrawRemovedUndo } from './undoNotice';
 import { endedError } from './draftEnded';
-import { unsavedDraftWhy } from './commands/drafts';
+import { keepDraftMemoryReceipt, unsavedDraftWhy } from './commands/drafts';
 import { endedByStop } from '../backend/stopped';
 import { runSharedWork } from '../backend/workOwners';
 import { detachedRun, effectRun } from './hostStopRuns';
@@ -160,8 +161,12 @@ export const ALIVE_MS = 5_000, STALE_MS = 20_000;
  * that asked for it), so planning one again never writes over anyone's work.
  */
 const KEPT_REPLIES = new Set(['ApplyDraft']);
-/** a reply that carries work: a draft whose model call failed carries none, and shows as failed whether it is written or not */
-function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLIES.has(command) && (input as { result?: { status?: unknown } } | null)?.result?.status !== 'failed'; }
+/** A draft without an answer can still carry changes from accepted memory rounds. */
+function keepsWork(command: string, input: unknown): boolean {
+  if (!KEPT_REPLIES.has(command)) return false;
+  const result = (input as { result?: { status?: unknown; memory?: MemoryChange[] } } | null)?.result;
+  return result?.status !== 'failed' || !!result.memory?.length;
+}
 /** the deal a refused plan is for, which a refusal naming a deal names (#27) */
 const namedDeals = (plan: Plan): string[] | undefined => {
   const id = plan.purgeDeal ?? plan.dealId;
@@ -723,10 +728,18 @@ export class Store {
    * Pending and interrupted operations are never removed, nor a save that could not be written (pending in the journal),
    * nor a deal's last import while it can be undone.
    */
+  private readonly activeDraftBatches = new Set<string>();
+
+  retainDraftBatchMemory(batchId: string): () => void {
+    this.activeDraftBatches.add(batchId);
+    return () => { this.activeDraftBatches.delete(batchId); };
+  }
+
   /** Keep the journal outcome while a retained import may still refer to it. */
   private canPrune(operation: Operation, kept: Set<string>, lastImports: Set<string>) {
     return operation.state !== 'pending' && operation.state !== 'interrupted'
       && !this.unwritten.has(operation.id) && !kept.has(operation.id) && !lastImports.has(operation.id)
+      && !keepDraftMemoryReceipt(this.state, operation, this.activeDraftBatches)
       && !operation.idempotencyKey?.startsWith('qa-import:');
   }
 
@@ -1957,9 +1970,11 @@ export class Store {
     const run = runCheck(this, { dealId, deep, onlyLeft });
     if (!run.ok) return;
     const result = await run.value;
+    const applied = await applyCheckMemory(this, dealId, result, person);
     // #2009: only a check its stop ended is stopped; a provider failure that lands as the stop fires is told
     if (endedByStop(result)) this.checkStopped(dealId);
-    else this.checkEnded(dealId, await applyCheckMemory(this, dealId, result, person));
+    else this.checkEnded(dealId, applied);
+    if (!applied.ok && applied.error.memoryNote) showAgentMemory(this, dealId, applied.error.memoryNote);
   }
   /**
    * #2009: a check whose request (or the host) stopped did not fail: the deal is free again, its last check record

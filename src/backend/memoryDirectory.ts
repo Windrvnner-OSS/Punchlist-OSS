@@ -48,11 +48,9 @@ function writeTopics(root: string, topics: Topics) {
 function readTopics(root: string, hidden: Set<string>) {
   const now = new Map<string, string>();
   const notes: string[] = [];
-  const collided = new Map<string, string>();
   for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
     if (entry.name.startsWith(SDK_TEMPORARY)) continue;
     if (hidden.has(entry.name)) {
-      collided.set(entry.name, fs.readFileSync(path.join(root, entry.name), 'utf8'));
       notes.push(`Memory entry "${entry.name}" was not kept: its topic was not shown to the model.`);
       continue;
     }
@@ -62,7 +60,7 @@ function readTopics(root: string, hidden: Set<string>) {
     }
     notes.push(`Memory entry "${entry.name}" was not kept: a topic is one plain file directly under /memories.`);
   }
-  return { now, notes, collided };
+  return { now, notes };
 }
 
 /** What differs between the topics the run started with and the topics it left. */
@@ -73,18 +71,24 @@ function changesBetween(before: Map<string, string>, now: Map<string, string>): 
   return changes;
 }
 
-/**
- * A file now sits under the name of a topic the model was not shown. If a deleted topic's text is the text of such a
- * file, the model renamed it onto that name and the text would be lost, so that deletion is not applied (#1739).
- */
-function keepRenamedTopics(
-  changes: MemoryChange[], collided: Map<string, string>, before: Map<string, string>,
-): { changes: MemoryChange[]; notes: string[] } {
-  const moved = new Set(collided.values());
-  const renamed = (change: MemoryChange) => change.text === null && moved.has(before.get(change.topic) ?? '');
-  const notes = changes.filter(renamed).map(({ topic }) =>
-    `Memory topic "${topic}" was kept: it was renamed onto the name of a topic the model was not shown.`);
-  return { changes: changes.filter((change) => !renamed(change)), notes };
+/** Hidden topics still occupy their names in the deal, so a rename onto one must leave its source in place (#1739). */
+function protectHiddenTopics(
+  tool: BetaLocalFilesystemMemoryTool, root: string, hidden: Set<string>, notes: string[],
+): void {
+  const rename = tool.rename.bind(tool);
+  tool.rename = async (command) => {
+    const prefix = '/memories';
+    if (command.new_path.startsWith(prefix)) {
+      const destination = path.join(root, command.new_path.slice(prefix.length));
+      if (hidden.has(path.relative(root, destination))) {
+        const message = `Memory rename from "${command.old_path}" to "${command.new_path}" was refused: `
+          + 'its topic was not shown to the model.';
+        notes.push(message);
+        throw new Error(message);
+      }
+    }
+    return rename(command);
+  };
 }
 
 /**
@@ -100,10 +104,10 @@ export async function withMemoryDirectory<T>(
     const tool = await BetaLocalFilesystemMemoryTool.init(directory);
     const root = path.join(directory, 'memories');
     const start = writeTopics(root, topics);
+    protectHiddenTopics(tool, root, start.hidden, start.notes);
     const result = await run(tool, directory);
     const end = readTopics(root, start.hidden);
-    const kept = keepRenamedTopics(changesBetween(start.filed, end.now), end.collided, start.filed);
-    return { result, changes: kept.changes, notes: [...start.notes, ...end.notes, ...kept.notes] };
+    return { result, changes: changesBetween(start.filed, end.now), notes: [...start.notes, ...end.notes] };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

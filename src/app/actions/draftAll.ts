@@ -5,10 +5,8 @@
 import { plainCited } from '../../domain/citedValue';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
-import { RequestDraft, canRequestDraft } from '../commands/drafts';
+import { RequestDraft, canRequestDraft, draftMemoryReceipt } from '../commands/drafts';
 import { currentStopSignal } from '../../backend/signInToken';
-import { combineCheckMemory } from '../../backend/agentCheck';
-import { applyAgentMemory, type AgentMemory } from '../agentMemory';
 import { isStopCut, onStop } from '../../backend/stopped';
 import { dealQuestions } from '../state';
 import { isDraftStale } from '../../domain/transitions';
@@ -18,7 +16,7 @@ import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 import {
-  draftMemoryEffect, draftRequestKey, endedEntry, retryKeptDraft, type DraftEnding,
+  draftRequestKey, endedEntry, retryKeptDraft, type DraftEnding,
 } from './requestQuestionDraft';
 import { storeMap } from '../storeMap';
 
@@ -91,7 +89,7 @@ async function waitForSignIn(store: Store, dealId: string): Promise<boolean> {
 }
 
 type Held = (question: Question) => boolean;
-type Tally = { refused: Map<string, string>; skipped: Set<string>; memory: AgentMemory[] };
+type Tally = { refused: Map<string, string>; skipped: Set<string>; batchId: string };
 
 /** The question as it is now when its turn comes, or nothing when a draft would no longer be right for it. */
 function stillToDraft(store: Store, dealId: string, question: Question, held: Held): Question | undefined {
@@ -106,11 +104,10 @@ function stillToDraft(store: Store, dealId: string, question: Question, held: He
 async function askOne(
   store: Store, dealId: string, question: Question, tally: Tally, approved?: Held,
 ): Promise<boolean> {
-  const request = { dealId, questionId: question.id, empty: true };
+  const request = { dealId, questionId: question.id, empty: true, batchId: tally.batchId };
   const command = approved ? guardedBatchDraft(store, question, approved) : RequestDraft;
   const requested = await store.dispatch(command, request, {
     quiet: true, idempotencyKey: draftRequestKey(question.id),
-    onEffect: draftMemoryEffect((result) => { tally.memory.push(result); }),
   });
   if (!requested.ok && store.readOnly()) return false;
   if (requested.ok) {
@@ -192,6 +189,8 @@ async function draftBatch(
   const stop = new AbortController();
   stops.set(dealId, stop);
   let release: () => void = () => undefined;
+  const batchId = store.services.ids.next('op');
+  const releaseMemory = store.retainDraftBatchMemory(batchId);
   try {
     const isHeld = held ?? (() => false);
     const todo = approved ?? dealQuestions(store.get(), dealId).filter((q) => eligibleForDraft(q) && !isHeld(q));
@@ -200,8 +199,7 @@ async function draftBatch(
     // #2009: the stop of the request that runs the batch (its caller's connection closing, or the host closing) is
     // the batch's own stop: workers start no new draft, and the drafts in flight end under that same signal
     release = onStop(currentStopSignal(), () => void stopDraftAll(store, dealId));
-    const person = store.get().user?.name;
-    const tally: Tally = { refused: new Map(), skipped: new Set(), memory: [] };
+    const tally: Tally = { refused: new Map(), skipped: new Set(), batchId };
     const guard = approved || held ? isHeld : undefined;
     const started = new Set<string>();
     await store.services.ai.jobs.map(todo, async (question) => {
@@ -215,23 +213,14 @@ async function draftBatch(
       if (!started.has(question.id)) tally.skipped.add(question.id);
     }
     const entries = entriesOf(store, todo, tally);
-    return await finishDraftBatch(store, dealId, entries, tally.memory, person);
+    Object.assign(entries.at(-1)!, draftMemoryReceipt(store.get(), { batchId }));
+    return ok(entries);
   } finally {
     release();
+    releaseMemory();
     stops.delete(dealId);
     if (store.get().activity.batch?.dealId === dealId) store.activity({ batch: null });
   }
-}
-
-/** Keep the per-question output and include the batch's single memory receipt on its last row. */
-async function finishDraftBatch(
-  store: Store, dealId: string, entries: DraftAllEntry[], results: AgentMemory[], person: string | undefined,
-): Promise<Result<DraftAllEntry[]>> {
-  if (!results.length) return ok(entries);
-  const applied = await applyAgentMemory(store, dealId, combineCheckMemory(results), person);
-  if (!applied.ok) return applied;
-  Object.assign(entries.at(-1)!, applied.value);
-  return ok(entries);
 }
 
 export const DraftAll = defineAction({

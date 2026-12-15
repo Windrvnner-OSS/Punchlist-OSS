@@ -5,6 +5,7 @@
  * in use. Every method returns a Result rather than throwing.
  */
 import type { ChecklistRewording } from '../domain/checklistImport';
+import type { MemoryChange } from '../domain/dealMemory';
 import type { AnswerEnding } from '../domain/answerEnding';
 import type { IndexProgress } from './indexProgress';
 import type { CheckSummary } from './checkSummary';
@@ -37,7 +38,7 @@ export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; ne
 export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
 type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
-export type MemoryChange = { topic: string; text: string | null };
+export type { MemoryChange } from '../domain/dealMemory';
 
 export type KeyInformationResult = {
   sent: number;

@@ -73,10 +73,28 @@ describe('withMemoryDirectory', () => {
   it('keeps a topic when the model renames it onto the name of a topic it was not shown', async () => {
     const twins = [{ topic: 'Loan', text: 'loan terms' }, { topic: 'loan', text: 'hidden twin' }];
     const { changes, notes } = await withMemoryDirectory(twins, async (tool) => {
-      await tool.rename({ command: 'rename', old_path: '/memories/Loan', new_path: '/memories/loan' });
+      await expect(tool.rename({
+        command: 'rename', old_path: '/memories/Loan', new_path: '/memories/loan',
+      })).rejects.toThrow('its topic was not shown to the model');
+      await expect(tool.view({ command: 'view', path: '/memories/Loan' })).resolves.toContain('loan terms');
     });
     expect(changes).toEqual([]);
     expect(notes.join('\n')).toContain('Loan');
+  });
+
+  it('deletes a topic with the same text as a topic renamed onto a hidden name', async () => {
+    const twins = [
+      { topic: 'Loan', text: 'loan terms' },
+      { topic: 'loan', text: 'hidden twin' },
+      { topic: 'Facility', text: 'loan terms' },
+    ];
+    const { changes } = await withMemoryDirectory(twins, async (tool) => {
+      await expect(tool.rename({
+        command: 'rename', old_path: '/memories/Loan', new_path: '/memories/./loan',
+      })).rejects.toThrow('its topic was not shown to the model');
+      await tool.delete({ command: 'delete', path: '/memories/Facility' });
+    });
+    expect(changes).toEqual([{ topic: 'Facility', text: null }]);
   });
 
   it('removes the directory afterwards, also when the run fails', async () => {

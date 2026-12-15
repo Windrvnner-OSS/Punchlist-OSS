@@ -1,4 +1,5 @@
 import { unreadableCall } from './agentFailures';
+import { runCallsInOrder } from './agentCalls';
 import { noted } from '../ports/errorNotes';
 import { retrier, type RetryOptions } from './retry';
 import { memoryToolSpec, runMemoryCommand } from './memoryTool';
@@ -41,7 +42,10 @@ export async function runMemoryConversation({
       ({ text, conversation } = reply);
       turns++;
       if (!reply.calls?.length) return { text, turns };
-      const results = await Promise.all(reply.calls.map((call) => answerMemoryCall(tool, call)));
+      const results: ToolResult[] = [];
+      await runCallsInOrder(reply.calls, async (call) => {
+        results.push(await answerMemoryCall(tool, call));
+      });
       input = { model, tools, conversation, prompt: '', results };
     } while (!maxIterations || turns < maxIterations);
     return { text, turns, capped: true };

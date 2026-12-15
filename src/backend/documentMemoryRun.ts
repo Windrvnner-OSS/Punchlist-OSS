@@ -1,6 +1,8 @@
 import type { Deal } from '../domain/model';
 import type { MemoryChange } from '../ports';
+import { noted } from '../ports/errorNotes';
 import { rejectedReply } from './aiFailure';
+import { isLostAttachment } from './fileRecovery';
 import { withMemoryDirectory } from './memoryDirectory';
 import { runMemoryConversation } from './memoryLoop';
 import { MEMORY_INSTRUCTIONS } from './memoryTool';
@@ -12,6 +14,17 @@ export function withMemoryInstructions<T extends { system?: string }>(input: T):
   return { ...input, system: [input.system, MEMORY_INSTRUCTIONS].filter(Boolean).join('\n') };
 }
 
+/** #411: Restart once so the opening can restore the attachment. Each attempt gets its own memory directory. */
+async function readWithAttachmentRecovery<T>(files: Request['files'], read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!files?.length || !isLostAttachment(error)) throw error;
+    noted(error, 'restarting a document memory read after its attachment was lost');
+    return read();
+  }
+}
+
 /** Keep changes from accepted document rounds, starting each retry from the last accepted round. */
 export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number) {
   const original = new Map(topics.map(({ topic, text }) => [topic, text]));
@@ -21,8 +34,8 @@ export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number
 
   async function send(input: Request): Promise<MemoryAttempt> {
     const memory = [...current].map(([topic, text]) => ({ topic, text }));
-    const attempt = await withMemoryDirectory(memory, (tool) =>
-      runMemoryConversation({ ...input, tool, maxIterations, retry: { retries: 0 } }));
+    const attempt = await readWithAttachmentRecovery(input.files, () => withMemoryDirectory(memory, (tool) =>
+      runMemoryConversation({ ...input, tool, maxIterations, retry: { retries: 0 } })));
     if (attempt.result.capped) {
       throw rejectedReply(input.model, attempt.result.text, true, 'The turn limit was reached during a memory call.');
     }

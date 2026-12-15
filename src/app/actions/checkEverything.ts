@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { errorText, fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { ChecklistRow, CheckSummary } from '../../ports';
-import { applyAgentMemory, type AppliedAgentMemory } from '../agentMemory';
+import { applyAgentMemory, applyFailureMemory, type AppliedAgentMemory } from '../agentMemory';
 import { incompleteCheckMessage } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
@@ -70,7 +70,7 @@ export function runCheck(
 export async function applyCheckMemory(
   store: Store, dealId: string, result: Result<CheckSummary>, person: string | undefined,
 ): Promise<Result<AppliedCheck>> {
-  if (!result.ok) return result;
+  if (!result.ok) return fail(await applyFailureMemory(store, dealId, result.error, person));
   return settled(async () => {
     const { memory, memoryNotes, ...summary } = result.value;
     const applied = await applyAgentMemory(store, dealId, { memory, memoryNotes }, person);
@@ -105,9 +105,15 @@ async function stoppedWithRows(store: Store, input: { dealId: string; items?: st
  * be read as well, the failure keeps both facts: what was left out, and the read failure as its cause.
  */
 function checkResult(summary: AppliedCheck, standing: Result<ChecklistRow[]>, items?: string[]) {
-  const { unread, memory: _memory, ...outcome } = summary;
+  const { unread, memory: _memory, memoryTopics, memoryNotes, undoOpId, ...counts } = summary;
+  const memoryNote = { memoryTopics, memoryNotes, undoOpId };
+  const hasMemory = !!(memoryTopics?.length || memoryNotes?.length || undoOpId);
+  const outcome = { ...counts, ...(hasMemory ? memoryNote : {}) };
   const message = items ? undefined : incompleteCheckMessage(summary);
-  if (!message) return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
+  if (!message) {
+    if (standing.ok) return ok({ ...outcome, standing: standing.value });
+    return hasMemory ? fail({ ...standing.error, memoryNote }) : standing;
+  }
   return fail({
     kind: 'failed',
     reason: 'incomplete',
@@ -133,7 +139,8 @@ export const CheckEverything = defineAction({
     const person = store.get().user?.name;
     const run = runCheck(store, input);
     if (!run.ok) return run;
-    const result = await run.value;
+    const checked = await run.value;
+    const result = checked.ok ? checked : await applyCheckMemory(store, input.dealId, checked, person);
     // #2009: a check its stop ended did not fail; a provider failure that lands as the stop fires is a failed check
     if (!result.ok && endedByStop(result)) {
       store.checkStopped(input.dealId, !!input.items);
@@ -142,11 +149,9 @@ export const CheckEverything = defineAction({
     if (input.items) store.endItemsCheck(input.dealId);
     else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
-    // Read standing before saving memory so a read failure cannot hide the Undo handle.
-    const standing = await rowsOf(store, input.dealId, input.items);
-    if (!standing.ok) return checkResult(result.value, standing, input.items);
     const finished = await applyCheckMemory(store, input.dealId, result, person);
     if (!finished.ok) return finished;
+    const standing = await rowsOf(store, input.dealId, input.items);
     return checkResult(finished.value, standing, input.items);
   },
 });

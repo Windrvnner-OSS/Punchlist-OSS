@@ -1,20 +1,25 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { withStopSignal } from '../../src/backend/signInToken';
+import { Mem } from '../adapters/memRepo';
 import { ModelError } from '../../src/backend/modelError';
 import type { ConverseInput } from '../../src/backend/service';
 import { MemoryFailures } from '../adapters/failures';
 import { FA, lockupChecklist, setup, val } from './aiKit';
+import { withEvidenceDocs } from './evidenceDocsKit';
 import { itemsIn, OK } from './reviewKit';
 
 const previous = 'Historical facility was 80 million.';
 const path = '/memories/facility';
 const dealId = 'd1';
 
-async function room() {
+async function room(shared?: Mem, options?: Parameters<typeof setup>[2]) {
   const failures = new MemoryFailures();
   const world = setup(
     (call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, ...OK(call) })) }),
-    { [dealId]: [FA] }, { checklist: () => lockupChecklist, talks: true, samplePercent: 0, failures },
+    { [dealId]: [FA] }, {
+      checklist: () => lockupChecklist, talks: true, samplePercent: 0, failures, shared, ...options,
+    },
   );
   const data = { id: dealId, name: 'Example deal', memory: [{ topic: 'facility', text: previous }] };
   val(await world.repo.transaction({
@@ -107,4 +112,90 @@ it.each(modes)('rejects a citation to an unshown document after memory turns in 
   expect(failures.lines).toContainEqual(expect.objectContaining({
     cause: expect.stringMatching(new RegExp(String.raw`claude \(${model}\):[\s\S]*d_missing`)),
   }));
+});
+
+
+it('returns journaled memory when a foreground check stops', async () => {
+  const shared = new Mem();
+  const { ai, svc } = await room(shared);
+  const stop = new AbortController();
+  const append = shared.append.bind(shared);
+  vi.spyOn(shared, 'append').mockImplementation((name, text) => {
+    append(name, text);
+    if (name.startsWith('checks-') && text.includes('"agentMemory"')) {
+      stop.abort(new Error('Stopped after accepting memory'));
+    }
+  });
+  const converse = svc.converse.bind(svc);
+  let rows = '';
+  vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
+    if (input.tools?.[0]?.name !== 'memory') return converse(input);
+    const conversation = 'check memory';
+    if (input.conversation) {
+      return { text: rows, conversation };
+    }
+    const listing = itemsIn({ model: input.model, prompt: input.prompt, files: [] });
+    rows = JSON.stringify({
+      items: listing.map(({ tag }) => ({ id: tag, result: 'ok', where: [{ doc: FA.docId, page: 1 }] })),
+    });
+    const args = { command: 'str_replace', path, old_str: '80', new_str: '90' };
+    return { text: '', conversation, calls: [{ id: 'edit', name: 'memory', args }] };
+  });
+  try {
+    const result = await withStopSignal(stop.signal, () => ai.checkAll({ dealId, deep: true }));
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        reason: 'stopped', message: 'Stopped after accepting memory',
+        agentMemory: { memory: [{ topic: 'facility', text: 'Historical facility was 90 million.' }] },
+      },
+    });
+  } finally {
+    await ai.close();
+  }
+});
+
+
+it('returns an accepted memory round when source validation fails after the model reply', async () => {
+  const shared = new Mem();
+  const diagnostic = 'The source confirmation could not complete';
+  let replied = false;
+  const docs = withEvidenceDocs({
+    records: () => [FA],
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [{ docId: FA.docId, name: FA.name, read: () => new Uint8Array() }],
+    confirmPresent: async (_dealId: string, ids: readonly string[]) => {
+      if (replied) throw Object.assign(new Error(diagnostic), { code: 'EIO' });
+      return { present: [...ids], missing: [] };
+    },
+  });
+  const { ai, svc } = await room(shared, {
+    docs, now: Date.now, timing: { watch: 5, retryFirst: 1_000, giveUp: 50 },
+  });
+  const converse = svc.converse.bind(svc);
+  let rows = '';
+  vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
+    if (input.tools?.[0]?.name !== 'memory') return converse(input);
+    const conversation = 'check memory';
+    if (input.conversation) {
+      replied = true;
+      return { text: rows, conversation };
+    }
+    const listing = itemsIn({ model: input.model, prompt: input.prompt, files: [] });
+    rows = JSON.stringify({
+      items: listing.map(({ tag }) => ({ id: tag, result: 'ok', where: [{ doc: FA.docId, page: 1 }] })),
+    });
+    const args = { command: 'str_replace', path, old_str: '80', new_str: '90' };
+    return { text: '', conversation, calls: [{ id: 'edit', name: 'memory', args }] };
+  });
+  try {
+    const result = await ai.checkAll({ dealId, deep: true });
+    expect(replied).toBe(true);
+    expect(val(result)).toMatchObject({
+      at: null, unchecked: { items: 1 },
+      memory: [{ topic: 'facility', text: 'Historical facility was 90 million.' }],
+    });
+  } finally {
+    await ai.close();
+  }
 });

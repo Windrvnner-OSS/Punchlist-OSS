@@ -55,7 +55,10 @@ const conversationOf = (input: object) => (input as { conversation?: string }).c
 /** The conversation can no longer be carried on: a turn of it was refused 404 and no turn can put that right. */
 const conversationLostAFile = (refusal: unknown, model: string): Error =>
   Object.assign(chained(`The service refused a conversation turn as not found (model ${model})`, refusal),
-    { code: 'gone', retryable: false });
+    { code: 'gone', retryable: false, lostAttachment: true });
+
+export const isLostAttachment = (error: unknown): boolean =>
+  (error as { lostAttachment?: boolean } | null)?.lostAttachment === true;
 
 /** A stopped checklist round ends the call; the refusal that led here is kept. */
 function stopIfStopped(refusal: unknown, model: string): void {

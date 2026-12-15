@@ -3,18 +3,24 @@ import { expect, it, vi } from 'vitest';
 import type { ConverseInput } from '../../src/backend/service';
 import { MODEL_TEXT_MAX } from '../../src/domain/importExport';
 import { MemoryFailures } from '../adapters/failures';
-import { FA, quoted, setup, val } from './aiKit';
-import { earlierFinds, qid, question, setup as reviewRoom } from './reviewKit';
+import { FA, TS, quoted, setup, val } from './aiKit';
+import { agentFinds, earlierFinds, qid, question, setup as reviewRoom } from './reviewKit';
 
 const previous = 'Historical facility was 80 million.';
 const updated = 'Historical facility was 90 million.';
 const draft = { dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock-up ratio.' };
 const path = '/memories/facility';
 
-async function room(options: { turns?: number; extra?: { topic: string; text: string }[] } = {}) {
-  const { turns, extra = [] } = options;
+async function room(options: {
+  turns?: number; extra?: { topic: string; text: string }[]; twoRounds?: boolean;
+} = {}) {
+  const { turns, extra = [], twoRounds } = options;
   const failures = new MemoryFailures();
-  const world = setup(() => ({ status: 'none' }), { d1: [FA] }, { talks: true, turns, failures });
+  const documents = twoRounds ? [FA, TS] : [FA];
+  const world = setup(() => ({ status: 'none' }), { d1: documents }, {
+    talks: true, turns, failures,
+    ...(twoRounds ? { width: 1, agent: agentFinds({ d1: documents }, [[FA], [TS]]) } : {}),
+  });
   const data = { id: 'd1', name: 'Example deal', memory: [{ topic: 'facility', text: previous }, ...extra] };
   val(await world.repo.transaction({
     writes: [{ kind: 'deal', id: 'd1', data, expectedRev: null }],
@@ -232,5 +238,31 @@ it('keeps a memory edit when the draft answer passes the existing JSON repair', 
   expect(val(await ai.draft(draft))).toMatchObject({
     status: 'found', text: 'The ratio is 1.25x. [^1]', sources: [{ docId: FA.docId }],
     memory: [{ topic: 'facility', text: updated }],
+  });
+});
+
+it('returns memory from the accepted document round when a later draft round fails', async () => {
+  const { ai, svc } = await room({ twoRounds: true });
+  const converse = svc.converse.bind(svc);
+  let rounds = 0;
+  const message = 'Provider refused the next document';
+  vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
+    if (input.tools?.length !== 1 || input.tools[0].name !== 'memory') return converse(input);
+    if (!input.conversation && ++rounds === 1) {
+      const args = { command: 'str_replace', path, old_str: '80', new_str: '90' };
+      return { text: '', conversation: 'first round', calls: [{ id: 'edit', name: 'memory', args }] };
+    }
+    if (input.conversation === 'first round') {
+      const text = JSON.stringify({ status: 'none', need: [TS.name] });
+      return { text, conversation: input.conversation };
+    }
+    throw Object.assign(new Error(message), { status: 400 });
+  });
+
+  expect(await ai.draft(draft)).toMatchObject({
+    ok: false, error: {
+      cause: expect.stringContaining(message),
+      agentMemory: { memory: [{ topic: 'facility', text: updated }] },
+    },
   });
 });

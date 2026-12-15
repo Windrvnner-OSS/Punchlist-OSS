@@ -1,5 +1,7 @@
 import type { Deal } from './model';
 
+export type MemoryChange = { topic: string; text: string | null };
+
 export const PARTIES_TOPIC = 'parties';
 
 export function memoryText(deal: Pick<Deal, 'memory'>, topic: string): string {

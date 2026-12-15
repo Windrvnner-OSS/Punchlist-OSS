@@ -1,5 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { installErrorNotes } from '../../src/ports/errorNotes';
+import { documentMemoryRun } from '../../src/backend/documentMemoryRun';
+import { withFileRecovery } from '../../src/backend/fileRecovery';
 import { withMemoryDirectory } from '../../src/backend/memoryDirectory';
 import { memoryToolSpec, runMemoryCommand } from '../../src/backend/memoryTool';
 import { runMemoryConversation } from '../../src/backend/memoryLoop';
@@ -28,20 +30,24 @@ test('creates and views a topic in the same conversation before giving the answe
   expect(changes).toEqual([{ topic: 'price', text: 'USD 5 million' }]);
 });
 
-test('sends the outcome of every call in a parallel batch', async () => {
-  const left = { tool: 'memory', command: 'view', path: '/memories/left' };
-  const right = { tool: 'memory', command: 'view', path: '/memories/right' };
+test('runs dependent commands in the order the model sent them and answers every call', async () => {
+  const path = '/memories/price';
+  const create = { tool: 'memory', command: 'create', path, file_text: 'USD 5 million' };
+  const view = { tool: 'memory', command: 'view', path };
   const service = new StandInService(({ prompt }) => {
-    if (prompt === 'Read both.') return JSON.stringify([left, right]);
-    expect(prompt).toContain('one');
-    expect(prompt).toContain('two');
-    return 'Both topics read.';
+    if (prompt === 'Find the price.') return JSON.stringify([create, view]);
+    return 'The price is USD 5 million.';
   });
-  const topics = [{ topic: 'left', text: 'one' }, { topic: 'right', text: 'two' }];
-  const { result } = await withMemoryDirectory(topics, (tool) => runMemoryConversation({
-    service, model: 'standard', prompt: 'Read both.', tool,
+  const turns = vi.spyOn(service, 'converse');
+  const { result } = await withMemoryDirectory([], (tool) => runMemoryConversation({
+    service, model: 'standard', prompt: 'Find the price.', tool,
   }));
-  expect(result).toEqual({ text: 'Both topics read.', turns: 2 });
+  const calls = (await turns.mock.results[0].value).calls!;
+  expect(turns.mock.calls[1][0].results).toEqual([
+    { id: calls[0].id, text: expect.stringContaining(path), isError: false },
+    { id: calls[1].id, text: expect.stringContaining('USD 5 million'), isError: false },
+  ]);
+  expect(result).toEqual({ text: 'The price is USD 5 million.', turns: 2 });
 });
 
 test('reports the usage from every model turn through the final reply', async () => {
@@ -72,6 +78,67 @@ test('does not resubmit tool results after a kept conversation fails ambiguously
   }))).rejects.toThrow('Provider did not confirm the turn.');
   expect(continuations).toBe(1);
   expect(service.conversations.size).toBe(0);
+});
+
+test('restores a lost attachment and restarts from the last accepted memory round', async () => {
+  const path = '/memories/price';
+  const source = { name: 'Agreement.pdf', bytes: new Uint8Array([1]) };
+  const view = { tool: 'memory', command: 'view', path };
+  const create = { tool: 'memory', command: 'create', path, file_text: 'Accepted' };
+  const replace = { tool: 'memory', command: 'str_replace', path, old_str: 'Accepted', new_str: 'Discard this edit' };
+  const missing = () => Object.assign(new Error('The agreement was removed from the store.'), { status: 404 });
+  const raw = new StandInService(({ conversation, files, prompt }) => {
+    if (files.length) {
+      if (conversation === 'conv_1') return JSON.stringify(create);
+      if (conversation === 'conv_2') return JSON.stringify(replace);
+      return JSON.stringify(view);
+    }
+    if (conversation === 'conv_2') {
+      expect(prompt).toContain('Discard this edit');
+      raw.files.delete(original);
+      throw missing();
+    }
+    if (conversation === 'conv_3') expect(prompt).toContain('Accepted');
+    return 'Final answer.';
+  });
+  const original = await raw.upload(source);
+  const converse = raw.converse.bind(raw);
+  const calls = vi.spyOn(raw, 'converse').mockImplementation((input) => {
+    if (input.files?.some((file) => !raw.files.has(file))) throw missing();
+    return converse(input);
+  });
+  const restore = vi.fn(async () => new Map([[original, await raw.upload(source)]]));
+  const service = withFileRecovery(raw, { restore });
+  const run = documentMemoryRun([]);
+  const request = { service, model: 'standard', files: [original], prompt: 'Read the agreement.' };
+
+  (await run.send(request)).accept();
+  const restarted = await run.send(request);
+  restarted.accept();
+
+  expect(restarted.text).toBe('Final answer.');
+  expect(run.outcome().changes).toEqual([{ topic: 'price', text: 'Accepted' }]);
+  expect(restore).toHaveBeenCalledExactlyOnceWith([original], 'standard');
+  expect(calls.mock.calls.map(([input]) => input.conversation)).toEqual([
+    undefined, 'conv_1', undefined, 'conv_2', undefined, undefined, 'conv_3',
+  ]);
+  expect(raw.conversations.size).toBe(0);
+});
+
+test('surfaces a second lost attachment without restarting the read again', async () => {
+  const view = { tool: 'memory', command: 'view', path: '/memories' };
+  const raw = new StandInService(({ conversation, files }) => {
+    if (files.length) return JSON.stringify(view);
+    throw Object.assign(new Error(`Attachment unavailable in ${conversation}.`), { status: 404 });
+  });
+  const source = await raw.upload({ name: 'Agreement.pdf', bytes: new Uint8Array([1]) });
+  const service = withFileRecovery(raw, { restore: async () => new Map() });
+  const run = documentMemoryRun([]);
+
+  await expect(run.send({ service, model: 'standard', files: [source], prompt: 'Read the agreement.' }))
+    .rejects.toMatchObject({ code: 'gone', cause: { message: 'Attachment unavailable in conv_2.' } });
+  expect(raw.conversationsBegun).toBe(2);
+  expect(raw.conversations.size).toBe(0);
 });
 
 test('rejects an inherited handler name without returning the filesystem handler', async () => {

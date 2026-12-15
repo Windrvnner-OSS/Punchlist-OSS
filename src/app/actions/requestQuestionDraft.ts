@@ -1,11 +1,11 @@
 /** Ask for a draft response to a question from the deal's documents, and say how the draft ended (#1626). */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { ApplyDraft, RequestDraft } from '../commands/drafts';
-import { applyAgentMemory, type AgentMemory, type AppliedAgentMemory } from '../agentMemory';
+import { RequestDraft, draftMemoryReceipt } from '../commands/drafts';
+import type { AppliedAgentMemory } from '../agentMemory';
 import { failureText, ok, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
-import type { DispatchOptions, Store } from '../store';
+import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 
 /** How a question's draft ended: written, written with no answer found, not made, not finished, or gone. */
@@ -56,7 +56,6 @@ const requestDraftInput = z.object({
 
 export function startQuestionDraft(
   store: Store, input: z.output<typeof requestDraftInput>, admit?: () => Result<never> | undefined,
-  onEffect?: DispatchOptions['onEffect'],
 ) {
   const { dealId, questionId } = input;
   const state = store.get();
@@ -69,18 +68,8 @@ export function startQuestionDraft(
     return loaded;
   } : undefined;
   const resume = () => admit?.() ? undefined : resumeKeptDraft(store, dealId, ownQuestion(store, questionId));
-  const options = { idempotencyKey: draftRequestKey(questionId), admit, onEffect };
+  const options = { idempotencyKey: draftRequestKey(questionId), admit };
   return store.dispatch(RequestDraft, input, options, prepare, resume);
-}
-
-/** The reply can carry accepted research even while the question's own draft is waiting to be saved. */
-export function draftMemoryEffect(collect: (result: AgentMemory) => void): DispatchOptions['onEffect'] {
-  return (input) => {
-    const { result } = input as z.output<typeof ApplyDraft.input>;
-    if (result.status === 'failed') return;
-    const { memory, memoryNotes } = result;
-    if (memory?.length || memoryNotes?.length) collect({ memory, memoryNotes });
-  };
 }
 
 export const RequestQuestionDraft = defineAction({
@@ -89,14 +78,13 @@ export const RequestQuestionDraft = defineAction({
   confirms: false,
   input: requestDraftInput,
   async run(store, input) {
-    const person = store.get().user?.name;
-    let memory: AgentMemory = {};
-    const onEffect = draftMemoryEffect((result) => { memory = result; });
-    const started = await startQuestionDraft(store, input, undefined, onEffect);
+    const started = await startQuestionDraft(store, input);
     if (!started.ok) return started;
-    await store.settled(started.value.opId);
-    const applied = await applyAgentMemory(store, input.dealId, memory, person);
-    if (!applied.ok) return applied;
-    return ok({ ...endedEntry(input.questionId, ownQuestion(store, input.questionId)), ...applied.value });
+    const requestOpId = started.value.opId;
+    await store.settled(requestOpId);
+    return ok({
+      ...endedEntry(input.questionId, ownQuestion(store, input.questionId)),
+      ...draftMemoryReceipt(store.get(), { requestOpId }),
+    });
   },
 });

@@ -1,4 +1,5 @@
 import { expected, keepKind } from './errors';
+import type { MemoryChange } from './dealMemory';
 import type { MeaningIndexStatus } from './meaningSearch';
 
 /**
@@ -38,8 +39,17 @@ export interface VersionConflict {
   versions: ConflictAlternative[];
 }
 
+export type AgentMemoryChanges = {
+  memory?: MemoryChange[];
+  memoryNotes?: string[];
+};
+
+export type AppliedAgentMemory = { memoryTopics?: string[]; memoryNotes?: string[]; undoOpId?: string };
+
 /** A typed outcome. Ports and commands return these instead of throwing. */
-export type Failure =
+export type Failure = FailureDetail & { agentMemory?: AgentMemoryChanges; memoryNote?: AppliedAgentMemory };
+
+type FailureDetail =
   | {
     kind: 'invalid'; message: string; fields?: Record<string, string>; reason?: 'malformedKey' | 'canceled';
     cause?: unknown;

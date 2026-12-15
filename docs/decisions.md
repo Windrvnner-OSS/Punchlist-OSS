@@ -1236,6 +1236,8 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
   tool's commands (view, create, str_replace, insert, delete, rename), run by the SDK's command handler on a directory
   made from the deal's topics, in the same conversation as the request. Nothing from memory is placed in a request
   (#1739).
+- Decision: Memory commands in one model turn run in the order issued (#1739). When a standalone document read loses
+  its attachment, it restarts once from the last accepted memory state (#411).
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
 - Decision: A check item that names no party concerns the target. A document about another party does not satisfy an
@@ -1257,6 +1259,8 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
   run did not change keeps a person's edit made meanwhile. The parties topic is not a memory file: parties come back in
   the lookup's reply and are applied as before. A run may replace or remove a topic a person wrote, and one `undo`
   restores all the run's changes (#1739).
+- Decision: Each draft reply saves its accepted memory in the same write, including recovered and failed replies.
+  Draft All offers one memory Undo for its batch (#1739).
 - Decision: The key-information lookup and the first check are separate CLI commands (`look up`, `check`); indexing
   does not start them, until a GUI exists (#1739).
 

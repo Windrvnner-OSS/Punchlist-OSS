@@ -90,6 +90,8 @@ export interface Plan {
   settledInput?: unknown;
   /** the inverse takes back, record by record, only what is still as this left it, so a change since to one record does not refuse the whole Undo */
   undoesSafely?: true;
+  /** Records the inverse changes when an atomic write also saves records the inverse leaves alone. */
+  undoRecords?: string[];
   /** short confirmation for the toast; undo is offered when `inverse` exists */
   message?: string;
   /** the part of the message that gives way when the notice is short of room, such as a long deal name (#27) */
