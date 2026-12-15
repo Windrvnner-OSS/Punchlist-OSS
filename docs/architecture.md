@@ -865,8 +865,8 @@ recorded for a later command.
   matches any item in that list. Usage totals continue to come from the
   separate usage log.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
-  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns (a turn is one model reply, however many tool calls it
-  carries); a tool call that a tool
+  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns (a turn is one model reply,
+  however many tool calls it carries); a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
   remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's
   last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a

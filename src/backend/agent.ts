@@ -73,7 +73,8 @@ const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', 'folder', 'add_quest
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
 export const replyShape = (idsOnly: boolean) =>
-  `{"tool": …}, a list [{"tool": …}, …] or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
+  `{"tool": …}, a list [{"tool": …}, …] or ` +
+  `{"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
 /** the fields a turn's reply is read for */
 const REPLY_KEYS = ['tool', 'text'];
 
