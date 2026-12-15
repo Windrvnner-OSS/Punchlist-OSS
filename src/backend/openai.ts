@@ -35,6 +35,7 @@ import { SERVICE, control } from '../control';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
+import { namedJson, providerStopped } from './providerStopped';
 import {
   confirmFileDeletion, credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial,
   refusedCredential,
@@ -116,17 +117,19 @@ function readOpenAiText(
 }
 
 /** the provider's own refusal text is kept in the error when it gave one (decisions: No error is thrown away) */
-const declinedReply = (refusal?: string | null) =>
-  new Error(`${SERVICE} declined to answer this${refusal ? `: ${refusal}` : ''}`);
+const declinedReply = (reason?: string, refusal?: string | null, details?: unknown) =>
+  new Error(providerStopped(`${SERVICE} declined to answer this`, reason, { text: refusal, details }));
 
 /**
  * An `incomplete` response by its documented reason (`incomplete_details.reason`): `max_output_tokens` is a length
  * cut-off and `content_filter` a refusal. `max_messages`, `steered` and `reasoning_deadline_exceeded` are not a
  * length limit.
  */
-function incompleteReply(reason: string | undefined, text: string, cutOff: (text: string) => Error): Error {
-  if (reason === 'content_filter') return declinedReply();
-  if (reason === 'max_output_tokens') return cutOff(text);
+function incompleteReply(
+  reason: string | undefined, text: string, cutOff: (text: string, reason: string) => Error, refusal?: string,
+): Error {
+  if (reason === 'content_filter') return declinedReply('incomplete: content_filter', refusal);
+  if (reason === 'max_output_tokens') return cutOff(text, 'incomplete: max_output_tokens');
   return new Error(`${SERVICE} did not finish the reply (incomplete: ${reason ?? 'no reason given'})`);
 }
 
@@ -261,7 +264,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
+  const cutOff = (text: string | undefined, reason: string) =>
+    cutOffError(providerStopped(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, reason), text);   // see claude.ts
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
@@ -324,9 +328,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     requireCompletedReply(r);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     const said = parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join('');
-    if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff);
     const refused = parts.find((c) => c.type === 'refusal');
-    if (refused) throw declinedReply(refused.refusal);
+    if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff, refused?.refusal);
+    if (refused) throw declinedReply(undefined, refused.refusal);
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
     // reasoning items go back with the tool results on a route that keeps nothing (chatgptTalk.ts)
@@ -347,9 +351,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
     );
-    const c = r.choices?.[0]; if (!c) throw new Error(`${SERVICE} sent no answer`);
-    if (c.message?.refusal || c.finish_reason === 'content_filter') throw declinedReply(c.message?.refusal);
-    if (c.finish_reason === 'length') throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '');
+    const c = r.choices?.[0];
+    if (!c) throw new Error(providerStopped(`${SERVICE} sent no answer`, namedJson('prompt_filter_results', r.prompt_filter_results)));
+    const finish = c.finish_reason ? `finish_reason: ${c.finish_reason}` : undefined;
+    if (c.message?.refusal || c.finish_reason === 'content_filter') {
+      throw declinedReply(finish, c.message?.refusal, c.content_filter_results);
+    }
+    if (c.finish_reason === 'length') {
+      throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '', finish ?? '');
+    }
     const calls = (c.message?.tool_calls ?? [])
       .map((x) => toolCall(x.id, x.function?.name ?? '', x.function?.arguments));
     const text = typeof c.message?.content === 'string' ? c.message.content : '';
@@ -521,7 +531,11 @@ type ListedFiles = {
 };
 /** what the Responses API sends back, as much of it as this connector reads */
 type ChatReply = {
-  choices?: { message?: ChatMessage & { refusal?: string | null }; finish_reason?: string }[];
+  choices?: {
+    message?: ChatMessage & { refusal?: string | null }; finish_reason?: string; content_filter_results?: unknown;
+  }[];
+  /** Azure: what its content filter found in the prompt, the only detail when the reply holds no choice */
+  prompt_filter_results?: unknown;
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
 };
 
