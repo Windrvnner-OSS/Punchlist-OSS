@@ -15,6 +15,7 @@ import { startChildAwaitingMessage } from '../childMessage';
 import { processWait } from '../deadlines';
 import { startChild } from '../processChild';
 import { processDeadlines } from '../setup/processDeadlines';
+import { type ErrorNote, installErrorNotes } from '../../src/ports/errorNotes';
 import { later } from './qaLogFolderFixture';
 import { STEPS, stubConverter } from './qaLogStubConverter';
 
@@ -126,7 +127,7 @@ describe('creating the lock files', () => {
 });
 
 describe('releasing them', () => {
-  it('on Windows closes each descriptor it holds instead of removing the file by name', () => {
+  it('on Windows closes each descriptor it holds instead of removing the file by name', async () => {
     const locks = editLocks(options('win32'));
     const claim = held(locks);
     const close = vi.spyOn(fs, 'closeSync');
@@ -135,20 +136,49 @@ describe('releasing them', () => {
     expect(close.mock.calls.map(([fd]) => fd)).toEqual(expect.arrayContaining(claim.files.map((file) => file.fd)));
     expect(unlink).not.toHaveBeenCalled();
     // The OS removes a delete-on-close file when its last descriptor closes; on Linux the flag is O_CREAT.
-    expect(names()).toEqual(process.platform === 'win32' ? [] : [`.~lock.${LOG}#`, `~$${LOG}`]);
+    // a scanner may hold a released file for a moment, so Windows is waited for
+    if (process.platform === 'win32') await vi.waitFor(() => expect(names()).toEqual([]), processWait);
+    else expect(names()).toEqual([`.~lock.${LOG}#`, `~$${LOG}`]);
   });
 
-  it('still closes its descriptor, and leaves untouched a lock file that replaced its own by rename', () => {
-    const locks = editLocks(options('win32'));
-    const claim = held(locks);
-    const foreign = excelOwnerBytes('other');
-    fs.writeFileSync(`${owner()}.new`, foreign);
-    fs.renameSync(`${owner()}.new`, owner());
-    const close = vi.spyOn(fs, 'closeSync');
-    locks.release(claim);
-    expect(close.mock.calls.map(([fd]) => fd)).toContain(claim.files[1]?.fd);
-    expect(fs.readFileSync(owner())).toEqual(foreign);
-  });
+  // A rename over a held lock file is refused on Windows (see the real-process block), so this one runs elsewhere.
+  if (process.platform !== 'win32') {
+    it('closes its descriptor and does not remove by name a lock file that replaced its own by rename', () => {
+      const locks = editLocks(options('win32'));
+      const claim = held(locks);
+      const foreign = excelOwnerBytes('other');
+      fs.writeFileSync(`${owner()}.new`, foreign);
+      fs.renameSync(`${owner()}.new`, owner());
+      const close = vi.spyOn(fs, 'closeSync');
+      const notes: ErrorNote[] = [];
+      installErrorNotes((note) => notes.push(note));
+      try {
+        locks.release(claim);
+      } finally {
+        installErrorNotes(undefined);
+      }
+      expect(close.mock.calls.map(([fd]) => fd)).toContain(claim.files[1]?.fd);
+      expect(fs.readFileSync(owner())).toEqual(foreign);
+      expect(notes.map((note) => note.text).join('\n')).toContain('not removed by name');
+    });
+
+    // On Windows the close removes a file rewritten in place; elsewhere nothing removes it, so only the note shows.
+    it('says the close may have removed a lock file rewritten in place, not that it was left untouched', () => {
+      const locks = editLocks(options('win32'));
+      const claim = held(locks);
+      fs.writeFileSync(owner(), excelOwnerBytes('other'));
+      const notes: ErrorNote[] = [];
+      installErrorNotes((note) => notes.push(note));
+      try {
+        locks.release(claim);
+      } finally {
+        installErrorNotes(undefined);
+      }
+      const text = notes.map((note) => note.text).join('\n');
+      expect(text).toContain('closing our handle on it removes it when it is the file we created');
+      expect(text).not.toContain('untouched');
+    });
+  }
 
   it('on Windows removes an adopted leftover by name once it reads as ours', () => {
     fs.writeFileSync(owner(), excelOwnerBytes('me'));
@@ -204,6 +234,17 @@ if (process.platform === 'win32') {
       expect(fs.readFileSync(native(), 'utf8')).toMatch(/^,me,pc1,/);
       await holder.stop('hard');
       await vi.waitFor(() => expect(names()).toEqual([LOG]), processWait);
+    });
+
+    it('refuses a rename over a held lock file, keeps our file, and removes it at release', async () => {
+      const locks = editLocks(options('win32'));
+      const claim = held(locks);
+      fs.writeFileSync(`${owner()}.new`, excelOwnerBytes('other'));
+      // libuv renames with MoveFileExW, which cannot replace a file that still has open handles
+      expect(() => fs.renameSync(`${owner()}.new`, owner())).toThrow(expect.objectContaining({ code: 'EPERM' }));
+      expect(fs.readFileSync(owner())).toEqual(excelOwnerBytes('me'));
+      locks.release(claim);
+      await vi.waitFor(() => expect(names()).toEqual([`~$${LOG}.new`]), processWait);
     });
 
     it('restores the workbook at the next save after a save is killed once the workbook moved aside', async () => {
