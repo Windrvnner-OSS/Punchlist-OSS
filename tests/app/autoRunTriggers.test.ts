@@ -7,6 +7,7 @@ import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals
 import { editRecord, readRecord } from '../../src/app/autoRun';
 import { watchAutoRun } from '../../src/app/autoRunTick';
 import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
+import { INDEX_POLL } from '../../src/app/indexing';
 import { ok } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { make } from './dealKit';
@@ -14,9 +15,16 @@ import { make } from './dealKit';
 type Freshen = NonNullable<DocumentService['freshen']>;
 const FOLDERS = [{ path: 'C:\\Deals\\Proseware\\VDR export', label: 'Data room', files: 900, size: '2.0 GB' }];
 const POLL_WAIT = FOLDER_CHECK.poll;
+const INDEX_POLL_WAIT = { ...INDEX_POLL };
 
-beforeEach(() => { FOLDER_CHECK.poll = 5; });
-afterEach(() => { FOLDER_CHECK.poll = POLL_WAIT; });
+beforeEach(() => {
+  FOLDER_CHECK.poll = 5;
+  INDEX_POLL.running = 5;
+});
+afterEach(() => {
+  FOLDER_CHECK.poll = POLL_WAIT;
+  Object.assign(INDEX_POLL, INDEX_POLL_WAIT);
+});
 
 async function readyDeal(freshenWith?: Freshen, { settleFirstIndex = true } = {}) {
   const made = make();
@@ -135,9 +143,12 @@ describe('the first index pays once its end is saved', () => {
       },
       docs: { list: async () => ok([{ docId: 'doc_1', name: 'a.pdf', folder: '' }]) },
     });
+    const started = Date.now();
     await made.store.boot();
     watchAutoRun(made.store);
     await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: FOLDERS, indexHere: true });
     await vi.waitFor(() => expect(calls).toEqual(['lookup', 'pass']), { timeout: 10_000 });
+    // the stand-in reports eight polls before the run ends; the wait between polls is shortened, not waited out
+    expect(Date.now() - started).toBeLessThan(3_000);
   });
 });
