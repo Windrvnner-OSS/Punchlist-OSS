@@ -36,7 +36,8 @@ function newFolder(): string {
 
 /** A flat OpenDocument workbook of two tabs: the log and a Notes tab. */
 function flatWorkbook(rows: number): string {
-  const text = (value: string) => `<table:table-cell office:value-type="string"><text:p>${value}</text:p></table:table-cell>`;
+  const text = (value: string) =>
+    `<table:table-cell office:value-type="string"><text:p>${value}</text:p></table:table-cell>`;
   const row = (cells: string) => `<table:table-row>${cells}</table:table-row>`;
   const logRows = Array.from({ length: rows }, (_, k) => row(
     `<table:table-cell office:value-type="float" office:value="${k + 1}"/>${text(`Question ${k + 1}`)}${text('')}` +
