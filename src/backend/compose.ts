@@ -196,7 +196,6 @@ export function composeBackend(o: BackendOptions): Backend {
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
   const locks = editLocks({
-    intentDir: path.join(o.localPath, 'qa-log-locks'),
     user: os.userInfo().username,
     host: os.hostname(),
     profile: pathToFileURL(o.localPath).href,

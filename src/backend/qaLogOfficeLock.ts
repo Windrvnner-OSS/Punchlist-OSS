@@ -34,14 +34,14 @@ export function readLockFile(lockFile: string, limit = 1024): Buffer | null {
 /**
  * Return null if there is no lock, or an empty name if the lock cannot identify who opened the log.
  * The Office owner file "~$<file>" is decoded by `officeOwnerName`, LibreOffice's ".~lock.<file>#" by `nativeLockName`.
- * Only read the start of either file. `ignore` names an owner file that is ours and so is not someone else's.
+ * Only read the start of either file. `ignore` names the lock files that are ours and so are not someone else's.
  */
-export function whoHasOpen(folder: string, file: string, ignore?: string): string | null {
+export function whoHasOpen(folder: string, file: string, ignore: readonly string[] = []): string | null {
   const excel = officeOwnerPath(folder, file);
   const office = nativeLockPath(folder, file);
-  const owner = excel === ignore ? null : readLockFile(excel); // `ignore`: the owner file this app wrote itself
+  const owner = ignore.includes(excel) ? null : readLockFile(excel); // `ignore`: the owner file this app wrote itself
   if (owner) return safeName(officeOwnerName(owner) ?? '');
-  const native = office === ignore ? null : readLockFile(office);
+  const native = ignore.includes(office) ? null : readLockFile(office);
   if (native) return nativeLockName(native.toString('utf8'));
   return null;
 }
