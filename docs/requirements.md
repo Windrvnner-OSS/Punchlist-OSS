@@ -464,7 +464,7 @@ limit while that file is put back.
 
 | Setting | Value |
 | --- | --- |
-| `names.service` | The name screens and exports use for the model service (default "Intelligence"). |
+| `names.service` | The name screens use for the model service (default "Intelligence"). |
 | `names.aiContent` | The label that marks text the model wrote (default "AI"). |
 | `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |

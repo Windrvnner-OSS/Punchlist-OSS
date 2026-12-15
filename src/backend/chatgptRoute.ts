@@ -4,7 +4,6 @@
  * each failure means. The service answers only as a stream, and a call counts as answered only when the stream ends
  * with its completed event.
  */
-import { calledBy } from './providerNamed';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import {
   busy, credentialRefused, dropBody, readDiagnosticText, readTextKeepingDenial, requestAborted, shouldRetry, unreadBody,
@@ -48,10 +47,10 @@ type PlanAttempt =
  * response, or as a retry when the stream stopped before its last event.
  */
 export async function planAttempt(
-  who: string, model: string | undefined, response: Response, streamed: boolean, signal: AbortSignal,
+  who: string, response: Response, streamed: boolean, signal: AbortSignal,
   report?: ReportUse, token = '',
 ): Promise<PlanAttempt | undefined> {
-  if (!response.ok) return planFailure(who, model, response, signal, token);
+  if (!response.ok) return planFailure(who, response, signal, token);
   if (!streamed) return undefined;
   // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
   const { text: stream, diagnostic } = await planBody(response, signal);
@@ -61,7 +60,7 @@ export async function planAttempt(
     // With no counts on it, it is reported as an attempt that has none.
     report?.(endingUsage(stream) ?? { input: 0, output: 0, unreported: 1 });
     return {
-      kind: 'retry', problem: `${calledBy(who, model)} stopped answering`,
+      kind: 'retry', problem: `${who} stopped answering`,
       cause: diagnostic === undefined ? undefined : withoutSecrets(diagnostic, [token]),
     };
   }
@@ -101,7 +100,7 @@ async function planBody(
 }
 
 async function planFailure(
-  who: string, model: string | undefined, response: Response, signal: AbortSignal, token: string,
+  who: string, response: Response, signal: AbortSignal, token: string,
 ): Promise<PlanAttempt | undefined> {
   const copy = response.clone();
   const { text: body, diagnostic: unread } = shouldRetry(response.status, response.headers)
@@ -113,14 +112,14 @@ async function planFailure(
   const { status, headers } = response;
   const classified = classify({ provider: 'chatgpt', status, headers, providerCode: code, text: diagnostic });
   if (classified?.reason === 'quota') {
-    throw Object.assign(classified, { message: `${calledBy(who, model)} said ${status}: ${diagnostic}` });
+    throw Object.assign(classified, { message: `${who} said ${status}: ${diagnostic}` });
   }
   // Sign-in and busy failures stay with the connector. Other 4xx failures are the service's own words.
   if (status < 400 || status >= 500 || credentialRefused(status) || busy(status)) return undefined;
   const stop = !!code && STOPS.has(code);
   if (!stop && classified?.code !== 'toolong' && shouldRetry(status, headers)) return undefined;
   dropBody(response);
-  const message = `${calledBy(who, model)} said ${status}${diagnostic ? `: ${diagnostic}` : ''}`;
+  const message = `${who} said ${status}${diagnostic ? `: ${diagnostic}` : ''}`;
   const refusal = classified?.code === 'unreachable' || !classified
     ? new ModelError(message, diagnostic, { status, providerCode: code })
     : classified;

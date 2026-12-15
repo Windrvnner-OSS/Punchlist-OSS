@@ -17,7 +17,6 @@ import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
 import { providerNamed, control, type ModelProvider } from '../control';
-import { calledBy } from './providerNamed';
 import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
 import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
@@ -357,7 +356,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         ? c.beta.messages.stream({ ...input, betas } as never).finalMessage()
         : c.messages.stream(input).finalMessage()) as Promise<Anthropic.Message>, true, input.model) };
     } catch (error) {
-      const lost = readStreamFailure(calledBy(who, input.model), unwrapped(error), [clientKey]);
+      const lost = readStreamFailure(who, unwrapped(error), [clientKey]);
       if (lost?.code !== 'unreachable') throw error;
       return { kind: 'busy', error: lost, secrets: [clientKey] };
     }
@@ -408,16 +407,15 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens); a reply cut off at the one throws with
   // `code: 'cutoff'`, a request refused as longer than the other with `code: 'toolong'`, so the backend asks about less (limits.ts)
   const sizes = modelLimits(pick);
-  const failed = (thrown: unknown, upload = false, model?: string): never => {
+  const failed = (thrown: unknown, upload = false): never => {
     const e = unwrapped(thrown);
-    const named = calledBy(who, model);
-    const known = alreadyClassified(named, e, [clientKey]);
+    const known = alreadyClassified(who, e, [clientKey]);
     if (known) throw known;
-    if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(named, e);
+    if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(who, e);
     if (e instanceof Anthropic.APIError) {
       const error = classify({
         provider: 'claude', status: e.status, headers: e.headers ?? undefined, providerCode: e.errorCode ?? undefined,
-        text: apiErrorText(named, e), upload, cause: e,
+        text: apiErrorText(who, e), upload, cause: e,
       });
       throw error ?? new ModelError(e.message, e, { status: e.status });
     }
@@ -458,7 +456,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           ? withJoinedShared({ ...input, cacheDocuments: false }, recordPromptChars)
           : input;
         r = await send(oneShotRequest(model, requestInput, docs, sizes.forModel(model).output));
-      } catch (e) { return failed(e, false, model); }
+      } catch (e) { return failed(e); }
       countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
@@ -491,7 +489,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           ...(c.system ? { system: c.system } : {}), messages,
           ...(tools ? { tools, tool_choice: TOOL_CHOICE } : {}),
         }, compaction);
-      } catch (e) { return failed(e, false, model); }
+      } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       checkStop(who, r, text, sizes.forModel(model).output);

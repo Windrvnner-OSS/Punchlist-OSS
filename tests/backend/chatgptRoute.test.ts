@@ -200,7 +200,7 @@ describe('how a call to the ChatGPT account route ends', () => {
     const ordinary = service([{ status: 400, error: { code: 'invalid_request_error', message: 'sentinel service text' } }]);
     const failure = await ordinary.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(failure).toMatchObject({ status: 400 });
-    expect(String((failure as Error).message)).toBe('ChatGPT (plan-mid) said 400: sentinel service text');
+    expect(String((failure as Error).message)).toBe('ChatGPT said 400: sentinel service text');
     const long = service([{ status: 413, error: { code: 'request_too_large', message: 'sentinel service text' } }]);
     await expect(long.s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({ code: 'toolong' });
     const tokens = service([{ status: 400, error: { code: 'context_length_exceeded', message: 'sentinel service text' } }]);
@@ -214,7 +214,7 @@ describe('how a call to the ChatGPT account route ends', () => {
     }]);
     const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(failure).toMatchObject({
-      code: 'unreachable', reason: 'quota', message: `ChatGPT (plan-mid) said 429: ${message}`, cause: message,
+      code: 'unreachable', reason: 'quota', message: `ChatGPT said 429: ${message}`, cause: message,
     });
     expect(errorText(failure)).toContain(message);
     expect(posts(server)).toHaveLength(1);
@@ -228,7 +228,7 @@ describe('how a call to the ChatGPT account route ends', () => {
     const { server, key, s } = service([{ status: 403, error: { code, message: 'the vendor says no' } }]);
     const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(failure).toMatchObject({ status: 403 });
-    expect(String((failure as Error).message)).toBe('ChatGPT (plan-mid) said 403: the vendor says no');
+    expect(String((failure as Error).message)).toBe('ChatGPT said 403: the vendor says no');
     expect(posts(server)).toHaveLength(1);
     expect(key.signedIn()).toBe(true);
   });
@@ -273,7 +273,7 @@ describe('how a call to the ChatGPT account route ends', () => {
     const bad = service([{ status: 400, error: unsupported }]);
     const failure = await bad.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(failure).toMatchObject({ status: 400, param: 'tools' });
-    expect(String((failure as Error).message)).toBe('ChatGPT (plan-mid) said 400: tools are not taken (echoed ***)');
+    expect(String((failure as Error).message)).toBe('ChatGPT said 400: tools are not taken (echoed ***)');
     // Decision: No error is thrown away. A failed ending keeps the provider's text; only the token itself is removed.
     const failed = service([{ failed: 'plan-token was refused by chatgpt' }]);
     const ended = await failed.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);

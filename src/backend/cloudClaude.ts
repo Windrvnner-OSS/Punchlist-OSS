@@ -5,7 +5,6 @@ import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
 import { providerNamed, control } from '../control';
-import { calledBy } from './providerNamed';
 import { causeOf } from './aiFailure';
 import { BEDROCK_ERROR_HEADER, type BedrockErrorFields, bedrockErrorType } from './bedrockError';
 import { claudeService } from './claude';
@@ -196,7 +195,7 @@ function readCloudText(reply: Response, provider: Route['provider'], signal: Abo
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
   const { url, body, betas } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
-  const who = calledBy(providerNamed(o.route.provider), model);
+  const who = providerNamed(o.route.provider);
   return retrying(async () => {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential, betas);

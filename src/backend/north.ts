@@ -32,7 +32,6 @@ import {
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
 import { PROVIDER_NAMES, control } from '../control';
-import { calledBy } from './providerNamed';
 import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
@@ -92,8 +91,7 @@ class NorthError extends ModelError {
 
 /** this connector serves North only */
 const NORTH = PROVIDER_NAMES.north;
-const unreachable = (cause: unknown, model?: string) =>
-  unreachableError(`${calledBy(NORTH, model)} could not be reached`, cause);
+const unreachable = (cause: unknown) => unreachableError(`${NORTH} could not be reached`, cause);
 
 /** the name sent to North: letters outside the Latin alphabet become an underscore, as "My files" requires; nothing else */
 export const latinName = (name: string) => name.replace(/(?!\p{Script=Latin})\p{L}/gu, '_');
@@ -243,7 +241,7 @@ export function northService(o: NorthOptions): NorthService {
       const token = await o.token.get(0);
       const reply = await fetch(base + path, requestInit(o, token, 'DELETE', true));
       // the provider's code and explanation are kept, read and redacted as for any failed call
-      if (!reply.ok) throw await failure(reply, AbortSignal.timeout(CLEANUP_BODY_MS), token, model);
+      if (!reply.ok) throw await failure(reply, AbortSignal.timeout(CLEANUP_BODY_MS), token);
     },
     find: (conversation) => call('GET', `/v1/conversations/${encodeURIComponent(conversation)}`, undefined, { model }),
   });
@@ -266,7 +264,7 @@ export function northService(o: NorthOptions): NorthService {
         reply = await fetch(base + path, init);
         if (reply.ok) raw = await readTextUntilAborted(reply, init.signal);
       } catch (error) {
-        const ended = cutIfStopped(unreachable(error, model), init.signal);
+        const ended = cutIfStopped(unreachable(error), init.signal);
         if (retriesDrop(error, init, inference, reply !== undefined)) {
           return { kind: 'drop', error: ended, secrets: [token] };
         }
@@ -282,7 +280,7 @@ export function northService(o: NorthOptions): NorthService {
         const error = refusedCredential(reply, [token], init.signal);
         return { kind: 'renew', error, secrets: [token] };
       }
-      const e = await failure(reply, init.signal, token, model);
+      const e = await failure(reply, init.signal, token);
       const classified = classify({
         provider: 'north', status: e.status, headers: reply.headers, providerCode: e.northCode,
         text: e.message, upload: method === 'POST' && path === '/v1/files', cause: e,
@@ -493,14 +491,14 @@ const northRetryableStatus = (status: number) => status === 429 || status === 50
 const northRetryableCode = (code: string) => code === 'rate_limit_error' || code === 'overloaded_error';
 
 /** a failed response as a NorthError, read from North's error shape where it is one */
-async function failure(r: Response, signal: AbortSignal, token: string, model?: string): Promise<NorthError> {
+async function failure(r: Response, signal: AbortSignal, token: string): Promise<NorthError> {
   const { status } = r;
   const isBusy = northRetryableStatus(status);
   const denied = permissionDenied(status);
   const raw = await readDiagnosticText(r, signal, (error) => {
     // A busy status or permission refusal is already known even when its error body times out (#1886).
     if (!isBusy && !denied && (signal.aborted || requestAborted(error))) {
-      throw cutIfStopped(unreachable(error, model), signal);
+      throw cutIfStopped(unreachable(error), signal);
     }
     // The body could not be read: the status says what it can, and the error says why the rest is missing.
     return unreadBody(error);
@@ -514,6 +512,6 @@ async function failure(r: Response, signal: AbortSignal, token: string, model?: 
   // a service may echo the request back: the credential it carried is removed
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}${northErrorFields(b)}`, [token]);
-  const message = `${calledBy(NORTH, model)} said ${status}${code ? ` ${code}` : ''}: ${said}`;
+  const message = `${NORTH} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }

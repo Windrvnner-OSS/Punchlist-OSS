@@ -32,7 +32,6 @@ import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { directWorkbookReader, isStorableWorkbook, storable } from './modelDocuments';
 import { providerNamed, control, type ModelProvider } from '../control';
-import { calledBy } from './providerNamed';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
@@ -198,16 +197,16 @@ export function openAiService(o: OpenAiOptions): ModelService {
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
   async function send(
-    path: string, init: RequestInit, { skipBody, inference, report, model }: RequestOptions, token: string,
+    path: string, init: RequestInit, { skipBody, inference, report }: RequestOptions, token: string,
   ): Promise<Attempt> {
     const signal = callSignal(o.timeoutMs ?? control.timings.modelCall, init.method);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, { skipBody, model }, path, signal, token, report, init.method);
+      return await readAttempt(response, skipBody, path, signal, token, report, init.method);
     } catch (e) {
       if (e instanceof ModelError) throw e;
-      const problem = `${calledBy(who, model)} ${response ? 'stopped answering' : 'could not be reached'}`;
+      const problem = `${who} ${response ? 'stopped answering' : 'could not be reached'}`;
       if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) {
         throw cutIfStopped(unreachableError(problem, e), signal);
       }
@@ -216,8 +215,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   async function readAttempt(
-    response: Response, { skipBody, model }: Pick<RequestOptions, 'skipBody' | 'model'>, path: string,
-    signal: AbortSignal, token: string, report?: ReportUse, method?: string,
+    response: Response, skipBody: SkipBody | undefined, path: string, signal: AbortSignal,
+    token: string, report?: ReportUse, method?: string,
   ): Promise<Attempt> {
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
@@ -225,7 +224,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       return { kind: 'signedOut', error: refusedCredential(response, [token], signal) };
     }
     const planned = o.route === 'chatgpt'
-      ? await planAttempt(who, model, response, path === '/responses', signal, report, token) : undefined;
+      ? await planAttempt(who, response, path === '/responses', signal, report, token) : undefined;
     if (planned) return planned;
     const mayRetry = !ok && shouldRetry(status, response.headers);
     const vetoed = response.headers.get('x-should-retry') === 'false';
@@ -243,13 +242,13 @@ export function openAiService(o: OpenAiOptions): ModelService {
       cause: clean,   // the whole body: its message alone leaves out `innererror`, `param` and the rest
     }) ?? new ModelError(said, clean, { status });
     // a spent quota is shown as it is thrown here, so it names the provider like any other refusal
-    const toldBy = `${calledBy(who, model)} said ${status}: ${said}`;
+    const toldBy = `${who} said ${status}: ${said}`;
     if (failure.reason === 'quota') throw Object.assign(failure, { message: toldBy });
     if (isKind(failure, 'unreachable')) {
       const after = retryDelayMs(response.headers, Date.now(), o.route === 'azure');
       reportBusyResponse(status, () => after);
       return {
-        kind: 'retry', problem: `${calledBy(who, model)} is busy (${status})`,
+        kind: 'retry', problem: `${who} is busy (${status})`,
         status, providerCode: failure.providerCode, cause: said, retryAfterMs: after,
       };
     }

@@ -16,7 +16,7 @@ const MODELS = { fast: 'fast-model', standard: 'standard-model', thorough: 'thor
 const SAID = 'the provider says this exactly';
 const refusal = () => Response.json({ error: { message: SAID }, message: SAID }, { status: 400 });
 
-describe('a refused request names the provider that refused it, the model asked and the provider\'s words', () => {
+describe('a refused request names the provider that refused it and keeps the provider\'s words', () => {
   it.each(['openai', 'azure', 'gateway'] as const)('on the %s route of the OpenAI connector', async (provider) => {
     const api = fakeServer({ replies: [{ status: 400, error: { message: SAID } }] });
     const service = openAiService({
@@ -24,7 +24,7 @@ describe('a refused request names the provider that refused it, the model asked 
       ...(provider === 'openai' ? {} : { route: provider }),
     });
     const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
-    expect((failure as Error).message).toBe(`${PROVIDER_NAMES[provider]} (fast-model) said 400: ${SAID}`);
+    expect((failure as Error).message).toBe(`${PROVIDER_NAMES[provider]} said 400: ${SAID}`);
   });
 
   it.each(['bedrock', 'vertex'] as const)('on the %s route of the cloud Claude connector', async (provider) => {
@@ -34,7 +34,7 @@ describe('a refused request names the provider that refused it, the model asked 
       fetch: (async () => refusal()) as typeof fetch,
     });
     const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
-    const start = `${PROVIDER_NAMES[provider]} (fast-model) said 400: `;
+    const start = `${PROVIDER_NAMES[provider]} said 400: `;
     expect((failure as Error).message.startsWith(start)).toBe(true);
     expect((failure as Error).message).toContain(SAID);
   });
@@ -46,7 +46,7 @@ describe('a refused request names the provider that refused it, the model asked 
       key: 'k', models: claudeTiers, fetch: api.fetch, maxRetries: 0, provider: 'claude',
     });
     const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
-    expect((failure as Error).message).toContain(`${PROVIDER_NAMES.claude} (${claudeTiers.fast}) said 400: `);
+    expect((failure as Error).message).toContain(`${PROVIDER_NAMES.claude} said 400: `);
     expect((failure as Error).message).toContain(SAID);
   });
 
@@ -56,6 +56,6 @@ describe('a refused request names the provider that refused it, the model asked 
       fetch: (async () => Response.json({ error_code: 'bad_request', message: SAID }, { status: 400 })) as typeof fetch,
     });
     const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
-    expect((failure as Error).message).toBe(`${PROVIDER_NAMES.north} (fast-model) said 400 bad_request: ${SAID}`);
+    expect((failure as Error).message).toBe(`${PROVIDER_NAMES.north} said 400 bad_request: ${SAID}`);
   });
 });

@@ -164,7 +164,7 @@ const SPEC = {
     ),
   },
   names: {
-    service: label('Intelligence', 'What screens and exports call the model service ("Intelligence sign-in", '
+    service: label('Intelligence', 'What screens call the model service ("Intelligence sign-in", '
       + '"Intelligence could not be reached"). CLI output and errors name the provider instead. Empty or unusable: '
       + '"Intelligence".'),
     aiContent: label('AI', 'What marks text the model wrote ("Drafted by AI", "AI draft, accepted by …", the AI tag, and the same in exports). Empty or unusable: "AI".'),

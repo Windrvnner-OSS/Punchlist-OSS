@@ -57,7 +57,7 @@ it('100 calls through the model gate see the cap once and leave its concurrency 
     const release = await modelGate.acquire();
     try {
       await expect(client.complete(question)).rejects.toMatchObject({
-        reason: 'quota', message: `OpenAI (${models.fast}) said 429: ${message}`,
+        reason: 'quota', message: `OpenAI said 429: ${message}`,
       });
     } finally {
       release();
