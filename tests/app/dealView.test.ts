@@ -11,13 +11,13 @@ import { recoveryApp, recoveryDeal } from './recoveryKit';
 
 vi.setConfig(processDeadlines('testTimeout'));
 
-it('retains all interrupted actions through recovery with 104 unresolved questions', async () => {
+it('retains all interrupted actions through recovery in a deal of 2,000 questions with 104 conflicts', async () => {
   const before = recoveryApp();
   const dealId = await recoveryDeal(before);
-  const texts = portfolioQuestions().slice(0, 104);
+  const texts = portfolioQuestions().slice(0, 2000);
   const { rows } = prepareImport(texts.map((text) => [text]), suggestMapping(['Question']));
   expect(await before.store.dispatch(ImportQuestions, { dealId, rows })).toMatchObject({ ok: true });
-  for (const q of Object.values(before.store.get().questions)) {
+  for (const q of Object.values(before.store.get().questions).slice(0, 104)) {
     const peer = { ...q, response: 'Counsel is confirming the executed instrument.' };
     before.repo.peer.edit('question', q.id, peer, ELSEWHERE);
   }
@@ -36,6 +36,7 @@ it('retains all interrupted actions through recovery with 104 unresolved questio
     await after.store.loadDeal(dealId, { gaps: false });
     const state = after.store.get();
     expect(Object.keys(state.conflicts)).toHaveLength(104);
+    expect(Object.keys(state.questions)).toHaveLength(2000);
     const ids = ops.map((op) => op.id);
     const interrupted = () => after.store.interruptedOps().map(({ id }) => id);
     expect(interrupted()).toEqual(ids);
