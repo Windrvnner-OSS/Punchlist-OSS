@@ -135,7 +135,7 @@ it('reports the missed deal and counts only records that were written', async ()
   expect(Object.values(app.store.get().items).map((item) => item.dealId)).toEqual(Array(3).fill(first.id));
 });
 
-it.each(['omit', 'decline', 'take', 'remove'] as const)('imports a proposed split with the %s choice', async (choice) => {
+it.each(['omit', 'decline', 'take', 'remove'] as const)('imports a split with the %s choice', async (choice) => {
   const parts = ['The report is complete.', 'The report is signed.'];
   const original = 'The report is complete and signed.';
   const app = await checklistHost(0, [original, 'Keep this item']);
