@@ -51,12 +51,17 @@ function fault(operation: string, code?: string): Error {
   return chained(`${operation} fault`, cause);
 }
 
-const { faultAt, modelPath, sharedPath, workerPath } = workerData;
+const { faultAt, modelPath, sharedPath, workerPath, listings } = workerData;
 const originalOpen = fs.openSync;
 const originalReadFile = fs.readFileSync;
 const originalClose = fs.closeSync;
 const originalRead = fs.readSync;
 const originalLink = fs.linkSync;
+const originalList = fs.readdirSync;
+fs.readdirSync = ((folder: fs.PathLike, ...args: unknown[]) => {
+  if (listings && folder === sharedPath) fs.appendFileSync(listings, 'list\n');
+  return Reflect.apply(originalList, fs, [folder, ...args]);
+}) as typeof fs.readdirSync;
 let packReads = 0;
 let packFd: number | undefined;
 fs.openSync = (file, flags, mode) => {

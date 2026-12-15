@@ -26,7 +26,8 @@ test.each(['document', 'question'] as const)('%s ingest keeps the missing-model 
     try {
       await buildWorker('src/host/meaningWorkerEntry.ts', entry);
       if (kind === 'document') {
-        await expect(ingestMeaning(search, 'deal', 'doc', windowsFromUnits(['Credit agreement']))).resolves.toBe(false);
+        const ingested = ingestMeaning(search, 'deal', 'doc', windowsFromUnits(['Credit agreement']), 1);
+        await expect(ingested).resolves.toBe(false);
       } else {
         const cover = vi.spyOn(search, 'cover');
         const questions = [{ id: 'question', text: 'Credit agreement' }];
@@ -52,7 +53,7 @@ test('a crashed worker rejects its pending document call with the stop message a
     { eval: true },
   ));
   try {
-    await expect(search.needs('deal-crash', 'doc-crash')).rejects.toMatchObject({
+    await expect(search.needs('deal-crash', 'doc-crash', 1)).rejects.toMatchObject({
       message: 'The meaning search worker stopped.',
       cause: expect.objectContaining({ message: 'worker crashed' }),
     });

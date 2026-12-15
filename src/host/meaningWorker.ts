@@ -26,9 +26,9 @@ async function* receiveBatches(port: MessagePort): AsyncIterable<readonly string
 
 async function handle(search: MeaningSearch, request: MeaningRequest): Promise<unknown> {
   switch (request.kind) {
-    case 'needs': return search.needs(request.dealId, request.docId);
-    case 'missing': return search.missing(request.dealId, request.docIds);
-    case 'adopt': return search.adopt(request.dealId, request.docIds);
+    case 'needs': return search.needs(request.dealId, request.docId, request.pass);
+    case 'missing': return search.missing(request.dealId, request.docIds, request.pass);
+    case 'adopt': return search.adopt(request.dealId, request.docIds, request.pass);
     case 'put': {
       try {
         await search.put(request.dealId, request.docId, receiveBatches(request.port));
@@ -37,9 +37,10 @@ async function handle(search: MeaningSearch, request: MeaningRequest): Promise<u
       }
       return;
     }
-    case 'cover': return search.cover(request.dealId, request.coverage);
+    case 'cover': return search.cover(request.dealId, request.coverage, request.pass);
     case 'rank': return search.rank(request.dealId, request.query, request.docIds);
     case 'scoreCandidatePairs': return search.scoreCandidatePairs(request.dealId, request.pairs, request.known);
+    case 'endPass': return search.endPass(request.pass);
     case 'endIngestion': return search.endIngestion();
     case 'close': return search.close();
   }

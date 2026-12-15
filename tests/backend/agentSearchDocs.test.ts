@@ -204,6 +204,7 @@ function meaningFake(scores: ReadonlyMap<string, number>, zeroTextId?: string): 
     adopt: async () => [],
     async put() {},
     async cover() {},
+    async endPass() {},
     async endIngestion() {},
     async close() {},
     async scoreCandidatePairs() {

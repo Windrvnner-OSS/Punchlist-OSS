@@ -93,7 +93,7 @@ async function verifyModel(size: MeaningModel, previous?: MeaningModel) {
   try {
     if (previous) {
       await search.put(deal, 'credit', batch(...passages));
-      await search.cover(deal, coverage);
+      await search.cover(deal, coverage, 1);
       const rebuilding = await search.rank(deal, query, docIds);
       assert.ok(rebuilding.result.ok);
       assert.equal(rebuilding.status?.serving, previous);
@@ -101,7 +101,7 @@ async function verifyModel(size: MeaningModel, previous?: MeaningModel) {
       await search.put(deal, 'credit', batch(...passages));
     }
     await search.put(deal, 'lease', batch('The office lease sets the annual rent.'));
-    await search.cover(deal, coverage);
+    await search.cover(deal, coverage, 1);
     const { result, status } = await search.rank(deal, query, docIds);
     assert.ok(result.ok, JSON.stringify(result));
     assert.deepEqual(status, { serving: size, indexed: 2, total: 2, unembedded: 0 });

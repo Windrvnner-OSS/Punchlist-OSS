@@ -47,7 +47,7 @@ export async function* passages() {
 
 export async function fill(index: MeaningSearch) {
   for (const docId of ids) await index.put(dealId, docId, passages());
-  await index.cover(dealId, { docIds: ids, completeListing: true });
+  await index.cover(dealId, { docIds: ids, completeListing: true }, 1);
 }
 
 export function sharedIndex(

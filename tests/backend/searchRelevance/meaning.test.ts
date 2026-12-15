@@ -86,7 +86,7 @@ it('ranks the whole seeded room by its best passage for 30 fixed questions', asy
   expect(docs).toHaveLength(1_000);
   expect(docs.reduce((count, doc) => count + doc.pages.length, 0)).toBeGreaterThan(14_000);
   expect(encoder.consumed).toBe(expectedWindows);
-  await meaning.cover(RANKING_DEAL, { docIds: docs.map(({ id }) => id), completeListing: true });
+  await meaning.cover(RANKING_DEAL, { docIds: docs.map(({ id }) => id), completeListing: true }, 1);
   const pathOrder = docs.slice().sort((a, b) => a.name < b.name ? -1 : 1).map(({ id }) => id);
   for (const { text, docId } of sample) {
     const ranked = resultValue(await ai.rankDocuments!(RANKING_DEAL, text));

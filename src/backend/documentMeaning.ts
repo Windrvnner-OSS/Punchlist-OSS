@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import type { DocRecord, Listed } from './documents';
 import { insideRoot } from './insideRoot';
 import { ingestMeaning, windowsFromUnits } from './meaningIngest';
-import type { MeaningCoverage, MeaningSearch } from './meaningSearch';
+import { nextMeaningPass, type MeaningCoverage, type MeaningSearch } from './meaningSearch';
 import { ATTACHED } from './roomPath';
 import { noted } from '../ports/errorNotes';
 
@@ -55,19 +55,31 @@ export class DocumentMeaning {
 
   constructor(private readonly options: Options) {}
 
-  /** The documents among `docIds` that need indexing, asked once for all of them (#2275). */
-  async missing(dealId: string, docIds: readonly string[]): Promise<string[]> {
+  beginPass(_dealId: string): number {
+    return nextMeaningPass();
+  }
+
+  async endPass(pass: number): Promise<void> {
     try {
-      return await this.options.search?.missing(dealId, docIds) ?? [];
+      await this.options.search?.endPass(pass);
+    } catch (error) {
+      noted(error, 'ending the search indexing pass');
+    }
+  }
+
+  /** The documents among `docIds` that need indexing, asked once for all of them (#2275). */
+  async missing(dealId: string, docIds: readonly string[], pass: number): Promise<string[]> {
+    try {
+      return await this.options.search?.missing(dealId, docIds, pass) ?? [];
     } catch (error) {
       noted(error, 'asking which documents need indexing');
       return []; // A worker that cannot answer can be retried on the next scheduled look.
     }
   }
 
-  async needs(dealId: string, docId: string): Promise<boolean> {
+  async needs(dealId: string, docId: string, pass: number): Promise<boolean> {
     try {
-      return await this.options.search?.needs(dealId, docId) ?? false;
+      return await this.options.search?.needs(dealId, docId, pass) ?? false;
     } catch (error) {
       noted(error, 'asking whether a document needs indexing');
       return false; // A worker that cannot answer can be retried on the next scheduled look.
@@ -91,7 +103,7 @@ export class DocumentMeaning {
     });
   }
 
-  private async publish(dealId: string, folders: Set<string>, listed: Listing, unreadableIds?: string[]) {
+  private async publish(dealId: string, folders: Set<string>, listed: Listing, pass: number, unreadableIds?: string[]) {
     const { search, foldersNow, inventory } = this.options;
     if (!search || this.attaching.has(dealId)) return;
     const current = foldersNow?.(dealId);
@@ -103,17 +115,17 @@ export class DocumentMeaning {
         unreadableIds,
         completeListing: sameFolders && listed.size === folders.size
           && docs.every((doc) => this.hasListedPlace(doc, listed)),
-      });
+      }, pass);
     } catch (error) {
       noted(error, 'covering the documents for search');
       // Keep the published index and retry coverage on the next ordinary look.
     }
   }
 
-  private async cover(search: MeaningSearch, dealId: string, coverage: MeaningCoverage): Promise<void> {
+  private async cover(search: MeaningSearch, dealId: string, coverage: MeaningCoverage, pass: number): Promise<void> {
     if (this.options.isPurgedDeal?.(dealId)) return;
     try {
-      await search.cover(dealId, coverage);
+      await search.cover(dealId, coverage, pass);
     } finally {
       // A cover already sent to the worker can finish after this PC applies a purge.
       if (this.options.isPurgedDeal?.(dealId)) this.options.sweepPurgedSearch?.(dealId);
@@ -129,7 +141,9 @@ export class DocumentMeaning {
     }
   }
 
-  async settle(dealId: string, found: readonly ReadFolder[], reads: MeaningReads, current: () => boolean) {
+  async settle(
+    dealId: string, found: readonly ReadFolder[], reads: MeaningReads, pass: number, current: () => boolean,
+  ) {
     if (!this.options.search) return;
     try {
       if (!current()) return;
@@ -144,7 +158,7 @@ export class DocumentMeaning {
         if (paths) listed.set(folder, paths);
       }
       const unreadableIds = [...reads].flatMap(([docId, readable]) => readable ? [] : [docId]);
-      if (current()) await this.publish(dealId, folders, listed, unreadableIds);
+      if (current()) await this.publish(dealId, folders, listed, pass, unreadableIds);
     } catch (error) {
       noted(error, 'checking what the folders listed');
       // Leave inventory pending if the deal's folders cannot be checked.
@@ -153,12 +167,12 @@ export class DocumentMeaning {
     }
   }
 
-  async recheck(dealId: string, folders: Set<string>, hasPrevious: boolean) {
+  async recheck(dealId: string, folders: Set<string>, hasPrevious: boolean, pass: number) {
     const { search } = this.options;
     const listed: Listing = new Map();
     const missing = new Set<string>();
     const inventory = search ? this.options.inventory(dealId) : [];
-    const needed = await this.pending(dealId, inventory.map((doc) => doc.docId));
+    const needed = await this.pending(dealId, inventory.map((doc) => doc.docId), pass);
     for (const doc of inventory) {
       if (!needed.has(doc.docId)) continue;
       for (const place of [doc, ...(doc.copies ?? [])]) missing.add(place.folder);
@@ -169,19 +183,19 @@ export class DocumentMeaning {
       listed(folder: string, files: Listed[], closed: readonly string[]) {
         if (search && !closed.length) listed.set(folder, new Set(files.map((file) => file.rel)));
       },
-      publish: () => this.publish(dealId, folders, listed),
+      publish: () => this.publish(dealId, folders, listed, pass),
     };
   }
 
-  private async pending(dealId: string, docIds: readonly string[]): Promise<Set<string>> {
+  private async pending(dealId: string, docIds: readonly string[], pass: number): Promise<Set<string>> {
     const { search } = this.options;
     if (!search) return new Set();
-    const missing = await this.missing(dealId, docIds);
+    const missing = await this.missing(dealId, docIds, pass);
     const needed = new Set(missing);
     const size = control.limits.meaningIngestBatch;
     try {
       for (let offset = 0; offset < missing.length; offset += size) {
-        const adopted = await search.adopt(dealId, missing.slice(offset, offset + size));
+        const adopted = await search.adopt(dealId, missing.slice(offset, offset + size), pass);
         for (const docId of adopted) needed.delete(docId);
       }
     } catch (error) {
@@ -190,20 +204,22 @@ export class DocumentMeaning {
     return needed;
   }
 
-  async ingest(dealId: string, docId: string, units?: readonly string[]): Promise<void> {
+  async ingest(dealId: string, docId: string, units: readonly string[] | undefined, pass: number): Promise<void> {
     const { search } = this.options;
-    if (search && units) await ingestMeaning(search, dealId, docId, windowsFromUnits(units));
+    if (search && units) await ingestMeaning(search, dealId, docId, windowsFromUnits(units), pass);
   }
 
-  async attach<T>(dealId: string, run: () => Promise<T>): Promise<T> {
-    if (!this.options.search) return run();
+  async attach<T>(dealId: string, run: (pass: number) => Promise<T>): Promise<T> {
+    const pass = this.beginPass(dealId);
+    if (!this.options.search) return run(pass);
     this.attaching.set(dealId, (this.attaching.get(dealId) ?? 0) + 1);
     try {
-      return await run();
+      return await run(pass);
     } finally {
       const remaining = (this.attaching.get(dealId) ?? 1) - 1;
       if (remaining) this.attaching.set(dealId, remaining);
       else this.attaching.delete(dealId);
+      await this.endPass(pass);
       await this.end();
     }
   }

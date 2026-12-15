@@ -332,6 +332,7 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
     adopt: async () => [],
     async put() {},
     async cover() {},
+    async endPass() {},
     async endIngestion() {},
     async close() {},
     async scoreCandidatePairs() {

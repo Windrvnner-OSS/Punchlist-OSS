@@ -49,7 +49,7 @@ it('pins the serving model and rows across publication during a query', async ()
   });
   const pending = candidate.rank(dealId, 'Loan maturity', ids);
   expect(await entered.promise).toBe('medium');
-  await candidate.cover(dealId, { docIds: ids, completeListing: true });
+  await candidate.cover(dealId, { docIds: ids, completeListing: true }, 1);
   const oldFile = path.join(localPath, `meaning1-medium-${dealId}.bin`);
   expect(fs.existsSync(oldFile)).toBe(true);
   resume.resolve();
@@ -68,34 +68,34 @@ it('resumes replacement, ignores incomplete listings and requires changed conten
 
   const partial = start('small');
   await partial.put(dealId, ids[0], passages());
-  await partial.cover(dealId, { docIds: ids, completeListing: true });
+  await partial.cover(dealId, { docIds: ids, completeListing: true }, 1);
   await partial.close();
 
   const encoder = fakeEncoder();
   const resumed = start('small', encoder);
-  expect(await resumed.needs(dealId, ids[0])).toBe(false);
-  expect(await resumed.needs(dealId, ids[1])).toBe(true);
+  expect(await resumed.needs(dealId, ids[0], 1)).toBe(false);
+  expect(await resumed.needs(dealId, ids[1], 1)).toBe(true);
   expect((await resumed.rank(dealId, 'Loan maturity', ids)).status).toEqual({
     serving: 'medium', indexed: 1, total: 2, unembedded: 0,
   });
   await resumed.put(dealId, ids[1], passages());
-  await resumed.cover(dealId, { docIds: ids, completeListing: false });
+  await resumed.cover(dealId, { docIds: ids, completeListing: false }, 1);
   expect((await resumed.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('medium');
 
   const replacement = 'amended-credit-agreement';
   const current = [replacement, ids[1]];
-  await resumed.cover(dealId, { docIds: current, completeListing: true });
+  await resumed.cover(dealId, { docIds: current, completeListing: true }, 1);
   expect(await resumed.rank(dealId, 'Loan maturity', current)).toEqual({
     result: { ok: true, value: new Map([[ids[1], 1]]) },
     status: { serving: 'medium', indexed: 1, total: 2, unembedded: 1 },
   });
   await resumed.put(dealId, replacement, passages());
-  await resumed.cover(dealId, { docIds: current, completeListing: true });
+  await resumed.cover(dealId, { docIds: current, completeListing: true }, 1);
   expect((await resumed.rank(dealId, 'Loan maturity', current)).status?.serving).toBe('small');
   expect(encoder.encode).toHaveBeenLastCalledWith('small', 'query', ['Loan maturity']);
   expect(fs.existsSync(path.join(localPath, `meaning1-medium-${dealId}.bin`))).toBe(false);
-  expect(await resumed.needs(dealId, replacement)).toBe(false);
-  expect(await resumed.needs(dealId, ids[1])).toBe(false);
+  expect(await resumed.needs(dealId, replacement, 1)).toBe(false);
+  expect(await resumed.needs(dealId, ids[1], 1)).toBe(false);
 });
 
 it('reopens a published generation and resumes interrupted retirement', async () => {
@@ -113,7 +113,7 @@ it('reopens a published generation and resumes interrupted retirement', async ()
   fs.writeFileSync(path.join(localPath, `meaning-manifest-${dealId}.json`),
     JSON.stringify({ version: 1, model: 'small', superseded: 'medium' }));
   const switchBack = start();
-  expect(await switchBack.needs(dealId, ids[0])).toBe(true);
+  expect(await switchBack.needs(dealId, ids[0], 1)).toBe(true);
   expect(fs.existsSync(oldFile)).toBe(false);
   expect((await switchBack.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('small');
   await fill(switchBack);
@@ -153,16 +153,16 @@ it('keeps the failed batch during retries and discards partial and canceled docu
   });
   await expect(index.put(dealId, ids[0], twoBatches())).rejects.toThrow('Encoder unavailable');
   expect(encoder.encode.mock.calls.slice(1).map(([, , texts]) => texts)).toEqual(Array(3).fill(failedBatch));
-  expect(await index.needs(dealId, ids[0])).toBe(true);
+  expect(await index.needs(dealId, ids[0], 1)).toBe(true);
   await index.put(dealId, ids[0], passages());
-  expect(await index.needs(dealId, ids[0])).toBe(false);
+  expect(await index.needs(dealId, ids[0], 1)).toBe(false);
 
   async function* canceled() {
     yield* passages();
     throw new Error('Folder closed');
   }
   await expect(index.put(dealId, ids[1], canceled())).rejects.toThrow('Folder closed');
-  expect(await index.needs(dealId, ids[1])).toBe(true);
+  expect(await index.needs(dealId, ids[1], 1)).toBe(true);
 });
 
 it('disposes at ingestion end, idle and close and recreates the session on demand', async () => {
@@ -208,9 +208,9 @@ it('compacts stale vectors only when the current listing is complete', async () 
   const file = path.join(localPath, `meaning1-medium-${dealId}.bin`);
   const initialSize = fs.statSync(file).size;
   const current = [ids[1]];
-  await index.cover(dealId, { docIds: current, completeListing: false });
+  await index.cover(dealId, { docIds: current, completeListing: false }, 1);
   expect(fs.statSync(file).size).toBe(initialSize);
-  await index.cover(dealId, { docIds: current, completeListing: true });
+  await index.cover(dealId, { docIds: current, completeListing: true }, 1);
   expect(fs.statSync(file).size).toBeLessThan(initialSize);
   expect(await index.rank(dealId, 'Loan maturity', current)).toMatchObject({
     result: { ok: true, value: new Map([[ids[1], 1]]) },
@@ -235,10 +235,10 @@ it('serves the published generation while an old file cannot be deleted', async 
   const switchBack = start();
   const changed = 'restated-credit-agreement';
   const current = [changed, ids[1]];
-  expect(await switchBack.needs(dealId, changed)).toBe(true);
+  expect(await switchBack.needs(dealId, changed, 1)).toBe(true);
   expect((await switchBack.rank(dealId, 'Loan maturity', current)).status?.serving).toBe('small');
   await switchBack.put(dealId, changed, passages());
-  await switchBack.cover(dealId, { docIds: current, completeListing: true });
+  await switchBack.cover(dealId, { docIds: current, completeListing: true }, 1);
   expect((await switchBack.rank(dealId, 'Loan maturity', current)).status).toEqual({
     serving: 'medium', indexed: 2, total: 2, unembedded: 0,
   });
@@ -275,7 +275,7 @@ it('rejects nonfinite or nonunit rows before anything can be committed', async (
   nonunit[10] = 1;
   encoder.encode.mockResolvedValueOnce(nonfinite).mockResolvedValue(nonunit);
   await expect(index.put(dealId, ids[0], passages())).rejects.toThrow('invalid vectors');
-  expect(await index.needs(dealId, ids[0])).toBe(true);
+  expect(await index.needs(dealId, ids[0], 1)).toBe(true);
 });
 
 it('keeps the last page searchable through storage and a reopened index at deal scale', async () => {
@@ -301,7 +301,7 @@ it('keeps the last page searchable through storage and a reopened index at deal 
     }
     await index.put(dealId, doc.id, windows());
   }
-  await index.cover(dealId, { docIds, completeListing: true });
+  await index.cover(dealId, { docIds, completeListing: true }, 1);
   await index.close();
 
   expect(docIds).toHaveLength(1_000);
@@ -332,7 +332,7 @@ it('waits for inference during close and leaves the interrupted document missing
   await discarded;
   await close;
   expect(encoder.dispose).toHaveBeenCalledOnce();
-  await expect(index.cover(dealId, { docIds: [], completeListing: true })).rejects.toThrow('closed');
-  await expect(index.needs(dealId, ids[0])).rejects.toThrow('closed');
-  expect(await start().needs(dealId, ids[0])).toBe(true);
+  await expect(index.cover(dealId, { docIds: [], completeListing: true }, 1)).rejects.toThrow('closed');
+  await expect(index.needs(dealId, ids[0], 1)).rejects.toThrow('closed');
+  expect(await start().needs(dealId, ids[0], 1)).toBe(true);
 });

@@ -21,10 +21,12 @@ export interface Frame {
   header: Header;
 }
 
+export class ShortRead extends Error {}
+
 export function readAll(fd: number, bytes: Buffer, length: number, position: number): void {
   for (let offset = 0; offset < length;) {
     const read = fs.readSync(fd, bytes, offset, length - offset, position + offset);
-    if (!read) throw new Error('Unexpected end of meaning index.');
+    if (!read) throw new ShortRead('Unexpected end of meaning index.');
     offset += read;
   }
 }

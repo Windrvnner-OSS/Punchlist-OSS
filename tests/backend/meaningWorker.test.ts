@@ -27,15 +27,15 @@ test('settles waiting requests after worker exit and restarts on the next reques
   const waiting = search.put('deal', 'queued', batches('queued evidence'));
   const settled = await Promise.allSettled([put, waiting]);
   expect(settled.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
-  const next = search.needs('deal', 'interrupted');
-  const queued = search.needs('deal', 'queued');
+  const next = search.needs('deal', 'interrupted', 1);
+  const queued = search.needs('deal', 'queued', 1);
   const spawningImmediately = spawn.mock.calls.length;
   expect(await Promise.all([next, queued])).toEqual([true, true]);
   expect(spawningImmediately).toBe(1);
   expect(spawn).toHaveBeenCalledTimes(2);
   await search.put('deal', 'recovered', batches('signed agreement'));
   await expect(search.put('deal', 'second interruption', batches('exit'))).rejects.toThrow('worker stopped');
-  await expect(search.needs('deal', 'second interruption')).resolves.toBe(true);
+  await expect(search.needs('deal', 'second interruption', 1)).resolves.toBe(true);
   expect(spawn).toHaveBeenCalledTimes(3);
 }, processTimeout);
 
@@ -50,7 +50,7 @@ test('a rank that exhausts its restart budget leaves later calls free to share a
   expect(spawn).toHaveBeenCalledTimes(2);
 
   const rank = search.rank('deal', 'credit', docs);
-  const needs = search.needs('deal', 'first');
+  const needs = search.needs('deal', 'first', 1);
   expect(spawn).toHaveBeenCalledTimes(2);
   await expect(Promise.all([rank, needs])).resolves.toEqual([{ result: { ok: true, value: new Map() }, status }, true]);
   expect(spawn).toHaveBeenCalledTimes(3);
@@ -61,14 +61,14 @@ async function checkSilentWorker() {
   const docs = ['first', 'second', 'second'];
   const rank = search.rank('deal', 'hold', docs);
   await waitForEncode(gate);
-  const needs = search.needs('deal', 'first');
+  const needs = search.needs('deal', 'first', 1);
   const [ranked, needed] = await Promise.allSettled([rank, needs]);
   expect(ranked).toEqual({ status: 'fulfilled', value: {
     result: { ok: false, error: { kind: 'failed', message: WORKER_TIMEOUT } },
   } });
   expect(needed).toMatchObject({ status: 'rejected', reason: { message: WORKER_TIMEOUT } });
   expect(spawn).toHaveBeenCalledTimes(1);
-  await expect(search.needs('deal', 'first')).resolves.toBe(true);
+  await expect(search.needs('deal', 'first', 1)).resolves.toBe(true);
   expect(spawn).toHaveBeenCalledTimes(2);
 }
 
@@ -94,7 +94,7 @@ test('pull acknowledgments keep a long stream and its queued cover alive', async
     }
   }
   const put = search.put('deal', 'document', input());
-  const cover = search.cover('deal', { docIds: ['document'], completeListing: true });
+  const cover = search.cover('deal', { docIds: ['document'], completeListing: true }, 1);
   const finished = Promise.allSettled([put, cover]);
   try {
     for (const { pull, send } of reads) {
@@ -110,7 +110,7 @@ test('pull acknowledgments keep a long stream and its queued cover alive', async
       releaseEncode(gate);
     }
     expect((await finished).map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
-    await expect(search.needs('deal', 'document')).resolves.toBe(false);
+    await expect(search.needs('deal', 'document', 1)).resolves.toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   } finally {
     for (const { send } of reads) send.resolve(undefined);
@@ -134,7 +134,7 @@ test.each(['pull', 'reply'])('worker progress (%s) renews the deadline of a wait
     await vi.advanceTimersByTimeAsync(75);
     const put = progress === 'pull' ? Promise.allSettled([search.put('deal', 'document', input())]) : undefined;
     if (put) await pulled.promise;
-    else await expect(search.needs('deal', 'document')).resolves.toBe(true);
+    else await expect(search.needs('deal', 'document', 1)).resolves.toBe(true);
     await vi.advanceTimersByTimeAsync(26);
     releaseEncode(gate);
     expect(await rank).toMatchObject({ result: { ok: true } });
@@ -181,7 +181,7 @@ test('a rank still times out while a producer is waiting for its next batch', as
     expect(close.mock.contexts.filter((port) => port === hostPort)).toHaveLength(1);
     expect(close.mock.contexts.filter((port) => port === workerPort)).toHaveLength(1);
     expect(spawn).toHaveBeenCalledTimes(1);
-    await expect(search.needs('deal', 'document')).resolves.toBe(true);
+    await expect(search.needs('deal', 'document', 1)).resolves.toBe(true);
   } finally {
     nextBatch.resolve(undefined);
     send.mockRestore();
@@ -210,7 +210,7 @@ test('an incomplete cover does not wait on the host batch producer', async () =>
   const put = search.put('deal', 'document', input());
   try {
     await reading.promise;
-    const cover = search.cover('deal', { docIds: ['document'], completeListing: false });
+    const cover = search.cover('deal', { docIds: ['document'], completeListing: false }, 1);
     const finished = Promise.allSettled([put, cover]);
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(100);
@@ -285,9 +285,9 @@ test('a protocol error with the worker-stop message is not replayed', async () =
   const search = startMeaningWorker({ localPath: root, modelPath: root, model: 'small', retries: 1 }, spawn);
   searches.push(search);
 
-  await expect(search.needs('deal', 'failed')).rejects.toThrow(stoppedMessage);
+  await expect(search.needs('deal', 'failed', 1)).rejects.toThrow(stoppedMessage);
   expect(send).toHaveBeenCalledTimes(1);
-  await expect(search.needs('deal', 'healthy')).resolves.toBe(true);
+  await expect(search.needs('deal', 'healthy', 1)).resolves.toBe(true);
   expect(send).toHaveBeenCalledTimes(2);
   expect(spawn).toHaveBeenCalledTimes(1);
 }, processTimeout);
@@ -298,7 +298,7 @@ test('interrupted puts never replay their streams and leave each document pendin
   expect(spawn).toHaveBeenCalledTimes(1);
   await expect(search.put('deal', 'second', batches('partial evidence', 'exit'))).rejects.toThrow('worker stopped');
   expect(spawn).toHaveBeenCalledTimes(2);
-  await expect(Promise.all([search.needs('deal', 'first'), search.needs('deal', 'second')])).resolves.toEqual([
+  await expect(Promise.all([search.needs('deal', 'first', 1), search.needs('deal', 'second', 1)])).resolves.toEqual([
     true, true,
   ]);
   expect(spawn).toHaveBeenCalledTimes(3);
@@ -307,7 +307,7 @@ test('interrupted puts never replay their streams and leave each document pendin
 test('closing during replacement backoff prevents another worker from opening', async () => {
   const { search, spawn } = start('close-during-replacement', 1);
   await expect(search.put('deal', 'interrupted', batches('exit'))).rejects.toThrow('worker stopped');
-  const needs = expect(search.needs('deal', 'interrupted')).rejects.toThrow('closed');
+  const needs = expect(search.needs('deal', 'interrupted', 1)).rejects.toThrow('closed');
   await search.close();
   await needs;
   expect(spawn).toHaveBeenCalledTimes(1);
@@ -334,8 +334,8 @@ test('close drains a pending encode before disposing the worker', async () => {
   expect(vi.getTimerCount()).toBe(0);
   expect(terminate).not.toHaveBeenCalled();
   const reopened = start('drain').search;
-  expect(await reopened.needs('deal', 'document')).toBe(false);
-  expect(await reopened.needs('deal', 'queued')).toBe(false);
+  expect(await reopened.needs('deal', 'document', 1)).toBe(false);
+  expect(await reopened.needs('deal', 'queued', 1)).toBe(false);
 }, processTimeout);
 
 test('close terminates a stuck encode and leaves no incomplete frame', async () => {
@@ -345,7 +345,7 @@ test('close terminates a stuck encode and leaves no incomplete frame', async () 
   await waitForEncode(gate);
   await search.close();
   await result;
-  expect(await start('close').search.needs('deal', 'interrupted')).toBe(true);
+  expect(await start('close').search.needs('deal', 'interrupted', 1)).toBe(true);
 });
 
 test('separate backend roots keep their frames separate and unused clients spawn nothing', async () => {
@@ -355,8 +355,8 @@ test('separate backend roots keep their frames separate and unused clients spawn
   const first = start('first').search;
   const second = start('second').search;
   await first.put('deal', 'doc', batches('signed purchase agreement'));
-  expect(await first.needs('deal', 'doc')).toBe(false);
-  expect(await second.needs('deal', 'doc')).toBe(true);
+  expect(await first.needs('deal', 'doc', 1)).toBe(false);
+  expect(await second.needs('deal', 'doc', 1)).toBe(true);
 }, processTimeout);
 
 test('enabled unstaged search uses keywords and records the missing model error', async () => {
@@ -378,7 +378,7 @@ test('the host starts the worker with the models folder beside the program', asy
   const settings = { meaningSearch: true, meaningModel: 'small' } as const;
   const search = hostMeaning(path.join(root, 'bundled-local'), settings, root, spawn)!;
   searches.push(search);
-  await search.needs('deal', 'doc').catch((error) => noted(error, 'a failure this test lets happen'));
+  await search.needs('deal', 'doc', 1).catch((error) => noted(error, 'a failure this test lets happen'));
   expect(bundledMeaningModels(root)).toBe(path.join(root, 'meaning-models'));
   expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ modelPath: path.join(root, 'meaning-models') }));
 }, processTimeout);
@@ -419,7 +419,7 @@ async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
 async function checkMissingServingModel(search: MeaningSearch): Promise<void> {
   const { search: previous } = start('unstaged-local');
   await previous.put(RANKING_DEAL, 'previous', batches('signed agreement'));
-  await previous.cover(RANKING_DEAL, { docIds: ['previous'], completeListing: true });
+  await previous.cover(RANKING_DEAL, { docIds: ['previous'], completeListing: true }, 1);
   await previous.close();
   const message = expect.stringContaining('The small meaning search model files are missing.');
   expect(await search.rank(RANKING_DEAL, 'credit', ['previous'])).toMatchObject({
@@ -434,5 +434,5 @@ test('loads the worker next to the built program even when the installation path
   await copyFile(fixture, path.join(workerFolder, 'meaning-worker.mjs'));
   const search = hostMeaning(root, { meaningSearch: true, meaningModel: 'small' }, workerFolder)!;
   searches.push(search);
-  await expect(search.needs('deal', 'document')).resolves.toBe(true);
+  await expect(search.needs('deal', 'document', 1)).resolves.toBe(true);
 });

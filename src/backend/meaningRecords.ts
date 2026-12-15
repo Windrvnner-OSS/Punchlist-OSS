@@ -4,7 +4,7 @@ import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import { ingestMeaningFrame, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
-import { serialQueue, type MeaningSearch } from './meaningSearch';
+import { nextMeaningPass, serialQueue, type MeaningSearch } from './meaningSearch';
 
 const RECORD_KINDS = ['qa', 'findings', 'asked'] as const;
 const RECORD_SCOPE_MARKER = '-records-';
@@ -63,15 +63,28 @@ async function coverRecords(
   search: MeaningSearch, scope: Scope, name: string,
   frames: readonly { frame: string; text: string }[], ids: readonly string[],
 ): Promise<void> {
+  const pass = nextMeaningPass();
+  try {
+    const unreadableIds = await ingestRecords(search, name, frames, pass);
+    if (unreadableIds === undefined) return;
+    await search.cover(name, { docIds: ids, completeListing: true, unreadableIds }, pass);
+    if (!unreadableIds.length) scope.indexed = new Set(ids);
+  } finally {
+    await search.endPass(pass);
+  }
+}
+
+async function ingestRecords(
+  search: MeaningSearch, name: string, frames: readonly { frame: string; text: string }[], pass: number,
+): Promise<string[] | undefined> {
   const unreadableIds: string[] = [];
   for (const { frame, text } of frames) {
-    const outcome = await ingestMeaningFrame(search, name, frame, windowsFromUnits([text]));
+    const outcome = await ingestMeaningFrame(search, name, frame, windowsFromUnits([text]), pass);
     // A missing optional model says nothing about record readability (#2163).
     if (outcome === 'missingModel') return;
     if (outcome === 'failed') unreadableIds.push(frame);
   }
-  await search.cover(name, { docIds: ids, completeListing: true, unreadableIds });
-  if (!unreadableIds.length) scope.indexed = new Set(ids);
+  return unreadableIds;
 }
 
 /** A missing optional replacement must not block keyword search of the complete question pool (#2163). */

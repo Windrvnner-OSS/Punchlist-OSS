@@ -35,8 +35,8 @@ const share = (model: MeaningModel = 'small') =>
   new MeaningShare(shared, model, key, meaningModelSpec(model).dimensions);
 const pc = (name: string, model: MeaningModel = 'small') => sharedIndex(name, () => share(model), model);
 const packs = () => fs.readdirSync(shared).filter((name) => name.startsWith('meaning-pack'));
-const cover = (index: MeaningSearch, docIds = sample, scope = dealId) =>
-  index.cover(scope, { docIds, completeListing: true });
+const cover = (index: MeaningSearch, docIds = sample, scope = dealId, pass = 1) =>
+  index.cover(scope, { docIds, completeListing: true }, pass);
 
 async function* passages(docId: string) {
   yield [`First passage of ${docId}`];
@@ -45,7 +45,7 @@ async function* passages(docId: string) {
 
 async function fill(index: MeaningSearch, docIds = sample, scope = dealId) {
   for (const id of docIds) {
-    if (await index.needs(scope, id)) await index.put(scope, id, passages(id));
+    if (await index.needs(scope, id, 1)) await index.put(scope, id, passages(id));
   }
 }
 
@@ -55,11 +55,11 @@ it('adopts 2,000 documents in batches with identical rankings and zero passage e
   await cover(first.index, ids);
   expect(packs().length).toBeGreaterThan(0);
   const second = pc('second');
-  const missing = await second.index.missing(dealId, ids);
+  const missing = await second.index.missing(dealId, ids, 1);
   const size = control.limits.meaningIngestBatch;
   const adopted: string[] = [];
   for (let offset = 0; offset < missing.length; offset += size) {
-    adopted.push(...await second.index.adopt(dealId, missing.slice(offset, offset + size)));
+    adopted.push(...await second.index.adopt(dealId, missing.slice(offset, offset + size), 1));
   }
   expect(adopted).toEqual(ids);
   await fill(second.index, ids);
@@ -121,13 +121,43 @@ function packRecordOffsets() {
   }
 }
 
+it('adopts a repaired pack with the same name, size and modification time without encoding', async () => {
+  const publisher = pc('publisher');
+  await fill(publisher.index);
+  await cover(publisher.index);
+  expect(packs()).toHaveLength(1);
+  const pack = path.join(shared, packs()[0]);
+  const good = fs.readFileSync(pack);
+  const damaged = Buffer.from(good);
+  damaged[100] ^= 0xff;
+  const time = new Date(0);
+  fs.writeFileSync(pack, damaged);
+  fs.utimesSync(pack, time, time);
+  const before = fs.statSync(pack, { bigint: true });
+
+  const reader = pc('reader');
+  expect(await reader.index.missing(dealId, sample, 1)).toEqual(sample);
+  expect(await reader.index.adopt(dealId, sample, 1)).toEqual([]);
+
+  fs.writeFileSync(pack, good);
+  fs.utimesSync(pack, time, time);
+  const after = fs.statSync(pack, { bigint: true });
+  expect(after.size).toBe(before.size);
+  expect(after.mtimeNs).toBe(before.mtimeNs);
+  expect(after.ctimeNs).not.toBe(before.ctimeNs);
+  await reader.index.endPass(1);
+  expect(await reader.index.missing(dealId, sample, 2)).toEqual(sample);
+  expect(await reader.index.adopt(dealId, sample, 2)).toEqual(sample);
+  expect(reader.encode).not.toHaveBeenCalled();
+});
+
 it('cancels a partially copied document after a pack read error and republishes the local fallback', async () => {
   const first = pc('first');
   await fill(first.index);
   await cover(first.index);
   expect(packs()).toHaveLength(1);
   const reader = pc('reader');
-  const missing = await reader.index.missing(dealId, sample);
+  const missing = await reader.index.missing(dealId, sample, 1);
   const { packSize, secondFrame } = packRecordOffsets();
   const read = fs.readSync;
   let secondFrameReads = 0;
@@ -141,10 +171,10 @@ it('cancels a partially copied document after a pack read error and republishes 
     return typeof offset === 'number'
       ? read(fd, buffer, offset, length!, position!) : read(fd, buffer, offset);
   });
-  expect(await reader.index.adopt(dealId, missing.slice(0, 1))).toEqual([]);
+  expect(await reader.index.adopt(dealId, missing.slice(0, 1), 1)).toEqual([]);
   fault.mockRestore();
   expect(notes.some((note) => note.includes('Shared meaning read interrupted'))).toBe(true);
-  expect(await reader.index.missing(dealId, sample)).toEqual(sample);
+  expect(await reader.index.missing(dealId, sample, 1)).toEqual(sample);
   await fill(reader.index, missing.slice(0, 1));
   expect(reader.encode).toHaveBeenCalledTimes(2);
   await cover(reader.index, missing.slice(0, 1));
@@ -156,14 +186,14 @@ it('publishes only confirmed inventory after an invalidated listing or end of in
   await fill(index);
   await index.endIngestion();
   expect(packs()).toEqual([]);
-  await index.cover(dealId, { docIds: sample, completeListing: false });
+  await index.cover(dealId, { docIds: sample, completeListing: false }, 1);
   await index.endIngestion();
   expect(packs()).toEqual([]);
   await cover(index, []);
   expect(packs()).toEqual([]);
   await cover(index, sample.slice(0, 100));
   const peer = pc('peer');
-  expect(await peer.index.adopt(dealId, sample)).toEqual(sample.slice(0, 100));
+  expect(await peer.index.adopt(dealId, sample, 1)).toEqual(sample.slice(0, 100));
 });
 
 it('excludes record scopes and zero-row documents from sharing', async () => {
@@ -182,15 +212,16 @@ it('excludes record scopes and zero-row documents from sharing', async () => {
     writer.append(row);
     writer.commit();
   }
-  share().publish(scope, sample.map((docId) => ({ docId, file: source })));
+  share().publish(scope, sample.map((docId) => ({ docId, file: source })), 1);
   const peer = pc('peer');
-  expect(await peer.index.adopt(scope, sample)).toEqual([]);
-  expect(await peer.index.needs(scope, sample[0])).toBe(true);
-  expect(await peer.index.adopt(dealId, sample)).toEqual(sample.slice(0, 100));
-  share().publish(dealId, sample.slice(100).map((docId) => ({ docId, file: source })));
-  await index.missing(dealId, sample);
-  expect(await index.adopt(dealId, sample)).toEqual([]);
-  expect(await index.needs(dealId, sample[100])).toBe(false);
+  expect(await peer.index.adopt(scope, sample, 1)).toEqual([]);
+  expect(await peer.index.needs(scope, sample[0], 1)).toBe(true);
+  expect(await peer.index.adopt(dealId, sample, 1)).toEqual(sample.slice(0, 100));
+  share().publish(dealId, sample.slice(100).map((docId) => ({ docId, file: source })), 1);
+  await index.endPass(1);
+  await index.missing(dealId, sample, 2);
+  expect(await index.adopt(dealId, sample, 2)).toEqual([]);
+  expect(await index.needs(dealId, sample[100], 2)).toBe(false);
 });
 
 it('retries an unavailable shared folder on a later pass', async () => {
@@ -204,8 +235,9 @@ it('retries an unavailable shared folder on a later pass', async () => {
   expect(notes.length).toBeGreaterThan(0);
   fs.rmSync(shared);
   fs.mkdirSync(shared);
-  await index.missing(dealId, sample);
-  await cover(index);
+  await index.endPass(1);
+  await index.missing(dealId, sample, 2);
+  await cover(index, sample, dealId, 2);
   expect(packs()).toHaveLength(1);
   expect(encode).toHaveBeenCalledTimes(sample.length * 2);
 });
@@ -215,12 +247,12 @@ it('adopts only the requested model tier', async () => {
   await fill(small.index);
   await cover(small.index);
   const medium = pc('medium', 'medium');
-  expect(await medium.index.adopt(dealId, sample)).toEqual([]);
+  expect(await medium.index.adopt(dealId, sample, 1)).toEqual([]);
   await fill(medium.index);
   await cover(medium.index);
   expect(packs()).toHaveLength(2);
   const peer = pc('peer', 'medium');
-  expect(await peer.index.adopt(dealId, sample)).toEqual(sample);
+  expect(await peer.index.adopt(dealId, sample, 1)).toEqual(sample);
   expect(peer.encode).not.toHaveBeenCalled();
 });
 
@@ -267,10 +299,11 @@ it('lists a team folder once per coverage pass and reads only the 100 pack foote
     return typeof offset === 'number'
       ? read(fd, buffer, offset, length!, position!) : read(fd, buffer, offset);
   });
+  await first.index.endPass(1);
   const started = performance.now();
-  expect(await first.index.missing(dealId, ids)).toEqual([]);
-  for (const id of ids) expect(await first.index.needs(dealId, id)).toBe(false);
-  await cover(first.index, ids);
+  expect(await first.index.missing(dealId, ids, 2)).toEqual([]);
+  for (const id of ids) expect(await first.index.needs(dealId, id, 2)).toBe(false);
+  await cover(first.index, ids, dealId, 2);
   expect(opens).toBe(100);
   expect(list.mock.calls.filter(([folder]) => folder === shared)).toHaveLength(1);
   expect(bytes).toBeGreaterThan(0);
@@ -285,13 +318,95 @@ it('stops adopting between documents when the index closes', async () => {
   await fill(first.index);
   await cover(first.index);
   const reader = pc('reader');
-  const adopt = reader.index.adopt(dealId, sample);
+  const adopt = reader.index.adopt(dealId, sample, 1);
   const result = expect(adopt).rejects.toThrow('Meaning search is closed');
   await nextTurn();
   await reader.index.close();
   await result;
   const reopened = pc('reader');
-  const missing = await reopened.index.missing(dealId, sample);
+  const missing = await reopened.index.missing(dealId, sample, 1);
   expect(missing.length).toBeGreaterThan(0);
   expect(missing.length).toBeLessThan(sample.length);
+});
+
+async function publishSmallPacks(): Promise<void> {
+  const row = unit('small');
+  const source = await openMeaningFile(path.join(localPath, 'pack-records.bin'), row.length);
+  const publisher = share();
+  for (let offset = 0; offset < ids.length; offset += 20) {
+    const group = ids.slice(offset, offset + 20);
+    for (const docId of group) {
+      const writer = source.begin(docId);
+      writer.append(row);
+      writer.commit();
+    }
+    publisher.publish(dealId, group.map((docId) => ({ docId, file: source })), 1);
+  }
+}
+
+it('lists 100 packs once for 2,000 document lookups and reuses unchanged footers', async () => {
+  await publishSmallPacks();
+  expect(packs()).toHaveLength(100);
+  const reader = pc('many-pack-reader');
+  const list = vi.spyOn(fs, 'readdirSync');
+  const read = fs.readSync;
+  const footers = new Map<number, number>();
+  vi.spyOn(fs, 'readSync').mockImplementation((...args: ReadArgs) => {
+    const [fd, , , length, position] = args;
+    if (length === 8) {
+      const { ino, size } = fs.fstatSync(fd);
+      if (position === size - 8) footers.set(ino, (footers.get(ino) ?? 0) + 1);
+    }
+    return Reflect.apply(read, fs, args);
+  });
+  expect(await reader.index.missing(dealId, [], 1)).toEqual([]);
+  expect([...footers.values()]).toEqual(Array(100).fill(1));
+  for (const id of ids) expect(await reader.index.needs(dealId, id, 1)).toBe(false);
+  expect(await reader.index.missing(dealId, [], 1)).toEqual([]);
+  expect(list.mock.calls.filter(([folder]) => folder === shared)).toHaveLength(1);
+  await reader.index.endPass(1);
+  expect(await reader.index.missing(dealId, [], 2)).toEqual([]);
+  expect(list.mock.calls.filter(([folder]) => folder === shared)).toHaveLength(2);
+  expect([...footers.values()]).toEqual(Array(100).fill(1));
+  expect(reader.encode).not.toHaveBeenCalled();
+});
+
+it('loads replacement footer entries before adopting any old entry', async () => {
+  const publisher = pc('footer-publisher');
+  await fill(publisher.index, sample);
+  await cover(publisher.index, sample);
+  const good = path.join(shared, packs()[0]);
+  const parked = path.join(localPath, 'parked-pack');
+  fs.renameSync(good, parked);
+  const other = pc('other-footer-publisher');
+  const otherIds = ids.slice(120, 240);
+  await fill(other.index, otherIds);
+  await cover(other.index, otherIds);
+  fs.renameSync(path.join(shared, packs()[0]), good);
+  const reader = pc('footer-reader');
+  expect(await reader.index.missing(dealId, otherIds, 1)).toEqual(otherIds);
+  fs.renameSync(parked, good);
+  expect(await reader.index.missing(dealId, sample, 2)).toEqual(sample);
+  expect(await reader.index.adopt(dealId, sample, 2)).toEqual(sample);
+  expect(reader.encode).not.toHaveBeenCalled();
+});
+
+it('adopts a repaired pack on the next pass when the first adoption opens a replacement', async () => {
+  const publisher = pc('publisher-before-replacement');
+  await fill(publisher.index);
+  await cover(publisher.index);
+  const pack = path.join(shared, packs()[0]);
+  const good = path.join(localPath, 'intact-pack');
+  fs.copyFileSync(pack, good);
+  const changed = fs.readFileSync(pack);
+  changed[100] ^= 0xff;
+  fs.writeFileSync(pack, changed);
+
+  const reader = pc('reader-before-replacement');
+  expect(await reader.index.missing(dealId, sample, 1)).toEqual(sample);
+  fs.renameSync(good, pack);
+  expect(await reader.index.adopt(dealId, sample, 1)).toEqual([]);
+  await reader.index.endPass(1);
+  expect(await reader.index.adopt(dealId, sample, 2)).toEqual(sample);
+  expect(reader.encode).not.toHaveBeenCalled();
 });

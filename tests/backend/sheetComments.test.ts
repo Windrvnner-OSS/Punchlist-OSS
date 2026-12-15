@@ -100,7 +100,7 @@ it.skipIf(!hasOffice)('indexes cell notes in Calc-produced ODS and legacy Excel 
     ], processTimeout);
     const file = path.join(dir, `Model.${filter.split(':')[0]}`);
     const read = await indexedSheetText(
-      file, 'deal', 'document', fileToRead => converter.sheets!(fileToRead), undefined, undefined, converter,
+      file, 'deal', 'document', fileToRead => converter.sheets!(fileToRead), undefined, undefined, converter, 1,
     );
     expect.soft(read.comments, filter).toBe(1);
     expect.soft(read.words, filter).toContain('collateral');

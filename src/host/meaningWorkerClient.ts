@@ -22,12 +22,13 @@ export interface MeaningWorkerOptions {
 }
 
 export type MeaningRequest =
-  | { kind: 'needs'; dealId: string; docId: string }
-  | { kind: 'missing' | 'adopt'; dealId: string; docIds: readonly string[] }
+  | { kind: 'needs'; dealId: string; docId: string; pass: number }
+  | { kind: 'missing' | 'adopt'; dealId: string; docIds: readonly string[]; pass: number }
   | { kind: 'put'; dealId: string; docId: string; port: MessagePort }
-  | { kind: 'cover'; dealId: string; coverage: MeaningCoverage }
+  | { kind: 'cover'; dealId: string; coverage: MeaningCoverage; pass: number }
   | { kind: 'rank'; dealId: string; query: string; docIds: readonly string[] }
   | { kind: 'scoreCandidatePairs'; dealId: string; pairs: readonly MeaningCandidatePair[]; known?: KnownMeaningScores }
+  | { kind: 'endPass'; pass: number }
   | { kind: 'endIngestion' | 'close' };
 
 export type MeaningReply =
@@ -262,11 +263,11 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
   };
 
   return {
-    needs: (dealId, docId) => request({ kind: 'needs', dealId, docId }),
-    missing: (dealId, docIds) => request({ kind: 'missing', dealId, docIds }),
-    adopt: (dealId, docIds) => request({ kind: 'adopt', dealId, docIds }),
+    needs: (dealId, docId, pass) => request({ kind: 'needs', dealId, docId, pass }),
+    missing: (dealId, docIds, pass) => request({ kind: 'missing', dealId, docIds, pass }),
+    adopt: (dealId, docIds, pass) => request({ kind: 'adopt', dealId, docIds, pass }),
     put: (dealId, docId, batches) => request({ kind: 'put', dealId, docId, batches }),
-    cover: (dealId, coverage) => request({ kind: 'cover', dealId, coverage }),
+    cover: (dealId, coverage, pass) => request({ kind: 'cover', dealId, coverage, pass }),
     scoreCandidatePairs: (dealId, pairs, known) => request({ kind: 'scoreCandidatePairs', dealId, pairs, known }),
     async rank(dealId, query, docIds): Promise<MeaningRanking> {
       try {
@@ -275,6 +276,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
         return { result: fail({ kind: 'failed', message: errorText(error) }) };
       }
     },
+    endPass: (pass) => connection?.alive ? request({ kind: 'endPass', pass }) : Promise.resolve(),
     endIngestion: () => connection?.alive ? request({ kind: 'endIngestion' }) : Promise.resolve(),
     close: () => closing ??= connection?.close() ?? Promise.resolve(),
   };

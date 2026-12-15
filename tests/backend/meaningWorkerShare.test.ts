@@ -39,12 +39,17 @@ afterAll(async () => {
 
 async function usingWorker<T>(
   name: string, folder: string, use: (search: MeaningSearch, notes: ErrorNote[]) => Promise<T>, faultAt?: string,
+  spawned?: (worker: Worker) => void,
 ) {
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
-  const spawn = (options: MeaningWorkerOptions) => new Worker(fixture, {
-    workerData: { ...options, faultAt, passages: passageLog(name) },
-  });
+  const spawn = (options: MeaningWorkerOptions) => {
+    const worker = new Worker(fixture, {
+      workerData: { ...options, faultAt, passages: passageLog(name), listings: path.join(root, name + '-list.txt') },
+    });
+    spawned?.(worker);
+    return worker;
+  };
   const settings = { meaningSearch: true, meaningModel: 'small' } as const;
   const search = hostMeaning(path.join(root, name), settings, program, spawn, folder)!;
   try {
@@ -68,7 +73,7 @@ async function index(search: MeaningSearch) {
 
 async function indexDocuments(search: MeaningSearch, ids: string[]) {
   for (const doc of ids) await search.put(deal, doc, page());
-  await search.cover(deal, { completeListing: true, docIds: ids, unreadableIds: [] });
+  await search.cover(deal, { completeListing: true, docIds: ids, unreadableIds: [] }, 1);
 }
 
 test('publishes packs under the key derived from the built CLI manifest', async () => {
@@ -101,7 +106,7 @@ test.each(['read', 'adopt'])('records the chained %s failure while the request s
   await usingWorker(operation + '-publisher', shared, index);
   await usingWorker(operation + '-reader', shared, async (search, notes) => {
     const wanted = operation === 'read' ? docs : docs.slice(0, 1);
-    expect(await search.adopt(deal, wanted)).toEqual([]);
+    expect(await search.adopt(deal, wanted, 1)).toEqual([]);
     expect(notes).toContainEqual({
       what: expect.stringMatching(operation === 'read' ? /^Reading the meaning pack directory/ : /^Adopting /),
       text: `${operation} fault: ${operation} disk failure`,
@@ -167,8 +172,8 @@ test('a new worker reuses published packs and the original worker reopens its lo
 
   await trackPassages(peer);
   await usingWorker(peer, shared, async (search) => {
-    expect(await search.adopt(deal, docs)).toEqual(docs);
-    await search.cover(deal, { completeListing: true, docIds: docs, unreadableIds: [] });
+    expect(await search.adopt(deal, docs, 1)).toEqual(docs);
+    await search.cover(deal, { completeListing: true, docIds: docs, unreadableIds: [] }, 1);
     expect(await ranking(search)).toEqual(expected);
   });
   expect(await readFile(passageLog(peer), 'utf8')).toBe('');
@@ -202,8 +207,8 @@ test('an unreadable pack preserves local search and sharing resumes after repair
 
   await trackPassages(original);
   await usingWorker(original, shared, async (search, notes) => {
-    expect(await search.missing(deal, [extra])).toEqual([extra]);
-    expect(await search.adopt(deal, [extra])).toEqual([]);
+    expect(await search.missing(deal, [extra], 1)).toEqual([extra]);
+    expect(await search.adopt(deal, [extra], 1)).toEqual([]);
     expect(await ranking(search)).toEqual(expected);
     expect(notes).toContainEqual({
       what: `Reading the meaning pack directory in ${name}`,
@@ -212,8 +217,77 @@ test('an unreadable pack preserves local search and sharing resumes after repair
 
     await rm(pack, { recursive: true });
     await rename(parked, pack);
-    expect(await search.missing(deal, [extra])).toEqual([extra]);
-    expect(await search.adopt(deal, [extra])).toEqual([extra]);
+    await search.endPass(1);
+    expect(await search.missing(deal, [extra], 2)).toEqual([extra]);
+    expect(await search.adopt(deal, [extra], 2)).toEqual([extra]);
   });
   expect(await readFile(passageLog(original), 'utf8')).toBe('');
+});
+
+test('a suspended worker pass uses its own candidates after two later passes', async () => {
+  const shared = path.join(root, 'passes');
+  await mkdir(shared);
+  const later = docs.map((doc) => 'later-' + doc);
+  const reader = 'pass-reader';
+  await usingWorker(reader, shared, async (search) => {
+    expect(await search.missing(deal, docs, 1)).toEqual(docs);
+    await usingWorker('pass-publisher', shared, (peer) => indexDocuments(peer, docs));
+    expect(await search.missing(deal, docs, 2)).toEqual(docs);
+    await search.endIngestion();
+    await search.endPass(2);
+    await usingWorker('later-publisher', shared, (peer) => indexDocuments(peer, later));
+    expect(await search.missing(deal, later, 3)).toEqual(later);
+    expect(await search.adopt(deal, later, 3)).toEqual(later);
+    await search.endIngestion();
+    await search.endPass(3);
+    expect(await search.adopt(deal, docs, 1)).toEqual([]);
+    await search.endPass(1);
+  });
+  expect(await readFile(path.join(root, reader + '-list.txt'), 'utf8')).toBe('list\n'.repeat(3));
+});
+
+test('the next worker pass finds a pack delivered after an empty missing check', async () => {
+  const shared = path.join(root, 'empty-pass');
+  await mkdir(shared);
+  const reader = 'empty-pass-reader';
+  await trackPassages(reader);
+  await usingWorker(reader, shared, async (search) => {
+    expect(await search.missing(deal, [], 1)).toEqual([]);
+    await usingWorker('empty-pass-publisher', shared, index);
+    expect(await search.adopt(deal, docs, 1)).toEqual([]);
+    expect(await search.needs(deal, docs[0], 2)).toBe(false);
+  });
+  expect(await readFile(passageLog(reader), 'utf8')).toBe('');
+});
+
+
+test('a replacement worker lists afresh when adopting for an open pass', async () => {
+  const shared = path.join(root, 'replacement-pass');
+  await mkdir(shared);
+  const reader = 'replacement-reader';
+  let worker: Worker | undefined;
+  await trackPassages(reader);
+  await usingWorker(reader, shared, async (search) => {
+    expect(await search.missing(deal, docs, 1)).toEqual(docs);
+    await usingWorker('replacement-publisher', shared, index);
+    await worker!.terminate();
+    expect(await search.adopt(deal, docs, 1)).toEqual(docs);
+    expect(typeof search.endPass).toBe('function');
+    await search.endPass(1);
+  }, undefined, (spawned) => { worker = spawned; });
+  expect(await readFile(passageLog(reader), 'utf8')).toBe('');
+});
+
+test('a locally indexed document still starts the worker pass listing', async () => {
+  const shared = path.join(root, 'locally-indexed-pass');
+  await mkdir(shared);
+  await usingWorker('locally-indexed-reader', shared, async (search) => {
+    await search.put(deal, 'local-document', page());
+    expect(await search.needs(deal, 'local-document', 1)).toBe(false);
+    await usingWorker('locally-indexed-publisher', shared, index);
+    expect(await search.adopt(deal, docs, 1)).toEqual([]);
+    await search.endPass(1);
+    expect(await search.adopt(deal, docs, 2)).toEqual(docs);
+    await search.endPass(2);
+  });
 });

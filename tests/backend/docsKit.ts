@@ -122,6 +122,7 @@ export function standInConverter(id = 'stand-in') {
   return { calls, convert };
 }
 interface PcOptions {
+  meaning?: import('../../src/backend/meaningSearch').MeaningSearch;
   limit?: number;
   folders?: string[];
   foldersNow?: () => string[] | null;
@@ -154,6 +155,7 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
     },
     ...(o.atOnce ? { atOnce: o.atOnce } : {}),
     ...(o.index ? { index: words } : {}),
+    ...(o.meaning ? { meaning: o.meaning } : {}),
     ...(o.stopping ? { stopping: o.stopping } : {}),
   });
   const work = () => (fs.existsSync(workPath) ? fs.readdirSync(workPath) : []);

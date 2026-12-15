@@ -15,7 +15,7 @@ import { withPublishedFile } from './publishedBytes';
 import { temporaryFileName } from './temporaryFile.mjs';
 import type { MeaningFile } from './meaningFile';
 import {
-  BLOCK_BYTES, type DirectoryEntry, readAll, readDirectory, strictRecord, writeAll, writeDirectory,
+  BLOCK_BYTES, type DirectoryEntry, ShortRead, readAll, readDirectory, strictRecord, writeAll, writeDirectory,
 } from './meaningFrames';
 import { validVectors } from './meaningSearch';
 
@@ -42,10 +42,28 @@ const directorySchema = z.object({
 type Identity = Omit<z.infer<typeof directorySchema>, 'docs'>;
 type CandidateIndex = Map<string, Candidate[]>;
 
+type Failures = { directory?: true; pack?: true; ids: Set<string> };
+type PassSnapshot = { dealId: string; found: CandidateIndex; io: Map<string, Failures> };
+
+class PackChanged extends Error {}
+class LocalWriteError extends Error {}
+
+function failureKind(error: unknown): 'content' | 'io' {
+  const system = error as NodeJS.ErrnoException | null;
+  if (isKind(error, ShortRead, PackChanged) || typeof system?.errno === 'number') return 'io';
+  return system?.code && Object.hasOwn(os.constants.errno, system.code) ? 'io' : 'content';
+}
+
+function failuresFor(failures: Map<string, Failures>, key: string): Failures {
+  const failed = failures.get(key) ?? { ids: new Set<string>() };
+  failures.set(key, failed);
+  return failed;
+}
+
 class PackCache {
   readonly directories = new Map<string, { dealId: string; version: string; docs: DirectoryEntry[] }>();
-  readonly checked = new Map<string, { version: string; valid: boolean }>();
-  readonly failed = new Map<string, { version: string; ids: Set<string> }>();
+  readonly checked = new Map<string, string>();
+  readonly failed = new Map<string, Map<string, Failures>>();
 }
 
 const folderCaches = new Map<string, PackCache>();
@@ -60,6 +78,7 @@ function cacheFor(folder: string): PackCache {
 export interface Candidate {
   readonly name: string;
   readonly hash: string;
+  readonly version: string;
   readonly entry: Readonly<DirectoryEntry>;
 }
 
@@ -171,7 +190,7 @@ function stagePack(fd: number, records: PackRecord[], identity: Identity, block:
 
 export class MeaningShare {
   private readonly folder: ReturnType<typeof nodeFolder>;
-  private readonly found = new Map<string, CandidateIndex>();
+  private readonly snapshots = new Map<number, PassSnapshot>();
   private readonly cache: PackCache;
   private readonly rowBytes: number;
 
@@ -195,56 +214,89 @@ export class MeaningShare {
     return `meaning-pack${MEANING_SHARE_FORMAT}-${this.tier}-${this.key}-${dealFileScope(dealId)}-`;
   }
 
-  private readEntries(name: string, identity: Identity, block: Buffer): DirectoryEntry[] {
-    return usePack(path.join(this.folderPath, name), (fd, stat) => {
-      const current = version(stat);
-      const cached = this.cache.directories.get(name);
-      if (cached?.version === current && cached.dealId === identity.dealId) return cached.docs;
-      if (this.cache.failed.get(name)?.version !== current) this.cache.failed.delete(name);
-      const docs = directoryEntries(fd, Number(stat.size), identity, block);
-      this.cache.directories.set(name, { dealId: identity.dealId, version: current, docs });
-      return docs;
-    });
+  private loadPack(name: string, hash: string, identity: Identity, snapshot: PassSnapshot, block: Buffer): void {
+    let current: string | undefined;
+    try {
+      usePack(path.join(this.folderPath, name), (fd, stat) => {
+        current = version(stat);
+        const content = this.cache.failed.get(name);
+        if (content && !content.has(current)) this.cache.failed.delete(name);
+        if (content?.get(current)?.directory) return;
+        const cached = this.cache.directories.get(name);
+        const docs = cached?.version === current && cached.dealId === identity.dealId
+          ? cached.docs : directoryEntries(fd, Number(stat.size), identity, block);
+        if (docs !== cached?.docs) {
+          this.cache.directories.set(name, { dealId: identity.dealId, version: current, docs });
+        }
+        for (const entry of docs) {
+          const candidates = snapshot.found.get(entry.docId) ?? [];
+          candidates.push({ name, hash, entry, version: current });
+          snapshot.found.set(entry.docId, candidates);
+        }
+      });
+    } catch (error) {
+      this.rememberFailure(snapshot, name, current, error).directory = true;
+      noted(error, `Reading the meaning pack directory in ${name}`);
+    }
   }
 
-  refresh(dealId: string): void {
-    const found: CandidateIndex = new Map();
-    this.found.set(dealId, found);
+  refresh(dealId: string, pass: number): void {
+    if (this.snapshots.has(pass)) return;
+    const snapshot: PassSnapshot = { dealId, found: new Map(), io: new Map() };
+    this.snapshots.set(pass, snapshot);
     const prefix = this.prefix(dealId);
     const identity = this.identity(dealId);
     const block = Buffer.allocUnsafe(BLOCK_BYTES);
     try {
-      for (const name of fs.readdirSync(this.folderPath).sort()) {
+      const names = fs.readdirSync(this.folderPath).sort();
+      this.dropVanished(prefix, new Set(names));
+      for (const name of names) {
         if (!name.startsWith(prefix)) continue;
         const hash = NAME_TAIL.exec(name.slice(prefix.length))?.[1];
-        if (!hash) continue;
-        try {
-          for (const entry of this.readEntries(name, identity, block)) {
-            const candidates = found.get(entry.docId) ?? [];
-            candidates.push({ name, hash, entry });
-            found.set(entry.docId, candidates);
-          }
-        } catch (error) {
-          noted(error, `Reading the meaning pack directory in ${name}`);
-        }
+        if (hash) this.loadPack(name, hash, identity, snapshot, block);
       }
     } catch (error) {
       noted(error, `Listing meaning packs at ${this.folderPath}`);
     }
   }
 
-  candidates(dealId: string, docId: string): Candidate[] {
-    return this.found.get(dealId)?.get(docId)?.filter(({ name }) => this.available(name, docId)) ?? [];
+  private dropVanished(prefix: string, names: ReadonlySet<string>): void {
+    for (const cache of [this.cache.directories, this.cache.checked, this.cache.failed]) {
+      for (const name of cache.keys()) {
+        if (name.startsWith(prefix) && !names.has(name)) cache.delete(name);
+      }
+    }
   }
 
-  private available(name: string, docId: string): boolean {
-    const checked = this.cache.checked.get(name);
-    if (checked && !checked.valid && checked.version === this.cache.directories.get(name)?.version) return false;
-    return !this.cache.failed.get(name)?.ids.has(docId);
+  endPass(pass: number): void {
+    this.snapshots.delete(pass);
   }
 
-  publish(dealId: string, records: Iterable<ShareRecord>): void {
-    for (const pack of packRecords(records, (id) => this.candidates(dealId, id).length > 0)) {
+  candidates(dealId: string, docId: string, pass: number): Candidate[] {
+    const snapshot = this.snapshots.get(pass);
+    if (snapshot?.dealId !== dealId) return [];
+    return snapshot.found.get(docId)?.filter((candidate) => this.available(snapshot, candidate)) ?? [];
+  }
+
+  private available(snapshot: PassSnapshot, candidate: Candidate): boolean {
+    const { name, version: initial, entry } = candidate;
+    const transient = snapshot.io.get(name);
+    const content = this.cache.failed.get(name)?.get(initial);
+    return ![transient, content].some((failure) =>
+      failure?.directory || failure?.pack || failure?.ids.has(entry.docId));
+  }
+
+  private rememberFailure(
+    snapshot: PassSnapshot, name: string, initial: string | undefined, error: unknown,
+  ): Failures {
+    if (initial === undefined || failureKind(error) === 'io') return failuresFor(snapshot.io, name);
+    const rejected = this.cache.failed.get(name) ?? new Map<string, Failures>();
+    this.cache.failed.set(name, rejected);
+    return failuresFor(rejected, initial);
+  }
+
+  publish(dealId: string, records: Iterable<ShareRecord>, pass: number): void {
+    for (const pack of packRecords(records, (id) => this.candidates(dealId, id, pass).length > 0)) {
       const temporary = temporaryFileName(path.join(pack[0].file.workFolder, 'meaning-pack.bin'));
       let created = false;
       try {
@@ -294,32 +346,39 @@ export class MeaningShare {
   private checkVersion(file: string, fd: number, initial: string): void {
     const current = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
     if (!current?.isFile() || version(current) !== initial || version(fs.fstatSync(fd, { bigint: true })) !== initial) {
-      throw new Error(`Meaning pack changed during verification: ${file}`);
+      throw new PackChanged(`Meaning pack changed during verification: ${file}`);
     }
   }
 
-  adopt(dealId: string, candidate: Candidate, into: (vectors: Float32Array) => void): boolean {
-    const { name, entry } = candidate;
-    if (!this.candidates(dealId, entry.docId).includes(candidate)) return false;
+  adopt(dealId: string, candidate: Candidate, into: (vectors: Float32Array) => void, pass: number): boolean {
+    const snapshot = this.snapshots.get(pass);
+    const { name, entry, version: initial } = candidate;
+    if (!snapshot || !this.candidates(dealId, entry.docId, pass).includes(candidate)) return false;
     const file = path.join(this.folderPath, name);
     const block = Buffer.allocUnsafe(BLOCK_BYTES);
-    let initial = this.cache.directories.get(name)?.version ?? '';
+    let verified = false;
     try {
       usePack(file, (fd, stat) => {
-        initial = version(stat);
-        const directory = this.cache.directories.get(name);
-        if (directory?.version !== initial || directory.dealId !== dealId) {
-          throw new Error(`Meaning pack changed: ${file}`);
+        if (version(stat) !== initial) {
+          if (this.cache.directories.get(name)?.version === initial) this.cache.directories.delete(name);
+          throw new PackChanged(`Meaning pack changed: ${file}`);
         }
         this.verifyPack(file, fd, Number(stat.size), candidate, initial, block);
-        this.copyValidated(file, fd, initial, entry, block, into);
+        verified = true;
+        this.copyValidated(file, fd, initial, entry, block, (vectors) => {
+          try {
+            into(vectors);
+          } catch (error) {
+            throw new LocalWriteError('Writing validated meaning rows', { cause: error });
+          }
+        });
       });
       return true;
     } catch (error) {
-      const failed = this.cache.failed.get(name);
-      const ids = failed?.version === initial ? failed.ids : new Set<string>();
-      ids.add(entry.docId);
-      this.cache.failed.set(name, { version: initial, ids });
+      if (error instanceof LocalWriteError) throw error.cause;
+      const failed = this.rememberFailure(snapshot, name, initial, error);
+      if (verified) failed.ids.add(entry.docId);
+      else failed.pack = true;
       noted(error, `Adopting ${entry.docId} from meaning pack ${name}`);
       return false;
     }
@@ -329,11 +388,11 @@ export class MeaningShare {
     file: string, fd: number, size: number, candidate: Candidate, initial: string, block: Buffer,
   ): void {
     const checked = this.cache.checked.get(candidate.name);
-    if (checked?.version === initial && checked.valid) return;
+    if (checked === initial) return;
     const valid = hashBytes(fd, size, block).digest() === candidate.hash;
     this.checkVersion(file, fd, initial);
-    this.cache.checked.set(candidate.name, { version: initial, valid });
     if (!valid) throw new Error(`Invalid meaning pack checksum: ${file}`);
+    this.cache.checked.set(candidate.name, initial);
   }
 
   private copyValidated(

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MeaningShare, meaningShareKey } from '../../src/backend/meaningShare';
 import { openMeaningFile, type MeaningFile } from '../../src/backend/meaningFile';
-import { BLOCK_BYTES, writeFrame, writeDirectory } from '../../src/backend/meaningFrames';
+import { BLOCK_BYTES, readAll, writeFrame, writeDirectory } from '../../src/backend/meaningFrames';
 import { meaningWindows } from '../../src/backend/meaningChunks';
 import { meaningModelSpec, MEANING_PRECISION } from '../../src/backend/meaningModels';
 import { installErrorNotes } from '../../src/ports/errorNotes';
@@ -54,8 +54,8 @@ function add(id: string, blocks: number, rows = rowsPerBlock): void {
   writer.commit();
 }
 
-function checkRows(reader: MeaningShare, id: string, count: number, rows = rowsPerBlock): void {
-  const [candidate] = reader.candidates(deal, id);
+function checkRows(reader: MeaningShare, id: string, count: number, rows = rowsPerBlock, pass = 1): void {
+  const [candidate] = reader.candidates(deal, id, pass);
   expect(candidate).toBeDefined();
   let seen = 0;
   expect(reader.adopt(deal, candidate, (vectors) => {
@@ -66,7 +66,7 @@ function checkRows(reader: MeaningShare, id: string, count: number, rows = rowsP
       }
       seen++;
     }
-  })).toBe(true);
+  }, pass)).toBe(true);
   expect(seen).toBe(count);
 }
 
@@ -75,10 +75,10 @@ it('round trips 2,000 documents across several packs', () => {
   const largeBlocks = Math.ceil(target / (2 * rowsPerBlock * dimensions * 4));
   for (const id of ids.slice(0, 3)) add(id, largeBlocks);
   for (const id of ids.slice(3)) add(id, 1, 1);
-  share().publish(deal, ids.map(record));
+  share().publish(deal, ids.map(record), 1);
   expect(fs.readdirSync(shared).length).toBeGreaterThan(2);
   const reader = share();
-  reader.refresh(deal);
+  reader.refresh(deal, 1);
   for (const id of ids.slice(0, 3)) checkRows(reader, id, largeBlocks * rowsPerBlock);
   for (const id of ids.slice(3)) checkRows(reader, id, 1, 1);
 });
@@ -90,7 +90,7 @@ posix('publishes a pack with the ordinary file mode so other accounts can read i
   add(id, 1);
   const before = process.umask(0o022);
   try {
-    share().publish(deal, [record(id)]);
+    share().publish(deal, [record(id)], 1);
   } finally {
     process.umask(before);
   }
@@ -101,9 +101,9 @@ posix('publishes a pack with the ordinary file mode so other accounts can read i
 it('streams five distinct vector blocks', () => {
   const id = docId(1);
   add(id, 5);
-  share().publish(deal, [record(id)]);
+  share().publish(deal, [record(id)], 1);
   const reader = share();
-  reader.refresh(deal);
+  reader.refresh(deal, 1);
   checkRows(reader, id, 5 * rowsPerBlock);
 });
 
@@ -147,7 +147,7 @@ it('streams an oversized record and removes local temporary packs after success 
   const publisher = share();
   injectShortCopy();
   const checkFailureIo = watchPackIo();
-  publisher.publish(deal, [record(id)]);
+  publisher.publish(deal, [record(id)], 1);
   checkFailureIo();
   expect(fs.readdirSync(work)).toEqual(localNames);
   expect(fs.readdirSync(shared)).toEqual([]);
@@ -156,18 +156,18 @@ it('streams an oversized record and removes local temporary packs after success 
   const checkSuccessIo = watchPackIo();
   const reader = share();
   // A crash mid-copy can leave a short file under a pack name; readers must not trust it.
-  publisher.publish(deal, [record(id)]);
+  publisher.publish(deal, [record(id)], 1);
   const [whole] = fs.readdirSync(shared);
   const head = Buffer.alloc(200);
   const fd = fs.openSync(path.join(shared, whole), 'r');
   fs.readSync(fd, head, 0, head.length, 0);
   fs.closeSync(fd);
   fs.writeFileSync(path.join(shared, whole.replace(/-[a-z0-9]{8}\.bin$/, '-crashed1.bin')), head);
-  reader.refresh(deal);
-  expect(reader.candidates(deal, id)).toHaveLength(1);
+  reader.refresh(deal, 1);
+  expect(reader.candidates(deal, id, 1)).toHaveLength(1);
   expect(fs.readdirSync(work)).toEqual(localNames);
   expect(fs.readdirSync(shared)).toHaveLength(2);
-  reader.refresh(deal);
+  reader.refresh(deal, 1);
   checkRows(reader, id, blocks * rowsPerBlock);
   checkSuccessIo();
 });
@@ -221,12 +221,13 @@ it.each([
 ] as const)('rejects a directory with %s', (_label, edit, reason) => {
   fixture(edit);
   const reader = share();
-  reader.refresh(deal);
-  expect(reader.candidates(deal, docId(0))).toEqual([]);
+  reader.refresh(deal, 1);
+  expect(reader.candidates(deal, docId(0), 1)).toEqual([]);
   expect(notes.join('\n')).toContain(reason);
   fixture();
-  reader.refresh(deal);
-  checkRows(reader, docId(1), 1);
+  reader.endPass(1);
+  reader.refresh(deal, 2);
+  checkRows(reader, docId(1), 1, rowsPerBlock, 2);
 });
 
 it.each([
@@ -237,12 +238,12 @@ it.each([
 ] as const)('rejects %s and adopts an unaffected record', (label, edit, value, garbage, reason) => {
   fixture(edit, value, garbage);
   const reader = share();
-  reader.refresh(deal);
+  reader.refresh(deal, 1);
   const badId = label === 'a false document ID' ? docId(1000) : docId(garbage ? 99 : 0);
-  const [candidate] = reader.candidates(deal, badId);
+  const [candidate] = reader.candidates(deal, badId, 1);
   expect(candidate).toBeDefined();
   const into = vi.fn();
-  expect(reader.adopt(deal, candidate, into)).toBe(false);
+  expect(reader.adopt(deal, candidate, into, 1)).toBe(false);
   expect(into).not.toHaveBeenCalled();
   expect(notes.join('\n')).toContain(reason);
   checkRows(reader, docId(1), 1);
@@ -253,8 +254,8 @@ it('skips a pack cut short', () => {
   const file = path.join(shared, name);
   fs.truncateSync(file, fs.statSync(file).size - 1);
   const reader = share();
-  reader.refresh(deal);
-  expect(reader.candidates(deal, docId(0))).toEqual([]);
+  reader.refresh(deal, 1);
+  expect(reader.candidates(deal, docId(0), 1)).toEqual([]);
   expect(notes.join('\n')).toContain('directory');
   expect(fs.readdirSync(shared)).toEqual([name]);
 });
@@ -270,10 +271,10 @@ it('skips a flipped byte and adopts the next candidate in sorted name order', ()
     fs.closeSync(fd);
   }
   const reader = share();
-  reader.refresh(deal);
-  const candidates = reader.candidates(deal, docId(0));
+  reader.refresh(deal, 1);
+  const candidates = reader.candidates(deal, docId(0), 1);
   expect(candidates).toHaveLength(2);
-  expect(reader.adopt(deal, candidates[0], vi.fn())).toBe(false);
+  expect(reader.adopt(deal, candidates[0], vi.fn(), 1)).toBe(false);
   expect(notes.join('\n')).toContain('pack checksum');
   checkRows(reader, docId(0), 1);
   expect(fs.readdirSync(shared).sort()).toEqual([name, good]);
@@ -284,18 +285,18 @@ it('reads a conflict-suffix copy', () => {
   const conflict = name.replace('.bin', ' - Copy.bin');
   fs.renameSync(path.join(shared, name), path.join(shared, conflict));
   const reader = share();
-  reader.refresh(deal);
+  reader.refresh(deal, 1);
   checkRows(reader, docId(0), 1);
 });
 
 it('keeps both immutable candidates when two PCs publish the same document', () => {
   const id = docId(1);
   add(id, 5);
-  share().publish(deal, [record(id)]);
-  share().publish(deal, [record(id)]);
+  share().publish(deal, [record(id)], 1);
+  share().publish(deal, [record(id)], 1);
   const reader = share();
-  reader.refresh(deal);
-  expect(reader.candidates(deal, id)).toHaveLength(2);
+  reader.refresh(deal, 1);
+  expect(reader.candidates(deal, id, 1)).toHaveLength(2);
   checkRows(reader, id, 5 * rowsPerBlock);
   expect(fs.readdirSync(shared)).toHaveLength(2);
 });
@@ -306,8 +307,8 @@ it('rejects a same-size swap after hashing with valid frames and different vecto
   const staged = path.join(work, 'replacement');
   fs.renameSync(replacement, staged);
   const reader = share();
-  reader.refresh(deal);
-  const [candidate] = reader.candidates(deal, docId(0));
+  reader.refresh(deal, 1);
+  const [candidate] = reader.candidates(deal, docId(0), 1);
   const read = fs.readSync;
   const originalStat = fs.statSync(original);
   const length = originalStat.size;
@@ -325,7 +326,7 @@ it('rejects a same-size swap after hashing with valid frames and different vecto
     return count;
   }) as typeof read);
   const into = vi.fn();
-  expect(reader.adopt(deal, candidate, into)).toBe(false);
+  expect(reader.adopt(deal, candidate, into, 1)).toBe(false);
   expect(swapped).toBe(true);
   expect(into).not.toHaveBeenCalled();
   expect(notes.join('\n')).toContain('pack changed');
@@ -355,4 +356,62 @@ it('pins the model key, windowing, pooling, prefixes and precision', () => {
     passagePrefix: 'passage: ',
   });
   expect(MEANING_PRECISION).toBe('q8');
+});
+
+it('keeps a suspended pass listing while two newer passes see delivered packs', () => {
+  fixture();
+  const reader = share();
+  const list = vi.spyOn(fs, 'readdirSync');
+  reader.refresh(deal, 1);
+  fixture(undefined, -1);
+  reader.refresh(deal, 2);
+  fixture(undefined, 0);
+  reader.refresh(deal, 3);
+  reader.refresh(deal, 1);
+  expect(list).toHaveBeenCalledTimes(3);
+  expect(reader.candidates(deal, docId(0), 1)).toHaveLength(1);
+  expect(reader.candidates(deal, docId(0), 2)).toHaveLength(2);
+  expect(reader.candidates(deal, docId(0), 3)).toHaveLength(3);
+  reader.endPass(1);
+  expect(reader.candidates(deal, docId(0), 1)).toEqual([]);
+});
+
+it.each(['EIO', 'short read'])('retries a pack after a transient %s on the next pass', (fault) => {
+  fixture();
+  const reader = share();
+  reader.refresh(deal, 1);
+  const id = docId(0);
+  const [candidate] = reader.candidates(deal, id, 1);
+  const read = vi.spyOn(fs, 'readSync').mockImplementationOnce(() => {
+    if (fault === 'short read') return 0;
+    throw Object.assign(new Error('Temporary pack read failure'), { code: fault });
+  });
+  expect(reader.adopt(deal, candidate, vi.fn(), 1)).toBe(false);
+  read.mockRestore();
+  expect(reader.candidates(deal, id, 1)).toEqual([]);
+  const next = share();
+  next.refresh(deal, 2);
+  const [retry] = next.candidates(deal, id, 2);
+  expect(retry).toBeDefined();
+  expect(next.adopt(deal, retry, vi.fn(), 2)).toBe(true);
+});
+
+it('propagates the local sink error and permits retrying the candidate in the same pass', () => {
+  fixture();
+  const reader = share();
+  reader.refresh(deal, 1);
+  const [candidate] = reader.candidates(deal, docId(0), 1);
+  const error = new Error('Local index write failed');
+  expect(() => reader.adopt(deal, candidate, () => { throw error; }, 1)).toThrow(error);
+  expect(reader.adopt(deal, candidate, vi.fn(), 1)).toBe(true);
+});
+
+it('reports a zero-byte read as a typed short read', () => {
+  const fd = fs.openSync(path.join(shared, fixture()), 'r');
+  try {
+    expect(() => readAll(fd, Buffer.alloc(1), 1, fs.fstatSync(fd).size))
+      .toThrow(expect.objectContaining({ constructor: expect.objectContaining({ name: 'ShortRead' }) }));
+  } finally {
+    fs.closeSync(fd);
+  }
 });

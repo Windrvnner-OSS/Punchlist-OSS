@@ -64,7 +64,7 @@ it('shares one full PDF extraction and keeps the final page and conversion annot
   expect(look.mock.calls.map(([, limit]) => limit)).toEqual([Infinity, Infinity]);
   expect(standIn.calls).toEqual(['Board minutes.doc']);
   expect(fixture.windows()).toEqual(expect.arrayContaining(['Credit facility, page 145', 'Conversion annotation']));
-  expect(await fixture.meaning.needs(dealId, idOf(original))).toBe(false);
+  expect(await fixture.meaning.needs(dealId, idOf(original), 1)).toBe(false);
   expect(val(await fixture.backend.ai.rankDocuments!(dealId, 'Credit')).meaningIndex).toEqual({
     serving: 'small', indexed: 2, total: 2, unembedded: 0,
   });
@@ -78,7 +78,7 @@ it('saves words after inference failure', async () => {
   await fixture.index();
   expect(fixture.docs.records(dealId)[0]?.words).toContain('credit');
   expect(fixture.encode).toHaveBeenCalledTimes(1);
-  expect(await fixture.meaning.needs(dealId, idOf(original))).toBe(true);
+  expect(await fixture.meaning.needs(dealId, idOf(original), 1)).toBe(true);
 });
 
 it('bypasses the injected meaning index when disabled by control', async () => {
@@ -183,13 +183,13 @@ it('publishes all words from a 100,000-window CSV while the 384-dimension encode
     expect(words.has(dealId, docId)).toBe(true);
     expect(words.score(dealId, new Set(['covenant']), [{ docId, named: new Set() }]).get(docId)).toBeGreaterThan(0);
     expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
-    expect(await fixture.meaning.needs(dealId, docId)).toBe(true);
+    expect(await fixture.meaning.needs(dealId, docId, 1)).toBe(true);
   } finally {
     release.resolve();
     await indexing;
   }
   expect(fixture.windows()).toHaveLength(100_001);
-  expect(await fixture.meaning.needs(dealId, docId)).toBe(false);
+  expect(await fixture.meaning.needs(dealId, docId, 1)).toBe(false);
 });
 
 it('commits attached documents once using the successful direct or paged extraction', async () => {
@@ -235,7 +235,7 @@ it('keeps attached Office annotations unread on failure even when pages open', a
   });
   val(await fixture.backend.docs.attach(dealId, { name: 'Credit.docx', bytes }));
   expect(fixture.docs.records(dealId).map(({ pages, words }) => [pages, words])).toEqual([[3, undefined]]);
-  expect(await fixture.meaning.needs(dealId, idOf(bytes))).toBe(true);
+  expect(await fixture.meaning.needs(dealId, idOf(bytes), 1)).toBe(true);
   expect(fixture.encode).not.toHaveBeenCalled();
 });
 
@@ -259,7 +259,7 @@ it('defers a file that grows during the room copy and waits to publish vectors',
   expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
   await fixture.docs.settled(dealId);
   expect(fixture.docs.records(dealId).map((doc) => doc.docId)).toEqual([idOf(text + ',Final covenant')]);
-  expect(cover).toHaveBeenCalledWith(dealId, expect.objectContaining({ completeListing: true }));
+  expect(cover).toHaveBeenCalledWith(dealId, expect.objectContaining({ completeListing: true }), expect.any(Number));
 });
 
 it('requires complete listings even when the replacement already has frames for the closed folder', async () => {
@@ -303,7 +303,7 @@ it('resumes from a synced attachment copy when the first place is missing', asyn
   const third = setup({ root: first.root, pc: 'third' });
   expect(val(await third.docs.freshen!(dealId))).toBe('running');
   await third.docs.settled(dealId);
-  expect(await third.meaning.needs(dealId, id)).toBe(false);
+  expect(await third.meaning.needs(dealId, id, 1)).toBe(false);
   expect(third.windows()).toContain('Independent auditor report, page 92');
 });
 
@@ -316,10 +316,10 @@ it('keeps the words and retries meaning after a UTF-8 CSV inference failure', as
   await fixture.index();
   expect(fixture.encode).toHaveBeenCalledTimes(1);
   expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
-  expect(await fixture.meaning.needs(dealId, idOf(text))).toBe(true);
+  expect(await fixture.meaning.needs(dealId, idOf(text), 1)).toBe(true);
   expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
   await fixture.docs.settled(dealId);
-  expect(await fixture.meaning.needs(dealId, idOf(text))).toBe(false);
+  expect(await fixture.meaning.needs(dealId, idOf(text), 1)).toBe(false);
 });
 
 it('keeps CSV words when the second pass cannot read the file', async () => {
@@ -335,11 +335,11 @@ it('keeps CSV words when the second pass cannot read the file', async () => {
     .mockImplementationOnce((...args) => stream(...args).destroy(new Error('The second read failed.')));
   await fixture.index();
   expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
-  expect(await fixture.meaning.needs(dealId, docId)).toBe(true);
+  expect(await fixture.meaning.needs(dealId, docId, 1)).toBe(true);
 
   expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
   await fixture.docs.settled(dealId);
-  expect(await fixture.meaning.needs(dealId, docId)).toBe(false);
+  expect(await fixture.meaning.needs(dealId, docId, 1)).toBe(false);
 });
 
 it('switches models after the existing sheet reader reports a document unreadable', async () => {

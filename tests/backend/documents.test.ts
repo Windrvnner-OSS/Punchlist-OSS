@@ -22,6 +22,8 @@ import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { pdfText } from '../fixtures/pdfText';
 import { countWords } from '../../src/backend/wordIndex';
+import { DocumentMeaning } from '../../src/backend/documentMeaning';
+import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { tokens, fold, topWords } from '../../src/backend/words';
 import { StoreKeeper, fromStoreName, type WantedDoc } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
@@ -2689,3 +2691,31 @@ it.each([20, 2_000])('defers a growing file without blocking %i siblings during 
   expect(val(await office.docs.poll('d1')).done).toBe(true);
   expect(office.docs.records('d1')).toHaveLength(count + 1);
 }, 120_000);
+
+it('a busy freshen leaves the running scan token alone', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  for (let index = 0; index < 200; index++) put(vdr, `Memo ${index}.docx`, NOTES);
+  let entered!: () => void;
+  let release!: () => void;
+  const reading = new Promise<void>((resolve) => { entered = resolve; });
+  const resume = new Promise<void>((resolve) => { release = resolve; });
+  const needs = vi.fn(async () => {
+    entered();
+    await resume;
+    return false;
+  });
+  const meaning = { needs, cover: vi.fn(), endPass: vi.fn(), endIngestion: vi.fn() } as unknown as MeaningSearch;
+  const begin = vi.spyOn(DocumentMeaning.prototype, 'beginPass');
+  const computer = pc(root, 'office', undefined, { meaning });
+  try {
+    val(await computer.docs.index('d1', [folder(vdr)]));
+    await reading;
+    expect(val(await computer.docs.freshen!('d1'))).toBe('running');
+    expect(begin).toHaveBeenCalledTimes(1);
+  } finally {
+    release();
+    await computer.docs.settled('d1');
+    begin.mockRestore();
+  }
+});

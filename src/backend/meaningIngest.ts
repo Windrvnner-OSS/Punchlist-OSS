@@ -4,17 +4,17 @@ import { noted } from '../ports/errorNotes';
 import { control } from '../control';
 
 export async function ingestMeaning(
-  search: MeaningSearch | undefined, dealId: string, docId: string, windows: AsyncIterable<string>,
+  search: MeaningSearch | undefined, dealId: string, docId: string, windows: AsyncIterable<string>, pass: number,
 ): Promise<boolean> {
   if (!search) return false;
-  return await ingestMeaningFrame(search, dealId, docId, windows) === 'indexed';
+  return await ingestMeaningFrame(search, dealId, docId, windows, pass) === 'indexed';
 }
 
 export async function ingestMeaningFrame(
-  search: MeaningSearch, dealId: string, docId: string, windows: AsyncIterable<string>,
+  search: MeaningSearch, dealId: string, docId: string, windows: AsyncIterable<string>, pass: number,
 ): Promise<'indexed' | 'failed' | 'missingModel'> {
   try {
-    if (await search.needs(dealId, docId)) await search.put(dealId, docId, windowBatches(windows));
+    if (await search.needs(dealId, docId, pass)) await search.put(dealId, docId, windowBatches(windows));
     return 'indexed';
   } catch (error) {
     noted(error, `indexing a document for search (${dealId}/${docId})`);

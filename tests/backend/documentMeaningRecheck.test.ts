@@ -26,7 +26,41 @@ it('asks the meaning index once however many documents the deal holds', async ()
     search, attachments: '/a', inventory: () => inventory, folders: unused, print: unused, fingerprint: unused,
     list: unused,
   });
-  const check = await meaning.recheck('d1', new Set(['/vdr/Open', '/vdr/Done']), true);
+  const check = await meaning.recheck('d1', new Set(['/vdr/Open', '/vdr/Done']), true, 1);
   expect(calls).toEqual({ needs: 0, missing: 1 });
   expect([...check.missing]).toEqual(['/vdr/Open']);
+});
+
+it('keeps the recheck token when two later scans start before adoption', async () => {
+  const inventory = Array.from({ length: 200 }, (_, index) => ({
+    docId: String(index), folder: '/room', rel: `${index}.pdf`,
+  })) as DocRecord[];
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  const tokens: (number | undefined)[] = [];
+  const search = {
+    missing: async (_deal: string, ids: readonly string[], pass?: number) => {
+      tokens.push(pass);
+      await wait;
+      return ids;
+    },
+    adopt: async (_deal: string, ids: readonly string[], pass?: number) => {
+      tokens.push(pass);
+      return ids;
+    },
+  } as unknown as MeaningSearch;
+  const meaning = new DocumentMeaning({
+    search, attachments: '/a', inventory: () => inventory, folders: unused, print: unused, fingerprint: unused,
+    list: unused,
+  });
+  expect(typeof meaning.beginPass).toBe('function');
+  const first = meaning.beginPass('d1');
+  const recheck = meaning.recheck('d1', new Set(['/room']), true, first);
+  const second = meaning.beginPass('d1');
+  const third = meaning.beginPass('d1');
+  release();
+  expect((await recheck).missing.size).toBe(0);
+  expect(new Set([first, second, third]).size).toBe(3);
+  expect(tokens.length).toBeGreaterThan(1);
+  expect(tokens.every((token) => token === first)).toBe(true);
 });
