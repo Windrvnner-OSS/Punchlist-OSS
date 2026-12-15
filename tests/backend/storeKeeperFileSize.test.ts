@@ -150,3 +150,18 @@ it('keeps using a stored copy after the limit is lowered below its size', async 
   expect(onFailure).not.toHaveBeenCalled();
   expect(service.uploads).toBe(1);
 });
+
+it('refuses an oversized file whose peer copy turned out to be gone, rather than uploading it', async () => {
+  const service = new StandInService();
+  const keeper = new StoreKeeper(service, storeFolder(), { limit: 3, recheckMs: 0 });
+  const doc = document(oversized);
+  const theirs = await service.upload({ name: keeper['uploadName'](doc), bytes: new Uint8Array([1]) });
+  await keeper.ensure([document(1, 2)]);
+  keeper['recheckMs'] = 60_000;
+  service.files.delete(theirs);
+  service.ready = async () => { throw Object.assign(new Error('No such file.'), { status: 404 }); };
+  const onFailure = vi.fn();
+  expect(await keeper.ensure([doc], onFailure)).toEqual({});
+  expect(onFailure).toHaveBeenCalledOnce();
+  expect(service.uploads).toBe(2);
+});
