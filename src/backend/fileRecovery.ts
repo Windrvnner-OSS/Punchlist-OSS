@@ -100,7 +100,8 @@ async function endConversation(input: Files, refusal: unknown, keeper: Pick<Stor
     try {
       await keeper.restore(given, input.model);
     } catch (restoreError) {
-      throw failedRestore(refusal, restoreError);
+      // the conversation is over whatever happens to a document it may never have held; the new one fails by itself
+      noted(restoreError, `a file could not be uploaded again as a conversation ended (model ${input.model})`);
     }
   }
   stopIfStopped(refusal, input.model);
@@ -110,7 +111,7 @@ async function endConversation(input: Files, refusal: unknown, keeper: Pick<Stor
 
 /** the repeat of a call after its files were put back; its failure is the call's own, with the first refusal kept */
 async function repeated<I extends Files, R>(
-  input: I, files: string[], refusal: unknown, run: (input: I) => Promise<R>,
+  input: I, files: string[], refusal: unknown, run: (input: I) => Promise<R>, keeper: Pick<StoreKeeper, 'restore'>,
 ): Promise<R> {
   try {
     const answer = await run({ ...input, files });
@@ -119,7 +120,7 @@ async function repeated<I extends Files, R>(
   } catch (second) {
     noted(refusal, `the refusal before a file was uploaded again (model ${input.model})`);
     // a conversation that holds a lost file is refused whatever this turn sends: it is finished
-    if (conversationOf(input) && isFileMissing(second)) throw conversationLostAFile(second, input.model);
+    if (conversationOf(input) && isFileMissing(second)) return await endConversation(input, second, keeper);
     throw second;
   }
 }
@@ -136,7 +137,7 @@ async function afterRefusal<I extends Files, R>(
     throw error;
   }
   stopIfStopped(error, input.model);
-  return repeated(input, files, error, run);
+  return repeated(input, files, error, run, keeper);
 }
 
 export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper, 'restore'>): ModelService {

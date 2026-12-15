@@ -103,6 +103,33 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(north.files.size).toBe(2);                                   // the lost file is in the store again
   }));
 
+  it('a document this job was given that cannot be read does not stop a conversation from ending', () =>
+    inJobFiles(async () => {
+      const { north, keeper, svc } = await setUp();
+      const { [id(2)]: other } = await keeper.ensure([doc(2)]);
+      const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
+      lose(north, other);
+      readable.delete(id(2));
+      north.faults.push({ path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'A file is gone.' });
+      const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
+        .catch((e: Error) => e);
+      expect(error).toMatchObject({ code: 'gone' });
+      expect(notes.some(({ text }) => text.includes('the folder is gone'))).toBe(true);   // the read failure is kept
+    }));
+
+  it('a conversation that holds an earlier lost file is put right when the repeat is refused', () =>
+    inJobFiles(async () => {
+      const { north, keeper, svc } = await setUp();
+      const { [id(1)]: earlier, [id(2)]: current } = await keeper.ensure([doc(1), doc(2)]);
+      const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [earlier] });
+      lose(north, earlier);
+      lose(north, current);
+      const error = await svc.converse!({ model: 'fast', prompt: 'and?', files: [current], conversation: first.conversation })
+        .catch((e: Error) => e);
+      expect(error).toMatchObject({ code: 'gone' });
+      expect(north.files.size).toBe(2);                                 // the earlier document is in the store again
+    }));
+
   it('the refusal that ended a conversation is kept in the log', () => inJobFiles(async () => {
     const { north, svc } = await setUp();
     const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
