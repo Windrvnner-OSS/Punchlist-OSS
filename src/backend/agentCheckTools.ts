@@ -8,6 +8,7 @@ import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
 import { asData, ID_ON_MARKERS, type ListedLine, listedEntries } from './documentData';
 import type { ToolSpec } from './service';
 import type { AgentRun } from './agentRun';
+import { forgetKeyOnThrow } from './agentSearched';
 import type { DealDoc } from './agentKit';
 import type { TreeKit } from './agentTreeKit';
 import { familyNoteFor, openFolder, type DocLine, type FolderView } from './agentTree';
@@ -145,6 +146,10 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
     return `You opened ${which} already: the listing is above. Open another folder, find, read a document, or answer.`;
   }
   run.searched.add(key);
+  return forgetKeyOnThrow(run, key, () => folderListed(run, tree, wanted, pageAsked, key));
+}
+
+function folderListed(run: AgentRun, tree: TreeKit, wanted: string, pageAsked: number, key: string): string {
   const chars = Math.max(1, run.pages.chars - asData('').length);
   const shown = openFolder(tree.docs, wanted, pageAsked, run.pages.searchPage, chars);
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
@@ -171,6 +176,10 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
       + 'words, read a document, or answer.';
   }
   run.searched.add(key);
+  return forgetKeyOnThrow(run, key, () => found(run, tree, query, pageAsked, key));
+}
+
+function found(run: AgentRun, tree: TreeKit, query: string, pageAsked: number, key: string): string {
   const shown = findPage(tree.find(query), pageAsked, run.pages.width, run.kit.cleanDrafts);
   const closed = tree.closed(query);
   if (pageAsked === 1) run.finds.push({ q: oneLine(query), n: shown.total });
