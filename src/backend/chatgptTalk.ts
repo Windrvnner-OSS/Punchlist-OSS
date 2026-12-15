@@ -2,12 +2,12 @@
  * A conversation on the ChatGPT account service (#1739). The service keeps nothing between calls, so the conversation
  * is kept here and every turn sends all of it again, like the chat-completions route does for a server that keeps none
  * (src/backend/openai.ts). After a restart it is gone, and the app carries on in a new conversation with the
- * transcript attached. Tools are declared natively, as the Responses API takes them: each call the model makes is
+ * earlier chat. Tools are declared natively, as the Responses API takes them: each call the model makes is
  * kept as a `function_call` item and answered by a `function_call_output` item on the next turn. A service that
  * refuses tools is stepped down from by the app (src/backend/ai.ts), which calls them in the reply text instead.
  */
 import { SERVICE } from '../control';
-import { hasMemoryTool, hasUserMessage, RESULT_IN_MESSAGE, toolResultText } from './service';
+import { hasUserMessage, NO_RESULT, toolResultText } from './service';
 import type { ConverseInput, Conversed, ReportUse, TokenUse, ToolCall, ToolSpec } from './service';
 
 type Item = Record<string, unknown>;
@@ -26,7 +26,7 @@ const assistantSaid = (text: string): Item => ({ role: 'assistant', content: [{ 
 function answeredCall(call: ToolCall, results: ConverseInput['results']): Item[] {
   const written = call.raw ?? call.unreadable ?? JSON.stringify(call.args);
   const result = results?.find((r) => r.id === call.id);
-  const output = result ? toolResultText(result) : RESULT_IN_MESSAGE;
+  const output = result ? toolResultText(result) : NO_RESULT;
   return [
     { type: 'function_call', call_id: call.id, name: call.name, arguments: written },
     { type: 'function_call_output', call_id: call.id, output },
@@ -55,8 +55,8 @@ export function planConversations(deps: {
     const tools = input.tools?.length
       ? {
         tools: input.tools.map(declared), tool_choice: 'auto', include: ['reasoning.encrypted_content'],
-        // The memory conversation runs every call. Other agents run one call per turn.
-        ...(!hasMemoryTool(input.tools) ? { parallel_tool_calls: false } : {}),
+        // the agent runs every call of a turn and answers each call id, so several calls a turn are allowed
+        parallel_tool_calls: true,
       }
       : {};
     const reply = await deps.ask({

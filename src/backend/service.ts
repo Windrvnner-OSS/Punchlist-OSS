@@ -7,7 +7,7 @@ import type { directWorkbookReader } from './modelDocuments';
  *
  * The service parses the files it is given; this backend never reads inside a document.
  */
-export type ModelUpload = { name: string; bytes: Uint8Array; transcript?: boolean };
+export type ModelUpload = { name: string; bytes: Uint8Array };
 
 /**
  * The token counts a service returned for one call, as it returned them: `input` is every input token the call
@@ -71,12 +71,19 @@ export interface ModelService {
    * as too long throws with `code: 'toolong'`.
    */
   inputLimit?(model: string): number;
+  /** the id the service calls a model by, where `model` may be a tier name (#411: notes name the id) */
+  modelId?(model: string): string;
   /** The known bytes of text attachments inserted verbatim by the connector. */
   inlineTextBytes?(files: readonly string[]): number;
   /** take a file out of the store. Removing one that is already gone is not an error. */
   remove(fileId: string): Promise<void>;
   /** everything in this person's store right now, whoever put it there */
   list(): Promise<{ id: string; name: string }[]>;
+  /**
+   * Optional. Wait until the service has processed a file that was uploaded, by anyone, and so can be read. Throws if
+   * the service could not read it or has not finished after the wait. Without it a listed file is taken as ready.
+   */
+  ready?(fileId: string): Promise<void>;
   /**
    * Optional. One turn of a conversation the service keeps, so that a follow-up is not sent from scratch (decisions:
    * Long conversations): North keeps it on its side; the Claude connector resends it from its prompt cache.
@@ -85,6 +92,11 @@ export interface ModelService {
    * service no longer has that conversation. Without this method the chat sends its history as text.
    */
   converse?(input: ConverseInput, report?: ReportUse): Promise<Conversed>;
+  /**
+   * Optional. Set by a service that compacts a long conversation on its own side: a new conversation is then sent the
+   * chat's earlier messages as `earlier`, and the service shortens them when they pass its threshold.
+   */
+  compaction?: 'server';
   /**
    * Optional. The app has finished with a conversation it began with `converse`: a service that keeps conversations in
    * this process drops it (a later turn on it is then `gone`); one that keeps them on its own side has nothing to do.
@@ -126,9 +138,21 @@ export interface ConverseInput {
   conversation?: string;
   tools?: ToolSpec[];
   results?: ToolResult[];
+  /** the chat's earlier messages, oldest first, for a conversation that starts here; left out in one carried on */
+  earlier?: Earlier;
+  /** the tokens at which a service that compacts on its own side shortens the conversation; sent with every request */
+  compactAt?: number;
 }
-
-export interface ToolResult { id: string; text: string; isError?: boolean }
+/** a chat's finished messages: the person's (`me`) and the model's (`ai`) */
+export type Earlier = { role: 'me' | 'ai'; text: string; id?: string }[];
+export interface ToolResult {
+  id: string;
+  text: string;
+  /** the tool threw, told only to a service with a field for it (Claude's `is_error`) */
+  failed?: boolean;
+  /** the memory command returned an error */
+  isError?: boolean;
+}
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec {
   name: string;
@@ -143,8 +167,8 @@ export interface ToolCall {
   /** the arguments exactly as the model wrote them, resent as they were when the service takes the call back */
   raw?: string;
 }
-/** what answers a tool call whose result goes in the next message instead (hybrid mode) */
-export const RESULT_IN_MESSAGE = 'Its result is in the message that follows.';
+/** what answers a tool call that was given no result, as both tool APIs need every call answered */
+export const NO_RESULT = 'No result.';
 
 /** Function-tool protocols that accept only text need the error marker in the result itself. */
 export function toolResultText(result: ToolResult): string {
@@ -159,7 +183,12 @@ export function hasMemoryTool(tools: ToolSpec[] | undefined): boolean {
 export function hasUserMessage(input: ConverseInput): boolean {
   return !!input.prompt || !!input.files?.length || !input.results?.length;
 }
-export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
+
+export interface Conversed {
+  text: string; conversation: string; tokens?: number; calls?: ToolCall[];
+  /** the service summarized the conversation's earlier content during this turn: documents sent before are gone */
+  compacted?: true;
+}
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';
 
@@ -171,6 +200,8 @@ export class StandInService implements ModelService {
   files = new Map<string, { name: string; bytes: Uint8Array }>();
   calls: CompleteInput[] = [];
   uploads = 0; removed: string[] = [];
+  /** set to stand in for a service that reports whether a file is processed (service.ts `ready`) */
+  ready?: (fileId: string) => Promise<void>;
   /** set to stand in for a service that reports its limits (limits.ts); left out, the control file's apply */
   outputLimit?: (model: string) => number; inputLimit?: (model: string) => number;
   /**
@@ -228,6 +259,11 @@ export class StandInService implements ModelService {
   }
   /** about how many tokens a conversation holds: a character is counted as a quarter of a token */
   tokensPerChar = 0.25;
+  /** set to stand in for a service that compacts a long conversation on its own side */
+  compaction?: 'server';
+  /** set to say which `converse` call (counted from 1) the service compacted the conversation on */
+  compactedOn?: (call: number) => boolean;
+  private conversed = 0;
   /** set to make tool calls fail, as a service or model without them does; `noToolResults`, tool results, as North does */
   noTools = false; noToolResults = false;
   async converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
@@ -241,15 +277,17 @@ export class StandInService implements ModelService {
       model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
       ...(input.shared ? { shared: input.shared } : {}),
       ...(input.cacheDocuments ? { cacheDocuments: true } : {}),
+      ...(input.earlier ? { earlier: input.earlier } : {}),
+      ...(input.compactAt ? { compactAt: input.compactAt } : {}),
     };
     const text = await this.complete(asked, report);
     conversation.said.push(prompt, text);
     const tokens = Math.round([conversation.system ?? '', ...conversation.said].join('').length * this.tokensPerChar);
     // Stand-in scripts express tool calls in text.
-    const calls = input.tools
-      ? scriptedCalls(text, input.tools.map((t) => t.name)).map((call) => ({ id: `call_${++this.n}`, ...call }))
-      : [];
-    return { text: calls.length ? '' : text, conversation: id, tokens, ...(calls.length ? { calls } : {}) };
+    const called = input.tools ? callsOf(text, input.tools.map((t) => t.name)) : [];
+    const calls = called.length ? { calls: called.map((call) => ({ id: `call_${++this.n}`, ...call })) } : {};
+    const compacted = this.compactedOn?.(++this.conversed) ? { compacted: true as const } : {};
+    return { text: called.length ? '' : text, conversation: id, tokens, ...calls, ...compacted };
   }
 
   private standInConversation(input: ConverseInput) {
@@ -268,6 +306,9 @@ export class StandInService implements ModelService {
 
 /** what the stand-in's script is asked */
 interface StandInInput extends Omit<CompleteInput, 'files'> {
+  /** the chat's earlier messages, when the conversation this call starts was sent them */
+  earlier?: Earlier;
+  compactAt?: number;
   files: { id: string; name: string; text: string }[];
   /** the kept conversation this call is a turn of, so a script can tell runs that go together apart */
   conversation?: string;
@@ -295,23 +336,17 @@ export function replyOfCall(call: ToolCall): Record<string, unknown> {
   return call.name === 'answer' ? call.args : { ...call.args, tool: call.name };
 }
 
-/** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */
-function scriptedCalls(text: string, tools: string[]): Omit<ToolCall, 'id'>[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch (error) {
-    expected(error, SyntaxError);
-    return [];
-  }
-  const array = Array.isArray(parsed);
-  const calls = (array ? parsed as unknown[] : [parsed]).map((item) => callOf(item, tools, array));
-  return calls.every((call) => call !== null) ? calls : [];
+/** a scripted reply read as tool calls, for the stand-ins: a JSON list of calls is several; none when it is not */
+function callsOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> }[] {
+  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return []; }
+  const called = (Array.isArray(r) ? r : [r]).map((one) => callOf(one, tools));
+  return called.every((call) => call) ? called as { name: string; args: Record<string, unknown> }[] : [];
 }
 
-function callOf(item: unknown, tools: string[], named: boolean): Omit<ToolCall, 'id'> | null {
-  if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-  const { tool, ...args } = item as Record<string, unknown>;
-  const name = typeof tool === 'string' ? tool : !named && 'text' in args ? 'answer' : '';
+/** a scripted call: {"tool": "search", …} calls search, {"text": …} calls answer */
+function callOf(r: unknown, tools: string[]): { name: string; args: Record<string, unknown> } | null {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  const { tool, ...args } = r as Record<string, unknown>;
+  const name = typeof tool === 'string' ? tool : 'text' in args ? 'answer' : '';
   return tools.includes(name) ? { name, args } : null;
 }

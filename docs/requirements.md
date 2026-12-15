@@ -95,6 +95,8 @@ server.
   - A 403 fails the call without signing out.
 - **Endpoints:** The API root comes from `models.address` (`https://api.openai.com/v1` for OpenAI).
   - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`.
+  - A reply may carry several tool calls (`parallel_tool_calls` defaults to true). The app answers each call id with its
+    own `function_call_output` item, or its own `tool` message on `/chat/completions`.
   - `GET /responses/{id}` to recover the tool calls of a stored chat response when a conversation resumes.
   - `GET /models` to check a pasted key. If the endpoint returns 404, the app accepts the key unchecked.
   - `POST /files` with purpose `user_data` to upload, `GET /files?purpose=user_data` to list, and
@@ -107,6 +109,7 @@ server.
   Each tier needs an ID.
 - **Limits:**
   - Files must be under 50 MB, with 50 MB total per request.
+  - Set the app's per-file guard with [`limits.fileMB`](../src/control.ts) (default 50 MiB).
   - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
@@ -167,6 +170,8 @@ server.
   - The app sends `limits.outputTokens` as `max_tokens`, or the model's own `max_tokens` from the models list when
     that is smaller.
   - With tools the app sends `tool_choice: auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5.
+  - A reply may carry several `tool_use` blocks. The app answers all of them with `tool_result` blocks in one user
+    message, in call order. The result of a tool that threw has `is_error` set to true.
   - A failed call keeps the `request-id` header. A refusal keeps `stop_details`. A 400 saying the organization's own
     usage limit was reached counts as a spend cap.
   - A reply with `stop_reason` set to `max_tokens` or `model_context_window_exceeded` counts as cut off.
@@ -343,8 +348,9 @@ The gateway uses the OpenAI-compatible connector.
   - Each request carries the whole conversation and any documents inline in `input`.
   - The service keeps nothing.
   - Tools are declared natively; each call and its result travel as `function_call` and `function_call_output`
-    items, with the model's reasoning items returned beside them. If the service refuses tools, the app steps down to
-    sending results in the user message, then to calling tools in the reply text.
+    items, with the model's reasoning items returned beside them. The app sends `parallel_tool_calls: true` and answers
+    every call id of a turn with its own output. If the service refuses tools or their results, the app steps down to
+    calling tools in the reply text, in a new conversation.
   - It takes none of the sampling or length fields.
   - A reply counts only when its stream ends with the completed event.
 - **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs. The account must list each one
@@ -383,6 +389,12 @@ The gateway uses the OpenAI-compatible connector.
 
   If polling a newly uploaded file fails, the app tries to delete that upload before it reports the failure.
 
+  Spreadsheets go to North as the original file. North's supported-files page lists XLS, XLSX, XLSM, XLTX, XLTM, ODS
+  and CSV, not XLSB, so an .xlsb is converted to .xlsx with LibreOffice before upload. North's page also says questions
+  about spreadsheet files need North's data interpreter (its successor is the code sandbox) enabled, and North's Chat
+  reference says a call that lists `tools` does not use the agent's tools. So with native tool calls the tool must be
+  named in `north.hostedTools` (`npm run ai:check -- north` lists the registry names); North's reference gives no name.
+
   File names sent to North keep every Latin-alphabet character. North's My files page says file name encoding is
   supported only for Latin-alphabet names, so only letters of other alphabets become an underscore. The app keeps
   the original name.
@@ -403,6 +415,7 @@ The gateway uses the OpenAI-compatible connector.
   - A reply ending with `finish_reason: MAX_TOKENS` counts as cut off.
   - North's My files has a 100MB limit across all files. A file can be up to 50 MB, subject to the organization's
     configured limit. Administrators set total storage and file count per user.
+  - Set the app's per-file guard with [`limits.fileMB`](../src/control.ts) (default 50 MiB).
   - The app's separate `limits.storedFiles` limit counts files, not their size, so North's own limits may be reached
     first.
 - **Retries:**
@@ -427,13 +440,16 @@ The gateway uses the OpenAI-compatible connector.
 | `models.service` | `'north'` |
 | `models.address` | The instance's address, such as `https://north.example.com` (HTTPS, host only). Required. |
 | `models.fast`, `models.standard`, `models.thorough` | The instance's API model identifiers for Fast, Standard, and Thorough. All three are required. |
-| `north.hostedTools` | North's own tools, sent along with the chat agent's tools only when `models.toolCalls` is `'hybrid'` or `'native'`. `npm run ai:check -- north` lists the tools the instance offers. |
+| `north.hostedTools` | North's own tools, sent with native tool calls. `npm run ai:check -- north` lists them. |
 | `signIn.sso`, `signIn.apiKey` | Which ways to sign in the app offers. |
 | `blackline.pipeline` | `'A'` for a model that may not see a blackline's strikethrough and colors, or `'B'` for one that does. |
 
 ### Settings for every provider
 
-The app keeps up to `limits.storedFiles` (500 by default) of its own files and removes the least recently used.
+The app keeps about `limits.storedFiles` (500 by default) of its own files and removes the least recently used.
+A file the job was given that the service no longer lists, when a call that still sends it is answered 404, is read
+again from where it came from, uploaded again, and the call repeated once. The store can briefly hold more than the
+limit while that file is put back.
 
 - Uploaded files live in the provider's file store. If a successful delete reply is empty or has unreadable JSON,
   the app retrieves the file by ID. It treats HTTP 404 on that lookup as meaning the file is gone.
@@ -450,7 +466,9 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
-| `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default), `'hybrid'`, or `'inline'`. |
+| `models.fastEffort`, `models.standardEffort`, `models.thoroughEffort` | The reasoning effort for each tier's model, like `low`, `medium` or `high`, as the service names it. Blank sends none. Sent by direct Claude, Bedrock and Vertex AI (`output_config.effort`) and by OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account (`reasoning.effort`; `reasoning_effort` on chat completions). North has `north.thinking` and `north.thinkingTokenBudget` instead. |
+| `north.thinking`, `north.thinkingTokenBudget` | North's Chat request `thinking`: `'enabled'` or `'disabled'`, and the most tokens the model may spend thinking. Blank and 0 send none. |
+| `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default) or `'inline'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |

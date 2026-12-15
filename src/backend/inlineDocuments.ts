@@ -5,17 +5,17 @@ import { directWorkbookReader, storable } from './modelDocuments';
 import type { ModelUpload } from './service';
 import type { Converter } from './convert';
 
-export type InlineDocument = { name: string; type: string; data: string; transcript?: boolean };
+export type InlineDocument = { name: string; type: string; data: string };
 
 export function inlineDocuments(convert?: Converter) {
   const files = new Map<string, InlineDocument>();
   return {
     prepareWorkbook: directWorkbookReader(convert),
     async upload(file: ModelUpload) {
-      const { bytes, type } = await storable(file, convert, true);
+      const { bytes, type } = await storable(file, convert);
       const data = Buffer.from(bytes).toString(type === 'application/pdf' ? 'base64' : 'utf8');
       const id = `inline_${randomUUID()}`;
-      files.set(id, { name: file.name.replace(/[\\/]/g, '_'), type, data, transcript: file.transcript });
+      files.set(id, { name: file.name.replace(/[\\/]/g, '_'), type, data });
       return id;
     },
     textSize(ids: readonly string[], render: (file: InlineDocument) => string) {
@@ -29,7 +29,8 @@ export function inlineDocuments(convert?: Converter) {
     parts<T>(ids: string[] | undefined, part: (file: InlineDocument) => T) {
       return (ids ?? []).map((id) => {
         const file = files.get(id);
-        if (!file) throw new Error(`${SERVICE} no longer has this document.`);
+        // a document the store keeper rotated out, refused as a service refuses a lost file (#411): 404 starts recovery
+        if (!file) throw Object.assign(new Error(`${SERVICE} no longer has this document.`), { status: 404 });
         return part(file);
       });
     },

@@ -363,7 +363,7 @@ describe('a draft asks a model to search the Q&A log for earlier responses', () 
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));
     });
 
-    it.each(['inline', 'hybrid', 'native'] as const)('drafts with the earlier response in %s mode', async (mode) => {
+    it.each(['inline', 'native'] as const)('drafts with the earlier response in %s mode', async (mode) => {
       const { s, r } = await drafted(search, { toolCalls: mode });
       expectOk(r);
       expect(s.calls.find(isDraft)!.prompt).toContain(qid(1));

@@ -61,13 +61,15 @@ import { foldWhitespace } from '../domain/whitespace';
 import { sleep as wait, sleepUnlessStopped } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { draftOverTarget } from './draftReply';
-import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
+import { MODEL_TEXT_MAX } from '../domain/importExport';
 import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import {
   affectedBeforeCut, combinedAffectsLists, cutRowsRefused, samePairsBeforeCut, usableJson,
 } from './aiReplyValidation';
 import { fenceCodeReason } from './fenceCodes';
+import type { ChecklistWording } from '../domain/checklistImport';
+import { readRewordWording } from './rewordReply';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
@@ -162,7 +164,7 @@ import {
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems } from './workstreamMatchAi';
-import { incompleteIssuesList, issuesListReplies } from './issuesListReplies';
+import { incompleteIssuesList, issuesListReplies, untitledPoints } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
@@ -328,6 +330,8 @@ export interface AiDocs extends EvidenceDocuments {
   wantedPreview?(
     doc: { docId: string; doc: string }, bytes: Uint8Array,
   ): { docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> };
+  /** #411: the preview's bytes in a private file while its call runs, to be read again if the service loses it */
+  keepPreviewFile?(name: string, bytes: Uint8Array): { file: string; release(): void };
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
   /** of these documents, those out of reach because a folder they are in may not be opened by this person, with that folder; without it, none */
@@ -357,9 +361,9 @@ export interface AiOptions {
   applyBackgroundMemory?: (dealId: string, result: CheckMemoryResult) => Promise<void>;
   /** where a failure that was met and carried on from is kept */
   failures?: FailureLog;
-  /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
+  /** `converse`, where the service has it, makes a chat one conversation there */
   service: Pick<ModelService, 'complete' | 'models'> & Partial<Pick<ModelService,
-    'converse' | 'release' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'
+    'converse' | 'release' | 'compaction' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'inlineTextBytes'
     | 'prepareWorkbook'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
@@ -603,7 +607,10 @@ async function readCorrection(
   return replyCorrection(prompt, previous, said);
 }
 
-/** North can refuse a native tool result with a 500 even after the connector's busy retries (#1886). */
+/**
+ * Any failure of a turn that carries tool results, other than the ones named below, steps down to reply text: native
+ * tool calls first, and the calls in the message body when they fail (docs/decisions.md).
+ */
 function refusesToolMode(error: unknown, hasResults: boolean): boolean {
   const { code, status } = (error ?? {}) as { code?: string; status?: number };
   if (code === 'unreachable') return hasResults && status === 500 && !quotaFailure(error);
@@ -1292,7 +1299,9 @@ export function nodeAi(o: AiOptions) {
       const prepared = await requestWithPresentSources(request, alreadyMissing);
       requireRunningChecklist();
       spend(b);
-      const asked = withDataRule(prepared);
+      // every request of a service that compacts on its own side carries the trigger, repairs included
+      const trigger = o.service.compaction === 'server' ? prepared.compactAt ?? compactAt(prepared.model) : undefined;
+      const asked = withDataRule(trigger ? { ...prepared, compactAt: trigger } : prepared);
       let reply = '';
       let use: TokenUse | undefined;
       try {
@@ -1335,6 +1344,7 @@ export function nodeAi(o: AiOptions) {
     once: (request: TalkInput) => Promise<Conversed & { cut?: true }>,
   ): Promise<Conversed> {
     let reply = first;
+    const compacted = first.compacted;
     let fence = conversationFenceReason(reply);
     if (!fence) return reply;
     const keep = (reason: string) =>
@@ -1360,7 +1370,7 @@ export function nodeAi(o: AiOptions) {
         return !!fence && !reply.cut && !!reply.conversation;
       }, (tried ?? 0) + 1);
       if ('error' in corrected) throw corrected.error;
-      if (!fence) return reply;
+      if (!fence) return compacted && !reply.compacted ? { ...reply, compacted } : reply;
       // This turn already used its quiet retries. Do not replay it in a fresh conversation.
       throw Object.assign(rejectedReply(input.model, undefined, fence), { retryable: false });
     }
@@ -1370,10 +1380,14 @@ export function nodeAi(o: AiOptions) {
   const stepped = new Map<string, ToolMode>();
   /** models and the step down that one unclear refusal suggested, until the model takes tool results again */
   const doubted = new Set<string>();
-  /** a turn's reply: the first tool it called, as the JSON block would name it ("answer" is the answer itself), or its text read as that block */
+  /**
+   * a turn's reply as the JSON block would give it ("answer" is the answer itself): the one tool it called, the list of
+   * its calls when there are several (what an in-line list reads as, agentCalls.ts), or its text read as that block
+   */
   const replyOf = (r: Conversed, keys: string[]) => {
-    const c = r.calls?.[0];
-    return c ? replyOfCall(c) : json(r.text, ...keys);
+    const calls = r.calls ?? [];
+    if (calls.length > 1) return { tool: calls.map(replyOfCall) };
+    return calls.length ? replyOfCall(calls[0]) : json(r.text, ...keys);
   };
   /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
@@ -1382,6 +1396,7 @@ export function nodeAi(o: AiOptions) {
     conversation: r.conversation,
     ...(tokens !== undefined ? { tokens } : {}),
     ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}),
+    ...(r.compacted ? { compacted: true as const } : {}),
     ...(unread ? { unread } : {}),
   });
   /** the error to throw for a failed turn: a model refusing tool results is said so (`code: 'tools'`) */
@@ -1411,7 +1426,7 @@ export function nodeAi(o: AiOptions) {
   const talkJson = reviewedCall(async (input: Talk, keys: string[], shape: string): Promise<Talked> => {
     const r = await converseWhole(input, keys);
     // the model took tool results: an earlier passing 500 is forgotten
-    if (input.results?.length) doubted.delete(`${input.model}\nhybrid`);
+    if (input.results?.length) doubted.delete(`${input.model}\ninline`);
     await refuseUnusable(r, input, keys);
     const got = replyOf(r, keys);
     const empty = !String(r.text ?? '').trim();
@@ -1441,13 +1456,15 @@ export function nodeAi(o: AiOptions) {
       conversation: r.conversation,
       preparation: input.preparation,
       alreadyMissing: input.alreadyMissing,
-      prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. `
+      prompt: `Your reply cannot be read as JSON in this shape: ${shape}. `
         + 'Send it again as valid JSON, changing nothing else.',
       ...(input.tools ? { tools: input.tools } : {}),
     }, keys);
     // a cut repair is never shown either
     if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);
     await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation }, keys);
+    // the service compacted on the reply being repaired: that is still so after the repair
+    if (r.compacted) f.compacted = true;
     const fixed = replyOf(f, keys);
     const first = String(r.text ?? '');
     // the first reply is kept too, though the repair worked
@@ -2912,10 +2929,15 @@ export function nodeAi(o: AiOptions) {
       ...(input.conversation ? { conversation: input.conversation } : {}),
       ...(input.thread ? { thread: input.thread } : {}),
       ...(pasted ? { pasted } : {}),
-      ...(o.service.converse && input.history.length ? { transcript: answerHistory(input.history) } : {}),
+      ...(agentKit.talk && input.history.length ? { earlier: input.history } : {}),
+      ...(agentKit.talk && input.summary ? { summary: input.summary } : {}),
+      ...(agentKit.talk && input.asked ? { asked: input.asked } : {}),
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();
+  /** a service that keeps conversations is sent the whole earlier chat (`earlier`); one that does not, the last few */
+  const lastMessages = (history: ChatAnswer['history']) =>
+    agentKit.talk ? '' : answerHistory(history.slice(-control.limits.historyTurns));
   const service: Omit<AiService, keyof AiRuns> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
@@ -2926,7 +2948,7 @@ export function nodeAi(o: AiOptions) {
       const adding = pastedQuestionsSetup(input, about, !deals.some((id) => o.docs.records(id).length));
       return agent.answer({
         deals, withDeal: !input.dealId, model: input.model, message: input.message,
-        about: adding.about, history: answerHistory(input.history.slice(-control.limits.historyTurns)), must, mustNames,
+        about: adding.about, history: lastMessages(input.history), must, mustNames,
         ...(input.dealId ? { memory: await memoryTopics(input.dealId) } : {}),
         ...chatContinuation(input, adding.pasted),
       });
@@ -3140,29 +3162,33 @@ export function nodeAi(o: AiOptions) {
         try {
           reply = await askJson({ ...rewordAsk(fast, part), why }, ['items']);
         }
-        catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
+        catch (error) {
+          if (!isCutOff(error)) throw error;
+          cut = true;
+          // Keep the incomplete tail in the parsed list so dropping it preserves the preceding whole entry.
+          reply = readJson((error as { text?: string }).text ?? '', ['items'], { tailFirst: true });
+        }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           // why the read gave nothing (a refusal, a repair that failed) before blaming a missing list
           throw why.error ? unreadError(fast, why.error) : unreadBecause('The reply had no "items" list.');
         }
-        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
+        const rows = listOf(reply?.items);
         const kept = cut ? rows.slice(0, -1) : rows;
-        const got = new Map<number, { text: string }>();
+        const got = new Map<number, ChecklistWording>();
         let last = 0;
         let inOrder = true;
-        for (const x of kept) {
-          const n = int(x?.n);
-          const text = typeof x?.text === 'string' ? x.text : '';
-          // a whole entry of a cut-off reply is checked as any reply is (`unusable` does not see a cut-off one)
-          if (overTarget(text)) throw unreadBecause('A reworded item was over its length target.');
+        for (const entry of kept) {
+          if (!isObject(entry)) continue;
+          const n = int(entry.n);
           if (n === null || n < 1 || n > part.length) continue;
           if (n <= last) inOrder = false;
           last = Math.max(last, n);
-          if (!text.trim() || text.trim() === part[n - 1].trim() || got.has(n - 1)) continue;
-          got.set(n - 1, { text });
+          const wording = readRewordWording(entry, part[n - 1]);
+          if (wording && !got.has(n - 1)) got.set(n - 1, wording);
         }
-        // a cut reply listed in order has dealt with every item up to its last whole one; out of order, every item it did not reword is asked again
-        return { got, ...(cut ? { cut: inOrder ? range(last, part.length) : range(0, part.length).filter((k) => !got.has(k)) } : {}) };
+        // An ordered reply covers every item through the last whole entry.
+        const again = inOrder ? range(last, part.length) : range(0, part.length).filter((at) => !got.has(at));
+        return { got, ...(cut ? { cut: again } : {}) };
       });
       // a reply that cannot be read, or an item whose reply is cut off even alone, fails the whole review, so nothing half-asked is shown
       if (done.stopped !== undefined) return stoppedOn(done.stopped);
@@ -3328,7 +3354,12 @@ export function nodeAi(o: AiOptions) {
       const fast = (await models()).fast;
       const file = await issuesListFile(o, keptFailure, missingSource, i, fast);
       if (!file.ok) return file;
-      const got = await readIssuesList(i.doc.doc, file.value, fast, askIssueArray);
+      let got: Awaited<ReturnType<typeof readIssuesList>>;
+      try {
+        got = await readIssuesList(i.doc.doc, file.value, fast, askIssueArray);
+      } finally {
+        file.value.release();
+      }
       if (!got.ok) return got;
       const read = got.value;
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
@@ -3338,8 +3369,15 @@ export function nodeAi(o: AiOptions) {
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
-        const sort = issuesListSorter({ ...i, points, fast, budget, limit: inLimit(fast) }, sorted, askIssueSort);
-        if (!await allAsked(parts, (part) => sort(part, 3))) return incompleteIssuesList();
+        const untitled = new Map<number, string>();
+        const sort = issuesListSorter(
+          { ...i, points, fast, budget, limit: inLimit(fast), titled: true, untitled }, sorted, askIssueSort,
+        );
+        if (!await allAsked(parts, (part) => sort(part, 3))) {
+          const noTitle = untitledPoints(fast, new Map(points.map((p, k) => [k, p.n])), untitled);
+          if (noTitle) keptFailure('issues list title', i.dealId, noTitle);
+          return incompleteIssuesList(noTitle, points.some((_, k) => !sorted.has(k) && !untitled.has(k)));
+        }
       } catch (e) { return failure(e, UNREAD_REPLY); }
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });
     },

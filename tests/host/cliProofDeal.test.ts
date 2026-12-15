@@ -167,13 +167,17 @@ office('an issues list is previewed, brought in and removed, and an import is un
   const { id: dealId } = done(await pc.json('add', 'deals', '--name', 'Issues List Proof', '--folders', '[]'));
   const text = ['Lock-up ratio differs between documents', 'Permit appeal is pending'].join('\n');
   const preview = done(await pc.json('import', 'issues', '--preview', '--text', text, '--deal', dealId));
-  expect(preview.items).toHaveLength(2);
+  const titles = ['Lock-up ratio discrepancy', 'Pending permit appeal'];
+  expect(preview.items).toMatchObject(text.split('\n').map((body, at) => ({ title: titles[at], text: body })));
   const importIssues = async () => done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc),
     '--points', JSON.stringify(preview.items), '--deal', dealId));
-  const findings = async () => done(await pc.json('findings', '--deal', dealId)).items as { title: string }[];
+  const findings = async () => done(await pc.json('findings', '--deal', dealId)).items as {
+    title: string; body: string[];
+  }[];
   const brought = await importIssues();
   expect(brought).toMatchObject({ created: 2 });
-  expect((await findings()).map((finding) => finding.title).sort()).toEqual(text.split('\n').sort());
+  const stored = (await findings()).map(({ title, body }) => ({ title, body }));
+  expect(stored).toEqual(text.split('\n').map((body, at) => ({ title: titles[at], body: [body] })));
   // The import's follow-up writes can delay undo on a loaded runner.
   const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
     (result) => result.code === 0);

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { clock, folder, keepLines, pc, put, tmp, val } from './docsKit';
+import { clock, folder, keepLines, olderLine, pc, put, tmp, val } from './docsKit';
 import { bar } from './barFolders';
 
 function closedFolderRead(root: string, rel: string) {
@@ -125,4 +125,49 @@ it('does not add a leading slash to an unread notice for a saved POSIX filesyste
   const { docs } = pc(root, 'office');
   keepLines(root, [closedFolderRead('/', 'Legal'), closedFolderRead('C:\\Deals\\VDR', 'Legal')]);
   expect(docs.unread!('d1').map(({ noticePath }) => noticePath)).toEqual(['Legal', 'VDR/Legal']);
+});
+
+const roomPath = '/Deals/VDR';
+const closedSection = 'Legal';
+
+function laptopSighting(at: string) {
+  return { ...olderLine(roomPath, Buffer.from('terms'), 'Legal/terms.csv', ['terms']), pc: 'laptop', at };
+}
+
+function laptopRead(at = clock()) {
+  return { v: 1, pc: 'laptop', docId: '', at, read: roomPath };
+}
+
+it('an idle PC that saw a document does not cover a closed folder', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const idleAt = '2026-01-01T00:00:00.000Z';
+  keepLines(root, [laptopSighting(idleAt), laptopRead(idleAt), closedFolderRead(roomPath, closedSection)]);
+  expect(docs.unread!('d1').map(({ path }) => path)).toEqual(['/Deals/VDR/Legal']);
+});
+
+it('a second PC that saw the document covers a folder the first PC closes', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  keepLines(root, [laptopSighting(clock()), laptopRead(), closedFolderRead(roomPath, closedSection)]);
+  expect(docs.unread!('d1')).toEqual([]);
+});
+
+it('a PC seeing a document on its first run covers the folder only after its reading lands', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const lines = [closedFolderRead(roomPath, closedSection), laptopSighting(clock())];
+  keepLines(root, lines);
+  expect(docs.unread!('d1').map(({ path }) => path)).toEqual(['/Deals/VDR/Legal']);
+  keepLines(root, [...lines, laptopRead()]);
+  expect(docs.unread!('d1')).toEqual([]);
+});
+
+it('a PC that closed a folder above cannot cover the folder below it', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const deep = { ...olderLine(roomPath, Buffer.from('terms'), 'Legal/Deep/terms.csv', ['terms']), pc: 'laptop' };
+  const aboveClosed = { ...laptopRead(), shut: [closedSection] };
+  keepLines(root, [{ ...deep, at: clock() }, aboveClosed, closedFolderRead(roomPath, 'Legal/Deep')]);
+  expect(docs.unread!('d1').map(({ path }) => path)).toEqual(['/Deals/VDR/Legal', '/Deals/VDR/Legal/Deep']);
 });

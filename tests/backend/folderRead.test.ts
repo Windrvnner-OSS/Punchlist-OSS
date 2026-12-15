@@ -432,17 +432,24 @@ describe('reading a whole folder from the chat', () => {
     const s = setup([doc('Permits/A.pdf')], () => ({ text: 'ok', sources: [] }), { width: 12 });
     expectOk(await s.ai.answer(ask('Hello')));
     expect(s.turns[0].system).toContain('{"tool": "folder", "folder": "Permits"'); expect(s.turns[0].system).toContain('Have up to 12 documents attached');
-    for (const toolCalls of ['hybrid', 'native'] as const) {
-      const t = setup(Array.from({ length: 12 }, (_v, i) => doc(`Permits/P${i + 1}.pdf`)), (_c, k) => (k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }), { width: 12, talks: true, toolCalls });
-      const seen: { tools?: { name: string; description: string }[]; results?: unknown[]; prompt: string }[] = []; const was = t.svc.converse!.bind(t.svc); t.svc.converse = (i) => { seen.push(i); return was(i); };
-      expectOk(await t.ai.answer(ask('Review the permits folder')), toolCalls);
-      expect(seen[0].tools!.map((tool) => tool.name), toolCalls).toEqual(
-        ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer'],
-      );
-      expect(seen[0].tools!.find((x) => x.name === 'read')!.description).toContain('up to 12 documents');
-      expect(t.batches.length, toolCalls).toBe(1);
-      const result = toolCalls === 'native' ? String((seen[1].results as { text: string }[])[0].text) : seen[1].prompt; expect(result, toolCalls).toContain('You had all 12 documents in VDR/Permits read for “expiry”');
+    const toolCalls = 'native';
+    const permits = Array.from({ length: 12 }, (_v, i) => doc(`Permits/P${i + 1}.pdf`))
+    const folderThenOk = (_c: unknown, k: number) =>
+      k === 1 ? { tool: 'folder', folder: 'permits', lookFor: 'expiry' } : { text: 'ok', sources: [] }
+    const t = setup(permits, folderThenOk, { width: 12, talks: true, toolCalls })
+    const seen: { tools?: { name: string; description: string }[]; results?: unknown[]; prompt: string }[] = []
+    const was = t.svc.converse!.bind(t.svc)
+    t.svc.converse = (i) => {
+      seen.push(i)
+      return was(i)
     }
+    expectOk(await t.ai.answer(ask('Review the permits folder')), toolCalls);
+    const toolNames = ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer']
+    expect(seen[0].tools!.map((x) => x.name), toolCalls).toEqual(toolNames)
+    expect(seen[0].tools!.find((x) => x.name === 'read')!.description).toContain('up to 12 documents');
+    expect(t.batches.length, toolCalls).toBe(1);
+    const result = String((seen[1].results as { text: string }[])[0].text);
+    expect(result, toolCalls).toContain('You had all 12 documents in VDR/Permits read for “expiry”');
   });
 });
 
@@ -572,7 +579,7 @@ describe('a folder read is bounded by the model\'s room (#480)', () => {
   }, 12_000);
 
   it('a read without room for excerpts keeps evidence from every batch (#480)', async () => {
-    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_200, searchFirst: true });
+    const s = everyBatchFinds(40, 'q'.repeat(300), { compactAt: 3_400, searchFirst: true });
     expectOk(await s.ai.answer(ask('Review the permits folder')));
     const { full, places, over } = handed(s.turns[2].prompt);
     expect(full).toBe(0);

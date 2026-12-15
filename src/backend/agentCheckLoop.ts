@@ -10,7 +10,6 @@ import { readAgentDocuments } from './agentWorkbookRead';
 import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, sourceKey, type Preparation } from './presentSources';
 import { checklistRefusal, requireRunningChecklist } from './checklistRunState';
-import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { keepsSourcePlaces } from '../domain/cite';
@@ -25,19 +24,20 @@ import { modelStrings, list as listOf } from './lenient';
 import { withFewerChanges, type ChangeShare } from './limits';
 import { control } from '../control';
 import {
-  agentLimits, codeOf, namedTool, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
+  agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
 } from './agentKit';
+import { callsProblem, recordCalls, runTurn, turnOf, type CallOutput } from './agentCalls';
 import { AgentRun } from './agentRun';
 import { sameDoc } from './agentBatches';
 import { causeOf } from './aiFailure';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { CHECK_KEYS, CHECK_NATIVE, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, openFolderTool }
+import { CHECK_KEYS, CHECK_SHAPE, checkToolSpecs, findTool, inlineCheckTools, nativeCheckTools, openFolderTool }
   from './agentCheckTools';
 import { pageNumber } from './agentSearch';
 import { unknownValuesReason, docsUnusable, sentAs } from './recordIds';
-import { promptTail } from './agentPrompts';
+import { promptTail, toolLoopRules } from './agentPrompts';
 import type { TreeKit } from './agentTreeKit';
 
 /** a batch of checklist items: `items` are their ids, as `message` lists them */
@@ -72,6 +72,9 @@ type CheckOptions = Omit<AgentOptions, 'folderDocs'>;
 
 /** the cause of a run whose replies could not be read, though the service answered */
 const NO_USABLE_REPLY = 'The service answered, but no reply could be read as JSON after the retries';
+
+/** calls that update shared state run one at a time in call order */
+const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', memoryToolSpec.name]);
 
 const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 
@@ -160,11 +163,13 @@ class CheckLoop {
     // why the last turn could not be read, when the service or the repair said (a failure keeps its reason)
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
-    if (modelStrings(reply, 'notes').length) this.run.notes = modelStrings(reply, 'notes').join(' ');
-    const tool = namedTool(reply);
-    if (!tool) return this.answered(reply, this.isLast(turnNumber));
+    const turn = turnOf(reply);
+    const notes = turn.calls.length ? turn.notes : modelStrings(reply, 'notes').join(' ');
+    if (notes) this.run.notes = notes;
+    if (!turn.calls.length) return this.answered(turn.answer ?? reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-    await this.usedTool(tool, reply);
+    await runTurn(this.run, turn, (tool, call) => this.useTool(tool, call), ONE_AT_A_TIME,
+      (items) => recordCalls(this.run, this.failures, items));
     return null;
   }
 
@@ -235,24 +240,26 @@ class CheckLoop {
     return {
       full: () => this.prompt(listing, turnLine, docLine),
       files, preparation, listing, turnLine, docLine,
-      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook, memory)}\n\n${kit.rules}`,
-      native: CHECK_NATIVE(memory),
+      system: `${inlineCheckTools(limits.width, !!kit.prepareWorkbook, memory)}\n\n${toolLoopRules(kit.rules)}`,
+      native: nativeCheckTools(memory),
       specs: checkToolSpecs(limits.width, !!kit.prepareWorkbook, memory),
       keys: CHECK_KEYS,
       shape: CHECK_SHAPE,
-      // Memory command arguments are file data. They may include references from earlier runs.
-      unusable: (text, reply) => memory && namedTool(reply) === memoryToolSpec.name ? false : this.unusable(text),
+      unusable: (text, reply) => this.unusable(text, reply ?? null),
     };
   }
 
   /** a reply naming an item that is not in this batch, or an id or citation of a document it was not given */
-  private unusable(text: string): string | false {
+  private unusable(text: string, reply: Record<string, unknown> | null): string | false {
+    const shape = callsProblem(text, reply);
+    if (shape) return shape;
     const prepared = this.turnNow?.preparation;
     const listed = this.run.keptListedHandles(prepared);
     const pending = this.run.whole.filter((doc) => !this.attached.some((sent) => sameDoc(sent, doc)));
     const given = [...this.attached, ...pending];
     const named = docsUnusable(given, false, CHECK_KEYS, this.kit.where, this.question.items, [], listed);
-    return named(this.run.textForIdCheck(text, CHECK_KEYS, prepared)) || this.namesStrangeItem(text);
+    const checkedText = this.run.textForIdCheck(text, CHECK_KEYS, prepared, !!this.memoryTool);
+    return named(checkedText) || this.namesStrangeItem(checkedText);
   }
 
   private namesStrangeItem(text: string): string | false {
@@ -275,21 +282,8 @@ class CheckLoop {
     return turnNumber === this.limits.turns || this.failures.tripped;
   }
 
-  /** Record what the tool found and warn when a research call was declined for the second time. */
-  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<void> {
-    const found = await this.useTool(tool, reply);
-    const call = toolCall(tool, reply);
-    if (typeof found !== 'string') {
-      this.run.addToolResult(call, found.text, false, found.isError);
-      return;
-    }
-    const declined = this.run.takeRefused();
-    const text = declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
-    this.run.addToolResult(call, text);
-  }
-
   /** the tool the model asked for, used; what it found, for the next turn */
-  private useTool(tool: string, reply: Record<string, unknown>) {
+  private async useTool(tool: string, reply: Record<string, unknown>): Promise<CallOutput> {
     const { run, tree, limits } = this;
     if (tool === memoryToolSpec.name && this.memoryTool) return runMemoryCommand(this.memoryTool, reply);
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));

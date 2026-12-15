@@ -18,6 +18,7 @@ const FIXES: Record<string, string> = {
   unreachable: 'Check that Punchlist is installed and its folder is available, then try again.',
   storageFull: 'Free some disk space, then try again.',
   failed: 'Try again; if it keeps failing, run `punchlist status`.',
+  incomplete: 'Give this PC access to the folder or use a PC that can open it, then run `punchlist check` again.',
   rejected: 'Run `punchlist status` to see why, then try again.',
   ambiguous: 'Pass the deal\'s number from `punchlist deals`, or its id.',
   signedOut: 'Run `punchlist login`.',

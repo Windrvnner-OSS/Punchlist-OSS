@@ -2,10 +2,10 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
-import { fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
-import type { CheckSummary } from '../../ports';
+import { errorText, fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
+import type { ChecklistRow, CheckSummary } from '../../ports';
 import { applyAgentMemory, type AppliedAgentMemory } from '../agentMemory';
-import { checkOutcome } from '../checking';
+import { incompleteCheckMessage } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
@@ -100,6 +100,25 @@ async function stoppedWithRows(store: Store, input: { dealId: string; items?: st
   return fail(standing.ok ? { ...error, standing: standing.value } : error);
 }
 
+/**
+ * Decision: Report incomplete whole checks as failures after recording the work that finished. When the rows cannot
+ * be read as well, the failure keeps both facts: what was left out, and the read failure as its cause.
+ */
+function checkResult(summary: AppliedCheck, standing: Result<ChecklistRow[]>, items?: string[]) {
+  const { unread, memory: _memory, ...outcome } = summary;
+  const message = items ? undefined : incompleteCheckMessage(summary);
+  if (!message) return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
+  return fail({
+    kind: 'failed',
+    reason: 'incomplete',
+    message,
+    summary: outcome,
+    ...(standing.ok ? { standing: standing.value } : { cause: errorText(standing.error) }),
+    unreadFolders: (unread ?? []).map(({ id, path }) => ({ id, path })),
+    unchecked: summary.unchecked ?? { items: 0, findings: 0 },
+  });
+}
+
 export const CheckEverything = defineAction({
   name: 'CheckEverything',
   description: 'Check everything on a deal again: findings that may no longer stand come back marked',
@@ -125,9 +144,9 @@ export const CheckEverything = defineAction({
     if (!result.ok) return result;
     // Read standing before saving memory so a read failure cannot hide the Undo handle.
     const standing = await rowsOf(store, input.dealId, input.items);
-    if (!standing.ok) return standing;
+    if (!standing.ok) return checkResult(result.value, standing, input.items);
     const finished = await applyCheckMemory(store, input.dealId, result, person);
     if (!finished.ok) return finished;
-    return ok({ ...checkOutcome(finished.value), standing: standing.value });
+    return checkResult(finished.value, standing, input.items);
   },
 });

@@ -11,8 +11,7 @@ describe('conversations', () => {
       tokens: 150,
       opened: [{ dealId: 'd', docId: 'credit-agreement', listed: true }],
       questions: ['q_covenant'],
-      transcript: 'transcript_1',
-      call: 'call_answer',
+      calls: ['call_answer'],
     };
     const messages = Array.from({ length: 200 }, (_, index) => {
       const at = new Date(Date.UTC(2026, 10, 9, 10, index)).toISOString();

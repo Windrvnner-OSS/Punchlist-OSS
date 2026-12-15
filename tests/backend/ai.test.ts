@@ -377,6 +377,15 @@ describe('answers', () => {
     expect(readOrder(s.calls[0])).toEqual(['vdr/Curtailment letter.pdf', 'vdr/Annex 4.pdf']);
   });
 
+  it('sends an attached document again after the service has compacted the conversation', async () => {
+    const more = { talks: true, compaction: 'server' as const };
+    const s = searching(() => ({ text: 'x', sources: [] }), 'hedging approved', undefined, more);
+    s.svc.compactedOn = (call) => call === 1;
+    val(await s.ai.answer(ask('Was the hedging approved?', { attachments: [{ doc: FA.name, docId: FA.docId }] })));
+    expect(sentNames(s.turns[0])).toEqual(['Credit Agreement.pdf']);
+    expect(sentNames(s.turns[1])).toEqual(['Credit Agreement.pdf']);
+  });
+
   it('a chat search reads a page of the keyword ranking as it is, with no pick: only what answers to the words',
     async () => {
     const s = searching(() => ({ text: 'x', sources: [] }), 'hedging approved');
@@ -734,7 +743,6 @@ describe('a kept conversation', () => {
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(one.thread).toMatchObject({ id: 'conv_1', model: 'thorough' });
     expect(one.thread!.opened.length).toBeGreaterThan(0);
-    expect(one.thread!.transcript).toBeUndefined();
     expect(s.turns[0].prompt).toContain('Question: What is the lock-up?'); expect(s.turns[1].prompt).not.toContain('Question:');          // the second turn is only what is new
     expect(s.turns[1].prompt).toMatch(/^You searched documents for “ratio”\./); expect(s.turns[1].prompt).not.toContain('Your notes so far');
     const two = val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread })));
@@ -866,20 +874,89 @@ describe('a kept conversation', () => {
     expect(two.text).toBe('The response to Q4 still stands; the tariff is R1.2 billion.');
   });
 
-  it('a full conversation is compacted: the conversation so far goes in a transcript file, attached to a new one, and the last transcript is deleted', async () => {
+  it('a full conversation compacts into a new one told the earlier chat as text, with no file uploaded', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    const two = val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: { ...one.thread!, tokens: 20_000 } })));
-    expect(two.thread!.id).toBe('conv_2'); const file = two.thread!.transcript!; expect(s.svc.files.get(file)!.name).toMatch(/^conversation-[0-9a-z]+\.txt$/);
-    expect(new TextDecoder().decode(s.svc.files.get(file)!.bytes)).toMatch(fencedPattern('Answer 1'));
-    expect(s.svc.files.get(file)).toHaveProperty('transcript', true);
-    expect(s.turns[2].files.map((f) => f.id)).toContain(file); expect(s.turns[2].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?'); expect(s.turns[2].prompt).toContain('in the attached transcript');
-    expect(s.turns[3].files.map((f) => f.id)).not.toContain(file);                                                                                 // the conversation keeps it: not sent again
-    const three = val(await s.ai.answer(ask('And the tenor?', { history: said(['What is the lock-up?', 'And the margin?']), thread: { ...two.thread!, tokens: 30_000 } })));
-    expect(three.thread!.transcript).not.toBe(file); expect(s.svc.removed).toEqual([file]);                                                       // the new transcript holds it all
+    const history = said(['What is the lock-up?']);
+    const two = val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
+    expect(two.thread!.id).toBe('conv_2');
+    expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
+    expect(s.svc.removed).toEqual([]);
+    expect(s.turns[2].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?');
+    expect(s.turns[2].prompt).toMatch(fencedPattern('Answer 1'));
+    expect(s.turns[2].prompt).not.toContain('attached transcript');
+    expect(s.turns[2].earlier).toBeUndefined();
   });
 
-  it('a conversation the service no longer has, or one on another model, is started again from its transcript', async () => {
+  it('a service that compacts on its own side keeps its conversation and is asked to compact', async () => {
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    const one = val(await s.ai.answer(ask('What is the lock-up?')));
+    const history = said(['What is the lock-up?']);
+    const two = val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
+    // the app does not end the conversation before the service has had the request that makes it compact
+    expect(two.thread!.id).toBe(one.thread!.id);
+    expect(s.svc.removed).toEqual([]);
+    expect(s.turns[2].earlier).toBeUndefined();
+    expect(s.turns[2].compactAt).toBe(20_000);
+    expect(s.turns[2].prompt).not.toContain('Earlier in this conversation:');
+    expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
+  });
+
+  it('a service that compacts on its own side is sent the earlier chat as messages in a new conversation', async () => {
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    const history = said(['What is the lock-up?']);
+    val(await s.ai.answer(ask('And the margin?', { history })));
+    expect(s.turns[0].earlier).toEqual(history);
+    expect(s.turns[0].compactAt).toBe(20_000);
+    expect(s.turns[0].prompt).not.toContain('Earlier in this conversation:');
+    expect(s.turns[1].earlier).toBeUndefined();                       // the conversation keeps it: not sent again
+    expect(s.turns[1].compactAt).toBe(20_000);                        // but every request asks for compaction
+  });
+
+  it('asks a service that compacts itself to compact on the turn that repairs an unreadable reply', async () => {
+    const turn = (c: Call, n: number) => (n === 1 ? 'oops, not json' : twoTurns(c));
+    const more = { talks: true, turn, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    val(await s.ai.answer(ask('What is the lock-up?')));
+    const repair = s.turns.find((t) => t.prompt.includes('Send it again as valid JSON'));
+    expect(repair).toBeDefined();
+    expect(repair?.compactAt).toBe(20_000);
+  });
+
+  it('keeps the compaction a reply had when its repair comes back without one', async () => {
+    const turn = (c: Call, n: number) => {
+      if (n === 1) return 'oops, not json';
+      return n === 2 ? searchFor('hedging approved') : twoTurns(c);
+    };
+    const s = setup(citedSearchReply, undefined, { talks: true, turn, compaction: 'server' as const });
+    s.svc.compactedOn = (call) => call === 1;
+    val(await s.ai.answer(ask('Was the hedging approved?', { attachments: [{ doc: FA.name, docId: FA.docId }] })));
+    expect(s.turns.length).toBeGreaterThan(2);
+    expect(sentNames(s.turns[2])).toEqual(['Credit Agreement.pdf']);
+  });
+
+  it('a chat with no earlier messages asks a service that compacts itself to compact from its first turn', async () => {
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    val(await s.ai.answer(ask('What is the lock-up?')));
+    expect(s.turns[0].earlier).toBeUndefined();
+    expect(s.turns[0].compactAt).toBe(20_000);
+    expect(s.turns[1].compactAt).toBe(20_000);
+  });
+
+  it('a long chat sent to a service that compacts itself carries the threshold', async () => {
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    const history = said(Array.from({ length: 1000 }, (_v, i) => `Question number ${i + 1} about the facility?`));
+    s.svc.inputLimit = () => 1_000_000;
+    val(await s.ai.answer(ask('And the last one?', { history })));
+    expect(s.turns[0].earlier).toHaveLength(2000);
+    expect(s.turns[0].compactAt).toBe(20_000);
+  });
+
+  it('a conversation the service lost, or one on another model, starts again from the earlier chat', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });
     const gone = val(
       await s.ai.answer(
@@ -899,12 +976,177 @@ describe('a kept conversation', () => {
     );
     // what it opened is kept
     expect(gone.thread!.id).toBe('conv_1');
-    expect(gone.thread!.transcript).toBeTruthy();
+    expect(s.turns[0].prompt).toContain('Earlier in this conversation:\nPerson: What is the lock-up?');
     expect(gone.thread!.opened[0]).toEqual({ dealId: 'd1', docId: FA.docId, listed: true });
     // a document no longer here is kept with it
     expect(gone.thread!.opened.at(-1)).toEqual({ dealId: 'd1', docId: 'deleted', listed: true });
     const other = val(await s.ai.answer(ask('And the tenor?', { model: 'standard', history: said(['What is the lock-up?', 'And the margin?']), thread: gone.thread })));
-    expect(other.thread).toMatchObject({ id: 'conv_2', model: 'standard' }); expect(s.svc.removed).toEqual([gone.thread!.transcript]);
+    expect(other.thread).toMatchObject({ id: 'conv_2', model: 'standard' });
+    expect(s.svc.removed).toEqual([]);
+  });
+
+  it('a chat longer than the last six messages sends all of it to a service that keeps conversations', async () => {
+    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });
+    const long = said(Array.from({ length: 10 }, (_, i) => `Question ${i + 1}?`));
+    val(await s.ai.answer(ask('And the last one?', { history: long })));
+    expect(s.turns[0].prompt).toContain('Person: Question 1?');
+    expect(s.turns[0].prompt).toContain('Person: Question 10?');
+  });
+
+  describe('a chat too long for the model is summarized by the fast model', () => {
+    const isSummary = (c: Call) => !!c.system?.includes('checkpointing a conversation');
+    const filler = 'Clause detail about the facility. '.repeat(12);
+    const longChat = () => said(
+      Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility? ${filler}`),
+    );
+    const script = (c: Call, n: number) =>
+      isSummary(c) ? { summary: `Earlier talk, part ${n}.` } : citedSearchReply(c);
+
+    it('sends a summary of the older messages and the recent share as written', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+      const history = longChat();
+      val(await s.ai.answer(ask('And the last one?', { history })));
+      const summaries = s.calls.filter(isSummary);
+      expect(summaries.length).toBeGreaterThan(0);
+      expect(summaries.every((c) => c.model === 'fast')).toBe(true);
+      expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
+      expect(s.turns[0].prompt).toContain(`Earlier talk, part ${summaries.length}.`);
+      expect(s.turns[0].prompt).toContain('Question number 1000 about the facility?');
+      expect(s.turns[0].prompt).not.toContain('Question number 1 about the facility?');
+      expect(history).toHaveLength(2000);
+    });
+
+    it('fails the turn with the model named when the summary cannot be made', async () => {
+      const broken = (c: Call) => isSummary(c) ? 'not json' : citedSearchReply(c);
+      const s = setup(broken, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+      const result = await s.ai.answer(ask('And the last one?', { history: longChat() }));
+      expect(result.ok).toBe(false);
+      expect(JSON.stringify(result)).toContain('Cannot summarize the earlier conversation with fast');
+      expect(s.turns).toHaveLength(0);
+    });
+
+    it('counts the question with the chat, so a chat that fits alone is summarized when they do not', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+      const mid = said(Array.from({ length: 150 }, (_v, i) => `Question number ${i + 1} about the facility?`));
+      val(await s.ai.answer(ask('A short question?', { history: mid })));
+      expect(s.calls.filter(isSummary)).toHaveLength(0);
+      const clause = 'The lenders step in when the facility defaults and the sponsor does not cure it. ';
+      const big = `${clause.repeat(3500)}?`;
+      val(await s.ai.answer(ask(big, { history: mid })));
+      expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
+    });
+
+    describe('the summary is kept as a checkpoint, as Open WebUI keeps its own', () => {
+      const withIds = (chat: ReturnType<typeof longChat>) => chat.map((m, i) => ({ ...m, id: `m${i}` }));
+      const midChat = () => longChat().slice(0, 1000);
+      const setupLong = () => setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+
+      it('comes back with the answer, covering the whole earlier chat up to the question asked', async () => {
+        const s = setupLong();
+        const history = withIds(midChat());
+        const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
+        expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\.$/);
+        expect(answered.summary?.upTo).toBe('now');
+      });
+
+      it('is used by the next question with no new summary call while the chat fits', async () => {
+        const s = setupLong();
+        const history = withIds(midChat());
+        const first = val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
+        const calls = s.calls.filter(isSummary).length;
+        const more = [
+          ...history,
+          { role: 'me' as const, text: 'And the last one?', id: 'now' },
+          { role: 'ai' as const, text: 'Yes.', id: 'x2' },
+          { role: 'me' as const, text: 'One more?', id: 'x1' },
+        ];
+        const second = val(await s.ai.answer(ask('And then?', { history: more, summary: first.summary })));
+        expect(s.calls.filter(isSummary)).toHaveLength(calls);
+        const prompt = s.turns.at(-2)!.prompt;
+        expect(prompt).toContain(first.summary!.text);
+        expect(prompt).not.toContain('Question number 1 about the facility?');
+        expect(second.summary).toEqual(first.summary);
+      });
+
+      it('is folded into the next summary, which moves the checkpoint on', async () => {
+        const s = setupLong();
+        const history = withIds(midChat());
+        const first = val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
+        const grown = [
+          ...history, { role: 'me' as const, text: 'And the last one?', id: 'now' },
+          ...withIds(midChat()).map((m, i) => ({ ...m, id: `g${i}` })),
+        ];
+        const next = { history: grown, summary: first.summary, asked: 'next' };
+        const second = val(await s.ai.answer(ask('And then?', next)));
+        const folded = s.calls.filter(isSummary).at(-1)!;
+        expect(folded.prompt).toContain(first.summary!.text);
+        expect(second.summary?.text).toMatch(/^Earlier talk, part \d+\./);
+        expect(second.summary?.upTo).not.toBe(first.summary?.upTo);
+      });
+
+      it('is left out when the message it names is no longer in the chat', async () => {
+        const s = setupLong();
+        const history = withIds(longChat().slice(0, 6));
+        val(await s.ai.answer(ask('And?', { history, summary: { text: 'Stale.', upTo: 'gone' } })));
+        expect(s.turns[0].prompt).not.toContain('Stale.');
+        expect(s.turns[0].prompt).toContain('Question number 1 about the facility?');
+      });
+    });
+
+    it('sends the summary after the person’s recent messages when their wide messages fill the budget', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+      const clause = 'Clause detail about the facility. '.repeat(60);
+      const wide = said(Array.from({ length: 1000 }, (_, i) => `${clause}${i}?`));
+      const history = wide.map((m, i) => ({ ...m, id: `w${i}` }));
+      const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'w-now' })));
+      expect(s.calls.filter(isSummary)).toHaveLength(1);
+      expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
+      expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\./);
+    });
+
+    it('summarizes once for one request, even when the person’s messages kept with it still do not fit', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 4_000 });
+      const clause = 'Clause detail about the facility. '.repeat(60);
+      const history = said(Array.from({ length: 200 }, (_, i) => `${clause}${i}?`));
+      val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
+      expect(s.calls.filter(isSummary)).toHaveLength(1);
+    });
+
+    it('keeps a checkpoint on the question when the whole earlier chat was summarized', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+      const huge = `${'The lenders step in when the facility defaults. '.repeat(6000)}?`;
+      const history = [
+        { role: 'me' as const, text: huge, id: 'q1' },
+        { role: 'ai' as const, text: 'Noted.', id: 'a1' },
+      ];
+      const answered = val(await s.ai.answer(ask('And then?', { history, asked: 'q2' })));
+      expect(answered.summary?.upTo).toBe('q2');
+      expect(answered.summary?.text).toContain('Earlier talk, part 1.');
+    });
+
+    it('sends a short chat as it is, with no summary call', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+      val(await s.ai.answer(ask('And the last one?', { history: said(['One?', 'Two?']) })));
+      expect(s.calls.filter(isSummary)).toHaveLength(0);
+    });
+
+    it('summarizes first for a service that compacts itself when the chat would not fit its input', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000, compaction: 'server' });
+      s.svc.inputLimit = () => 30_000;
+      val(await s.ai.answer(ask('And the last one?', { history: longChat() })));
+      // the limit also bounds the summary's own input, so the older messages are summarized in parts
+      expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
+      expect(s.turns[0].earlier!.some((m) => m.text.includes('Summary of the earlier conversation:'))).toBe(true);
+      expect(s.turns[0].earlier!.length).toBeLessThan(2000);
+    });
+
+    it('sends the whole chat to a service that compacts itself when it fits', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000, compaction: 'server' });
+      const plain = said(Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility?`));
+      val(await s.ai.answer(ask('And the last one?', { history: plain })));
+      expect(s.calls.filter(isSummary)).toHaveLength(0);
+      expect(s.turns[0].earlier).toHaveLength(2000);
+    });
   });
 
   it('carries on a saved thread even when it opened no documents', async () => {
@@ -935,37 +1177,26 @@ describe('a kept conversation', () => {
     const r = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(r.text).toBe(ratioAnswer);
     expect(s.svc.conversations.size).toBe(1);
-    expect(s.svc.conversations.get('conv_1')!.said[2]).toMatch(/^Your reply cannot be read as one JSON object/);
+    expect(s.svc.conversations.get('conv_1')!.said[2]).toMatch(/^Your reply cannot be read as JSON in this shape/);
     expect(s.usage.flatMap((u) => u.calls).some((c) => c.kind === 'fix' && c.model === 'thorough')).toBe(true);                                               // counted for the usage log as a repair
   });
 
   /** what the agent sent to the service's converse, turn by turn */
   const spied = (s: ReturnType<typeof setup>) => { const seen: ConverseInput[] = []; const was = s.svc.converse.bind(s.svc); s.svc.converse = (i) => { seen.push(i); return was(i); }; return seen; };
 
-  it('hybrid: search, read and answer go as tools, and a tool\'s result goes back in the next message', async () => {
-    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'hybrid' }); const seen = spied(s);
-    const r = val(await s.ai.answer(ask('What is the lock-up?')));
-    const tools = ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer'];
-    expect(seen.map((i) => i.tools?.map((t) => t.name))).toEqual([tools, tools]);
-    expect(seen.every((i) => !i.results)).toBe(true);
-    expect(seen[1].prompt).toMatch(/^You searched documents for “ratio”\./); expect(r.text).toBe(ratioAnswer);
-  });
-
-  it.each(['native', 'hybrid'] as const)('%s: the brief tool is called and its result goes back', async (toolCalls) => {
+  it('native: the brief tool is called and its result goes back', async () => {
     const isBrief = (c: Call) => c.prompt.includes('These are the open findings on a deal');
     const catchUp = (_c: Call, n: number) => (n === 1 ? { tool: 'brief' } : { text: 'Done.', sources: [] });
     const s = setup((c) => (isBrief(c) ? { paragraphs: ['Lock-up first.'] } : citedSearchReply(c)), undefined,
-      { talks: true, turn: catchUp, toolCalls });
+      { talks: true, turn: catchUp, toolCalls: 'native' });
     const seen = spied(s);
     await deal(s.repo);
     await finding(s.repo, 'f_1', lockUpFindingTitle);
     expect(val(await s.ai.answer(ask('Catch me up'))).text).toBe('Done.');
-    // native: as the call's result; hybrid: in the next message
-    const told = toolCalls === 'native' ? seen[1].results![0].text : seen[1].prompt;
-    expect(told).toMatch(fenced('Lock-up first.'));
+    expect(seen[1].results![0].text).toMatch(fenced('Lock-up first.'));
   });
 
-  const modes = ['inline', 'hybrid', 'native'] as const;
+  const modes = ['inline', 'native'] as const;
   it.each(modes)('%s: an offer the answer makes is passed on as given (#1054)', async (toolCalls) => {
     const offer = { action: 'open page', deal: 'Kestrel', page: 'qa' };
     const offering = () => ({ text: 'Opening it.', sources: [], offer });
@@ -990,38 +1221,61 @@ describe('a kept conversation', () => {
     expect(r.text).toBe('The lock-up ratio is 1.25x.');
   });
 
-  it('native: a result goes back as its call\'s result, and the next question answers the last call first; a model that refuses tool results steps down to hybrid in the same conversation', async () => {
+  it('native: several calls in one turn each go back as their own result, in call order (8.T1)', async () => {
+    const isBrief = (c: Call) => c.prompt.includes('These are the open findings on a deal');
+    const calls = [{ tool: 'brief' }, { tool: 'search', what: 'documents', query: 'ratio' }];
+    const several = (_c: Call, n: number) => (n === 1 ? calls : { text: 'Done.', sources: [] });
+    const s = setup((c) => (isBrief(c) ? { paragraphs: ['Lock-up first.'] } : citedSearchReply(c)), undefined,
+      { talks: true, turn: several as never, toolCalls: 'native' });
+    const seen = spied(s);
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', lockUpFindingTitle);
+    expect(val(await s.ai.answer(ask('Catch me up'))).text).toBe('Done.');
+    expect(seen[1].results).toHaveLength(2);
+    expect(seen[1].results![0].text).toMatch(fenced('Lock-up first.'));
+    expect(seen[1].results![1].text).toMatch(/^You searched documents for “ratio”\./);
+    expect(JSON.stringify(seen[1].results)).not.toContain('Not run');
+  });
+
+  it('native: a result goes back as its call\'s result; a refusal of results steps down to reply text', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
-    expect(seen[0].tools!.map((t) => t.name)).toEqual(
+    expect(seen[0].tools!.map((tool) => tool.name)).toEqual(
       ['search', 'read', 'folder', 'brief', 'add_questions', 'memory', 'answer'],
     );
-    expect(seen[0].system).toMatch(
-      /^You are researching .*call one tool: search, read, folder, brief, add_questions, memory or answer\./s,
-    );
+    const names = 'search, read, folder, brief, add_questions, memory or answer';
+    expect(seen[0].system).toMatch(new RegExp(`^You are researching .*call one or more tools: ${names}\\.`, 's'));
     expect(seen[0].results).toBeUndefined();
     expect(seen[1].results).toHaveLength(1);
     expect(seen[1].results![0].text).toMatch(/^You searched documents for “ratio”\./);
     expect(seen[1].prompt).toMatch(/This is turn 2 of at most \d+\.$/);
     expect(one.text).toBe(ratioAnswer);
-    expect(one.thread!.call).toMatch(/^call_/);
+    expect(one.thread!.calls![0]).toMatch(/^call_/);
     val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread })));
-    expect(seen[2].results).toEqual([{ id: one.thread!.call, text: 'The answer was shown to the person.' }]); expect(seen[2].prompt).toContain('Question: And the margin?');
+    expect(seen[2].results).toEqual([{ id: one.thread!.calls![0], text: 'The answer was shown to the person.' }]);
+    expect(seen[2].prompt).toContain('Question: And the margin?');
     const n = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); n.svc.noToolResults = true; const asked = spied(n);
     const two = val(await n.ai.answer(ask('What is the lock-up?'))); expect(two.text).toBe(ratioAnswer);
-    expect(asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null])).toEqual([[true, false, null], [true, true, 'conv_1'], [true, false, 'conv_1']]);   // refused, then sent as a message
-    expect(asked[2].prompt).toMatch(/^You searched documents for “ratio”\./);
-    val(await n.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: two.thread })));   // refused again: hybrid from now on
-    const at = asked.length; val(await n.ai.answer(ask('And the tenor?'))); expect(asked.slice(at).some((i) => i.results)).toBe(false);
+    const asking = asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null]);
+    // refused, then asked in the reply text
+    expect(asking).toEqual([[true, false, null], [true, true, 'conv_1'], [false, false, null]]);
+    expect(asked[2].prompt).toMatch(/You searched documents for “ratio”\./);
+    // refused again: the reply text from now on
+    val(await n.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: two.thread })));
+    const at = asked.length;
+    val(await n.ai.answer(ask('And the tenor?')));
+    expect(asked.slice(at).some((i) => i.tools || i.results)).toBe(false);
   });
 
-  it('a model that refuses tool calls steps down to the JSON block in a new conversation and stays', async () => {
-    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'hybrid' }); s.svc.noTools = true; const seen = spied(s);
+  it('a model that refuses tool calls steps down from native to the JSON block in a new conversation', async () => {
+    const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' });
+    s.svc.noTools = true;
+    const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(one.text).toBe(ratioAnswer);
     expect(seen.map((i) => !!i.tools)).toEqual([true, false, false]);
     expect(seen[1].conversation).toBeUndefined();
-    expect(seen[1].system).toContain('reply with one JSON object');
+    expect(seen[1].system).toContain('reply with JSON and nothing else');
     val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread }))); expect(seen.slice(3).some((i) => i.tools)).toBe(false);   // remembered for that model
     // the control file's default is native
     const native = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });
@@ -1032,7 +1286,7 @@ describe('a kept conversation', () => {
   });
 
   it('a passing failure on a later turn is asked again as a new conversation, in full, and the answer still comes (decisions: Retries)', async () => {
-    for (const toolCalls of ['inline', 'hybrid'] as const) {
+    for (const toolCalls of ['inline', 'native'] as const) {
       let failed = false;
       const s = setup(citedSearchReply, undefined, { talks: true, toolCalls, turn: (c, n) => { if (n === 2 && !failed) { failed = true; throw Object.assign(new Error('said 500: internal'), { status: 500 }); } return twoTurns(c); } }); const seen = spied(s);
       const r = val(await s.ai.answer(ask('What is the lock-up?')));
@@ -1046,7 +1300,7 @@ describe('a kept conversation', () => {
   });
 
   it('an empty reply on a later turn is asked again as a new conversation, in every way of calling tools, and the answer still comes', async () => {
-    for (const toolCalls of ['inline', 'hybrid', 'native'] as const) {
+    for (const toolCalls of ['inline', 'native'] as const) {
       let empty = false;
       const s = setup(citedSearchReply, undefined, { talks: true, toolCalls, turn: (c, n) => { if (n === 2 && !empty) { empty = true; return ''; } return twoTurns(c); } }); const seen = spied(s);
       const r = val(await s.ai.answer(ask('What is the lock-up?')));
@@ -1064,10 +1318,11 @@ describe('a kept conversation', () => {
     expect((await off.ai.answer(ask('What is the lock-up?'))).ok).toBe(false); expect(sent.map((i) => i.conversation ?? null)).toEqual([null, 'conv_1']);
   });
 
-  it('an outage that begins on a turn of tool results gives it 3 tries in all: the results, the step down, one new conversation', async () => {
+  it('an outage that begins on a turn of tool results gives it 3 tries in all', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: (c, n) => { if (n >= 2) throw Object.assign(new Error('said 500: internal'), { status: 500 }); return twoTurns(c); } }); const seen = spied(s);
     expect((await s.ai.answer(ask('What is the lock-up?'))).ok).toBe(false);
-    expect(seen.map((i) => [!!i.results, i.conversation ?? null])).toEqual([[false, null], [true, 'conv_1'], [false, 'conv_1'], [false, null]]);
+    const tries = seen.map((i) => [!!i.results, i.conversation ?? null]);
+    expect(tries).toEqual([[false, null], [true, 'conv_1'], [false, null], [false, null]]);
   });
 
   it('a later turn asked again as a new conversation waits as a retry does: 2 seconds, then 4', async () => {
@@ -1103,22 +1358,52 @@ describe('a kept conversation', () => {
     expect(seen.slice(2).map((input) => !!input.results)).toEqual([false, true]);
   });
 
-  it('one 500 on a turn of tool results moves only that answer to hybrid; the model stays native until it happens again', async () => {
+  it('one 500 on a turn of tool results moves only that answer to the reply text until it happens again', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: twoTurns });
     let failNext = true; const was = s.svc.converse.bind(s.svc); s.svc.converse = (i) => { if (i.results?.length && failNext) { failNext = false; return Promise.reject(Object.assign(new Error('said 500: internal'), { status: 500 })); } return was(i); };
     const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?'))); expect(one.text).toBe(ratioAnswer);
-    expect(seen.map((i) => [!!i.results, i.conversation ?? null])).toEqual([[false, null], [true, 'conv_1'], [false, 'conv_1']]);   // this answer: sent again as a message
+    // this answer: asked again in the reply text
+    const tries = seen.map((i) => [!!i.results, i.conversation ?? null]);
+    expect(tries).toEqual([[false, null], [true, 'conv_1'], [false, null]]);
     let before = seen.length; val(await s.ai.answer(ask('What is the tenor?'))); expect(seen.slice(before).some((i) => i.results)).toBe(true);   // the next one: native again
     failNext = true; val(await s.ai.answer(ask('And the margin?'))); expect(failNext).toBe(false);
     before = seen.length; val(await s.ai.answer(ask('And the tenor?'))); expect(seen.slice(before).some((i) => i.results)).toBe(true);   // native took results since: that one is forgotten
     failNext = true; val(await s.ai.answer(ask('And the margin?'))); expect(failNext).toBe(false);
     failNext = true; val(await s.ai.answer(ask('And the margin?'))); expect(failNext).toBe(false);   // two in a row
-    before = seen.length; val(await s.ai.answer(ask('And the fees?'))); expect(seen.slice(before).some((i) => i.results)).toBe(false);   // twice: hybrid for the run
+    before = seen.length;
+    val(await s.ai.answer(ask('And the fees?')));
+    // twice: the reply text for the run
+    expect(seen.slice(before).some((i) => i.results)).toBe(false);
+  });
+
+  it('a question after a step down starts a new conversation, not one calling tools in the reply text', async () => {
+    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: twoTurns });
+    let failNext = true;
+    const was = s.svc.converse.bind(s.svc);
+    s.svc.converse = (i) => {
+      if (i.results?.length && failNext) {
+        failNext = false;
+        return Promise.reject(Object.assign(new Error('said 500: internal'), { status: 500 }));
+      }
+      return was(i);
+    };
+    const seen = spied(s);
+    const one = val(await s.ai.answer(ask('What is the lock-up?')));
+    const before = seen.length;
+    val(await s.ai.answer(ask('What is the tenor?', { history: said(['What is the lock-up?']), thread: one.thread })));
+    const next = seen[before];
+    expect(next.conversation ?? null).toBeNull();
+    expect(!!next.tools).toBe(true);
+    expect(next.system).toBeTruthy();
   });
 
   it('only a refusal of the way tools are called steps down: any other error on a turn with tools fails the turn as it is', async () => {
-    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'hybrid', turn: () => { throw Object.assign(new Error('said 500: internal'), { status: 500 }); } }); const seen = spied(s);
+    const failing = () => {
+      throw Object.assign(new Error('said 500: internal'), { status: 500 });
+    };
+    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: failing });
+    const seen = spied(s);
     const r = await s.ai.answer(ask('What is the lock-up?')); expect(!r.ok && r.error.kind).toBe('failed'); expect(seen.map((i) => !!i.tools)).toEqual([true, true, true]);   // asked again as it was (decisions: Retries), never without tools
   });
 

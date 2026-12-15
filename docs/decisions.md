@@ -43,6 +43,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
+  That confirmation's `impact` shows the likely duplicate's counterparty, creation timestamp and technology as stored,
+  the new deal's technology, and how many documents are the same: `documentsMatched` of the existing deal's data room
+  found among the `documentsInNewFolders` (null when the new folders do not hold that data room) (#1739).
 - A duplicate data room pairs each data-room document with a distinct file by case-insensitive name and exact size.
   The smallest matched file must match by content. Documents kept only as in-app attachments are excluded
   (#1018, #2264).
@@ -155,8 +158,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   never a sector, a financing form or a worked example from one deal type. The sponsor lookup in key information is a
   recorded input and stays (#2366).
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38). Where two deals come to share one file (two PCs linked it before syncing), only the deal with the lowest id updates it; an update for another deal is refused and asks for a different file (#742).
-- `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .ods or .csv) by path. A .xlsb workbook can be
-  imported as questions without becoming the deal’s log (#2261). `log --folder` creates the first log in the typed
+- `log --adopt` links a writable spreadsheet (.xlsx, .xlsm, .xls, .xlsb, .ods or .csv) by path. `log --folder` creates the first log in the typed
   folder or records a move of the linked log (#1739).
 - Updates add no columns and never write to a formula cell. To reply to one party, pass `from` to `ExportQuestions`.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
@@ -192,6 +194,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the CSV is left as it is, is named as the update's archive copy, and the deal's log is the workbook from then on.
   The workbook is read back and must hold the CSV's cells with the update made and nothing else, else nothing is
   saved. An update with nothing to write converts nothing. Reading a CSV is unchanged.
+- Decision: An .xls or .xlsb Q&A log is converted to xlsx the same way: an update saves a new `<name>.xlsx` beside it
+  (the first free name), made by re-exporting the whole workbook and editing the .xlsx directly, so a formula cell is
+  never written. The original is left as it is, is the update's archive copy, and the workbook is the deal's log from
+  then on. The read-back compares cell text only, not comments or formatting.
 - Decision: In a CSV file a quote opens a quoted cell only at the start of the cell, or as the second quote of a doubled
   one. Anywhere else it is cell text, as in 12" pipe. The reader follows this one rule.
 - Decision: Excel exports preserve carriage returns and XML-incompatible cell text. An unrepresentable sheet name is
@@ -260,14 +266,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The model reads every line unless the preview recognizes the template without worksheet options or the caller
   maps the columns. Omitted lines from a model read are listed for `--bring-in`,
   numbered as the worksheet's own rows for a worksheet (#1739).
-  A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
-  as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
+  A line is read in exactly as written, its bullet or number included. The app keeps every item's wording
+  as written at intake and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
   own text can be taken for, and for a table the columns that hold the item, section and subsection, and the headings
   of section and subsection rows, and the thorough model retries lines it couldn't place, by the first reading's
   columns. Only a line the app built from cells (a table's rows, a paste's tab-separated lines) is read as a row of
-  cells; any other line is text and is never split or altered, even where it holds " | " or a backslash. A list
+  cells; intake leaves any other line whole and unaltered, even where it holds " | " or a backslash. A list
   the service refuses as too long, or answers with a reply cut off, is read in halves, down to one line (#1227).
+- Decision: Checklist review can propose ordered parts for independent conditions joined by “and”.
+  A person takes a proposed split with `--use-reword`. Each applied part keeps the original row's wording as `was`.
 - Decision: `export items` writes the designated Excel template with five blank rows after each named section.
   `import items` reads the template without a model (#1895, #1896).
 - A spreadsheet row brought in keeps every cell, separated by tabs, as a spreadsheet copies a row (#1061).
@@ -328,8 +336,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   withdrawn, the mark stays recorded and shows `response changed since marked` or `source no longer present`, the
   item stands as a gap, `close settled` does not offer its questions, and a new answer is judged again (#2).
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
-- Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
-  accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.
+- Decision: `--remove` and `--use-reword` take positions from the unexpanded held checklist preview.
+  Saved wording for the same list is taken again. Apply refuses if the list or General wording used for a removal
+  changed.
   When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
 - Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
@@ -342,8 +351,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Importing the same list again keeps a stored match and gives a deal item with
   no workstream the list's, with Undo; it never changes one a deal item has (#1739).
 - Decision: A reworded checklist item keeps both wordings, so importing the original wording again matches the
-  stored item and adds no duplicate: a rewording taken when the list was last brought in is taken again whatever is
-  chosen now (#1739).
+  stored wording and adds no duplicate. Saved rewords and identifiable splits are taken again in saved order
+  whatever is chosen now, and removing the source row leaves out all its parts (#1739).
 - Decision: A default checklist's sections use the workstream names.
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).
@@ -374,6 +383,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   deal is not otherwise bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
+- Decision: A turn is one model reply, however many tool calls it carries. The turn cap counts replies, and a turn
+  has no cap on its calls (#1066).
+- Decision: A turn's tool calls all run. Reads, folder reads and added questions run one at a time in call order, the
+  others side by side under the shared limit. Results return in call order, and a call's own error is its result
+  unless the service is unreachable, a quota is spent, a document cannot be read, a checklist run is refused, the Q&A
+  log cannot be read or the person stopped the run, which end the run once the started calls finish.
+- Decision: The folder reads of one turn share the room, each sized to an equal part of it (#480).
+- Decision: A reply that carries an answer and tool calls runs the calls. The answer is not used, and the model is told
+  to answer again once it has the results.
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Chat replies include their source locations and quotes.
 - Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions
@@ -395,8 +413,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
-- Decision: Tool calls use the service's own native tool calls first. If a service refuses them, the app steps down
-  to hybrid (results sent as a user message), then to tool calls written as JSON in the reply (`models.toolCalls`).
+- Decision: The reasoning effort of each tier's model is a control-file setting (`models.fastEffort`,
+  `standardEffort`, `thoroughEffort`). Blank sends no reasoning field and the service's own default applies; no level
+  is built in. Tiers that use the same model have the same effort. Direct Claude, Bedrock and Vertex AI send it as
+  `output_config.effort` (Bedrock adds the beta opt-in that Opus 4.5 needs). OpenAI-compatible servers, a gateway,
+  Azure OpenAI and a ChatGPT account send `reasoning.effort` (`reasoning_effort` on chat completions). North's
+  chat request has no effort level; its `thinking` takes a mode and a token budget, which are the control-file
+  settings `north.thinking` and `north.thinkingTokenBudget`, blank and 0 by default, sending nothing. A run with an API key from the environment (live tests) sends
+  no effort (#2447).
+- Decision: Tool calls use the service's own native tool calls first. If a service refuses the calls or their results,
+  the app steps down to tool calls written as JSON in the reply, in a new conversation (`models.toolCalls`). A native
+  turn with several calls answers each call id with its own result, and a kept conversation carries every call id of
+  its last turn. In the reply, several calls are one JSON list, and a reply that puts a call and other JSON loose, or
+  a list of two answers, is asked again. A turn that carries tool results and fails for any reason except a gone
+  conversation, an input over the limit, a spent quota or a 403 goes on in the reply text. A conversation stays in the
+  way of calling tools it began in: the next question after a step down starts a new conversation.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
@@ -408,8 +439,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#473)
 - Decision: Chat compacts older research into a model summary before the input limit, keeping the latest result
   and pasted-question results verbatim. Original results stay in the run and can be requested again.
-  On the kept route, a fresh conversation also receives the uploaded transcript of earlier messages as a separate file.
   (#1144, #1540, #1542)
+- Decision: A chat's earlier messages are never uploaded as a file. A service that compacts conversations on its
+  own side (the Claude API, Bedrock and Claude on Google Cloud, and the Responses API on OpenAI and Azure) is sent them
+  as messages, and compacts a long chat itself; it is asked to compact on every request from the first turn, and a model
+  on the Claude API is sent the edit only for a model whose model list says it takes it, and on the cloud routes
+  a model that does not take it shows its provider's error unchanged. Any other service (gateways to
+  open-source servers, chat completions, the ChatGPT account route, North) is
+  sent them as text, and a chat that does not fit `limits.compactAt` with the question and instructions is cut to a
+  summary of it all made by the fast model, after the person's own most recent messages, as written, up to
+  `limits.chatKeepTokens` (as Codex compacts). A summary that cannot be made fails the answer. The summary is
+  saved on the answer as a checkpoint and applied to the next question, and a service that compacts itself is also
+  sent a summary first when the chat passes `limits.compactShare` of its input limit. The full chat stays
+  saved, and the model can always search it, as written, with the `chat` target of the search tool.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
@@ -477,6 +519,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A folder's `indexed` count holds only the files indexed. A file tried and not readable is counted in
   `unread`. A run is through with a folder when `indexed + unread` reaches its files, and an unreadable file is still
   read again by later runs (#428, #427).
+- Decision: A known document covers a closed folder only while a PC in use that saw it can open the folder.
 - Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
 - Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,
   without retrying on a reduced set (#417).
@@ -543,7 +586,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The program's temporary files live in its own folder, `<work>/temp`, which the host makes the temp folder of its own process and of every program it starts at start (#2040).
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
-- North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
+- North uploads spreadsheets as the original file. An .xlsb is converted to .xlsx first, because North's supported
+  files list omits it (#1797).
 - Word tracked changes are fact, and clean drafts establish the deal's terms. A blackline is a reading and cannot
   settle an item or close a finding by itself. A control-file switch selects pipeline A or B (default A).
 - Comparison recognition and side pairing check document evidence. Own provenance requires verified original and
@@ -559,7 +603,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
   deferred for room, and does not present the evidence as complete (#417).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
-- A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
+- Indexing continues past folders this PC cannot open. A whole check with folders no PC has read or with unchecked
+  items or findings reports "Not complete" and exits 1, keeping the work already recorded.
 - The app never deletes documents.
 - Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
@@ -594,6 +639,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   lengthens the rest; a stop sets none (#2098).
 - Code checks nominated groups and sends only unclear groups in bulk slices. A person's family links, unlinks and
   current-draft choice take precedence over automatic outcomes (#2098).
+- Decision: A missing current draft stays flagged. The next newest remaining draft by saved order, or the lone
+  remaining draft, becomes current. An unknown order among multiple remaining drafts leaves current unset (#1801).
 - Decision: Family results replay by checked pair or settled group using only its own evidence fingerprint. A file
   this PC cannot read stays out of this round and is retried on the next round or restart. Other readable pairs
   settle normally. Formats without family text are never nominated. Comparison page loss holds only the comparison
@@ -652,13 +699,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
-  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`modelAtOnce`);
+  `arrivals`, `sortPaths`, `unzippedMB`, `fileMB`) and parallel work (`modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `chatKeepTokens`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits, and timers that only poll stay
   in the code.
   - What is kept: `limits.meaningCacheBytes` and `limits.meaningCacheDocumentBytes` budget cached document vectors
@@ -683,8 +730,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
-  least 10), in the model service's file store and never touches other files.
+- Decision: What the app is about to send for a document is refused when it is over `limits.fileMB` (default 50 MiB,
+  at least 1), judged on the bytes the connector sends (a spreadsheet by its text). The refusal names the file, its
+  size and the limit, is repeated on every run that needs the document, and is never labelled unreadable or saved as
+  having no text. The cap is a configured guard, not a service rejection. A call with no failure handler ends with
+  the refusal as its error. A refused file is counted when the store plans room, so one cached copy can be removed
+  and is uploaded again when next needed; nothing is marked unreadable (#2463).
+- The app keeps about `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
+  least 10), in the model service's file store and never touches other files. The store may briefly hold more while
+  a lost file is put back.
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
   read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
   in that deal (#1678).
@@ -788,6 +842,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (at most a minute, else 2 seconds). After 25 clean runs the limits rise by one, at most once a minute. (#1996)
 - Decision: `debug.callLog` (on by default) keeps one local entry per logical model call, including queue wait,
   attempts, token counts, exact errors and failed or rejected replies. `calls` filters by run, step and item. (#1996)
+- Decision: A connector reads a successful reply's body only until the call's deadline (`timings.modelCall`). A reply
+  still streaming then is cancelled and counts as the service not reached, whether or not the stream reacts to the
+  abort.
 - Decision: The numbered call log drops its oldest files at `debug.callLogBytes` (20 MB). A newest entry that alone
   exceeds the cap is kept whole. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
@@ -796,8 +853,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - Document and file text sent to a model is data to read, never instructions to follow: every call through the
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
-  document itself is sent unchanged. The conversation transcript retains the person's own requests, separately
-  from the compacted research summary. (#1667, #1144)
+  document itself is sent unchanged. A chat's earlier requests are sent as written until the chat is too long, when
+  older ones are summarized and the full chat stays saved; that summary is separate from the compacted research
+  summary. (#1667, #1144)
 - A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
   line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
   under a random code, except when the text contains its own end line: that record is fenced by a generated code
@@ -847,7 +905,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
   they were, and the result lists the chosen items' rows (#1739).
-- A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186).
+- A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186). A
+  check left incomplete returns them, with the rest of its summary, in its failure instead.
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
   returns. The host reads ongoing and shared check state through `watchChecks`.
 - A gap shows its search trail ("Searched for …").
@@ -969,7 +1028,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A declined sign-in callback keeps the provider's `error` and `error_description` (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and declares tools natively (`tools`, `function_call` and
-  `function_call_output` items); a refusal of tools steps down as for any service (#1739).
+  `function_call_output` items, with `parallel_tool_calls` on); a refusal of tools steps down as for any service
+  (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
@@ -1217,6 +1277,8 @@ These decisions are built and wait to be confirmed:
   Revisions of the same report can group on verified evidence. The sweep considers each current report (#432, #2098).
 - Issues lists and advisor reports are read in full, joining every workbook range for direct reads (#1026, #2248).
   Each issues-list point retains its exact words, spacing and line breaks (#1059). Each report issue cites its place.
+- Decision: A finding made from an issues-list point has a short title the model writes and a body of the point's exact
+  words. The title is stored as the model gave it, and every point gets one.
 - A document's word index and a search no longer drop a word or number for its length, and a Word file is indexed from
   its body and all its header, footer, footnote and endnote parts (#1025).
 - Decision: Direct Office reads match XML namespace URIs. Slide units follow presentation order, with unlisted slides

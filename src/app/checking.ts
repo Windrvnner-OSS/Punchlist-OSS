@@ -5,7 +5,7 @@
  * For several peers, the summary gives the count and `who` contains their names.
  */
 import { SERVICE } from '../control';
-import type { CheckState, CheckSummary, Someone, UnreadFolder } from '../ports';
+import type { CheckState, CheckSummary, Someone } from '../ports';
 import type { Store } from './store';
 
 const WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
@@ -57,47 +57,52 @@ export function checkingSays(c: CheckState['checking'] | undefined, deep = false
 
 export const CHECK_UNFINISHED = 'The check did not finish. Findings already marked stay marked';
 
-type CheckOutcome = Omit<CheckSummary, 'unread'> & {
-  unread?: string[];
-  unreadFolders?: Pick<UnreadFolder, 'id' | 'path'>[];
-};
+function checkCounts({ toReassess, newFindings }: CheckSummary): string {
+  const bits = [toReassess ? `${toReassess} to update` : 'nothing to update'];
+  if (newFindings) bits.push(`${newFindings} new ${newFindings === 1 ? 'finding' : 'findings'}`);
+  return bits.join(', ');
+}
 
-export function checkOutcome({ unread, ...summary }: CheckSummary): CheckOutcome {
-  if (!unread) return summary;
-  const paths = unread.map(({ noticePath }) => noticePath);
-  const unreadFolders = unread.map(({ id, path }) => ({ id, path }));
-  return { ...summary, unread: paths, unreadFolders };
+function uncheckedWork(unchecked: CheckSummary['unchecked']): string {
+  if (!unchecked) return '';
+  const omitted: string[] = [];
+  if (unchecked.items > 0) {
+    omitted.push(`${unchecked.items} checklist ${unchecked.items === 1 ? 'item' : 'items'}`);
+  }
+  if (unchecked.findings > 0) {
+    omitted.push(`${unchecked.findings} ${unchecked.findings === 1 ? 'finding' : 'findings'}`);
+  }
+  return omitted.join(' and ');
+}
+
+/** The incomplete check message used by the action and the unread-folder toast. */
+export function incompleteCheckMessage(summary: CheckSummary): string | undefined {
+  const unread = summary.unread ?? [];
+  const omitted = uncheckedWork(summary.unchecked);
+  if (!unread.length && !omitted) return undefined;
+  const counts = checkCounts(summary);
+  if (!unread.length) return `Not complete: ${omitted} could not be checked: ${counts}`;
+  const shown = unread.slice(0, 5).map(({ noticePath }) => noticePath);
+  const names = unread.length > 5 ? `${shown.join(', ')} and ${unread.length - 5} more` : listOf(shown);
+  const these = `the folder${unread.length > 1 ? 's' : ''} ${names}`;
+  const after = omitted ? `${omitted} could not be checked: ${counts}` : counts;
+  return `Not complete: ${these} could not be opened. ${after[0].toUpperCase()}${after.slice(1)}`;
 }
 
 export function showCheckSummary(store: Pick<Store, 'toast'>, summary: CheckSummary) {
-  const { toReassess, newFindings, unchecked, unread = [] } = summary;
-  const bits = [toReassess ? `${toReassess} to update` : 'nothing to update'];
-  if (newFindings) bits.push(`${newFindings} new ${newFindings === 1 ? 'finding' : 'findings'}`);
-  const omitted: string[] = [];
-  if (unchecked?.items) omitted.push(`${unchecked.items} checklist ${unchecked.items === 1 ? 'item' : 'items'}`);
-  if (unchecked?.findings) {
-    omitted.push(`${unchecked.findings} ${unchecked.findings === 1 ? 'finding' : 'findings'}`);
-  }
-  const counts = bits.join(', ');
+  const unread = summary.unread ?? [];
   if (unread.length) {
-    unreadCheckNotice(store, unread.map(({ noticePath }) => noticePath), omitted, counts);
+    const own = unread[0].noticePath.split('/').pop()!;
+    const multiple = unread.length > 1;
+    const folders = multiple ? `${unread.length} folders` : own;
+    store.toast(`Not complete · ${folders} could not be opened`, 'warn', undefined, false,
+      incompleteCheckMessage(summary), multiple ? undefined : own);
     return;
   }
-  const text = omitted.length
-    ? `Checked, except ${omitted.join(' and ')} that could not be checked: ${counts}`
+  const omitted = uncheckedWork(summary.unchecked);
+  const counts = checkCounts(summary);
+  const text = omitted
+    ? `Checked, except ${omitted} that could not be checked: ${counts}`
     : `Checklist and findings checked: ${counts}`;
-  store.toast(text, omitted.length ? 'warn' : 'done');
-}
-
-function unreadCheckNotice(store: Pick<Store, 'toast'>, unread: string[], omitted: string[], counts: string) {
-  const shown = unread.slice(0, 5);
-  const names = unread.length > 5 ? `${shown.join(', ')} and ${unread.length - 5} more` : listOf(shown);
-  const after = omitted.length ? `${omitted.join(' and ')} could not be checked: ${counts}` : counts;
-  const own = unread[0].split('/').pop()!;
-  const multiple = unread.length > 1;
-  const folders = multiple ? `${unread.length} folders` : own;
-  const these = `the folder${multiple ? 's' : ''} ${names}`;
-  const whole = `Not complete: ${these} could not be opened. ${after[0].toUpperCase()}${after.slice(1)}`;
-  store.toast(`Not complete · ${folders} could not be opened`, 'warn', undefined, false, whole,
-    multiple ? undefined : own);
+  store.toast(text, omitted ? 'warn' : 'done');
 }

@@ -5,33 +5,35 @@
  *
  * Tool results stay in an ordered run ledger. Before each turn, a shared budget step counts the complete request or
  * the kept conversation plus its next message. Compaction summarizes older research and starts a fresh conversation.
- * The newest result and pasted-question results stay verbatim. The conversation transcript is kept separately.
+ * The newest result and pasted-question results stay verbatim. The chat's earlier messages are kept separately.
  *
  * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
- * Tools are called natively by default, stepping down to hybrid and then to JSON blocks in the reply, with the same
+ * A turn is one model reply and may carry several tool calls (agentCalls.ts): every call runs, the ones that write
+ * shared run state one at a time in call order, the others side by side, and results go back in call order.
+ * Tools are called natively by default, stepping down to JSON blocks in the reply, with the same
  * evidence checks in each mode.
  */
 import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
 import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
-import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
+import { NOT_STARTED_TOOL, callsProblem, recordCalls, runTurn, turnOf, type CallOutput } from './agentCalls';
+import { STOPPED_TOOL } from './agentStop';
 import { noted } from '../ports/errorNotes';
-import { toolCall } from './agentLedger';
 import { answerProblem } from './quoteCheck';
 import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
 import { causeOf, isEmptyReply, notRead, quotaResult } from './aiFailure';
 import { isStopCut } from './stopCut';
-import type { MemoryChange, ModelThread, Research } from '../ports';
+import type { ChatSummary, MemoryChange, ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
 import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
 import { control, SERVICE } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
-import { agentLimits, codeOf, namedTool, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
+import { agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
 import { AgentRun, UnreadQaLog } from './agentRun';
 import { readAgentDocuments } from './agentWorkbookRead';
@@ -40,7 +42,7 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, promptTail, toolSpecs, unknownChatTool } from './agentPrompts';
+import { inlineTools, nativeTools, promptTail, toolLoopRules, toolSpecs, unknownChatTool } from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
@@ -59,6 +61,8 @@ type Answered = {
   read: { docs: number; of: number };
   research: Research;
   thread?: ModelThread;
+  /** the summary of the chat's older messages this answer was given with, to be kept with it */
+  summary?: ChatSummary;
   /** the action the model offers under its answer, as it gave it: the app checks it (app/answerOffer.ts) */
   offer?: unknown;
   /** the question ids that stand on a line of their own in the answer's text, in order, as the model wrote them */
@@ -71,9 +75,13 @@ type Answered = {
 /** the agent's limits, its options with their defaults */
 type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 
-const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
-const replyShape = (idsOnly: boolean) =>
-  `{"tool": …} or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
+/** the tools that write the run's shared state (read attachment, folder memory, pasted questions): one at a time */
+const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', 'folder', 'add_questions', memoryToolSpec.name]);
+
+const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'chat', 'all'];
+export const replyShape = (idsOnly: boolean) =>
+  `{"tool": …}, a list [{"tool": …}, …] or ` +
+  `{"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
 /** the fields a turn's reply is read for */
 const REPLY_KEYS = ['tool', 'text'];
 
@@ -151,10 +159,16 @@ class Answering {
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
     const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook, !!memory);
-    const instructions = Buffer.byteLength(tools + kit.rules + DATA_RULE);
-    const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
-    const chars = Math.max(0, (limit - instructions - context) / 2);
-    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
+    const instructions = Buffer.byteLength(tools + toolLoopRules(kit.rules) + DATA_RULE);
+    const asked = Buffer.byteLength(`${question.about ?? ''}${question.message}`);
+    const earlier = () => question.history
+      ? Buffer.byteLength(question.history) : this.conversation.earlierBytes(limit);
+    // read when a page is made: summarizing the chat frees what it held
+    const pages = {
+      width, searchPage, limit,
+      get chars() { return Math.max(0, (limit - instructions - asked - earlier()) / 2); },
+    };
+    this.run = new AgentRun(kit, question, progress, pages);
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();
     this.folders = new FolderReader(this.run, folderMemory, limits);
@@ -232,19 +246,18 @@ class Answering {
 
   private async handleTurnReply(reply: Record<string, unknown>, ending?: AnswerEnding) {
     const { run } = this;
-    const tool = namedTool(reply);
-    if (this.answerBeforeCorrection && (tool || !renderUnitParagraphs(readUnits(reply.text).units).length)) {
+    const turn = turnOf(reply);
+    const answer = turn.answer ?? reply;
+    const calls = turn.calls.length > 0;
+    if (this.answerBeforeCorrection && (calls || !renderUnitParagraphs(readUnits(answer.text).units).length)) {
       return this.answerBeforeCorrection.finish();
     }
-    if (!tool || ending) return this.answered(reply, ending);
-    if (modelStrings(reply, 'notes').length) run.notes = modelStrings(reply, 'notes').join(' ');
-    const result = await inToolScope(run, () => this.usedTool(tool, reply)).catch((error: unknown) => {
-      if (!stoppedBy(run, error)) throw error;
-      noted(error, 'stopping chat research');
-      return STOPPED_TOOL;
-    });
-    const { text, isError } = typeof result === 'string' ? { text: result, isError: undefined } : result;
-    run.addToolResult(toolCall(tool, reply), text, tool === 'add_questions' && !!this.question.pasted, isError);
+    if (!calls || ending) return this.answered(answer, ending);
+    const notes = turn.notes;
+    if (notes) run.notes = notes;
+    const pinned = (tool: string) => tool === 'add_questions' && !!this.question.pasted;
+    await runTurn(run, turn, (tool, call) => this.usedTool(tool, call), ONE_AT_A_TIME,
+      (items) => recordCalls(run, this.failures, items, pinned));
     return null;
   }
 
@@ -277,6 +290,7 @@ class Answering {
     turnNumber: number, last: boolean, files: string[], listing: string, preparation: Preparation,
   ): Turn {
     const { kit } = this;
+    const { width } = this.limits;
     const adding = !!this.question.pasted;
     const docLine = (s: Sent) => this.run.docLine(s);
     this.run.prepareTurn(preparation, docLine);
@@ -297,15 +311,13 @@ class Answering {
       turnLine,
       resumeReminder: memory && turnNumber === 1 && !last ? ` ${MEMORY_INSTRUCTIONS}` : undefined,
       docLine,
-      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer, workbook, memory)}\n\n`
-        + kit.rules,
+      system: `${inlineTools(width, adding, kit.requireSearchAnswer, workbook, memory)}\n\n`
+        + toolLoopRules(kit.rules),
       native: nativeTools(adding, kit.requireSearchAnswer, memory),
-      specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, workbook, memory),
+      specs: toolSpecs(width, adding, kit.requireSearchAnswer, workbook, memory),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
-      // Memory arguments can quote historical references that the agent has not opened in this run.
-      unusable: (text, reply) =>
-        memory && !last && namedTool(reply) === memoryToolSpec.name ? false : this.namesUngiven(text),
+      unusable: (text, reply) => this.namesUngiven(text, reply ?? null),
     };
   }
 
@@ -314,31 +326,29 @@ class Answering {
    * #1665), or false: a document or question id it was not shown, or a citation of a document it did not open.
    * One it opened that is gone since counts as opened: `fit` drops its citation.
    */
-  private namesUngiven(text: string): string | false {
+  private namesUngiven(text: string, reply: Record<string, unknown> | null): string | false {
     const { kit, run } = this;
+    const shape = callsProblem(text, reply);
+    if (shape) return shape;
     const prepared = this.turnNow?.preparation;
     const check = docsUnusable(
       run.opened, run.spansDeals, REPLY_KEYS, kit.where, [...run.questionsShown],
       run.gone, run.keptListedHandles(prepared),
     );
-    return check(run.textForIdCheck(text, REPLY_KEYS, prepared));
+    return check(run.textForIdCheck(text, REPLY_KEYS, prepared, !!this.memory));
   }
 
-  /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
+  /** the turn's whole prompt; `history`: with the conversation's earlier messages */
   private prompt(
     history: boolean, listing: string, turnLine: string, docLine: (s: Sent) => string,
     research = this.run.ledger.numbered(),
   ): string {
     const { question, run } = this;
-    const transcript = this.conversation.transcript;
+    const earlier = history ? question.history || this.conversation.earlierPrompt() : '';
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
     return [
       question.about ? `${question.about}\n` : '',
-      history && question.history ? `Earlier in this conversation:\n${question.history}\n\n` : '',
-      history && transcript
-        ? 'The whole conversation so far is in the attached transcript: search it when the question refers to '
-          + 'something said earlier.\n\n'
-        : '',
+      earlier ? `Earlier in this conversation:\n${earlier}\n\n` : '',
       `Question: ${question.message}\n\n`,
       promptTail(run, { docLine, listing, showListing: listing !== '', research, turnLine }),
     ].join('');
@@ -368,18 +378,15 @@ class Answering {
     return rows.map((q) => ({ id: q.id, text: q.text ?? '', askedBy: q.askedBy ?? '', n: q.n ?? null }));
   }
 
-  /** the tool used, and a note to the model when its call was declined for the second time */
-  private async usedTool(tool: string, reply: Record<string, unknown>) {
+  /** the tool used, or declined when the Q&A search alone is allowed (the declined call is counted by the loop) */
+  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<CallOutput> {
     const outsidePool = this.kit.gapSearch && (tool !== 'search' || reply.what !== 'qa');
-    const found = outsidePool ? this.run.refuse('Use the Q&A search: set "what" to "qa".')
-      : await this.useTool(tool, reply);
-    const declined = this.run.takeRefused();
-    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
+    return outsidePool ? this.run.refuse('Use the Q&A search: set "what" to "qa".') : this.useTool(tool, reply);
   }
 
   /** the tool the main session asked for, used; what it found, for the next turn */
-  private async useTool(tool: string, reply: Record<string, unknown>) {
-    if (this.stopped) return 'The person stopped the research before this tool was used.';
+  private async useTool(tool: string, reply: Record<string, unknown>): Promise<CallOutput> {
+    if (this.stopped) return NOT_STARTED_TOOL;
     if (tool === UNREADABLE_CALL) return this.run.refuse(unreadableCall(reply.called));
     if (tool === 'search') {
       const asked = String(reply.what ?? '').trim().toLowerCase().replace(/[^a-z]/g, '');
@@ -463,12 +470,13 @@ class Answering {
     this.showCitedPlaces(fitted.sources);
     const read = { docs: run.touched.size, of: question.deals.reduce((sum, d) => sum + kit.records(d).length, 0) };
     const thread = this.conversation.thread();
+    const summary = this.conversation.checkpoint();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = offered === undefined ? {} : { offer: offerOf(offered, numbers) };
     return ok({
       ending, text: chatTextWithOmissions(fitted.text, this.given, run.touched),
       sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
-      ...(thread ? { thread } : {}), ...offer,
+      ...(thread ? { thread } : {}), ...(summary ? { summary } : {}), ...offer,
       ...this.takenQuestions(),
     });
   }

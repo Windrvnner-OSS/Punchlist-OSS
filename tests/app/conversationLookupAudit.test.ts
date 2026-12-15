@@ -12,6 +12,7 @@ const logicalIdSites = [
   'app/conversationIntake.ts',
   'app/conversationMessage.ts',
   'app/suggestedQuestion.ts',
+  'backend/chatSummary.ts',
   'backend/conversationReplay.ts',
 ];
 

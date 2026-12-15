@@ -29,7 +29,7 @@ function scriptCheck(mode: ToolMode, replies: Record<string, unknown>[], asked: 
   };
 }
 
-it.each<ToolMode>(['inline', 'native', 'hybrid'])('checks with memory in %s mode', async (mode) => {
+it.each<ToolMode>(['inline', 'native'])('checks with memory in %s mode', async (mode) => {
   const asked: TalkAsk[] = [];
   const { kit } = kitWith(() => null, scriptCheck(mode, [view, read, edit, answerOf(item)], asked));
   const checked = await agent(kit, 4).check(question({ memory }));
@@ -49,7 +49,7 @@ it.each<ToolMode>(['inline', 'native', 'hybrid'])('checks with memory in %s mode
   expect(memory).toEqual([{ topic: 'facility', text }]);
 });
 
-it.each<ToolMode>(['inline', 'native', 'hybrid'])('continues CHECK after SDK errors in %s mode', async (mode) => {
+it.each<ToolMode>(['inline', 'native'])('continues CHECK after SDK errors in %s mode', async (mode) => {
   const asked: TalkAsk[] = [];
   const missing = { ...read, path: '/memories/missing' };
   const queries = ['Credit', ...Array.from({ length: 16 }, (_, i) => `Facility term ${i + 1}`)];

@@ -10,6 +10,7 @@ import { openAiService } from './openai';
 import { cloudClaudeService } from './cloudClaude';
 import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
+import type { TierEfforts } from './modelEffort';
 import { PLAN_ADDRESS } from './chatgptRoute';
 import { control, isCloudProvider, type CloudProvider, type Control, type ModelProvider } from '../control';
 
@@ -59,6 +60,7 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
   const env = o.env ?? process.env;
   const m = c.models;
   const tiers = { fast: m.fast, standard: m.standard, thorough: m.thorough };
+  const efforts = { fast: m.fastEffort, standard: m.standardEffort, thorough: m.thoroughEffort };
   if (isCloudProvider(service)) return cloudModelService(service, o, c);
   if (service === 'north') {
     if (!o.token) throw new Error('The model service needs a sign-in token holder');
@@ -66,7 +68,8 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
       service: northService({
         address: o.address || m.address, fetch: o.fetch, token: o.token,
         models: tiers,
-        hostedTools: c.north.hostedTools, convert: o.convert, timeoutMs: c.timings.modelCall,
+        hostedTools: c.north.hostedTools, thinking: northThinking(c.north),
+        convert: o.convert, timeoutMs: c.timings.modelCall,
       }),
     };
   }
@@ -75,7 +78,7 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
     return {
       service: openAiService({
         base: o.address || m.address, fetch: o.fetch, api: m.api, key: o.token,
-        models: tiers,
+        models: tiers, efforts,
         convert: o.convert, timeoutMs: c.timings.modelCall,
       }),
     };
@@ -83,27 +86,44 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
   const key = o.token ?? envKey(env);
   if (key) {
     // a signed-in person gets each tier's own model; only the env-key live run is light
-    const models = o.token ? tiers : liveModels(env, tiers);
-    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, models }) };
+    const tiered = signedInTiers(o.token, env, tiers, efforts);
+    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, ...tiered }) };
   }
   // the stand-in names nobody, so the person shown is the PC's signed-in user (no guessed identities)
   return { service: new StandInService(() => '', '') };
 }
 
+/** A signed-in person's tiers and efforts as set; the env-key live run uses its light models and no effort. */
+function signedInTiers(
+  token: unknown, env: NodeJS.ProcessEnv, tiers: Parameters<typeof liveModels>[1], efforts: TierEfforts,
+) {
+  return token ? { models: tiers, efforts } : { models: liveModels(env, tiers), efforts: undefined };
+}
+
+/** North's thinking settings as the service takes them: blank and 0 mean none */
+const northThinking = (north: Control['north']) => ({
+  ...(north.thinking ? { type: north.thinking } : {}),
+  ...(north.thinkingTokenBudget ? { tokenBudget: north.thinkingTokenBudget } : {}),
+});
+
 function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control) {
   if (!o.token) throw new Error('The model service needs a sign-in token holder');
   const models = { fast: c.models.fast, standard: c.models.standard, thorough: c.models.thorough };
   const address = o.address || (provider === 'chatgpt' ? PLAN_ADDRESS : c.models.address);
+  const { fastEffort: fast, standardEffort: standard, thoroughEffort: thorough } = c.models;
+  const efforts = { fast, standard, thorough };
   const options = { models, key: o.token, convert: o.convert, fetch: o.fetch };
   if (provider === 'gateway' || provider === 'azure' || provider === 'chatgpt') {
     const api = provider === 'gateway' ? c.models.api : 'responses';
     return {
-      service: openAiService({ ...options, base: address, route: provider, api, timeoutMs: c.timings.modelCall }),
+      service: openAiService({
+        ...options, efforts, base: address, route: provider, api, timeoutMs: c.timings.modelCall,
+      }),
     };
   }
   const route = provider === 'bedrock' ? { provider, region: c.bedrock.region } as const : { provider } as const;
   const probeModel = provider === 'bedrock' ? c.bedrock.probeModel : undefined;
   return {
-    service: cloudClaudeService({ ...options, route, address, probeModel }),
+    service: cloudClaudeService({ ...options, route, address, probeModel, efforts }),
   };
 }

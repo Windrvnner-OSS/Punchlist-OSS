@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { cleanDrafts } from '../../src/backend/blacklines';
 import { documentJournal } from '../../src/backend/documentJournal';
 import { familyRound, familyViews } from '../../src/backend/familyRound';
+import { familyLinkId } from '../../src/domain/familyLink';
 import { Mem } from '../adapters/memRepo';
 
 const tracked = new Set(['W', 'X', 'P']);
@@ -566,4 +567,44 @@ it('keeps a changed-pages Word comparison pending while its page conversion fail
   expect(result.outcomes.flatMap(({ comparisons }) => comparisons)).toEqual([
     { candidate: 'P', scope: 'partial', original: 'E', clean: null },
   ]);
+});
+
+it.each([
+  { missing: 'W', linked: false, current: 'B', flags: [false, true, false] },
+  { missing: 'B', linked: true, current: 'W', flags: [false, false, true] },
+])('uses checked order with missing draft $missing and linked=$linked', async (scenario) => {
+  const { missing, linked, current, flags } = scenario;
+  const { evidenceOf } = await import('../../src/backend/familyEvidence');
+  const { cleanFamilyDecision, readFamilyPairs } = await import('../../src/backend/familySettlement');
+  const { applyComparisons } = await import('../../src/backend/familyComparisons');
+  const { families } = await import('../../src/backend/families');
+  const evidence = ['A', 'B', 'W'].map((docId, index) => {
+    const name = fileNames[docId];
+    const stated = { version: { page: 1, quote: 'Edition ' + (index + 1) } };
+    return evidenceOf({ docId, name, rel: name, hash: docId, folder: 'Room', size: 1, stated },
+      { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!;
+  });
+  const checked = await readFamilyPairs(evidence, [['A', 'B'], ['B', 'W']], {
+    text: async (id) => ({ text: texts[id].join(' '), pages: texts[id] }),
+    markup: async () => null,
+  });
+  const prior = cleanFamilyDecision([['A'], ['B']], 'B', [['A', 'B']]);
+  const result = applyComparisons([{
+    read: checked[1][1], original: 'B', clean: null, scope: 'full', signature: 'verified', mayBackLatest: true,
+  }], [prior], checked);
+  expect(result.families[0].latestVersionId).toBe('W');
+  const docs = evidence.map(({ docId, name }) => ({ docId, path: name, gone: docId === missing }));
+  const dealId = 'd_00000000000000000000000000';
+  const at = '2026-01-01T00:00:00.000Z';
+  const links = linked ? docs.map(({ docId }) => ({
+    link: {
+      id: familyLinkId(dealId, docId), docId, dealId, rev: 1, createdAt: at, updatedAt: at,
+      mode: 'linked' as const, family: 'agreement', current: docId === 'B',
+    },
+    inConflict: false,
+  })) : [];
+  const [family] = families(docs, links, result.families);
+  expect(family.latestVersionId).toBe(current);
+  expect(family.drafts.map(({ current }) => current)).toEqual(flags);
+  expect(result.families[0].order).toEqual(expect.arrayContaining([['A', 'B'], ['A', 'W'], ['B', 'W']]));
 });

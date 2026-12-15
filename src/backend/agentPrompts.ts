@@ -49,17 +49,25 @@ export function promptTail(
 
 const ROLE = 'You are researching a question about a deal from its data room, its findings and its Q&A '
   + 'log. You work in turns.';
-export const DOCUMENT_JSON_RULE = 'Answer only from the documents you are given. '
-  + 'Reply with one JSON object and nothing else.';
+const ONE_OBJECT_RULE = 'Reply with one JSON object and nothing else.';
+export const DOCUMENT_JSON_RULE = `Answer only from the documents you are given. ${ONE_OBJECT_RULE}`;
+/**
+ * The rules of a tool loop's system prompt: a turn may send a list of calls (or native calls), so the one-object
+ * sentence is left to the tool text, which says how a turn is answered.
+ */
+export const toolLoopRules = (rules: string): string => rules.replace(` ${ONE_OBJECT_RULE}`, '');
 export const DOCUMENT_CITATION_RULE = 'Never cite a document you were not given.';
 const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. '
   + 'Name a question of the Q&A log only as "response <id>", with the id its row is shown by. '
   + 'Each source names its document, page or cell, and a verbatim quote.';
 const SEARCH_HELP = 'Use search when you need evidence from the deal. Describe what you want to find. '
   + 'A helper reads a page of ranked documents and returns passages with document and page. '
-  + '"findings" and "qa" search the deal’s findings and its questions and responses. '
+  + '"findings" and "qa" search the deal’s findings and its questions and responses; "chat" searches the earlier '
+  + 'messages of this conversation, which are not all shown to you. '
   + 'Use read for a known document id or path. Try different wording when a search finds nothing useful. '
   + 'Results come a page at a time: give "page" for the next one.';
+/** what a search can be of; "chat" is the conversation's own earlier messages, and is never part of "all" */
+const SEARCH_TARGETS = ['documents', 'findings', 'qa', 'chat', 'all'];
 const readHelp = (width: number, workbooks: boolean) =>
   `Have up to ${width} documents attached to your next turn, by id or by path, so `
   + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.'
@@ -83,9 +91,10 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
 export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true, memory = false) => [
-  `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
-  '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
-    + '"page": 1, "notes": "what you have learned so far, with document and page"}',
+  `${ROLE} Each turn, reply with JSON and nothing else: one of these objects, or a list of the tool calls below, `
+    + 'which all run together. Send the answer on its own.',
+  `{"tool": "search", "what": ${SEARCH_TARGETS.map((what) => `"${what}"`).join(' | ')}, `
+    + '"query": "what you want to find", "page": 1, "notes": "what you have learned so far, with document and page"}',
   `  ${SEARCH_HELP}`,
   '{"tool": "read", "docs": ["a document\'s id", "or its path"], "notes": "…"}',
   `  ${readHelp(width, workbooks)}`,
@@ -105,7 +114,7 @@ export const inlineTools = (width: number, adding = false, idsOnly = false, work
   `  Your answer, once you have what you need. ${CITE_RULE} ${idsOnly ? '' : UNIT_RULE}`
     + ` "offer" is optional. ${OFFER_HELP}`,
   '"notes" carry what you have learned from one turn to the next: only your notes and the results listed below are '
-    + 'kept.',
+    + 'kept. Give notes once a turn, on any call.',
 ].join('\n');
 
 function toolNames(adding: boolean, memory: boolean): string[] {
@@ -121,12 +130,13 @@ export function unknownChatTool(tool: string, adding: boolean, memory: boolean):
   return `There is no tool:\n${asData(tool)}\nUse ${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1)}, or answer.`;
 }
 
-/** the same tools, called natively (`native` and `hybrid`): the model calls one each turn */
+/** the same tools, called natively (`native`): the model calls one or more each turn */
 export const nativeTools = (adding = false, idsOnly = false, memory = false) => [
-  `${ROLE} Each turn, call one tool: ${toolNames(adding, memory).join(', ')} or answer.`,
+  `${ROLE} Each turn, call one or more tools: ${toolNames(adding, memory).join(', ')} or answer. `
+    + 'Calls in one turn run together. Call answer on its own, once you have what you need.',
   ...(memory ? [MEMORY_INSTRUCTIONS] : []),
   idsOnly ? 'Put the requested ids in the "text" of your answer.' : `${CITE_RULE} ${UNIT_RULE}`,
-  '"notes" carry what you have learned from one turn to the next.',
+  '"notes" carry what you have learned from one turn to the next. Give notes once a turn, on any call.',
 ].join('\n');
 
 /** schema pieces both loops' tools share (#2275): the notes field, a text field and a cited source */
@@ -198,7 +208,7 @@ export const toolSpecs = (
     parameters: {
       type: 'object',
       properties: {
-        what: { type: 'string', enum: ['documents', 'findings', 'qa', 'all'] },
+        what: { type: 'string', enum: SEARCH_TARGETS },
         query: text('What you want to find.'),
         page: { type: 'integer', minimum: 1, description: 'Which page of the results: 1 if left out.' },
         notes,

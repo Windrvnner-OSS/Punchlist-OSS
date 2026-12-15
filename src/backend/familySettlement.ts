@@ -5,7 +5,7 @@ import type { ChangeList } from './convert';
 import type { FamilyDecision } from './families';
 import type { Evidence } from './familyEvidence';
 import { revisionGroups } from './familyGroups';
-import { familyOrder, strongOrders, versionSequence } from './familyOrder';
+import { familyOrder, strongOrders, versionSequence, type VersionOrder } from './familyOrder';
 import { candidatePairKey, type MeaningCandidatePair } from './meaningSearch';
 import { WORD_OLD, WORD_XML } from './officeText';
 import type { WholeDocumentText } from './pageText';
@@ -315,13 +315,17 @@ function statesVersionOrder([left, right]: CheckedPair) {
 type Group = {
   versions: Version[];
   latest?: string;
+  order?: VersionOrder;
   status: 'family' | 'unclear';
 };
 
-export function cleanFamilyDecision(versions: readonly Version[], latest?: string): FamilyDecision {
+export function cleanFamilyDecision(
+  versions: readonly Version[], latest?: string, order?: VersionOrder,
+): FamilyDecision {
   return {
     versions: versions.map((renditions) => ({ id: renditions[0], renditions, completeness: 'complete' })),
     ...(latest ? { latestVersionId: latest, lastCompleteVersionId: latest } : {}),
+    ...(order?.length ? { order } : {}),
   };
 }
 
@@ -359,7 +363,8 @@ function settleGroup(
   const witnesses = groupEdges.flat().map(([a, b]) => [a.doc, b.doc] as const);
   const order = familyOrder(members, witnesses, byId);
   const status = settle({ edges: groupEdges, positive, confirmed, order });
-  return { versions: members, status, ...(status === 'family' && order.latest ? { latest: order.latest } : {}) };
+  if (status === 'unclear') return { versions: members, status };
+  return { versions: members, status, latest: order.latest, order: order.order };
 }
 
 // #2098 A failed read cannot join a revision clique .
@@ -399,7 +404,7 @@ export function settleFamilies(
     : revisionGroups(nominated.filter((pair) => positive.has(candidatePairKey(pair))), grouped.versions)
       .map(checkGroup);
   const decisionsForGroups = verified.filter(({ status }) => status === 'family')
-    .map(({ versions, latest }) => cleanFamilyDecision(versions, latest));
+    .map(({ versions, latest, order }) => cleanFamilyDecision(versions, latest, order));
   const groupedIds = new Set(decisionsForGroups.flatMap(({ versions }) => versions.map(({ id }) => id)));
   const renditionDecisions = grouped.versions.filter((ids) => ids.length > 1 && !groupedIds.has(ids[0]))
     .map((ids) => cleanFamilyDecision([ids], ids[0]));

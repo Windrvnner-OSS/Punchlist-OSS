@@ -25,7 +25,7 @@ async function run(mode: ToolMode, replies: object[], scope: object = {}, turns 
   return { answer, calls, turns: converse.mock.calls.map(([request]) => request), repo };
 }
 
-it.each<ToolMode>(['native', 'hybrid', 'inline'])('uses deal memory in the %s chat conversation', async (mode) => {
+it.each<ToolMode>(['native', 'inline'])('uses deal memory in the %s chat conversation', async (mode) => {
   const { answer, calls, turns, repo } = await run(mode, REPLIES);
   expect(answer).toMatchObject({
     ok: true, value: {
@@ -45,7 +45,7 @@ it.each<ToolMode>(['native', 'hybrid', 'inline'])('uses deal memory in the %s ch
   expect(val(await repo.get('deal', 'd1'))?.envelope.data).toMatchObject({ memory: MEMORY });
 });
 
-it.each<ToolMode>(['native', 'hybrid', 'inline'])('returns a memory error and continues in %s', async (mode) => {
+it.each<ToolMode>(['native', 'inline'])('returns a memory error and continues in %s', async (mode) => {
   const missing = { tool: 'memory', command: 'view', path: '/memories/missing' };
   const { answer, calls, turns } = await run(mode, [missing, missing, ...REPLIES]);
   expect(calls[1].prompt).toMatch(/Error: .+missing/);
@@ -54,12 +54,13 @@ it.each<ToolMode>(['native', 'hybrid', 'inline'])('returns a memory error and co
   expect(answer).toMatchObject({ ok: true, value: { memory: [{ topic: 'financing', text: CURRENT }] } });
 });
 
-it('runs one tool per chat turn and returns a result for each native call', async () => {
+it('runs every memory call in a chat turn and returns each native result in order', async () => {
   const { answer, calls, turns } = await run('native', [[REPLIES[0], REPLIES[2]], REPLIES[3]]);
   expect(calls[1].prompt).toContain('/memories/financing');
   expect(turns[1].results).toHaveLength(2);
-  expect(turns[1].results?.[1].text).toBe('Not run: one tool at a time.');
-  expect(val(answer).memory).toBeUndefined();
+  expect(turns[1].results?.[0].text).toContain('/memories/financing');
+  expect(turns[1].results?.[1].text).toContain(CURRENT);
+  expect(val(answer).memory).toEqual([{ topic: 'financing', text: CURRENT }]);
 });
 
 it('can research after its memory turns and still answer within the default turn budget', async () => {

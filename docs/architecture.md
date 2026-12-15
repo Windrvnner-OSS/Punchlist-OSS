@@ -243,10 +243,29 @@ Whole PDFs and files passed by provider file ID go in dedicated attachment parts
 the system rule identifies their contents as data. Names and paths in document listings label sources for citation
 and navigation. The rule treats those labels as data too.
 
-The compacted conversation retains the person's requests. `keepTranscript` explicitly marks the upload for inline
-connectors, and the request identifies the last attachment as the transcript. The rule applies the exception to the
-person's requests in that transcript. Earlier assistant replies are fenced because they can repeat source text.
-Filenames convey no transcript provenance.
+A service with `compaction: 'server'` is sent the chat's earlier messages as separate messages (`earlier`) and
+compacts a long chat itself: the Claude API, Bedrock and Claude on Google Cloud through `context_management`
+(`claudeCompaction.ts`; Bedrock takes the beta in the body, Google Cloud in the `anthropic-beta` header), and the
+Responses API through `compact_threshold` (`responsesCompaction.ts`). The edit rides on every request
+(on the Claude API only for a model the model list says takes it)
+from the first turn, with the app's threshold for the model as its trigger (at most the input limit, and for
+Claude at least `LOWEST_TRIGGER`, the API's 50,000-token floor).
+The app keeps such a conversation until the input limit, so the service gets the request that makes it compact.
+A reply holding a compaction block replaces the messages before it in the next request, as the API documents; a
+block with no summary is ignored and those messages stay.
+Other services are sent the text in the prompt, shortened first when the chat does not fit
+`limits.compactAt` with the question and instructions, as Codex compacts (`codex-rs/core/src/compact.rs`): the fast
+model summarizes the whole chat, the earlier summary among it, and what is sent is the person's own most recent
+messages as written, up to `limits.chatKeepTokens` (four UTF-8 bytes a token; the message that does not fit is cut in the middle
+to what is left), followed by the summary (`chatSummary.ts`,
+`KeptConversation.planEarlier`). A server route is shortened the same way when the chat passes
+`limits.compactShare` of the input limit, or when the request would not otherwise fit the input. The summary is
+saved on the answer as a checkpoint (`summary`: text and the id of the question it was made for), as Open WebUI
+keeps its own, and the next question applies it. A summary request the service refuses as too long is asked again
+without its oldest message. A request that is still too large after that is refused.
+A Claude request holds at most 1,999 earlier messages, the Bedrock request limit less the new question.
+Earlier assistant replies are fenced because they can repeat source text. The search tool's `chat` target is always
+offered and searches the whole saved chat.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
 its target lists first as a shared prefix, followed by the arrivals and question.
@@ -785,8 +804,19 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   stores the model's exact quotes and pages for the version and date written inside the document when present.
   A check or search can continue while descriptions run in the background (#1799).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
-  first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
-  Inline routes cache documents locally.
+  first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default). On
+  a call answered 404 that still sends a file the store has since taken out reads the file again from the source its job
+  noted when it was given the file (`issuedFiles.ts`, `sourceReread.ts`), uploads it again and repeats once
+  (`fileRecovery.ts`), after checking that the sources of the other files it sends are still in their deal. The
+  caller keeps the ids it was given; a later call holding them is answered 404 again and put back from the store's
+  list without another upload. A kept conversation's later turn that sends no files and is
+  refused 404, or a repeat that the conversation refuses for a file again, ends that conversation as lost: the caller
+  carries on in a new conversation with its transcript, where the model asks for a document by id again as it does
+  after any compaction, and a call that sends a lost file puts it back as above. The service does not name the
+  file it lost, so a 404 with another cause also ends the conversation; a 404 with the code the service documents
+  for a missing agent is raised as it is. A copy another PC uploaded is waited for
+  (`ModelService.ready`) before its first use here, and one the service rejected is replaced.
+  Inline routes cache documents locally and refuse one the keeper rotated out as a 404, so the same recovery applies.
 
 ## AI calls
 
@@ -869,7 +899,8 @@ recorded for a later command.
   matches any item in that list. Usage totals continue to come from the
   separate usage log.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
-  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
+  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns (a turn is one model reply,
+  however many tool calls it carries); a tool call that a tool
   declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
   remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's
   last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a
@@ -882,8 +913,22 @@ recorded for a later command.
   after the fixed instructions and question context, measured in UTF-8 bytes. A search of everything shares that room
   across all three kinds and names any page that must be requested separately.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
-  holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
+  holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size; the folder reads of
+  one turn each get an equal part of it. The model asks for
   any page. `brief` pages the open-findings briefs (`dealBrief`), written once until a finding changes.
+  **Several calls a turn** (`src/backend/agentCalls.ts`, in both loops). A reply is read as tool calls and an answer
+  (`turnOf`): natively as every call it carries, in the reply text as one object or one JSON list of calls. A badly
+  shaped list, several separate objects, a call with other JSON loose beside it or a list of two answers is asked
+  again with the reason (`callsProblem`); an answer beside calls
+  is told it was not used. `runCalls` runs every call inside its own `CallScope`, which holds that call's declined
+  flag, rerun and room share. Reads, folder reads and `add_questions` write shared run state and run one at a time in
+  call order, as one part of the inner fan-out pool; the other calls are parts of their own, side by side, and model
+  calls inside tools take the per-call permit, so `limits.modelAtOnce` bounds them all. Results enter the ledger, and
+  go back one per native call id, in call order whatever order they finish. A call's own error is its result (the
+  provider's exact text kept, and sent as `is_error` to Claude, the only service with a field for it); an
+  unreachable service, a quota error, a document access failure, a checklist refusal, a stop cut or an unreadable Q&A
+  log ends the run after the started calls finish. A kept conversation stores every call id of
+  its last turn (`ModelThread.calls`), and its next question answers each.
   Each tool result is appended to a run ledger. Before sending a turn, the budget counts the full request or the
   kept conversation plus its next message. Compaction summarizes older results without deleting them from the run,
   keeps the newest result verbatim, and starts a fresh model conversation. The compaction target can be exceeded
@@ -1138,7 +1183,10 @@ as written (#2311).
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
   CSV read-back and refuse a write if its text differs. A .csv log is never written: `saveCsvAsWorkbook`
   (`src/backend/qaLogs.ts`) makes the update on the CSV's cells in memory, writes them with the Excel export, checks
-  the workbook against the CSV with the same read-back, and publishes it as `<name>.xlsx` (`createLog`). The save
+  the workbook against the CSV with the same read-back, and publishes it as `<name>.xlsx` (`createLog`). An .xls or
+  .xlsb log goes the same way in `saveLegacyAsWorkbook`: LibreOffice re-exports the whole workbook as .xlsx
+  (`previewWorkbook`), the direct Excel writer makes the update on it (so a formula cell is never written), and the
+  same read-back compares cell text only. The save
   result names the file, and `finishLogWrite` relinks the deal's log with `MoveQaLogFile` before recording the update.
   Excel exports use LibreOffice for the layout, then restore
   cell text the OpenDocument intermediate could not represent.
@@ -1165,7 +1213,8 @@ as written (#2311).
   It reads request and group cells as written without a model, counts padding as skipped without listing it
   as omitted, and keeps the saved earlier wording for requests that still match exactly.
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
-  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The model can
+  propose a split during review, and apply expands a split taken with `--use-reword` into its parts. The same
   review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
   `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
   Apply uses the same reviewed rows through `--preview-handle`. A typed rejection for a choice outside the held
@@ -1177,7 +1226,9 @@ as written (#2311).
   `src/backend/issuesListReplies.ts` use the shared retry budget without a separate repair request. A cutoff fails
   the import. Sorting can keep entries before the last and ask about the rest. The sort (`src/backend/issuesListSorter.ts`)
   shows every point and finding in full: a call holds a part's own points and one share of the findings and earlier
-  points, shares are cut by estimated size so no item is split, and a point keeps the first match any share names. A
+  points, shares are cut by estimated size so no item is split, and a point keeps the first match any share names.
+  Each reply row also carries a short title the model writes for the finding the point makes; a row without one is
+  asked again like a point left out. The finding's body is the point's exact words. A
   call the service refuses as too long is asked again with a smaller share, then fewer points.
   `import issues --preview` pages the points and destinations without writing deal records or attaching the file.
   Applying previewed points attaches the exact bytes the preview read without another model call and clears the
