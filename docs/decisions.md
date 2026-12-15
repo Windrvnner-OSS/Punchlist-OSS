@@ -519,8 +519,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `unread`. A run is through with a folder when `indexed + unread` reaches its files, and an unreadable file is still
   read again by later runs (#428, #427).
 - Decision: A known document covers a closed folder while a PC that saw it can open the folder. A PC's latest reading
-  of a folder stands until that PC reads the folder again, with no age limit. A closed folder that is not in the data
-  room on this PC now is not listed (#2474).
+  of a folder stands until that PC reads the folder again, with no age limit. A closed folder that is not in the deal
+  folder on this PC now is not listed, while the deal folder itself is on this PC (#2474).
 - Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
 - Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,
   without retrying on a reduced set (#417).

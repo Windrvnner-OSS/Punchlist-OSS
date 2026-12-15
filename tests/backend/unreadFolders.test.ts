@@ -167,6 +167,28 @@ it('a closed folder missing from a deal folder this PC has is not listed', () =>
   expect(docs.unread!('d1').map(({ path }) => path)).toEqual([path.join(room, 'Present')]);
 });
 
+it('a closed folder this PC may not stat stays listed, and a peer that opened it still covers it', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const room = path.join(root, 'vdr');
+  fs.mkdirSync(path.join(room, 'Present'), { recursive: true });
+  const realStat = fs.statSync;
+  const denied = (target: unknown) => typeof target === 'string' && target.endsWith('Present');
+  fs.statSync = ((target, ...rest) => {
+    if (denied(target)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    return Reflect.apply(realStat, fs, [target, ...rest]);
+  }) as typeof realStat;
+  try {
+    keepLines(root, [closedFolderRead(room, 'Present')]);
+    expect(docs.unread!('d1').map(({ path }) => path)).toEqual([path.join(room, 'Present')]);
+    const peerOpened = { v: 1, pc: 'laptop', docId: '', at: clock(), read: room, opened: ['Present'] };
+    keepLines(root, [closedFolderRead(room, 'Present'), peerOpened]);
+    expect(docs.unread!('d1')).toEqual([]);
+  } finally {
+    fs.statSync = realStat;
+  }
+});
+
 it('a second PC that saw the document covers a folder the first PC closes', () => {
   const root = tmp();
   const { docs } = pc(root, 'office');

@@ -324,7 +324,7 @@ it(
   } finally { undo(); setSkew(0); }
 }, processTimeout);
 for (const how of ['renamed', 'removed'] as const) it(
-  `a closed folder that is no longer in the data room is not listed, whatever a PC not used again once saw: ${how}`, async () => {
+  `a closed folder ${how} in the data room is not listed`, async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
   for (let i = 0; i < 2000; i++) put(vdr, `${String(i % 20).padStart(2, '0')} Section/Doc ${i}.csv`, csv(i));

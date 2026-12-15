@@ -76,7 +76,7 @@ import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import {
-  checkFolderPaths, closedFolderReader, folderExistsForRead, folderPlacement, isDir, NO_ENTRY,
+  checkFolderPaths, closedFolderReader, closedFolderAbsent, folderExistsForRead, folderPlacement, isDir, NO_ENTRY,
 } from './folderPlacement';
 import { documentWorkFiles, previewPdf } from './documentWorkFiles';
 import { attachmentFiles } from './attachmentFiles';
@@ -506,15 +506,6 @@ export function nodeDocuments(o: DocumentsOptions) {
       return at !== null && isDir(at);
     };
     return [...others].filter((r) => !within(mine, r) && here(r)).sort();
-  };
-  /**
-   * Whether a closed folder named in a reading is not in the data room now (#2474): the deal folder is on this PC and
-   * the folder is not in it. A deal folder that is not on this PC says nothing, so nothing is dropped then.
-   */
-  const absentHere = (dealId: string, folder: string, rel: string) => {
-    const top = localOf(dealId, folder);
-    const at = insideRoot(top, rel);
-    return isDir(top) && at !== null && !folderExistsForRead(at);
   };
   const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
   /**
@@ -1915,7 +1906,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       const folders = o.foldersNow?.(dealId);
       const docs = records(dealId);
       const journal = both(dealId);
-      return collectUnreadFolders(journal, docs.values(), folders, (folder, rel) => absentHere(dealId, folder, rel));
+      const absentHere = (folder: string, rel: string) => closedFolderAbsent(localOf(dealId, folder), rel);
+      return collectUnreadFolders(journal, docs.values(), folders, absentHere);
     },
     drainIndexing,
     /** resolves when the deal's indexing job, if there is one, has finished */

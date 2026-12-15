@@ -31,9 +31,8 @@ export function collectUnreadFolders(
     const latest = shuts.get(folder)!;
     const readings = [...latest.values()];
     for (const rel of new Set(readings.flatMap((reading) => reading.shut))) {
-      if (absentHere(folder, rel)) continue;
       if (readings.some((reading) => reading.opened.includes(rel))) continue;
-      if (coveredByAPcThatCanOpen(places, sight, latest, folder, rel)) continue;
+      if (coveredByAPcThatCanOpen(places, sight, latest, folder, rel) || absentHere(folder, rel)) continue;
       unread.push({
         id: sha256(placeKey(folder, rel)),
         path: unreadFolderPath(folder, rel),
