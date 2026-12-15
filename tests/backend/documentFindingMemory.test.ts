@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { checkRoundMemory } from '../../src/backend/aiMemory';
+import { StandInService } from '../../src/backend/service';
 import type { MemoryChange } from '../../src/ports';
+import { question } from './agentCheckToolsKit';
 import { FA, setup, val } from './aiKit';
 import { recordsIn } from './reviewKit';
 
@@ -38,3 +41,41 @@ it.each(['answered', 'failed'])('hands off memory once when draft document searc
   expect(agentCalls[1].prompt).toContain(previous);
   expect(val(await repo.get('deal', 'd1'))?.envelope.data).toMatchObject({ memory: storage });
 });
+
+it.each(['check agent', 'document batch'] as const)('retries memory from a %s that fails after round completion',
+  async (source) => {
+    const dealId = 'd1';
+    const round = 'round';
+    const memory = [{ topic, text: current }];
+    const failure = new Error('The check failed after the edit was acknowledged.');
+    const saved: MemoryChange[] = [];
+    let refuse = true;
+    const handoff = checkRoundMemory(async () => [{ at: '', done: { round, items: [] } }], async () => undefined,
+      async (_dealId, result) => {
+        if (refuse) return false;
+        saved.push(...result.memory ?? []);
+        return true;
+      });
+
+    if (source === 'check agent') {
+      const agent = handoff.checkAgentWithMemory({
+        check: async () => {
+          throw Object.assign(new Error('Memory read interrupted', { cause: failure }), { agentMemory: { memory } });
+        },
+      }, dealId, round);
+      await expect(agent.check(question())).rejects.toBe(failure);
+    } else {
+      const service = new StandInService(({ prompt }) => prompt.includes('Read the facility') ? JSON.stringify({
+        tool: 'memory', command: 'str_replace', path: '/memories/facility', old_str: '80', new_str: '90',
+      }) : '{}');
+      await expect(handoff.withDocumentCheck(dealId, [{ topic, text: previous }], round, 3, async (run) => {
+        await run.send({ model: 'fast', prompt: 'Read the facility', service });
+        throw failure;
+      })).rejects.toBe(failure);
+    }
+
+    expect(saved).toEqual([]);
+    refuse = false;
+    await handoff.retryBackgroundMemory(dealId);
+    expect(saved).toEqual(memory);
+  });

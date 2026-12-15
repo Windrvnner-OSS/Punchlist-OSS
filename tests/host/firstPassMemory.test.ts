@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { EditMemory } from '../../src/app/commands/dealMemory';
+import { CreateFinding } from '../../src/app/commands/findings';
 import { beginIndexing } from '../../src/app/indexing';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
@@ -150,39 +151,60 @@ test.each(['loading the deal', 'joining the round'] as const)(
   },
 );
 
-test('a finished background first pass retries refused memory and offers one Undo', async () => {
-  await withMemoryHost(async () => undefined, async ({ backend, store }, dealId, sharedPath, reconnect) => {
-    const ai = backend.ai as typeof backend.ai & { firstPass(id: string): Promise<unknown> };
-    const message = 'Could not write the deal.';
-    const cause = 'Fixture storage refused the write.';
-    const write = store.writeAgentMemory.bind(store);
-    let refuse = true;
-    const save = vi.spyOn(store, 'writeAgentMemory').mockImplementation(async (...args) => {
-      expect(logOf(sharedPath, dealId).some((line) => line.done?.round)).toBe(true);
-      return refuse ? fail({ kind: 'failed', message, cause }) : write(...args);
+test.each(['finished first pass', 'draft document search', 'standalone finding search'] as const)(
+  'a %s retries refused memory and offers Undo',
+  async (source) => {
+    await withMemoryHost(async () => undefined, async ({ backend, store }, dealId, sharedPath, reconnect) => {
+      const ai = backend.ai as typeof backend.ai & { firstPass(id: string): Promise<unknown> };
+      const message = 'Could not write the deal.';
+      const cause = 'Fixture storage refused the write.';
+      const write = store.writeAgentMemory.bind(store);
+      let refuse = true;
+      const save = vi.spyOn(store, 'writeAgentMemory').mockImplementation(async (...args) => {
+        if (source === 'finished first pass') {
+          expect(logOf(sharedPath, dealId).some((line) => line.done?.round)).toBe(true);
+        }
+        return refuse ? fail({ kind: 'failed', message, cause }) : write(...args);
+      });
+
+      if (source === 'finished first pass') {
+        expect(await ai.firstPass(dealId)).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+        reconnect();
+      } else {
+        reconnect();
+        if (source === 'draft document search') {
+          await ai.draft({ dealId, questionId: 'q_1', questionText: 'Confirm the facility size.' });
+        } else {
+          const created = resultValue(await store.dispatch(CreateFinding, {
+            dealId, title: 'Facility size', workstream: 'Legal',
+          }));
+          await ai.reassess({ dealId, findingId: created.created!.id });
+        }
+      }
+      await until('the background writer to attempt saving memory', () => save.mock.calls.length > 0, 3000);
+      await backend.idle();
+      expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+        text: 'Could not write the deal. (Fixture storage refused the write.)', glyph: 'warn',
+      }));
+
+      refuse = false;
+      await until('the refused changes to reach the deal', () => store.get().deals[dealId].memory.length === 2, 3000);
+      await backend.idle();
+      expect(save.mock.calls.length).toBeGreaterThan(1);
+      const saved = Object.values(store.get().ops).filter((op) => op.command === 'ApplyAgentMemory');
+      if (source === 'finished first pass') expect(saved).toHaveLength(1);
+      expect(store.get().deals[dealId].memory).toEqual(changes);
+      for (const { id } of saved) {
+        expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+          text: expect.stringMatching(/^Updated deal memory /), action: { label: 'Undo', opId: id },
+        }));
+      }
+      if (source === 'finished first pass') {
+        resultValue(await store.undo(saved[0].id));
+        await ai.firstPass(dealId);
+        await backend.idle();
+        expect(store.get().deals[dealId].memory).toEqual([]);
+      }
     });
-
-    expect(await ai.firstPass(dealId)).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
-    reconnect();
-    await until('the round to attempt saving memory', () => save.mock.calls.length > 0);
-    await backend.idle();
-    expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
-      text: 'Could not write the deal. (Fixture storage refused the write.)', glyph: 'warn',
-    }));
-
-    refuse = false;
-    await until('the refused changes to reach the deal', () => store.get().deals[dealId].memory.length === 2);
-    await backend.idle();
-    expect(save.mock.calls.length).toBeGreaterThan(1);
-    const saved = Object.values(store.get().ops).filter((op) => op.command === 'ApplyAgentMemory');
-    expect(saved).toHaveLength(1);
-    expect(store.get().deals[dealId].memory).toEqual(changes);
-    expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
-      text: 'Updated deal memory (Facility, Terms)', action: { label: 'Undo', opId: saved[0].id },
-    }));
-    resultValue(await store.undo(saved[0].id));
-    await ai.firstPass(dealId);
-    await backend.idle();
-    expect(store.get().deals[dealId].memory).toEqual([]);
-  });
-});
+  },
+);

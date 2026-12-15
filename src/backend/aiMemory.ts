@@ -156,7 +156,7 @@ export function checkRoundMemory(
       await recordCheckMemory(dealId, roundId, result, acknowledgedAfterFailure);
       return;
     }
-    await applyBackgroundMemory?.(dealId, { memory, memoryNotes });
+    await handoff.saveBackgroundMemory(dealId, result);
   }
   /** A PC can finish the round before a failed batch returns. Its summary will not pick up new journal entries. */
   async function ended(dealId: string, round: string): Promise<boolean> {
@@ -249,7 +249,7 @@ function checkMemoryHandoff(
   applyBackgroundMemory?: BackgroundMemoryWriter,
 ) {
   const foregroundChecks = new Set<ForegroundCheck>();
-  // A done round no longer appears in looseEnds. Keep its journaled changes here until the deal accepts them.
+  // Keep acknowledged changes until the deal accepts them, even after their run has ended.
   const pending = new Map<string, CheckMemoryResult[]>();
   const applying = new Set<string>();
 
@@ -266,6 +266,14 @@ function checkMemoryHandoff(
     } finally {
       applying.delete(dealId);
     }
+  }
+
+  async function saveBackgroundMemory(dealId: string, result: CheckMemoryResult) {
+    if (!applyBackgroundMemory || (!result.memory?.length && !result.memoryNotes?.length)) return;
+    const queue = pending.get(dealId) ?? [];
+    queue.push(result);
+    pending.set(dealId, queue);
+    await retryBackgroundMemory(dealId);
   }
 
   async function withForegroundCheck(dealId: string, run: (check: CheckMemoryWaiter) => Promise<Result<CheckSummary>>) {
@@ -299,16 +307,11 @@ function checkMemoryHandoff(
         noted(error, 'refreshing check memory after recording completion');
         return all;
       });
-      const result = roundMemory(current, roundId);
-      if (!result.memory?.length && !result.memoryNotes?.length) return;
-      const queue = pending.get(dealId) ?? [];
-      queue.push(result);
-      pending.set(dealId, queue);
-      await retryBackgroundMemory(dealId);
+      await saveBackgroundMemory(dealId, roundMemory(current, roundId));
     };
   }
 
-  return { withForegroundCheck, finishRound, retryBackgroundMemory };
+  return { withForegroundCheck, finishRound, saveBackgroundMemory, retryBackgroundMemory };
 }
 
 async function withInterruptedCheckMemory(

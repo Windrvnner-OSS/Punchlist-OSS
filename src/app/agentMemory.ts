@@ -69,6 +69,6 @@ export async function applyBackgroundAgentMemory(
   const memoryNotes = notes.filter((text) => !visible.some((toast) =>
     toast.glyph === 'warn' && toast.text === text && toast.dealIds?.includes(dealId)));
   showAgentMemory(store, dealId, { memoryNotes });
-  notedFailure(saved, 'saving background check memory');
+  notedFailure(saved, 'saving background deal memory');
   return false;
 }

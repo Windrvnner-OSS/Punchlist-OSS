@@ -42,9 +42,9 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   subfolder per deal, named by its permanent deal ID. The prompt lists each deal as `deal id: deal name`.
   A writable run returns the topics it changed. A draft reply writes those changes with the question update,
   including on recovery. Draft all offers one memory Undo for the batch. A failed or stopped check or draft keeps
-  accepted changes and reports that the run did not finish. When a finished background check's memory write is
-  refused, its handoff keeps the journaled changes pending, warns with the failure text, and retries during the
-  round watcher’s recovery scan.
+  accepted changes and reports that the run did not finish. Finished background checks and standalone document
+  searches submit their changes to the same pending queue. A refusal warns with the failure text, and the round
+  watcher’s recovery scan retries the write.
   Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
   place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
   (or a finding raised only from them) into a gap that names them. The fast look and the check agent name the
