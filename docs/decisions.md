@@ -43,9 +43,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
-  That confirmation's `impact` shows the likely duplicate's counterparty, creation timestamp and technology as stored,
-  the new deal's technology, and how many documents are the same: `documentsMatched` of the existing deal's data room
-  found among the `documentsInNewFolders` (null when the new folders do not hold that data room) (#1739).
+  That confirmation's `impact.twin` shows the likely duplicate's counterparty, structure, sector, technology and
+  creation timestamp as stored beside the new deal's counterparty, structure, sector and technology, and how many
+  documents are the same: `documentsMatched` of the existing deal's `documentsInExistingRoom` found among the new
+  folders' `documentsInNewFolders` files (all null when no folders were compared). A partial overlap fills in this
+  count for a deal that is already a likely duplicate; it never makes one. The terminal prints these as labelled lines
+  (#1739).
 - A duplicate data room pairs each data-room document with a distinct file by case-insensitive name and exact size.
   The smallest matched file must match by content. Documents kept only as in-app attachments are excluded
   (#1018, #2264).
@@ -603,7 +606,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   deferred for room, and does not present the evidence as complete (#417).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - Indexing continues past folders this PC cannot open. A whole check with folders no PC has read or with unchecked
-  items or findings reports "Not complete" and exits 1, keeping the work already recorded.
+  items or findings reports "Not complete" and exits 1, keeping the work already recorded. A recheck of chosen
+  items that leaves any of them unchecked does the same. The window's notice for an incomplete check uses the same
+  "Not complete" text.
 - The app never deletes documents.
 - Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
@@ -903,7 +908,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Status shows when other deals hold the same files (by content, whatever the name) as more than `limits.dealOverlapPercent` (10) percent of this deal's documents, at least `limits.dealOverlapLeast` (2) of them, as one flag with `docs`, `of` and the deals holding them, most first. The share is out of all of this deal's documents. A document `limits.dealOverlapCommonIn` (3) or more other deals hold is common material and is not counted. It is worked out again when this deal's documents change, or after `limits.dealOverlapMinutes` (10).
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
-  they were, and the result lists the chosen items' rows (#1739).
+  they were, and the result lists the chosen items' rows. One left unchecked reports "Not complete" and exits 1 (#1739).
 - A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186). A
   check left incomplete returns them, with the rest of its summary, in its failure instead.
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync

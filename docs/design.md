@@ -112,9 +112,11 @@ also return the new record's permanent `id`. `add questions` returns its assigne
 To log a question from a chat answer, use `add questions --answer-origin <message-id>` with the question text,
 including any edits. Use the reply's `messageId` from `ask` or the answer message's `id` from `chats`.
 
-When `add deals` finds a likely duplicate, its confirmation lists that deal and an `Impact:` line (also `impact` in
-JSON) with `twin`: `counterparty`, `createdAt`, `technology`, `newTechnology`, `documentsMatched` and
-`documentsInNewFolders`. The count is the data-room documents paired by name and size (see decisions).
+When `add deals` finds a likely duplicate, its confirmation lists that deal and labelled lines for its counterparty,
+structure, sector, technology and creation timestamp beside the new deal's, and how many of the existing data room's
+documents the new folders hold by name and size. `impact.twin` in JSON carries every value: `counterparty`,
+`newCounterparty`, `createdAt`, `structure`, `newStructure`, `sector`, `newSector`, `technology`, `newTechnology`,
+`documentsMatched`, `documentsInExistingRoom` and `documentsInNewFolders`.
 
 ### Kept text and notices
 
@@ -223,7 +225,9 @@ A stopped check returns `standing` when the rows can be read. If the rows cannot
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
-were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
+were. The result gives the summary and `standing`, the rows of the chosen items. If any chosen item stays
+unchecked, the recheck reports “Not complete” and exits 1 in the same shape, with `standing` limited to the chosen
+items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
 
 The check summary keeps three counts apart. `checklistItems` is every item on the checklist. `itemsInRound` and

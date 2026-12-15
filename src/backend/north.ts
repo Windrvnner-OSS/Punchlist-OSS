@@ -5,7 +5,7 @@
  * - Every call goes to `<address>/api/...` with the person's token as `Authorization: Bearer` (the reference's
  *   overview). The token comes from a SignInToken (src/backend/signInToken.ts): a call waits while nobody is signed in,
  *   and a 401 drops the token, asks for a sign-in and tries the call again with the next token.
- * - whoami: GET /v1/users/me, first and last name. models: GET /v2/models (paged);
+ * - whoami: GET /v1/users/me, the email. models: GET /v2/models (paged);
  *   the three tiers are North's names for them from the control file (models.fast and so on).
  * - complete: POST /v1/chat with `stream: false`, the model's name, the system and user messages, and the documents as
  *   `file_ids` (the files "the model can reference"). No agent and no tools are named: the reference's Chat page says
@@ -304,8 +304,9 @@ export function northService(o: NorthOptions): NorthService {
     inputLimit: (m: string) => limits(m).input,
     modelId: pick,
     async whoami() {
-      const me = await call<{ first_name?: string; last_name?: string; email?: string }>('GET', '/v1/users/me');
-      return { name: [me.first_name, me.last_name].filter(Boolean).join(' ').trim() || me.email || '' };
+      // The signed-in name is the email North's whoami returns, unchanged
+      const me = await call<{ email?: string }>('GET', '/v1/users/me');
+      return { name: me.email ?? '' };
     },
     async models() {
       const models: { id: string; name: string }[] = [];

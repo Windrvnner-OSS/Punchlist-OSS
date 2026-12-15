@@ -502,7 +502,9 @@ describe('more decisions', () => {
       expect(m.store.get().checks[a].offerDeep).toBeNull(); expect(m.store.get().ui.toasts.at(-1)!.text).toBe('Checklist and findings checked: nothing to update');
       // a check that could not check everything says what it left, and the date of the last complete check stands
       const stood = m.store.get().checks[a].at; (globalThis as any).__check = { unchecked: { items: 2, findings: 1 } }; await m.store.checkEverything(a);
-      expect(m.store.get().ui.toasts.at(-1)!.text).toBe('Checked, except 2 checklist items and 1 finding that could not be checked: nothing to update'); expect(m.store.get().checks[a].at).toBe(stood);
+      expect(m.store.get().ui.toasts.at(-1)!.text)
+        .toBe('Not complete: 2 checklist items and 1 finding could not be checked: nothing to update');
+      expect(m.store.get().checks[a].at).toBe(stood);
       // nothing was left unsettled, but a folder no PC could open was never read: not complete, naming it as a waiting item does
       (globalThis as any).__check = { unread: ['03 Legal'] }; await m.store.checkEverything(a);
       expect(m.store.get().ui.toasts.at(-1)).toMatchObject({ text: 'Not complete · 03 Legal could not be opened', more: 'Not complete: the folder 03 Legal could not be opened. Nothing to update' }); expect(m.store.get().checks[a].at).toBe(stood);
