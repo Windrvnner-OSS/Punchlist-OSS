@@ -100,6 +100,7 @@ let settled: Promise<Folders>;
 let cached: Awaited<ReturnType<typeof run>>;
 beforeAll(async () => {
   settled = settledDeal();
+  await settled;
   cached = await run(true, 1_000);
 });
 

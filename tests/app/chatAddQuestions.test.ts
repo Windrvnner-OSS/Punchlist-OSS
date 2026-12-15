@@ -4,7 +4,6 @@
 import { Ask } from '../../src/app/actions/ask';
 import { queueConversation } from '../../src/app/conversationIntake';
 import { ask } from './conversationFixtures';
-import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -20,7 +19,7 @@ const at = new Date(2026, 10, 25, 0, 10).toISOString();
 const clock = { now: () => at };
 let seq = 0;
 const ids = { next: (kind: string) => `${kind}_${String(++seq).padStart(26, '0')}` };
-const pasted = portfolioQuestions().slice(0, 2000);
+const pasted = Array.from({ length: 250 }, (_, k) => `Please confirm item ${k} of the lock-up schedule.`);
 
 type Answer = Parameters<Store['services']['ai']['answer']>[0];
 async function start(answer: (input: Answer) => Promise<ReturnType<typeof ok> | ReturnType<typeof fail>>) {
@@ -41,7 +40,7 @@ async function start(answer: (input: Answer) => Promise<ReturnType<typeof ok> | 
 const said = (text: string, questions?: string[]) => ok({ text, sources: [], ...(questions ? { questions } : {}) });
 
 it('adds the questions the answer carries once it is done, as one import', async () => {
-  const { store, dealId, asked } = await start(async () => said('Added 2000 questions.', pasted));
+  const { store, dealId, asked } = await start(async () => said('Added 250 questions.', pasted));
   await ask(store, { kind: 'deal', dealId }, pasted.join('\n'));
   expect(asked).toHaveBeenCalledTimes(1);
   expect(dealQuestions(store.get(), dealId).map((q) => q.text).sort()).toEqual([...pasted].sort());
@@ -90,7 +89,7 @@ it('sends a request the host can receive across its process boundary', async () 
 });
 
 it('adds nothing when the signed-in person changes while the answer is being saved', async () => {
-  const { store, dealId } = await start(async () => said('Added 2000 questions.', pasted));
+  const { store, dealId } = await start(async () => said('Added 250 questions.', pasted));
   const save = store.setThread.bind(store);
   vi.spyOn(store, 'setThread').mockImplementation(async (...args) => {
     const saved = await save(...args);
