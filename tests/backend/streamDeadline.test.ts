@@ -76,12 +76,16 @@ describe('the call deadline on a streaming reply', () => {
 
   const doneEvent = { type: 'response.completed', response: { id: 'r', status: 'completed', output: [{
     type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'the answer' }] }] } };
+  const head = 'event: response.completed';
+  const body = JSON.stringify(doneEvent);
+  const spaced = JSON.stringify(doneEvent, null, 1).replace(/\n\s*/g, ' ');
   const framings: [string, string][] = [
-    ['compact JSON and LF', `event: response.completed\ndata: ${JSON.stringify(doneEvent)}\n\n`],
-    ['spaced JSON', `event: response.completed\ndata: ${JSON.stringify(doneEvent, null, 1).replace(/\n\s*/g, ' ')}\n\n`],
-    ['CRLF framing', `event: response.completed\r\ndata: ${JSON.stringify(doneEvent)}\r\n\r\n`],
+    ['compact JSON and LF', `${head}\ndata: ${body}\n\n`],
+    ['spaced JSON', `${head}\ndata: ${spaced}\n\n`],
+    ['a keepalive comment after it in the same chunk', `${head}\ndata: ${body}\n\n: keepalive\n`],
+    ['CRLF framing', `${head}\r\ndata: ${body}\r\n\r\n`],
   ];
-  it.each(framings)('answers from a completed event the service never closes the stream after (%s)', async (_, wire) => {
+  it.each(framings)('answers from a completed event the stream never closes after (%s)', async (_, wire) => {
     let cancelled = false;
     const open: typeof fetch = async () => new Response(new ReadableStream({
       start: (controller) => {

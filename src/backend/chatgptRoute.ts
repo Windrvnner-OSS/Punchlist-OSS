@@ -68,20 +68,21 @@ export async function planAttempt(
 
 const TERMINAL_EVENT = /"type"\s*:\s*"response\.(completed|failed|incomplete)"/;
 /** an event ends at a blank line; the event-stream format allows LF, CR and CRLF line ends */
-const EVENT_END = /(\r\n|\n|\r){2}$/;
+const EVENT_END = /(\r\n|\n|\r){2}/;
 
 /**
- * Whether the stream's last event is whole: a terminal event has been read and the chunk ends the event (#1739).
- * The service may keep the connection open after it, so reading stops there, not only at the end of the body.
+ * Whether the stream's last event is whole: a terminal event has been read and a blank line has followed it, wherever
+ * in the chunk, as a comment line or another event may share it (#1739). The service may keep the connection open
+ * after it, so reading stops there, not only at the end of the body.
  */
 function endsAtTerminalEvent(): (piece: string) => boolean {
   let tail = '';
-  let seen = false;
   return (piece) => {
     const joined = tail + piece;
-    seen ||= TERMINAL_EVENT.test(joined);
-    tail = joined.slice(-64);
-    return seen && EVENT_END.test(joined);
+    const marker = TERMINAL_EVENT.exec(joined);
+    const from = marker ? marker.index : Math.max(0, joined.length - 64);
+    tail = joined.slice(from);
+    return !!marker && EVENT_END.test(tail);
   };
 }
 
