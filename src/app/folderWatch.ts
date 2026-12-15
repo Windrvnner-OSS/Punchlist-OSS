@@ -163,9 +163,9 @@ async function finished(
 }
 
 /**
- * What a look that ended owes (#1739): a follow-up when it found documents, unless a check made it, since the check
- * covers them. A look that started no run and changed nothing is a quiet one, and what the watch found before is then
- * settled.
+ * What a look that ended owes (#1739): a follow-up when it found documents, whoever made the look (a first pass that
+ * follows a check finds nothing new and makes no model call). A look that started no run and changed nothing is a
+ * quiet one, and what the watch found before is then settled.
  */
 function oweFollowUp(store: Store, dealId: string, run: { whom: Look; startedRun: boolean }, countsChanged: boolean) {
   const { byCommand, declined } = run.whom.for;

@@ -32,7 +32,7 @@ export function watchAutoRun(store: Store): () => void {
   const start = (state: { boot: { stage: string } }) => {
     if (started || state.boot.stage !== 'ready') return;
     started = true;
-    // a payment that rested is tried again by a new host
+    // a payment that failed is tried again by a new host
     resumeLooks(store);
     queueMicrotask(() => owedDeals(store).forEach((dealId) => { retryFailed(store, dealId); pay(dealId); }));
   };
@@ -77,7 +77,9 @@ async function payUntilSettled(store: Store, dealId: string): Promise<void> {
     clearDeclined(store, dealId);
     const record = readRecord(store, dealId);
     const hold = await payOnce(store, dealId);
-    if (hold) return holdRecord(store, dealId, hold);
+    // a failure belongs to the owe it was paid for: a run that owed again meanwhile is paid in the next turn
+    if (hold && holdRecord(store, dealId, hold, record.seq)) return;
+    if (hold) continue;
     if (settleOwed(store, dealId, record.seq)) return;
   }
 }
@@ -131,17 +133,17 @@ function retryFailed(store: Store, dealId: string): void {
   editRecord(store, dealId, (record) => ({ ...record, lastError: undefined, away: undefined }));
 }
 
-function holdRecord(store: Store, dealId: string, hold: Hold): void {
-  if ('stopped' in hold || 'busy' in hold || store.quiescing) return;
-  if ('waiting' in hold) {
-    editRecord(store, dealId, (record) => ({
-      ...record, waiting: hold.waiting, lastError: undefined, away: undefined,
-    }));
-    return;
-  }
-  editRecord(store, dealId, (record) => ({
-    ...record, waiting: undefined, lastError: hold.error, away: hold.away,
-  }));
+/** Keep why a payment stopped on the record it was paid for. Gives false when a run owed again meanwhile. */
+function holdRecord(store: Store, dealId: string, hold: Hold, seq: number): boolean {
+  if ('stopped' in hold || 'busy' in hold || store.quiescing) return true;
+  let kept = true;
+  editRecord(store, dealId, (record) => {
+    kept = record.seq === seq;
+    if (!kept) return record;
+    if ('waiting' in hold) return { ...record, waiting: hold.waiting, lastError: undefined, away: undefined };
+    return { ...record, waiting: undefined, lastError: hold.error, away: hold.away };
+  });
+  return kept;
 }
 
 /**

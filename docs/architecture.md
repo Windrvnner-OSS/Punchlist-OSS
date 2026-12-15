@@ -917,9 +917,14 @@ exists. It runs when a record becomes payable, in each folder-watch round and wh
 deal at a time. Model calls already retry quietly, so the payment has no retry count of its own: a failure keeps its
 exact error in the record and waits for a host start or a run that finds documents, except a service that is away,
 a check already running and a wait, which each round pays again. A look made by a check owes like any other look:
-the first pass that follows finds nothing new and makes no model call. `--auto-run=false` skips one run's follow-up. A folder look marks its run (`looking`) when it starts and
-clears the mark when its end is recorded; a host that stopped in between finds the mark at start and owes the
-follow-up (a declined run stays declined). The lookup does not need a checklist.
+the first pass that follows finds nothing new and makes no model call. `--auto-run=false` skips one run's follow-up.
+A folder look marks its run (`looking`) when it starts and clears the mark when its end is recorded; a host that
+stopped in between finds the mark at start and owes the follow-up (a declined run stays declined). The lookup does
+not need a checklist. The follow-up follows a file-change trigger tool's shape (settle, one run at a time, run again
+when more changed meanwhile, a failure kept and not retried). It differs in three ways: the folder look is a poll
+(`timings.folderCheck`), so there is no file event to wait on and no watcher library; the in-flight map is not a
+queue, because the payment calls the lookup and would wait on itself in a one-slot queue; and a restart mark is kept
+on disk, since such tools hold their state in memory.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.
 A failure does not change the marker, and `status --deal <deal>` reports the reason. Two PCs that start before
 either applies can both pay to read the documents. Only one completed lookup is applied, so the two reads do not

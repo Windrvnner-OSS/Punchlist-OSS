@@ -46,3 +46,25 @@ describe('a command that overlaps the payment', () => {
     expect(d.calls).toEqual(['lookup', 'pass']);
   });
 });
+
+describe('a failed payment while a run owes again', () => {
+  it('does not put the old failure on the new owe, and pays the new owe', async () => {
+    const hold = gate();
+    let lookups = 0;
+    const d = await owingDeal({
+      lookup: async () => {
+        if (++lookups > 1) return ok(READ);
+        await hold.opened;
+        return fail({ kind: 'failed', message: 'model said: overloaded' });
+      },
+    });
+    const paying = autoRunTick(d.store, d.dealId);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    oweAfterRun(d.store, d.dealId, { changed: true, byCommand: true, declined: false });
+    hold.open();
+    await paying;
+    expect(d.calls).toEqual(['lookup', 'lookup', 'pass']);
+    expect(d.record().owed).toBe(false);
+    expect(d.record().lastError).toBeUndefined();
+  });
+});
