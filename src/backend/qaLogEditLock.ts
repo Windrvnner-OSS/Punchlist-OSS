@@ -3,7 +3,7 @@ import path from 'node:path';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import type { LogLater } from '../ports/qaLogs';
-import { nativeLockPath, officeOwnerPath, readLockFile, whoHasOpen } from './qaLogOfficeLock';
+import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath, whoHasOpen } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
 import { nativeLockFields, officeOwnerName } from './qaLogOwnerFile';
 import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
@@ -52,7 +52,7 @@ const PROFILE_FIELD = 4;
  * file operations still use the real path.
  */
 export function workbookKey(folder: string, file: string, platform: string = process.platform): string {
-  const resolved = path.resolve(folder, file);
+  const resolved = realLogPath(folder, file);
   return platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
@@ -69,7 +69,7 @@ export function isOwnedBySame(lockPath: string, found: Buffer, ours: Buffer): bo
     return name !== null && name === officeOwnerName(ours);
   }
   const [theirs, mine] = [found, ours].map((bytes) => nativeLockFields(bytes.toString('utf8')));
-  return [USER_FIELD, HOST_FIELD, PROFILE_FIELD].every((index) => !!theirs?.[index] && theirs[index] === mine?.[index]);
+  return [USER_FIELD, HOST_FIELD, PROFILE_FIELD].every((index) => theirs?.[index] === mine?.[index]);
 }
 
 const busyResult = (folder: string, file: string): EditLockResult => ({
@@ -103,11 +103,15 @@ function publish(lockPath: string, bytes: Buffer): 'published' | 'taken' {
 /** The lock files made by this call, so a refusal removes only those. */
 type Taken = { file: HeldLockFile; created: boolean };
 
-/** Create the lock file, or adopt one already there that is our own leftover (a crash). Undefined: someone else's. */
-function takeLockFile(lockPath: string, bytes: Buffer): Taken | undefined {
+/**
+ * Create the lock file, or adopt one already there that is our own leftover (a crash). Undefined: someone else's.
+ * LibreOffice adopts only through the native lock's user, host and profile test (docfile.cxx) and never takes the
+ * Office-style file by name alone, so that file is adopted only beside a native lock adopted in the same acquire.
+ */
+function takeLockFile(lockPath: string, bytes: Buffer, mayAdopt: boolean): Taken | undefined {
   if (publish(lockPath, bytes) === 'published') return { file: { path: lockPath, bytes }, created: true };
   const found = readLockFile(lockPath, MAX_OWNER_READ);
-  if (!found || !isOwnedBySame(lockPath, found, bytes)) return undefined;
+  if (!mayAdopt || !found || !isOwnedBySame(lockPath, found, bytes)) return undefined;
   return { file: { path: lockPath, bytes: found }, created: false };
 }
 
@@ -148,7 +152,8 @@ function takeLockFiles(o: EditLockOptions, folder: string, file: string): HeldLo
   };
   try {
     for (const [lockPath, bytes] of wanted) {
-      const next = takeLockFile(lockPath, bytes);
+      const nativeAdopted = taken.length > 0 && !taken[0].created;
+      const next = takeLockFile(lockPath, bytes, isNativeLock(lockPath) || nativeAdopted);
       if (!next) break;
       taken.push(next);
     }

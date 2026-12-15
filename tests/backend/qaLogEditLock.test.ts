@@ -138,6 +138,15 @@ describe('another holder', () => {
     expect(names()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
   });
 
+  it('is busy for an owner file naming our own user from another host, and leaves it after release', () => {
+    const foreign = excelOwnerBytes('me');
+    fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
+    const locks = editLocks(options());
+    expect(locks.acquire(folder, 'log.xlsx').status).toBe('busy');
+    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
+    expect(names()).toEqual(['~$log.xlsx']);
+  });
+
   it('is busy for a second acquire of one workbook on one service', () => {
     const locks = editLocks(options());
     expect(locks.acquire(folder, 'log.xlsx').status).toBe('held');
@@ -225,6 +234,33 @@ describe('on a share that cannot hard-link', () => {
     fs.writeFileSync(nativeSidecar('log.xlsx'), foreign);
     expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('busy');
     expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreign);
+  });
+});
+
+describe('a symlinked log', () => {
+  const linked = () => {
+    const real = path.join(root, 'real');
+    fs.mkdirSync(real);
+    fs.writeFileSync(path.join(real, 'log.xlsx'), 'x');
+    fs.symlinkSync(path.join(real, 'log.xlsx'), path.join(folder, 'link.xlsx'));
+    return real;
+  };
+
+  it('writes the lock files beside the real file, and none beside the link', () => {
+    const real = linked();
+    const locks = editLocks(options());
+    const claim = heldClaim(locks, 'link.xlsx');
+    expect(fs.readdirSync(real).sort()).toEqual(['.~lock.log.xlsx#', 'log.xlsx', '~$log.xlsx']);
+    expect(names()).toEqual(['link.xlsx']);
+    locks.release(claim);
+    expect(fs.readdirSync(real)).toEqual(['log.xlsx']);
+  });
+
+  it('is busy for a foreign lock beside the target', () => {
+    const real = linked();
+    fs.writeFileSync(path.join(real, '.~lock.log.xlsx#'), foreignNative('sam', 'pc2', 'file:///x'));
+    expect(editLocks(options()).acquire(folder, 'link.xlsx')).toEqual({ status: 'busy', by: 'sam' });
+    expect(fs.readdirSync(real).sort()).toEqual(['.~lock.log.xlsx#', 'log.xlsx']);
   });
 });
 

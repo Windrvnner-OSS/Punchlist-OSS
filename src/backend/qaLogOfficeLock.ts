@@ -4,10 +4,29 @@ import { expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { nativeLockName, officeOwnerName, safeName } from './qaLogOwnerFile';
 
+/**
+ * The workbook's real path: LibreOffice resolves symlinks before it names the lock files (ResolveLinks in
+ * svl/source/misc/lockfilecommon.cxx), so the lock sits beside the real file. A path that does not exist stays as given.
+ */
+export function realLogPath(folder: string, file: string): string {
+  const given = path.resolve(folder, file);
+  try {
+    return fs.realpathSync(given);
+  } catch (e) {
+    if (!isKind(e, 'ENOENT')) throw e;
+    expected(e, 'ENOENT');
+    return given;
+  }
+}
+
+const besideLog = (folder: string, file: string, name: (base: string) => string) => {
+  const real = realLogPath(folder, file);
+  return path.join(path.dirname(real), name(path.basename(real)));
+};
 /** The Office owner file "~$<file>" beside a log. */
-export const officeOwnerPath = (folder: string, file: string) => path.join(folder, `~$${file}`);
+export const officeOwnerPath = (folder: string, file: string) => besideLog(folder, file, (base) => `~$${base}`);
 /** LibreOffice's lock file ".~lock.<file>#" beside a log. */
-export const nativeLockPath = (folder: string, file: string) => path.join(folder, `.~lock.${file}#`);
+export const nativeLockPath = (folder: string, file: string) => besideLog(folder, file, (base) => `.~lock.${base}#`);
 
 /**
  * Read the start of a lock file: null when it is absent, else its bytes (at most `limit`). A lock file we may not
