@@ -1206,7 +1206,8 @@ as written (#2311).
   It reads request and group cells as written without a model, counts padding as skipped without listing it
   as omitted, and keeps the saved earlier wording for requests that still match exactly.
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
-  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The same
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. The model can
+  propose a split during review, and apply expands a split taken with `--use-reword` into its parts. The same
   review, on every import path, asks the fast model which workstream each item belongs to (`matchWorkstreams`,
   `src/backend/workstreamMatchAi.ts`, `src/app/checklistWorkstreams.ts`); the preview shows each item's workstream.
   Apply uses the same reviewed rows through `--preview-handle`. A typed rejection for a choice outside the held

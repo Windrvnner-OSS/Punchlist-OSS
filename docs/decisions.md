@@ -259,14 +259,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The model reads every line unless the preview recognizes the template without worksheet options or the caller
   maps the columns. Omitted lines from a model read are listed for `--bring-in`,
   numbered as the worksheet's own rows for a worksheet (#1739).
-  A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
-  as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
+  Intake keeps each line verbatim, including bullets, numbers, and edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
   own text can be taken for, and for a table the columns that hold the item, section and subsection, and the headings
   of section and subsection rows, and the thorough model retries lines it couldn't place, by the first reading's
   columns. Only a line the app built from cells (a table's rows, a paste's tab-separated lines) is read as a row of
-  cells; any other line is text and is never split or altered, even where it holds " | " or a backslash. A list
+  cells; intake leaves any other line whole and unaltered, even where it holds " | " or a backslash. A list
   the service refuses as too long, or answers with a reply cut off, is read in halves, down to one line (#1227).
+- Decision: Checklist review can propose ordered parts for independent conditions joined by “and”.
+  A person takes a proposed split with `--use-reword`. Each applied part keeps the original row's wording as `was`.
 - Decision: `export items` writes the designated Excel template with five blank rows after each named section.
   `import items` reads the template without a model (#1895, #1896).
 - A spreadsheet row brought in keeps every cell, separated by tabs, as a spreadsheet copies a row (#1061).
@@ -327,8 +328,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   withdrawn, the mark stays recorded and shows `response changed since marked` or `source no longer present`, the
   item stands as a gap, `close settled` does not offer its questions, and a new answer is judged again (#2).
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
-- Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
-  accepted for the same list is taken again. Apply refuses if the list or General wording used for a removal changed.
+- Decision: `--remove` and `--use-reword` take positions from the unexpanded held checklist preview.
+  Saved wording for the same list is taken again. Apply refuses if the list or General wording used for a removal
+  changed.
   When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
 - Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
   suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
@@ -341,8 +343,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Importing the same list again keeps a stored match and gives a deal item with
   no workstream the list's, with Undo; it never changes one a deal item has (#1739).
 - Decision: A reworded checklist item keeps both wordings, so importing the original wording again matches the
-  stored item and adds no duplicate: a rewording taken when the list was last brought in is taken again whatever is
-  chosen now (#1739).
+  stored wording and adds no duplicate. Saved rewords and identifiable splits are taken again in saved order,
+  and removing the source row leaves out all its parts (#1739).
 - Decision: A default checklist's sections use the workstream names.
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).
