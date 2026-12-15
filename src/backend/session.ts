@@ -20,7 +20,7 @@ import { causeOf, failure, quotaFailure } from './aiFailure';
 
 const TIERS = [['fast', 'Fast'], ['standard', 'Standard'], ['thorough', 'Thorough']] as const;
 
-export const initialsOf = (name: string) => { const parts = name.trim().split(/[\s._-]+/).filter(Boolean); return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(); };
+export const initialsOf = (name: string) => { const parts = name.trim().split(/\s+/).filter(Boolean); return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase(); };
 
 const PROFILE = 'profile.json';
 type Profile = Record<string, unknown> & { lastSeen?: string; name?: string };
