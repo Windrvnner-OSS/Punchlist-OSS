@@ -10,7 +10,6 @@ import { readAgentDocuments } from './agentWorkbookRead';
 import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, sourceKey, type Preparation } from './presentSources';
 import { checklistRefusal, requireRunningChecklist } from './checklistRunState';
-import { toolCall } from './agentLedger';
 import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { keepsSourcePlaces } from '../domain/cite';
@@ -24,7 +23,7 @@ import { control } from '../control';
 import {
   agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
 } from './agentKit';
-import { CallScope, inCallScope } from './agentCalls';
+import { recordCalls, runTurn, turnOf } from './agentCalls';
 import { AgentRun } from './agentRun';
 import { sameDoc } from './agentBatches';
 import { causeOf } from './aiFailure';
@@ -68,6 +67,9 @@ type CheckOptions = Omit<AgentOptions, 'folderDocs'>;
 
 /** the cause of a run whose replies could not be read, though the service answered */
 const NO_USABLE_REPLY = 'The service answered, but no reply could be read as JSON after the retries';
+
+/** the tool that writes the run's shared state, so the calls of it in a turn run one at a time in call order */
+const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read']);
 
 const RESULTS: readonly string[] = ['ok', 'finding', 'gap'];
 
@@ -147,13 +149,13 @@ class CheckLoop {
     // why the last turn could not be read, when the service or the repair said (a failure keeps its reason)
     const why = this.conversation.unreadWhy;
     if (!reply) return this.afterFailedCorrection('failed', why ? causeOf(why) : NO_USABLE_REPLY);
-    if (modelStrings(reply, 'notes').length) this.run.notes = modelStrings(reply, 'notes').join(' ');
-    const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
-    if (!tool) return this.answered(reply, this.isLast(turnNumber));
+    const turn = turnOf(reply);
+    const notes = turn.calls.length ? turn.notes : modelStrings(reply, 'notes').join(' ');
+    if (notes) this.run.notes = notes;
+    if (!turn.calls.length) return this.answered(turn.answer ?? reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-    const scope = new CallScope();
-    const found = await inCallScope(scope, () => this.usedTool(tool, reply));
-    this.run.addToolResult(toolCall(tool, reply), found, false, { rerun: scope.rerun });
+    await runTurn(this.run, turn, (tool, call) => this.useTool(tool, call), ONE_AT_A_TIME,
+      (items) => recordCalls(this.run, this.failures, items));
     return null;
   }
 
@@ -262,15 +264,8 @@ class CheckLoop {
     return turnNumber === this.limits.turns || this.failures.tripped;
   }
 
-  /** the tool used, and a note to the model when its call was declined for the second time */
-  private async usedTool(tool: string, reply: Record<string, unknown>): Promise<string> {
-    const found = await this.useTool(tool, reply);
-    const declined = this.run.takeRefused();
-    return declined && this.failures.refused(tool, reply) ? `${found}\n${FAILED_TWICE}` : found;
-  }
-
   /** the tool the model asked for, used; what it found, for the next turn */
-  private useTool(tool: string, reply: Record<string, unknown>): string | Promise<string> {
+  private async useTool(tool: string, reply: Record<string, unknown>): Promise<string> {
     const { run, tree, limits } = this;
     if (tool === UNREADABLE_CALL) return run.refuse(unreadableCall(reply.called));
     if (tool === 'open_folder') {

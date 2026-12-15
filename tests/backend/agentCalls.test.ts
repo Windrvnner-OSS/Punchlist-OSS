@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callsProblem, currentCall, runCalls, turnOf } from '../../src/backend/agentCalls';
+import { NOT_USED, callsProblem, currentCall, runCalls, runTurn, turnOf } from '../../src/backend/agentCalls';
 import { AgentRun } from '../../src/backend/agentRun';
 import { STOPPED_TOOL } from '../../src/backend/agentStop';
 import type { AgentKit, Run } from '../../src/backend/agentKit';
@@ -35,6 +35,12 @@ describe('turnOf reads a reply as calls and an answer', () => {
     const answer = { text: 'done' };
     const reply = { tool: [call('find'), answer, call('read')] };
     expect(turnOf(reply)).toMatchObject({ calls: [call('find'), call('read')], answer });
+  });
+
+  it('gives each call\'s position in the reply and the answer\'s', () => {
+    const reply = { tool: [call('find'), { text: 'done' }, call('read')] };
+    expect(turnOf(reply)).toMatchObject({ positions: [0, 2], answerAt: 1 });
+    expect(turnOf(call('find'))).toMatchObject({ positions: [0], answerAt: undefined });
   });
 
   it('reads a reply with no tool as the answer', () => {
@@ -220,5 +226,19 @@ describe('runCalls splits the room among the turn\'s folder calls (#480)', () =>
       expect(currentCall()?.room).toBeUndefined();
       return 'x';
     }, new Set(['folder']));
+  });
+});
+
+describe('runTurn gives the calls and an answer beside them their results in the reply\'s order', () => {
+  it('runs the calls and gives the answer\'s position the Not used text', async () => {
+    const reply = { tool: [call('find'), { text: 'done' }, call('read')] };
+    const settled: { tool: string; text: string; at: number }[][] = [];
+    await runTurn(runOver(), turnOf(reply), async (tool) => `${tool} found`, nothingSerial,
+      (items) => settled.push(items.map(({ tool, text, at }) => ({ tool, text, at }))));
+    expect(settled).toEqual([[
+      { tool: 'find', text: 'find found', at: 0 },
+      { tool: 'answer', text: NOT_USED, at: 1 },
+      { tool: 'read', text: 'read found', at: 2 },
+    ]]);
   });
 });

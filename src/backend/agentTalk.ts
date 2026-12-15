@@ -16,6 +16,7 @@ import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, typ
   from './agentKit';
 import type { ModelService, ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
+import type { Entry } from './agentLedger';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 
@@ -75,6 +76,12 @@ export interface Turn {
 
 /** a turn's message to the kept conversation */
 type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+
+/** what a result answers a call that has no result of its own */
+const NO_RESULT = 'No result.';
+
+/** the texts of ledger entries, one after another */
+const textOf = (entries: readonly Entry[]): string => entries.map(({ text }) => text).join('\n\n');
 
 function messageTokens(message: Message): number {
   return estimateTokens(message.prompt)
@@ -377,10 +384,11 @@ export class KeptConversation {
    * attached to it: a document goes again only in a new conversation or a new read.
    */
   private message(turn: Turn, fresh: boolean, now: string): Message {
-    const found = this.told < 0 ? '' : this.run.ledger.entries.slice(this.told).map(({ text }) => text).join('\n\n');
+    const entries = this.told < 0 ? [] : this.run.ledger.entries.slice(this.told);
     const asResult = this.mode === 'native' && !fresh && this.calls.length > 0;
-    const results = asResult ? this.results(found) : undefined;
-    const body = this.messageBody(turn, fresh, now, asResult ? undefined : found);
+    const given = asResult ? this.results(entries) : undefined;
+    const results = given?.results;
+    const body = this.messageBody(turn, fresh, now, asResult ? given?.rest : textOf(entries));
     const documents = fresh || now !== this.attached ? turn.files : [];
     const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
     const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
@@ -394,11 +402,21 @@ export class KeptConversation {
     return found === undefined ? rest : `${found}\n\n${rest}`;
   }
 
-  /** the results of the model's tool calls: what the last tool found, for the first; one tool is run at a time */
-  private results(found: string): { id: string; text: string }[] {
-    const text = (i: number) =>
-      this.told < 0 ? 'The answer was shown to the person.' : i ? 'Not run: one tool at a time.' : found;
-    return this.calls.map((id, i) => ({ id, text: text(i) }));
+  /**
+   * the results of the model's tool calls: each call id gets the text of its own entry (`callAt`); the first id with
+   * none, such as an answer sent back for correction, gets the entries that belong to no call; those go in the message
+   * when every id has its own
+   */
+  private results(entries: readonly Entry[]): { results: { id: string; text: string }[]; rest: string | undefined } {
+    if (this.told < 0) {
+      return { results: this.calls.map((id) => ({ id, text: 'The answer was shown to the person.' })), rest: undefined };
+    }
+    const own = (at: number) => entries.find((entry) => entry.callAt === at)?.text;
+    const loose = textOf(entries.filter((entry) => entry.callAt === undefined));
+    const lacking = this.calls.findIndex((_id, at) => own(at) === undefined);
+    const lackingText = loose || NO_RESULT;
+    const results = this.calls.map((id, at) => ({ id, text: own(at) ?? (at === lacking ? lackingText : NO_RESULT) }));
+    return { results, rest: lacking < 0 && loose ? loose : undefined };
   }
 
   /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */

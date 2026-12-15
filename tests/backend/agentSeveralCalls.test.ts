@@ -47,7 +47,7 @@ describe('a native turn of several calls', () => {
 
   it('chat: each call id gets its own result, in call order, and none says Not run', async () => {
     const turn = { tool: [qa('lock-up'), qa('fees'), qa('permit')] };
-    const { kit, asked } = nativeKit([turn, DONE], [['c1', 'c2', 'c3']], { questions: async () => ROWS } as never);
+    const { kit, asked } = nativeKit([turn, DONE], [['c1', 'c2', 'c3']], { questions: async () => ROWS, words: () => new Set(['lock']), dealName: async () => 'Deal' } as never);
     await chatAgent(kit).answer(CHAT);
     const results = asked[1].results ?? [];
     expect(results.map(({ id }) => id)).toEqual(['c1', 'c2', 'c3']);

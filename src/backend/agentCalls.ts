@@ -10,11 +10,13 @@ import { causeOf, unreachable } from './aiFailure';
 import { STOPPED_TOOL, inToolScope, stoppedBy } from './agentStop';
 import { sameDoc } from './agentBatches';
 import type { DealDoc, Sent } from './agentKit';
-import type { AgentRun } from './agentRun';
+import { UnreadQaLog, type AgentRun } from './agentRun';
 import { isDocumentAccessFailure } from './documentAccess';
 import { isChecklistRefusal } from './checklistRunState';
 import { isObject, modelStrings, topLevelObjects } from './lenient';
 import { isStopCut } from './stopCut';
+import { toolCall } from './agentLedger';
+import { FAILED_TWICE, type ToolFailures } from './agentFailures';
 import { pullParts } from './workerFanIn';
 
 type Call = Record<string, unknown>;
@@ -66,14 +68,21 @@ const isCall = (value: unknown): value is Call =>
  * member with no `tool` is the answer (a native answer arrives as its arguments); a reply with neither is the answer.
  * The notes are every call's notes, joined in call order, so none is dropped.
  */
-export function turnOf(reply: Call): { calls: Call[]; answer: Call | null; notes: string } {
-  const members = Array.isArray(reply.tool) ? reply.tool.filter(isObject) : [reply];
+export function turnOf(reply: Call): TurnCalls {
+  const listed = Array.isArray(reply.tool);
+  const members = listed ? (reply.tool as unknown[]).filter(isObject) : [reply];
   const calls = members.filter(isCall);
-  const answer = Array.isArray(reply.tool) ? members.find((member) => !('tool' in member)) ?? null
-    : calls.length ? null : reply;
+  const positions = members.flatMap((member, at) => isCall(member) ? [at] : []);
+  const answerAt = listed ? members.findIndex((member) => !('tool' in member)) : -1;
+  const answer = listed ? members[answerAt] ?? null : calls.length ? null : reply;
   const notes = calls.flatMap((call) => modelStrings(call, 'notes')).join(' ');
-  return { calls, answer, notes };
+  return { calls, answer, notes, positions, answerAt: answerAt < 0 ? undefined : answerAt };
 }
+
+/** a turn read as its calls, each call's position in the reply, the answer (and its position) and the notes */
+export type TurnCalls = {
+  calls: Call[]; answer: Call | null; notes: string; positions: number[]; answerAt: number | undefined;
+};
 
 /** The validation text for a reply whose calls are badly shaped, or false (re-asked on the rejected-reply path). */
 export function callsProblem(text: string, reply: Call | null): string | false {
@@ -88,9 +97,12 @@ function listProblem(list: unknown[]): string | false {
   return bad < 0 ? false : `Call ${bad + 1} of your list is not a tool call: give each call as {"tool": …, …}.`;
 }
 
-/** An error that ends the whole run, not just its call: an unreachable service, a quota, a document access failure. */
+/**
+ * An error that ends the whole run, not just its call: an unreachable service, a quota, a document access failure,
+ * and an unreadable Q&A log (a run that cannot read the log must not acknowledge a pasted import).
+ */
 const endsRun = (error: unknown): boolean => unreachable(error) || isDocumentAccessFailure(error)
-  || isChecklistRefusal(error) || isStopCut(error);
+  || isChecklistRefusal(error) || isStopCut(error) || error instanceof UnreadQaLog;
 
 /**
  * Run the calls of one turn and give their results in call order. Calls start in call order; the calls named in
@@ -200,4 +212,43 @@ export function takeDeclined(): boolean {
   const { declined } = scope;
   scope.declined = false;
   return declined;
+}
+
+/** what the answer's place gets when calls came beside it: the model is told, nothing is silent */
+export const NOT_USED =
+  'Not used: an answer is taken from a turn with no tool call. Answer again once you have these results.';
+
+/** a call of the turn with its result, at its position in the reply; the answer beside calls is one of them */
+export type Settled = {
+  tool: string; call: Call; text: string; declined: boolean; rerun?: () => void; at: number;
+};
+
+/**
+ * Run the calls of a turn (`runCalls`) and hand `settle` every result in the reply's order, the answer beside the
+ * calls (if any) at its own position with `NOT_USED`. `use` is given each call's tool name and the call.
+ */
+export async function runTurn(
+  run: AgentRun, turn: TurnCalls, use: (tool: string, call: Call) => Promise<string>,
+  oneAtATime: ReadonlySet<string>, settle: (items: Settled[]) => void,
+): Promise<void> {
+  const inReplyOrder = (done: CallResult[]): Settled[] => {
+    const calls = done.map((result) => ({ ...result, tool: toolOf(result.call), at: turn.positions[result.at] }));
+    const unused = turn.answer && turn.answerAt !== undefined
+      ? [{ tool: 'answer', call: turn.answer, text: NOT_USED, declined: false, at: turn.answerAt }] : [];
+    return [...calls, ...unused].sort((a, b) => a.at - b.at);
+  };
+  await runCalls(run, turn.calls, (call) => use(toolOf(call), call), oneAtATime, (done) => settle(inReplyOrder(done)));
+}
+
+/**
+ * Put a turn's results in the ledger, in the reply's order. A declined call is counted once each, in call order, by the
+ * tool failures (#1663): the second time the same call is declined, its result carries FAILED_TWICE.
+ */
+export function recordCalls(
+  run: AgentRun, failures: ToolFailures, items: Settled[], pinned: (tool: string) => boolean = () => false,
+): void {
+  for (const { tool, call, text, declined, rerun, at } of items) {
+    const again = declined && failures.refused(tool, call);
+    run.addToolResult(toolCall(tool, call), again ? `${text}\n${FAILED_TWICE}` : text, pinned(tool), { callAt: at, rerun });
+  }
 }
