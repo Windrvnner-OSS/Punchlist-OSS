@@ -72,10 +72,9 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   then be confused with; give it neutral handles (a record's permanent id) and map them back in code. A
   model's answer is a proposal that code checks against the data. Even inside an AI feature, do everything around the
   model call in code (selecting, matching, formatting, validating), so the model service does as little as possible.
-- **No tuning to the test set.** Every prompt change stays general to any deal and any parties. A prompt
-  (instructions, examples, schemas, field descriptions) never contains company names, item numbers, topics, wording or
-  examples drawn from the sample data room or any other test data. Fix a failing case by fixing the general cause,
-  never by naming the case. A fresh-context reviewer checks every prompt change for this before it merges.
+- **No tuning to the test set.** Every prompt change stays general to any deal and any parties. A prompt never
+  contains company names, item numbers, topics or examples drawn from the sample data room or any test data.
+  A fresh-context reviewer checks every prompt change for this before it merges.
 - **Reuse before building.** Reuse an existing command, workflow, or service before adding another one, and name
   what you reused.
 - **Keep it simple.** Use the plain approach and the tools already in the app. Use LibreOffice, found by the one
