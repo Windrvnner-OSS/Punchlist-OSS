@@ -22,10 +22,11 @@ it('says so when the folders were not compared, and when the existing deal has n
   const documents = (line: string | undefined) => line?.trim();
   const notCompared = { ...twin, documentsMatched: null, documentsInExistingRoom: null, documentsInNewFolders: null };
   expect(documents(twinImpactLines({ twin: notCompared })?.at(-1)))
-    .toBe('Documents with the same name and size: not compared (no folders were given)');
+    .toBe('Documents with the same name and size: not compared');
   const none = { ...twin, documentsMatched: 0, documentsInExistingRoom: 0 };
   expect(documents(twinImpactLines({ twin: none })?.at(-1)))
-    .toBe('Documents with the same name and size: the existing deal has no data-room documents');
+    .toBe('Documents with the same name and size: the existing deal has no data-room documents'
+      + ' (the new folders hold 163 files)');
   const zero = { ...twin, documentsMatched: 0 };
   expect(documents(twinImpactLines({ twin: zero })?.at(-1)))
     .toBe('Documents with the same name and size: 0 of the existing deal\'s 10 (the new folders hold 163 files)');
@@ -34,6 +35,13 @@ it('says so when the folders were not compared, and when the existing deal has n
 it('escapes control characters so a deal\'s own text stays on its line', () => {
   const lines = twinImpactLines({ twin: { ...twin, sector: 'Energy\nInjected: line', newSector: 'a\u202Eb\\' } });
   expect(lines?.[2]).toBe('  Sector: existing "Energy\\nInjected: line", new "a\u202Eb\\\\"');
+});
+
+it('keeps where each value ends when the text holds quotes', () => {
+  const split = (counterparty: string, newCounterparty: string) =>
+    twinImpactLines({ twin: { ...twin, counterparty, newCounterparty } })?.[0];
+  expect(split('x', 'y", new "z')).not.toBe(split('x", new "y', 'z'));
+  expect(split('x", new "y', 'z')).toBe('  Counterparty: existing "x\\", new \\"y", new "z"');
 });
 
 it('leaves any other impact to the caller', () => {

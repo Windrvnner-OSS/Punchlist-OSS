@@ -75,7 +75,7 @@ test('a same-name twin has one impact in the confirmation and JSON, and the prom
       + '  Structure: existing "", new ""\n'
       + '  Sector: existing "", new ""\n  Technology: existing "Solar PV", new "Wind"\n'
       + `  Created: ${createdAt}\n`
-      + '  Documents with the same name and size: not compared (no folders were given)\n');
+      + '  Documents with the same name and size: not compared\n');
     expect(json.data.impact).toEqual(expected);
   });
 });
