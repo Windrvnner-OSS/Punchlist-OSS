@@ -107,7 +107,7 @@ describe('the reasoning effort from the control file, per service', () => {
     content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 },
   });
   const bodiesFrom = async (
-    service: 'bedrock' | 'vertex', effort: string,
+    service: 'bedrock' | 'vertex', effort: string, model = 'fast-model',
   ) => {
     const bodies: Record<string, unknown>[] = [];
     const fetch = (async (_: unknown, init?: RequestInit) => {
@@ -115,7 +115,7 @@ describe('the reasoning effort from the control file, per service', () => {
       return answer();
     }) as typeof globalThis.fetch;
     const models = {
-      ...control.models, service, address: 'https://cloud.example/models', fast: 'fast-model', fastEffort: effort,
+      ...control.models, service, address: 'https://cloud.example/models', fast: model, fastEffort: effort,
     };
     const config = { ...control, models, bedrock: { ...control.bedrock, region: 'us-east-1' } };
     const token = tokenHolder({ token: 'k', details: { kind: 'apiKey' } });
@@ -127,9 +127,17 @@ describe('the reasoning effort from the control file, per service', () => {
     expect((await bodiesFrom('bedrock', 'high'))[0].output_config).toEqual({ effort: 'high' });
   });
 
-  it('sends nothing to Vertex AI, and nothing to Bedrock when blank', async () => {
-    expect((await bodiesFrom('vertex', 'high'))[0]).not.toHaveProperty('output_config');
+  it('sends output_config.effort to Vertex AI, and nothing to either when blank', async () => {
+    expect((await bodiesFrom('vertex', 'high'))[0].output_config).toEqual({ effort: 'high' });
+    expect((await bodiesFrom('vertex', ''))[0]).not.toHaveProperty('output_config');
     expect((await bodiesFrom('bedrock', ''))[0]).not.toHaveProperty('output_config');
+  });
+
+  it('adds the Opus 4.5 effort beta on Bedrock only', async () => {
+    const opus = 'anthropic.claude-opus-4-5-20251101-v1:0';
+    expect((await bodiesFrom('bedrock', 'high', opus))[0].anthropic_beta).toEqual(['effort-2025-11-24']);
+    expect((await bodiesFrom('bedrock', 'high'))[0]).not.toHaveProperty('anthropic_beta');
+    expect((await bodiesFrom('vertex', 'high', opus))[0]).not.toHaveProperty('anthropic_beta');
   });
 
   it('reaches direct Claude, on a tool-result turn too, from the control file', async () => {
@@ -146,5 +154,19 @@ describe('the reasoning effort from the control file, per service', () => {
       results: first.calls?.map((c) => ({ id: c.id, text: 'found' })),
     });
     expect(api.sent.map((body) => body.output_config)).toEqual([{ effort: 'high' }, { effort: 'high' }]);
+  });
+});
+
+describe('the reasoning effort on chat completions from the control file', () => {
+  it('goes out as reasoning_effort on a conversation turn of a gateway', async () => {
+    const api = fakeServer({ replies: [{ text: 'a' }] });
+    const models = {
+      ...control.models, service: 'gateway' as const, api: 'chat' as const,
+      address: 'https://models.example/v1', standard: 'mid', standardEffort: 'medium',
+    };
+    const token = tokenHolder({ token: 'k', details: { kind: 'apiKey' } });
+    const { service } = modelService({ config: { ...control, models }, fetch: api.fetch, token });
+    await service.converse!({ model: 'mid', prompt: 'hi' });
+    expect(api.sent[0].body.reasoning_effort).toBe('medium');
   });
 });

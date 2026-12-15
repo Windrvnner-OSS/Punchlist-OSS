@@ -405,12 +405,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
 - Decision: The reasoning effort of each tier's model is a control-file setting (`models.fastEffort`,
   `standardEffort`, `thoroughEffort`). Blank sends no reasoning field and the service's own default applies; no level
-  is built in. Tiers that use the same model have the same effort. Direct Claude and Bedrock send it as
-  `output_config.effort`. OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account send
-  `reasoning.effort` (`reasoning_effort` on chat completions). Vertex AI sends none: its
-  published page shows no request shape for it. North's chat request has no effort level; its `thinking` takes a
-  mode and a token budget, which are the control-file settings `north.thinking` and `north.thinkingTokenBudget`, blank
-  and 0 by default, sending nothing (#2447).
+  is built in. Tiers that use the same model have the same effort. Direct Claude, Bedrock and Vertex AI send it as
+  `output_config.effort` (Bedrock adds the beta opt-in that Opus 4.5 needs). OpenAI-compatible servers, a gateway,
+  Azure OpenAI and a ChatGPT account send `reasoning.effort` (`reasoning_effort` on chat completions). North's
+  chat request has no effort level; its `thinking` takes a mode and a token budget, which are the control-file
+  settings `north.thinking` and `north.thinkingTokenBudget`, blank and 0 by default, sending nothing (#2447).
 - Decision: Tool calls use the service's own native tool calls first. If a service refuses the calls or their results,
   the app steps down to tool calls written as JSON in the reply, in a new conversation (`models.toolCalls`). A native
   turn with several calls answers each call id with its own result, and a kept conversation carries every call id of

@@ -38,6 +38,8 @@ interface CloudClaudeOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** the Bedrock beta that Opus 4.5 needs for `output_config.effort` (AWS InvokeModel reference) */
+const EFFORT_BETA = 'effort-2025-11-24';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
 export function cloudClaudeService(o: CloudClaudeOptions) {
@@ -50,9 +52,12 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
     messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
       const { model, ...payload } = input;
-      // Bedrock's InvokeModel body documents `output_config.effort`; Vertex AI's page shows none (docs/decisions.md)
-      const effort = o.route.provider === 'bedrock' ? effortForModel(o.models, o.efforts, model) : undefined;
-      return request<Anthropic.Message>(o, model, effort ? { ...payload, output_config: { effort } } : payload);
+      // `output_config.effort` is a Messages field; Bedrock documents it in the InvokeModel body, with a beta opt-in
+      // for Opus 4.5, and Vertex AI's rawPredict body is the same Messages body (docs/decisions.md)
+      const effort = effortForModel(o.models, o.efforts, model);
+      const optIn = o.route.provider === 'bedrock' && /opus-4-5/.test(model) ? { anthropic_beta: [EFFORT_BETA] } : {};
+      const sent = effort ? { ...payload, ...optIn, output_config: { effort } } : payload;
+      return request<Anthropic.Message>(o, model, sent);
     },
     async checkSignIn() {
       // Both providers have token-count endpoints that authorize the caller without running inference.

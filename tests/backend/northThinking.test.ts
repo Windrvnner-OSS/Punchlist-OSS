@@ -9,15 +9,14 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { northStandIn } from './northStandIn';
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
-let close: (() => Promise<void>) | undefined;
+const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  await close?.();
-  close = undefined;
+  await Promise.all(closers.splice(0).map((close) => close()));
 });
 
 async function chatsWith(thinking?: { type?: 'enabled' | 'disabled'; tokenBudget?: number }) {
   const north = await northStandIn({ answer: () => 'ok' });
-  close = north.close;
+  closers.push(north.close);
   const token = tokenHolder({ waitMs: 2000, token: 'good-token' });
   const service = northService({ address: north.address, token, models: TIERS, sleep: async () => {}, thinking });
   await service.complete({ model: 'standard', prompt: 'q' });
@@ -43,7 +42,7 @@ describe('the thinking setting for North', () => {
 
   it('reaches North from the control file', async () => {
     const north = await northStandIn({ answer: () => 'ok' });
-    close = north.close;
+    closers.push(north.close);
     const config = { ...control, models: { ...control.models, service: 'north' as const, address: north.address },
       north: { ...control.north, thinking: 'enabled' as const, thinkingTokenBudget: 512 } };
     const token = tokenHolder({ waitMs: 2000, token: 'good-token' });
