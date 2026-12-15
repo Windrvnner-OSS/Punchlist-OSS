@@ -351,8 +351,10 @@ it.each([undefined, 'chatgpt'] as const)('classifies the original code-less leng
   const fetch: typeof globalThis.fetch = async () =>
     Response.json({ error: { message } }, { status: 400 });
   const { s } = service([], { route, fetch });
+  // the OpenAI-compatible route keeps the whole body the provider sent as the cause; the account route, its message
+  const cause = route === undefined ? JSON.stringify({ error: { message } }) : message;
   await expect(s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({
-    code: 'toolong', status: 400, cause: message,
+    code: 'toolong', status: 400, cause,
   });
 });
 
