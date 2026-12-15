@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { whenIndexed } from './indexingTestCompletion';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
-import { editRecord, readRecord } from '../../src/app/autoRun';
+import { editRecord, markLooking, readRecord } from '../../src/app/autoRun';
 import { watchAutoRun } from '../../src/app/autoRunTick';
 import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { ok } from '../../src/domain/result';
@@ -48,6 +48,25 @@ describe('a run that has not recorded its end', () => {
     store.services.docs = { ...store.services.docs, poll: () => new Promise(() => {}) };
     void freshen(store, dealId, { byCommand: true });
     await vi.waitFor(() => expect(readRecord(store, dealId).looking).toBe('owe'));
+  });
+
+  it('a declined command that joins the started run turns the mark into a decline', async () => {
+    const made = await readyDeal(running);
+    const { store, dealId } = made;
+    store.services.docs = { ...store.services.docs, poll: () => new Promise(() => {}) };
+    void freshen(store, dealId);
+    await vi.waitFor(() => expect(readRecord(store, dealId).looking).toBe('owe'));
+    void freshen(store, dealId, { byCommand: true, declined: true });
+    expect(readRecord(store, dealId).looking).toBe('declined');
+  });
+
+  it('a recovery look that finds the same counts still owes what the unfinished look found', async () => {
+    const made = await readyDeal(running);
+    const { store, dealId } = made;
+    markLooking(store, dealId, false);
+    store.services.docs = { ...store.services.docs, freshen: same };
+    await freshen(store, dealId);
+    expect(readRecord(store, dealId).owed).toBe('now');
   });
 
   it('is cleared when the run ends', async () => {
@@ -114,10 +133,10 @@ describe('what a folder look owes', () => {
     expect(readRecord(made.store, made.dealId).owed).toBe('quiet');
   });
 
-  it('a look made for a check owes nothing, since the check covers the documents', async () => {
+  it('a look a check made owes like any other look: a first pass after a check finds nothing new', async () => {
     const made = await readyDeal(running);
-    await freshen(made.store, made.dealId, { byCheck: true });
-    expect(readRecord(made.store, made.dealId).owed).toBe(false);
+    await freshen(made.store, made.dealId);
+    expect(readRecord(made.store, made.dealId).owed).toBe('quiet');
   });
 
   it('a command that joins the watch\'s look makes what it found payable at once', async () => {

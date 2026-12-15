@@ -204,8 +204,9 @@ refused. Read the topic again before you retry.
 #### Auto-run after indexing
 
 When indexing ends, the host runs `look up` and then `check new` by itself. The `status --deal <deal>` field
-`autoRun` shows where that stands: `quiet`, `lookup`, `check`, `retrying` (with the exact error), `resting` (the
-retries are used up), `waiting` (`checklist` or `documents`) or `declined`; it is null when nothing is owed.
+`autoRun` shows where that stands: `quiet`, `lookup`, `check`, `failed` (with the exact error; a host start or a run
+that finds documents pays it again), `retrying` (the service is away; each folder-watch round tries again),
+`waiting` (`checklist` or `documents`) or `declined`; it is null when nothing is owed.
 
 - `add deals`, `add folders`, `restore`, `index` and `scan docs` take `--auto-run=false` to skip it for that run
   only. A later run that finds documents owes it again. Nothing is shown as checked: a declined run shows

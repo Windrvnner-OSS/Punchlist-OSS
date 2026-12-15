@@ -27,7 +27,7 @@ async function waitForFolders(store: Store, dealId: string): Promise<Failure | u
   let waited: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<void>((resolve) => { waited = setTimeout(resolve, FOLDER_CHECK.checkWait); });
   // #2009: a stop ends the wait; the look goes on for whoever else joined it
-  const looked = Promise.race([freshen(store, dealId, { byCheck: true }), timeout]);
+  const looked = Promise.race([freshen(store, dealId), timeout]);
   try {
     const outcome = await untilStopped(looked, currentStopSignal(), () => undefined);
     if (outcome && typeof outcome === 'object') return outcome.failed;

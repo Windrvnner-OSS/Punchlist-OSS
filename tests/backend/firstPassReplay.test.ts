@@ -19,3 +19,14 @@ it('replays a finished first pass with no model call and nothing written', async
   expect(s.calls.length).toBe(asked);
   expect(replay).toMatchObject({ written: [], marked: [] });
 });
+
+it('a first pass after a full check makes no model call and writes nothing', async () => {
+  const s = setup(okAll, { d1: [FA] }, { shared: new Mem(), installId: 'pc', checklist });
+  await deal(s.repo);
+  val(await s.ai.checkAll({ dealId: 'd1', deep: true }));
+  const asked = s.calls.length;
+  expect(asked).toBeGreaterThan(0);
+  const pass = val(await s.ai.firstPass('d1'));
+  expect(s.calls.length).toBe(asked);
+  expect(pass).toMatchObject({ written: [], marked: [] });
+});

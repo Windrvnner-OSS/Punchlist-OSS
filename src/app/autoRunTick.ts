@@ -5,11 +5,11 @@
  * nothing.
  *
  * A step that cannot go on leaves the record as it is and says why in it (`waiting`, `lastError`), so `status` shows
- * what the deal waits for and the next call tries again. Failures count as attempts, up to `limits.aiRetries` more
- * after the first, except a service that cannot be reached, a sign-in that is missing and a check already running.
+ * what the deal waits for. Every model call already retries quietly (`src/backend/retry.ts`), so a failure that reaches
+ * here is kept with its exact error and not asked again by the rounds: a host start or a run that finds documents pays
+ * it. A service that is away (unreachable, signed out), a check already running and a wait are paid again each round.
  */
 import { noted } from '../ports/errorNotes';
-import { control } from '../control';
 import { failureText, type Failure } from '../domain/result';
 import {
   clearDeclined, editRecord, onAutoRunOwed, owedDeals, readRecord, resumeLooks, settleOwed, type AutoRunWaiting,
@@ -34,7 +34,7 @@ export function watchAutoRun(store: Store): () => void {
     started = true;
     // a payment that rested is tried again by a new host
     resumeLooks(store);
-    queueMicrotask(() => owedDeals(store).forEach((dealId) => { restAgain(store, dealId); pay(dealId); }));
+    queueMicrotask(() => owedDeals(store).forEach((dealId) => { retryFailed(store, dealId); pay(dealId); }));
   };
   const off = store.subscribe(start);
   start(store.get());
@@ -44,8 +44,8 @@ export function watchAutoRun(store: Store): () => void {
   };
 }
 
-/** Why a payment stopped before it ended: it waits, it failed (and whether that counts), or it was refused as busy. */
-type Hold = { waiting: AutoRunWaiting } | { error: string; counts: boolean } | { busy: true } | { stopped: true };
+/** Why a payment stopped: it waits, it failed (and whether the service is away), or it was refused as busy. */
+type Hold = { waiting: AutoRunWaiting } | { error: string; away: boolean } | { busy: true } | { stopped: true };
 
 const paying = storeMap<Promise<void>>();
 /** which step of a payment is running now, for `status` */
@@ -71,7 +71,8 @@ async function payUntilSettled(store: Store, dealId: string): Promise<void> {
     const deal = store.get().deals[dealId];
     if (store.quiescing || !deal || deal.stage !== 'ready' || deal.group === 'closed') return;
     const owed = readRecord(store, dealId);
-    if (owed.owed !== 'now' || owed.attempts > control.limits.aiRetries) return;
+    // a failed payment waits for a trigger that clears its error; an away service is tried again
+    if (owed.owed !== 'now' || (owed.lastError && !owed.away)) return;
     // the payer's own bookkeeping comes before the seq it settles against, so it never makes the settle fail
     clearDeclined(store, dealId);
     const record = readRecord(store, dealId);
@@ -108,11 +109,11 @@ async function lookupStep(store: Store, dealId: string): Promise<Hold | undefine
   if (!looked.ok) return failedHold(looked.error);
   if (looked.value.alreadyDone) return undefined;
   if (looked.value.sent === 0) {
-    return { error: `The lookup read no documents: ${looked.value.message ?? 'nothing was sent'}`, counts: true };
+    return { error: `The lookup read no documents: ${looked.value.message ?? 'nothing was sent'}`, away: false };
   }
   const after = store.get().deals[dealId];
   const kept = after && keyInformationError(local, after);
-  return kept ? { error: kept, counts: true } : undefined;
+  return kept ? { error: kept, away: false } : undefined;
 }
 
 /** A failure, with its own text; a stop is not one, and an unreachable service or a missing sign-in is not counted. */
@@ -121,46 +122,48 @@ function failedHold(failure: Failure): Hold {
     return { stopped: true };
   }
   const away = failure.kind === 'unreachable' || (failure.kind === 'rejected' && failure.reason === 'signedOut');
-  return { error: failureText(failure), counts: !away };
+  return { error: failureText(failure), away };
 }
 
-/** a new host starts the attempts over, so a deal that rested is paid again */
-function restAgain(store: Store, dealId: string): void {
-  if (readRecord(store, dealId).attempts === 0) return;
-  editRecord(store, dealId, (record) => ({ ...record, attempts: 0 }));
+/** a new host pays a payment that failed again: its error no longer holds it back */
+function retryFailed(store: Store, dealId: string): void {
+  if (!readRecord(store, dealId).lastError) return;
+  editRecord(store, dealId, (record) => ({ ...record, lastError: undefined, away: undefined }));
 }
 
 function holdRecord(store: Store, dealId: string, hold: Hold): void {
   if ('stopped' in hold || 'busy' in hold || store.quiescing) return;
   if ('waiting' in hold) {
-    editRecord(store, dealId, (record) => ({ ...record, waiting: hold.waiting, lastError: undefined }));
+    editRecord(store, dealId, (record) => ({
+      ...record, waiting: hold.waiting, lastError: undefined, away: undefined,
+    }));
     return;
   }
   editRecord(store, dealId, (record) => ({
-    ...record, waiting: undefined, lastError: hold.error, attempts: record.attempts + (hold.counts ? 1 : 0),
+    ...record, waiting: undefined, lastError: hold.error, away: hold.away,
   }));
 }
 
 /**
  * What `status` says about the deal's follow-up: `quiet` (documents found by the watch, paid once a poll finds nothing
- * more), `lookup` or `check` (running now, or next), `retrying` (the last try failed, with its exact error), `resting`
- * (the retries are used up), `waiting` (for a checklist or for documents) and `declined` (a run asked for no follow-up,
- * until a lookup or a check runs). `null` when the deal owes nothing.
+ * more), `lookup` or `check` (running now, or next), `failed` (the last payment failed, with its exact error; a host
+ * start or a run that finds documents pays it again), `retrying` (the service is away, the rounds try again),
+ * `waiting` (for a checklist or for documents) and `declined` (a run asked for no follow-up, until a lookup or a check
+ * runs). `null` when the deal owes nothing.
  */
 export function autoRunStatus(store: Store, dealId: string) {
   const record = readRecord(store, dealId);
-  const base = { attempts: record.attempts, ...(record.lastError ? { error: record.lastError } : {}) };
+  const base = record.lastError ? { error: record.lastError } : {};
   const running = stages(store).get(dealId);
   if (running) return { state: running, ...base };
   if (record.owed === 'quiet') return { state: 'quiet' as const, ...base };
   if (record.owed === false) {
     return record.declinedAt ? { state: 'declined' as const, declinedAt: record.declinedAt } : null;
   }
-  if (record.attempts > control.limits.aiRetries) return { state: 'resting' as const, ...base };
   if (record.waiting === 'checklist' || record.waiting === 'documents') {
     return { state: 'waiting' as const, waiting: record.waiting, ...base };
   }
-  if (record.lastError) return { state: 'retrying' as const, ...base };
+  if (record.lastError) return { state: record.away ? 'retrying' as const : 'failed' as const, ...base };
   const deal = store.get().deals[dealId];
   const lookedUp = !!deal?.keyInfoAt && !keyInformationError(store.services.local, deal);
   return { state: lookedUp ? 'check' as const : 'lookup' as const, ...base };

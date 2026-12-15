@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { editRecord, oweAfterRun } from '../../src/app/autoRun';
 import { autoRunTick, watchAutoRun } from '../../src/app/autoRunTick';
 import { EditDeal } from '../../src/app/commands/deals';
-import { control } from '../../src/control';
 import { fail, ok, type Failure } from '../../src/domain/result';
 import { expectOk } from '../expectOk';
 import { ROW, owingDeal } from './autoRunKit';
@@ -12,48 +11,48 @@ import { AddDealItems } from '../../src/app/commands/checklist';
 import type { ChecklistRow } from '../../src/ports';
 
 const failing = (failure: Failure) => async () => fail<never>(failure);
-const ATTEMPTS = control.limits.aiRetries + 1;
 
 describe('a follow-up that fails', () => {
-  it('is tried once more a tick at a time, up to the retries, then rests with the exact error', async () => {
+  it('is paid once, then kept with its exact error and not asked again by the rounds', async () => {
     const d = await owingDeal({ lookup: failing({ kind: 'failed', message: 'model said: overloaded' }) });
-    for (let i = 0; i < ATTEMPTS + 3; i++) await autoRunTick(d.store, d.dealId);
-    expect(d.calls).toHaveLength(ATTEMPTS);
-    expect(d.record()).toMatchObject({
-      owed: 'now', attempts: ATTEMPTS, lastError: expect.stringContaining('overloaded'),
-    });
+    for (let i = 0; i < 4; i++) await autoRunTick(d.store, d.dealId);
+    expect(d.calls).toEqual(['lookup']);
+    expect(d.record()).toMatchObject({ owed: 'now', lastError: expect.stringContaining('overloaded') });
   });
 
-  it('starts over with its attempts when a later run finds documents', async () => {
+  it('is paid again when a later run finds documents, with the old error gone', async () => {
     const d = await owingDeal({ lookup: failing({ kind: 'failed', message: 'nope' }) });
-    for (let i = 0; i < ATTEMPTS; i++) await autoRunTick(d.store, d.dealId);
+    await autoRunTick(d.store, d.dealId);
     oweAfterRun(d.store, d.dealId, { changed: true, byCommand: true, declined: false });
-    expect(d.record().attempts).toBe(0);
+    expect(d.record().lastError).toBeUndefined();
+    await autoRunTick(d.store, d.dealId);
+    expect(d.calls).toEqual(['lookup', 'lookup']);
   });
 
-  it('records and counts nothing when the stop ended it', async () => {
+  it('records nothing when the stop ended it', async () => {
     const d = await owingDeal({ pass: failing({ kind: 'unreachable', reason: 'stopped', message: 'stopped' }) });
     await autoRunTick(d.store, d.dealId);
-    expect(d.record()).toMatchObject({ owed: 'now', attempts: 0 });
+    expect(d.record().owed).toBe('now');
     expect(d.record().lastError).toBeUndefined();
   });
 
-  it('does not count an unreachable service, however many ticks it lasts', async () => {
+  it('is paid again by every round while the service is unreachable, with the exact error kept', async () => {
     const d = await owingDeal({ lookup: failing({ kind: 'unreachable', message: 'no route to the model' }) });
-    for (let i = 0; i < ATTEMPTS + 2; i++) await autoRunTick(d.store, d.dealId);
-    expect(d.calls).toHaveLength(ATTEMPTS + 2);
-    expect(d.record()).toMatchObject({ attempts: 0, lastError: expect.stringContaining('no route') });
+    for (let i = 0; i < 4; i++) await autoRunTick(d.store, d.dealId);
+    expect(d.calls).toHaveLength(4);
+    expect(d.record()).toMatchObject({ away: true, lastError: expect.stringContaining('no route') });
   });
 
-  it('does not count a missing sign-in', async () => {
+  it('is paid again by every round while the sign-in is missing', async () => {
     const d = await owingDeal({ lookup: failing({ kind: 'rejected', reason: 'signedOut', message: 'sign in' }) });
-    await autoRunTick(d.store, d.dealId);
-    expect(d.record()).toMatchObject({ attempts: 0, lastError: expect.stringContaining('sign in') });
+    for (let i = 0; i < 2; i++) await autoRunTick(d.store, d.dealId);
+    expect(d.calls).toHaveLength(2);
+    expect(d.record()).toMatchObject({ away: true, lastError: expect.stringContaining('sign in') });
   });
 });
 
 describe('a follow-up through a restart and a deal that goes away', () => {
-  it('is paid once when the host starts, with the attempts it had kept', async () => {
+  it('is paid once when the host starts', async () => {
     const d = await owingDeal();
     const stop = watchAutoRun(d.store);
     await vi.waitFor(() => expect(d.calls).toEqual(['lookup', 'pass']));
@@ -76,14 +75,14 @@ describe('a follow-up through a restart and a deal that goes away', () => {
     stop();
   });
 
-  it('starts its attempts over when the host starts, so a deal that rested is paid again', async () => {
+  it('is paid again by a new host after its payment failed', async () => {
     let failing = true;
     const d = await owingDeal({
       lookup: async () => (failing
         ? fail({ kind: 'failed', message: 'nope' })
         : ok({ sent: 1, parties: [], details: '' })),
     });
-    for (let i = 0; i < ATTEMPTS + 1; i++) await autoRunTick(d.store, d.dealId);
+    await autoRunTick(d.store, d.dealId);
     expect(d.calls.filter((call) => call === 'pass')).toEqual([]);
     failing = false;
     const stop = watchAutoRun(d.store);

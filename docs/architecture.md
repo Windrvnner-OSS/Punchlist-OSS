@@ -914,7 +914,10 @@ When a run indexes documents, the host owes the deal a key-information lookup an
 documents the folder watch finds make it payable once a later poll finds nothing changed. `autoRunTick`
 (`src/app/autoRunTick.ts`) pays it: the lookup (once per deal, `keyInfoAt`), then the first pass when a checklist
 exists. It runs when a record becomes payable, in each folder-watch round and when the host starts, one payment a
-deal at a time. `--auto-run=false` skips one run's follow-up. A folder look marks its run (`looking`) when it starts and
+deal at a time. Model calls already retry quietly, so the payment has no retry count of its own: a failure keeps its
+exact error in the record and waits for a host start or a run that finds documents, except a service that is away,
+a check already running and a wait, which each round pays again. A look made by a check owes like any other look:
+the first pass that follows finds nothing new and makes no model call. `--auto-run=false` skips one run's follow-up. A folder look marks its run (`looking`) when it starts and
 clears the mark when its end is recorded; a host that stopped in between finds the mark at start and owes the
 follow-up (a declined run stays declined). The lookup does not need a checklist.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.

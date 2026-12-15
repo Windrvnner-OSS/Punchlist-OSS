@@ -34,6 +34,6 @@ export async function owingDeal(script: Script = {}, owed: 'now' | 'quiet' = 'no
   const dealId = Object.values(made.store.get().deals)[0].id;
   await IndexDeal.run(made.store, { dealId });
   await whenIndexed(made.store, dealId);
-  editRecord(made.store, dealId, (record) => ({ ...record, owed, attempts: 0 }));
+  editRecord(made.store, dealId, (record) => ({ ...record, owed }));
   return { ...made, dealId, calls, record: () => readRecord(made.store, dealId) };
 }

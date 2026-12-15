@@ -21,8 +21,10 @@ export type AutoRunRecord = {
   declineFirstIndex?: boolean;
   /** A look's run has no recorded end: `owe` pays at the next host start, `declined` does not */
   looking?: 'owe' | 'declined';
-  attempts: number;
+  /** The last payment failed with this exact text; it is paid again by a host start or a run that finds documents */
   lastError?: string;
+  /** The failure is the service being away (unreachable, signed out): each folder-watch round pays it again */
+  away?: boolean;
   waiting?: AutoRunWaiting;
 };
 
@@ -33,7 +35,9 @@ export type AutoRunHost = { services: { local: LocalStore; clock: Clock }; get()
 export type RunEnd = { changed: boolean; byCommand: boolean; declined: boolean };
 
 const keyOf = (dealId: string) => `auto-run:${dealId}`;
-const blank = (): AutoRunRecord => ({ seq: 0, owed: false, attempts: 0 });
+/** a new owe starts clean: the last payment's failure no longer holds it back */
+const noError = { lastError: undefined, away: undefined };
+const blank = (): AutoRunRecord => ({ seq: 0, owed: false });
 
 export function readRecord(store: AutoRunHost, dealId: string): AutoRunRecord {
   const value = store.services.local.read(keyOf(dealId));
@@ -80,6 +84,12 @@ export function markLooking(store: AutoRunHost, dealId: string, declined: boolea
   editRecord(store, dealId, (record) => ({ ...record, looking: declined ? 'declined' : 'owe' }), true);
 }
 
+/** A command that joined a started run asked for no follow-up: what a host start decides from follows it. */
+export function declineLooking(store: AutoRunHost, dealId: string): void {
+  if (readRecord(store, dealId).looking !== 'owe') return;
+  editRecord(store, dealId, (record) => ({ ...record, looking: 'declined' }), true);
+}
+
 /** The look's end is recorded (or covered by a check): nothing is left for a host start to decide. */
 export function endLooking(store: AutoRunHost, dealId: string): void {
   if (readRecord(store, dealId).looking === undefined) return;
@@ -93,21 +103,23 @@ export function resumeLooks(store: AutoRunHost): void {
     if (looking === undefined) continue;
     editRecord(store, dealId, (record) => (looking === 'declined'
       ? { ...record, looking: undefined, declinedAt: store.services.clock.now() }
-      : { ...record, looking: undefined, owed: 'now', declinedAt: undefined, attempts: 0 }));
+      : { ...record, looking: undefined, owed: 'now', declinedAt: undefined, ...noError }));
   }
 }
 
 /** The decision after one folder look ended: owe a follow-up when it found documents and nobody declined it. */
 export function oweAfterRun(store: AutoRunHost, dealId: string, run: RunEnd): void {
+  // a look whose end was never recorded owes even when the counts came out the same (a replaced document)
+  const unfinished = readRecord(store, dealId).looking === 'owe';
   endLooking(store, dealId);
-  if (!run.changed) return;
+  if (!run.changed && !unfinished) return;
   if (run.declined) {
     // a decline owes nothing, so it leaves `seq` alone: a payment running now settles without paying again
     editRecord(store, dealId, (record) => ({ ...record, declinedAt: store.services.clock.now() }), true);
     return;
   }
   editRecord(store, dealId, (record) => ({
-    ...record, owed: run.byCommand || record.owed === 'now' ? 'now' : 'quiet', declinedAt: undefined, attempts: 0,
+    ...record, owed: run.byCommand || record.owed === 'now' ? 'now' : 'quiet', declinedAt: undefined, ...noError,
   }));
   nudge(store, dealId);
 }
@@ -138,7 +150,7 @@ export function oweAfterFirstIndex(store: AutoRunHost, dealId: string): void {
   const declined = !!readRecord(store, dealId).declineFirstIndex;
   editRecord(store, dealId, (record) => (declined
     ? { ...record, declinedAt: store.services.clock.now() }
-    : { ...record, owed: 'now', declinedAt: undefined, attempts: 0 }));
+    : { ...record, owed: 'now', declinedAt: undefined, ...noError }));
   if (!declined) nudge(store, dealId);
 }
 
@@ -168,7 +180,7 @@ export function settleOwed(store: AutoRunHost, dealId: string, seq: number): boo
   editRecord(store, dealId, (record) => {
     settled = record.seq === seq;
     return settled
-      ? { ...record, owed: false, attempts: 0, lastError: undefined, waiting: undefined }
+      ? { ...record, owed: false, ...noError, waiting: undefined }
       : record;
   });
   return settled;

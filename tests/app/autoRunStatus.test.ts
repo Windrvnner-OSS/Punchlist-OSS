@@ -6,7 +6,6 @@ import { LookUpKeyInformation } from '../../src/app/actions/lookUpKeyInformation
 import { CheckNewDocuments } from '../../src/app/actions/checkNewDocuments';
 import { editRecord } from '../../src/app/autoRun';
 import { autoRunTick } from '../../src/app/autoRunTick';
-import { control } from '../../src/control';
 import { fail, ok } from '../../src/domain/result';
 import { owingDeal, ROW } from './autoRunKit';
 
@@ -43,12 +42,16 @@ describe('status.autoRun', () => {
     expect(seen).toEqual([expect.objectContaining({ state: 'lookup' }), expect.objectContaining({ state: 'check' })]);
   });
 
-  it('says retrying with the exact error, then resting once the retries are used', async () => {
+  it('says failed with the exact error', async () => {
     const d = await owingDeal({ lookup: async () => fail({ kind: 'failed', message: 'model said: overloaded' }) });
     await autoRunTick(d.store, d.dealId);
-    expect(await statusOf(d)).toMatchObject({ state: 'retrying', error: expect.stringContaining('overloaded') });
-    for (let i = 0; i < control.limits.aiRetries; i++) await autoRunTick(d.store, d.dealId);
-    expect(await statusOf(d)).toMatchObject({ state: 'resting', error: expect.stringContaining('overloaded') });
+    expect(await statusOf(d)).toMatchObject({ state: 'failed', error: expect.stringContaining('overloaded') });
+  });
+
+  it('says retrying with the exact error while the service is away', async () => {
+    const d = await owingDeal({ lookup: async () => fail({ kind: 'unreachable', message: 'no route to the model' }) });
+    await autoRunTick(d.store, d.dealId);
+    expect(await statusOf(d)).toMatchObject({ state: 'retrying', error: expect.stringContaining('no route') });
   });
 
   it('says waiting for a checklist, and waiting for documents', async () => {
@@ -63,7 +66,7 @@ describe('status.autoRun', () => {
   it('says a lookup that read no documents from a room that has them did not settle', async () => {
     const d = await owingDeal({ lookup: async () => ok({ sent: 0, parties: [], details: '' }) });
     await autoRunTick(d.store, d.dealId);
-    expect(await statusOf(d)).toMatchObject({ state: 'retrying', error: expect.stringContaining('read no documents') });
+    expect(await statusOf(d)).toMatchObject({ state: 'failed', error: expect.stringContaining('read no documents') });
   });
 
   it('says declined after a declined run, until a lookup or a check runs', async () => {
