@@ -92,6 +92,26 @@ describe('a file North no longer holds is uploaded again', () => {
       expect(errorText(error)).toContain('A file of an earlier job');
     }));
 
+  it('a turn that sends a live file while an earlier one is lost ends the conversation', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: lost, [id(2)]: live } = await keeper.ensure([doc(1), doc(2)]);
+    const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [lost] });
+    lose(north, lost);
+    const next = { model: 'fast', prompt: 'and?', files: [live], conversation: first.conversation };
+    const error = await svc.converse!(next).catch((e: Error) => e);
+    expect(error).toMatchObject({ code: 'gone' });
+    expect(north.files.size).toBe(2);                                   // the lost file is in the store again
+  }));
+
+  it('the refusal that ended a conversation is kept in the log', () => inJobFiles(async () => {
+    const { north, svc } = await setUp();
+    const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
+    north.faults.push({ path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'A file is gone.' });
+    await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation }).catch((e: Error) => e);
+    expect(notes.some(({ what, text }) => what.includes('ended a conversation') && text.includes('A file is gone.')))
+      .toBe(true);
+  }));
+
   it('a call with no files and no conversation raises its refusal', () => inJobFiles(async () => {
     const { north, svc } = await setUp();
     north.faults.push({ path: '/v1/chat', status: 404, code: 'SOMETHING_ELSE', message: 'Not a file.' });

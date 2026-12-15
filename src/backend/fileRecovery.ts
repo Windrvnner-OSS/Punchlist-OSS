@@ -67,10 +67,10 @@ function stopIfStopped(refusal: unknown, model: string): void {
   }
 }
 
-/** Upload the files this call sends that the service lost; the ids to send now, or the error that ends the call. */
+/** Upload the files this call sends that the service lost; the ids to send now, or none when it sends no lost file. */
 async function filesPutBack(
   input: Files, error: unknown, keeper: Pick<StoreKeeper, 'restore'>,
-): Promise<string[]> {
+): Promise<string[] | undefined> {
   const sent = input.files ?? [];
   let restored: Map<string, string>;
   try {
@@ -79,9 +79,8 @@ async function filesPutBack(
     throw failedRestore(error, restoreError);
   }
   const files = sent.map((fileId) => restored.get(fileId) ?? fileId);
-  // nothing to put back (the lost file is not a document of the store): the service's own answer stands
-  if (files.every((fileId, i) => fileId === sent[i])) throw error;
-  return files;
+  // nothing to put back: the lost file is not one of this call's, or not a document of the store
+  return files.every((fileId, i) => fileId === sent[i]) ? undefined : files;
 }
 
 /** the restore error ends the call (an outage is an outage), the refusal that led to it stays beside it */
@@ -105,6 +104,7 @@ async function endConversation(input: Files, refusal: unknown, keeper: Pick<Stor
     }
   }
   stopIfStopped(refusal, input.model);
+  noted(refusal, `the refusal that ended a conversation (model ${input.model})`);
   throw conversationLostAFile(refusal, input.model);
 }
 
@@ -124,20 +124,28 @@ async function repeated<I extends Files, R>(
   }
 }
 
+/** what a refusal of a call that may have sent a lost file leads to: a repeat, the end of a conversation, or itself */
+async function afterRefusal<I extends Files, R>(
+  input: I, error: unknown, run: (input: I) => Promise<R>, keeper: Pick<StoreKeeper, 'restore'>,
+): Promise<R> {
+  if (!isFileMissing(error)) throw error;
+  const files = input.files?.length ? await filesPutBack(input, error, keeper) : undefined;
+  if (!files) {
+    // the file lost may be one the conversation attached earlier, which no turn can put right
+    if (conversationOf(input)) return await endConversation(input, error, keeper);
+    throw error;
+  }
+  stopIfStopped(error, input.model);
+  return repeated(input, files, error, run);
+}
+
 export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper, 'restore'>): ModelService {
   /** run the call; if the service lost a file it sends, put the files back and run it again, once */
   async function recovered<I extends Files, R>(input: I, run: (input: I) => Promise<R>): Promise<R> {
     try {
       return await run(input);
     } catch (error) {
-      if (!isFileMissing(error)) throw error;
-      if (!input.files?.length) {
-        if (conversationOf(input)) return await endConversation(input, error, keeper);
-        throw error;
-      }
-      const files = await filesPutBack(input, error, keeper);
-      stopIfStopped(error, input.model);
-      return repeated(input, files, error, run);
+      return afterRefusal(input, error, run, keeper);
     }
   }
   return new Proxy(service, {
