@@ -90,6 +90,42 @@ describe('acquire and release', () => {
     expect(fs.existsSync(nativeSidecar('log.xlsx'))).toBe(false);
   });
 
+  /** Swap the lock for another editor's file (a new inode) just before release looks at its identity. */
+  function swapOnFirstIdentityCheck(lockPath: string, replacement: Buffer) {
+    const real = fs.lstatSync;
+    let swapped = false;
+    vi.spyOn(fs, 'lstatSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
+      if (!swapped && target === lockPath) {
+        swapped = true;
+        fs.rmSync(lockPath);
+        fs.writeFileSync(lockPath, replacement);
+      }
+      return (real as (...args: unknown[]) => unknown)(target, ...rest);
+    }) as typeof fs.lstatSync);
+  }
+
+  it('leaves a lock another editor put in place during release, and removes our other file', () => {
+    const locks = editLocks(options());
+    const claim = heldClaim(locks, 'log.xlsx');
+    const foreign = foreignNative('sam', 'pc2', 'file:///x');
+    swapOnFirstIdentityCheck(nativeSidecar('log.xlsx'), foreign);
+    locks.release(claim);
+    vi.restoreAllMocks();
+    expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreign);
+    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
+  });
+
+  it('leaves a lock another editor put in place while a refused acquire rolls back', () => {
+    const foreign = excelOwnerBytes('other');
+    fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
+    const foreignNativeBytes = foreignNative('sam', 'pc2', 'file:///x');
+    swapOnFirstIdentityCheck(nativeSidecar('log.xlsx'), foreignNativeBytes);
+    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('busy');
+    vi.restoreAllMocks();
+    expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreignNativeBytes);
+    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
+  });
+
   it('does nothing when the lock files are already gone', () => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');

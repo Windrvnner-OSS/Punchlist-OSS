@@ -6,12 +6,16 @@ import type { LogLater } from '../ports/qaLogs';
 import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath, whoHasOpen } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
 import { nativeLockFields, officeOwnerName } from './qaLogOwnerFile';
-import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
+import { discardClaim, placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
-/** One lock file this host holds: where it is and the bytes it holds (written by us, or a leftover of ours). */
+/**
+ * One lock file this host holds: where it is, the bytes it holds (written by us, or a leftover of ours) and the
+ * identity (lstat) it had when we created or adopted it, so release can tell it from a replacement.
+ */
 export interface HeldLockFile {
   readonly path: string;
   readonly bytes: Buffer;
+  readonly claim: fs.BigIntStats;
 }
 export interface EditClaim {
   readonly workbook: string;
@@ -109,28 +113,37 @@ type Taken = { file: HeldLockFile; created: boolean };
  * Office-style file by name alone, so that file is adopted only beside a native lock adopted in the same acquire.
  */
 function takeLockFile(lockPath: string, bytes: Buffer, mayAdopt: boolean): Taken | undefined {
-  if (publish(lockPath, bytes) === 'published') return { file: { path: lockPath, bytes }, created: true };
+  if (publish(lockPath, bytes) === 'published') {
+    return { file: { path: lockPath, bytes, claim: claimOf(lockPath) }, created: true };
+  }
+  const claim = fs.lstatSync(lockPath, { bigint: true, throwIfNoEntry: false });
   const found = readLockFile(lockPath, MAX_OWNER_READ);
-  if (!mayAdopt || !found || !isOwnedBySame(lockPath, found, bytes)) return undefined;
-  return { file: { path: lockPath, bytes: found }, created: false };
+  if (!claim || !mayAdopt || !found || !isOwnedBySame(lockPath, found, bytes)) return undefined;
+  return { file: { path: lockPath, bytes: found, claim }, created: false };
 }
 
-/** Remove a lock file when it is still ours; leave anything else untouched. */
+/** The identity of the lock file just placed. */
+function claimOf(lockPath: string): fs.BigIntStats {
+  return fs.lstatSync(lockPath, { bigint: true });
+}
+
+/**
+ * #2451: Remove a lock file only while it is still the file we made or adopted and still ours. The file is moved
+ * aside, checked there and deleted only when verified; a replacement that raced is put back (discardClaim).
+ * A share that cannot identify files throws; the file stays and the next save adopts it as our leftover.
+ */
 function removeIfOurs(held: HeldLockFile): void {
-  const found = readLockFile(held.path, MAX_OWNER_READ);
-  if (!found) return;
-  if (!isOwnedBySame(held.path, found, held.bytes)) {
-    noted(new Error(`The lock file ${held.path} is no longer ours, so it was left untouched`), 'releasing a lock');
-    return;
-  }
-  try {
-    fs.unlinkSync(held.path);
-  } catch (error) {
-    if (!isKind(error, 'ENOENT')) {
-      noted(error, 'removing our lock file');
-      return;
+  const stillOurs = (found: Buffer) => {
+    const ours = isOwnedBySame(held.path, found, held.bytes);
+    if (!ours) {
+      noted(new Error(`The lock file ${held.path} is no longer ours, so it was left untouched`), 'releasing a lock');
     }
-    expected(error, 'ENOENT');
+    return ours;
+  };
+  try {
+    discardClaim(held.path, held.claim, stillOurs);
+  } catch (error) {
+    noted(error, 'removing our lock file');
   }
 }
 
