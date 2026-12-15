@@ -60,7 +60,7 @@ describe('saving the log', () => {
     expect(replaced.map((file) => read(archive, file))).toEqual(['one', 'two']);
   });
   it('writes nothing while the log is open in Excel or LibreOffice', () => {
-    for (const lock of [`~$${FILE}`, `.~lock.${FILE}#`]) { const d = withLog(); fs.writeFileSync(path.join(d, lock), ''); expect(save(d, 'ours')).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs'); }
+    for (const lock of [`~$${FILE}`, `.~lock.${FILE}#`]) { const d = withLog(); fs.writeFileSync(path.join(d, lock), ''); expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'busy' }); expect(read(d)).toBe('theirs'); }
   });
   // The owner-file fixtures follow LibreOffice's reverse-engineered layout (svl msodocumentlockfile), not a capture.
   const excelOwner = (name: string, size = 165) => {
@@ -96,7 +96,7 @@ describe('saving the log', () => {
   it('names the Excel owner of the log, as the file Excel leaves beside it is laid out', () => {
     const { d, by } = ownerFile(excelOwner('adöe'));
     expect(by).toBe('adöe');
-    expect(save(d, 'ours')).toEqual({ status: 'later', by: 'adöe' });
+    expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'busy', by: 'adöe' });
   });
   it('names the Word style owner at its own offsets, including a 32 and a 52 unit name', () => {
     expect(ownerFile(wordOwner('adöe')).by).toBe('adöe');
@@ -147,7 +147,7 @@ describe('saving the log', () => {
   });
   it('writes nothing over a version someone saved since it was read: the next update starts from theirs', () => {
     const d = withLog(); const was = sha256(bytes('theirs')); fs.writeFileSync(path.join(d, FILE), 'theirs, edited a moment ago');
-    expect(save(d, 'ours', was)).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs, edited a moment ago');
+    expect(save(d, 'ours', was)).toEqual({ status: 'later', reason: 'conflict' }); expect(read(d)).toBe('theirs, edited a moment ago');
   });
   // Found by the a save by someone else at the moment the app saves
   it('puts back a log a cut-off save left under its aside name, then saves', () => {
@@ -168,14 +168,14 @@ describe('saving the log', () => {
     const d = folder();
     const aside = asideFixtureName(FILE);
     fs.writeFileSync(path.join(d, aside), 'theirs');
-    expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later' });
+    expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later', reason: 'conflict' });
     expect(list(d)).toEqual([aside]);
   });
   it('says "in use", not a raw error, when another PC removes its aside file while this one looks at it', () => {
     const d = folder();
     fs.writeFileSync(path.join(d, asideFixtureName(FILE)), 'theirs');
     const stat = fs.statSync; vi.spyOn(fs, 'statSync').mockImplementation(((f: string, o?: never) => { if (String(f).endsWith('.old')) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return stat(f, o); }) as never);
-    expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later' });
+    expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later', reason: 'conflict' });
   });
   it('on a share with no links, still saves', () => {
     const d = withLog(); vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }); });
@@ -260,7 +260,7 @@ describe('saving the log', () => {
   });
   it('writes nothing when Windows refuses the file (open in Excel), and leaves no temporary file', () => {
     const d = withLog(); vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
-    expect(save(d, 'ours')).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs'); expect(list(d).filter((f) => f.startsWith('~'))).toEqual([]);
+    expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'conflict' }); expect(read(d)).toBe('theirs'); expect(list(d).filter((f) => f.startsWith('~'))).toEqual([]);
   });
   it('a file called "01. Archive" does not stop the save: the archive is "01. Archive (2)"', () => {
     const d = withLog();

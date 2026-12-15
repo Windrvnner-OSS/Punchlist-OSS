@@ -5,6 +5,7 @@ import { sha256 as hashBytes } from '../domain/sha256';
 import { logCopyReceipt, publishRecovery } from './qaLogReceipts';
 export { workingId, workingPrefix } from './qaLogReceipts';
 import { noted } from '../ports/errorNotes';
+import type { LogLater } from '../ports/qaLogs';
 import { movedWorkbooksIn } from './qaLogWorkbookRecovery';
 import {
   copyWithoutReplacing, fileClaimAt, guardMovedFile, isolateClaim, makeStagingFolder, moveThenCheck,
@@ -209,7 +210,7 @@ function writeLogBytes(fd: number, bytes: Uint8Array): void {
   }
 }
 
-export type LogSave = { status: 'written'; archive: string } | { status: 'later'; by?: string };
+export type LogSave = { status: 'written'; archive: string } | LogLater;
 
 export type MovedLog = {
   at: string;
@@ -228,7 +229,7 @@ export function guardMovedLog(log: MovedLog, settle: () => LogSave): LogSave {
     // An archive open refused before claiming a name can be retried once the original is live again.
     if (restored && (error as { exclusiveOpenRefused?: boolean } | null)?.exclusiveOpenRefused === true) {
       noted(error, `deferring the Q&A workbook update at ${at}`);
-      return { status: 'later' };
+      return { status: 'later', reason: 'conflict' };
     }
     const detail = error instanceof Error ? error.message : String(error);
     const message = `${detail}. The moved workbook remains at ${aside} and the staged update at ${stage.file}`;
@@ -249,7 +250,7 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
   });
   if (published) return { status: 'written', archive: archive.name };
   finishLogSave(at, aside);
-  return { status: 'later' };
+  return { status: 'later', reason: 'conflict' };
 }
 
 /** #278: Tidy this save's aside only while the dated copy still holds its exact bytes. */

@@ -16,7 +16,7 @@ import {
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { folderNow, RETAINED_EDIT_AGE } from './qaLogClock';
-import { whoHasOpen } from './qaLogOfficeLock';
+import { busyLogSave, type EditClaim } from './qaLogEditLock';
 import { readLogSnapshot, restoreInterruptedPublication } from './qaLogReceipts';
 import { archiveIn, archiveNames, archiveOf } from './qaLogArchive';
 import {
@@ -401,16 +401,16 @@ function checkedBase(checked: Buffer, was: string, base?: Uint8Array): Uint8Arra
  * changes, return 'later' so the next update starts from the peer's bytes instead of replacing them.
  */
 export function saveLog(o: {
-  folder: string; file: string; bytes: Uint8Array; was: string; at: Date; baseBytes?: Uint8Array;
+  folder: string; file: string; bytes: Uint8Array; was: string; at: Date; baseBytes?: Uint8Array; claim?: EditClaim;
 }): LogSave {
   const at = path.join(o.folder, o.file);
   const ext = path.extname(o.file);
   const stem = o.file.slice(0, o.file.length - ext.length);
   restoreAside(o.folder, o.file);
-  const by = whoHasOpen(o.folder, o.file);
-  if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
+  const early = busyLogSave(o.folder, o.file, o.claim);
+  if (early) return early;
   const checked = readLogSnapshot(o.folder, o.file, () => readLiveLog(at));
-  if (!checked || sha256(checked) !== o.was) return { status: 'later' };
+  if (!checked || sha256(checked) !== o.was) return { status: 'later', reason: 'conflict' };
   const base = checkedBase(checked, o.was, o.baseBytes);
   const id = workingId(o.file);
   const aside = asideName(path.join(o.folder, `${id}.tmp`), id, o.was);
@@ -431,7 +431,7 @@ export function saveLog(o: {
     const context = { at, aside, asideClaim, stage, outputHash, hash: o.was, retainStage };
     const fileArchive = (displaced: boolean) =>
       saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
-    const result = saveMovedLog(context, fileArchive, o.at);
+    const result = saveMovedLog(context, fileArchive, o.at, () => busyLogSave(o.folder, o.file, o.claim));
     if (result.status === 'written') {
       recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
     }
@@ -441,23 +441,28 @@ export function saveLog(o: {
   }
 }
 
-function saveMovedLog(log: MovedLog, fileArchive: (displaced: boolean) => CreatedCopy, date: Date): LogSave {
+function saveMovedLog(
+  log: MovedLog, fileArchive: (displaced: boolean) => CreatedCopy, date: Date, busy: () => LogSave | undefined,
+): LogSave {
   const { at, aside, hash } = log;
   let archive: CreatedCopy | undefined;
   try {
     return guardMovedLog(log, () => {
+      // #2451: An owner file that appeared while this save prepared stops it before the live workbook moves.
+      const late = busy();
+      if (late) return late;
       const moved = moveLiveLog(at, aside);
       if (moved === 'refused') {
         // Archive only if a peer displaced the checked bytes.
         if (!checkedLog(at, hash)) fileArchive(true);
-        return { status: 'later' };
+        return { status: 'later', reason: 'conflict' };
       }
       const copy = fileArchive(logHash(aside) !== hash);
       if (logHash(copy.file) !== hash) throw new Error('the archive copy differs');
       archive = copy;
       if (moved === 'defer' || !checkedLog(aside, hash)) {
         putBackOrFile(at, aside, path.dirname(archive.file), date);
-        return { status: 'later' };
+        return { status: 'later', reason: 'conflict' };
       }
       const result = publishMovedLog(log, archive);
       if (result.status === 'written') tidyArchivedAside(log, archive);

@@ -50,7 +50,7 @@ describe('archiving around workbook publication', () => {
       if (String(from) === path.join(d, FILE)) fs.writeFileSync(from, 'theirs, saved just now');
       real(from, to);
     });
-    expect(save(d, 'ours', was)).toEqual({ status: 'later' });
+    expect(save(d, 'ours', was)).toEqual({ status: 'later', reason: 'conflict' });
     vi.restoreAllMocks();
     expect(read(d)).toBe('theirs, saved just now');
     expect(archiveHashes(d)).toEqual([sha256(bytes('theirs'))]);
@@ -69,7 +69,7 @@ describe('archiving around workbook publication', () => {
       }
       return Reflect.apply(listFiles, fs, [dir, options]);
     }) as typeof fs.readdirSync);
-    expect(save(folder, 'Updated log', sha256(bytes('theirs')))).toEqual({ status: 'later' });
+    expect(save(folder, 'Updated log', sha256(bytes('theirs')))).toEqual({ status: 'later', reason: 'conflict' });
     expect(sha256(fs.readFileSync(live))).toBe(sha256(bytes('Peer log')));
     expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
   });
@@ -137,7 +137,7 @@ describe('archiving around workbook publication', () => {
     try {
       const busy = Object.assign(new Error('Publication busy'), { code: 'EBUSY' });
       refusePublication(live, undefined, () => true, busy);
-      expect(saveLog({ ...location, bytes: proposed, was: sha256(baseline), at })).toEqual({ status: 'later' });
+      expect(saveLog({ ...location, bytes: proposed, was: sha256(baseline), at })).toEqual({ status: 'later', reason: 'conflict' });
       vi.restoreAllMocks();
       expect(fs.readFileSync(live)).toEqual(Buffer.from(baseline));
       fs.ftruncateSync(handle, 0);
@@ -252,7 +252,7 @@ describe('archiving around workbook publication', () => {
       const d = withLog();
       raced(d);
       refuse(code);
-      expect(save(d, 'ours')).toEqual({ status: 'later' });
+      expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'conflict' });
       vi.restoreAllMocks();
       expect(read(d)).toBe('someone made a new file');
       expect(asides(d)).toEqual(['theirs + sroe\'s edit']);
@@ -270,7 +270,7 @@ describe('archiving around workbook publication', () => {
     it('keeps the moved version even after the archive receives a copy', () => {
       const d = withLog();
       raced(d);
-      expect(save(d, 'ours')).toEqual({ status: 'later' });
+      expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'conflict' });
       vi.restoreAllMocks();
       expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
       expect(asides(d)).toHaveLength(1);
@@ -284,7 +284,7 @@ describe('archiving around workbook publication', () => {
         if (String(file).endsWith('.old')) throw Object.assign(new Error('Held working file'), { code: 'EBUSY' });
         remove(file, options);
       });
-      expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+      expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
       vi.restoreAllMocks();
       const held = asides(folder);
       expect(held).toHaveLength(1);
@@ -308,7 +308,7 @@ describe('archiving around workbook publication', () => {
         if (file === live && flags === 'wx') fs.writeFileSync(live, 'someone made a new file');
         return open(file, flags, mode);
       });
-      expect(save(d, 'ours')).toEqual({ status: 'later' });
+      expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'conflict' });
       vi.restoreAllMocks();
       expect(read(d)).toBe('someone made a new file');
       expect(visibleEntries(d)).toEqual(['01. Archive', FILE]);
@@ -326,7 +326,7 @@ describe('archiving around workbook publication', () => {
       if (from === live) throw Object.assign(new Error('Excel holds the log'), { code: 'EBUSY' });
       rename(from, to);
     });
-    for (let attempt = 0; attempt < 5; attempt++) expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+    for (let attempt = 0; attempt < 5; attempt++) expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
     expect(sha256(fs.readFileSync(live))).toBe(sha256(bytes('theirs')));
     expect(archiveHashes(folder)).toEqual([]);
     expect(list(folder)).toEqual([FILE]);
@@ -344,7 +344,7 @@ describe('archiving around workbook publication', () => {
       if (String(file).includes('01. Archive') && flags === 'wx') throw new Error('Archive write refused');
       return open(file, flags, mode);
     });
-    expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
     expect(read(folder)).toBe('theirs');
     expect(archiveHashes(folder)).toEqual([]);
   });
@@ -355,7 +355,7 @@ describe('archiving around workbook publication', () => {
       if (peerSaved) fs.writeFileSync(live, 'Peer log');
       throw Object.assign(new Error('Excel holds the log'), { code: 'EBUSY' });
     });
-    expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
     expect(read(folder)).toBe(peerSaved ? 'Peer log' : 'theirs');
     expect(archiveHashes(folder)).toEqual(peerSaved ? [sha256(bytes('theirs'))] : []);
   });
@@ -368,7 +368,7 @@ describe('archiving around workbook publication', () => {
       throw Object.assign(new Error('Excel holds the log'), { code: 'EBUSY' });
     });
 
-    expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
     expect(read(folder)).toBe('theirs');
     expect(archiveHashes(folder)).toEqual([]);
     expect(fs.readFileSync(aside, 'utf8')).toBe('stale workbook');
@@ -382,7 +382,7 @@ describe('archiving around workbook publication', () => {
       rename(from, to);
       throw Object.assign(new Error('Move acknowledgment lost'), { code: 'EBUSY' });
     });
-    expect(save(folder, 'Updated log')).toEqual({ status: 'later' });
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
     expect(read(folder)).toBe('peer edit');
     expect(archiveHashes(folder)).toEqual([sha256(bytes('theirs'))]);
   });

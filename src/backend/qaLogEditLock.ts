@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import type { LogLater } from '../ports/qaLogs';
 import { whoHasOpen } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
 import { replaceFile } from './temporaryFile.mjs';
@@ -222,4 +223,29 @@ export function editLocks(o: EditLockOptions): EditLocks {
   }
 
   return { acquire, release, active: (folder, file) => claims.get(path.resolve(folder, file)), stop };
+}
+
+type OwnerFiles = { ours: boolean; other: boolean };
+
+/** Whether our owner file still holds exactly our bytes, and whether the other owner file is present. */
+function ownerFiles(folder: string, file: string, claim: EditClaim): OwnerFiles {
+  const excel = excelSidecarPath(folder, file);
+  const other = claim.sidecar === excel ? nativeSidecarPath(folder, file) : excel;
+  const mine = probe(claim.sidecar);
+  return { ours: mine.present && !!mine.bytes?.equals(claim.bytes), other: probe(other).present };
+}
+
+/**
+ * #2451: The reason a save must stop, or undefined when it may go on. With no claim any owner file is busy.
+ * With a claim the other owner file must be absent and ours must still hold exactly the bytes we wrote.
+ * The name comes from `whoHasOpen`, which leaves out our own owner file while it is intact.
+ */
+export function busyLogSave(
+  folder: string, file: string, claim?: EditClaim,
+): Extract<LogLater, { reason: 'busy' }> | undefined {
+  const found = claim && ownerFiles(folder, file, claim);
+  if (found?.ours && !found.other) return undefined;
+  const by = whoHasOpen(folder, file, found?.ours ? claim?.sidecar : undefined);
+  if (!claim && by === null) return undefined;
+  return { status: 'later', reason: 'busy', ...(by ? { by } : {}) };
 }

@@ -104,7 +104,7 @@ describe.skipIf(!hasOffice)('a CSV log updated as a workbook', () => {
     });
     const saved = await nodeQaLogs({ convert: editing })
       .save({ ...where(folder, 'Log.csv'), sheet: CSV_SHEET, steps: [step(1, 1, 'x')], stamp });
-    expect(saved).toEqual({ ok: true, value: { status: 'later' } });
+    expect(saved).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
     expect(names(folder)).toEqual(['Log.csv']);
   }, processTimeout);
 
@@ -114,7 +114,7 @@ describe.skipIf(!hasOffice)('a CSV log updated as a workbook', () => {
     fs.writeFileSync(path.join(folder, 'Log.csv'), 'No.,Question\n1,Q? edited\n');
     const saved = await nodeQaLogs({ convert: converter })
       .save({ ...where(folder, 'Log.csv'), sheet: CSV_SHEET, steps: [step(1, 1, 'x')], stamp });
-    expect(saved).toEqual({ ok: true, value: { status: 'later' } });
+    expect(saved).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
     expect(names(folder)).toEqual(['Log.csv']);
   }, processTimeout);
 
