@@ -34,8 +34,8 @@ describe('splitEarlier', () => {
     expect(recent).toEqual([{ role: 'me', text: 'And then?' }]);
   });
 
-  it('splits nothing when the chat is one exchange', () => {
-    expect(splitEarlier(chat(1), 40)).toEqual({ older: [], recent: chat(1) });
+  it('cuts before the new question when the chat is one exchange, as Open WebUI does', () => {
+    expect(splitEarlier(chat(1), 40)).toEqual({ older: chat(1), recent: [] });
   });
 });
 

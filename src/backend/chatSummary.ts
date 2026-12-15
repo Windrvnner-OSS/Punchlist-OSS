@@ -43,12 +43,13 @@ export function withCheckpoint(earlier: Earlier, summary: ChatSummary | undefine
  * Keep the last `keepPercent` of the chat (at least two messages) as written and summarize what is before it, but cut
  * only before a message of the person's, so that no exchange is torn apart. This is Open WebUI's rule
  * (`_find_compaction_boundary` in backend/open_webui/utils/context_compaction.py); a later message of the person's
- * than the share starts at is still a valid cut.
+ * than the share starts at is still a valid cut, and so is the place before the new question.
  */
 export function splitEarlier(earlier: Earlier, keepPercent: number): { older: Earlier; recent: Earlier } {
   const keep = Math.max(2, Math.floor((earlier.length * keepPercent) / 100));
   const wanted = Math.max(1, earlier.length - keep);
-  const starts = earlier.flatMap((message, i) => (i > 0 && message.role === 'me' ? [i] : []));
+  // the person's next message, the new question, also starts an exchange, so one earlier exchange can be cut off
+  const starts = [...earlier.flatMap((message, i) => (i > 0 && message.role === 'me' ? [i] : [])), earlier.length];
   const cut = [...starts].reverse().find((i) => i <= Math.max(wanted, starts[0] ?? 0)) ?? 0;
   return { older: earlier.slice(0, cut), recent: earlier.slice(cut) };
 }
