@@ -292,7 +292,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
 
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
-  type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
+  type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number; compacted?: true };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
     const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), { inference, report });
@@ -308,7 +308,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (parts.some((c) => c.type === 'refusal')) throw declined();
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));
-    return { id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls, ...(tokens !== undefined ? { tokens } : {}) };
+    // the guide: a compaction item in the output says the server summarized the context before it
+    const compacted = out.some((i) => i.type === 'compaction');
+    return {
+      id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls,
+      ...(tokens !== undefined ? { tokens } : {}), ...(compacted ? { compacted: true as const } : {}),
+    };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
@@ -423,7 +428,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
         throw e;
       }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
-      return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
+      return {
+        text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}),
+        ...(r.calls.length ? { calls: r.calls } : {}), ...(r.compacted ? { compacted: true as const } : {}),
+      };
     },
     /** #2275: a conversation the app has finished with is dropped, on the routes that keep it here */
     release(id) {

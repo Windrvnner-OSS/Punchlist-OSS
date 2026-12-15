@@ -74,6 +74,17 @@ describe('a conversation carried on', () => {
   });
 });
 
+describe('a reply with a compaction item', () => {
+  it('says the conversation was compacted, so what was attached before goes again', async () => {
+    const api = fakeServer({ replies: [{ text: 'one', compacts: true }, { text: 'two' }] });
+    const s = service(api);
+    const first = await s.converse!({ model: 'standard', prompt: 'a', compactAt: 125_000 });
+    expect(first.compacted).toBe(true);
+    const second = await s.converse!({ model: 'standard', prompt: 'b', conversation: first.conversation, compactAt: 1 });
+    expect(second.compacted).toBeUndefined();
+  });
+});
+
 describe('which routes compact on the server’s side', () => {
   it('OpenAI and Azure Responses do; gateways, chat completions and the ChatGPT route take the app’s summary', () => {
     const api = fakeServer({});
