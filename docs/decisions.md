@@ -704,8 +704,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
-  least 10), in the model service's file store and never touches other files.
+- The app keeps about `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
+  least 10), in the model service's file store and never touches other files. The store may briefly hold more while
+  a lost file is put back.
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
   read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
   in that deal (#1678).
@@ -809,6 +810,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (at most a minute, else 2 seconds). After 25 clean runs the limits rise by one, at most once a minute. (#1996)
 - Decision: `debug.callLog` (on by default) keeps one local entry per logical model call, including queue wait,
   attempts, token counts, exact errors and failed or rejected replies. `calls` filters by run, step and item. (#1996)
+- Decision: A connector reads a successful reply's body only until the call's deadline (`timings.modelCall`). A reply
+  still streaming then is cancelled and counts as the service not reached, whether or not the stream reacts to the
+  abort.
 - Decision: The numbered call log drops its oldest files at `debug.callLogBytes` (20 MB). A newest entry that alone
   exceeds the cap is kept whole. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache

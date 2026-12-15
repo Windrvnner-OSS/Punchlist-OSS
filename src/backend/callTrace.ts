@@ -4,6 +4,7 @@ import { errorText } from '../domain/result';
 import { fencedCommand } from './fenceCodes';
 import { noted } from '../ports/errorNotes';
 import type { CallEntry } from '../ports/calls';
+import { inJobFiles } from './issuedFiles';
 
 export interface CallContext {
   runId: string;
@@ -61,7 +62,7 @@ export function withCallRun<T>(
   step: string, go: () => T, item: CallContext['item'] = null, interactive = false,
 ): T {
   return priority.run(priority.getStore() ?? interactive, () =>
-    runs.run({ runId: randomUUID(), step, item, agent: step }, go));
+    runs.run({ runId: randomUUID(), step, item, agent: step }, () => inJobFiles(go)));
 }
 
 /** Assign the job's items and agent within the enclosing run. */

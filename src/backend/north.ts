@@ -37,7 +37,8 @@ import { conversationMissing, dropOneOffConversation, type ConversationCalls } f
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
+  refusedCredential,
   requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying,
   unreachableError, unreadBody,
@@ -274,7 +275,7 @@ export function northService(o: NorthOptions): NorthService {
       let raw: string | undefined;
       try {
         reply = await fetch(base + path, init);
-        if (reply.ok) raw = await reply.text();
+        if (reply.ok) raw = await readTextUntilAborted(reply, init.signal);
       } catch (error) {
         const ended = cutIfStopped(unreachable(error), init.signal);
         if (retriesDrop(error, init, inference, reply !== undefined)) {
@@ -312,10 +313,13 @@ export function northService(o: NorthOptions): NorthService {
       firstMs: retryFirstMs(), busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
     });
   }
+  const fileStatus = (id: string) => call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(id)}`);
+  const statusPoll = (i: string) => () => retryWaitFor(undefined, o.sleep)(o.pollMs ?? 1000).then(() => fileStatus(i));
   return {
     async checkSignIn() { await call('GET', '/v1/users/me'); },
     outputLimit: (m: string) => limits(m).output,
     inputLimit: (m: string) => limits(m).input,
+    modelId: pick,
     async whoami() {
       const me = await call<{ first_name?: string; last_name?: string; email?: string }>('GET', '/v1/users/me');
       return { name: [me.first_name, me.last_name].filter(Boolean).join(' ').trim() || me.email || '' };
@@ -396,12 +400,13 @@ export function northService(o: NorthOptions): NorthService {
     async upload(file) {
       const form = await uploadForm(file, o.convert);
       const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
-      const poll = async () => {
-        await retryWaitFor(undefined, o.sleep)(o.pollMs ?? 1000);
-        return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
-      };
-      await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
+      const remove = () => this.remove(uploaded.id);
+      await processedOrRemoved(uploaded, file.name, processWait(o), statusPoll(uploaded.id), remove);
       return uploaded.id;
+    },
+    /** wait until the file status reads "processed" (another PC's upload may still be processing) */
+    async ready(fileId) {
+      await waitForProcessing(await fileStatus(fileId), fileId, processWait(o), statusPoll(fileId));
     },
     async remove(fileId) {
       const path = `/v1/files/${encodeURIComponent(fileId)}`;

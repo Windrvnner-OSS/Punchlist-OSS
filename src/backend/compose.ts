@@ -21,6 +21,8 @@ import { nodeFolder } from './nodeFolder';
 import { sweepAtStart } from './startSweep';
 import { hostPathCaseKey } from './hostPath';
 import { StoreKeeper } from './storeKeeper';
+import { withFileRecovery } from './fileRecovery';
+import { rereadSource, sourcePresent } from './sourceReread';
 import { conversationLog } from './conversationLog';
 import type { ModelService } from './service';
 import { assertControl, control } from '../control';
@@ -160,8 +162,10 @@ export function composeBackend(o: BackendOptions): Backend {
     onIndexed: (dealId) => ai.indexedHere(dealId),
     stopping: stopping.signal,
   });
+  keeper.reread = rereadSource(docs, o.service.prepareWorkbook);
+  keeper.present = sourcePresent(docs);
   ai = nodeAi({
-    failures, service: o.service, linksNow, meaning,
+    failures, service: withFileRecovery(o.service, keeper), linksNow, meaning,
     docs: { ...docs, wordIndex: index },
     keeper, repo, shared, local, installId, clock, usage: usageLog(local).append,
     // Announce records written here like peer changes so the Store reads them again.

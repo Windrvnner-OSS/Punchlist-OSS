@@ -22,9 +22,8 @@ import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
-  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retrying, retryDelayMs, retryDroppedRequest,
-  shouldRetry,
-  unreachableError, unreadBody,
+  confirmFileDeletion, readBytesUntilAborted, readDiagnosticText, readJsonBody, requestAborted, retrying,
+  retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
@@ -126,8 +125,8 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
         const streaming = streamedBody(options?.body);
         // a stream goes to the SDK as it arrives; the SDK reads it, raises its errors and keeps the connection busy
         if (streaming && isEventStream(received)) return received;
-        if (received.status === 200 && (received.body || method === 'DELETE')) {
-          return finishRead(received, secrets, method === 'DELETE', streaming);
+        if (received.ok && (received.body || method === 'DELETE')) {
+          return finishRead(received, secrets, method === 'DELETE', streaming, signal);
         }
         return received;
       });
@@ -191,11 +190,11 @@ async function sdkReply(
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
  * the complete response. */
 async function finishRead(
-  response: Response, secrets: string[], deleting: boolean, streaming: boolean,
+  response: Response, secrets: string[], deleting: boolean, streaming: boolean, signal: AbortSignal,
 ): Promise<Response> {
-  let body: ArrayBuffer;
+  let body: Uint8Array<ArrayBuffer>;
   try {
-    body = await response.arrayBuffer();
+    body = await readBytesUntilAborted(response, signal);
   } catch (error) {
     if (requestAborted(error)) throw error;
     const cause = error instanceof Error ? error : new Error(String(error));

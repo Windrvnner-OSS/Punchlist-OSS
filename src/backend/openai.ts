@@ -107,7 +107,7 @@ function readOpenAiText(
   response: Response, signal: AbortSignal, mayRetry: boolean, vetoed: boolean,
 ): Promise<string> {
   if (mayRetry) return readDiagnosticText(response, signal);
-  return readTextKeepingDenial(response).catch((error: unknown) => {
+  return readTextKeepingDenial(response, signal).catch((error: unknown) => {
     if (response.ok || !vetoed) throw error;
     return unreadBody(error);
   });
@@ -270,6 +270,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one file on chat completions: a text document kept here goes in as fenced text, a PDF by its file id */
   const chatFilePart = (id: string) => {
     const kept = local.get(id);
+    // a text document the store keeper rotated out of this connector's memory is refused as a lost file (#411)
+    if (!kept && id.startsWith('local_')) {
+      throw Object.assign(new Error(`${SERVICE} no longer has this document.`), { status: 404 });
+    }
     if (!kept) return { type: 'file', file: { file_id: id } };
     return { type: 'text', text: documentText(kept.name, kept.text, kept.transcript) };
   };
