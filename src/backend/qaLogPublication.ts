@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chained, copiedFields, expected, isKind } from '../domain/errors';
 import { sha256 as hashBytes } from '../domain/sha256';
+import type { LockIdentity } from './qaLogEditLock';
 import { logCopyReceipt, publishRecovery } from './qaLogReceipts';
 export { workingId, workingPrefix } from './qaLogReceipts';
 import { noted } from '../ports/errorNotes';
@@ -57,9 +58,12 @@ function finishPublicationReceipt(
   }
 }
 
-/** Restore an independent copy so an in-place edit cannot change the retained source through a hard link. */
-export function restoreWorkingLog(aside: string, at: string, live = false): boolean {
-  if (live) return restoreAtLiveName(aside, at);
+/**
+ * Restore an independent copy so an in-place edit cannot change the retained source through a hard link. At the live
+ * name, `identity` tells our own lock files from another editor's (#2451).
+ */
+export function restoreWorkingLog(aside: string, at: string, live = false, identity?: LockIdentity): boolean {
+  if (live) return restoreAtLiveName(aside, at, identity);
   try {
     copyWithoutReplacing(aside, at, { verifyClaim: true, cleanFailure: true, write: writeLogBytes });
     return true;
@@ -69,18 +73,19 @@ export function restoreWorkingLog(aside: string, at: string, live = false): bool
   }
 }
 
-function restoreAtLiveName(aside: string, at: string): boolean {
+function restoreAtLiveName(aside: string, at: string, identity?: LockIdentity): boolean {
   const hash = logHash(aside);
   const receipt = logCopyReceipt(at, aside, hash, { recovery: true });
   receipt.start();
-  const restored = publishRecovery(at, aside, hash, `Restoring the log from ${aside} failed at ${at}`, writeLogBytes);
+  const context = `Restoring the log from ${aside} failed at ${at}`;
+  const restored = publishRecovery(at, aside, hash, context, identity, writeLogBytes);
   // #2451: A refused restore keeps its pending receipt, the recovery intent that lets a later read restore it.
   if (restored) receipt.finish();
   return restored;
 }
 
-function finishLogSave(at: string, aside: string): boolean {
-  return !fs.existsSync(at) && fs.existsSync(aside) && restoreWorkingLog(aside, at, true);
+function finishLogSave(at: string, aside: string, identity?: LockIdentity): boolean {
+  return !fs.existsSync(at) && fs.existsSync(aside) && restoreWorkingLog(aside, at, true, identity);
 }
 
 export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'defer' {
@@ -221,12 +226,14 @@ export type MovedLog = {
   outputHash: string;
   retainStage: (error: unknown) => void;
   hash: string;
+  /** #2451: The lock identity of the save, so a put-back passes its own lock files. */
+  identity?: LockIdentity;
 };
 
 /** #278: Restore this save's aside immediately on failure, without the orphan-recovery age gate. */
 export function guardMovedLog(log: MovedLog, settle: () => LogSave): LogSave {
   const { at, aside, stage } = log;
-  return guardMovedFile(settle, () => finishLogSave(at, aside), (error, restored, failedRestore) => {
+  return guardMovedFile(settle, () => finishLogSave(at, aside, log.identity), (error, restored, failedRestore) => {
     // An archive open refused before claiming a name can be retried once the original is live again.
     if (restored && (error as { exclusiveOpenRefused?: boolean } | null)?.exclusiveOpenRefused === true) {
       noted(error, `deferring the Q&A workbook update at ${at}`);
@@ -250,7 +257,7 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
     log.retainStage(chained(`The replaced workbook remains at ${aside} and ${archive.file}`, error));
   });
   if (published) return { status: 'written', archive: archive.name };
-  finishLogSave(at, aside);
+  finishLogSave(at, aside, log.identity);
   return { status: 'later', reason: 'conflict' };
 }
 

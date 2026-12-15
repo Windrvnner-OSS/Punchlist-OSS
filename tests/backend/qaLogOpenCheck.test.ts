@@ -386,14 +386,14 @@ describe('the restore check inside the exclusive write, while we hold the lock (
       wrote = true;
       fs.writeFileSync(handle, bytes);
     };
-    expect(publishRecovery(live(), source, sha256(original), 'restoring', write)).toBe(true);
+    expect(publishRecovery(live(), source, sha256(original), 'restoring', lockOptions(), write)).toBe(true);
     expect(wrote).toBe(true);
     expect(fs.readFileSync(live()).equals(original)).toBe(true);
     if (held.status === 'held') locks.release(held.claim);
     expect(here()).toEqual([]);
   });
 
-  it('defers when a foreign owner file replaces ours before the write', () => {
+  it('writes past an owner file of our name that replaced ours before the write (LibreOffice: ours by name)', () => {
     const source = moveAside();
     const locks = editLocks(lockOptions());
     const held = locks.acquire(folder, LOG);
@@ -401,16 +401,32 @@ describe('the restore check inside the exclusive write, while we hold the lock (
     const open = fs.openSync;
     vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
       if (String(file) === live()) {
-        // Excel for the same user writes a new file over ours
         fs.writeFileSync(`${office}.new`, excelOwnerBytes('me'));
         fs.renameSync(`${office}.new`, office);
       }
       return (open as (...args: unknown[]) => number)(file, ...rest);
     }) as typeof fs.openSync);
-    expect(publishRecovery(live(), source, sha256(original), 'restoring')).toBe(false);
+    expect(publishRecovery(live(), source, sha256(original), 'restoring', lockOptions())).toBe(true);
+    vi.restoreAllMocks();
+    expect(fs.readFileSync(live()).equals(original)).toBe(true);
+    if (held.status === 'held') locks.release(held.claim);
+    expect(here()).toEqual([]);
+  });
+
+  it("defers when another editor's owner file replaces ours before the write", () => {
+    const source = moveAside();
+    const locks = editLocks(lockOptions());
+    const held = locks.acquire(folder, LOG);
+    const office = path.join(folder, `~$${LOG}`);
+    const open = fs.openSync;
+    vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) === live()) fs.writeFileSync(office, excelOwnerBytes('sam'));
+      return (open as (...args: unknown[]) => number)(file, ...rest);
+    }) as typeof fs.openSync);
+    expect(publishRecovery(live(), source, sha256(original), 'restoring', lockOptions())).toBe(false);
     vi.restoreAllMocks();
     expect(fs.existsSync(live())).toBe(false);
     if (held.status === 'held') locks.release(held.claim);
-    expect(fs.readFileSync(office)).toEqual(excelOwnerBytes('me'));
+    expect(fs.readFileSync(office)).toEqual(excelOwnerBytes('sam'));
   });
 });
