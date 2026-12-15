@@ -15,6 +15,7 @@ import type { CitationCheck } from './quoteCheck';
 import type { meaningRecords } from './meaningRecords';
 import type { recordWordCounts } from './recordSearch';
 import type { SendBack } from './reportTypes';
+import type { MemorySource } from './memoryDirectory';
 import type { WorkbookPage } from './modelWorkbook';
 import type { PageRange } from './pdfSections';
 import type { SheetPreviewOptions } from '../ports/sheetRead';
@@ -264,8 +265,8 @@ export interface AgentQuestion {
    * offered then, and takes a text only if it is exactly in one of these (domain/pastedQuestions.ts).
    */
   pasted?: string[];
-  /** The deal's topics at the start of a run that can use memory. */
-  memory?: Deal['memory'];
+  /** The topics available to this run, grouped by deal for all-deals chat. */
+  memory?: MemorySource;
 }
 /** an answer being worked on: its steps so far, when it started, and whether the person has stopped it */
 export type Run = { steps: ResearchStep[]; t0: number; stopped: boolean; toolStop: AbortController };

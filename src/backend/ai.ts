@@ -2927,6 +2927,15 @@ export function nodeAi(o: AiOptions) {
     return { deals, about, must, mustNames };
   }
 
+  async function chatMemory(input: ChatAnswer, deals: string[]) {
+    if (input.dealId) return memoryTopics(input.dealId);
+    const memories = await Promise.all(deals.filter((id) => id !== input.files).map(async (id) => {
+      const context = resultValue(await loadDealContext(id));
+      return context && { id, name: context.about.name, memory: context.memory };
+    }));
+    return { deals: memories.filter((memory) => memory !== null) };
+  }
+
   async function questionChatAbout(id: string | undefined, earlier: string) {
     const question = id ? await record<{ text: string }>('question', id) : undefined;
     return question ? questionAbout(question.text) : earlier;
@@ -2958,7 +2967,7 @@ export function nodeAi(o: AiOptions) {
       return agent.answer({
         deals, withDeal: !input.dealId, model: input.model, message: input.message,
         about: adding.about, history: lastMessages(input.history), must, mustNames,
-        ...(input.dealId ? { memory: await memoryTopics(input.dealId) } : {}),
+        memory: await chatMemory(input, deals),
         ...chatContinuation(input, adding.pasted),
       });
     },

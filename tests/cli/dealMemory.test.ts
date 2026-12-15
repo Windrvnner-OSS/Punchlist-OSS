@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { readFileSync, rmSync } from 'node:fs';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { TYPED_NAMES } from '../../src/app/typedNames';
 import { POSITIONALS } from '../../src/cli/positionals';
 import { ok } from '../../src/domain/result';
+import { memRepo } from '../adapters/memRepo';
 import { emptyDeal, make } from '../app/dealKit';
+import { setup as modelStandIn } from '../backend/reviewKit';
 import { setup } from './runnerHarness';
 
 async function memoryCli(
@@ -51,6 +53,24 @@ it('reads full topics by line and includes raw memory in the deal read', async (
   expect(await go('deals', dealId)).toBe(0);
   expect(out.at(-1)).toContain('"text": "Heading\\n- Target: E"');
   expect(await removeParty(cli, dealId, '2')).toBe(0);
+});
+
+it('offers view-only memory to the model through ask --all-deals', async ({ onTestFinished }) => {
+  const repo = memRepo(() => '2026-11-09T16:00:00.000Z');
+  const { ai, svc } = modelStandIn(() => ({ text: 'No changes found.', sources: [] }), {}, {
+    repo, toolCalls: 'native',
+  });
+  const converse = vi.spyOn(svc, 'converse');
+  const { go, err } = await memoryCli(onTestFinished, { repo, ai: { answer: ai.answer } });
+
+  expect(await go('ask', '--all-deals', '--message', 'What changed?'), err.join('')).toBe(0);
+  const request = converse.mock.calls[0]?.[0];
+  const memory = request?.tools?.find(({ name }) => name === 'memory');
+  expect(memory).toMatchObject({
+    parameters: { oneOf: [{ properties: { command: { const: 'view' } } }] },
+  });
+  expect(memory?.native).toBeUndefined();
+  expect(request?.system).toContain('read-only');
 });
 
 it('refuses a role that would read back as part of the party name', async ({ onTestFinished }) => {

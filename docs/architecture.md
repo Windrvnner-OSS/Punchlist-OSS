@@ -37,9 +37,11 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   are appended only when their citations are verified. The chat agent, the check agent, the draft read and the standard
   and quick checks run the same conversation. Memory commands within a turn run in order. If a standalone document
   read loses its attachment, the read restarts once with a fresh directory made from the last accepted round's topics.
-  A run returns the topics it changed. A draft reply writes those changes with the question update, including on
-  recovery. Draft all offers one memory Undo for the batch. A failed or stopped check or draft keeps accepted changes
-  and reports that the run did not finish.
+  In `ask --all-deals`, the memory tool offers only `view`. It stages topics other than parties in one read-only
+  subfolder per deal, named by the deal's id and file-safe name.
+  A writable run returns the topics it changed. A draft reply writes those changes with the question update,
+  including on recovery. Draft all offers one memory Undo for the batch. A failed or stopped check or draft keeps
+  accepted changes and reports that the run did not finish.
   Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
   place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
   (or a finding raised only from them) into a gap that names them. The fast look and the check agent name the

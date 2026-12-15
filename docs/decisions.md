@@ -1232,8 +1232,8 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 ## Deal memory
 
 - Decision: Deal memory is a set of Markdown topic files the model names. The key-information lookup, the check
-  (first pass, standard, quick, document finding), the draft read and the chat agent view and edit them with the memory
-  tool's commands (view, create, str_replace, insert, delete, rename), run by the SDK's command handler on a directory
+  (first pass, standard, quick, document finding), the draft read and single-deal chat view and edit them with the
+  memory tool's commands (view, create, str_replace, insert, delete, rename), run by the SDK's handler on a directory
   made from the deal's topics, in the same conversation as the request. No memory topic text is placed in a request:
   the model reads topics through the tool's view command (#1739).
 - Decision: Memory commands in one model turn run in the order issued (#1739). When a standalone document read loses

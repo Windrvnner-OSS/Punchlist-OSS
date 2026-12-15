@@ -7,12 +7,20 @@ import type { ToolSpec } from './service';
 const text = { type: 'string' };
 const integer = { type: 'integer' };
 
-export const MEMORY_INSTRUCTIONS = 'Start by viewing /memories. Read relevant files and keep them organized and '
-  + 'current. Update, rename or delete stale files and create files as needed. Memory records earlier research. '
+const EVIDENCE_RULE = 'Memory records earlier research. '
   + 'Use the documents as evidence and follow them when they disagree with memory.';
 
-export const INLINE_MEMORY_TOOL = '{"tool": "memory", "command": "view", "path": "/memories"}\n'
-  + '  Use view with path and optional view_range; create with path and file_text; str_replace with path, '
+export const MEMORY_INSTRUCTIONS = 'Start by viewing /memories. Read relevant files and keep them organized and '
+  + 'current. Update, rename or delete stale files and create files as needed. ' + EVIDENCE_RULE;
+
+export const VIEW_MEMORY_INSTRUCTIONS = 'Start by viewing /memories. Memory is read-only with per-deal subfolders '
+  + 'named by deal id and name. Use view to read relevant topics. ' + EVIDENCE_RULE;
+
+const INLINE_VIEW = '{"tool": "memory", "command": "view", "path": "/memories"}\n'
+  + '  Use view with path and optional view_range';
+export const INLINE_MEMORY_VIEW = INLINE_VIEW + '.';
+export const INLINE_MEMORY_TOOL = INLINE_VIEW
+  + '; create with path and file_text; str_replace with path, '
   + 'old_str and optional new_str; insert with path, insert_line and insert_text; delete with path; '
   + 'or rename with old_path and new_path.';
 
@@ -29,8 +37,11 @@ function command(
   };
 }
 
+const view = command('view', { path: text }, {
+  view_range: { type: 'array', items: integer, minItems: 2, maxItems: 2 },
+});
 const commands = [
-  command('view', { path: text }, { view_range: { type: 'array', items: integer, minItems: 2, maxItems: 2 } }),
+  view,
   command('create', { path: text, file_text: text }),
   command('str_replace', { path: text, old_str: text }, { new_str: text }),
   command('insert', { path: text, insert_line: integer, insert_text: text }),
@@ -39,15 +50,25 @@ const commands = [
 ];
 
 /** Anthropic's memory commands, in the function schema used by providers without the native tool. */
-export const memoryToolSpec: ToolSpec = {
-  name: 'memory',
-  description: 'View and manage deal memory files under /memories.',
-  native: { type: 'memory_20250818' },
-  parameters: { type: 'object', oneOf: commands.map(({ schema }) => schema) },
-};
+function toolSpec(viewOnly: boolean): ToolSpec {
+  return {
+    name: 'memory',
+    description: viewOnly
+      ? 'View read-only memory files in per-deal subfolders under /memories.'
+      : 'View and manage deal memory files under /memories.',
+    // The provider's built-in memory schema always advertises write commands.
+    ...(viewOnly ? {} : { native: { type: 'memory_20250818' } }),
+    parameters: { type: 'object', oneOf: (viewOnly ? [view] : commands).map(({ schema }) => schema) },
+  };
+}
+
+export const memoryToolSpec = toolSpec(false);
+export const viewMemoryToolSpec = toolSpec(true);
 
 /** Run the SDK's command dispatcher and keep the error before the SDK turns it into a result. */
-export async function runMemoryCommand(tool: BetaLocalFilesystemMemoryTool, args: unknown, id = '') {
+export async function runMemoryCommand(
+  tool: BetaLocalFilesystemMemoryTool, args: unknown, id = '', viewOnly = false,
+) {
   // The SDK dispatches by property lookup. Expose only command handlers, without inherited properties.
   const handlers = Object.assign(
     Object.create(null) as MemoryToolHandlers,
@@ -61,6 +82,7 @@ export async function runMemoryCommand(tool: BetaLocalFilesystemMemoryTool, args
   const run = runnable.run;
   runnable.run = async (input, context) => {
     try {
+      if (viewOnly && input?.command !== 'view') throw new Error('Deal memory is read-only. Use the view command.');
       return await run(input, context);
     } catch (error) {
       noted(error, 'running a deal memory command');

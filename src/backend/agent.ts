@@ -42,13 +42,15 @@ import { FolderMemory, FolderReader } from './agentFolder';
 import { askTurn, KeptConversation, type Turn } from './agentTalk';
 import { FAILED_TWICE, ToolFailures, unreadableCall } from './agentFailures';
 import { UNREADABLE_CALL } from './service';
-import { inlineTools, nativeTools, promptTail, toolLoopRules, toolSpecs, unknownChatTool } from './agentPrompts';
+import {
+  chatMemoryInstructions, inlineTools, nativeTools, promptTail, toolLoopRules, toolSpecs, unknownChatTool,
+} from './agentPrompts';
 import { questionsForIds } from './qaRow';
 import { draftedQuestion, idsOnTheirOwn, offerOf } from './agentAnswerQuestions';
 import { PastedQuestions } from '../domain/pastedQuestions';
 import { docsUnusable } from './recordIds';
 import { withMemoryDirectory } from './memoryDirectory';
-import { MEMORY_INSTRUCTIONS, memoryToolSpec, runMemoryCommand } from './memoryTool';
+import { memoryToolSpec, runMemoryCommand } from './memoryTool';
 import type { BetaLocalFilesystemMemoryTool } from '@anthropic-ai/sdk/tools/memory/node';
 
 export type { AgentKit, Cited, Sent, ToolMode } from './agentKit';
@@ -104,7 +106,7 @@ export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
     try {
       const work = (memory?: BetaLocalFilesystemMemoryTool) =>
         new Answering(kit, question, progress, limits, folders, memory).work();
-      if (!question.memory || question.withDeal || kit.gapSearch) return await work();
+      if (!question.memory || kit.gapSearch) return await work();
       const { result, changes, notes } = await withMemoryDirectory(question.memory, work);
       const memory = {
         ...(changes.length ? { memory: changes } : {}),
@@ -150,6 +152,10 @@ class Answering {
   /** the tool calls the tools declined, so that a call declined twice ends the tools (decisions: the tool loop) */
   private readonly failures = new ToolFailures();
 
+  private get memoryMode() {
+    return this.memory && !Array.isArray(this.question.memory) ? 'view' : !!this.memory;
+  }
+
   constructor(
     private readonly kit: AgentKit,
     private readonly question: AgentQuestion,
@@ -161,7 +167,7 @@ class Answering {
     const { width, searchPage } = limits;
     const limit = limits.compactAt(question.model) * control.limits.charsPerToken;
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
-    const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook, !!memory);
+    const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook, this.memoryMode);
     const instructions = Buffer.byteLength(tools + toolLoopRules(kit.rules) + DATA_RULE);
     const asked = Buffer.byteLength(`${question.about ?? ''}${question.message}`);
     const earlier = () => question.history
@@ -304,7 +310,7 @@ class Answering {
       : last ? ' It is your last: answer now from what you have, with no tool.' : '';
     const turnLine = `This is turn ${turnNumber} of at most ${this.limits.turns}.${ending}`;
     const workbook = !!kit.prepareWorkbook;
-    const memory = !!this.memory;
+    const memory = this.memoryMode;
     return {
       full: (history, research) => this.prompt(history, listing, turnLine, docLine, research),
       compact: true,
@@ -312,7 +318,7 @@ class Answering {
       preparation,
       listing,
       turnLine,
-      resumeReminder: memory && turnNumber === 1 && !last ? ` ${MEMORY_INSTRUCTIONS}` : undefined,
+      resumeReminder: memory && turnNumber === 1 && !last ? ` ${chatMemoryInstructions(memory)}` : undefined,
       docLine,
       system: `${inlineTools(width, adding, kit.requireSearchAnswer, workbook, memory)}\n\n`
         + toolLoopRules(kit.rules),
@@ -405,7 +411,9 @@ class Answering {
     if (tool === 'folder') return this.readFolder(reply);
     if (tool === 'brief') return catchUp(this.run, pageNumber(reply.page));
     if (tool === 'add_questions' && this.question.pasted) return this.addQuestions(reply);
-    if (tool === memoryToolSpec.name && this.memory) return runMemoryCommand(this.memory, reply);
+    if (tool === memoryToolSpec.name && this.memory) {
+      return runMemoryCommand(this.memory, reply, '', this.memoryMode === 'view');
+    }
     return this.run.refuse(unknownChatTool(tool, !!this.question.pasted, !!this.memory));
   }
 

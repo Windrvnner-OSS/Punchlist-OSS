@@ -11,15 +11,21 @@ import { noted } from '../ports/errorNotes';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 type Topics = Deal['memory'];
+type DealMemoryFolder = { id: string; name?: string; memory: Topics };
+export type MemorySource = Topics | { deals: DealMemoryFolder[] };
 
 /** The SDK's own backup files while it writes; they are never a topic. */
 const SDK_TEMPORARY = '.tmp-';
 
+const pathSeparator = /[\\/]/;
+const windowsPunctuation = /[<>:"|?*]/;
+const isControl = (character: string) => character.charCodeAt(0) < 32;
+
 // Win32 file names cannot include device names or stream separators, and may lose edge spaces and periods.
 function invalidWindowsName(topic: string): boolean {
   const device = /^(?:con|prn|aux|nul|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i;
-  return /[<>:"|?*]|^ |[ .]$/.test(topic) || device.test(topic)
-    || [...topic].some((character) => character.charCodeAt(0) < 32);
+  return windowsPunctuation.test(topic) || /^ |[ .]$/.test(topic) || device.test(topic)
+    || [...topic].some(isControl);
 }
 
 /**
@@ -28,7 +34,7 @@ function invalidWindowsName(topic: string): boolean {
  * in the run's notes (#1739). The parties list is not a memory file: it is returned in the run's reply (#1739).
  */
 function unfilable(topic: string, occupied: Set<string>): string | undefined {
-  if (!topic || /[\\/]/.test(topic) || topic.startsWith('.')) return 'its name is not one plain file name';
+  if (!topic || pathSeparator.test(topic) || topic.startsWith('.')) return 'its name is not one plain file name';
   if (Buffer.from(topic).toString() !== topic) return 'its name cannot be encoded as a file name';
   if (os.platform() === 'win32' && invalidWindowsName(topic)) return 'its name is not a Windows file name';
   if (topic === PARTIES_TOPIC) return 'the parties topic is managed separately';
@@ -142,19 +148,46 @@ function protectDestinations(
   );
 }
 
+/** The deal id distinguishes subfolders even when two deal names have the same file-safe spelling. */
+function dealFolder({ id, name }: { id: string; name?: string }): string {
+  const label = name ? `${id} ${name}` : id;
+  let folder = '';
+  for (const character of Buffer.from(label).toString()) {
+    const safe = pathSeparator.test(character) || windowsPunctuation.test(character) || isControl(character)
+      ? '_' : character;
+    // Stay within the filesystem's 255-byte component limit, cutting only at a complete character.
+    if (Buffer.byteLength(folder + safe) > 255) break;
+    folder += safe;
+  }
+  return folder.replace(/^[ .]|[ .]+$/g, '_');
+}
+
+function stageDealFolders(root: string, deals: DealMemoryFolder[]): string[] {
+  return deals.flatMap((deal) => {
+    const name = dealFolder(deal);
+    const subfolder = path.join(root, name);
+    fs.mkdirSync(subfolder);
+    return writeTopics(subfolder, deal.memory).notes.map((note) => `${name}: ${note}`);
+  });
+}
+
 /**
- * Run `run` with the SDK's own memory tool on a fresh directory holding the deal's memory topics, as the docs have a
- * client keep memory, and give back only the topics the run changed. The directory is removed afterwards (#1739).
+ * Stage topics for the SDK's memory tool and remove the directory afterwards (#1739). For a single deal, return
+ * changed topics. The all-deals directory is a read-only snapshot and yields no changes.
  */
 export async function withMemoryDirectory<T>(
-  topics: Topics,
+  source: MemorySource,
   run: (tool: BetaLocalFilesystemMemoryTool, directory: string) => Promise<T>,
 ): Promise<{ result: T; changes: MemoryChange[]; notes: string[] }> {
   const directory = makeStagingFolder(os.tmpdir());
   try {
     const tool = await BetaLocalFilesystemMemoryTool.init(directory);
     const root = path.join(directory, 'memories');
-    const start = writeTopics(root, topics);
+    if (!Array.isArray(source)) {
+      const notes = stageDealFolders(root, source.deals);
+      return { result: await run(tool, directory), changes: [], notes };
+    }
+    const start = writeTopics(root, source);
     protectDestinations(tool, root, start.hidden, start.notes);
     const result = await run(tool, directory);
     const end = readTopics(root, start.hidden);
