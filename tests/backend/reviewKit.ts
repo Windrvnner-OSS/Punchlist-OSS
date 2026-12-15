@@ -66,6 +66,8 @@ export type Call = {
   files: { id: string; name: string; text: string }[];
   /** the kept conversation this call is a turn of: check agent runs that go together are told apart by it */
   conversation?: string;
+  /** the reply schema the call named, for the provider's structured-output field */
+  schema?: object;
 };
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();
