@@ -20,7 +20,7 @@ import { confirmSourceGroups } from './presentSources';
 import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
 import { errorText } from '../domain/result';
-import { isStorableWorkbook } from './modelDocuments';
+import { isOversize, isStorableWorkbook } from './modelDocuments';
 import { issuedFile, noteIssued, type Issued } from './issuedFiles';
 import { lostByKey, somePresent } from './storeRestore';
 import type { SourceRecord } from './sourceRecord';
@@ -84,7 +84,7 @@ function presentWanted(
   );
 }
 
-type UploadResult = { ok: true; fileId: string } | { ok: false; error: unknown };
+type UploadResult = { ok: true; fileId: string } | { ok: false; error: unknown; oversize?: true };
 
 type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
 
@@ -231,6 +231,7 @@ export class StoreKeeper {
     try {
       return { ok: true, fileId: await this.providerCall(() => this.svc.upload({ name, bytes }), model) };
     } catch (error) {
+      if (isOversize(error)) return { ok: false, error, oversize: true };
       if (!rejected(error)) throw error;
       return { ok: false, error };
     }
@@ -241,20 +242,14 @@ export class StoreKeeper {
   ): Promise<Set<string>> {
     const uploaded = new Set<string>();
     for (const doc of docs) {
-      let bytes: Uint8Array;
-      try {
-        bytes = await doc.read();
-      } catch (error) {
-        if (!(error instanceof MissingSourceRead)) throw error;
-        noted(error, 'reading a document for the model store');
-        if (missing) await this.reportMissing(doc, error, missing);
-        continue;
-      }
+      const bytes = await this.readForUpload(doc, missing);
+      if (!bytes) continue;
       requireRunningChecklist();
       const name = this.uploadName(doc);
       const result = await this.upload(name, bytes, model);
       if (!result.ok) {
-        doc.sent?.({ ok: false, error: errorText(result.error) });
+        // an oversize file is refused by the setting, not by the service: no send is recorded against the document
+        if (!result.oversize) doc.sent?.({ ok: false, error: errorText(result.error) });
         if (!onFailure) throw result.error;
         onFailure(doc, result.error);
         continue;
@@ -264,6 +259,17 @@ export class StoreKeeper {
       doc.sent?.({ ok: true });
     }
     return uploaded;
+  }
+  /** The document's bytes, or undefined when its source is gone (reported through `missing`). */
+  private async readForUpload(doc: WantedDoc, missing?: WantedMissing): Promise<Uint8Array | undefined> {
+    try {
+      return await doc.read();
+    } catch (error) {
+      if (!(error instanceof MissingSourceRead)) throw error;
+      noted(error, 'reading a document for the model store');
+      if (missing) await this.reportMissing(doc, error, missing);
+      return undefined;
+    }
   }
   private async reportMissing(doc: WantedDoc, error: MissingSourceRead, missing: WantedMissing) {
     const confirmed = await doc.confirm?.([doc.docId]);

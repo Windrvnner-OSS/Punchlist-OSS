@@ -321,8 +321,8 @@ export const Finding = Record.extend({
   itemId: z.string().optional().describe('The checklist item whose check raised it'),
   /** Whether a person has rewritten the detail, independent of any explicit citation pieces (#2062). */
   ownWords: z.boolean().optional().describe('True when a person has rewritten the detail in their own words'),
-  /** the title is the point's own words (a finding made from an issues list's point), until a person rewrites it */
-  aiTitle: z.boolean().optional().describe('True while the title is the issues list point\'s own words'),
+  /** the title is the model's short title (a finding made from an issues list's point), until a person rewrites it */
+  aiTitle: z.boolean().optional().describe('True while the title is the one the model wrote for an issues list point'),
   /** the model chose the workstream (the same import): bookkeeping between two PCs' imports until a person changes it */
   aiWorkstream: z.boolean().optional().describe('True while the workstream was chosen by the model'),
   /** the document id of the advisor report whose read raised it (an issue of that report) */

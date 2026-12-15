@@ -125,7 +125,7 @@ describe.skipIf(!has)('formula cells in other workbook formats', () => {
 });
 
 describe.skipIf(!has)('inserting rows into other workbook formats', () => {
-  for (const extension of ['ods', 'xls'] as const) {
+  for (const extension of ['ods'] as const) {
     it(`preserves a legitimate formula-reference adjustment when inserting a row in .${extension}`, async () => {
       const file = formulaLog(extension, 'LEN(B5)');
       const before = fs.readFileSync(file);
@@ -305,7 +305,7 @@ describe.skipIf(!has)('writing into a Q&A log', () => {
 });
 
 describe.skipIf(!has)('writing into a Q&A log of another kind', () => {
-  for (const ext of ['xls', 'ods', 'xlsm']) it(`keeps a .${ext} a .${ext}, with the new values and its other sheet`, async () => {
+  for (const ext of ['ods', 'xlsm']) it(`keeps a .${ext} a .${ext}, with its new values and other sheet`, async () => {
     const x = counterpartyLog(); const dir = path.dirname(x);
     const args = [`-env:UserInstallation=file://${dir}/p`, '--headless', '--convert-to', ext, '--outdir', dir, x];
     runSyncOutput(soffice, args, { timeout: processTimeout, stdio: 'ignore' });

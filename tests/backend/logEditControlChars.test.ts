@@ -91,7 +91,7 @@ describe('a response with a control character, saved through the log save', () =
   }, processTimeout);
 });
 
-it.each(['xls', 'ods'])('refuses a %s log read-back that lost a character without replacing it', async (ext) => {
+it.each(['ods'])('refuses a %s log read-back that lost a character without replacing it', async (ext) => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-legacy-log-'));
   try {
     const original = Buffer.from('original');

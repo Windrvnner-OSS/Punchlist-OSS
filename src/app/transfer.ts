@@ -110,7 +110,7 @@ export async function readImportFile(
   options?: SheetReadOptions,
 ): Promise<Result<ImportTable>> {
   if (!isImportTableFile(importSourceName(file))) {
-    return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xls, .ods or .csv' });
+    return fail({ kind: 'invalid', message: 'Choose a spreadsheet: .xlsx, .xlsm, .xls, .xlsb, .ods or .csv' });
   }
   const opened = await openImportFile(store, file, 'The file could not be opened');
   if (!opened.ok) return opened;
