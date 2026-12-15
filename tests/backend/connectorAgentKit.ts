@@ -15,7 +15,7 @@ const CLOCK = () => '2026-11-16T09:00:00.000Z';
 export const FAST_QUESTION = { model: 'fast', prompt: 'q' } as const;
 export const AGENT_ANSWER = `Read: ${PDF} [^1]`;
 export const SEARCH_RESULT = 'You searched documents for “ratio”';
-export const HYBRID_RESULT = 'Its result is in the message that follows.';
+export const NO_RESULT = 'No result.';
 
 export type SeenTurn = { system: string; said: string; files: string; tools: boolean };
 

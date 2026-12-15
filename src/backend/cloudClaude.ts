@@ -12,7 +12,7 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody,
+  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -179,7 +179,7 @@ function readCloudText(reply: Response, provider: Route['provider'], signal: Abo
   if (authStatus || headerRefuses || hasRetryDiagnostic(reply)) {
     return readDiagnosticText(reply, signal, (error) => `(its text could not be read: ${causeOf(error)})`);
   }
-  return reply.text();
+  return readTextUntilAborted(reply, signal);
 }
 
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {

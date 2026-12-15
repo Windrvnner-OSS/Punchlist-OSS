@@ -19,6 +19,7 @@ import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
 import { qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
+import { forgetKeyOnThrow } from './agentSearched';
 import { foundAt, withEarlierCoverage, withPlaces } from './agentRun';
 import type { ChatDocumentRanking, Cited, DealDoc } from './agentKit';
 import { findAsk, noun, quoted, shorten } from './agentPrompts';
@@ -69,12 +70,12 @@ export async function search(run: AgentRun, what: What, query: string, page = 1)
   const step = run.step({ kind: 'search', text: `Searched ${LABEL[what]} for ${quoted(query)}${onPage}` });
   const report = emptyReport();
   const asked: Asked = { what, page, query, words: run.kit.words(query), shown: 0 };
-  await searchKinds(run, asked, report).catch((error: unknown) => {
+  await forgetKeyOnThrow(run, key, () => searchKinds(run, asked, report).catch((error: unknown) => {
     if (!stoppedBy(run, error)) throw error;
     noted(error, 'stopping search research');
     report.out.push(STOPPED_TOOL);
     report.said.push(STOPPED_TOOL);
-  });
+  }));
   for (const id of report.questions) run.questionsShown.add(id);
   const found = report.found.length ? { found: report.found } : {};
   const noSuchPage = page > 1 && asked.shown === 0;

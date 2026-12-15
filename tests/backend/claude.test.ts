@@ -11,7 +11,7 @@ import { commentWorkbook } from './fixtures/commentWorkbook';
 import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
-import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
+import { agentReply, answerOn, AGENT_ANSWER, SEARCH_RESULT } from './connectorAgentKit';
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
 import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
 
@@ -154,7 +154,7 @@ describe('the Claude chat agent', () => {
     } });
   }
 
-  it.each(['inline', 'hybrid', 'native'] as const)(
+  it.each(['inline', 'native'] as const)(
     'answers in %s mode by reading the attached PDF after a tool search',
     async (mode) => {
       const api = agentApi();
@@ -176,11 +176,6 @@ describe('the Claude chat agent', () => {
         expect(followUp?.content).toEqual(expect.arrayContaining([
           expect.objectContaining({ type: 'text', text: expect.stringContaining(SEARCH_RESULT) }),
         ]));
-      }
-      if (mode === 'hybrid') {
-        expect(followUp?.content[0]).toEqual({
-          type: 'tool_result', tool_use_id: 'toolu_search', content: HYBRID_RESULT,
-        });
       }
       if (mode === 'inline') {
         expect(followUp?.content).not.toEqual(expect.arrayContaining([
@@ -279,6 +274,21 @@ describe('conversations', () => {
     expect(sent[1].content).toEqual([{ type: 'tool_use', id: 'toolu_1', name: 'search', input: { query: 'lock-up' } }]); expect(sent[2].content[0]).toEqual({ type: 'tool_result', tool_use_id: 'toolu_1', content: 'Found on p. 3.' });
     await s.converse!({ model: 'standard', prompt: 'next question', conversation: b.conversation });                                   // a call left unanswered is answered as not run, as the API requires
     expect((api.sent[2].messages as { content: { type: string; tool_use_id?: string }[] }[])[4].content[0]).toMatchObject({ type: 'tool_result', tool_use_id: 'toolu_2' }); expect(api.sent[2].tools).toBeUndefined();
+  });
+});
+
+describe('a failed tool result', () => {
+  it('is sent as a tool_result with is_error', async () => {
+    const api = fakeApi([{ tool: { id: 'toolu_1', name: 'search', input: {} } }, { text: 'fine' }]);
+    const s = svc(api);
+    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: {} } }];
+    const first = await s.converse!({ model: 'standard', prompt: 'q', tools });
+    const results = [{ id: 'toolu_1', text: 'The tool failed: 500', failed: true }];
+    await s.converse!({ model: 'standard', prompt: 'turn 2', tools, results, conversation: first.conversation });
+    const sent = api.sent[1].messages as { content: unknown[] }[];
+    expect(sent[2].content[0]).toEqual(
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: 'The tool failed: 500', is_error: true },
+    );
   });
 });
 

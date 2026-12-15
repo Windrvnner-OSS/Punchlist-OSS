@@ -122,8 +122,13 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
  * in the text.
  */
 export interface ConverseInput {
-  model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[];
-  results?: { id: string; text: string }[];
+  model: string;
+  system?: string;
+  prompt: string;
+  files?: string[];
+  conversation?: string;
+  tools?: ToolSpec[];
+  results?: ToolResult[];
   /** the chat's earlier messages, oldest first, for a conversation that starts here; left out in one carried on */
   earlier?: Earlier;
   /** the tokens at which a service that compacts on its own side shortens the conversation; sent with every request */
@@ -131,11 +136,19 @@ export interface ConverseInput {
 }
 /** a chat's finished messages: the person's (`me`) and the model's (`ai`) */
 export type Earlier = { role: 'me' | 'ai'; text: string; id?: string }[];
+/** a tool call's result; `failed`: the tool threw, told only to a service with a field for it (Claude's `is_error`) */
+export interface ToolResult { id: string; text: string; failed?: boolean }
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
 /** a tool the model called; `unreadable` is what was sent when its arguments could not be read (`args` is empty) */
-export interface ToolCall { id: string; name: string; args: Record<string, unknown>; unreadable?: string }
+export interface ToolCall {
+  id: string; name: string; args: Record<string, unknown>; unreadable?: string;
+  /** the arguments exactly as the model wrote them, resent as they were when the service takes the call back */
+  raw?: string;
+}
+/** what answers a tool call that was given no result, as both tool APIs need every call answered */
+export const NO_RESULT = 'No result.';
 export interface Conversed {
   text: string; conversation: string; tokens?: number; calls?: ToolCall[];
   /** the service summarized the conversation's earlier content during this turn: documents sent before are gone */
@@ -232,10 +245,10 @@ export class StandInService implements ModelService {
     conversation.said.push(prompt, text);
     const tokens = Math.round([conversation.system ?? '', ...conversation.said].join('').length * this.tokensPerChar);
     // Stand-in scripts express tool calls in text.
-    const call = input.tools ? callOf(text, input.tools.map((t) => t.name)) : null;
-    const calls = call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {};
+    const called = input.tools ? callsOf(text, input.tools.map((t) => t.name)) : [];
+    const calls = called.length ? { calls: called.map((call) => ({ id: `call_${++this.n}`, ...call })) } : {};
     const compacted = this.compactedOn?.(++this.conversed) ? { compacted: true as const } : {};
-    return { text: call ? '' : text, conversation: id, tokens, ...calls, ...compacted };
+    return { text: called.length ? '' : text, conversation: id, tokens, ...calls, ...compacted };
   }
 
   private standInConversation(input: ConverseInput) {
@@ -284,9 +297,15 @@ export function replyOfCall(call: ToolCall): Record<string, unknown> {
   return call.name === 'answer' ? call.args : { ...call.args, tool: call.name };
 }
 
-/** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */
-function callOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> } | null {
-  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return null; }
+/** a scripted reply read as tool calls, for the stand-ins: a JSON list of calls is several; none when it is not */
+function callsOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> }[] {
+  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return []; }
+  const called = (Array.isArray(r) ? r : [r]).map((one) => callOf(one, tools));
+  return called.every((call) => call) ? called as { name: string; args: Record<string, unknown> }[] : [];
+}
+
+/** a scripted call: {"tool": "search", …} calls search, {"text": …} calls answer */
+function callOf(r: unknown, tools: string[]): { name: string; args: Record<string, unknown> } | null {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   const { tool, ...args } = r as Record<string, unknown>;
   const name = typeof tool === 'string' ? tool : 'text' in args ? 'answer' : '';

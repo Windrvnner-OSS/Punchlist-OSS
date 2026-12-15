@@ -19,7 +19,9 @@ export const modelThreadSchema = z.object({
   listedHandles: z.array(z.string()).optional().describe('Document handles shown for use in read calls'),
   // The questions this thread may name in its answers (#1665).
   questions: z.array(z.string()).optional().describe('The questions it has shown the model, by id'),
-  call: z.string().optional().describe('The tool call the last answer was given by'),
+  mode: z.enum(['inline', 'native']).optional()
+    .describe('How tools are called in the conversation; it stays in the way it began in'),
+  calls: z.array(z.string()).optional().describe('The tool calls the last answer was given by, in call order'),
 });
 
 export type ModelThread = z.infer<typeof modelThreadSchema>;

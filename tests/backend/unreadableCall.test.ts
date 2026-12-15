@@ -52,11 +52,11 @@ describe('the chat tells the model its arguments could not be read', () => {
     return svc;
   }
 
-  it.each(['native', 'hybrid'] as const)('in %s mode, and goes on to an answer', async (mode) => {
+  it.each(['native'] as const)('in %s mode, and goes on to an answer', async (mode) => {
     const inputs: ConverseInput[] = [];
     const answered = await answerOn(service(inputs, ['Done.']), mode);
     expect(answered.ok && answered.value.text).toBe('Done. [^absent]');
-    const told = mode === 'native' ? inputs[1].results![0].text : inputs[1].prompt;
+    const told = inputs[1].results![0].text;
     expect(told).toContain('could not be read');
     expect(told).toMatch(fenced('search'));
   });

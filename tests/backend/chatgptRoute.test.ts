@@ -94,11 +94,64 @@ describe('the ChatGPT account route', () => {
       .rejects.toMatchObject({ code: 'gone' });
   });
 
-  it('refuses native tools as a bad request, so the app calls tools in the reply text instead', async () => {
-    const { server, s } = service([]);
-    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
+  const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object' } }];
+  const calls = [
+    { id: 'call_a', name: 'search', arguments: '{ "q":  "ratio",   "n": 1.0 }' },
+    { id: 'call_b', name: 'read', arguments: '{"file":"x"}' },
+  ];
+
+  it('declares the tools natively and reads every call the model makes, with its id and arguments', async () => {
+    const { server, s } = service([{ calls }]);
+    const turn = await s.converse!({ model: 'standard', prompt: 'hi', tools });
+    expect(posts(server)[0].body).toMatchObject({
+      tools: [{
+        type: 'function', name: 'search', description: 'Search.', parameters: { type: 'object' }, strict: false,
+      }],
+      tool_choice: 'auto', parallel_tool_calls: true, include: ['reasoning.encrypted_content'],
+    });
+    expect(turn.calls).toEqual([
+      { id: 'call_a', name: 'search', args: { q: 'ratio', n: 1 }, raw: calls[0].arguments },
+      { id: 'call_b', name: 'read', args: { file: 'x' }, raw: calls[1].arguments },
+    ]);
+  });
+
+  it('answers each call on the next turn, before the new message, with the arguments as written', async () => {
+    const { server, s } = service([{ calls }, { text: 'done' }]);
+    const first = await s.converse!({ model: 'standard', prompt: 'hi', tools });
+    const results = [{ id: 'call_a', text: 'found it' }];
+    await s.converse!({ model: 'standard', prompt: 'next', conversation: first.conversation, tools, results });
+    const input = posts(server)[1].body.input;
+    expect(input.slice(1, 5)).toEqual([
+      { type: 'function_call', call_id: 'call_a', name: 'search', arguments: calls[0].arguments },
+      { type: 'function_call_output', call_id: 'call_a', output: 'found it' },
+      { type: 'function_call', call_id: 'call_b', name: 'read', arguments: calls[1].arguments },
+      { type: 'function_call_output', call_id: 'call_b', output: 'No result.' },
+    ]);
+    expect(input[5]).toMatchObject({ role: 'user' });
+  });
+
+  it('reads calls from the finished items when the completed event carries no output', async () => {
+    const { s } = service([{ calls, viaItems: true }]);
+    const turn = await s.converse!({ model: 'standard', prompt: 'hi', tools });
+    expect(turn.calls?.map((c) => [c.id, c.raw]))
+      .toEqual([['call_a', calls[0].arguments], ['call_b', calls[1].arguments]]);
+  });
+
+  it('returns the reasoning items with the call results, and leaves an empty result as it is', async () => {
+    const { server, s } = service([{ calls, reasoning: true }, { text: 'done' }]);
+    const first = await s.converse!({ model: 'standard', prompt: 'hi', tools });
+    const results = [{ id: 'call_a', text: '' }];
+    await s.converse!({ model: 'standard', prompt: 'next', conversation: first.conversation, tools, results });
+    const input = posts(server)[1].body.input;
+    expect(input[1]).toMatchObject({ type: 'reasoning', encrypted_content: 'encrypted-thoughts' });
+    expect(input[2]).toMatchObject({ type: 'function_call', call_id: 'call_a' });
+    expect(input[3]).toEqual({ type: 'function_call_output', call_id: 'call_a', output: '' });
+  });
+
+  it('passes a refusal of tools on unchanged, so the app steps down to the reply text', async () => {
+    const unsupported = { code: 'unsupported_parameter', param: 'tools', message: 'no' };
+    const { s } = service([{ status: 400, error: unsupported }]);
     await expect(s.converse!({ model: 'standard', prompt: 'hi', tools })).rejects.toMatchObject({ status: 400 });
-    expect(server.sent).toEqual([]);
   });
 
   it('only offers the configured models the signed-in account has', async () => {

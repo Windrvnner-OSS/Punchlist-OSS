@@ -22,7 +22,9 @@
  * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
  */
 import { openTalk } from './talkStore';
-import { toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
+import {
+  NO_RESULT, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall,
+} from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
@@ -40,6 +42,7 @@ import {
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
+import { chatCap } from './chatCap';
 import { refusedTurn, responseMissing } from './openaiResponses';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { compactionField, responsesOpening } from './responsesCompaction';
@@ -102,7 +105,7 @@ function readOpenAiText(
   response: Response, signal: AbortSignal, mayRetry: boolean, vetoed: boolean,
 ): Promise<string> {
   if (mayRetry) return readDiagnosticText(response, signal);
-  return readTextKeepingDenial(response).catch((error: unknown) => {
+  return readTextKeepingDenial(response, signal).catch((error: unknown) => {
     if (response.ok || !vetoed) throw error;
     return unreadBody(error);
   });
@@ -291,8 +294,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const retrieveResponse = (model: string) => async (id: string) =>
     parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
 
+  /** the ChatGPT route resends each call's arguments as the model wrote them (chatgptTalk.ts), so they are kept */
+  const withWritten = (call: ToolCall, arguments_: unknown): ToolCall =>
+    o.route === 'chatgpt' && typeof arguments_ === 'string' ? { ...call, raw: arguments_ } : call;
+
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
-  type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number; compacted?: true };
+  type Responding = {
+    id: string; text: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; tokens?: number;
+    compacted?: true;
+  };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
     const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), { inference, report });
@@ -307,18 +317,20 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff);
     if (parts.some((c) => c.type === 'refusal')) throw declined();
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
-      ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));
+      ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
+    // reasoning items go back with the tool results on a route that keeps nothing (chatgptTalk.ts)
+    const reasoning = out.filter((i) => i.type === 'reasoning');
     // the guide: a compaction item in the output says the server summarized the context before it
     const compacted = out.some((i) => i.type === 'compaction');
     return {
-      id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls,
-      ...(tokens !== undefined ? { tokens } : {}), ...(compacted ? { compacted: true as const } : {}),
+      id: r.id, text: said, calls, reasoning, ...(tokens !== undefined ? { tokens } : {}),
+      ...(compacted ? { compacted: true as const } : {}),
     };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
   async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
-    const r = await post<ChatReply>('/chat/completions', { ...payload, max_completion_tokens: MAX_TOKENS });
+    const r = await post<ChatReply>('/chat/completions', { ...payload, ...chatCap(o.route, MAX_TOKENS) });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
@@ -336,7 +348,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     let usage: TokenUse | undefined;
     try {
       const answer = await respond(payload, (counts) => { usage = addUse(usage, counts); });
-      return { ...answer, usage };
+      return { ...answer, usage };  // text, tokens and the tools it called
     } catch (error) {
       // There is no Answer to carry the token counts on a paid refusal.
       if (usage) reportFailed?.(usage);
@@ -391,11 +403,13 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // and sends only what is new, and the system prompt goes in as the first turn's opening message, since `instructions`
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
     // on in a new conversation told the earlier chat. Every tool the model called on the turn before is answered
-    // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
+    // first, as both APIs require: with its result, or a plain note when it has none.
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
-      const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
+      const answer = (ids: string[]) => ids.map((id) => ({
+        id, text: input.results?.find((x) => x.id === id)?.text || NO_RESULT,
+      }));
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);

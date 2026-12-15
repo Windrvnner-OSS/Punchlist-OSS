@@ -321,6 +321,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Checklist gaps show linked Q&A responses. An answer that fully settles a gap records a response citation in
   its resolved mark. The mark shows as `person` and counts for approved `close settled`. `mark items` keeps a
   source or unresolved reason, with Clear and Undo (#2).
+- Decision: Each judgment of an answer against a linked checklist item or issue keeps its verdict and the model's
+  reason, whatever the verdict, as a notice kept on this PC until closed (#2).
 - A resolved mark that cites a response records the response it settled on. If that response is changed or
   withdrawn, the mark stays recorded and shows `response changed since marked` or `source no longer present`, the
   item stands as a gap, `close settled` does not offer its questions, and a new answer is judged again (#2).
@@ -371,6 +373,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   deal is not otherwise bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
+- Decision: A turn is one model reply, however many tool calls it carries. The turn cap counts replies, and a turn
+  has no cap on its calls (#1066).
+- Decision: A turn's tool calls all run. Reads, folder reads and added questions run one at a time in call order, the
+  others side by side under the shared limit. Results return in call order, and a call's own error is its result
+  unless the service is unreachable, a quota is spent, a document cannot be read, a checklist run is refused, the Q&A
+  log cannot be read or the person stopped the run, which end the run once the started calls finish.
+- Decision: The folder reads of one turn share the room, each sized to an equal part of it (#480).
+- Decision: A reply that carries an answer and tool calls runs the calls. The answer is not used, and the model is told
+  to answer again once it has the results.
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Chat replies include their source locations and quotes.
 - Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions
@@ -392,7 +403,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
-- Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
+- Decision: Tool calls use the service's own native tool calls first. If a service refuses the calls or their results,
+  the app steps down to tool calls written as JSON in the reply, in a new conversation (`models.toolCalls`). A native
+  turn with several calls answers each call id with its own result, and a kept conversation carries every call id of
+  its last turn. In the reply, several calls are one JSON list, and a reply that puts a call and other JSON loose, or
+  a list of two answers, is asked again. A turn that carries tool results and fails for any reason except a gone
+  conversation, an input over the limit, a spent quota or a 403 goes on in the reply text. A conversation stays in the
+  way of calling tools it began in: the next question after a step down starts a new conversation.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
@@ -795,6 +812,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (at most a minute, else 2 seconds). After 25 clean runs the limits rise by one, at most once a minute. (#1996)
 - Decision: `debug.callLog` (on by default) keeps one local entry per logical model call, including queue wait,
   attempts, token counts, exact errors and failed or rejected replies. `calls` filters by run, step and item. (#1996)
+- Decision: A connector reads a successful reply's body only until the call's deadline (`timings.modelCall`). A reply
+  still streaming then is cancelled and counts as the service not reached, whether or not the stream reacts to the
+  abort.
 - Decision: The numbered call log drops its oldest files at `debug.callLogBytes` (20 MB). A newest entry that alone
   exceeds the cap is kept whole. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
@@ -890,7 +910,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   matched. A North chat reply with no `finish_reason` stands unless it carries an `error`. An OpenAI-compatible turn
   refused with a 400 or 404 is a conversation that is gone only when Retrieve a response answers 404 for its
   previous response; the refusal's own wording is not matched.
-- Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
+- Decision: Chat Completions calls send `max_completion_tokens` to OpenAI and Azure, as their references say, and
+  `max_tokens` to a gateway, which Ollama, LiteLLM's generic route, vLLM and oMLX all read. An OpenAI `incomplete`
   reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
   `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Bedrock 403 whose error type is
   `MPAgreementBeingCreated` (a Marketplace subscription still being created) is asked again after 15 minutes, as
@@ -975,7 +996,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   accepted (#1662).
 - Decision: A declined sign-in callback keeps the provider's `error` and `error_description` (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
-  conversation, sends documents inline, and takes no native tool calls (#1739).
+  conversation, sends documents inline, and declares tools natively (`tools`, `function_call` and
+  `function_call_output` items, with `parallel_tool_calls` on); a refusal of tools steps down as for any service
+  (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).
