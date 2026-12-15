@@ -11,6 +11,9 @@ type Looked = 'same' | 'finished' | 'deferred' | 'stopped' | 'gaveUp';
 const NOT_LOOKED = 'The deal could not be looked at: it is not ready, its folders are not known on this PC, '
   + 'the service cannot look for new documents, or the deal went away meanwhile';
 
+/** a person's scan: its run owes its follow-up at once unless `--auto-run=false` (#1739) */
+const lookFor = ({ autoRun }: { autoRun?: boolean }) => ({ byCommand: true, declined: autoRun === false });
+
 export const LookForNewDocuments = defineAction({
   name: 'LookForNewDocuments',
   description: 'Look at the folders of a deal for new, changed or removed documents. When that starts a run, it waits '
@@ -25,7 +28,7 @@ export const LookForNewDocuments = defineAction({
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
     // #2009: a stop ends the caller's wait; the look goes on for anyone who joined it
-    const look = freshenOutcome(store, input.dealId, { byCommand: true, declined: input.autoRun === false });
+    const look = freshenOutcome(store, input.dealId, lookFor(input));
     const looked = await waitUnlessStopped(look.then((outcome) => ok(outcome)));
     if (!looked.ok) return looked;
     const outcome = looked.value;

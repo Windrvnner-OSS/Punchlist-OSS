@@ -10,6 +10,7 @@ import { namesMatch } from '../../domain/names';
 import { windowsPath } from '../../domain/sheets';
 import { addItems, missingItems, repeatedItemRefusal, setOff, usableFirm } from './checklist';
 import type { State } from '../state';
+import { indexOptions } from '../autoRunInput';
 import { DataRoomFolderPath } from '../folderInput';
 import { editDealContext } from './dealContextFields';
 
@@ -17,9 +18,6 @@ import { editDealContext } from './dealContextFields';
 export const FOLDER_LABEL_MAX = control.limits.folderLabelMax;
 const LabelText = z.string().trim().max(FOLDER_LABEL_MAX, `Keep the label under ${FOLDER_LABEL_MAX} characters`)
   .describe('The name shown for the folder');
-// Older operations and callers can write deal records without asking this PC to index a folder.
-import { AutoRunInput } from '../autoRunInput';
-const IndexHere = z.literal(true).optional().describe('True when this PC indexes the folders now');
 export const TypedFolderInput = z.strictObject({
   path: DataRoomFolderPath,
   label: LabelText.optional(),
@@ -58,8 +56,7 @@ const createDealInput = z.object({
   name: z.string().trim().min(1, 'Give the deal a name')
     .describe('The deal\'s name; "Project " is put in front when missing'),
   folders: z.array(FolderInput).min(0).describe('The data room folders to add to the deal'),
-  indexHere: IndexHere,
-  autoRun: AutoRunInput,
+  ...indexOptions,
   counterparty: CounterpartyInput,
   product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
   sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
@@ -142,8 +139,7 @@ export const AddFolders = define({
   input: z.object({
     dealId: DealId,
     folders: z.array(FolderInput).min(1).describe('The folders to add'),
-    indexHere: IndexHere,
-    autoRun: AutoRunInput,
+    ...indexOptions,
   }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
@@ -258,8 +254,7 @@ export const RestoreFolder = define({
   input: z.object({
     dealId: DealId,
     path: z.string().min(1).describe('The path of the folder to put back'),
-    indexHere: IndexHere,
-    autoRun: AutoRunInput,
+    ...indexOptions,
   }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {

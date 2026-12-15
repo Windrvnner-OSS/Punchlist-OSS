@@ -2,7 +2,8 @@
 // The record of follow-up work a deal owes after its documents were indexed (#1739).
 import { describe, expect, it } from 'vitest';
 import {
-  chooseAutoRun, clearDeclined, confirmQuiet, endFirstIndex, onAutoRunOwed, oweAfterFirstIndex, oweAfterRun, owedDeals, readRecord,
+  chooseAutoRun, clearDeclined, confirmQuiet, endFirstIndex, onAutoRunOwed, oweAfterFirstIndex, oweAfterRun, owedDeals,
+  readRecord,
   type AutoRunHost,
 } from '../../src/app/autoRun';
 import { MemoryLocal } from '../adapters/local';

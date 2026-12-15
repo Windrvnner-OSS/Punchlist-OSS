@@ -133,14 +133,16 @@ async function followRun(
     }
     failures = 0;
     // the data room stopped answering: the next look reads it again
-    if (p.value.stopped) {
-      const message = p.value.why;
-      return message ? { ended: 'stopped', failed: { kind: 'failed', message } } : 'stopped';
-    }
+    if (p.value.stopped) return stoppedLook(p.value.why);
     if (indexRunEnded(p.value)) return finished(store, dealId, p.value, { whom, startedRun });
     if (isStuck(progress, p.value.folders, store.now())) return 'gaveUp';
     await store.wait(FOLDER_CHECK.poll);
   }
+}
+
+/** the data room stopped answering: with its own words when it gave any */
+function stoppedLook(why: string | undefined): FolderLookOutcome {
+  return why ? { ended: 'stopped', failed: { kind: 'failed', message: why } } : 'stopped';
 }
 
 /** the end of a run: finished once its counts are on the deal, else the refusal of their write */
@@ -162,7 +164,8 @@ async function finished(
 function oweFollowUp(store: Store, dealId: string, run: { whom: Look; startedRun: boolean }, countsChanged: boolean) {
   const { byCommand, declined, byCheck } = run.whom.for;
   if (byCheck && !byCommand) return;
-  oweAfterRun(store, dealId, { changed: countsChanged || run.startedRun, byCommand: !!byCommand, declined: !!declined });
+  const changed = countsChanged || run.startedRun;
+  oweAfterRun(store, dealId, { changed, byCommand: !!byCommand, declined: !!declined });
   if (!run.startedRun && !countsChanged) confirmQuiet(store, dealId);
 }
 

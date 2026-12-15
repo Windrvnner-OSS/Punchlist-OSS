@@ -15,7 +15,7 @@ export type AutoRunRecord = {
   owed: false | 'now' | 'quiet';
   /** Set while a run was declined with `--auto-run=false`, until a lookup or a check runs: status shows it */
   declinedAt?: string;
-  /** The person who started the first index chose `--auto-run=false` (true) or not (false); cleared once that run's end is saved */
+  /** The first index was started with `--auto-run=false` (true) or without (false); cleared once its end is saved */
   declineFirstIndex?: boolean;
   attempts: number;
   lastError?: string;

@@ -9,6 +9,7 @@ import { indexGeneration, startCommittedIndexing } from './indexStarts';
 import { storeMap } from './storeMap';
 import { noticeEffect } from './noticeIntents';
 import { settled } from './settled';
+import type { Plan } from './command';
 import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
@@ -90,6 +91,12 @@ const noticesOf = storeMap<number>();
 const stalled = (store: Store, dealId: string, on: boolean) => store.activity(({ indexStalled }) => ({
   indexStalled: on ? [...new Set([...indexStalled, dealId])] : indexStalled.filter((id) => id !== dealId),
 }));
+
+/** The folders a committed plan asks this PC to index, with the plan's choice of the follow-up (#1739) */
+export function indexPlannedFolders(store: Store, plan: Pick<Plan, 'dealId' | 'indexFolders' | 'autoRun'>) {
+  const { dealId, indexFolders, autoRun } = plan;
+  if (dealId && indexFolders?.length) indexCommittedFolders(store, dealId, indexFolders, autoRun);
+}
 
 /** A re-added folder can return to its old row, so select the committed paths by identity. */
 export function indexCommittedFolders(store: Store, dealId: string, paths: string[], autoRun?: boolean) {

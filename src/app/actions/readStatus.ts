@@ -90,7 +90,8 @@ export const DealStatus = defineAction({
   name: 'DealStatus',
   description: "Read a deal's status as of now: it first re-reads the last check, the review progress and the "
     + 'checklist, and starts a check the person asked for that was waiting for sync. Returns counts, the last '
-    + 'check, the lookup and first check owed after indexing, a key information lookup failure, Draft all, memo and indexing progress, stopped work, missing folders, '
+    + 'check, the lookup and first check owed after indexing, a key information lookup failure, Draft all, memo '
+    + 'and indexing progress, stopped work, missing folders, '
     + 'why the deal is read-only and the Q&A log',
   confirms: false,
   input: z.object({ deal: dealField }),

@@ -88,7 +88,7 @@ import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { settleAnswersAfterCommit } from './answerSettlement';
 import { publishResponseCheckNotice } from './responseCheckNotices';
-import { indexCommittedFolders } from './indexing';
+import { indexPlannedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { dismissKeptNotice, keepLocalNotice, readKeptNotices, type KeptNotice } from './keptNotices';
 import { withdrawRemovedUndo } from './undoNotice';
@@ -600,7 +600,7 @@ export class Store {
     this.scheduleRefreshesAfterCommit(plan, receipt.operation);
     this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
-    if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders, plan.autoRun);
+    indexPlannedFolders(this, plan);
     this.track(this.pruneJournal());
   }
 

@@ -1,7 +1,8 @@
 /**
  * Pays what a deal owes after its documents were indexed (#1739): the key-information lookup, then the first check of
- * what the new documents could change. Called when a record becomes payable, by each round of the folder watch, and when
- * the host starts. It is idempotent: one payment a deal at a time, and a record that owes nothing costs nothing.
+ * what the new documents could change. Called when a record becomes payable, by each round of the folder watch
+ * and when the host starts. It is idempotent: one payment a deal at a time, and a record that owes nothing costs
+ * nothing.
  *
  * A step that cannot go on leaves the record as it is and says why in it (`waiting`, `lastError`), so `status` shows
  * what the deal waits for and the next call tries again. Failures count as attempts, up to `limits.aiRetries` more
@@ -85,8 +86,9 @@ async function payOnce(store: Store, dealId: string): Promise<Hold | undefined> 
   stages(store).set(dealId, 'check');
   // the check outlives the caller's stop; the host's stop ends it (#2009)
   const checked = await store.detached(() => CheckNewDocuments.run(store, { dealId }));
-  if (!checked.ok) return checked.error.kind === 'rejected' && checked.error.reason === 'busy' ? { busy: true } : failedHold(checked.error);
-  return undefined;
+  if (checked.ok) return undefined;
+  const { error } = checked;
+  return error.kind === 'rejected' && error.reason === 'busy' ? { busy: true } : failedHold(error);
 }
 
 async function lookupStep(store: Store, dealId: string): Promise<Hold | undefined> {
@@ -105,7 +107,7 @@ async function lookupStep(store: Store, dealId: string): Promise<Hold | undefine
   return kept ? { error: kept, counts: true } : undefined;
 }
 
-/** A failure, with its own text; a stop is not one, and a service that cannot be reached or signed in to is not counted. */
+/** A failure, with its own text; a stop is not one, and an unreachable service or a missing sign-in is not counted. */
 function failedHold(failure: Failure): Hold {
   if ((failure.kind === 'unreachable' || failure.kind === 'failed') && failure.reason === 'stopped') {
     return { stopped: true };

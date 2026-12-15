@@ -39,7 +39,9 @@ function aiCall<T>(answer: T, hung: ReturnType<typeof hungModel>, replies: 'hung
 
 type DealAction = (store: never, dealId: string) => Promise<Result<unknown>>;
 
-async function dealCase(name: 'dealBrief' | 'addresses' | 'issuesList' | 'firstPass', answer: unknown, action: DealAction) {
+type DealCaseName = 'dealBrief' | 'addresses' | 'issuesList' | 'firstPass';
+
+async function dealCase(name: DealCaseName, answer: unknown, action: DealAction) {
   const made = make();
   const dealId = await largeDeal(made);
   made.store.services.docs.attach = (async (_id: string, { name: file, bytes }: { name: string; bytes: Uint8Array }) =>

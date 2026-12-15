@@ -19,7 +19,8 @@ let seq = 0;
 const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
 
 const PASS: FirstPassSummary = {
-  written: ['finding-1'], gaps: [{ id: 'item-2', title: 'Board minutes' }], unsettled: ['item-3'], marked: ['finding-9'],
+  written: ['finding-1'], gaps: [{ id: 'item-2', title: 'Board minutes' }],
+  unsettled: ['item-3'], marked: ['finding-9'],
 };
 const SUMMARY: CheckSummary = {
   at: '2026-12-14T12:00:00.000Z', checklistItems: 1, itemsInRound: 1, findingsInRound: 0,

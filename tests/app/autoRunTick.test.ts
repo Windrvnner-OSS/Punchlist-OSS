@@ -29,7 +29,9 @@ describe('paying the follow-up', () => {
     const d = await owingDeal({ lookup: failed({ kind: 'failed', message: 'the model said no' }) });
     await autoRunTick(d.store, d.dealId);
     expect(d.calls).toEqual(['lookup']);
-    expect(d.record()).toMatchObject({ owed: 'now', attempts: 1, lastError: expect.stringContaining('the model said no') });
+    expect(d.record()).toMatchObject({
+      owed: 'now', attempts: 1, lastError: expect.stringContaining('the model said no'),
+    });
   });
 
   it('does not look up again once the lookup is settled', async () => {
@@ -72,7 +74,8 @@ describe('paying the follow-up', () => {
   });
 
   it('counts neither a check that is already running nor an unreachable service as an attempt', async () => {
-    const busy = await owingDeal({ pass: failed({ kind: 'rejected', reason: 'busy', message: 'A check is already running' }) });
+    const running = failed({ kind: 'rejected', reason: 'busy', message: 'A check is already running' });
+    const busy = await owingDeal({ pass: running });
     await autoRunTick(busy.store, busy.dealId);
     expect(busy.record()).toMatchObject({ owed: 'now', attempts: 0 });
     const down = await owingDeal({ lookup: failed({ kind: 'unreachable', message: 'no route to the service' }) });

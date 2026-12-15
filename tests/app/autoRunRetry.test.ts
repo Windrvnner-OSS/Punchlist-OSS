@@ -16,7 +16,9 @@ describe('a follow-up that fails', () => {
     const d = await owingDeal({ lookup: failing({ kind: 'failed', message: 'model said: overloaded' }) });
     for (let i = 0; i < ATTEMPTS + 3; i++) await autoRunTick(d.store, d.dealId);
     expect(d.calls).toHaveLength(ATTEMPTS);
-    expect(d.record()).toMatchObject({ owed: 'now', attempts: ATTEMPTS, lastError: expect.stringContaining('overloaded') });
+    expect(d.record()).toMatchObject({
+      owed: 'now', attempts: ATTEMPTS, lastError: expect.stringContaining('overloaded'),
+    });
   });
 
   it('starts over with its attempts when a later run finds documents', async () => {

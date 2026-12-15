@@ -190,8 +190,8 @@ refused. Read the topic again before you retry.
 
 `look up` searches the selected deal's documents for its sponsor, parties and deal details.
 
-- Indexing does not start it, and it does not start the first check. A check run while a lookup is still running
-  does not wait for it.
+- Indexing starts it by itself, and the first check follows it (see Auto-run after indexing below). A check run
+  while a lookup is still running does not wait for it.
 - It appends new parties with verified sources to `parties`. A party is one line, found by its name. A role it finds
   for a listed party joins that line (`Sponsor / Buyer`) with its source; no written text is removed.
 - It appends deal information, and the reasons for citation or format refusals, to `details`. Existing text stays.
@@ -200,6 +200,25 @@ refused. Read the topic again before you retry.
 - When it changes memory, `undo <undoOpId>` takes back both topic changes together.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
 - `look up` does not recheck the checklist. Run `check` for that.
+
+#### Auto-run after indexing
+
+When indexing ends, the host runs `look up` and then `check new` by itself. The `status --deal <deal>` field
+`autoRun` shows where that stands: `quiet`, `lookup`, `check`, `retrying` (with the exact error), `resting` (the
+retries are used up), `waiting` (`checklist` or `documents`) or `declined`; it is null when nothing is owed.
+
+- `add deals`, `add folders`, `restore`, `index` and `scan docs` take `--auto-run=false` to skip it for that run
+  only. A later run that finds documents owes it again. Nothing is shown as checked: a declined run shows
+  `declined` until a lookup or a check runs.
+- A first index, and `scan docs`, run it at once. Documents the folder watch finds (`timings.folderCheck`) run it
+  once a later poll finds nothing more to index.
+- The lookup runs once per deal (`keyInfoAt`); a failed lookup, or a lookup that read no document from a room that
+  has some, keeps the check from running. A deal with no documents or no checklist waits.
+- A failed step is tried again at the next round, up to `limits.aiRetries` more times, then rests until the next
+  run that finds documents. A service that cannot be reached, a missing sign-in and a check already running do not
+  count as tries.
+- `check new` runs the first pass by itself: it checks the new and changed documents against the checklist and the
+  findings without judging every item again. `check` still checks everything.
 
 `check` checks the whole deal and returns the summary and `standing`, with every row from the deal's checklist read.
 A check that fails or is stopped returns no `standing`.

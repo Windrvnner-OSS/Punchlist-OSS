@@ -229,8 +229,9 @@ export interface AiService extends AiRuns {
     items?: string[];
   }): Promise<Result<CheckSummary>>;
   /**
-   * Optional. The first pass: check new checklist items and follow new or changed documents through to settled items and
-   * findings, without judging every item again as `checkAll` does. Safe to run again: with nothing new it does little.
+   * Optional. The first pass: check new checklist items and follow new or changed documents through to settled
+   * items and findings, without judging every item again as `checkAll` does. Safe to run again: with nothing new
+   * it does little.
    */
   firstPass?(dealId: string): Promise<Result<FirstPassSummary>>;
   /** Optional. When everything on the deal was last checked, and whether that check's sample suggests the deep one. Read-only and cheap: no model call. */

@@ -34,7 +34,10 @@ describe('status.autoRun', () => {
     const seen: unknown[] = [];
     const d = await owingDeal({
       lookup: async () => { seen.push(await statusOf(d)); return ok({ sent: 1, parties: [], details: '' }); },
-      pass: async () => { seen.push(await statusOf(d)); return ok({ written: [], gaps: [], unsettled: [], marked: [] }); },
+      pass: async () => {
+        seen.push(await statusOf(d));
+        return ok({ written: [], gaps: [], unsettled: [], marked: [] });
+      },
     });
     await autoRunTick(d.store, d.dealId);
     expect(seen).toEqual([expect.objectContaining({ state: 'lookup' }), expect.objectContaining({ state: 'check' })]);
