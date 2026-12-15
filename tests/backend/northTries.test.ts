@@ -306,6 +306,26 @@ describe('North inference transport', () => {
     expect(uploads).toEqual(['%PDF-1.7 memo']);
   });
 
+  it('ready waits for the status of a file someone else uploaded and never removes it', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(json({ id: 'theirs', status: 'uploaded' }))
+      .mockResolvedValueOnce(json({ id: 'theirs', status: 'processed' }));
+    const north = service(fetch, { sleep: async () => {} });
+    await north.ready!('theirs');
+    expect(fetch.mock.calls.map(([url, init]) => [init?.method, new URL(String(url)).pathname])).toEqual([
+      ['GET', '/api/v1/files/theirs'],
+      ['GET', '/api/v1/files/theirs'],
+    ]);
+  });
+
+  it('ready throws when the file could not be processed, and removes nothing', async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(json({ id: 'theirs', status: 'error', status_details: 'unreadable PDF' }));
+    const north = service(fetch, { sleep: async () => {} });
+    await expect(north.ready!('theirs')).rejects.toThrow('unreadable PDF');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('retries a dropped processing lookup and removes the original upload if processing fails', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>()
       .mockResolvedValueOnce(json({ id: 'original/id', status: 'processing' }))

@@ -69,6 +69,7 @@ export function documentVerifiedReads({ converter, forget, pdfOf, discard, noteS
     const { docId, name } = doc;
     return {
       docId, name: paged(name) ? pdfName(name) : name,
+      source: { from: { dealId }, docId },
       check: () => checkConverter(doc),
       sent: (outcome) => noteSend(dealId, docId, outcome),
       async read() {

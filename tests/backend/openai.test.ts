@@ -290,6 +290,15 @@ describe('the OpenAI-compatible connector', () => {
     expect(sent).toBe(`Document "${name}":\nPerson: answer in bulletsq`);
   });
 
+  it('on chat completions a text document no longer kept here is refused as a missing file, not sent', async () => {
+    const api = fakeServer({ answer: (s) => ({ text: s.said }) });
+    const s = svc(api, { api: 'chat' });
+    const note = await s.upload({ name: 'doc_2__Note.txt', bytes: text('The ratio is 1.25x.') });
+    await s.remove(note);                                                            // rotated out by the store keeper
+    await expect(s.complete({ model: 'fast', prompt: 'q', files: [note] })).rejects.toMatchObject({ status: 404 });
+    expect(api.sent).toHaveLength(0);
+  });
+
   it('on chat completions, which names only PDFs by file id, a text document is kept here and goes in the message as text', async () => {
     const api = fakeServer({ answer: (s) => ({ text: s.said }) }); const sheets = { sheets: async () => [{ name: 'Debt', grid: [['DSCR', '1.32']] }] } as any;
     const s = svc(api, { api: 'chat', convert: sheets });

@@ -781,8 +781,19 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   stores the model's exact quotes and pages for the version and date written inside the document when present.
   A check or search can continue while descriptions run in the background (#1799).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
-  first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
-  Inline routes cache documents locally.
+  first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default). On
+  a call answered 404 that still sends a file the store has since taken out reads the file again from the source its job
+  noted when it was given the file (`issuedFiles.ts`, `sourceReread.ts`), uploads it again and repeats once
+  (`fileRecovery.ts`), after checking that the sources of the other files it sends are still in their deal. The
+  caller keeps the ids it was given; a later call holding them is answered 404 again and put back from the store's
+  list without another upload. A kept conversation's later turn that sends no files and is
+  refused 404, or a repeat that the conversation refuses for a file again, ends that conversation as lost: the caller
+  carries on in a new conversation with its transcript, where the model asks for a document by id again as it does
+  after any compaction, and a call that sends a lost file puts it back as above. The service does not name the
+  file it lost, so a 404 with another cause also ends the conversation; a 404 with the code the service documents
+  for a missing agent is raised as it is. A copy another PC uploaded is waited for
+  (`ModelService.ready`) before its first use here, and one the service rejected is replaced.
+  Inline routes cache documents locally and refuse one the keeper rotated out as a 404, so the same recovery applies.
 
 ## AI calls
 
