@@ -11,7 +11,7 @@
  * "The app counts only its own files there").
  */
 import { namedFailure } from './aiFailure';
-import { requireRunningChecklist } from './checklistRunState';
+import { isChecklistRefusal, requireRunningChecklist } from './checklistRunState';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { control } from '../control';
@@ -22,7 +22,8 @@ import { whenSettled } from '../domain/errors';
 import { errorText } from '../domain/result';
 import { isStorableWorkbook } from './modelDocuments';
 import { issuedFile, noteIssued, type Issued } from './issuedFiles';
-import { withSource, type SourceRecord } from './sourceRecord';
+import { lostByKey, somePresent } from './storeRestore';
+import type { SourceRecord } from './sourceRecord';
 
 const DEFAULT_LIMIT = control.limits.storedFiles;
 const originalId = (key: string) => key.split('~', 1)[0];
@@ -86,20 +87,6 @@ function presentWanted(
 type UploadResult = { ok: true; fileId: string } | { ok: false; error: unknown };
 
 type HandleUploadFailure = (doc: WantedDoc, error: unknown) => void;
-
-/** the ids of a call the store no longer lists that its job was given, one entry for each document stored */
-function lostByKey(fileIds: readonly string[], listed: ReadonlySet<string>) {
-  const lost = new Map<string, { key: string; ids: string[]; sources: SourceRecord[] }>();
-  for (const id of new Set(fileIds)) {
-    const issued = listed.has(id) ? undefined : issuedFile(id);
-    if (!issued) continue;
-    const held = lost.get(issued.key) ?? { key: issued.key, ids: [], sources: [] };
-    held.ids.push(id);
-    held.sources = issued.sources.reduce((all, source) => withSource(all, source), held.sources);
-    lost.set(issued.key, held);
-  }
-  return lost.values();
-}
 
 export class StoreKeeper {
   private kept = new Map<string, Kept>();                   // docId → where it is in the store and when it was last used
@@ -425,6 +412,8 @@ export class StoreKeeper {
           failures.push(error);
         }
       }
+      const stopped = failures.find(isChecklistRefusal);        // a stopped round is raised as it is
+      if (stopped) throw stopped;
       if (failures.length === 1) throw failures[0];
       if (failures.length) throw new AggregateError(failures, 'Several lost files could not be uploaded again');
       return now;
@@ -435,19 +424,12 @@ export class StoreKeeper {
   private async sourcesStillThere(fileIds: string[], listed: ReadonlySet<string>, failures: unknown[]): Promise<void> {
     for (const id of new Set(fileIds)) {
       const issued = listed.has(id) ? issuedFile(id) : undefined;
-      if (!issued || !this.present || !issued.sources.length) continue;
-      const gone: unknown[] = [];
-      for (const source of issued.sources) {
-        try {
-          await this.present(source);
-          gone.length = 0;
-          break;
-        } catch (error) {
-          gone.push(error);
-        }
+      if (!issued) continue;
+      try {
+        await somePresent(this.present, issued.sources);
+      } catch (error) {
+        failures.push(error);
       }
-      if (!gone.length) continue;
-      failures.push(gone.length === 1 ? gone[0] : new AggregateError(gone, 'No source of the file is present'));
     }
   }
 
@@ -455,6 +437,7 @@ export class StoreKeeper {
     const current = this.kept.get(key);
     // a copy this keeper uploaded and the store lists was put back by another call; a peer's may still be processing
     if (current && listed.has(current.fileId) && this.uploadedHere.has(current)) {
+      await somePresent(this.present, sources);   // this job's own source, not the other job's that put it back
       noteIssued(current.fileId, key, sources);   // this job can put the copy back again too
       return current.fileId;
     }

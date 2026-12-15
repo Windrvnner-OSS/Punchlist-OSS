@@ -68,6 +68,27 @@ describe('a file the service lost is uploaded again from the source the job was 
       await expect(keeper.restore([lost, listed])).rejects.toBeInstanceOf(MissingSourceRead);
     }));
 
+  it('a copy another job uploaded is not reused when this job\'s source left the deal', () => inJobFiles(async () => {
+    const { svc, keeper } = setup(5);
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    svc.files.delete(old);
+    await inJobFiles(() => keeper.ensure([doc(1, 'd2')]));       // another job puts the same document back
+    keeper.present = async () => { throw new MissingSourceRead('Document 1.pdf'); };
+    await expect(keeper.restore([old])).rejects.toBeInstanceOf(MissingSourceRead);
+  }));
+
+  it('the first failed check of a source is kept when another source of the file is present', () =>
+    inJobFiles(async () => {
+      const { keeper } = setup(5);
+      const { [id(1)]: listed } = await keeper.ensure([doc(1)]);
+      noteIssued(listed, id(1), [source(1, 'd2')]);
+      keeper.present = async ({ from }) => {
+        if ('dealId' in from && from.dealId === 'd1') throw new MissingSourceRead('Document 1.pdf');
+      };
+      await keeper.restore([listed]);
+      expect(notes.some(({ what }) => what.includes('source of a file that is still listed'))).toBe(true);
+    }));
+
   it('when a look found it gone before the call that holds it was answered', () => inJobFiles(async () => {
     const { svc, keeper } = setup(5);
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);

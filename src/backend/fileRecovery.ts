@@ -5,7 +5,7 @@
  */
 import { chained, copiedFields } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
-import { requireRunningChecklist } from './checklistRunState';
+import { isChecklistRefusal, requireRunningChecklist } from './checklistRunState';
 import { issuedIds } from './issuedFiles';
 import type { ModelService } from './service';
 import type { StoreKeeper } from './storeKeeper';
@@ -76,6 +76,7 @@ async function filesPutBack(
   try {
     restored = await keeper.restore(sent, input.model);
   } catch (restoreError) {
+    if (isChecklistRefusal(restoreError)) stopIfStopped(error, input.model);   // a stopped round is raised as it is
     throw failedRestore(error, restoreError);
   }
   const files = sent.map((fileId) => restored.get(fileId) ?? fileId);

@@ -238,6 +238,22 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(note?.what).toContain('fast');
   }));
 
+  it('a round stopped while a file is read again raises the stop, with the refusal kept', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    const stop = { keep() {}, refusal: undefined as Error | undefined };
+    const reread = keeper.reread!;
+    keeper.reread = async (record) => {
+      stop.refusal = new Error('Round stopped.');
+      return reread(record);
+    };
+    const error = await checklistRun.run(stop, () => svc.complete({ model: 'fast', prompt: 'q', files: [old] }))
+      .catch((e: Error) => e);
+    expect(error).toBe(stop.refusal);
+    expect(notes.some(({ what }) => what.startsWith('the refusal before a stopped round'))).toBe(true);
+  }));
+
   it('the call keeps its own ids; a later call holding them is put back with no upload', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
