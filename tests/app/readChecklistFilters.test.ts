@@ -11,9 +11,9 @@ import type { ChecklistRow } from '../../src/ports';
 import { emptyDeal, make } from './dealKit';
 
 const RESULTS = ['satisfied', 'finding', 'gap', 'unsettled', 'unchecked'] as const;
-const ROWS = 300;
+const ROWS = 2000;
 
-/** 300 checked items: findings of four kinds (open, closed by a person, deleted, in two versions), gaps, the rest. */
+/** 2,000 checked items: findings of four kinds (open, closed by a person, deleted, in two versions), gaps, the rest. */
 async function deal() {
   const rows: ChecklistRow[] = Array.from({ length: ROWS }, (_, index) => ({
     id: `item_${index}`,

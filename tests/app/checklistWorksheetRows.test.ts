@@ -9,12 +9,12 @@ import { checklistSpreadsheet } from '../fixtures/checklistSpreadsheet';
 import { recoveryApp } from './recoveryKit';
 
 const HEADER_ROW = 4;
-const ITEMS = 300;
+const ITEMS = 2000;
 const GAP_AFTER = 100;
 /** Position 1 is the heading line; the item at position p is rows[p - 2], and the sheet's blank row 105 is skipped. */
 const rowNumbers = Array.from({ length: ITEMS }, (_, at) => HEADER_ROW + 1 + at + (at >= GAP_AFTER ? 1 : 0));
 const rows = rowNumbers.map((row) => [`Provide the executed agreement written on row ${row}`]);
-const LEFT_POSITIONS = [1, 3, 150, 301];
+const LEFT_POSITIONS = [1, 3, 150, ITEMS + 1];
 const leftRows = LEFT_POSITIONS.map((position) => position === 1 ? HEADER_ROW : rowNumbers[position - 2]);
 
 function reading() {
@@ -42,7 +42,7 @@ describe('omitted lines of a model-read worksheet', () => {
   it('are listed by worksheet row, the heading row included, not by position in the read', async () => {
     const result = await review();
     if (!result.ok) throw chained(result.error.message, result.error);
-    expect(leftRows).toEqual([HEADER_ROW, 6, 154, 305]);
+    expect(leftRows).toEqual([HEADER_ROW, 6, 154, ITEMS + 5]);
     expect(result.value.left).toEqual(shown);
     expect(result.value.omissions).toEqual(shown.map((row) => ({ ...row, included: false })));
     expect(result.value.review.items).toHaveLength(FOUND);
@@ -80,7 +80,7 @@ describe('omitted lines of a worksheet file read by the model', () => {
   it('are listed by sheet row, below the preamble and across a blank row, and brought in by that row', async () => {
     const { store } = recoveryApp();
     await store.boot();
-    const requests = Array.from({ length: 300 }, (_, at) => `Provide agreement ${at + 1}`);
+    const requests = Array.from({ length: ITEMS }, (_, at) => `Provide agreement ${at + 1}`);
     requests[149] = 'Note for counsel only';
     const sheet = ['Project checklist', 'Prepared for counsel', '', 'Request'];
     const csv = [...sheet, ...requests.slice(0, 100), '', ...requests.slice(100)].join('\n');
@@ -95,9 +95,9 @@ describe('omitted lines of a worksheet file read by the model', () => {
     const preview = resultValue(await PreviewChecklistImport.run(store, input));
     const noteRow = sheet.length + 150 + 1;
     expect(preview.left).toEqual([{ line: noteRow, text: 'Note for counsel only' }]);
-    expect(preview.items).toHaveLength(299);
+    expect(preview.items).toHaveLength(ITEMS - 1);
     const brought = resultValue(await PreviewChecklistImport.run(store, { ...input, bringIn: [noteRow] }));
-    expect(brought.items).toHaveLength(300);
+    expect(brought.items).toHaveLength(ITEMS);
     expect(brought.omissions).toEqual([{ line: noteRow, text: 'Note for counsel only', included: true }]);
   });
 });
