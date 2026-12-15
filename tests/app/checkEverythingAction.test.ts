@@ -1,4 +1,3 @@
-import { diligenceQuestions } from '../backend/dealList';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
@@ -7,79 +6,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from '../../src/cli/output';
 import { CATALOG } from '../fixtures/catalogEntries';
 import { CheckEverything, CHECK_RUNNING } from '../../src/app/actions/checkEverything';
-import { CreateFinding } from '../../src/app/commands/findings';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { CreateDeal } from '../../src/app/commands/deals';
-import { Store } from '../../src/app/store';
+import type { Store } from '../../src/app/store';
 import { showCheckSummary } from '../../src/app/checking';
-import { MemoryLocal } from '../adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
-import { memRepo } from '../adapters/memRepo';
+import { make, largeDeal, FINDINGS, QUESTIONS } from './checkEverythingKit';
 import { dealFindings } from '../../src/app/state';
 import type { Failure, Result } from '../../src/domain/result';
 import type { ChecklistRow, CheckSummary } from '../../src/ports';
 
 vi.setConfig(processDeadlines('testTimeout'));
-
-let tick = 0;
-const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
-let seq = 0;
-const ids = { next: (prefix: string) => `${prefix}_01HXXXXXXXXXXXXXXXXV${String(seq++).padStart(6, '0')}` };
-const FINDINGS = 150;
 const MARKED = 120;
-const QUESTIONS = 2000;
 
-function make(ai: Record<string, unknown> = {}) {
-  const opts: MockOptions = { latency: [0, 0] };
-  const repo = memRepo(clock.now);
-  const store = new Store({
-    repo,
-    ai: { ...mockAi(opts, repo), ...ai } as any,
-    docs: mockDocuments(opts),
-    fs: {},
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    clock,
-    ids,
-  });
-  return { store, repo, opts };
-}
-
-/** The rows of a Q&A log with `QUESTIONS` distinct questions. */
-const wording = diligenceQuestions();
-const questionRows = () => Array.from({ length: QUESTIONS }, (_, index) => ({
-  n: index + 1,
-  text: wording[index],
-  askedBy: 'Counsel',
-  received: '2026-11-01',
-  workstream: 'Financing',
-  priority: 'High',
-  response: '',
-  respondedBy: '',
-  responded: '',
-  status: '',
-} as const));
-
-/**
- * A deal that has had its first pass (which brings its checklist) and then carries `FINDINGS` more open findings and
- * `QUESTIONS` imported questions, as a large data room does.
- */
-async function largeDeal(made: ReturnType<typeof make>) {
-  await made.store.boot();
-  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-  const dealId = Object.values(made.store.get().deals)[0].id;
-  await mockFirstPass(made.repo, dealId, made.opts);
-  await made.store.loadDeal(dealId);
-  for (let i = 0; i < FINDINGS; i++) {
-    const input = { dealId, title: `Finding ${i}`, workstream: 'Legal' };
-    await made.store.dispatch(CreateFinding, input, { quiet: true });
-  }
-  const imported = await made.store.dispatch(ImportQuestions, { dealId, rows: questionRows() });
-  expectOk(imported);
-  return dealId;
-}
 
 it('does not start the check after the folder look failed', async () => {
   let checks = 0;
