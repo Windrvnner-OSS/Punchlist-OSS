@@ -155,7 +155,7 @@ function endingUsage(stream: string): TokenUse | undefined {
 
 /**
  * The response a finished stream ends with, as JSON text, if it has one. Failed and incomplete endings keep their
- * status; a failed one keeps a plain error code and a redacted diagnostic. A completed ending that carries no
+ * status; a failed one keeps its error code and a redacted diagnostic. A completed ending that carries no
  * output takes the items the stream finished along the way, and with none at all counts as no ending (the call is
  * made again), so an empty answer is never taken for an answer.
  */
@@ -181,9 +181,10 @@ function ending(
 ): string | undefined {
   if (status === 'failed') {
     const { code, message } = (response.error as { code?: unknown; message?: unknown } | null) ?? {};
-    const plain = typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
+    // Decision: No error is thrown away. The provider's error code is kept as sent (a string), never filtered.
+    const kept = typeof code === 'string' ? withoutSecrets(code, [token]) : undefined;
     const diagnostic = typeof message === 'string' ? withoutSecrets(message, [token]) : undefined;
-    return JSON.stringify({ ...response, status, error: { code: plain, diagnostic } });
+    return JSON.stringify({ ...response, status, error: { code: kept, diagnostic } });
   }
   const output = Array.isArray(response.output) && response.output.length ? response.output : finished;
   if (status === 'completed' && !output.length) return undefined;

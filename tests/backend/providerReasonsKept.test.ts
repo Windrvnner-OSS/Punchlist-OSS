@@ -8,6 +8,7 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { claudeTestService } from './claudeTestService';
 import { fakeApi } from './claudeStandIn';
 import { answer, json, MODELS, withoutCleanup } from './northKit';
+import { planServer } from './chatgptStandIn';
 
 const openAi = (body: unknown, api: 'responses' | 'chat') => openAiService({
   base: 'https://models.example/v1/', key: 'k1', models: MODELS, maxRetries: 0, retryMs: 1, api,
@@ -107,5 +108,17 @@ describe('North: a reply cut off at MAX_TOKENS', () => {
     const reply = { conversation_id: 'conv_1', finish_reason: 'MAX_TOKENS', messages: [] };
     await expect(north(reply).complete({ model: 'fast', prompt: 'q' }))
       .rejects.toThrow(/cut off at its length limit \(MAX_TOKENS\)/);
+  });
+});
+
+describe('the ChatGPT route: a response.failed ending', () => {
+  const failedWith = (code: string) => openAiService({
+    base: 'https://plan.example.test/v1', key: tokenHolder({ token: 'plan-token', details: { kind: 'sso' } }),
+    models: MODELS, fetch: planServer([{ failed: 'it broke', code }]).fetch, route: 'chatgpt', maxRetries: 0,
+    retryMs: 1,
+  }).complete({ model: 'fast', prompt: 'q' });
+
+  it.each(['server_error', 'ServerError503', 'rate-limit.exceeded'])('keeps the code %s as sent', async (code) => {
+    await expect(failedWith(code)).rejects.toThrow(`did not finish the reply (${code}): it broke`);
   });
 });

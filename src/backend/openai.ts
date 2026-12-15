@@ -141,7 +141,7 @@ function requireCompletedReply(reply: Responded): void {
   }
   if (reply.status !== 'failed') return;
   const refusal = reply.error;
-  const message = refusal?.message;
+  const message = refusal?.message ?? refusal?.diagnostic;   // the ChatGPT route's stream puts it in `diagnostic`
   const code = refusal?.code ? ` (${refusal.code})` : '';
   throw new Error(`${SERVICE} did not finish the reply${code}${message ? `: ${message}` : ''}`, {
     cause: refusal?.diagnostic,
