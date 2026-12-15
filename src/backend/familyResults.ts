@@ -153,7 +153,27 @@ const sameComparison = (left: FamilyOutcome['comparisons'][number], right: Famil
   left.candidate === right.candidate && left.scope === right.scope && left.original === right.original
   && left.clean === right.clean;
 
+type Family = FamilyOutcome['families'][number];
+const familyDocs = (family: Family) => family.versions.flatMap(({ renditions }) => renditions);
+const versionShape = (family: Family) => JSON.stringify(family.versions.map(({ id, renditions }) => [id, renditions]));
+const orderShape = (family: Family) => JSON.stringify((family.order ?? []).map((edge) => JSON.stringify(edge)).sort());
+
+// The checked drafts, their order and latest version; attachments differ between PCs without disagreement.
+const familyShape = (family: Family) => JSON.stringify([
+  versionShape(family), family.latestVersionId, family.lastCompleteVersionId, orderShape(family),
+]);
+
+// #1801: The overlap check needs both outcomes when the same versions have different checked order.
+function disagreesOnOrder(left: FamilyOutcome, right: FamilyOutcome): boolean {
+  const orders = new Map(left.families.map((family) => [versionShape(family), orderShape(family)]));
+  return right.families.some((family) => {
+    const savedOrder = orders.get(versionShape(family));
+    return savedOrder !== undefined && savedOrder !== orderShape(family);
+  });
+}
+
 function hasVerifiedFamily(superset: FamilyOutcome, outcome: FamilyOutcome) {
+  if (disagreesOnOrder(superset, outcome)) return false;
   // #2098 A wider outcome cannot replace a checked comparison it no longer holds.
   if (!outcome.comparisons.every((kept) => superset.comparisons.some((other) => sameComparison(other, kept)))) {
     return false;
@@ -163,13 +183,6 @@ function hasVerifiedFamily(superset: FamilyOutcome, outcome: FamilyOutcome) {
     versions.every(({ renditions }) => family.versions.some((version) =>
       renditions.every((id) => version.renditions.includes(id))))));
 }
-
-type Family = FamilyOutcome['families'][number];
-const familyDocs = (family: Family) => family.versions.flatMap(({ renditions }) => renditions);
-// The checked drafts, their order and latest version; attachments differ between PCs without disagreement.
-const familyShape = (family: Family) => JSON.stringify([
-  family.versions.map(({ id, renditions }) => [id, renditions]), family.latestVersionId, family.lastCompleteVersionId,
-]);
 
 function mergedAttachments(families: readonly Family[]): Family {
   const [first] = families;

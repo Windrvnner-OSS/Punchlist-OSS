@@ -567,3 +567,29 @@ it('keeps a changed-pages Word comparison pending while its page conversion fail
     { candidate: 'P', scope: 'partial', original: 'E', clean: null },
   ]);
 });
+
+it('falls back by checked order when a comparison-backed latest goes missing', async () => {
+  const { evidenceOf } = await import('../../src/backend/familyEvidence');
+  const { cleanFamilyDecision, readFamilyPairs } = await import('../../src/backend/familySettlement');
+  const { applyComparisons } = await import('../../src/backend/familyComparisons');
+  const { families } = await import('../../src/backend/families');
+  const evidence = ['A', 'B', 'W'].map((docId, index) => {
+    const name = fileNames[docId];
+    const stated = { version: { page: 1, quote: 'Edition ' + (index + 1) } };
+    return evidenceOf({ docId, name, rel: name, hash: docId, folder: 'Room', size: 1, stated },
+      { closed: new Set(), sight: new Map() }, { order: 'mdy', lastCompactYear: null })!;
+  });
+  const checked = await readFamilyPairs(evidence, [['A', 'B'], ['B', 'W']], {
+    text: async (id) => ({ text: texts[id].join(' '), pages: texts[id] }),
+    markup: async () => null,
+  });
+  const prior = cleanFamilyDecision([['A'], ['B']], 'B', [['A', 'B']]);
+  const result = applyComparisons([{
+    read: checked[1][1], original: 'B', clean: null, scope: 'full', signature: 'verified', mayBackLatest: true,
+  }], [prior], checked);
+  expect(result.families[0].latestVersionId).toBe('W');
+  const docs = evidence.map(({ docId, name }) => ({ docId, path: name, gone: docId === 'W' }));
+  const [family] = families(docs, [], result.families);
+  expect(family.latestVersionId).toBe('B');
+  expect(family.drafts.map(({ current }) => current)).toEqual([false, true, false]);
+});

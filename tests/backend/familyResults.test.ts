@@ -55,3 +55,38 @@ it('changes the family fingerprint when file times change which draft is older, 
     stamped('b', { office: { modified: 20 * day }, home: { modified: day } })] }, []);
   expect(oneSighting).toBe(settled);
 });
+
+const threeDrafts = {
+  ...revisions[0], latestVersionId: 'c',
+  versions: [...revisions[0].versions, { id: 'c', renditions: ['c'], completeness: 'complete' as const }],
+};
+
+it.each([
+  { reversed: false, extra: 'x' },
+  { reversed: true, extra: 'x' },
+  { reversed: false, extra: 'y' },
+  { reversed: true, extra: 'y' },
+])('omits conflicting saved orders with reversed=$reversed and extra input $extra', ({ reversed, extra }) => {
+  const first = {
+    ...outcome(['a', 'b', 'c', extra]),
+    families: [{ ...threeDrafts, order: [['a', 'b'], ['b', 'c']] as const }],
+  };
+  const second = {
+    ...outcome(['a', 'b', 'c', 'y', 'z']),
+    families: [{ ...threeDrafts, order: [['b', 'a'], ['a', 'c']] as const }],
+  };
+  const projected = projectOutcomes(reversed ? [second, first] : [first, second]);
+  expect(projected.flatMap(({ families }) => families)).toEqual([]);
+});
+
+it('keeps one family when saved orders list the same edges in different sequences', () => {
+  const first = {
+    ...outcome(['a', 'b', 'c', 'x']),
+    families: [{ ...threeDrafts, order: [['a', 'b'], ['b', 'c']] as const }],
+  };
+  const second = {
+    ...outcome(['a', 'b', 'c', 'y']),
+    families: [{ ...threeDrafts, order: [['b', 'c'], ['a', 'b']] as const }],
+  };
+  expect(projectOutcomes([first, second]).flatMap(({ families }) => families)).toEqual(first.families);
+});

@@ -370,7 +370,7 @@ function backedFamily(
   }
   const attachments = group.map(({ read }) => id(read));
   return {
-    versions: [...family.versions, version], latestVersionId: version.id, attachments,
+    versions: [...family.versions, version], order: family.order, latestVersionId: version.id, attachments,
     lastCompleteVersionId: first.scope === 'full' ? version.id
       : family.lastCompleteVersionId ?? first.original ?? undefined,
   };
