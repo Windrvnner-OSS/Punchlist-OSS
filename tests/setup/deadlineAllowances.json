@@ -953,9 +953,9 @@
   "tests/host/cliProofDraft.test.ts": [
     {
       "kind": "test",
-      "timeout": 180000,
+      "timeout": 240000,
       "count": 1,
-      "processReason": "Windows files: 62.8/79.8/89.2 s (main 25.0 s with 30 questions). The 2,376-question case timed out at 59.221 s. Approval launched 417 ms before cutoff. 180 s is about 3x the observed cutoff."
+      "processReason": "Windows files: 62.8/79.8/89.2 s (main 25.0 s with 30 questions). The 2,376-question case timed out at 59.221 s. Approval launched 417 ms before cutoff. Draft All proofs share one 240 s deadline: the same Draft All over 2,356 questions took 119 s on a loaded runner."
     },
     {
       "kind": "test",
