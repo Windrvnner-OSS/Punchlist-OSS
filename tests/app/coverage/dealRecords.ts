@@ -187,6 +187,11 @@ export const dealRecords: CoverageRow[] = [
     test: 'tests/app/dealActions.test.ts > says whether an answer addresses a question: yes, partly, no',
   },
   {
+    id: 'dealRecords#117', command: 'check new',
+    what: 'Follow new and changed documents through to settled items and findings without checking everything again.',
+    test: 'tests/app/checkNewDocuments.test.ts > hands back what the first pass wrote, found open and could not settle',
+  },
+  {
     id: 'dealRecords#116', command: 'group items',
     what: 'Set the section and subsection of a deal checklist item.',
     test: 'tests/app/hostedRecordCatalog.test.ts > regroups a checklist item through the hosted session',

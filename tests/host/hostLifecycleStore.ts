@@ -332,8 +332,7 @@ test('host shares one heartbeat adapter through a failed candidate and rollback 
   const input = await seed(options);
   const candidate = path.join(options.home, 'candidate');
   const localFile = path.join(options.install.preferencesPath, 'preferences.json');
-  const localData = JSON.stringify({});
-  writeFileSync(localFile, localData);
+  const localData = readFileSync(localFile, 'utf8');
   const files = nodeFolder(options.install.preferencesPath);
   const writes = vi.spyOn(files, 'write');
   const nodeFolderOriginal = folders.nodeFolder;

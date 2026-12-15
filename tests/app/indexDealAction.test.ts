@@ -46,8 +46,8 @@ describe('the index deal action', () => {
     await finishRun(made);
   });
 
-  it('takes only a deal, and indexes every unfinished folder of it', async () => {
-    expect(Object.keys((IndexDeal.input as any).shape)).toEqual(['dealId']);
+  it('takes a deal and the off switch, and indexes every unfinished folder of it', async () => {
+    expect(Object.keys((IndexDeal.input as any).shape)).toEqual(['dealId', 'autoRun']);
     const made = await dealWithFolders();
     await IndexDeal.run(made.store, { dealId: made.dealId });
     const polled = await made.store.services.docs.poll(made.dealId);

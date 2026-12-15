@@ -2,6 +2,7 @@
 // Editing the control file's `limits.recordTries` and `timings.recordWait` changes how often a finished folder look
 // writes its counts to the deal again after the write was refused.
 import { expect, it, vi } from 'vitest';
+import { MemoryLocal } from '../adapters/local';
 import { freshen } from '../../src/app/folderWatch';
 import { initialHostActivity } from '../../src/app/hostActivity';
 import { StoreLifetime } from '../../src/app/storeLifetime';
@@ -25,7 +26,7 @@ function refusedWrites() {
   const store = {
     track: lifetime.track.bind(lifetime), wait: lifetime.wait.bind(lifetime), now: realTime.now,
     get: () => ({ deals: { d1: { id: 'd1', stage: 'ready', folders: [folder], log: [] } }, activity }),
-    services: { docs: {
+    services: { local: new MemoryLocal(), clock: { now: () => new Date().toISOString() }, docs: {
       freshen: async () => ({ ok: true, value: 'running' }),
       poll: async () => ({ ok: true, value: { done: true, folders: [{ ...folder, files: 9, indexed: 9 }], log: [] } }),
     } },

@@ -9,9 +9,11 @@ import { indexGeneration, startCommittedIndexing } from './indexStarts';
 import { storeMap } from './storeMap';
 import { noticeEffect } from './noticeIntents';
 import { settled } from './settled';
+import type { Plan } from './command';
 import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
+import { chooseAutoRun, endFirstIndex, oweAfterFirstIndex, payOwed } from './autoRun';
 import { windowsPath } from '../domain/sheets';
 import { handledFiles, type Deal, type Folder } from '../domain/model';
 import type { State } from './state';
@@ -90,8 +92,14 @@ const stalled = (store: Store, dealId: string, on: boolean) => store.activity(({
   indexStalled: on ? [...new Set([...indexStalled, dealId])] : indexStalled.filter((id) => id !== dealId),
 }));
 
+/** The folders a committed plan asks this PC to index, with the plan's choice of the follow-up (#1739) */
+export function indexPlannedFolders(store: Store, plan: Pick<Plan, 'dealId' | 'indexFolders' | 'autoRun'>) {
+  const { dealId, indexFolders, autoRun } = plan;
+  if (dealId && indexFolders?.length) indexCommittedFolders(store, dealId, indexFolders, autoRun);
+}
+
 /** A re-added folder can return to its old row, so select the committed paths by identity. */
-export function indexCommittedFolders(store: Store, dealId: string, paths: string[]) {
+export function indexCommittedFolders(store: Store, dealId: string, paths: string[], autoRun?: boolean) {
   const deal = store.get().deals[dealId];
   if (!deal) return;
   const folders = new Map(deal.folders.map((folder) => [windowsPath(folder.path), folder]));
@@ -100,7 +108,9 @@ export function indexCommittedFolders(store: Store, dealId: string, paths: strin
     return folder ? [folder] : [];
   });
   // #2009: an index run outlives the request that committed the folders; the host's drain waits for its start
-  if (requested.length) void store.track(store.detached(() => startIndexing(store, dealId, requested)));
+  if (!requested.length) return;
+  chooseAutoRun(store, dealId, autoRun);
+  void store.track(store.detached(() => startIndexing(store, dealId, requested)));
 }
 
 /**
@@ -189,9 +199,15 @@ function indexingWatch(store: Store, dealId: string, opts: IndexingOptions): Ind
 async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[], log: string[]) {
   const dealId = deal.id;
   const folders = withProgress(deal.folders, polled);
+  // #1739: decided before the end is saved, so a crash in between decides again the same way
+  const firstIndex = deal.stage === 'indexing';
+  if (firstIndex) oweAfterFirstIndex(store, dealId);
   const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
   if (!result.ok) return false;
+  if (firstIndex) endFirstIndex(store, dealId);
   store.setIndexing(dealId, undefined);
+  // the deal is ready now: what the end owes can be paid
+  if (firstIndex) payOwed(store, dealId);
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return true;
 }
