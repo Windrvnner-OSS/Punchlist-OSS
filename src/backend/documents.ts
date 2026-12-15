@@ -1826,7 +1826,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     locateTop: safe(placements.locateTop),
     placeFolders: safe(placements.placeFolders),
   };
-  /** The folders' files as they are now, listed fresh, each with its path from the folder's own name (sameRoom, roomOverlap). */
+  /** The folders' files as they are now, listed fresh, each with its path from the folder's own name. */
   async function newRoomFiles(paths: string[]) {
     const withRoom = async (p: string) =>
       (await walk(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));

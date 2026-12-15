@@ -175,14 +175,16 @@ vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
 
 describe('counting how many of a deal\'s documents the new folders hold', () => {
-  const room = (count: number) => Array.from({ length: count }, (_, i) => ({ room: `VDR/Doc ${i}.pdf`, size: 1000 + i }));
+  const room = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ room: `VDR/Doc ${i}.pdf`, size: 1000 + i }));
   const docsOf = (list: { room: string; size: number }[]) => list.map((f) => rec(f.room.split('/').pop()!, f.size));
 
   it('counts the documents with a file of the same name and size, in any case', () => {
     const folders = room(163);
     const documents = docsOf(room(10)).map((d, i) => i === 0 ? { ...d, name: d.name.toUpperCase() } : d);
-    const documentsAbsent = [...documents.slice(0, 3), ...docsOf(room(7).map((f) => ({ ...f, room: `${f.room}.gone` })))];
-    expect(roomOverlap('d', folders, documentsAbsent)).toEqual({ dealId: 'd', files: 163, matched: 3, documents: 10 });
+    const gone = docsOf(room(7).map((f) => ({ ...f, room: `${f.room}.gone` })));
+    expect(roomOverlap('d', folders, [...documents.slice(0, 3), ...gone]))
+      .toEqual({ dealId: 'd', files: 163, matched: 3, documents: 10 });
     expect(roomOverlap('d', folders, documents)).toEqual({ dealId: 'd', files: 163, matched: 10, documents: 10 });
   });
 
@@ -195,6 +197,7 @@ describe('counting how many of a deal\'s documents the new folders hold', () => 
 
   it('counts 2,000 documents against 2,000 files', () => {
     const folders = room(2000);
-    expect(roomOverlap('d', folders, docsOf(folders))).toEqual({ dealId: 'd', files: 2000, matched: 2000, documents: 2000 });
+    expect(roomOverlap('d', folders, docsOf(folders)))
+      .toEqual({ dealId: 'd', files: 2000, matched: 2000, documents: 2000 });
   });
 });
