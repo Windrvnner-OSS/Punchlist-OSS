@@ -23,7 +23,7 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('allows a retry after an archive exclusive
     return open(file, flags, mode);
   });
   try {
-    expect(save()).toEqual({ status: 'later' });
+    expect(save()).toEqual({ status: 'later', reason: 'conflict' });
     expect(fs.readFileSync(live, 'utf8')).toBe('original log');
     expect(fs.readdirSync(archive)).toEqual([]);
   } finally {

@@ -90,7 +90,8 @@ import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { settleAnswersAfterCommit } from './answerSettlement';
 import { publishResponseCheckNotice } from './responseCheckNotices';
-import { indexCommittedFolders } from './indexing';
+import { payOwed } from './autoRun';
+import { indexPlannedFolders } from './indexing';
 import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
 import { dismissKeptNotice, keepLocalNotice, readKeptNotices, type KeptNotice } from './keptNotices';
 import { withdrawRemovedUndo } from './undoNotice';
@@ -606,7 +607,9 @@ export class Store {
     this.scheduleRefreshesAfterCommit(plan, receipt.operation);
     this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
-    if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
+    indexPlannedFolders(this, plan);
+    // #1739: items that arrive can start the first check a deal was waiting to run
+    if (command === 'AddDealItems') payOwed(this, plan.dealId ?? '');
     this.track(this.pruneJournal());
   }
 

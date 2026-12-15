@@ -5,7 +5,7 @@
  * - Every call goes to `<address>/api/...` with the person's token as `Authorization: Bearer` (the reference's
  *   overview). The token comes from a SignInToken (src/backend/signInToken.ts): a call waits while nobody is signed in,
  *   and a 401 drops the token, asks for a sign-in and tries the call again with the next token.
- * - whoami: GET /v1/users/me, first and last name. models: GET /v2/models (paged);
+ * - whoami: GET /v1/users/me, the email. models: GET /v2/models (paged);
  *   the three tiers are North's names for them from the control file (models.fast and so on).
  * - complete: POST /v1/chat with `stream: false`, the model's name, the system and user messages, and the documents as
  *   `file_ids` (the files "the model can reference"). No agent and no tools are named: the reference's Chat page says
@@ -37,7 +37,10 @@ import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
-import { cutOff, limitsOf } from './limits';
+import { limitsOf } from './limits';
+import {
+  lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields,
+} from './northFinish';
 import {
   confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   refusedCredential,
@@ -215,28 +218,6 @@ interface NorthChatReply {
   usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null;
 }
 
-/** North's chat `error` object (NorthChatError): its code, message and context are all kept in the failure */
-interface NorthChatError {
-  message?: string;
-  error_code?: string;
-  context?: unknown;
-}
-
-/** the reasons North's reference lists for a chat that did not finish, each named in the failure */
-function requireCompletedReply(
-  finish: string | undefined, toolCalls: number, secrets: string[], refusal?: NorthChatError | null,
-): void {
-  // `finish_reason` is optional in the reference and says nothing of an absent one: the reply stands unless it
-  // carries an `error`
-  if (finish === undefined && !refusal) return;
-  if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
-  const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
-  const message = refusal?.message ? `: ${refusal.message}` : '';
-  const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
-  const said = `${SERVICE} did not finish the reply (${finish ?? 'no finish reason'}${code}${message}${context})`;
-  throw new Error(withoutSecrets(said, secrets));
-}
-
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
@@ -327,8 +308,9 @@ export function northService(o: NorthOptions): NorthService {
     inputLimit: (m: string) => limits(m).input,
     modelId: pick,
     async whoami() {
-      const me = await call<{ first_name?: string; last_name?: string; email?: string }>('GET', '/v1/users/me');
-      return { name: [me.first_name, me.last_name].filter(Boolean).join(' ').trim() || me.email || '' };
+      // The signed-in name is the email North's whoami returns, unchanged
+      const me = await call<{ email?: string }>('GET', '/v1/users/me');
+      return { name: me.email ?? '' };
     },
     async models() {
       const models: { id: string; name: string }[] = [];
@@ -405,8 +387,8 @@ export function northService(o: NorthOptions): NorthService {
       const finish = r.finish_reason;
       try {
         // see claude.ts
-        if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);
-        requireCompletedReply(finish, calls.length, [sentToken], r.error);
+        if (finish === 'MAX_TOKENS') throw lengthCutOff(finish, r.error, [sentToken], text);
+        requireFinished(finish, calls.length, [sentToken], r.error);
       } catch (error) {
         // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
         throw Object.assign(error as Error, { storedConversation: r.conversation_id });
@@ -490,7 +472,7 @@ function textOf(content: unknown): string {
   return content.map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).join('');
 }
 
-interface NorthBody {
+interface NorthBody extends NorthErrorFields {
   error_code?: string;
   message?: string;
   is_retryable?: boolean;
@@ -538,7 +520,7 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
     && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
-  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}`, [token]);
+  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}${northErrorFields(b)}`, [token]);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }

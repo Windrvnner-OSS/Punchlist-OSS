@@ -2,6 +2,7 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
+import { clearDeclined } from '../autoRun';
 import { errorText, fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { ChecklistRow, CheckSummary } from '../../ports';
 import { applyAgentMemory, applyFailureMemory, type AppliedAgentMemory } from '../agentMemory';
@@ -9,6 +10,7 @@ import { incompleteCheckMessage } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
+import { firstPassRuns } from './firstPassRuns';
 import { readChecklistRows } from './checklistStanding';
 import { currentStopSignal } from '../../backend/signInToken';
 import { endedByStop, stoppedNow, untilStopped } from '../../backend/stopped';
@@ -47,14 +49,17 @@ type AppliedCheck = CheckSummary & AppliedAgentMemory;
 export function runCheck(
   store: Store, input: Input,
 ): Result<Promise<Result<CheckSummary>>> {
-  if (checkIsRunning(store.get(), input.dealId)) {
+  if (checkIsRunning(store.get(), input.dealId) || firstPassRuns(store).has(input.dealId)) {
     return fail({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
   }
   const check = store.services.ai.checkAll;
   if (!check) return unavailable('Checking is not available');
   // a recheck of chosen items shows the deal as checking but is not the deal's check: no poller, no record (#1739)
   if (input.items) store.markItemsCheckRunning(input.dealId);
-  else store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
+  else {
+    store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
+    clearDeclined(store, input.dealId);
+  }
   return ok(settled(async () => {
     const failed = await waitForFolders(store, input.dealId);
     const stopped = stoppedNow();
@@ -101,15 +106,16 @@ async function stoppedWithRows(store: Store, input: { dealId: string; items?: st
 }
 
 /**
- * Decision: Report incomplete whole checks as failures after recording the work that finished. When the rows cannot
- * be read as well, the failure keeps both facts: what was left out, and the read failure as its cause.
+ * Decision: Report incomplete checks, whole or of chosen items, as failures after recording the work that finished.
+ * When the rows cannot be read as well, the failure keeps both facts: what was left out, and the read failure as its
+ * cause.
  */
-function checkResult(summary: AppliedCheck, standing: Result<ChecklistRow[]>, items?: string[]) {
+function checkResult(summary: AppliedCheck, standing: Result<ChecklistRow[]>) {
   const { unread, memory: _memory, memoryTopics, memoryNotes, undoOpId, ...counts } = summary;
   const memoryNote = { memoryTopics, memoryNotes, undoOpId };
   const hasMemory = !!(memoryTopics?.length || memoryNotes?.length || undoOpId);
   const outcome = { ...counts, ...(hasMemory ? memoryNote : {}) };
-  const message = items ? undefined : incompleteCheckMessage(summary);
+  const message = incompleteCheckMessage(summary);
   if (!message) {
     if (standing.ok) return ok({ ...outcome, standing: standing.value });
     return hasMemory ? fail({ ...standing.error, memoryNote }) : standing;
@@ -152,6 +158,6 @@ export const CheckEverything = defineAction({
     const finished = await applyCheckMemory(store, input.dealId, result, person);
     if (!finished.ok) return finished;
     const standing = await rowsOf(store, input.dealId, input.items);
-    return checkResult(finished.value, standing, input.items);
+    return checkResult(finished.value, standing);
   },
 });

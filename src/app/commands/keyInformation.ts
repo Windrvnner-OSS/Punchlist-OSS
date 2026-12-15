@@ -34,7 +34,9 @@ const appliedInput = lookupTarget.extend({
       error: z.object({
         message: z.string().describe('Why the lookup failed'),
         cause: z.string().optional().describe('The underlying lookup diagnostic'),
-        reason: z.literal('stopped').optional().describe('The host stopped the lookup'),
+        kind: z.enum(['conflict', 'failed', 'invalid', 'notFound', 'rejected', 'storageFull', 'unreachable']).optional()
+          .describe('The failure kind, as the service reported it'),
+        reason: z.string().optional().describe('Why the lookup was refused or stopped'),
         agentMemory: z.object({
           memory: memoryChangesInput.optional(),
           memoryNotes: z.array(z.string()).optional().describe('Notes from writing deal memory'),
@@ -56,7 +58,12 @@ async function readKeyInformation(
   if (result.ok) return result;
   const outcome = stopNotOutage<KeyInformationResult>(result);
   if (outcome.ok) return outcome;
-  const error = { ...failureParts(outcome.error), agentMemory: result.error.agentMemory };
+  // keep the failure's own kind and reason: the auto-run reads them to tell an away service from a failure
+  const reason = 'reason' in outcome.error ? outcome.error.reason : undefined;
+  const error = {
+    kind: outcome.error.kind, ...failureParts(outcome.error), ...(reason ? { reason } : {}),
+    agentMemory: result.error.agentMemory,
+  };
   // #2009: a stop leaves the lookup due and writes no provider failure.
   if (endedByStop(outcome)) return { ok: false, error: { ...error, reason: 'stopped' } };
   const cause = failureText(error);

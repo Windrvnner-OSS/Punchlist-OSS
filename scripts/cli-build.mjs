@@ -46,7 +46,8 @@ export function stopProofObservation(script, source, id) {
       append: 'if (method === "catalog.dispatch") observeProofDisconnect(payload, peer.signal);',
     },
     {
-      file: '/src/app/actions/lookForNewDocuments.ts', anchor: 'const look = freshenOutcome(store, input.dealId);',
+      file: '/src/app/actions/lookForNewDocuments.ts',
+      anchor: 'const look = freshenOutcome(store, input.dealId, lookFor(input));',
       observer: 'observeProofScanJoined', append: 'observeProofScanJoined();',
     },
     {

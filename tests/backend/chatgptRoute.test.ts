@@ -266,17 +266,19 @@ describe('how a call to the ChatGPT account route ends', () => {
     expect(key.signedIn()).toBe(true);
   });
 
-  it('names the field a refused request used, in neutral words, and keeps provider text out of errors', async () => {
+  it('names the field a refused request used, in neutral words, and keeps a credential out of errors', async () => {
     const code = 'subscription_sharing_unsupported_capability';
     const unsupported = { code, param: 'tools', message: 'sentinel-secret-token' };
     const bad = service([{ status: 400, error: unsupported }]);
     const failure = await bad.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(failure).toMatchObject({ status: 400, param: 'tools' });
     expect(String((failure as Error).message)).not.toMatch(/sentinel/);
-    const failed = service([{ failed: 'sentinel-secret-token from chatgpt' }]);
+    // Decision: No error is thrown away. A failed ending keeps the provider's text; only the token itself is removed.
+    const failed = service([{ failed: 'plan-token was refused by chatgpt' }]);
     const ended = await failed.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
     expect(String((ended as Error).message)).toContain('did not finish');
-    expect(String((ended as Error).message)).not.toMatch(/sentinel|chatgpt/i);
+    expect(String((ended as Error).message)).toContain('was refused by chatgpt');
+    expect(String((ended as Error).message)).not.toContain('plan-token');
   });
 
   it('drops a refused token so the account signs in again', async () => {
@@ -351,8 +353,10 @@ it.each([undefined, 'chatgpt'] as const)('classifies the original code-less leng
   const fetch: typeof globalThis.fetch = async () =>
     Response.json({ error: { message } }, { status: 400 });
   const { s } = service([], { route, fetch });
+  // the OpenAI-compatible route keeps the whole body the provider sent as the cause; the account route, its message
+  const cause = route === undefined ? JSON.stringify({ error: { message } }) : message;
   await expect(s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({
-    code: 'toolong', status: 400, cause: message,
+    code: 'toolong', status: 400, cause,
   });
 });
 
