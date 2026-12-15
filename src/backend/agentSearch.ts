@@ -276,7 +276,7 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
 async function searchChat(run: AgentRun, asked: Asked, report: Report): Promise<void> {
   const earlier = run.question.earlier ?? [];
   const ranked = rankRecords(earlier, asked.words, (message) => message.text, run.kit.recordWords);
-  // the message as it was written, so that a pasted text can be recovered exactly
+  // as written, so that a pasted text can be recovered exactly
   const line = (m: Earlier[number]) => `${m.role === 'me' ? 'Person' : 'Assistant'}: ${m.text}`;
   const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, line);
   report.out.push(ranked.length

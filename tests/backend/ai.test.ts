@@ -1006,7 +1006,11 @@ describe('a kept conversation', () => {
         const history = withIds(midChat());
         const first = val(await s.ai.answer(ask('And the last one?', { history })));
         const calls = s.calls.filter(isSummary).length;
-        const more = [...history, { role: 'me' as const, text: 'One more?', id: 'x1' }, { role: 'ai' as const, text: 'Yes.', id: 'x2' }];
+        const more = [
+          ...history,
+          { role: 'me' as const, text: 'One more?', id: 'x1' },
+          { role: 'ai' as const, text: 'Yes.', id: 'x2' },
+        ];
         const second = val(await s.ai.answer(ask('And then?', { history: more, summary: first.summary })));
         expect(s.calls.filter(isSummary)).toHaveLength(calls);
         const prompt = s.turns.at(-2)!.prompt;

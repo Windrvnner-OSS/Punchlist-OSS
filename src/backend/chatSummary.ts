@@ -39,14 +39,17 @@ export function withCheckpoint(earlier: Earlier, summary: ChatSummary | undefine
   return [{ role: 'ai', text: `${SUMMARY_LABEL}\n${summary.text}` }, ...earlier.slice(at)];
 }
 
-/** the messages before the one where the last `keepPercent` of the chat begins (at least two), and those from it on */
+/**
+ * Keep the last `keepPercent` of the chat (at least two messages) as written and summarize what is before it, but cut
+ * only before a message of the person's, so that no exchange is torn apart. This is Open WebUI's rule
+ * (`_find_compaction_boundary` in backend/open_webui/utils/context_compaction.py); a later message of the person's
+ * than the share starts at is still a valid cut.
+ */
 export function splitEarlier(earlier: Earlier, keepPercent: number): { older: Earlier; recent: Earlier } {
   const keep = Math.max(2, Math.floor((earlier.length * keepPercent) / 100));
-  const target = Math.max(1, earlier.length - keep);
+  const wanted = Math.max(1, earlier.length - keep);
   const starts = earlier.flatMap((message, i) => (i > 0 && message.role === 'me' ? [i] : []));
-  // the first of the person's later messages is a valid cut even inside the share to keep
-  const wanted = Math.max(target, starts[0] ?? 0);
-  const cut = [...starts].reverse().find((i) => i <= wanted) ?? 0;
+  const cut = [...starts].reverse().find((i) => i <= Math.max(wanted, starts[0] ?? 0)) ?? 0;
   return { older: earlier.slice(0, cut), recent: earlier.slice(cut) };
 }
 
@@ -56,8 +59,7 @@ export async function summarizeOlder(
 ): Promise<string> {
   const { fast } = await kit.models();
   const text = answerHistory(older);
-  const shown = new Set(promptIdsIn(text));
-  const summarize = modelSummary(kit, fast, shown, undefined, SYSTEM, 'chat summary');
+  const summarize = modelSummary(kit, fast, new Set(promptIdsIn(text)), undefined, SYSTEM, 'chat summary');
   const limit = kit.inputLimit?.(fast) ?? control.limits.inputTokens;
   return summarizePart(text, limit, summarize, systemTokens())
     .catch((error: unknown) => { throw chained(`Cannot summarize the earlier conversation with ${fast}`, error); });

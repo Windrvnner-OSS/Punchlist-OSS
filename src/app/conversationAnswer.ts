@@ -238,8 +238,17 @@ function answered(
   const { text, sources, research, thread, summary, ending, notes } = replied.value;
   const offer = checkedOffer(state, scope, replied.value.offer);
   return {
-    ...pending, text, sources, model, ...(research ? { research } : {}), ...(thread ? { thread } : {}), ...(summary ? { summary } : {}),
-    ...(ending && ending !== 'answered' ? { ending } : {}), ...(notes ? { notes } : {}),
-    ...(offer ? { offer } : {}), ...((thread || summary) && contextEvents ? { contextEvents } : {}), state: 'done',
+    ...pending,
+    text,
+    sources,
+    model,
+    ...(research ? { research } : {}),
+    ...(thread ? { thread } : {}),
+    ...(summary ? { summary } : {}),
+    ...(ending && ending !== 'answered' ? { ending } : {}),
+    ...(notes ? { notes } : {}),
+    ...(offer ? { offer } : {}),
+    ...((thread || summary) && contextEvents ? { contextEvents } : {}),
+    state: 'done',
   };
 }

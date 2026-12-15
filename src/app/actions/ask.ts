@@ -44,7 +44,9 @@ export const Ask = defineAction({
       .optional().describe('The documents attached to the question'),
     runId: z.string().optional().describe('A name for this answer while it is being worked on'),
     conversation: z.string().optional().describe('The conversation the question is part of'),
-    summary: chatSummarySchema.optional().describe('The summary the last answer kept of a long chat’s older messages'),
+    summary: chatSummarySchema
+      .optional()
+      .describe('The summary the last answer kept of a long chat’s older messages'),
     thread: modelThreadSchema.optional().describe('The model service’s conversation, as the last answer left it'),
   }),
   async run(store, input) {

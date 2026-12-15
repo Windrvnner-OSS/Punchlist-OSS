@@ -12,7 +12,7 @@ const summarized = (upTo: string) => ok({
   thread: { id: 'kept', model: 'standard', tokens: 20, opened: [], questions: [] },
 });
 
-it('keeps the summary a long chat was answered with, and gives it to the next question with the message ids', async () => {
+it('keeps a long chat’s summary and gives it, with the message ids, to the next question', async () => {
   const shared = new Mem();
   const open = () => conversationLog({ shared, local: new Mem(), binding: 'fixture', user: () => 'jdoe' });
   const answer = vi.fn<AiService['answer']>().mockResolvedValue(summarized('first'));

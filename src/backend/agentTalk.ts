@@ -219,17 +219,16 @@ export class KeptConversation {
    */
   async planEarlier(turn: Turn, system: string): Promise<void> {
     const { kit, question } = this.run;
-    const all = this.stored();
-    if (this.planned || !all?.length) return;
-    const limit = kit.serverCompaction
-      ? (this.inputLimit * control.limits.compactShare) / 100
-      : this.compactAt(question.model);
-    const { older, recent } = splitEarlier(all, control.limits.chatKeepPercent);
+    const base = this.stored();
+    if (this.planned || !base?.length) return;
     // the chat shares the request with the instructions, the question and the documents, so it gets what they leave
-    const earlierTokens = estimateTokens(answerHistory(all));
-    const rest = this.fixedTokens(turn, system) - earlierTokens;
-    if (earlierTokens <= limit - rest || !older.length) {
-      this.planned = all;
+    const size = estimateTokens(answerHistory(base));
+    const room = (kit.serverCompaction
+      ? (this.inputLimit * control.limits.compactShare) / 100
+      : this.compactAt(question.model)) - (this.fixedTokens(turn, system) - size);
+    const { older, recent } = splitEarlier(base, control.limits.chatKeepPercent);
+    if (size <= room || !older.length) {
+      this.planned = base;
       return;
     }
     const text = await summarizeOlder(kit, older);
