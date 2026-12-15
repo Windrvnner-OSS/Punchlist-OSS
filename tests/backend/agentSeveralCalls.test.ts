@@ -8,6 +8,7 @@ import { expectOk } from '../expectOk';
 import { chatAgent, replyShape } from '../../src/backend/agent';
 import type { AgentKit, Ask, TalkAsk } from '../../src/backend/agentKit';
 import { CHECK_NATIVE, CHECK_SHAPE, inlineCheckTools } from '../../src/backend/agentCheckTools';
+import { FAILED_TWICE } from '../../src/backend/agentFailures';
 import { inlineTools, nativeTools } from '../../src/backend/agentPrompts';
 import { ITEM, RECORDS, agent, answerOf, find, folder, kitWith, question } from './agentCheckToolsKit';
 
@@ -60,6 +61,19 @@ describe('a native turn of several calls', () => {
     expect(results[1].text).toContain('fees');
     expect(results[2].text).toContain('permit');
     for (const { text } of results) expect(text).not.toContain('Not run');
+  });
+});
+
+describe('the same declined call twice in one turn (8.T5)', () => {
+  it('puts the failed-twice text on the second and makes the next turn the last', async () => {
+    const missing = { tool: 'read', docs: ['Missing.pdf'] };
+    const turn = { tool: [missing, missing] };
+    const { kit, asked } = nativeKit([turn, answerOf({ id: ITEM, result: 'gap' })], [['c1', 'c2']]);
+    await agent(kit).check(question());
+    const results = asked[1].results ?? [];
+    expect(results[0].text).not.toContain(FAILED_TWICE);
+    expect(results[1].text.endsWith(`\n${FAILED_TWICE}`)).toBe(true);
+    expect(asked[1].prompt).toContain(`${FAILED_TWICE} It is your last`);
   });
 });
 
