@@ -31,7 +31,7 @@ interface CloudClaudeOptions {
   convert?: Converter;
   fetch?: typeof fetch;
   probeModel?: string;
-  /** the reasoning effort for each tier's model, sent on Bedrock only; blank sends none */
+  /** the reasoning effort for each tier's model, sent on Bedrock and Vertex AI; blank sends none */
   efforts?: TierEfforts;
   retryMs?: number;
   /** how a wait before a retry is made; a test hands in its own */
