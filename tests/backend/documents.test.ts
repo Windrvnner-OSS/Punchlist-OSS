@@ -2593,6 +2593,27 @@ it('keeps a readable document listed without an unreadable mark after three size
   expect(listed?.unreadable).toBeUndefined();
 }, processTimeout);
 
+it('carries the file own size into the size guard for a PDF, and none for a file that is converted first', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const bytes = pdf('Readable text');
+  put(vdr, 'Document 1.pdf', bytes);
+  const office = pc(root, 'office');
+  await indexAll(office, vdr);
+  const [{ docId }] = office.docs.records('d1');
+  expect((await office.docs.wanted('d1', [docId]))[0].size).toBe(bytes.length);
+}, processTimeout);
+
+it.skipIf(!hasOffice)('leaves the size guard off a Word file, which is sent as the PDF it converts to', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  put(vdr, 'Notes.docx', NOTES);
+  const office = pc(root, 'office', new StandInService(), { convert: libreOfficeConverter({ soffice }) });
+  await indexAll(office, vdr);
+  const [{ docId }] = office.docs.records('d1');
+  expect((await office.docs.wanted('d1', [docId]))[0].size).toBeUndefined();
+}, 60000);
+
 describe('a document the service rejects, or whose file cannot be opened, is marked unreadable (#1661)', () => {
   const refused = { ok: false, error: 'Provider could not read Scan.pdf: file is damaged' } as const;
 

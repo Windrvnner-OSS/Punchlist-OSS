@@ -65,10 +65,13 @@ export function documentVerifiedReads({ converter, forget, pdfOf, discard, noteS
     }
   }
 
+  /** A file sent as the PDF it converts to has no size of its own to judge (limits.fileMB). */
+  const fileSize = (name: string, size: number) => (!paged(name) || PDF.test(name) ? { size } : {});
+
   function wantedAt(dealId: string, doc: DocRecord, placeNow: () => string | undefined): WantedDoc {
     const { docId, name } = doc;
     return {
-      docId, name: paged(name) ? pdfName(name) : name, size: doc.size,
+      docId, name: paged(name) ? pdfName(name) : name, ...fileSize(name, doc.size),
       source: { from: { dealId }, docId },
       check: () => checkConverter(doc),
       sent: (outcome) => noteSend(dealId, docId, outcome),

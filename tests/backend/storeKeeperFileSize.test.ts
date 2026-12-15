@@ -138,3 +138,15 @@ it('does not refuse a cut of a large file, which is sent as its own smaller file
   expect(wantedSection(big, { from: 1, to: 2 }).size).toBeUndefined();
   expect(wantedWorkbook(big, { text: 'cells', partial: true } as never).size).toBeUndefined();
 });
+
+it('keeps using a stored copy after the limit is lowered below its size', async () => {
+  const { service, keeper } = setup();
+  const doc = document(oversized);
+  limit.fileMB = 2;
+  const first = await keeper.ensure([doc]);
+  limit.fileMB = 1;
+  const onFailure = vi.fn();
+  expect(await keeper.ensure([doc], onFailure)).toEqual(first);
+  expect(onFailure).not.toHaveBeenCalled();
+  expect(service.uploads).toBe(1);
+});
