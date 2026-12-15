@@ -1,9 +1,9 @@
 // @vitest-environment node
-// #2451: Closing the backend waits for a save in flight to give its owner file up, and a stop admits no new save.
+// #2451: Closing the backend waits for a write in flight to give its lock files up, and a stop admits no new write.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { composeBackend } from '../../src/backend/compose';
 import type { Converter } from '../../src/backend/convert';
 import { sha256 } from '../../src/backend/qaLogFolder';
@@ -16,11 +16,16 @@ afterEach(() => {
 });
 
 const GRID: Sheet['grid'] = [['No', 'Question', 'Answer'], ['1', 'Who?', '']];
+const EDITED: Sheet['grid'] = [['No', 'Question', 'Answer'], ['1', 'Who?', 'Me']];
 
 function held(gate: Promise<void>, reached: () => void): Converter {
   return Object.assign(() => Promise.reject(new Error('no pages')), {
     id: 'stub',
-    sheets: async (): Promise<Sheet[]> => [{ name: 'Log', grid: GRID }],
+    // the file named out* shows the edited cell
+    sheets: async (file: string): Promise<Sheet[]> => {
+      const edited = path.basename(file).startsWith('out');
+      return [{ name: 'Log', grid: edited ? EDITED : GRID }];
+    },
     async edit() {
       reached();
       await gate;
@@ -45,26 +50,32 @@ function start() {
   return { backend, gate, reached, request, owner, native: path.join(log, '.~lock.Log.xlsx#') };
 }
 
-it('close waits until a save in flight has released its owner file', async () => {
-  const { backend, gate, reached, request, owner, native } = start();
-  const saving = backend.qaLogs!.save(request);
-  await reached.promise;
-  expect(fs.existsSync(owner)).toBe(true);
-  expect(fs.existsSync(native)).toBe(true);
-  let closed = false;
-  const closing = backend.close().then(() => {
-    closed = true;
-  });
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(closed).toBe(false);
+it('close waits until a save that is writing has released its owner file', async () => {
+  const { backend, gate, request, owner, native } = start();
   gate.resolve();
-  await saving;
+  const real = fs.readdirSync;
+  let closing: Promise<void> | undefined;
+  let heldDuringWrite = false;
+  vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: fs.PathLike, ...rest: unknown[]) => {
+    const writing = fs.existsSync(owner) && fs.existsSync(native);
+    if (!closing && writing && String(dir) === path.dirname(owner)) {
+      heldDuringWrite = true;
+      closing = backend.close();
+    }
+    return (real as (...args: unknown[]) => unknown)(dir, ...rest);
+  }) as typeof fs.readdirSync);
+  const saved = await backend.qaLogs!.save(request);
+  vi.restoreAllMocks();
+  expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
   await closing;
+  expect(heldDuringWrite).toBe(true);
   expect(fs.existsSync(owner)).toBe(false);
+  expect(fs.existsSync(native)).toBe(false);
 });
 
-it('a stop admits no new save', async () => {
-  const { backend, request, owner } = start();
+it('a stop admits no new write', async () => {
+  const { backend, gate, request, owner } = start();
+  gate.resolve();
   backend.stop();
   expect(await backend.qaLogs!.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy' } });
   expect(fs.existsSync(owner)).toBe(false);

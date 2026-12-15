@@ -118,7 +118,7 @@ async function prepareLogEdit(
 
 type LogFileOptions = {
   convert?: Converter; now?: () => Date; storageRoots?: readonly string[];
-  /** #2451: A save holds the edit lock from before it prepares the edit until it has published. */
+  /** #2451: A save holds the edit lock only while it writes (staging, move, archive, publish). */
   locks?: EditLocks;
 };
 
@@ -303,32 +303,42 @@ async function saveCsvAsWorkbook(
   const live = sha256(fs.readFileSync(path.join(req.folder, req.file)));
   if (live !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
   const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
-  const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes: written.value.bytes });
-  return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
+  return await withEditLock(o, req, () => {
+    const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes: written.value.bytes });
+    return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
+  });
 }
 
-/** #2451: Hold the edit lock for the whole save, and give it back whatever the outcome. */
-async function saveQaLog(
-  o: LogFileOptions, conv: Converter, sheets: LogSheets, req: Parameters<QaLogFiles['save']>[0],
+/**
+ * #2451: Hold the edit lock only for the write that follows the preparation, and give it back whatever the outcome.
+ * A busy log stops the write with nothing changed; `write` receives the claim to hand to the checks inside it.
+ */
+async function withEditLock<T>(
+  o: LogFileOptions, req: Parameters<QaLogFiles['save']>[0], write: (claim?: EditClaim) => Promise<T> | T,
 ) {
-  const file = logPlace(o, req.folder, req.file);
-  if (!file.ok) return file;
   const held = o.locks?.acquire(req.folder, req.file);
   if (held?.status === 'busy') {
     const by = held.by ? { by: held.by } : {};
     return ok({ status: 'later' as const, reason: 'busy' as const, ...by });
   }
-  const claim = held?.claim;
   try {
-    return await saveHeldQaLog(o, conv, sheets, { req, at: file.value, claim });
+    return await write(held?.claim);
   } finally {
-    if (claim) o.locks?.release(claim);
+    if (held) o.locks?.release(held.claim);
   }
+}
+
+async function saveQaLog(
+  o: LogFileOptions, conv: Converter, sheets: LogSheets, req: Parameters<QaLogFiles['save']>[0],
+) {
+  const file = logPlace(o, req.folder, req.file);
+  if (!file.ok) return file;
+  return saveHeldQaLog(o, conv, sheets, { req, at: file.value });
 }
 
 async function saveHeldQaLog(
   o: LogFileOptions, conv: Converter, sheets: LogSheets,
-  { req, at, claim }: { req: Parameters<QaLogFiles['save']>[0]; at: string; claim?: EditClaim },
+  { req, at }: { req: Parameters<QaLogFiles['save']>[0]; at: string },
 ) {
   const work = makeStagingFolder(os.tmpdir());
   try {
@@ -351,7 +361,7 @@ async function saveHeldQaLog(
     const wrong = await checkConvertedLog(sheets, base, out, baseBytes, bytes, sheet, req.steps);
     if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
 
-    return publishLogEdit(o, req, bytes, baseBytes, claim);
+    return await withEditLock(o, req, (claim) => publishLogEdit(o, req, bytes, baseBytes, claim));
   } catch (error) {
     return saveFailure(req, error);
   } finally {

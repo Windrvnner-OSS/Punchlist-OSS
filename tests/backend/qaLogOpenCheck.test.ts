@@ -86,15 +86,16 @@ const scratchLeft = () => fs.readdirSync(scratch);
 const liveBytes = (file = LOG) => fs.readFileSync(path.join(folder, file), 'utf8');
 
 describe('an early busy log', () => {
-  it('skips every preparation when a foreign owner file is present', async () => {
+  it('takes no lock while preparing, and stops at the publish when a foreign owner file is present', async () => {
     const request = logIn();
     fs.writeFileSync(path.join(folder, `~$${LOG}`), excelOwnerBytes('sam'));
     const { convert, calls } = stubConverter();
     const result = await service(convert).logs.save(request);
     expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
-    expect(calls).toEqual({ edit: 0, sheets: 0, workbook: 0 });
+    expect(calls.edit).toBe(1);
     expect(scratchLeft()).toEqual([]);
     expect(liveBytes()).toBe('original workbook');
+    expect(here()).toEqual([`~$${LOG}`]);
   });
 
   it('names nobody for an unreadable-name owner file and calls a changed stamp a conflict', async () => {
@@ -144,7 +145,7 @@ describe('a late busy log', () => {
     expect(scratchLeft()).toEqual([]);
   });
 
-  it('treats our own owner file replaced by someone else as busy', async () => {
+  it('is busy when an owner file appears while the edit is prepared', async () => {
     const request = logIn();
     const { convert } = stubConverter(() => {
       fs.writeFileSync(path.join(folder, `~$${LOG}`), excelOwnerBytes('sam'));
@@ -157,7 +158,7 @@ describe('a late busy log', () => {
 });
 
 describe('our own claim', () => {
-  it('is visible to the archive and the publication, and gone afterwards', async () => {
+  it('is taken for the write only, and gone afterwards', async () => {
     const request = logIn();
     const seen: string[][] = [];
     const { convert } = stubConverter(() => {
@@ -166,7 +167,7 @@ describe('our own claim', () => {
     const { logs, locks } = service(convert);
     const result = await logs.save(request);
     expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
-    expect(seen).toEqual([[`.~lock.${LOG}#`, `~$${LOG}`]]);
+    expect(seen).toEqual([[]]); // preparation takes no lock
     expect(liveBytes()).toBe('edited workbook');
     expect(here()).toEqual([]);
     expect(locks.active(folder, LOG)).toBeUndefined();
@@ -187,14 +188,11 @@ describe('our own claim', () => {
 
   it('keeps a second deal that links the same workbook out while the first one saves', async () => {
     const request = logIn();
-    const gate = Promise.withResolvers<void>();
-    const { convert } = stubConverter(() => gate.promise);
-    const { logs } = service(convert);
-    const first = logs.save(request);
-    await vi.waitFor(() => expect(here()).toEqual([`.~lock.${LOG}#`, `~$${LOG}`]));
+    const { logs, locks } = service(stubConverter().convert);
+    const first = locks.acquire(folder, LOG);
     expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'me' } });
-    gate.resolve();
-    expect(await first).toMatchObject({ ok: true, value: { status: 'written' } });
+    if (first.status === 'held') locks.release(first.claim);
+    expect(await logs.save(request)).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(here()).toEqual([]);
   });
 });
@@ -219,15 +217,31 @@ describe('the lock files by extension', () => {
     ['Log.xlsm', ['.~lock.Log.xlsm#']],
     ['Log.xls', ['.~lock.Log.xls#']],
     ['Log.csv', ['.~lock.Log.csv#']],
-  ])('%s holds %j while the save works', async (file, held) => {
+  ])('%s holds %j while the save writes, and none while it prepares', async (file, held) => {
     const request = logIn(file);
     const seen: string[][] = [];
-    const { convert } = stubConverter(() => {
+    const prepared: string[][] = [];
+    const real = { read: fs.readdirSync, exists: fs.existsSync };
+    const record = () => {
+      vi.restoreAllMocks(); // the listing below calls the same functions
       seen.push(here());
+    };
+    const { convert } = stubConverter(() => {
+      prepared.push(here());
+      vi.spyOn(fs, 'existsSync').mockImplementation(((target: fs.PathLike) => {
+        if (String(target) === folder) record();
+        return real.exists(target);
+      }) as typeof fs.existsSync);
+      vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: fs.PathLike, ...rest: unknown[]) => {
+        if (String(dir) === folder) record();
+        return (real.read as (...args: unknown[]) => unknown)(dir, ...rest);
+      }) as typeof fs.readdirSync);
     }, file.endsWith('.csv'));
     const result = await service(convert).logs.save(request);
+    vi.restoreAllMocks();
     expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
-    expect(seen).toEqual([held]);
+    expect(prepared.flat()).toEqual([]);
+    expect(seen[0]).toEqual(held);
     expect(here()).toEqual([]);
   });
 });
