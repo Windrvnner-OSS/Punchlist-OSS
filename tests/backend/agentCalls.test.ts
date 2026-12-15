@@ -206,6 +206,17 @@ describe('runCalls (8.T6: a call\'s own error is its result)', () => {
     expect(notes.filter((text) => text.startsWith('['))).toEqual([]);
   });
 
+  it('gives a call that rejects with the stop\'s own reason the stopped text, not declined', async () => {
+    const run = runOver();
+    const reason = new Error(STOPPED_TOOL);
+    const results = await runCalls(run, [call('find')], async () => {
+      run.progress.toolStop.abort(reason);
+      throw reason;
+    }, nothingSerial);
+    expect(results[0].text).toBe(STOPPED_TOOL);
+    expect(results[0].declined).toBe(false);
+  });
+
   it('starts no queued serial call after a sibling ends the run', async () => {
     const gate = deferred<void>();
     const started: number[] = [];
