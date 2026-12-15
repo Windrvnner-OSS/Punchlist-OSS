@@ -57,7 +57,6 @@ interface OpenAiOptions {
   base: string;
   /** which API to ask on: the Responses API (the default), or chat completions for a server without it */
   api?: 'responses' | 'chat';
-  structuredOutputs?: boolean;
   /** Azure Responses uses resource keys and inline PDFs. The gateway also uses the authenticated stand-alone route. */
   route?: 'azure' | 'gateway' | 'chatgpt';
   /** the API key, or where the person's signed-in key comes from: calls wait while there is none */
@@ -88,8 +87,8 @@ function supportsStructuredOutputs(model: string): boolean {
   return !snapshot || snapshot >= (gpt4o[1] ? '2024-07-18' : '2024-08-06');
 }
 
-function structuredReplyFields(o: OpenAiOptions, model: string, chatApi: boolean, schema?: ReplySchema) {
-  if (!schema || (!o.structuredOutputs && !supportsStructuredOutputs(model))) return {};
+function structuredReplyFields(model: string, chatApi: boolean, schema?: ReplySchema) {
+  if (!schema || !supportsStructuredOutputs(model)) return {};
   const jsonSchema = { name: 'reply', schema: strictOpenAiSchema(schema), strict: true };
   if (chatApi) return { response_format: { type: 'json_schema', json_schema: jsonSchema } };
   return { text: { format: { type: 'json_schema', ...jsonSchema } } };
@@ -418,7 +417,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const { model, system, files, prompt } = withJoinedShared(input, recordPromptChars);
       const modelId = tier(model);
       const chatApi = o.api === 'chat';
-      const format = structuredReplyFields(o, modelId, chatApi, input.schema);
+      const format = structuredReplyFields(modelId, chatApi, input.schema);
       if (chatApi) {
         const messages = [
           ...(system ? [{ role: 'system', content: system }] : []),

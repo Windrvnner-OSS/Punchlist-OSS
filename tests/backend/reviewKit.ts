@@ -1,3 +1,4 @@
+import type { ReplySchema } from '../../src/backend/replySchema';
 import { callLog, wrapService } from '../../src/backend/callLog';
 // The stand-ins for the review-*.test.ts files: the same ones ai.test.ts uses, cut down.
 import { withEvidenceDocs } from './evidenceDocsKit';
@@ -67,7 +68,7 @@ export type Call = {
   /** the kept conversation this call is a turn of: check agent runs that go together are told apart by it */
   conversation?: string;
   /** the reply schema the call named, for the provider's structured-output field */
-  schema?: object;
+  schema?: ReplySchema;
 };
 export const sentNames = (c: Call) => c.files.map((f) => fromStoreName(f.name)!.name).sort();
 let t = 0; export const clock = () => new Date(Date.UTC(2026, 10, 10, 9, 0, 0, t++)).toISOString();

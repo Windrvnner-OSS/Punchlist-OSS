@@ -33,7 +33,6 @@ interface CloudClaudeOptions {
   probeModel?: string;
   /** the reasoning effort for each tier's model, sent on Bedrock and Vertex AI; blank sends none */
   efforts?: TierEfforts;
-  structuredOutputs?: boolean;
   retryMs?: number;
   /** how a wait before a retry is made; a test hands in its own */
   sleep?: (ms: number) => Promise<void>;
@@ -43,14 +42,13 @@ interface CloudClaudeOptions {
 const EFFORT_BETA = 'effort-2025-11-24';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
-// Vertex requires an organization policy opt-in for these publisher model IDs.
+// The models Vertex AI's structured-outputs page lists (the feature is also off until the organization allows it).
 const VERTEX_STRUCTURED_MODELS = new Set(['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-opus-4-6']);
 
 function cloudMessage(o: CloudClaudeOptions, input: Anthropic.MessageCreateParamsNonStreaming) {
   const { model, output_config, ...payload } = input;
-  const supportsFormat = o.route.provider === 'bedrock'
-    ? o.structuredOutputs !== false
-    : o.structuredOutputs === true && VERTEX_STRUCTURED_MODELS.has(model);
+  // Bedrock's page lists no models; Vertex's page lists the three above, and only those get the format
+  const supportsFormat = o.route.provider === 'bedrock' || VERTEX_STRUCTURED_MODELS.has(model);
   const { format, ...settings } = output_config ?? {};
   const effort = effortForModel(o.models, o.efforts, model);
   const outputConfig = {

@@ -389,20 +389,16 @@ describe('cloud Claude structured replies', () => {
     expect(await sentConfig(bedrock, { efforts: { fast: 'low' } })).toEqual({ effort: 'low', format });
   });
 
-  it('omits the Vertex format by default while keeping effort', async () => {
-    expect(await sentConfig(vertex, { models, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
-    expect(await sentConfig(vertex, { models })).toBeUndefined();
+  it('omits the Vertex format on an unlisted model while keeping effort', async () => {
+    expect(await sentConfig(vertex, { models, efforts: { fast: 'low' } })).toEqual({ format, effort: 'low' });
+    const other = { ...MODELS, fast: 'claude-haiku-4-5' };
+    expect(await sentConfig(vertex, { models: other, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
+    expect(await sentConfig(vertex, { models: other })).toBeUndefined();
   });
 
   it.each(['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-opus-4-6'])(
-    'sends the format to Vertex for %s with opt-in', async (fast) => {
-      const options = { models: { ...MODELS, fast }, structuredOutputs: true };
-      expect(await sentConfig(vertex, options)).toEqual({ format });
+    'sends the format to Vertex for the listed model %s', async (fast) => {
+      expect(await sentConfig(vertex, { models: { ...MODELS, fast } })).toEqual({ format });
     },
   );
-
-  it('omits the format on an unlisted Vertex model even with opt-in', async () => {
-    const options = { structuredOutputs: true };
-    expect(await sentConfig(vertex, options)).toBeUndefined();
-  });
 });

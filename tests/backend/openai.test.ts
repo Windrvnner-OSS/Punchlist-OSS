@@ -615,18 +615,12 @@ describe('OpenAI structured replies', () => {
   });
 
   it.each(['unlisted', 'gpt-4o-2024-05-13', 'gpt-4o-mini-2024-07-17'])(
-    'omits the format for %s without opt-in', async (model) => {
+    'omits the format for the unlisted model %s', async (model) => {
       const api = fakeServer();
       await svc(api).complete({ model, prompt: 'q', schema });
       expect(api.sent[0].body).not.toHaveProperty('text');
     },
   );
-
-  it('sends the format for a custom deployment with opt-in', async () => {
-    const api = fakeServer();
-    await svc(api, { structuredOutputs: true }).complete({ model: 'custom', prompt: 'q', schema });
-    expect(api.sent[0].body.text).toEqual({ format });
-  });
 
   it('still reports refusal and incomplete Responses when a schema is sent', async () => {
     const api = fakeServer({ replies: [{ refusal: 'Declined by provider.' }, { finish: 'length', text: '{' }] });

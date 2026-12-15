@@ -226,9 +226,6 @@ const SPEC = {
   azure: {
     tenant: text('', 'The Microsoft Entra directory tenant ID.', 0, 36, uuidProblem),
   },
-  vertex: {
-    structuredOutputs: flag(false, 'Send reply schemas to supported Vertex AI models when allowed by org policy.'),
-  },
   bedrock: {
     region: text('', 'The AWS region of the Bedrock Runtime endpoint.', 0, 32, awsRegionProblem),
     probeModel: text('', 'An in-region Claude model supporting CountTokens. Empty uses models.standard.', 0, 200),
@@ -260,7 +257,6 @@ const SPEC = {
         'than PDFs go in the message as text).',
       ['responses', 'chat'],
     ),
-    structuredOutputs: flag(false, 'Send reply schemas to custom OpenAI-compatible model IDs.'),
     fast: text(DEFAULT_TIERS.fast, 'Model name for fast sorting and search, for whichever service is used.', 1, 200),
     standard: text(DEFAULT_TIERS.standard, 'Model name for answers and drafts, for whichever service is used.', 1, 200),
     thorough: text(
