@@ -15,7 +15,7 @@ export type AutoRunRecord = {
   owed: false | 'now' | 'quiet';
   /** Set while a run was declined with `--auto-run=false`, until a lookup or a check runs: status shows it */
   declinedAt?: string;
-  /** The person who started the first index said `--auto-run=false`; consumed when that run ends */
+  /** The person who started the first index chose `--auto-run=false` (true) or not (false); cleared once that run's end is saved */
   declineFirstIndex?: boolean;
   attempts: number;
   lastError?: string;
@@ -94,17 +94,22 @@ export function chooseAutoRun(store: AutoRunHost, dealId: string, autoRun: boole
   }));
 }
 
-/** The first index ended: owe the follow-up unless it was declined, and forget the choice in the same write. */
+/**
+ * The first index ended: owe the follow-up unless it was declined. Deciding twice gives the same answer, so a crash or
+ * a refused write before `endFirstIndex` is safe to repeat. A first index nobody chose for is on.
+ */
 export function oweAfterFirstIndex(store: AutoRunHost, dealId: string): void {
   const declined = !!readRecord(store, dealId).declineFirstIndex;
-  editRecord(store, dealId, (record) => ({
-    ...record,
-    declineFirstIndex: false,
-    ...(declined
-      ? { declinedAt: store.services.clock.now() }
-      : { owed: 'now' as const, declinedAt: undefined, attempts: 0 }),
-  }));
+  editRecord(store, dealId, (record) => (declined
+    ? { ...record, declinedAt: store.services.clock.now() }
+    : { ...record, owed: 'now', declinedAt: undefined, attempts: 0 }));
   if (!declined) nudge(store, dealId);
+}
+
+/** The first index's end is on the deal: forget the choice made for it. */
+export function endFirstIndex(store: AutoRunHost, dealId: string): void {
+  if (readRecord(store, dealId).declineFirstIndex === undefined) return;
+  editRecord(store, dealId, (record) => ({ ...record, declineFirstIndex: undefined }));
 }
 
 /** A lookup or a check ran: the deal no longer shows as declined. */

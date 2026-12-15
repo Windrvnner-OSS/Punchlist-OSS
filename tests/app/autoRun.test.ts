@@ -2,7 +2,7 @@
 // The record of follow-up work a deal owes after its documents were indexed (#1739).
 import { describe, expect, it } from 'vitest';
 import {
-  chooseAutoRun, clearDeclined, confirmQuiet, onAutoRunOwed, oweAfterFirstIndex, oweAfterRun, owedDeals, readRecord,
+  chooseAutoRun, clearDeclined, confirmQuiet, endFirstIndex, onAutoRunOwed, oweAfterFirstIndex, oweAfterRun, owedDeals, readRecord,
   type AutoRunHost,
 } from '../../src/app/autoRun';
 import { MemoryLocal } from '../adapters/local';
@@ -87,7 +87,21 @@ describe('the first index', () => {
     const { store } = host();
     chooseAutoRun(store, 'd1', false);
     oweAfterFirstIndex(store, 'd1');
-    chooseAutoRun(store, 'd1', undefined);
+    endFirstIndex(store, 'd1');
+    oweAfterFirstIndex(store, 'd1');
+    expect(readRecord(store, 'd1').owed).toBe('now');
+  });
+
+  it('decides the same way twice until the end is saved, so a repeated write cannot flip a decline', () => {
+    const { store } = host();
+    chooseAutoRun(store, 'd1', false);
+    oweAfterFirstIndex(store, 'd1');
+    oweAfterFirstIndex(store, 'd1');
+    expect(readRecord(store, 'd1').owed).toBe(false);
+  });
+
+  it('treats a first index nobody chose for as on', () => {
+    const { store } = host();
     oweAfterFirstIndex(store, 'd1');
     expect(readRecord(store, 'd1').owed).toBe('now');
   });
