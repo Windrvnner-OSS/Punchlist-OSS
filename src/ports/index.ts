@@ -484,6 +484,7 @@ export interface DraftFamily {
   mode: 'auto' | 'linked';
   drafts: (DraftVersionDetails & {
     docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[];
+    notice?: string;
   })[];
 }
 interface FamilyLinkVersion {
@@ -514,6 +515,7 @@ export interface DraftRef extends DraftVersionDetails {
   folder: string;
   current?: boolean;
   gone?: boolean;
+  notice?: string;
   clues?: { kind: string; text: string }[];
 }
 /** `pages` is the document's page count when it is known. */
