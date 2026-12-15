@@ -2964,10 +2964,13 @@ export function nodeAi(o: AiOptions) {
     async answer(input) {
       const { deals, about, must, mustNames } = await chatAnswerContext(input);
       const adding = pastedQuestionsSetup(input, about, !deals.some((id) => o.docs.records(id).length));
+      const memory = await chatMemory(input, deals);
+      const dealNames = Array.isArray(memory) ? [] : memory.deals.map(({ id, name }) => `${id}: ${name ?? ''}`);
+      const dealListing = dealNames.length ? ['Deals by memory folder ID:', ...dealNames].join('\n') : '';
+      const context = [adding.about, dealListing].filter(Boolean).join('\n');
       return agent.answer({
         deals, withDeal: !input.dealId, model: input.model, message: input.message,
-        about: adding.about, history: lastMessages(input.history), must, mustNames,
-        memory: await chatMemory(input, deals),
+        about: context, history: lastMessages(input.history), must, mustNames, memory,
         ...chatContinuation(input, adding.pasted),
       });
     },

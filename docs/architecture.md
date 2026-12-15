@@ -38,7 +38,7 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   and quick checks run the same conversation. Memory commands within a turn run in order. If a standalone document
   read loses its attachment, the read restarts once with a fresh directory made from the last accepted round's topics.
   In `ask --all-deals`, the memory tool offers only `view`. It stages topics other than parties in one read-only
-  subfolder per deal, named by the deal's id and file-safe name.
+  subfolder per deal, named by its permanent deal ID. The prompt lists each deal as `deal id: deal name`.
   A writable run returns the topics it changed. A draft reply writes those changes with the question update,
   including on recovery. Draft all offers one memory Undo for the batch. A failed or stopped check or draft keeps
   accepted changes and reports that the run did not finish.

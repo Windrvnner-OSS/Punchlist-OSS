@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { EditMemory } from '../../src/app/commands/dealMemory';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { render } from '../../src/cli/output';
@@ -103,6 +103,53 @@ test('a failed deal chat keeps its provider failure and offers one undo for acce
   expect(JSON.parse(render('ask', null, asked, 'json').text).error).toMatchObject({
     cause: failure.cause, memoryNote: { undoOpId },
   });
+  expect(await dispatch({ name: 'Undo', input: { opId: undoOpId } })).toMatchObject({ ok: true });
+  expect(store.get().deals[dealId].memory).toEqual(before.memory);
+});
+
+test.each([
+  ['successful model reply', false],
+  ['failed model reply', true],
+])('a refused reply save preserves diagnostics and one memory undo after a %s', async (_reply, modelFailed) => {
+  const memory = [{ topic: 'Lease', text: 'Ten years' }, { topic: 'Draft', text: null }];
+  const { store } = make({ ai: { answer: async () => modelFailed
+    ? fail({
+      kind: 'failed', message: 'The model could not answer', cause: 'Provider refused', agentMemory: { memory },
+    })
+    : ok({ text: 'The lease runs for ten years.', sources: [], memory }),
+  } });
+  const dealId = await deal(store);
+  expect(await store.dispatch(EditMemory, { dealId, topic: 'Draft', text: 'Earlier draft' })).toMatchObject({
+    ok: true,
+  });
+  const before = store.get().deals[dealId];
+  const save = store.setThread.bind(store);
+  vi.spyOn(store, 'setThread').mockImplementation(async (key, messages) => {
+    const reply = messages.at(-1);
+    if (reply?.role === 'ai' && reply.state !== 'pending') {
+      return fail({ kind: 'storageFull', message: 'Could not save reply', cause: 'No space for conversation' });
+    }
+    return save(key, messages);
+  });
+  const { dispatch } = createCatalogSession(store);
+  const asked = await dispatch({ name: 'Chat', input: { dealId, message: 'What is the lease term?' } });
+  const output = render('ask', null, asked, 'text');
+  expect(output.code).toBe(1);
+  expect(output.text).toContain('Could not save reply');
+  expect(output.text).toContain('No space for conversation');
+  if (modelFailed) {
+    expect(output.text).toContain('The model could not answer');
+    expect(output.text).toContain('Provider refused');
+  }
+  expect(asked).toMatchObject({
+    ok: false,
+    error: { kind: 'storageFull', memoryNote: { memoryTopics: ['Lease', 'Draft'], undoOpId: expect.any(String) } },
+  });
+  expect(store.get().deals[dealId]).toMatchObject({
+    rev: before.rev + 1, memory: [{ topic: 'Lease', text: 'Ten years' }],
+  });
+  if (asked.ok || !asked.error.memoryNote?.undoOpId) throw new Error('No memory undo');
+  const { undoOpId } = asked.error.memoryNote;
   expect(await dispatch({ name: 'Undo', input: { opId: undoOpId } })).toMatchObject({ ok: true });
   expect(store.get().deals[dealId].memory).toEqual(before.memory);
 });

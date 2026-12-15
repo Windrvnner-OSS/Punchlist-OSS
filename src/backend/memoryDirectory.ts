@@ -11,7 +11,7 @@ import { noted } from '../ports/errorNotes';
 import { makeStagingFolder } from './temporaryFile.mjs';
 
 type Topics = Deal['memory'];
-type DealMemoryFolder = { id: string; name?: string; memory: Topics };
+type DealMemoryFolder = { id: string; memory: Topics };
 export type MemorySource = Topics | { deals: DealMemoryFolder[] };
 
 /** The SDK's own backup files while it writes; they are never a topic. */
@@ -148,26 +148,11 @@ function protectDestinations(
   );
 }
 
-/** The deal id distinguishes subfolders even when two deal names have the same file-safe spelling. */
-function dealFolder({ id, name }: { id: string; name?: string }): string {
-  const label = name ? `${id} ${name}` : id;
-  let folder = '';
-  for (const character of Buffer.from(label).toString()) {
-    const safe = pathSeparator.test(character) || windowsPunctuation.test(character) || isControl(character)
-      ? '_' : character;
-    // Stay within the filesystem's 255-byte component limit, cutting only at a complete character.
-    if (Buffer.byteLength(folder + safe) > 255) break;
-    folder += safe;
-  }
-  return folder.replace(/^[ .]|[ .]+$/g, '_');
-}
-
 function stageDealFolders(root: string, deals: DealMemoryFolder[]): string[] {
-  return deals.flatMap((deal) => {
-    const name = dealFolder(deal);
-    const subfolder = path.join(root, name);
+  return deals.flatMap(({ id, memory }) => {
+    const subfolder = path.join(root, id);
     fs.mkdirSync(subfolder);
-    return writeTopics(subfolder, deal.memory).notes.map((note) => `${name}: ${note}`);
+    return writeTopics(subfolder, memory).notes.map((note) => `${id}: ${note}`);
   });
 }
 

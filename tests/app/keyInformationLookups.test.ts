@@ -50,7 +50,7 @@ it('does not look up key information when local indexing finishes', async () => 
 it('looks up key information when asked, after a failed lookup', async () => {
   const hooks = services();
   const keyInformation = vi.fn()
-    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'Lookup unavailable' }))
+    .mockResolvedValueOnce(fail({ kind: 'failed', reason: 'keyDisabled', message: 'Lookup unavailable' }))
     .mockImplementation(hooks.keyInformation);
   const made = make({ ...hooks, ai: { keyInformation } });
   const dealId = await deal(made);
@@ -81,6 +81,43 @@ it('saves writes acknowledged by a failed lookup with one Undo and the original 
     },
   });
   expect(made.store.get().deals[dealId].memory).toEqual(memory);
+  const opId = result.ok ? undefined : result.error.memoryNote?.undoOpId;
+  expect(await made.store.dispatch(Undo, { opId })).toMatchObject({ ok: true });
+  expect(made.store.get().deals[dealId].memory).toEqual([]);
+});
+
+it.each([true, false])('keeps a stopped lookup due and reports why it stopped (memory: %s)', async (hasMemory) => {
+  const stopping = new AbortController();
+  const cause = 'claude (standard): The request was aborted';
+  const memory = [{ topic: 'Price', text: '£5 million' }, { topic: 'Conditions', text: 'Regulatory approval' }];
+  const keyInformation = async () => {
+    stopping.abort(new Error('The host is stopping'));
+    return fail<KeyInformationResult>({
+      kind: 'unreachable',
+      reason: 'stopped',
+      message: 'Could not reach the model',
+      cause,
+      ...(hasMemory ? { agentMemory: { memory } } : {}),
+    });
+  };
+  const made = make({ ...services(), ai: { keyInformation }, stopping: stopping.signal });
+  const dealId = await deal(made);
+  const before = made.store.get().deals[dealId];
+
+  const result = await LookUpKeyInformation.run(made.store, { dealId });
+
+  expect(result).toMatchObject({
+    ok: false, error: { reason: 'stopped', message: 'The host is stopping', cause },
+  });
+  expect(made.store.get().deals[dealId]).toMatchObject({
+    memory: hasMemory ? memory : [],
+    keyInfoAt: before.keyInfoAt,
+    keyInfoError: before.keyInfoError,
+  });
+  if (!hasMemory) return;
+  expect(result).toMatchObject({ error: {
+    memoryNote: { memoryTopics: ['Price', 'Conditions'], undoOpId: expect.any(String) },
+  } });
   const opId = result.ok ? undefined : result.error.memoryNote?.undoOpId;
   expect(await made.store.dispatch(Undo, { opId })).toMatchObject({ ok: true });
   expect(made.store.get().deals[dealId].memory).toEqual([]);

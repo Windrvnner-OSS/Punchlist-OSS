@@ -98,12 +98,18 @@ it('carries an acknowledged memory edit on the provider failure', async () => {
 });
 
 const ALL_DEALS = { dealId: undefined };
-const FIRST_TOPIC = '/memories/d1 Project Proseware/financing';
-const SECOND_TOPIC = '/memories/d2 Project _ North/financing';
+const FIRST_TOPIC = '/memories/d1/financing';
+const SECOND_TOPIC = '/memories/d2/financing';
 
 function view(path: string) {
   return { tool: 'memory', command: 'view', path };
 }
+
+it('lists permanent ids and verbatim deal names in the opening all-deals prompt', async () => {
+  const { turns } = await run('native', [REPLIES[3]], ALL_DEALS);
+  expect(turns[0].prompt).toContain('d1: Project Proseware');
+  expect(turns[0].prompt).toContain('d2: Project / North');
+});
 
 it.each<ToolMode>(['native', 'inline'])('reads both deals through memory in %s all-deals chat', async (mode) => {
   const { answer, calls, turns } = await run(mode, [
@@ -120,11 +126,11 @@ it.each<ToolMode>(['native', 'inline'])('reads both deals through memory in %s a
 });
 
 it.each([
-  { command: 'create', path: '/memories/d1 Project Proseware/new', file_text: CURRENT },
+  { command: 'create', path: '/memories/d1/new', file_text: CURRENT },
   { command: 'str_replace', path: FIRST_TOPIC, old_str: OLD, new_str: CURRENT },
   { command: 'insert', path: FIRST_TOPIC, insert_line: 0, insert_text: CURRENT },
   { command: 'delete', path: FIRST_TOPIC },
-  { command: 'rename', old_path: FIRST_TOPIC, new_path: '/memories/d1 Project Proseware/renamed' },
+  { command: 'rename', old_path: FIRST_TOPIC, new_path: '/memories/d1/renamed' },
 ])('refuses $command in all-deals chat', async (write) => {
   const { answer, turns, repo } = await run('native', [
     { tool: 'memory', ...write }, view('/memories'), view(FIRST_TOPIC), REPLIES[3],

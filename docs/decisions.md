@@ -1236,6 +1236,8 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
   memory tool's commands (view, create, str_replace, insert, delete, rename), run by the SDK's handler on a directory
   made from the deal's topics, in the same conversation as the request. No memory topic text is placed in a request:
   the model reads topics through the tool's view command (#1739).
+- Decision: All-deals chat stages memory read-only under each permanent deal ID and lists the deals as
+  `deal id: deal name` in the prompt (#1739).
 - Decision: Memory commands in one model turn run in the order issued (#1739). When a standalone document read loses
   its attachment, it restarts once from the last accepted memory state (#411).
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the

@@ -9,7 +9,7 @@ import type { State } from '../state';
 import { EditDeal } from './deals';
 import { applyMemoryChanges, memoryChangesInput } from './dealMemory';
 import { keyInformationMemory } from './keyInformationMemory';
-import { cutByStop } from '../../backend/stopped';
+import { endedByStop, stopNotOutage } from '../../backend/stopped';
 
 export const lookupTarget = z.object({ dealId: DealId.describe('The deal whose key information to look up') });
 
@@ -34,6 +34,7 @@ const appliedInput = lookupTarget.extend({
       error: z.object({
         message: z.string().describe('Why the lookup failed'),
         cause: z.string().optional().describe('The underlying lookup diagnostic'),
+        reason: z.literal('stopped').optional().describe('The host stopped the lookup'),
         agentMemory: z.object({
           memory: memoryChangesInput.optional(),
           memoryNotes: z.array(z.string()).optional().describe('Notes from writing deal memory'),
@@ -43,21 +44,24 @@ const appliedInput = lookupTarget.extend({
   ]).describe('The lookup reply or the reason it failed'),
 });
 
-/** A lookup that a stop ended: not a provider failure, so it is neither logged nor written (#2009). */
-const STOPPED = Symbol('stopped');
+type LookupOutcome = z.output<typeof appliedInput>['outcome'];
+type LookupFailure = Extract<LookupOutcome, { ok: false }>['error'];
 
 async function readKeyInformation(
   services: Services, dealId: string, memory: Deal['memory'],
-): Promise<Result<KeyInformationResult> | typeof STOPPED> {
+): Promise<LookupOutcome> {
   const { ai } = services;
   const result = await settled(() => ai.keyInformation?.({ dealId, memory })
     ?? Promise.resolve(fail({ kind: 'failed', message: 'Key information lookup is unavailable' })));
   if (result.ok) return result;
-  if (cutByStop(result)) return STOPPED;
-  const error = { ...result.error, ...failureParts(result.error) };
+  const outcome = stopNotOutage<KeyInformationResult>(result);
+  if (outcome.ok) return outcome;
+  const error = { ...failureParts(outcome.error), agentMemory: result.error.agentMemory };
+  // #2009: a stop leaves the lookup due and writes no provider failure.
+  if (endedByStop(outcome)) return { ok: false, error: { ...error, reason: 'stopped' } };
   const cause = failureText(error);
   recordFailure(services.failures, { at: services.clock.now(), what: 'key information', id: dealId, cause });
-  return fail(error);
+  return { ok: false, error };
 }
 
 function currentDeal(deal: Deal) {
@@ -83,22 +87,17 @@ export const RequestKeyInformation = define({
       audit: [],
       effect: async (services) => {
         const outcome = await readKeyInformation(services, dealId, deal.memory);
-        // #2009: a lookup the host's stop ended writes nothing: it stays due and is asked again
-        if (outcome === STOPPED) return null;
         return { command: ApplyKeyInformation.name, input: { dealId, previousLookupAt: deal.keyInfoAt, outcome } };
       },
     });
   },
 });
 
-type LookupOutcome = z.output<typeof appliedInput>['outcome'];
-type LookupFailure = Extract<LookupOutcome, { ok: false }>['error'];
-
 function applyFailedRead(state: State, deal: Deal, error: LookupFailure, ctx: PlanCtx): Result<Plan> {
   const dealId = deal.id;
   const memory = applyMemoryChanges(deal.memory, error.agentMemory?.memory ?? []);
   const edited = EditDeal.plan(state, { dealId, memory }, ctx);
-  if (!edited.ok) return edited;
+  if (!edited.ok || error.reason === 'stopped') return edited;
   const message = failureText(error);
   if (deal.keyInfoError === message && !edited.value.upserts.length) return noWrite();
   return ok({

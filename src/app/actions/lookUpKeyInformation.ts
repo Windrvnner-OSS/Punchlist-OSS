@@ -64,7 +64,10 @@ function failedLookup(
 ): LookupResult {
   const memoryTopics = agentMemory?.memory?.map(({ topic }) => topic);
   const memoryNotes = agentMemory?.memoryNotes;
-  if (!agentMemory) return fail({ kind: 'failed', ...error, message: failureText(error) });
+  if (!agentMemory) {
+    const message = error.reason === 'stopped' ? error.message : failureText(error);
+    return fail({ kind: 'failed', ...error, message });
+  }
   return fail({ kind: 'failed', ...error, memoryNote: { memoryTopics, memoryNotes, undoOpId } });
 }
 
