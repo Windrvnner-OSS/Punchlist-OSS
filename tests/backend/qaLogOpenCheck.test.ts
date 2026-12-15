@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Converter } from '../../src/backend/convert';
 import { editLocks, type EditLockOptions } from '../../src/backend/qaLogEditLock';
 import { excelOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
-import { sha256 } from '../../src/backend/qaLogFolder';
+import { archiveOf, sha256 } from '../../src/backend/qaLogFolder';
+import { logCopyReceipt, publishRecovery, workingId } from '../../src/backend/qaLogReceipts';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { CSV_SHEET, type Sheet } from '../../src/domain/sheets';
+import { scaleWorkbook } from './qaLogScaleWorkbook';
 
 let root: string;
 let folder: string;
@@ -255,5 +257,151 @@ describe('a crash', () => {
     const { logs } = service(stubConverter().convert, editLocks(lockOptions()));
     expect(await logs.save(request)).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(here()).toEqual([]);
+  });
+});
+
+describe('a put-back of the live workbook while we hold the lock (2,500 rows)', () => {
+  const live = () => path.join(folder, LOG);
+  let original: Buffer;
+  const dealSizeLog = () => {
+    const request = logIn();
+    original = Buffer.from(scaleWorkbook(2500));
+    fs.writeFileSync(live(), original);
+    return { ...request, stamp: sha256(original) };
+  };
+  /** The live workbook is back at its name with exactly `bytes`, and no lock file of ours is left. */
+  const expectBack = (locks: ReturnType<typeof service>['locks'], bytes = original) => {
+    expect(fs.existsSync(live())).toBe(true);
+    expect(fs.readFileSync(live()).equals(bytes)).toBe(true);
+    expect(here()).toEqual([]);
+    expect(locks.active(folder, LOG)).toBeUndefined();
+  };
+  /** Run `after` once the save has moved the live workbook aside. */
+  const afterMove = (after: (aside: string) => void) => {
+    const rename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      rename(from, to);
+      if (String(from) === live() && path.dirname(String(to)) === folder) after(String(to));
+    });
+  };
+
+  it('restores it when the move cannot be confirmed (defer)', async () => {
+    const request = dealSizeLog();
+    afterMove(() => {
+      throw Object.assign(new Error('busy after the move'), { code: 'EBUSY' });
+    });
+    const { logs, locks } = service(stubConverter().convert);
+    const result = await logs.save(request);
+    vi.restoreAllMocks();
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
+    expectBack(locks);
+  });
+
+  it('restores the moved bytes when they no longer match the checked copy', async () => {
+    const request = dealSizeLog();
+    const peer = Buffer.concat([original, Buffer.from('peer write')]);
+    afterMove((aside) => fs.appendFileSync(aside, 'peer write'));
+    const { logs, locks } = service(stubConverter().convert);
+    const result = await logs.save(request);
+    vi.restoreAllMocks();
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
+    expectBack(locks, peer);
+  });
+
+  it('restores it when the archive copy fails after the move', async () => {
+    const request = dealSizeLog();
+    const open = fs.openSync;
+    vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file).includes('01. Archive')) throw Object.assign(new Error('disk failed'), { code: 'EIO' });
+      return (open as (...args: unknown[]) => number)(file, ...rest);
+    }) as typeof fs.openSync);
+    const { logs, locks } = service(stubConverter().convert);
+    const result = await logs.save(request);
+    vi.restoreAllMocks();
+    expect(result).toMatchObject({ ok: false });
+    expectBack(locks);
+  });
+
+  it('restores it when the publication is refused', async () => {
+    const request = dealSizeLog();
+    const link = fs.linkSync;
+    vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+      if (String(to) === live()) throw Object.assign(new Error('taken'), { code: 'EEXIST' });
+      link(from, to);
+    });
+    const { logs, locks } = service(stubConverter().convert);
+    const result = await logs.save(request);
+    vi.restoreAllMocks();
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
+    expectBack(locks);
+  });
+
+  it('restores an interrupted publication found at the save entry', async () => {
+    const request = dealSizeLog();
+    const source = path.join(folder, `${workingId(LOG)}.old`);
+    const link = fs.linkSync;
+    // Once our lock is in place, the workbook is found moved aside by a publication that was cut short.
+    vi.spyOn(fs, 'linkSync').mockImplementation((from, to) => {
+      link(from, to);
+      if (String(to) !== path.join(folder, `~$${LOG}`)) return;
+      fs.renameSync(live(), source);
+      logCopyReceipt(live(), source, request.stamp, { recovery: true }).start();
+    });
+    const { logs, locks } = service(stubConverter().convert);
+    const result = await logs.save(request);
+    vi.restoreAllMocks();
+    if (!result.ok || result.value.status !== 'written') throw new Error(`not written: ${JSON.stringify(result)}`);
+    // the restored workbook is the one the edit replaced: the dated copy holds it, byte for byte
+    expectBack(locks, fs.readFileSync(live()));
+    expect(sha256(fs.readFileSync(live()))).toBe(result.value.stamp);
+    expect(fs.readFileSync(path.join(archiveOf(folder), result.value.archive)).equals(original)).toBe(true);
+  });
+});
+
+describe('the restore check inside the exclusive write, while we hold the lock (2,500 rows)', () => {
+  const live = () => path.join(folder, LOG);
+  const original = Buffer.from(scaleWorkbook(2500));
+  const moveAside = () => {
+    fs.writeFileSync(live(), original);
+    const source = path.join(folder, `${workingId(LOG)}.old`);
+    fs.renameSync(live(), source);
+    return source;
+  };
+
+  it('passes our own intact lock files and writes the workbook back', () => {
+    const source = moveAside();
+    const locks = editLocks(lockOptions());
+    const held = locks.acquire(folder, LOG);
+    let wrote = false;
+    const write = (handle: number, bytes: Uint8Array) => {
+      wrote = true;
+      fs.writeFileSync(handle, bytes);
+    };
+    expect(publishRecovery(live(), source, sha256(original), 'restoring', write)).toBe(true);
+    expect(wrote).toBe(true);
+    expect(fs.readFileSync(live()).equals(original)).toBe(true);
+    if (held.status === 'held') locks.release(held.claim);
+    expect(here()).toEqual([]);
+  });
+
+  it('defers when a foreign owner file replaces ours before the write', () => {
+    const source = moveAside();
+    const locks = editLocks(lockOptions());
+    const held = locks.acquire(folder, LOG);
+    const office = path.join(folder, `~$${LOG}`);
+    const open = fs.openSync;
+    vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: unknown[]) => {
+      if (String(file) === live()) {
+        // Excel for the same user writes a new file over ours
+        fs.writeFileSync(`${office}.new`, excelOwnerBytes('me'));
+        fs.renameSync(`${office}.new`, office);
+      }
+      return (open as (...args: unknown[]) => number)(file, ...rest);
+    }) as typeof fs.openSync);
+    expect(publishRecovery(live(), source, sha256(original), 'restoring')).toBe(false);
+    vi.restoreAllMocks();
+    expect(fs.existsSync(live())).toBe(false);
+    if (held.status === 'held') locks.release(held.claim);
+    expect(fs.readFileSync(office)).toEqual(excelOwnerBytes('me'));
   });
 });
