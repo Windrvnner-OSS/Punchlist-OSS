@@ -6,9 +6,17 @@ import { pathToFileURL } from 'node:url';
 import { chained } from '../../src/domain/errors';
 
 const standIn = `
+  import { appendFileSync } from 'node:fs';
+  import { workerData } from 'node:worker_threads';
   export const env = {};
+  function encode(text) {
+    if (workerData.passages && text.startsWith('The signed credit agreement')) {
+      appendFileSync(workerData.passages, text + '\\n');
+    }
+    return [101, 1, 102];
+  }
   export const AutoTokenizer = {
-    from_pretrained: async () => ({ encode: () => [101, 1, 102], pad_token_id: 0 }),
+    from_pretrained: async () => ({ encode, pad_token_id: 0 }),
   };
   export class Tensor {
     constructor(_type, data, dims) {

@@ -83,6 +83,21 @@ it('round trips 2,000 documents across several packs', () => {
   for (const id of ids.slice(3)) checkRows(reader, id, 1, 1);
 });
 
+const posix = it.skipIf(process.platform === 'win32');
+
+posix('publishes a pack with the ordinary file mode so other accounts can read it', () => {
+  const id = docId(1);
+  add(id, 1);
+  const before = process.umask(0o022);
+  try {
+    share().publish(deal, [record(id)]);
+  } finally {
+    process.umask(before);
+  }
+  const [name] = fs.readdirSync(shared);
+  expect(fs.statSync(path.join(shared, name)).mode & 0o777).toBe(0o644);
+});
+
 it('streams five distinct vector blocks', () => {
   const id = docId(1);
   add(id, 5);

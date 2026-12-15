@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { documentJournal } from '../../src/backend/documentJournal';
+import { readLines } from '../../src/backend/documentJournalLines';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { countPages, countWords, wordIndex } from '../../src/backend/wordIndex';
 import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
@@ -199,4 +200,14 @@ it('reads a peer journal again after a read failure that left its size and date 
   spy.mockRestore();
   expect(b.built(deal)).toBe(true);
   expect(b.has(deal, ids[300])).toBe(true);
+});
+
+it('replays the lines of a file and its conflict copy once, not twice', () => {
+  const { a, sharedPath, roomPath } = fixture();
+  fill(a, roomPath, 50);
+  const folder = nodeFolder(sharedPath);
+  const read = (names: string[]) => readLines(folder, names, deal, [], new Set()).lines.length;
+  expect(read([file])).toBe(50);
+  fs.copyFileSync(path.join(sharedPath, file), path.join(sharedPath, 'words-a-deal-1-PC.jsonl'));
+  expect(read([file, 'words-a-deal-1-PC.jsonl'])).toBe(50);
 });

@@ -12,7 +12,7 @@ import { dealFileScope } from './ownFile';
 import type { LockableFolder } from './folder';
 import { wordFileScope } from './wordJournal';
 import { withPublishedFile } from './publishedBytes';
-import { PRIVATE_FILE_MODE, temporaryFileName } from './temporaryFile.mjs';
+import { temporaryFileName } from './temporaryFile.mjs';
 import type { MeaningFile } from './meaningFile';
 import {
   BLOCK_BYTES, type DirectoryEntry, readAll, readDirectory, strictRecord, writeAll, writeDirectory,
@@ -248,7 +248,8 @@ export class MeaningShare {
       const temporary = temporaryFileName(path.join(pack[0].file.workFolder, 'meaning-pack.bin'));
       let created = false;
       try {
-        const hash = withPublishedFile(temporary, 'wx+', PRIVATE_FILE_MODE, (fd) => {
+        // The pack is placed in the shared folder as it is, so it takes the ordinary mode other accounts can read.
+        const hash = withPublishedFile(temporary, 'wx+', undefined, (fd) => {
           created = true;
           return stagePack(fd, pack, this.identity(dealId), Buffer.allocUnsafe(BLOCK_BYTES));
         });

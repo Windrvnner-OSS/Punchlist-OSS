@@ -3,96 +3,24 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { expect, it, vi } from 'vitest';
-import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { watchIndexing } from '../../src/app/indexing';
-import { Store } from '../../src/app/store';
-import { TYPED_NAMES } from '../../src/app/typedNames';
-import { run } from '../../src/cli/main';
-import { POSITIONALS } from '../../src/cli/positionals';
-import { ok } from '../../src/domain/result';
-import { hostServices } from '../../src/host/runtime';
-import { MemoryLocal } from '../adapters/local';
-import { composeBackend } from '../../src/backend/compose';
-import { openMeaningIndex } from '../../src/backend/meaningIndex';
-import { MeaningShare } from '../../src/backend/meaningShare';
-import { meaningModelSpec } from '../../src/backend/meaningModels';
-import type { MeaningEncoder } from '../../src/backend/meaningSearch';
-import { StandInService } from '../../src/backend/service';
 import { resultValue } from '../../src/domain/result';
-
-const model = 'medium';
-
-function setup(root: string, pc: string, shared: string) {
-  const localPath = path.join(root, pc);
-  const { dimensions } = meaningModelSpec(model);
-  const encode = vi.fn<MeaningEncoder['encode']>(async (_model, _kind, texts) => {
-    const rows = new Float32Array(dimensions * texts.length);
-    for (let offset = 0; offset < rows.length; offset += dimensions) rows[offset] = 1;
-    return rows;
-  });
-  const meaning = openMeaningIndex({
-    localPath, model, shared: () => new MeaningShare(shared, model, '0123456789abcdef', dimensions),
-    encoder: { encode, dispose: async () => {} }, retry: { retries: 0 },
-  });
-  const backend = composeBackend({
-    sharedPath: shared, localPath, workPath: path.join(root, 'work', pc), label: pc,
-    user: () => 'analyst', service: new StandInService(), meaning, settleMs: 0,
-  });
-  const windows = () => encode.mock.calls.flatMap(([, kind, texts]) => kind === 'passage' ? texts : []);
-  return { backend, root, encode, windows };
-}
-
-function commandLine(peer: ReturnType<typeof setup>) {
-  const store = new Store({ ...hostServices(peer.backend), local: new MemoryLocal() });
-  const catalog = createCatalogSession(store);
-  const command = async (...argv: string[]) => {
-    let output = '';
-    const status = await run({
-      argv: [...argv, '--deal', '1', '--format', 'json'],
-      home: peer.root, rows: TYPED_NAMES, positionals: POSITIONALS, descriptions: catalog.describe(), pageSize: 25,
-      io: {
-        stdin: process.stdin,
-        stdout: { write: (line) => { output += line; } },
-        stderr: { write: (line) => { output += line; } },
-      },
-      connect: async () => ok({
-        ...catalog,
-        stageFile: async () => { throw new Error('Unexpected file upload'); },
-      }),
-    });
-    return { status, body: JSON.parse(output) };
-  };
-  return {
-    store, catalog, command,
-    close: () => {
-      catalog.dispose();
-      store.dispose();
-    },
-  };
-}
+import { openMeaningPc, type MeaningPc } from './meaningTwoHostKit';
 
 const query = 'permit renewal';
 const count = 300;
 
 it('uses shared meaning vectors through the CLI after adoption, reopen and a damaged pack', async (test) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'meaning-two-host-'));
+  test.onTestFinished(() => fs.rmSync(root, { recursive: true, force: true }));
   const shared = path.join(root, 'shared');
   const firstRoom = path.join(root, 'room-a');
   const secondRoom = path.join(root, 'room-b');
   writeRoom(firstRoom, secondRoom);
 
-  const open = async (pc: string) => {
-    const peer = setup(root, pc, shared);
-    const cli = commandLine(peer);
-    test.onTestFinished(async () => {
-      cli.close();
-      await peer.backend.close();
-    });
-    await cli.store.boot();
-    return { ...peer, ...cli };
-  };
+  const open = (pc: string) => openMeaningPc(test, root, pc, shared);
   const office = await open('office');
   resultValue(await office.store.dispatch(CreateDeal, {
     name: 'Acquisition', folders: [{ path: firstRoom, label: 'Room', files: count, size: '1 MB' }], indexHere: true,
@@ -116,8 +44,7 @@ it('uses shared meaning vectors through the CLI after adoption, reopen and a dam
   expect(await search(home)).toEqual(first);
   expect(home.encode.mock.calls.some(([, kind]) => kind === 'query')).toBe(true);
 
-  home.close();
-  await home.backend.close();
+  await home.close();
   const reopened = await open('home');
   expect(await search(reopened)).toEqual(first);
   expect(reopened.windows()).toHaveLength(0);
@@ -139,12 +66,11 @@ function writeRoom(first: string, second: string): void {
   fs.cpSync(first, second, { recursive: true });
 }
 
-type Pc = ReturnType<typeof setup> & ReturnType<typeof commandLine>;
-
 /** A pack the second host cannot use never stops its search: it embeds the document itself and records the error. */
 async function checkDamagedPack(
   { office, reopened, shared, rooms, search }: {
-    office: Pc; reopened: Pc; shared: string; rooms: string[]; search: (peer: Pc) => ReturnType<Pc['command']>;
+    office: MeaningPc; reopened: MeaningPc; shared: string; rooms: string[];
+    search: (peer: MeaningPc) => ReturnType<MeaningPc['command']>;
   },
 ): Promise<void> {
   const packsBefore = new Set(fs.readdirSync(shared).filter((name) => name.startsWith('meaning-pack1-')));
