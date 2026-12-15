@@ -43,6 +43,13 @@ async function setUp() {
   };
   return { north, raw, keeper, svc: withFileRecovery(raw, keeper) };
 }
+/** how many times the keeper was asked to put files back */
+function countRestores(keeper: StoreKeeper): () => number {
+  let count = 0;
+  const restore = keeper.restore.bind(keeper);
+  keeper.restore = async (...a) => { count++; return restore(...a); };
+  return () => count;
+}
 const lose = (north: Awaited<ReturnType<typeof setUp>>['north'], fileId: string) => north.files.delete(fileId);
 
 describe('a file North no longer holds is uploaded again', () => {
@@ -67,12 +74,15 @@ describe('a file North no longer holds is uploaded again', () => {
 
   it('a later turn with no files that finds a file lost ends the conversation', () => inJobFiles(async () => {
     const { north, keeper, svc } = await setUp();
+    const restores = countRestores(keeper);
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);
     const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [old] });
     lose(north, old);
     const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
       .catch((e: Error) => e);
     expect(error).toMatchObject({ code: 'gone' });                      // the caller carries on in a new conversation
+    expect(restores()).toBe(0);                                         // nothing is uploaded when it ends
+    expect(north.files.size).toBe(0);
     expect(errorText(error)).toContain('FILE_NOT_FOUND');
     // the new conversation sends the document again, by the id it held: the call that sends it puts it back
     const fresh = await svc.converse!({ model: 'fast', prompt: 'and?', files: [old] });
@@ -179,6 +189,7 @@ describe('a file North no longer holds is uploaded again', () => {
   it('a conversation that still refuses the repeat for a file is ended, as the service no longer has it', () =>
     inJobFiles(async () => {
       const { north, keeper, svc } = await setUp();
+      const restores = countRestores(keeper);
       const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
       const { [id(1)]: old } = await keeper.ensure([doc(1)]);
       lose(north, old);
@@ -190,6 +201,7 @@ describe('a file North no longer holds is uploaded again', () => {
         .catch((e: Error) => e);
       expect(error).toMatchObject({ code: 'gone' });
       expect(errorText(error)).toContain('It holds a file that is gone.');
+      expect(restores()).toBe(1);                                       // the sent file only; ending uploads nothing
     }));
 
   it('a local read error of a source does not take the place of the service\'s refusal', async () => {

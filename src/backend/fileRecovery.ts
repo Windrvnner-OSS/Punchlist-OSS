@@ -52,9 +52,9 @@ function alongside(what: string, first: unknown, last: unknown, classifiedBy: un
 type Files = { files?: string[]; model: string };
 const conversationOf = (input: object) => (input as { conversation?: string }).conversation;
 
-/** The conversation can no longer be carried on: the service refused it for a file it no longer holds. */
+/** The conversation can no longer be carried on: a turn of it was refused 404 and no turn can put that right. */
 const conversationLostAFile = (refusal: unknown, model: string): Error =>
-  Object.assign(chained(`The service refused a conversation turn for a lost file (model ${model})`, refusal),
+  Object.assign(chained(`The service refused a conversation turn as not found (model ${model})`, refusal),
     { code: 'gone', retryable: false });
 
 /** A stopped checklist round ends the call; the refusal that led here is kept. */

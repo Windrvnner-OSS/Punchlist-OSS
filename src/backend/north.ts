@@ -287,7 +287,6 @@ export function northService(o: NorthOptions): NorthService {
     });
   }
   const fileStatus = (id: string) => call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(id)}`);
-  // one more look at a file's status after the poll interval
   const statusPoll = (i: string) => () => retryWaitFor(undefined, o.sleep)(o.pollMs ?? 1000).then(() => fileStatus(i));
   return {
     async checkSignIn() { await call('GET', '/v1/users/me'); },
@@ -376,8 +375,8 @@ export function northService(o: NorthOptions): NorthService {
     async upload(file) {
       const form = await uploadForm(file, o.convert);
       const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
-      const gone = () => this.remove(uploaded.id);
-      await processedOrRemoved(uploaded, file.name, processWait(o), statusPoll(uploaded.id), gone);
+      const remove = () => this.remove(uploaded.id);
+      await processedOrRemoved(uploaded, file.name, processWait(o), statusPoll(uploaded.id), remove);
       return uploaded.id;
     },
     /** wait until the file status reads "processed" (another PC's upload may still be processing) */

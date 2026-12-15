@@ -789,9 +789,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   list without another upload. A kept conversation's later turn that sends no files and is
   refused 404, or a repeat that the conversation refuses for a file again, ends that conversation as lost: the caller
   carries on in a new conversation with its transcript, where the model asks for a document by id again as it does
-  after any compaction, and a call that sends a lost file puts it back as above. The service does not name the file it lost, so a 404 with another cause also ends the
-  conversation; a 404 with the code the service documents for a missing agent is raised as it is. A copy another PC
-  uploaded is waited for
+  after any compaction, and a call that sends a lost file puts it back as above. The service does not name the
+  file it lost, so a 404 with another cause also ends the conversation; a 404 with the code the service documents
+  for a missing agent is raised as it is. A copy another PC uploaded is waited for
   (`ModelService.ready`) before its first use here, and one the service rejected is replaced.
   Inline routes cache documents locally and refuse one the keeper rotated out as a 404, so the same recovery applies.
 
