@@ -7,7 +7,7 @@ import type { StandInService } from '../../src/backend/service';
 import { fakeApi } from './claudeStandIn';
 import { fakeServer } from './openaiStandIn';
 import {
-  affectsShown, checkLines, deal, finding, isAffectsAsk, itemsIn, recordsIn, Mem, OK, setup, val,
+  affectsShown, checkLines, clock, deal, finding, isAffectsAsk, itemsIn, recordsIn, Mem, OK, setup, val,
   type Call,
 } from './reviewKit';
 import {
@@ -55,7 +55,7 @@ type Folders = { shared: Mem; repoDisk: Disk };
 function start(affects: (call: Call, attempt: number) => unknown, from?: Folders) {
   const shared = from?.shared.copy() ?? new Mem();
   const repoDisk = from ? { shared: from.repoDisk.shared.copy(), local: from.repoDisk.local.copy() } : disk();
-  const repo = memRepo(undefined, repoDisk);
+  const repo = memRepo(clock, repoDisk);
   const result = setup((call) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) }),
     { d1: [base] }, {
       shared, installId: 'pc', repo,
@@ -88,6 +88,13 @@ async function run(caches: boolean, count: number, affects = (call: Call, _attem
   const usage = result.ai.usage().find((line) => line.kind === 'affects');
   return { calls, wire, pass, usage };
 }
+
+/** every checklist item the screening prompts of these calls list, so a test cannot quietly screen a shorter list */
+const itemsScreened = (calls: { shared?: string }[]) => {
+  const shown = calls.flatMap((call) => affectsShown({ prompt: call.shared ?? '' }).items);
+  return [...new Set(shown)].sort();
+};
+const allItems = items.map((item) => item.id).sort();
 
 let settled: Promise<Folders>;
 let cached: Awaited<ReturnType<typeof run>>;
@@ -155,6 +162,7 @@ it('keeps the target lists separate from the 100 arrivals and counts both in usa
 it('keeps the shared prefix intact when retrying an unknown id', async () => {
   const { calls, pass } = await run(true, 1, (call, attempt) =>
     ({ affected: [attempt === 1 ? `unknown ${arrivals[0].docId}` : firstPair(call)] }));
+  expect(itemsScreened(calls)).toEqual(allItems);
   expect(calls[0].shared).toContain(findings[0]);
   expect(calls[1].shared).toBe(calls[0].shared);
   expect(calls[1].prompt).toContain('unknown');
@@ -166,6 +174,7 @@ it('keeps whole pairs from a cut-off reply and asks for the rest', async () => {
   const { calls, pass } = await run(true, 1, (call, attempt) => attempt === 1
     ? `{"affected": [${entry(findings[0])}, ${entry(findings[1])}, "f_`
     : { affected: call.shared?.includes(findings[2]) ? [`${findings[2]} ${arrivals[0].docId}`] : [] });
+  expect(itemsScreened(calls)).toEqual(allItems);
   expect(calls[0].shared).toContain(findings[0]);
   expect(calls.slice(1).some((call) => call.shared?.includes(findings[2]))).toBe(true);
   expect(pass.marked.sort()).toEqual(findings.slice(0, 3));
