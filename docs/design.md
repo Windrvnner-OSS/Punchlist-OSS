@@ -195,7 +195,8 @@ refused. Read the topic again before you retry.
 - It appends new parties with verified sources to `parties`. A party is one line, found by its name. A role it finds
   for a listed party joins that line (`Sponsor / Buyer`) with its source; no written text is removed.
 - It appends deal information, and the reasons for citation or format refusals, to `details`. Existing text stays.
-  Identical sections are skipped.
+  Each lookup's text starts with the line `<!-- Key information lookup -->`, so the reply's own headings are the only
+  headings. Identical sections are skipped.
 - If no documents were read, it says so and writes nothing.
 - When it changes memory, `undo <undoOpId>` takes back both topic changes together.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
