@@ -2927,13 +2927,20 @@ export function nodeAi(o: AiOptions) {
     return { deals, about, must, mustNames };
   }
 
+  /** the memory the chat may view, and a line for each deal whose memory could not be read just now (not dropped) */
   async function chatMemory(input: ChatAnswer, deals: string[]) {
-    if (input.dealId) return memoryTopics(input.dealId);
+    if (input.dealId) return { memory: await memoryTopics(input.dealId), unread: [] as string[] };
+    const unread: string[] = [];
     const memories = await Promise.all(deals.filter((id) => id !== input.files).map(async (id) => {
-      const context = resultValue(await loadDealContext(id));
-      return context && { id, name: context.about.name, memory: context.memory };
+      try {
+        const context = resultValue(await loadDealContext(id));
+        return context && { id, name: context.about.name, memory: context.memory };
+      } catch (error) {
+        unread.push(`${id}: its memory could not be read just now (${errorText(error)})`);
+        return null;
+      }
     }));
-    return { deals: memories.filter((memory) => memory !== null) };
+    return { memory: { deals: memories.filter((memory) => memory !== null) }, unread };
   }
 
   async function questionChatAbout(id: string | undefined, earlier: string) {
@@ -2964,9 +2971,10 @@ export function nodeAi(o: AiOptions) {
     async answer(input) {
       const { deals, about, must, mustNames } = await chatAnswerContext(input);
       const adding = pastedQuestionsSetup(input, about, !deals.some((id) => o.docs.records(id).length));
-      const memory = await chatMemory(input, deals);
+      const { memory, unread } = await chatMemory(input, deals);
       const dealNames = Array.isArray(memory) ? [] : memory.deals.map(({ id, name }) => `${id}: ${name ?? ''}`);
-      const dealListing = dealNames.length ? ['Deals by memory folder ID:', ...dealNames].join('\n') : '';
+      const dealListing = dealNames.length || unread.length
+        ? ['Deals by memory folder ID:', ...dealNames, ...unread].join('\n') : '';
       const context = [adding.about, dealListing].filter(Boolean).join('\n');
       return agent.answer({
         deals, withDeal: !input.dealId, model: input.model, message: input.message,
