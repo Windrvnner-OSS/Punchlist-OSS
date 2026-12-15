@@ -1,5 +1,7 @@
 import { workerData } from 'node:worker_threads';
 import { waitForAtomics } from '../fixtures/atomics';
+import { openMeaningIndex } from '../../src/backend/meaningIndex';
+import { MeaningShare } from '../../src/backend/meaningShare';
 import { serveMeaningWorker } from '../../src/host/meaningWorker';
 import type { MeaningEncoder } from '../../src/backend/meaningSearch';
 
@@ -20,4 +22,7 @@ const encoder: MeaningEncoder = {
   async dispose() {},
 };
 
-serveMeaningWorker(workerData, encoder);
+const { localPath, vectorShare } = workerData;
+const shared = vectorShare ? () => new MeaningShare(vectorShare, 'small', '0123456789abcdef', 384) : undefined;
+const search = openMeaningIndex({ localPath, model: 'small', encoder, shared, retry: { retries: workerData.retries } });
+serveMeaningWorker(workerData, encoder, search);

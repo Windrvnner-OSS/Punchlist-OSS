@@ -21,7 +21,7 @@ export interface MeaningWorkerOptions {
 
 export type MeaningRequest =
   | { kind: 'needs'; dealId: string; docId: string }
-  | { kind: 'missing'; dealId: string; docIds: readonly string[] }
+  | { kind: 'missing' | 'adopt'; dealId: string; docIds: readonly string[] }
   | { kind: 'put'; dealId: string; docId: string; port: MessagePort }
   | { kind: 'cover'; dealId: string; coverage: MeaningCoverage }
   | { kind: 'rank'; dealId: string; query: string; docIds: readonly string[] }
@@ -47,7 +47,14 @@ const CLOSE_TIMEOUT_MS = 1_000;
 const searchClosed = () => new Error('Meaning search is closed.');
 
 function waitsForIngestion(request: MeaningRequest): boolean {
-  if (request.kind === 'put' || request.kind === 'endIngestion') return true;
+  switch (request.kind) {
+    case 'put':
+    case 'endIngestion':
+    case 'needs':
+    case 'missing':
+    case 'adopt':
+      return true;
+  }
   // LocalMeaningIndex queues coverage only for a complete, non-empty inventory (#1823).
   return request.kind === 'cover' && request.coverage.completeListing && request.coverage.docIds.length > 0;
 }
@@ -249,6 +256,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
   return {
     needs: (dealId, docId) => request({ kind: 'needs', dealId, docId }),
     missing: (dealId, docIds) => request({ kind: 'missing', dealId, docIds }),
+    adopt: (dealId, docIds) => request({ kind: 'adopt', dealId, docIds }),
     put: (dealId, docId, batches) => request({ kind: 'put', dealId, docId, batches }),
     cover: (dealId, coverage) => request({ kind: 'cover', dealId, coverage }),
     scoreCandidatePairs: (dealId, pairs, known) => request({ kind: 'scoreCandidatePairs', dealId, pairs, known }),

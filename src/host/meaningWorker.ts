@@ -25,6 +25,7 @@ async function handle(search: MeaningSearch, request: MeaningRequest): Promise<u
   switch (request.kind) {
     case 'needs': return search.needs(request.dealId, request.docId);
     case 'missing': return search.missing(request.dealId, request.docIds);
+    case 'adopt': return search.adopt(request.dealId, request.docIds);
     case 'put': {
       try {
         await search.put(request.dealId, request.docId, receiveBatches(request.port));
@@ -41,13 +42,14 @@ async function handle(search: MeaningSearch, request: MeaningRequest): Promise<u
   }
 }
 
-export function serveMeaningWorker(options: MeaningWorkerOptions, encoder: MeaningEncoder): void {
-  const port = parentPort;
-  if (!port) throw new Error('Meaning search requires a worker thread.');
-  const search = openMeaningIndex({
+export function serveMeaningWorker(
+  options: MeaningWorkerOptions, encoder: MeaningEncoder, search = openMeaningIndex({
     localPath: options.localPath, model: options.model, encoder,
     retry: { retries: options.retries },
-  });
+  }),
+): void {
+  const port = parentPort;
+  if (!port) throw new Error('Meaning search requires a worker thread.');
   const reply = (message: MeaningReply) => port.postMessage(message);
   port.on('message', async ({ id, request }: { id: number; request: MeaningRequest }) => {
     try {
