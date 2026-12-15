@@ -47,11 +47,12 @@ const byRename: Replace = (at, bytes) => {
 };
 const inPlace: Replace = (at, bytes) => fs.writeFileSync(at, bytes);
 /**
- * #2451: The ways another editor replaces a lock file we hold. In place only off Windows: there our descriptor is
- * held with delete-on-close, so closing it removes a file rewritten in place (a known limit).
+ * #2451: The ways another editor replaces a lock file we hold. On Windows our descriptor is held with
+ * delete-on-close, so closing it removes a file rewritten in place (a known limit), and a rename over it is refused
+ * (see qaLogWindowsLock.test.ts). Both cases run off Windows only.
  */
-const replacements: [string, Replace][] = [['by rename', byRename]];
-if (process.platform !== 'win32') replacements.push(['in place', inPlace]);
+const offWindows = process.platform !== 'win32';
+const replacements: [string, Replace][] = offWindows ? [['by rename', byRename], ['in place', inPlace]] : [];
 
 function heldClaim(locks: ReturnType<typeof editLocks>, file: string) {
   const result = locks.acquire(folder, file);

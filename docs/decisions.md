@@ -199,10 +199,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   ours (stricter than LibreOffice, which does not re-read its own lock).
   On Windows the OS also removes both lock files when the app dies, for every format. That goes beyond Excel,
   whose own `~$` file is documented to survive a crash, and while a save writes, LibreOffice may open the log
-  read-only without our name, as it reads its native lock without delete sharing. On a network share the files of a
-  crashed PC go when the server drops its session. A released file that an antivirus scanner or indexer still has
+  read-only without our name, as it reads its native lock without delete sharing. On a network share the release of a
+  crashed PC's files depends on the server dropping that PC's session, and its timing is not measured. A released file that an antivirus scanner or indexer still has
   open stays briefly pending deletion: a save that meets it is busy and retries. A lock file rewritten in place
-  while we hold it is removed with ours at release (one replaced by rename is left). On Linux a hard crash leaves the
+  while we hold it is removed with ours at release. On Windows a rename over a held lock file is refused unless the
+  renaming program uses POSIX rename semantics, in which case the close leaves the new file (not tested). On Linux a hard crash leaves the
   lock files until the next save or restore of that log adopts and releases them, as LibreOffice does.
   Before it writes, a save, and the update of an XLS or XLSB log, opens the workbook for writing and closes it at
   once, as a second Excel is refused: only a sharing violation (EBUSY) is busy, named only by a lock file, and

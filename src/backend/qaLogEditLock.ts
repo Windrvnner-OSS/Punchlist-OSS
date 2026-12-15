@@ -181,6 +181,16 @@ function takeLockFile(o: EditLockOptions, lockPath: string, bytes: Buffer): Held
 const noteForeign = (lockPath: string) =>
   noted(new Error(`The lock file ${lockPath} is not ours, so it was left untouched`), 'releasing a lock');
 
+/** #2451: A held lock file that no longer reads as ours: it is not removed by name, but our close may remove it. */
+const noteForeignHeld = (lockPath: string) =>
+  noted(
+    new Error(
+      `The lock file ${lockPath} is not ours, so it was not removed by name; `
+      + 'closing our handle on it removes it when it is the file we created',
+    ),
+    'releasing a lock',
+  );
+
 /**
  * #2451: Remove a lock file when it is ours by what it says, as LibreOffice's RemoveFile: read, test, unlink. Like
  * LibreOffice's, this is not atomic. Any other file is left and noted; nothing here throws.
@@ -201,9 +211,10 @@ function removeIfOurs(identity: LockIdentity, lockPath: string): void {
 
 /**
  * #2451: Give up one lock file of a claim. One held open (Windows) is closed and the OS removes it; it is never
- * unlinked by name. Its check by content stays: a file that replaced ours by rename is another file, which the close
- * leaves untouched, and it is noted. A file rewritten in place is still the one we hold, so the close removes it (a
- * known limit). An adopted leftover is removed by `removeIfOurs`.
+ * unlinked by name. Its check by content stays and only writes a note. Windows refuses a rename over a held file
+ * unless the renaming program uses POSIX rename semantics (not tested), where the close leaves the new file. A file
+ * rewritten in place is still the one we hold, so the close removes it (a known limit). An adopted leftover is
+ * removed by `removeIfOurs`.
  */
 function letGo(identity: LockIdentity, held: HeldLockFile): void {
   if (held.fd === undefined) {
@@ -211,7 +222,7 @@ function letGo(identity: LockIdentity, held: HeldLockFile): void {
     return;
   }
   const found = readLockFile(held.path, MAX_OWNER_READ);
-  if (found && !ownLock(identity, held.path, found)) noteForeign(held.path);
+  if (found && !ownLock(identity, held.path, found)) noteForeignHeld(held.path);
   closeHeldLockFile(held.fd, held.path);
 }
 
