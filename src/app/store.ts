@@ -600,7 +600,7 @@ export class Store {
     this.scheduleRefreshesAfterCommit(plan, receipt.operation);
     this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId, opts.onEffect);
-    if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
+    if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders, plan.autoRun);
     this.track(this.pruneJournal());
   }
 

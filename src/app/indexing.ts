@@ -12,7 +12,7 @@ import { settled } from './settled';
 import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
-import { endFirstIndex, oweAfterFirstIndex } from './autoRun';
+import { chooseAutoRun, endFirstIndex, oweAfterFirstIndex } from './autoRun';
 import { windowsPath } from '../domain/sheets';
 import { handledFiles, type Deal, type Folder } from '../domain/model';
 import type { State } from './state';
@@ -92,7 +92,7 @@ const stalled = (store: Store, dealId: string, on: boolean) => store.activity(({
 }));
 
 /** A re-added folder can return to its old row, so select the committed paths by identity. */
-export function indexCommittedFolders(store: Store, dealId: string, paths: string[]) {
+export function indexCommittedFolders(store: Store, dealId: string, paths: string[], autoRun?: boolean) {
   const deal = store.get().deals[dealId];
   if (!deal) return;
   const folders = new Map(deal.folders.map((folder) => [windowsPath(folder.path), folder]));
@@ -101,7 +101,9 @@ export function indexCommittedFolders(store: Store, dealId: string, paths: strin
     return folder ? [folder] : [];
   });
   // #2009: an index run outlives the request that committed the folders; the host's drain waits for its start
-  if (requested.length) void store.track(store.detached(() => startIndexing(store, dealId, requested)));
+  if (!requested.length) return;
+  chooseAutoRun(store, dealId, autoRun);
+  void store.track(store.detached(() => startIndexing(store, dealId, requested)));
 }
 
 /**

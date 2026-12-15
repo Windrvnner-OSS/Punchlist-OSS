@@ -89,14 +89,14 @@ export async function prepareHostedCreation(store: Store, input: HostedCreation,
 }
 
 export async function prepareHostedFolderAddition(
-  store: Store, input: { dealId: string; folders: TypedFolders }, submissionId?: string,
+  store: Store, input: { dealId: string; folders: TypedFolders; autoRun?: boolean }, submissionId?: string,
 ) {
-  const { dealId } = input;
+  const { dealId, autoRun } = input;
   const prepared = await prepareTypedFolders(store, input.folders, dealId);
   if (!prepared.ok) return prepared;
   const { folders, room } = prepared.value;
   return prepareGuardedCommand(store, {
-    command: AddFolders, input: { dealId, folders, indexHere: true }, submissionId,
+    command: AddFolders, input: { dealId, folders, indexHere: true, autoRun }, submissionId,
     observe: (state) => withDeal(state, dealId, (deal) => {
       const observed = dealObservation(state, deal);
       const twin = room && state.deals[room.dealId];

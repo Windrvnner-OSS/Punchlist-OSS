@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import { dealMissing, defineAction } from '../action';
+import { AutoRunInput } from '../autoRunInput';
 import { freshenOutcome } from '../folderWatch';
 import { waitUnlessStopped } from '../../backend/stopped';
 
@@ -18,12 +19,13 @@ export const LookForNewDocuments = defineAction({
   stoppable: true,
   input: z.object({
     dealId: z.string().min(1).describe('The deal whose folders to look at'),
+    autoRun: AutoRunInput,
   }),
   run: async (store, input): Promise<Result<{ outcome: Looked }>> => {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
     // #2009: a stop ends the caller's wait; the look goes on for anyone who joined it
-    const look = freshenOutcome(store, input.dealId, { byCommand: true });
+    const look = freshenOutcome(store, input.dealId, { byCommand: true, declined: input.autoRun === false });
     const looked = await waitUnlessStopped(look.then((outcome) => ok(outcome)));
     if (!looked.ok) return looked;
     const outcome = looked.value;
