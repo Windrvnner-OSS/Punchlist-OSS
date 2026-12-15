@@ -144,8 +144,10 @@ function historyDrafts(family: Family) {
   const drafts = new Map(family.drafts.map((draft) => [draft.docId, draft]));
   return family.versions.flatMap((version) => {
     const members = version.renditions.map((id) => drafts.get(id)).filter((draft) => draft !== undefined);
-    const draft = members.find(({ docId }) => docId === family.selectedDocId)
-      ?? members.find(({ gone }) => !gone) ?? members[0];
+    // #1801: A missing chosen rendition shows its live sibling, and shows itself only when none is live.
+    const draft = members.find(({ docId, gone }) => docId === family.selectedDocId && !gone)
+      ?? members.find(({ gone }) => !gone)
+      ?? members.find(({ docId }) => docId === family.selectedDocId) ?? members[0];
     return draft ? [{
       draft,
       renditionIds: version.renditions,
