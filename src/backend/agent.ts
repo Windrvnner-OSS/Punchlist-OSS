@@ -9,6 +9,8 @@
  *
  * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
+ * A turn is one model reply and may carry several tool calls (agentCalls.ts): every call runs, the ones that write
+ * shared run state one at a time in call order, the others side by side, and results go back in call order.
  * Tools are called natively by default, stepping down to JSON blocks in the reply, with the same
  * evidence checks in each mode.
  */
