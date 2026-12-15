@@ -16,6 +16,7 @@ import {
   type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
+import { whoHasOpen } from './qaLogOfficeLock';
 import { decodeText } from '../domain/textEncoding';
 import { firstExcelEscapedCharacter } from '../domain/cellText';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
@@ -284,11 +285,11 @@ function publishAsWorkbook(o: LogFileOptions, req: LogSaveRequest, bytes: Uint8A
 
 async function verifyAndPublishWorkbook(
   o: LogFileOptions, sheets: LogSheets, { req, work }: WorkbookSave,
-  before: Sheet[], edited: Sheet[], sheet: string, bytes: Uint8Array,
+  before: Sheet[], readBackOf: (read: Sheet[]) => Sheet[], sheet: string, bytes: Uint8Array,
 ) {
   const out = path.join(work, 'out.xlsx');
   fs.writeFileSync(out, bytes);
-  const readBack = withVerifiedEscapes(await sheets(out, true), edited);
+  const readBack = readBackOf(await sheets(out, true));
   const wrong = writtenAsMeant(before, readBack, sheet, req.steps);
   if (wrong) {
     return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
@@ -315,7 +316,8 @@ async function saveCsvAsWorkbook(
   const sheet = findSheet(edited, req.sheet, ({ name }) => name)!;
   const written = await libreOfficeSheets(conv).write(sheet.name, sheet.grid);
   if (!written.ok) return written;
-  return verifyAndPublishWorkbook(o, sheets, save, before, edited, sheet.name, written.value.bytes);
+  const asWritten = (read: Sheet[]) => withVerifiedEscapes(read, edited);
+  return verifyAndPublishWorkbook(o, sheets, save, before, asWritten, sheet.name, written.value.bytes);
 }
 
 function resolveLogSheet(before: Sheet[] | undefined, sheet: string): string {
@@ -327,6 +329,9 @@ async function saveLegacyAsWorkbook(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
 ) {
   const { req, base, work } = save;
+  // An .xls open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it yet.
+  const by = whoHasOpen(req.folder, req.file);
+  if (by !== null) return ok({ status: 'later' as const, ...(by ? { by } : {}) });
   if (!conv.previewWorkbook) throw new Error('The converter cannot re-export the log as an Excel workbook');
   const before = await sheets(base, true);
   const sheet = resolveLogSheet(before, req.sheet);
@@ -337,7 +342,8 @@ async function saveLegacyAsWorkbook(
   if (!directXlsx('.xlsx', workbook)) throw new Error('The converted log is not an Excel workbook');
   fs.writeFileSync(converted, workbook);
   const bytes = await editLog(conv, converted, sheet, req.steps);
-  return verifyAndPublishWorkbook(o, sheets, save, before, edited, sheet, bytes);
+  // The converted cells are compared as they read, with no escaped text taken as written: nothing was checked.
+  return verifyAndPublishWorkbook(o, sheets, save, before, (read) => read, sheet, bytes);
 }
 
 async function saveQaLog(

@@ -116,6 +116,15 @@ describe.skipIf(!hasOffice)('an .xls log updated as a workbook', () => {
     expect(names(folder)).toEqual(['Log.xls']);
   }, processTimeout);
 
+  it('answers later and writes nothing while the .xls is open in Excel', async () => {
+    const { folder, file } = await xlsLog();
+    fs.writeFileSync(path.join(folder, `~$${file}`), '');
+    const saved = await nodeQaLogs({ convert: converter })
+      .save({ ...where(folder, file), sheet: 'Q&A log', steps: [step(1, 2, 'x')], stamp: stampOf(folder, file) });
+    expect(saved).toMatchObject({ ok: true, value: { status: 'later' } });
+    expect(names(folder)).toEqual([file]);
+  }, processTimeout);
+
   it('answers later and writes nothing when the .xls changed since the stamp', async () => {
     const { folder, file } = await xlsLog();
     const stamp = stampOf(folder, file);
@@ -176,5 +185,23 @@ describe.skipIf(!hasOffice)('an .xlsb log updated as a workbook', () => {
     const sheets = await converter.sheets!(path.join(folder, 'Log.xlsx'));
     expect(sheets.map((sheet) => sheet.name)).toEqual(['Notes', 'Q&A log']);
     expect(sheets[1].grid[1]).toEqual(['1', 'Edited']);
+  }, processTimeout);
+});
+
+describe.skipIf(!hasOffice)('an .xls log holding a line break in a cell', () => {
+  it('keeps the line break exactly in the workbook', async () => {
+    const folder = newFolder();
+    const csv = path.join(folder, 'S.csv');
+    fs.writeFileSync(csv, 'No.,Question\r\n1,"Two\r\nlines"\r\n2,B\r\n');
+    runSyncOutput(soffice, [
+      `-env:UserInstallation=file://${folder}/p`, '--headless', '--convert-to', 'xls', '--outdir', folder, csv,
+    ], { stdio: 'ignore', timeout: processTimeout });
+    const xls = path.join(folder, 'S.xls');
+    const saved = await nodeQaLogs({ convert: converter })
+      .save({ ...where(folder, 'S.xls'), sheet: 'S', steps: [step(2, 1, 'x')], stamp: stampOf(folder, 'S.xls') });
+    expect(saved).toMatchObject({ ok: true, value: { status: 'written', file: 'S.xlsx' } });
+    const sheets = await converter.sheets!(path.join(folder, 'S.xlsx'), false, false, true);
+    expect(sheets[0].grid).toEqual([['No.', 'Question'], ['1', 'Two\nlines'], ['2', 'x']]);
+    expect(fs.existsSync(xls)).toBe(true);
   }, processTimeout);
 });
