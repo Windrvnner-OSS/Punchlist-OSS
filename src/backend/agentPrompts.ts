@@ -61,9 +61,12 @@ const CITE_RULE = 'Cite only documents listed under "Documents opened so far", b
   + 'Each source names its document, page or cell, and a verbatim quote.';
 const SEARCH_HELP = 'Use search when you need evidence from the deal. Describe what you want to find. '
   + 'A helper reads a page of ranked documents and returns passages with document and page. '
-  + '"findings" and "qa" search the deal’s findings and its questions and responses. '
+  + '"findings" and "qa" search the deal’s findings and its questions and responses; "chat" searches the earlier '
+  + 'messages of this conversation, which are not all shown to you. '
   + 'Use read for a known document id or path. Try different wording when a search finds nothing useful. '
   + 'Results come a page at a time: give "page" for the next one.';
+/** what a search can be of; "chat" is the conversation's own earlier messages, and is never part of "all" */
+const SEARCH_TARGETS = ['documents', 'findings', 'qa', 'chat', 'all'];
 const readHelp = (width: number, workbooks: boolean) =>
   `Have up to ${width} documents attached to your next turn, by id or by path, so `
   + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.'
@@ -89,8 +92,8 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
 export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true) => [
   `${ROLE} Each turn, reply with JSON and nothing else: one of these objects, or a list of the tool calls below, `
     + 'which all run together. Send the answer on its own.',
-  '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
-    + '"page": 1, "notes": "what you have learned so far, with document and page"}',
+  `{"tool": "search", "what": ${SEARCH_TARGETS.map((what) => `"${what}"`).join(' | ')}, `
+    + '"query": "what you want to find", "page": 1, "notes": "what you have learned so far, with document and page"}',
   `  ${SEARCH_HELP}`,
   '{"tool": "read", "docs": ["a document\'s id", "or its path"], "notes": "…"}',
   `  ${readHelp(width, workbooks)}`,
@@ -187,7 +190,7 @@ export const toolSpecs = (width: number, adding = false, idsOnly = false, workbo
     parameters: {
       type: 'object',
       properties: {
-        what: { type: 'string', enum: ['documents', 'findings', 'qa', 'all'] },
+        what: { type: 'string', enum: SEARCH_TARGETS },
         query: text('What you want to find.'),
         page: { type: 'integer', minimum: 1, description: 'Which page of the results: 1 if left out.' },
         notes,

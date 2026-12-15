@@ -5,7 +5,7 @@ import { directWorkbookReader, storable } from './modelDocuments';
 import type { ModelUpload } from './service';
 import type { Converter } from './convert';
 
-export type InlineDocument = { name: string; type: string; data: string; transcript?: boolean };
+export type InlineDocument = { name: string; type: string; data: string };
 
 export function inlineDocuments(convert?: Converter) {
   const files = new Map<string, InlineDocument>();
@@ -15,7 +15,7 @@ export function inlineDocuments(convert?: Converter) {
       const { bytes, type } = await storable(file, convert, true);
       const data = Buffer.from(bytes).toString(type === 'application/pdf' ? 'base64' : 'utf8');
       const id = `inline_${randomUUID()}`;
-      files.set(id, { name: file.name.replace(/[\\/]/g, '_'), type, data, transcript: file.transcript });
+      files.set(id, { name: file.name.replace(/[\\/]/g, '_'), type, data });
       return id;
     },
     textSize(ids: readonly string[], render: (file: InlineDocument) => string) {

@@ -92,7 +92,8 @@ test('serializes answers in one chat and includes the first reply in the next re
     release();
     await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(2));
     expect(answer.mock.calls[1][0].history).toEqual([
-      { role: 'me', text: 'First question.' }, { role: 'ai', text: 'First reply.' },
+      { id: expect.any(String), role: 'me', text: 'First question.' },
+      { id: expect.any(String), role: 'ai', text: 'First reply.' },
     ]);
   } finally {
     release();

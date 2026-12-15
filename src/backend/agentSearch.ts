@@ -9,6 +9,7 @@ import { noted } from '../ports/errorNotes';
 import { STOPPED_TOOL, stoppedBy } from './agentStop';
 import { int } from './lenient';
 import type { Source } from '../domain/model';
+import type { Earlier } from './service';
 import { asData, type ListedLine, listedEntries, mergedByHandle } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
 import { failureParts, failureText, resultError, type Failure } from '../domain/result';
@@ -29,6 +30,7 @@ const LABEL = {
   documents: 'documents',
   findings: 'findings',
   qa: 'Q&A',
+  chat: 'the earlier messages of this conversation',
   all: 'documents, findings and Q&A',
 } as const;
 export type What = keyof typeof LABEL;
@@ -92,10 +94,11 @@ const searchKind = {
   documents: searchDocuments,
   findings: searchFindings,
   qa: searchQuestions,
+  chat: searchChat,
 };
 
 async function searchKinds(run: AgentRun, asked: Asked, report: Report): Promise<void> {
-  if (asked.what !== 'all') return searchKind[asked.what](run, asked, report);
+  if (asked.what !== 'all') return searchKind[asked.what](run, asked, report);   // "all" leaves out the chat
   await searchAll(run, asked, report);
 }
 
@@ -264,6 +267,47 @@ async function searchFindings(run: AgentRun, asked: Asked, report: Report): Prom
   report.said.push(missed.length === deals.length
     ? 'findings could not be read'
     : `${shown.items.length} ${noun(shown.items.length, 'finding')}${some}`);
+}
+
+/**
+ * The conversation's earlier messages ranked by the query's words, a page of them as the chat agent's records are; the
+ * chat's own earlier replies are model text, so the listing is data. The whole chat is searched, whatever of it the
+ * model was sent.
+ */
+async function searchChat(run: AgentRun, asked: Asked, report: Report): Promise<void> {
+  const earlier = run.question.earlier ?? [];
+  const found = rankRecords(earlier, asked.words, (message) => message.text, run.kit.recordWords);
+  // a message longer than a page comes in parts, in order, so that each page can be sent; none of its text is cut off
+  const ranked = found.flatMap((message) => inParts(message, run.pages.chars));
+  // as written, so that a pasted text can be recovered exactly
+  const line = (m: ChatPart) => `${m.role === 'me' ? 'Person' : 'Assistant'}${m.label}: ${m.text}`;
+  const shown = pageOfList(ranked, asked.page, run.pages.searchPage, run.pages.chars, line);
+  report.out.push(ranked.length
+    ? listed('Earlier messages', 'chat', asked, shown, line)
+    : noneFound('Earlier messages', 'no earlier message answers to these words', 0, 1));
+  report.said.push(`${shown.items.length} earlier ${noun(shown.items.length, 'message')}`);
+}
+
+type ChatPart = Earlier[number] & { label: string };
+
+/** a message as one record, or as parts of at most `bytes` UTF-8 bytes each, cut between characters */
+function inParts(message: Earlier[number], bytes: number): ChatPart[] {
+  if (Buffer.byteLength(message.text) <= bytes) return [{ ...message, label: '' }];
+  const texts: string[] = [];
+  let part = '';
+  let used = 0;
+  for (const char of message.text) {
+    const size = Buffer.byteLength(char);
+    if (used + size > bytes) {
+      texts.push(part);
+      part = '';
+      used = 0;
+    }
+    part += char;
+    used += size;
+  }
+  texts.push(part);
+  return texts.map((text, i) => ({ ...message, text, label: ` (part ${i + 1} of ${texts.length})` }));
 }
 
 /** the deal's questions ranked by the query's words over their full rows, a page of them, each row in full */

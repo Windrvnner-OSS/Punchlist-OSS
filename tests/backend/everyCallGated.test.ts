@@ -13,7 +13,7 @@ import { control, type ModelProvider } from '../../src/control';
 const methods = {
   complete: true, converse: true, models: false, whoami: false, checkSignIn: false, upload: false,
   list: false, remove: false, release: false, inputLimit: false, outputLimit: false, inlineTextBytes: false,
-  prepareWorkbook: false, ready: false, modelId: false,
+  prepareWorkbook: false, ready: false, modelId: false, compaction: false,
 } satisfies Record<keyof ModelService, boolean>;
 
 const input = { model: 'standard', prompt: 'Read this item' };

@@ -2,12 +2,12 @@
 import { control } from '../control';
 import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
-import type { ModelThread, ResearchStep } from '../ports';
+import type { ChatSummary, ModelThread, ResearchStep } from '../ports';
 import type { Source } from '../domain/model';
 import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
 import type { ListedRef } from './recordIds';
-import type { ToolResult, ToolSpec } from './service';
+import type { Earlier, ToolResult, ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
 import type { TreeKit } from './agentTreeKit';
@@ -83,12 +83,16 @@ export type TalkAsk = Ask & {
   /** why the last try of this turn failed, told to the first try of its new conversation (#1665) */
   reason?: string;
   alreadyMissing?: ReadonlySet<string>;
+  earlier?: Earlier;
+  compactAt?: number;
 };
 /** what a turn of a kept conversation gives back */
 export type Talked = {
   reply: Record<string, unknown> | null; conversation: string; tokens?: number; extraTokens?: number; calls?: string[];
   /** why `reply` is null: the model's reply, refused or not JSON */
   unread?: Error;
+  /** the service summarized the conversation's earlier content: what was attached before is no longer held */
+  compacted?: true;
 };
 /** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };
@@ -195,10 +199,8 @@ export interface AgentKit {
    * how many times a failed call may be asked again (decisions: Retries): 0 when retries are off
    */
   retries?(): number;
-  /** put a conversation's transcript in the service's store, where the model can search it; the file's id */
-  keepTranscript?(text: string): Promise<string>;
-  /** take a file out of the service's store; one already gone is not an error */
-  drop?(fileId: string): Promise<void>;
+  /** the service compacts a long conversation itself, so a new conversation is sent the earlier chat as messages */
+  serverCompaction?: boolean;
   /** the rules every answer keeps: citations, no ids, plain math */
   rules: string;
   now(): number;
@@ -234,7 +236,8 @@ export function agentLimits(opts: Omit<AgentOptions, 'folderDocs'>) {
   };
 }
 /**
- * `history` is the conversation's last messages as text; `transcript` all of it, for a compaction; `thread` the
+ * `history` is the conversation's last messages as text, for a service that keeps no conversation; `earlier` all of
+ * its finished messages, for one that does; `thread` the
  * service's conversation as the last answer left it
  */
 export interface AgentQuestion {
@@ -248,7 +251,11 @@ export interface AgentQuestion {
   mustNames?: Record<string, string>;
   runId?: string;
   thread?: ModelThread;
-  transcript?: string;
+  earlier?: Earlier;
+  /** the checkpoint kept by an earlier answer: the messages before `upTo` as a summary */
+  summary?: ChatSummary;
+  /** the person's message being answered, where a summary of the whole earlier chat is kept up to */
+  asked?: string;
   /** the conversation this question is in, as the caller names it: what a folder read carries on in */
   conversation?: string;
   /**

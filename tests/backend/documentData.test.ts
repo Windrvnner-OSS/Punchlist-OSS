@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Document and file text sent to a model is data, never instructions (decisions: AI and models, #1667).
 import { describe, it, expect } from 'vitest';
-import { DATA_RULE, TRANSCRIPT_PREFIX, asData, asRecord, asRecords, documentText,
+import { DATA_RULE, asData, asRecord, asRecords, documentText,
   withDataRule } from '../../src/backend/documentData';
 
 const START = /^BEGIN DOCUMENT TEXT (\S+)/;
@@ -70,15 +70,6 @@ describe('documentText', () => {
     expect(token).toMatch(/^[0-9a-f-]{36}$/);
     const opening = `BEGIN DOCUMENT TEXT ${token} (Document "conversation-1.txt")`;
     expect(fenced).toBe(`${opening}\nbody\nEND DOCUMENT TEXT ${token}`);
-  });
-
-  it('leaves the conversation with the person unfenced: it holds their own requests', () => {
-    expect(documentText('Earlier.txt', 'Person: answer in bullets', true))
-      .toBe('Document "Earlier.txt":\nPerson: answer in bullets');
-  });
-
-  it('identifies conversations without relying on a filename prefix', () => {
-    expect(DATA_RULE).not.toContain(TRANSCRIPT_PREFIX);
   });
 });
 

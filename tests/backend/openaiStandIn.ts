@@ -17,6 +17,8 @@ export type Reply = {
   refusal?: string;
   down?: boolean;
   call?: { name: string; args: Record<string, unknown> };
+  /** the server compacted the conversation on this reply: its output carries a compaction item */
+  compacts?: boolean;
 };
 /** what a reply is chosen from: the whole conversation as text (system, user turns and tool results), its files' text, whether tools were offered */
 const responseTokens = (reply: Reply, input: number) => {
@@ -111,7 +113,11 @@ export function fakeServer(o: FakeOptions = {}) {
       const r = pick({ system, said, files: attachedText, tools: !!b.tools });
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
       const id = `resp_${++n}`; const call = r.call ? { type: 'function_call', call_id: `call_${++n}`, name: r.call.name, arguments: JSON.stringify(r.call.args) } : null;
-      const output = call ? [call] : [{ type: 'message', role: 'assistant', content: r.refusal ? [{ type: 'refusal', refusal: r.refusal }] : [{ type: 'output_text', text: r.text ?? 'ok' }] }];
+      const compaction = r.compacts ? [{ type: 'compaction', id: 'cmp_1', encrypted_content: 'opaque' }] : [];
+      const content = r.refusal
+        ? [{ type: 'refusal', refusal: r.refusal }]
+        : [{ type: 'output_text', text: r.text ?? 'ok' }];
+      const output = call ? [call] : [...compaction, { type: 'message', role: 'assistant', content }];
       if (b.store) responses.set(id, { history: [...history, ...output], calls: call ? [call.call_id] : [] });
       const reason = r.finish === 'length' ? 'max_output_tokens' : 'content_filter';
       return json({

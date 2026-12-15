@@ -239,10 +239,29 @@ Whole PDFs and files passed by provider file ID go in dedicated attachment parts
 the system rule identifies their contents as data. Names and paths in document listings label sources for citation
 and navigation. The rule treats those labels as data too.
 
-The compacted conversation retains the person's requests. `keepTranscript` explicitly marks the upload for inline
-connectors, and the request identifies the last attachment as the transcript. The rule applies the exception to the
-person's requests in that transcript. Earlier assistant replies are fenced because they can repeat source text.
-Filenames convey no transcript provenance.
+A service with `compaction: 'server'` is sent the chat's earlier messages as separate messages (`earlier`) and
+compacts a long chat itself: the Claude API, Bedrock and Claude on Google Cloud through `context_management`
+(`claudeCompaction.ts`; Bedrock takes the beta in the body, Google Cloud in the `anthropic-beta` header), and the
+Responses API through `compact_threshold` (`responsesCompaction.ts`). The edit rides on every request
+(on the Claude API only for a model the model list says takes it)
+from the first turn, with the app's threshold for the model as its trigger (at most the input limit, and for
+Claude at least `LOWEST_TRIGGER`, the API's 50,000-token floor).
+The app keeps such a conversation until the input limit, so the service gets the request that makes it compact.
+A reply holding a compaction block replaces the messages before it in the next request, as the API documents; a
+block with no summary is ignored and those messages stay.
+Other services are sent the text in the prompt, shortened first when the chat does not fit
+`limits.compactAt` with the question and instructions, as Codex compacts (`codex-rs/core/src/compact.rs`): the fast
+model summarizes the whole chat, the earlier summary among it, and what is sent is the person's own most recent
+messages as written, up to `limits.chatKeepTokens` (the message that does not fit is cut in the middle to what is
+left), followed by the summary (`chatSummary.ts`,
+`KeptConversation.planEarlier`). A server route is shortened the same way when the chat passes
+`limits.compactShare` of the input limit, or when the request would not otherwise fit the input. The summary is
+saved on the answer as a checkpoint (`summary`: text and the id of the question it was made for), as Open WebUI
+keeps its own, and the next question applies it. A summary request the service refuses as too long is asked again
+without its oldest message. A request that is still too large after that is refused.
+A Claude request holds at most 1,999 earlier messages, the Bedrock request limit less the new question.
+Earlier assistant replies are fenced because they can repeat source text. The search tool's `chat` target is always
+offered and searches the whole saved chat.
 
 When new documents arrive, the fast model checks which findings and settled items they could affect. Each part sends
 its target lists first as a shared prefix, followed by the arrivals and question.
