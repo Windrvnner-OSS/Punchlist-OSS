@@ -34,6 +34,8 @@ export function joinSections({ preamble, sections }: Sections): string {
 
 /** A body ends its last line, so the next heading starts on a line of its own. */
 const closed = (body: string, eol = '\n') => (/[\r\n]$/.test(body) ? body : `${body}${eol}`);
+/** A repeat is judged by its lines, so a reply in LF matches a topic in CRLF. */
+const lineBreaksAlike = (left: string, right: string) => left.replace(/\r\n/g, '\n') === right.replace(/\r\n/g, '\n');
 const refuse = (reason: string): SectionResult => ({ ok: false, reason });
 const startsSection = (body: string) => memoryLines(body).some((line, at) => at % 2 === 0 && HEADING.test(line));
 
@@ -97,7 +99,7 @@ export function addSection(text: string, heading: string, body: string): Section
   const matches = parts.sections.filter((one) => one.heading === heading);
   if (matches.length > 1) return refuse(`More than one section is headed "${heading}"`);
   const [held] = matches;
-  const repeat = held && held.text === closed(body, held.eol || '\n');
+  const repeat = held && lineBreaksAlike(held.text, closed(body, held.eol || '\n'));
   if (held) return repeat ? { ok: true, text } : refuse(`A section "${heading}" exists`);
   const last = parts.sections.at(-1);
   const eol = last?.eol || '\n';

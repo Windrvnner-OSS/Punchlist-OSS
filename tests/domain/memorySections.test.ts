@@ -86,6 +86,11 @@ describe('memory sections', () => {
     });
   });
 
+  it('skips a repeat whose text differs only in line endings from a CRLF topic', () => {
+    const text = '## C\r\nz\r\n';
+    expect(addSection(text, 'C', 'z\n')).toEqual({ ok: true, text });
+  });
+
   it('refuses an exact repeat when the heading is held by more than one section', () => {
     expect(addSection('## A\nx\n## A\ny\n', 'A', 'x\n')).toMatchObject({ ok: false });
   });
