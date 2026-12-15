@@ -10,11 +10,15 @@ import { planServer, signedIn } from './chatgptStandIn';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const open = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) =>
-  openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
+  openAiService({
+    base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1,
+    ...more,
+  });
 
 describe('the reasoning effort setting', () => {
   it('is blank by default for every tier', () => {
-    expect([control.models.fastEffort, control.models.standardEffort, control.models.thoroughEffort]).toEqual(['', '', '']);
+    const { fastEffort, standardEffort, thoroughEffort } = control.models;
+    expect([fastEffort, standardEffort, thoroughEffort]).toEqual(['', '', '']);
   });
 
   it('sends no reasoning field on either API when the tier has none', async () => {
@@ -46,7 +50,8 @@ describe('the reasoning effort setting', () => {
   it('sends it on the ChatGPT account route too', async () => {
     const server = planServer([{ text: 'a' }]);
     const s = openAiService({
-      base: 'https://plan.example.test/v1', key: signedIn(), models: { fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' },
+      base: 'https://plan.example.test/v1', key: signedIn(),
+      models: { fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' },
       fetch: server.fetch, route: 'chatgpt', maxRetries: 1, retryMs: 1, efforts: { standard: 'low' },
     });
     await s.complete({ model: 'standard', prompt: 'x' });
@@ -69,8 +74,12 @@ describe('the reasoning effort setting', () => {
 
   it('is forwarded from the control file to the service, on a conversation turn too', async () => {
     const api = fakeServer({ replies: [{ text: 'a' }] });
-    const models = { ...control.models, service: 'openai' as const, address: 'https://models.example/v1', standard: 'mid', standardEffort: 'high' };
-    const { service } = modelService({ config: { ...control, models }, fetch: api.fetch, token: tokenHolder({ token: 'k', details: { kind: 'apiKey' } }) });
+    const models = {
+      ...control.models, service: 'openai' as const, address: 'https://models.example/v1',
+      standard: 'mid', standardEffort: 'high',
+    };
+    const token = tokenHolder({ token: 'k', details: { kind: 'apiKey' } });
+    const { service } = modelService({ config: { ...control, models }, fetch: api.fetch, token });
     await service.converse!({ model: 'mid', prompt: 'hi' });
     expect(api.sent[0].body.reasoning).toEqual({ effort: 'high' });
   });
