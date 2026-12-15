@@ -125,6 +125,7 @@ async function requestReply(
     message: prompt.text,
     history: prior.filter((m) => m.state === 'done').map((m) => ({ id: m.id, role: m.role, text: historyText(m) })),
     ...(summary ? { summary } : {}),
+    asked: prompt.id,
     attachments, model: tier, runId, conversation: key,
     // the model service's conversation, as the last answer left it, is carried on
     ...(modelThread ? { thread: modelThread } : {}),

@@ -973,10 +973,10 @@ describe('a kept conversation', () => {
       const history = longChat();
       val(await s.ai.answer(ask('And the last one?', { history })));
       const summaries = s.calls.filter(isSummary);
-      expect(summaries).toHaveLength(1);
-      expect(summaries[0].model).toBe('fast');
+      expect(summaries.length).toBeGreaterThan(0);
+      expect(summaries.every((c) => c.model === 'fast')).toBe(true);
       expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
-      expect(s.turns[0].prompt).toContain('Earlier talk, part 1.');
+      expect(s.turns[0].prompt).toContain(`Earlier talk, part ${summaries.length}.`);
       expect(s.turns[0].prompt).toContain('Question number 1000 about the facility?');
       expect(s.turns[0].prompt).not.toContain('Question number 1 about the facility?');
       expect(history).toHaveLength(2000);
@@ -1051,6 +1051,24 @@ describe('a kept conversation', () => {
         expect(s.turns[0].prompt).not.toContain('Stale.');
         expect(s.turns[0].prompt).toContain('Question number 1 about the facility?');
       });
+    });
+
+    it('summarizes again, folding the summary in, when the share kept as written is itself too large', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const wide = said(Array.from({ length: 1000 }, (_, i) => `${'Clause detail about the facility. '.repeat(60)}${i}?`));
+      const history = wide.map((m, i) => ({ ...m, id: `w${i}` }));
+      const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'w-now' })));
+      expect(s.calls.filter(isSummary).length).toBeGreaterThan(1);
+      expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
+      expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\.$/);
+    });
+
+    it('keeps a checkpoint on the question when the whole earlier chat was summarized', async () => {
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const huge = `${'The lenders step in when the facility defaults. '.repeat(1200)}?`;
+      const history = [{ role: 'me' as const, text: huge, id: 'q1' }, { role: 'ai' as const, text: 'Noted.', id: 'a1' }];
+      const answered = val(await s.ai.answer(ask('And then?', { history, asked: 'q2' })));
+      expect(answered.summary).toEqual({ text: 'Earlier talk, part 1.', upTo: 'q2' });
     });
 
     it('sends a short chat as it is, with no summary call', async () => {

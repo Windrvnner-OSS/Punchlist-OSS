@@ -70,6 +70,8 @@ export interface AiService extends AiRuns {
     history: { role: 'me' | 'ai'; text: string; id?: string }[];
     /** the checkpoint the last answer kept for a long chat: its older messages as a summary */
     summary?: ChatSummary;
+    /** the person's message being answered: a summary of the whole earlier chat is kept up to it */
+    asked?: string;
     model: string;
     attachments?: DocumentRef[];
     runId?: string;

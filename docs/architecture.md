@@ -251,7 +251,7 @@ Other services are sent the text in the prompt, shortened first when the chat do
 `limits.chatKeepPercent` of the chat is kept as written (`chatSummary.ts`, `KeptConversation.planEarlier`). A server
 route is shortened the same way when the chat passes `limits.compactShare` of the input limit. The summary is
 saved on the answer as a checkpoint (`summary`: text and the id of the first message kept), and the next question
-applies it and folds it into a new one, as Open WebUI does; the kept share follows its default of 40 percent.
+applies it and folds it into a new one, as Open WebUI does; when the share kept as written is still too large, the summary is folded again, and a summary of the whole earlier chat is kept up to the question asked; the kept share follows its default of 40 percent.
 Earlier assistant replies are fenced because they can repeat source text. The search tool's `chat` target is always
 offered and searches the whole saved chat.
 

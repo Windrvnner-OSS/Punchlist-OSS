@@ -226,15 +226,21 @@ export class KeptConversation {
     const room = (kit.serverCompaction
       ? (this.inputLimit * control.limits.compactShare) / 100
       : this.compactAt(question.model)) - (this.fixedTokens(turn, system) - size);
-    const { older, recent } = splitEarlier(base, control.limits.chatKeepPercent);
-    if (size <= room || !older.length) {
-      this.planned = base;
-      return;
+    const fits = (entries: Earlier) => estimateTokens(answerHistory(entries)) <= room;
+    let current = base;
+    let text: string | undefined;
+    // Open WebUI folds the summary into the next one when the share it keeps still does not fit; the same here, in one go
+    while (!fits(current) && current.length > 1) {
+      const { older, recent } = splitEarlier(current, control.limits.chatKeepPercent);
+      // after the first pass the summary leads the chat: it alone is nothing more to fold in
+      if (older.length <= (text ? 1 : 0)) break;
+      text = await summarizeOlder(kit, older);
+      current = [{ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` }, ...recent];
     }
-    const text = await summarizeOlder(kit, older);
-    this.planned = [{ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` }, ...recent];
-    const upTo = recent[0]?.id;
-    if (upTo) this.made = { text, upTo };
+    this.planned = current;
+    // the checkpoint is the first message kept as written, or the question when the whole earlier chat is summarized
+    const upTo = current[1]?.id ?? question.asked;
+    if (text && upTo) this.made = { text, upTo };
   }
 
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */

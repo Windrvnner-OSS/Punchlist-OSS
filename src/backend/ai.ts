@@ -2834,6 +2834,7 @@ export function nodeAi(o: AiOptions) {
       ...(pasted ? { pasted } : {}),
       ...(o.service.converse && input.history.length ? { earlier: input.history } : {}),
       ...(o.service.converse && input.summary ? { summary: input.summary } : {}),
+      ...(o.service.converse && input.asked ? { asked: input.asked } : {}),
     };
   }
   const briefs = new Map<string, { key: string; paragraphs: string[] }>();

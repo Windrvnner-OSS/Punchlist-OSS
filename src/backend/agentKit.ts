@@ -255,6 +255,8 @@ export interface AgentQuestion {
   earlier?: Earlier;
   /** the checkpoint kept by an earlier answer: the messages before `upTo` as a summary */
   summary?: ChatSummary;
+  /** the person's message being answered, where a summary of the whole earlier chat is kept up to */
+  asked?: string;
   /** the conversation this question is in, as the caller names it: what a folder read carries on in */
   conversation?: string;
   /**

@@ -47,6 +47,7 @@ export const Ask = defineAction({
     summary: chatSummarySchema
       .optional()
       .describe('The summary the last answer kept of a long chat’s older messages'),
+    asked: z.string().optional().describe('The id of the message being answered'),
     thread: modelThreadSchema.optional().describe('The model service’s conversation, as the last answer left it'),
   }),
   async run(store, input) {
