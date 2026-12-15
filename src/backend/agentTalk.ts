@@ -219,8 +219,9 @@ export class KeptConversation {
    */
   async planEarlier(turn: Turn, system: string): Promise<void> {
     const { kit, question } = this.run;
-    const base = this.stored();
-    if (this.planned || !base?.length) return;
+    // re-checked on every request, as Open WebUI splits on every request: a later read may leave the chat less room
+    const base = this.planned ?? this.stored();
+    if (!base?.length) return;
     // the chat shares the request with the instructions, the question and the documents, so it gets what they leave
     const size = estimateTokens(answerHistory(base));
     const room = (kit.serverCompaction

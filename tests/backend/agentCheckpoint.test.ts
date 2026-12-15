@@ -167,3 +167,25 @@ test('keeps the compaction failure itself when a refused request cannot be short
   expect(notes.join('\n')).toContain('shortening a refused chat request:');
   expect(notes.join('\n')).toContain('summary service refused');
 });
+
+test('summarizes a chat that fit on the first turn once a later read leaves it no room', async () => {
+  let asked = 0;
+  const kit = {
+    inputLimit: () => 180_000,
+    serverCompaction: true,
+    models: async () => ({ fast: 'fast' }),
+    askJson: async () => { asked += 1; return { summary: 'Earlier chat.' }; },
+    records: () => [],
+  } as unknown as AgentKit;
+  const chat = Array.from({ length: 80 }, (_, i) => ({
+    role: i % 2 ? ('ai' as const) : ('me' as const), text: `${'Clause detail about the facility. '.repeat(80)}${i}`,
+  }));
+  const { run, turn } = compactionRun(kit, 0);
+  (run.question as { earlier?: typeof chat }).earlier = chat;
+  const conversation = new KeptConversation(run, () => 180_000);
+  await conversation.fit(turn, '');
+  expect(asked).toBe(0);
+  const big: Turn = { ...turn, full: () => 'c'.repeat(150_000 * 3) };
+  await conversation.fit(big, '');
+  expect(asked).toBeGreaterThan(0);
+});
