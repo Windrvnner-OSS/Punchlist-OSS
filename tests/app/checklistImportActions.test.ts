@@ -41,7 +41,7 @@ describe('the checklist import actions in the catalog', () => {
   });
 });
 
-describe('the checklist import actions on a general list of 300 items and 3 deals', () => {
+describe('the checklist import actions on a general list of 2,000 items and 3 deals', () => {
   it('previews the items, the repeated ones and the lines left out, and writes nothing', async () => {
     const app = await firmApp();
     const before = operations(app.store);
@@ -234,7 +234,7 @@ describe('the checklist import apply refuses positions the preview did not retur
   });
 });
 
-describe('the checklist import undo on a general list of 300 items and 3 deals', () => {
+describe('the checklist import undo on a general list of 2,000 items and 3 deals', () => {
   /** The preview less the repeated rows, applied to the general list and every deal. */
   async function applied(app: Awaited<ReturnType<typeof firmApp>>) {
     const input = ApplyChecklistImport.input.parse({ ...(await previewed(app)), remove: repeated });
