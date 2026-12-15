@@ -45,28 +45,37 @@ async function seedPortfolio({ repo, store }: ReturnType<typeof make>) {
   expect(Object.keys(store.get().deals)).toHaveLength(300);
 }
 
-test('a single same-name twin has the same impact in the confirmation, terminal prompt, and JSON', async () => {
+test('a same-name twin has one impact in the confirmation and JSON, and the prompt labels it', async () => {
   await withPortfolio(async (session) => {
     const shown = resultValue(await session.dispatch({ name: 'CreateDeal', input }));
     if (shown.kind !== 'confirmation') throw new Error('Expected CreateDeal confirmation');
     const expected = {
       twin: {
         counterparty: 'North Capital',
+        newCounterparty: 'North Capital',
         createdAt,
+        structure: '',
+        newStructure: '',
+        sector: '',
+        newSector: '',
         technology: 'Solar PV',
         newTechnology: 'Wind',
         documentsMatched: null,
+        documentsInExistingRoom: null,
         documentsInNewFolders: null,
       },
     };
     const output: string[] = [];
     const client = { ...session, stageFile: async () => fail(invalid('No file to stage')) };
     await confirmHere(client, shown, Readable.from(['n\n']), { write: (text) => output.push(text) });
-    const impactLine = output.find((line) => line.startsWith('  Impact: '));
     const json = JSON.parse(render('add deals', null, ok(shown), 'json').text);
     expect(shown.impact).toEqual(expected);
-    expect(impactLine).toBeDefined();
-    expect(JSON.parse(impactLine!.slice('  Impact: '.length))).toEqual(json.data.impact);
+    expect(output.some((line) => line.startsWith('  Impact: '))).toBe(false);
+    expect(output).toContain('  Counterparty: existing "North Capital", new "North Capital"\n'
+      + '  Structure: existing "", new ""\n'
+      + '  Sector: existing "", new ""\n  Technology: existing "Solar PV", new "Wind"\n'
+      + `  Created: ${createdAt}\n`
+      + '  Documents with the same name and size: not compared\n');
     expect(json.data.impact).toEqual(expected);
   });
 });

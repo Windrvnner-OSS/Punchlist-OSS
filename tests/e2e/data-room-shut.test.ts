@@ -4,6 +4,7 @@
 import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, vi } from 'vitest';
+import { expectOk } from '../expectOk';
 import { pcApp, newDeal } from './kit';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { render } from '../../src/cli/output';
@@ -36,6 +37,33 @@ describe('a folder in the data room that this person may not open', () => {
     // it opens: "Check the N left out" checks them
     const r2 = val(await A.backend.ai.checkAll!({ dealId, only: 'left' })); await A.backend.idle();
     expect(r2.unchecked).toEqual({ items: 0, findings: 0 }); expect(val(await A.backend.ai.checklist!(dealId)).every((x) => x.result === 'satisfied')).toBe(true);
+    await A.backend.close();
+  }, processTimeout);
+
+  it('a recheck of the items a shut folder holds back fails the same way, then succeeds once it opens', async () => {
+    const { root, vdr } = room();
+    const A = await pcApp(root, 'Office', { service: model(), checklist: LIST });
+    const dealId = await newDeal(A, 'Proseware', vdr, processTimeout);
+    let open = () => {};
+    try {
+      open = close();
+      await CheckEverything.run(A.store, { dealId, deep: true });
+      await A.backend.idle();
+      const rows = val(await A.backend.ai.checklist!(dealId));
+      const waiting = rows.filter((x) => x.result === 'unsettled').map((x) => x.id);
+      expect(waiting).toHaveLength(10);
+      const again = await CheckEverything.run(A.store, { dealId, items: waiting });
+      await A.backend.idle();
+      expect(again).toMatchObject({ ok: false, error: { reason: 'incomplete', unchecked: { items: waiting.length } } });
+      if (again.ok) throw new Error('Expected an incomplete recheck failure');
+      expect(render('check', null, again, 'json').code).toBe(1);
+      expect(render('check', null, again, 'text').text).toContain('Not complete');
+    } finally {
+      open();
+    }
+    const done = await CheckEverything.run(A.store, { dealId, items: ['b3', 'b15'] });
+    await A.backend.idle();
+    expectOk(done);
     await A.backend.close();
   }, processTimeout);
 

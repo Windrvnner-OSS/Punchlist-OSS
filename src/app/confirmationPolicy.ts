@@ -25,7 +25,7 @@ import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
 import type { RoomMatch } from '../ports';
-import { prepareTypedFolders } from './actions/scanDealFolder';
+import { overlapOfTwin, prepareTypedFolders } from './actions/scanDealFolder';
 import { likelyTwin, twinSimilarities } from './dupes';
 import { typedDeleteNameMatches } from './dealDeleteName';
 import { acknowledgedDraftBase, checkDraftBase, shownDraftBase } from './draftAcceptanceBase';
@@ -40,14 +40,16 @@ function affectedDeal(state: State, deal: Deal): AffectedRecord {
   return { kind: 'deal', id: deal.id, label: dealLabel(state, deal), rev: deal.rev };
 }
 
-function creationImpact(
-  state: State, input: { name: string; counterparty?: string; technology?: string }, room?: RoomMatch,
-) {
+type CreationInput = {
+  name: string; counterparty?: string; product?: string; sector?: string; technology?: string;
+};
+
+function creationImpact(state: State, input: CreationInput, room?: RoomMatch, overlap?: RoomMatch) {
   const twin = likelyTwin(state, input, room ? [room] : []);
   const deals = Object.values(state.deals).sort((first, second) => first.id.localeCompare(second.id));
   return {
     affected: twin ? [affectedDeal(state, twin.deal)] : [],
-    impact: twin ? { twin: twinSimilarities(twin, input) } : undefined,
+    impact: twin ? { twin: twinSimilarities(twin, input, overlap) } : undefined,
     expects: deals.map(({ id, rev }) => ({ kind: 'deal' as const, id, rev })),
     expectsMembers: { dealId: '_', kind: 'deal' as const, ids: deals.map(({ id }) => id) },
   };
@@ -64,7 +66,7 @@ function dealObservation(state: State, deal: Deal) {
 
 function prepareCreation(
   store: Store, input: z.output<typeof CreateDeal.input>, submissionId?: string, options?: GuardedOptions,
-  room?: RoomMatch,
+  room?: RoomMatch, overlap?: RoomMatch,
 ) {
   return prepareGuardedCommand(store, {
     command: options?.quiet ? {
@@ -75,7 +77,7 @@ function prepareCreation(
       },
     } : CreateDeal,
     input, submissionId, options,
-    observe: (state) => ok(creationImpact(state, input, room)),
+    observe: (state) => ok(creationImpact(state, input, room, overlap)),
     shouldConfirm: ({ affected }) => affected.length > 0,
   });
 }
@@ -88,18 +90,20 @@ export async function prepareHostedCreation(store: Store, input: HostedCreation,
   const prepared = await prepareTypedFolders(store, input.folders);
   if (!prepared.ok) return prepared;
   const { folders, room } = prepared.value;
-  return prepareCreation(store, { ...input, folders, indexHere: true }, submissionId, undefined, room);
+  const overlap = await overlapOfTwin(store, input, folders.map(({ path }) => path), room);
+  if (!overlap.ok) return overlap;
+  return prepareCreation(store, { ...input, folders, indexHere: true }, submissionId, undefined, room, overlap.value);
 }
 
 export async function prepareHostedFolderAddition(
-  store: Store, input: { dealId: string; folders: TypedFolders }, submissionId?: string,
+  store: Store, input: { dealId: string; folders: TypedFolders; autoRun?: boolean }, submissionId?: string,
 ) {
-  const { dealId } = input;
+  const { dealId, autoRun } = input;
   const prepared = await prepareTypedFolders(store, input.folders, dealId);
   if (!prepared.ok) return prepared;
   const { folders, room } = prepared.value;
   return prepareGuardedCommand(store, {
-    command: AddFolders, input: { dealId, folders, indexHere: true }, submissionId,
+    command: AddFolders, input: { dealId, folders, indexHere: true, autoRun }, submissionId,
     observe: (state) => withDeal(state, dealId, (deal) => {
       const observed = dealObservation(state, deal);
       const twin = room && state.deals[room.dealId];

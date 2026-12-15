@@ -80,12 +80,31 @@ describe('duplicate-deal similarities', () => {
     const twin = { deal: existing, named: false, room: room(existing.id) };
     expect(twinSimilarities(twin, { technology: 'Wind  Onshore' })).toEqual({
       counterparty: '',
+      newCounterparty: '',
       createdAt: at(1),
+      structure: '',
+      newStructure: '',
+      sector: '',
+      newSector: '',
       technology: '  Solar PV  ',
       newTechnology: 'Wind  Onshore',
       documentsMatched: 188,
+      documentsInExistingRoom: 188,
       documentsInNewFolders: 200,
     });
+  });
+
+  it('shows both deals\' structure and sector, and a partial overlap for a twin found by name', () => {
+    const existing = { ...deal(1, 'Project Lucerne', 'North Capital'), product: 'Merchant', sector: 'Energy' };
+    const twin = { deal: existing, named: true };
+    const overlap = { dealId: existing.id, files: 200, matched: 3, documents: 10 };
+    expect(twinSimilarities(twin, { counterparty: 'North Capital', product: 'Tolling', sector: 'Power' }, overlap))
+      .toMatchObject({
+        newCounterparty: 'North Capital', structure: 'Merchant', newStructure: 'Tolling', sector: 'Energy',
+        newSector: 'Power', documentsMatched: 3, documentsInExistingRoom: 10, documentsInNewFolders: 200,
+      });
+    const another = { ...overlap, dealId: 'another deal' };
+    expect(twinSimilarities(twin, {}, another)).toMatchObject({ documentsMatched: null });
   });
 
   it('reports unknown document counts when no room was compared', () => {

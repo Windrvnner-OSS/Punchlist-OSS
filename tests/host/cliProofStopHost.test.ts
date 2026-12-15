@@ -12,6 +12,7 @@ import { qaWorkbook } from '../cli/proof/workbook';
 import { holdsUnder, noFailures, startCli, type Holds } from './cliProofStopKit';
 import { HOST_STOPPING } from '../../src/backend/compose';
 import { processTimeout } from './hostLifecycleHarness';
+import { draftProofTimeout } from '../deadlines';
 import { hasHostOffice } from './hostWorkData';
 
 const office = test.skipIf(!hasHostOffice);
@@ -70,6 +71,8 @@ office('the deal is checked and receives the Q&A log', async () => {
   const checklist = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   done(await pc.json('import', 'items', '--preview-handle', checklist.preview));
   done(await pc.json('check', '--deal', '1'));
+  // the restarted host pays what a ready deal still owes, so the lookup is done before the restart (#1739)
+  done(await pc.json('look up', '--deal', '1'));
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
   expect(done(await pc.json('questions', '--deal', '1')).total).toBe(questions.length);
@@ -133,7 +136,7 @@ office('the restarted host can draft the remaining questions', async () => {
   const rest = await approved(pc, 'draft', 'all', '--deal', '1');
   // the deal is free: Draft All drafts every question without a found response, the ended ones among them
   expect(rest.data).toHaveLength(questions.length - found.length);
-}, 120_000);
+}, draftProofTimeout);
 
 office('the restarted host can write a new memo and brief and then stop', async () => {
   done(await pc.json('memo', '--to', outputFile(), '--deal', '1'));

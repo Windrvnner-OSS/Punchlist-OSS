@@ -36,7 +36,10 @@ import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
-import { cutOff, limitsOf } from './limits';
+import { limitsOf } from './limits';
+import {
+  lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields,
+} from './northFinish';
 import {
   confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   refusedCredential,
@@ -214,28 +217,6 @@ interface NorthChatReply {
   usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null;
 }
 
-/** North's chat `error` object (NorthChatError): its code, message and context are all kept in the failure */
-interface NorthChatError {
-  message?: string;
-  error_code?: string;
-  context?: unknown;
-}
-
-/** the reasons North's reference lists for a chat that did not finish, each named in the failure */
-function requireCompletedReply(
-  finish: string | undefined, toolCalls: number, secrets: string[], refusal?: NorthChatError | null,
-): void {
-  // `finish_reason` is optional in the reference and says nothing of an absent one: the reply stands unless it
-  // carries an `error`
-  if (finish === undefined && !refusal) return;
-  if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
-  const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
-  const message = refusal?.message ? `: ${refusal.message}` : '';
-  const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
-  const said = `${SERVICE} did not finish the reply (${finish ?? 'no finish reason'}${code}${message}${context})`;
-  throw new Error(withoutSecrets(said, secrets));
-}
-
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
@@ -393,8 +374,8 @@ export function northService(o: NorthOptions): NorthService {
       const finish = r.finish_reason;
       try {
         // see claude.ts
-        if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);
-        requireCompletedReply(finish, calls.length, [sentToken], r.error);
+        if (finish === 'MAX_TOKENS') throw lengthCutOff(finish, r.error, [sentToken], text);
+        requireFinished(finish, calls.length, [sentToken], r.error);
       } catch (error) {
         // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
         throw Object.assign(error as Error, { storedConversation: r.conversation_id });
@@ -478,11 +459,7 @@ function textOf(content: unknown): string {
   return content.map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).join('');
 }
 
-interface NorthBody {
-  /** the error response's other fields (north.json NorthErrorResponse), kept in the message for a support request */
-  error_type?: string;
-  request_id?: string;
-  trace_id?: string;
+interface NorthBody extends NorthErrorFields {
   error_code?: string;
   message?: string;
   is_retryable?: boolean;
@@ -509,15 +486,6 @@ const CLEANUP_BODY_MS = 15_000;
 const northRetryableStatus = (status: number) => status === 429 || status === 503;
 const northRetryableCode = (code: string) => code === 'rate_limit_error' || code === 'overloaded_error';
 
-/** the error response's type, request id, trace id and details, as the response gave them; none when it has none */
-function errorFields(b: NorthBody): string {
-  const fields = [
-    ['error_type', b.error_type], ['request_id', b.request_id], ['trace_id', b.trace_id],
-    ['details', b.details === undefined ? undefined : JSON.stringify(b.details)],
-  ].flatMap(([name, value]) => (value === undefined ? [] : [`${name}: ${value}`]));
-  return fields.length ? ` (${fields.join(', ')})` : '';
-}
-
 /** a failed response as a NorthError, read from North's error shape where it is one */
 async function failure(r: Response, signal: AbortSignal, token: string): Promise<NorthError> {
   const { status } = r;
@@ -539,7 +507,7 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
     && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
-  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}${errorFields(b)}`, [token]);
+  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}${northErrorFields(b)}`, [token]);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }
