@@ -45,11 +45,14 @@ function screeningWire(svc: StandInService, cached: boolean): string[] {
   return wire;
 }
 
+/** the retry and cut-off tests need the screening protocol, not a 2,000-item checklist: reading one costs 1 s */
+const smallChecklist = items.slice(0, 100);
+
 async function run(caches: boolean, count: number, affects = (call: Call, _attempt: number): unknown =>
-  ({ affected: [firstPair(call)] })) {
+  ({ affected: [firstPair(call)] }), checklist = items) {
   const result = setup((call) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) }),
     { d1: [base] }, {
-      shared: new Mem(), installId: 'pc', checklist: () => ({ broad: items, product: [], sector: [] }),
+      shared: new Mem(), installId: 'pc', checklist: () => ({ broad: checklist, product: [], sector: [] }),
       affects, verify: () => ({ stands: false }),
     });
   const wire = screeningWire(result.svc, caches);
@@ -128,7 +131,7 @@ it('keeps the target lists separate from the 100 arrivals and counts both in usa
 
 it('keeps the shared prefix intact when retrying an unknown id', async () => {
   const { calls, pass } = await run(true, 1, (call, attempt) =>
-    ({ affected: [attempt === 1 ? `unknown ${arrivals[0].docId}` : firstPair(call)] }));
+    ({ affected: [attempt === 1 ? `unknown ${arrivals[0].docId}` : firstPair(call)] }), smallChecklist);
   expect(calls[0].shared).toContain(findings[0]);
   expect(calls[1].shared).toBe(calls[0].shared);
   expect(calls[1].prompt).toContain('unknown');
@@ -139,7 +142,8 @@ it('keeps whole pairs from a cut-off reply and asks for the rest', async () => {
   const entry = (id: string) => JSON.stringify(`${id} ${arrivals[0].docId}`);
   const { calls, pass } = await run(true, 1, (call, attempt) => attempt === 1
     ? `{"affected": [${entry(findings[0])}, ${entry(findings[1])}, "f_`
-    : { affected: call.shared?.includes(findings[2]) ? [`${findings[2]} ${arrivals[0].docId}`] : [] });
+    : { affected: call.shared?.includes(findings[2]) ? [`${findings[2]} ${arrivals[0].docId}`] : [] },
+  smallChecklist);
   expect(calls[0].shared).toContain(findings[0]);
   expect(calls.slice(1).some((call) => call.shared?.includes(findings[2]))).toBe(true);
   expect(pass.marked.sort()).toEqual(findings.slice(0, 3));
