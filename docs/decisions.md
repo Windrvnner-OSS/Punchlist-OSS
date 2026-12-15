@@ -398,8 +398,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `standardEffort`, `thoroughEffort`). Blank sends no reasoning field and the service's own default applies; no level
   is built in. Tiers that use the same model have the same effort. Direct Claude and Bedrock send it as
   `output_config.effort`. OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account send
-  `reasoning.effort` (`reasoning_effort` on chat completions). North and Vertex AI send none: their published
-  documentation defines no such request field (Cohere) or shows no request shape for it (Vertex AI) (#2447).
+  `reasoning.effort` (`reasoning_effort` on chat completions). North and Vertex AI send none:
+  North's `/v1/chat` takes only a thinking on/off and a token budget, and its `reasoning.effort` belongs to the
+  `/v1/responses` endpoint the app does not call; Vertex AI's published page shows no request shape for it (#2447).
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).

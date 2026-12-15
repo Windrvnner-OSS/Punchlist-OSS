@@ -28,7 +28,7 @@ import {
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
-import { effortForModel, type TierEfforts } from './modelEffort';
+import { type TierEfforts, withEffort } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 
@@ -352,15 +352,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       return { kind: 'busy', error: lost, secrets: [clientKey] };
     }
   }, { provider: 'claude', model: input.model, tries: maxRetries, firstMs: control.timings.aiRetryWait });
-  /** the direct service sends the model's set effort in the documented field; a cloud transport sends none */
-  const withEffort = (input: Anthropic.MessageCreateParamsNonStreaming): Anthropic.MessageCreateParamsNonStreaming => {
-    const effort = effortForModel(o.models, o.efforts, input.model);
-    // the value is the person's, as the service names it; a level the service refuses comes back as its own error
-    const named = effort as NonNullable<Anthropic.MessageCreateParamsNonStreaming['output_config']>['effort'];
-    return effort ? { ...input, output_config: { ...input.output_config, effort: named } } : input;
-  };
+  // the direct service sends the model's set effort in the documented field; a cloud transport sends none
   const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : streamed(withEffort(input));
+    o.transport ? o.transport.messages(input) : streamed(withEffort(input, o, 'claude'));
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),

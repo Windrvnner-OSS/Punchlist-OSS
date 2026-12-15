@@ -44,7 +44,7 @@ import {
 import { reportBusyResponse } from './modelGate';
 import { chatCap } from './chatCap';
 import { refusedTurn, responseMissing } from './openaiResponses';
-import { effortForModel, type TierEfforts } from './modelEffort';
+import { type TierEfforts, withEffort } from './modelEffort';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
@@ -304,11 +304,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   type Responding = {
     id: string; text: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; tokens?: number;
   };
-  const effortOf = (model: unknown) => effortForModel(o.models, o.efforts, model);
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
-    const effort = effortOf(payload.model);
-    const sent = effort ? { ...payload, reasoning: { effort } } : payload;
+    const sent = withEffort(payload, o, 'responses');
     const r = await post<Responded>('/responses', replyBody(o.route, sent, MAX_TOKENS), { inference, report });
     const usage = r.usage;
     const tokens = countUsage(
@@ -329,8 +327,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
   async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
-    const effort = effortOf(payload.model);
-    const sent = effort ? { ...payload, reasoning_effort: effort } : payload;
+    const sent = withEffort(payload, o, 'chat');
     const r = await post<ChatReply>('/chat/completions', { ...sent, ...chatCap(o.route, MAX_TOKENS) });
     const usage = r.usage;
     const tokens = countUsage(
