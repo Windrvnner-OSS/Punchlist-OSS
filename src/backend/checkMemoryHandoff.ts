@@ -6,12 +6,7 @@ const releaseOnRefusal = new WeakMap<MemoryChange[], () => void>();
 export function reserveCheckMemory(
   memory: MemoryChange[] | undefined, release: () => void,
 ) {
-  if (!memory?.length) return;
-  const earlier = releaseOnRefusal.get(memory);
-  releaseOnRefusal.set(memory, () => {
-    earlier?.();
-    release();
-  });
+  if (memory?.length) releaseOnRefusal.set(memory, release);
 }
 
 export function releaseCheckMemory(memory: MemoryChange[]) {
