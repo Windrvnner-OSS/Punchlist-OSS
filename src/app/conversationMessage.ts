@@ -1,9 +1,10 @@
 import { conversationVersion, type ConversationEvent } from '../domain/conversationEvent';
 import type { Message } from './state';
 import type { Store } from './store';
+import type { AppliedAgentMemory } from './agentMemory';
 
 export type MessageTarget = { id: string; version?: string };
-export type ReplySelection = { target: MessageTarget; snapshot?: Message };
+export type ReplySelection = { target: MessageTarget; snapshot?: Message } & AppliedAgentMemory;
 
 export function messageTarget(message: Message, event = message.event): MessageTarget {
   return event ? { id: message.id, version: conversationVersion(event) } : { id: message.id };

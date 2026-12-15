@@ -182,11 +182,11 @@ export class AgentRun {
 
   rerunResult?: () => void;
 
-  addToolResult(call: string, text: string, pinned = false): Entry {
+  addToolResult(call: string, text: string, pinned = false, isError?: boolean): Entry {
     this.noteListing(text);
     const rerun = this.rerunResult;
     this.rerunResult = undefined;
-    return this.ledger.add(call, text, rerun, pinned);
+    return this.ledger.add(call, text, rerun, pinned, isError);
   }
 
   /** handles shown in listings are valid read arguments before their documents can be cited */

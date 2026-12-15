@@ -14,7 +14,7 @@ import { curable } from './retry';
 import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
-import type { ModelService, ToolSpec } from './service';
+import type { ModelService, ToolResult, ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
@@ -60,6 +60,8 @@ export interface Turn {
   listing: string;
   /** the turn's number, and whether it is the last */
   turnLine: string;
+  /** a first-turn reminder when reusing a conversation's existing system prompt */
+  resumeReminder?: string;
   /** a document as listed to the main session, to be cited by its id */
   docLine(sent: Sent): string;
   /** the system prompt with the tools as JSON blocks, and what a reply must hold */
@@ -74,7 +76,7 @@ export interface Turn {
 }
 
 /** a turn's message to the kept conversation */
-type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+type Message = { prompt: string; results?: ToolResult[]; files: string[] };
 
 function messageTokens(message: Message): number {
   return estimateTokens(message.prompt)
@@ -389,16 +391,17 @@ export class KeptConversation {
 
   private messageBody(turn: Turn, fresh: boolean, now: string, found?: string): string {
     if (fresh) return turn.full(true);
-    if (this.told < 0) return turn.full(false);
+    if (this.told < 0) return turn.full(false) + (turn.resumeReminder ?? '');
     const rest = this.newSince(turn, now);
     return found === undefined ? rest : `${found}\n\n${rest}`;
   }
 
   /** the results of the model's tool calls: what the last tool found, for the first; one tool is run at a time */
-  private results(found: string): { id: string; text: string }[] {
+  private results(found: string): ToolResult[] {
     const text = (i: number) =>
       this.told < 0 ? 'The answer was shown to the person.' : i ? 'Not run: one tool at a time.' : found;
-    return this.calls.map((id, i) => ({ id, text: text(i) }));
+    const isError = this.run.ledger.entries[this.told]?.isError;
+    return this.calls.map((id, i) => ({ id, text: text(i), ...(!i && isError ? { isError } : {}) }));
   }
 
   /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */

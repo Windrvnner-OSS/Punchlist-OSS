@@ -3,11 +3,11 @@ import { control } from '../control';
 import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
 import type { ModelThread, ResearchStep } from '../ports';
-import type { Source } from '../domain/model';
+import type { Deal, Source } from '../domain/model';
 import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
 import type { ListedRef } from './recordIds';
-import type { ToolSpec } from './service';
+import type { ToolResult, ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
 import type { TreeKit } from './agentTreeKit';
@@ -78,7 +78,7 @@ export type Ask = {
 export type TalkAsk = Ask & {
   conversation?: string;
   tools?: ToolSpec[];
-  results?: { id: string; text: string }[];
+  results?: ToolResult[];
   tried?: number;
   /** why the last try of this turn failed, told to the first try of its new conversation (#1665) */
   reason?: string;
@@ -101,6 +101,7 @@ export type QuestionRecord = QaRecord;
 /** what the agent needs of the AI runners (ai.ts), which make it */
 export interface AgentKit {
   models(): Promise<{ fast: string }>;
+  memoryTopics?(dealId: string): Promise<Deal['memory']>;
   inputLimit?(model: string): number;
   summaryTier?(): Promise<{ model: string; limit: number }>;
   inlineTextBytes?(files: readonly string[]): number;
@@ -259,8 +260,13 @@ export interface AgentQuestion {
    * offered then, and takes a text only if it is exactly in one of these (domain/pastedQuestions.ts).
    */
   pasted?: string[];
+  /** The deal's topics at the start of a run that can use memory. */
+  memory?: Deal['memory'];
 }
 /** an answer being worked on: its steps so far, when it started, and whether the person has stopped it */
 export type Run = { steps: ResearchStep[]; t0: number; stopped: boolean; toolStop: AbortController };
 /** the error code a service or the agent's own tools threw with, if any */
 export const codeOf = (error: unknown) => (error as { code?: string })?.code;
+
+export const namedTool = (reply?: Record<string, unknown> | null) =>
+  typeof reply?.tool === 'string' ? reply.tool.trim().toLowerCase() : '';

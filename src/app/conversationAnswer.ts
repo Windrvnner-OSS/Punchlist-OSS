@@ -7,6 +7,7 @@ import {
 } from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
 import { checkedOffer } from './answerOffer';
+import { applyAgentMemory } from './agentMemory';
 import { followResearch, setResearchSteps } from './chatResearch';
 import {
   messageTarget, selectIn, targetIn, targetKey, type MessageTarget, type ReplySelection,
@@ -83,10 +84,14 @@ async function settleTurn(
   if (failure && !endedByStop(fail(failure))) noted(resultError(failure), 'answering the conversation');
   if (!outcome.ok) return outcome;
   if (stop) return stoppedFailure(stop.reason);
-  if (completed?.unversioned && saved.value && samePerson(store.get().user?.name, origin.person)) {
-    await followUnversionedReply(store, scope, saved.value.target, completed.unversioned);
+  if (!completed?.result || !saved.value || !samePerson(store.get().user?.name, origin.person)) return saved;
+  const dealId = dealIdOf(scope);
+  const memory = dealId ? await applyAgentMemory(store, dealId, completed.result, origin.person) : ok({});
+  if (!memory.ok) noted(resultError(memory.error), 'saving conversation memory changes');
+  if (completed.unversioned) {
+    await followUnversionedReply(store, scope, saved.value.target, completed.result);
   }
-  return saved;
+  return memory.ok ? ok({ ...saved.value, ...memory.value }) : memory;
 }
 
 // Decision: No error is thrown away. Keep the save refusal's kind and render both causes once.
@@ -137,7 +142,7 @@ async function requestReply(
   const followUp = r.ok && durableEffects ? replyFollowUp(originalState, scope, messages, reply, r.value.questions)
     : undefined;
   return {
-    reply, followUp, unversioned: r.ok && !durableEffects ? r.value : undefined,
+    reply, followUp, result: r.ok ? r.value : undefined, unversioned: !durableEffects,
     failure: r.ok ? undefined : r.error,
   };
 }

@@ -116,7 +116,7 @@ function selectedScope(state: State, dealId: string | undefined, chat: string): 
   return fail(rejected('Pass a chat key in this scope from chats'));
 }
 
-function replyResult(store: Store, scope: Scope, { target, snapshot }: ReplySelection) {
+function replyResult(store: Store, scope: Scope, { target, snapshot, ...memory }: ReplySelection) {
   const state = store.get();
   const key = convKey(scope);
   // Another edit may supersede this exact occurrence while the caller waits for its ready follow-ups.
@@ -130,7 +130,7 @@ function replyResult(store: Store, scope: Scope, { target, snapshot }: ReplySele
   const id = message.id;
   return ok({
     chat: { key, ...(number === undefined ? {} : { number }) },
-    ...reply, messageId: id, sources: reply.sources ?? [],
+    ...reply, ...memory, messageId: id, sources: reply.sources ?? [],
     suggestions: (chatSuggestions(state, key)[id] ?? []).filter((entry) => entry.answerVersion === target.version),
   });
 }

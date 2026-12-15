@@ -7,6 +7,15 @@ import type { ToolSpec } from './service';
 const text = { type: 'string' };
 const integer = { type: 'integer' };
 
+export const MEMORY_INSTRUCTIONS = 'Start by viewing /memories. Read relevant files and keep them organized and '
+  + 'current. Update, rename or delete stale files and create files as needed. Memory records earlier research. '
+  + 'Use the documents as evidence and follow them when they disagree with memory.';
+
+export const INLINE_MEMORY_TOOL = '{"tool": "memory", "command": "view", "path": "/memories"}\n'
+  + '  Use view with path and optional view_range; create with path and file_text; str_replace with path, '
+  + 'old_str and optional new_str; insert with path, insert_line and insert_text; delete with path; '
+  + 'or rename with old_path and new_path.';
+
 function command(
   name: keyof MemoryToolHandlers, required: Record<string, unknown>, optional: Record<string, unknown> = {},
 ) {
