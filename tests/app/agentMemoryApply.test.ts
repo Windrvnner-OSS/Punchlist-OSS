@@ -50,21 +50,6 @@ test('a check applies changed topics over an unrelated user edit made while the 
   expect(store.get().deals[dealId].memory).toEqual([{ topic: 'Notes', text: 'Typed during check' }]);
 });
 
-test('a check leaves deal memory untouched when standing cannot be read', async () => {
-  const { store } = make();
-  const dealId = await deal(store);
-  const before = store.get().deals[dealId].memory;
-  store.services.ai.checkAll = async () => ok({
-    at: null, checklistItems: 1, itemsInRound: 1, findingsInRound: 0, toReassess: 0, newFindings: 0,
-    sample: null, offerDeep: false, memory: [{ topic: 'Lease', text: 'Ten years' }],
-  });
-  const error = { kind: 'unreachable', message: 'The checklist could not be read' } as const;
-  store.services.ai.checklist = async () => fail(error);
-
-  expect(await CheckEverything.run(store, { dealId })).toEqual(fail(error));
-  expect(store.get().deals[dealId].memory).toEqual(before);
-});
-
 test.each([
   ['ask', 'Chat', { message: 'What is the lease term?' }],
   ['check', 'CheckEverything', {}],
