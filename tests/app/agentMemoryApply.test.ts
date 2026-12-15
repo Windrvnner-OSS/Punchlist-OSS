@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { retainRefusedMemory } from '../../src/app/agentMemory';
+import { applyBackgroundAgentMemory, retainRefusedMemory } from '../../src/app/agentMemory';
 import { EditMemory } from '../../src/app/commands/dealMemory';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { render } from '../../src/cli/output';
@@ -172,4 +172,15 @@ test.each(['Chat', 'CheckEverything'])('%s hands memory its save refused to the 
   expect(retained).toHaveBeenCalledWith(dealId, expect.objectContaining({
     memory: [{ topic: 'Lease', text: 'Ten years' }],
   }));
+});
+
+test('a background save the retry queue owns is not queued a second time when refused', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const retained = vi.fn();
+  retainRefusedMemory(store, retained);
+  vi.spyOn(store, 'writeAgentMemory').mockResolvedValue(fail({ kind: 'failed', message: 'Storage is full.' }));
+  const memory = [{ topic: 'Lease', text: 'Ten years' }];
+  expect(await applyBackgroundAgentMemory(store, dealId, { memory }, undefined)).toBe(false);
+  expect(retained).not.toHaveBeenCalled();
 });

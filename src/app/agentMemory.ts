@@ -21,6 +21,8 @@ export function retainRefusedMemory(store: Store, retain: RefusedMemory) {
 
 export async function applyAgentMemory(
   store: Store, dealId: string, { memory, memoryNotes }: AgentMemory, person: string | undefined,
+  /** False for a save the retry queue already owns, so a refusal does not queue it a second time. */
+  retain = true,
 ): Promise<Result<AppliedAgentMemory>> {
   const notes = memoryNotes?.length ? { memoryNotes } : {};
   if (!memory?.length) return ok(notes);
@@ -29,7 +31,7 @@ export async function applyAgentMemory(
   const saved = await settled(() => store.writeAgentMemory(dealId, memory, admit));
   if (!saved.ok) {
     releaseCheckMemory(memory);
-    refusedMemory.get(store)?.(dealId, { memory, memoryNotes });
+    if (retain) refusedMemory.get(store)?.(dealId, { memory, memoryNotes });
     return saved;
   }
   const { opId, unchanged } = saved.value;
@@ -68,7 +70,7 @@ export function showAgentMemory(
 export async function applyBackgroundAgentMemory(
   store: Store, dealId: string, result: AgentMemory, person: string | undefined,
 ) {
-  const saved = await applyAgentMemory(store, dealId, result, person);
+  const saved = await applyAgentMemory(store, dealId, result, person, false);
   if (saved.ok) {
     showAgentMemory(store, dealId, saved.value);
     return true;
