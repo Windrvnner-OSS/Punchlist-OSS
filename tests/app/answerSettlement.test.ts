@@ -212,7 +212,7 @@ test.each([
   expect(store.get().ui.toasts.filter(({ kept }) => kept).map(({ text }) => text)).toEqual([expected]);
 });
 
-test.each(['no', 'yes'] as const)('a "%s" verdict with a blank reason is kept and says none was given', async (verdict) => {
+test.each(['no', 'yes'] as const)('a "%s" verdict with a blank reason is kept as none given', async (verdict) => {
   const { store, respond } = await fixture('gap');
   store.services.ai.addresses = async () => ok({ verdict, why: ' ' });
   await respond();
