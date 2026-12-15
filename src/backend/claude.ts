@@ -404,7 +404,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   }
   const listedModel = async (model: string) => {
     compactable ??= await call((c) => listedModels(c, sizes.learn));
-    return compactable.get(model) ?? await retrievedModel(model);
+    const listed = compactable.get(model) ?? await retrievedModel(model);
+    // an alias the list does not name is kept under its own name, so it is retrieved once
+    if (listed && !compactable.has(model)) compactable.set(model, listed);
+    return listed;
   };
   /** a model the list does not name by this id, as the Models API's retrieve gives it: it resolves an alias */
   async function retrievedModel(model: string): Promise<ListedModel | undefined> {

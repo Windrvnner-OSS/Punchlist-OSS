@@ -92,22 +92,30 @@ const OPENAI_STRUCTURED_MODELS =
 
 /** whether the server is OpenAI's own API (an API key on api.openai.com), not a compatible server or gateway */
 function isOpenAiApi(o: OpenAiOptions): boolean {
-  return o.route === undefined && o.api !== 'chat' && new URL(o.base).hostname === 'api.openai.com';
+  return o.route === undefined && new URL(o.base).hostname === 'api.openai.com';
+}
+
+/** whether the reply schema goes to this server and model: Azure, the ChatGPT account, or OpenAI's rule models */
+function sendsReplySchema(o: OpenAiOptions, model: string): boolean {
+  if (o.route === 'azure' || (o.route === 'chatgpt' && o.api !== 'chat')) return true;
+  return isOpenAiApi(o) && OPENAI_STRUCTURED_MODELS.test(model);
 }
 
 /**
- * The reply schema in the Responses API's `text.format`. Azure OpenAI and the ChatGPT account send it whatever the
- * deployment or model is named, as vercel/ai's azure provider does (openai-responses-language-model.ts:846-857,
- * Apache-2.0): a deployment name does not reveal its model. OpenAI's own API sends it for the models its published
- * rule names. An OpenAI-compatible server or gateway gets none: vercel/ai's openai-compatible provider sends it only
- * when the server is declared to support it, which is off by default (openai-compatible-model-catalog.ts:87).
+ * The reply schema in the Responses API's `text.format`, or in chat completions' `response_format` (both documented in
+ * OpenAI's Structured Outputs guide). Azure OpenAI and the ChatGPT account send it whatever the deployment or model is
+ * named, as vercel/ai's azure provider does (openai-responses-language-model.ts:846-857 and
+ * openai-chat-language-model.ts:262, Apache-2.0): a deployment name does not reveal its model. OpenAI's own API sends
+ * it for the models its published rule names. An OpenAI-compatible server or gateway gets none: vercel/ai's
+ * openai-compatible provider sends it only when the server is declared to support it, which is off by default
+ * (openai-compatible-model-catalog.ts:87).
  */
 function structuredReplyFields(o: OpenAiOptions, model: string, schema?: ReplySchema) {
-  if (!schema) return {};
-  const ownModels = o.route === 'azure' || o.route === 'chatgpt';
-  const sends = ownModels || (isOpenAiApi(o) && OPENAI_STRUCTURED_MODELS.test(model));
-  if (!sends) return {};
-  return { text: { format: { type: 'json_schema', name: 'reply', schema, strict: true } } };
+  if (!schema || !sendsReplySchema(o, model)) return {};
+  const format = { name: 'reply', schema, strict: true };
+  return o.api === 'chat'
+    ? { response_format: { type: 'json_schema', json_schema: format } }
+    : { text: { format: { type: 'json_schema', ...format } } };
 }
 
 type Reply =
@@ -435,7 +443,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
           ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content: chatParts(files, prompt) },
         ];
-        return (await chat({ model: tier(model), messages }, report)).text;
+        const reply = structuredReplyFields(o, tier(model), input.schema);
+        return (await chat({ model: tier(model), messages, ...reply }, report)).text;
       }
       return (await respond({
         model: tier(model), ...(system ? { instructions: system } : {}), store: false,

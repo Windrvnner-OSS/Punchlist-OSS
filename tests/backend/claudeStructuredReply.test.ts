@@ -55,6 +55,27 @@ describe('a Claude call that names a reply schema', () => {
     expect((api.sent[0] as Record<string, any>).output_config.format.type).toBe('json_schema');
   });
 
+  it('retrieves an alias once and keeps it for the next call', async () => {
+    const models = [{
+      id: 'claude-sonnet-4-5-20250929', aliases: ['claude-sonnet-4-5'], display_name: 'Sonnet',
+      capabilities: { structured_outputs: { supported: true } },
+    }];
+    const api = fakeApi({ replies: [{ text: '{"text":"a"}' }, { text: '{"text":"b"}' }], models });
+    const retrievals: string[] = [];
+    const counting = {
+      ...api,
+      fetch: ((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (/\/v1\/models\/[^/?]+$/.test(url)) retrievals.push(url);
+        return api.fetch(input, init);
+      }) as typeof fetch,
+    };
+    const service = claudeTestService(counting, { models: { ...claudeTiers, fast: 'claude-sonnet-4-5' } });
+    await service.complete({ model: 'fast', prompt: 'q', schema });
+    await service.complete({ model: 'fast', prompt: 'q', schema });
+    expect(retrievals).toHaveLength(1);
+  });
+
   it('sends no output_config when the call names no schema', async () => {
     const api = fakeApi([{ text: 'x' }]);
     await claudeTestService(api).complete({ model: 'fast', prompt: 'q' });

@@ -636,10 +636,19 @@ describe('OpenAI structured replies', () => {
     },
   );
 
-  it('sends no format on api.openai.com through chat completions', async () => {
+  it('sends response_format on api.openai.com and Azure through chat completions', async () => {
+    const wire = { type: 'json_schema', json_schema: strict };
+    for (const options of [direct('gpt-4o-2024-08-06'), { route: 'azure' as const }]) {
+      const server = fakeServer();
+      await svc(server, { ...options, api: 'chat' }).complete({ model: 'fast', prompt: 'q', schema });
+      expect(server.sent[0].body.response_format).toEqual(wire);
+      expect(server.sent[0].body).not.toHaveProperty('text');
+    }
+  });
+
+  it('sends no response_format on api.openai.com through chat completions for an unnamed model', async () => {
     const server = fakeServer();
-    await svc(server, { ...direct('gpt-4o-2024-08-06'), api: 'chat' }).complete({ model: 'fast', prompt: 'q', schema });
-    expect(server.sent[0].body).not.toHaveProperty('text');
+    await svc(server, { ...direct('gpt-4-turbo'), api: 'chat' }).complete({ model: 'fast', prompt: 'q', schema });
     expect(server.sent[0].body).not.toHaveProperty('response_format');
   });
 
