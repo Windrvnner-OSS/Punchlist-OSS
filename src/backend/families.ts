@@ -137,7 +137,6 @@ function currentVersion(
 ): string | undefined {
   const live = (version: FamilyVersion) => version.renditions.some((id) => !byId.get(id)?.gone);
   if (latest && (unchanged || latest.backing) && live(latest)) return latest.id;
-  if (unchanged && !latest) return undefined;
   const liveIds = versions.filter(live).map(({ id }) => id);
   return newestAmong(liveIds, order);
 }

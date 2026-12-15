@@ -111,6 +111,19 @@ it('uses the lone live version when the saved latest is gone and there is no sav
   expect(family.drafts.map(({ current }) => current)).toEqual([true, false]);
 });
 
+const incomparable = { ...revisions('a', 'b', 'c'), order: [['a', 'b'], ['a', 'c']] } as const;
+
+it('uses the saved order when a family with no saved latest loses one of its two newest versions', () => {
+  const docs = [chain[0], { ...chain[1], gone: true }, chain[2]];
+  const [family] = families(docs, [], [incomparable]);
+  expect(family.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['c']);
+});
+
+it('leaves a family with no saved latest and nothing gone without a current draft', () => {
+  const [family] = families(chain.slice(0, 3), [], [incomparable]);
+  expect(family.drafts.some(({ current }) => current)).toBe(false);
+});
+
 it('uses the saved order among the remaining versions after a member is removed from the roster', () => {
   const docs = [chain[0], chain[2], { ...chain[3], gone: true }];
   const [family] = families(docs, [], [fork]);
