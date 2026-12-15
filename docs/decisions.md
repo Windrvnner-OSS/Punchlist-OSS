@@ -186,7 +186,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   holds no lock treats it. An owner file `~$<file>` that is not ours makes the acquire busy even beside our own
   native lock (stricter than LibreOffice, which keeps its own native lock and ignores a foreign `~$` file when it
   takes the lock). A lock file that would not read back as ours (an empty user or host name, or a profile URL
-  longer than a lock file is read) is never written: the save fails and creates nothing. A save adopts a leftover lock file of ours, a lone owner file included, and releases the
+  longer than a lock file is read) is never written: the save fails and creates nothing. A save adopts a leftover lock
+  file of ours, a lone owner file included, and releases the
   files it created or adopted: each is read and removed only when it is ours, native lock first, and like
   LibreOffice's removal this is not atomic. Before the live workbook moves, a save also stops as busy when one of
   its own lock files is gone or no longer ours (stricter than LibreOffice, which does not re-read its own lock).
@@ -195,7 +196,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   adopt each other's lock, and a leftover written before a change of host name or profile stays busy until it is
   removed. An empty native lock of ours, left by a crash while it is written on a share that cannot hard-link, is
   busy on every PC, with no name, until it is removed. A new log made by the app, and the new `.xlsx` that a save
-  of a CSV, XLS or XLSB log writes beside it, get no lock of their own: each is written at a free name only. Read, refresh and status hold no lock, except that a restore of a missing live workbook holds it while it
+  of a CSV, XLS or XLSB log writes beside it, get no lock of their own: each is written at a free name only. Read,
+  refresh and status hold no lock, except that a restore of a missing live workbook holds it while it
   writes; a busy lock skips that restore. A busy log is retried every `timings.logRetryEvery` (default 30 seconds),
   up to `limits.logRetries` times (default 40) without clearing a foreign lock. A retry reports who has it open only
   when the lock file does.
