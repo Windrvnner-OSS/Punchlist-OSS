@@ -593,17 +593,14 @@ describe('OpenAI structured replies', () => {
   const format = { type: 'json_schema', ...strict };
   const reply = '{ "note": null }';
 
-  it.each([undefined, 'azure'] as const)('sends text.format in Responses on route %s', async (route) => {
+  // vercel/ai: the openai and azure providers send json_schema whatever the model (openai-chat-language-model.ts:262,
+  // openai-responses-language-model.ts:846); openai-compatible sends it only when its supportsStructuredOutputs is on,
+  // which defaults to off (openai-compatible-model-catalog.ts:87)
+  it('sends text.format in Responses on the Azure route, whatever the deployment is named', async () => {
     const api = fakeServer({ replies: [{ text: reply }] });
-    const result = await svc(api, { route }).complete({ model: 'gpt-4o-2024-08-06', prompt: 'q', schema });
+    const result = await svc(api, { route: 'azure' }).complete({ model: 'standard-prod', prompt: 'q', schema });
     expect(result).toBe(reply);
     expect(api.sent[0].body.text).toEqual({ format });
-  });
-
-  it('sends response_format in Chat Completions', async () => {
-    const api = fakeServer({ replies: [{ text: reply }] });
-    await svc(api, { api: 'chat' }).complete({ model: 'gpt-4o-mini-2024-07-18', prompt: 'q', schema });
-    expect(api.sent[0].body.response_format).toEqual({ type: 'json_schema', json_schema: strict });
   });
 
   it('sends text.format on the ChatGPT account route', async () => {
@@ -615,17 +612,18 @@ describe('OpenAI structured replies', () => {
     expect(api.sent[0].body.text).toEqual({ format });
   });
 
-  it.each(['unlisted', 'gpt-4o-2024-05-13', 'gpt-4o-mini-2024-07-17'])(
-    'omits the format for the unlisted model %s', async (model) => {
-      const api = fakeServer();
-      await svc(api).complete({ model, prompt: 'q', schema });
-      expect(api.sent[0].body).not.toHaveProperty('text');
-    },
-  );
+  it.each([undefined, 'gateway'] as const)('sends no format to an OpenAI-compatible server on route %s', async (route) => {
+    for (const api of APIS) {
+      const server = fakeServer();
+      await svc(server, { route, api }).complete({ model: 'gpt-4o-2024-08-06', prompt: 'q', schema });
+      expect(server.sent[0].body).not.toHaveProperty('text');
+      expect(server.sent[0].body).not.toHaveProperty('response_format');
+    }
+  });
 
   it('still reports refusal and incomplete Responses when a schema is sent', async () => {
     const api = fakeServer({ replies: [{ refusal: 'Declined by provider.' }, { finish: 'length', text: '{' }] });
-    const service = svc(api);
+    const service = svc(api, { route: 'azure' });
     const input = { model: 'gpt-4.1', prompt: 'q', schema };
     await expect(service.complete(input)).rejects.toThrow(/Declined by provider\./);
     await expect(service.complete(input)).rejects.toMatchObject({ code: 'cutoff' });

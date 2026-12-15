@@ -124,6 +124,9 @@ function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control)
   const route = provider === 'bedrock' ? { provider, region: c.bedrock.region } as const : { provider } as const;
   const probeModel = provider === 'bedrock' ? c.bedrock.probeModel : undefined;
   return {
-    service: cloudClaudeService({ ...options, route, address, probeModel, efforts }),
+    service: cloudClaudeService({
+      ...options, route, address, probeModel, efforts,
+      structuredOutputs: provider === 'vertex' ? c.vertex.structuredOutputs : undefined,
+    }),
   };
 }

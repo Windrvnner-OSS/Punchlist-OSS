@@ -1,4 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
+import { bedrockTakesStructuredOutput } from './bedrockStructuredOutput';
 import { effortForModel, type TierEfforts } from './modelEffort';
 import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
@@ -33,6 +34,8 @@ interface CloudClaudeOptions {
   probeModel?: string;
   /** the reasoning effort for each tier's model, sent on Bedrock and Vertex AI; blank sends none */
   efforts?: TierEfforts;
+  /** Vertex AI only: the organization policy allows `structured_outputs` (it is denied by default) */
+  structuredOutputs?: boolean;
   retryMs?: number;
   /** how a wait before a retry is made; a test hands in its own */
   sleep?: (ms: number) => Promise<void>;
@@ -43,20 +46,19 @@ const EFFORT_BETA = 'effort-2025-11-24';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
 /**
- * Vertex AI's structured-outputs page: "supports structured outputs for all Anthropic Claude 4.5 and later models"
- * (the feature is also off until the organization policy allows `structured_outputs`).
+ * Native structured output on Vertex AI is denied by default by an organization policy and needs Claude 4.5 or later:
+ * a copy of vercel/ai packages/google-vertex/src/anthropic/google-vertex-anthropic-provider.ts :341-347 (Apache-2.0).
  */
-function claudeFourFiveOrLater(model: string): boolean {
-  const version = /^claude-(?:[a-z]+-)?(\d+)-(\d+)(?:[@-]|$)/.exec(model);
-  if (!version) return false;
-  const [major, minor] = [Number(version[1]), Number(version[2])];
-  return major > 4 || (major === 4 && minor >= 5);
+function vertexTakesStructuredOutput(modelId: string): boolean {
+  const version = /^claude-[a-z]+-(\d+)(?:-(\d+))?(?:@|$)/.exec(modelId);
+  return version != null && (Number(version[1]) > 4 || (Number(version[1]) === 4 && Number(version[2]) >= 5));
 }
 
 function cloudMessage(o: CloudClaudeOptions, input: Anthropic.MessageCreateParamsNonStreaming) {
   const { model, output_config, ...payload } = input;
-  // Bedrock's page names no models (support varies by model card); Vertex's names Claude 4.5 and later
-  const supportsFormat = o.route.provider === 'bedrock' || claudeFourFiveOrLater(model);
+  const supportsFormat = o.route.provider === 'bedrock'
+    ? bedrockTakesStructuredOutput(model)
+    : o.structuredOutputs === true && vertexTakesStructuredOutput(model);
   const { format, ...settings } = output_config ?? {};
   const effort = effortForModel(o.models, o.efforts, model);
   const outputConfig = {

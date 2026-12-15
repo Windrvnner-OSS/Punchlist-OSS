@@ -79,19 +79,16 @@ interface OpenAiOptions {
   timeoutMs?: number;
 }
 
-// The OpenAI Structured Outputs guide names different first snapshots for GPT-4o and GPT-4o mini.
-function supportsStructuredOutputs(model: string): boolean {
-  const gpt4o = /^gpt-4o(-mini)?(?:$|-(.*))/.exec(model);
-  if (!gpt4o) return /^(?:gpt-(?:4\.1|5|6)(?:[.-]|$)|o\d+(?:[.-]|$))/.test(model);
-  const snapshot = gpt4o[2]?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
-  return !snapshot || snapshot >= (gpt4o[1] ? '2024-07-18' : '2024-08-06');
-}
-
-function structuredReplyFields(model: string, chatApi: boolean, schema?: ReplySchema) {
-  if (!schema || !supportsStructuredOutputs(model)) return {};
-  const jsonSchema = { name: 'reply', schema: strictOpenAiSchema(schema), strict: true };
-  if (chatApi) return { response_format: { type: 'json_schema', json_schema: jsonSchema } };
-  return { text: { format: { type: 'json_schema', ...jsonSchema } } };
+/**
+ * The reply schema in the Responses API's `text.format`, on the routes that are OpenAI's own models (Azure OpenAI and
+ * the ChatGPT account), whatever the model or deployment is named: vercel/ai's openai and azure providers send
+ * `json_schema` whenever a schema is given (openai-responses-language-model.ts:846-857, Apache-2.0). An
+ * OpenAI-compatible server or gateway gets none: vercel/ai's openai-compatible provider sends it only when the server
+ * is declared to support it, which is off by default (openai-compatible-model-catalog.ts:87).
+ */
+function structuredReplyFields(o: OpenAiOptions, schema?: ReplySchema) {
+  if (!schema || (o.route !== 'azure' && o.route !== 'chatgpt')) return {};
+  return { text: { format: { type: 'json_schema', name: 'reply', schema: strictOpenAiSchema(schema), strict: true } } };
 }
 
 type Reply =
@@ -415,18 +412,16 @@ export function openAiService(o: OpenAiOptions): ModelService {
     },
     async complete(input, report, recordPromptChars) {
       const { model, system, files, prompt } = withJoinedShared(input, recordPromptChars);
-      const modelId = tier(model);
-      const chatApi = o.api === 'chat';
-      const format = structuredReplyFields(modelId, chatApi, input.schema);
-      if (chatApi) {
+      if (o.api === 'chat') {
         const messages = [
           ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content: chatParts(files, prompt) },
         ];
-        return (await chat({ model: modelId, messages, ...format }, report)).text;
+        return (await chat({ model: tier(model), messages }, report)).text;
       }
       return (await respond({
-        model: modelId, ...(system ? { instructions: system } : {}), store: false, ...format,
+        model: tier(model), ...(system ? { instructions: system } : {}), store: false,
+        ...structuredReplyFields(o, input.schema),
         input: [{ role: 'user', content: inputParts(files, prompt) }],
       }, report)).text;
     },

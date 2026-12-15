@@ -379,32 +379,51 @@ describe('cloud Claude structured replies', () => {
 
   const bedrock = { provider: 'bedrock', region: 'us-east-1' } as const;
   const vertex = { provider: 'vertex' } as const;
-  const models = { ...MODELS, fast: 'claude-sonnet-4-6' };
+  const onBedrock = (fast: string) => ({ models: { ...MODELS, fast } });
+  const onVertex = (fast: string, structuredOutputs = true) => ({ models: { ...MODELS, fast }, structuredOutputs });
 
-  it('sends the closed schema to Bedrock', async () => {
-    expect(await sentConfig(bedrock)).toEqual({ format });
+  // vercel/ai amazon-bedrock-model-catalog.ts: the `nativeStructuredOutput` cell of each Claude row, and the rule for
+  // an id that is not listed (a regional prefix, a release date, a revision)
+  it.each([
+    'anthropic.claude-sonnet-5-5', 'us.anthropic.claude-sonnet-5-5-v1:0', 'eu.anthropic.claude-opus-4-5-20251101-v1:0',
+    'anthropic.claude-v2',
+  ])('sends the closed schema to Bedrock for %s', async (fast) => {
+    expect(await sentConfig(bedrock, onBedrock(fast))).toEqual({ format });
   });
+
+  it.each(['anthropic.claude-opus-4-7', 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'anthropic.claude-fable-5-2'])(
+    'sends no format to Bedrock for %s, which the catalog marks as without native structured output', async (fast) => {
+      expect(await sentConfig(bedrock, onBedrock(fast))).toBeUndefined();
+    },
+  );
 
   it('keeps Bedrock effort beside the format', async () => {
-    expect(await sentConfig(bedrock, { efforts: { fast: 'low' } })).toEqual({ effort: 'low', format });
+    const options = { ...onBedrock('anthropic.claude-sonnet-5-5'), efforts: { fast: 'low' } };
+    expect(await sentConfig(bedrock, options)).toEqual({ effort: 'low', format });
   });
 
-  it('omits the Vertex format on a Claude older than 4.5 while keeping effort', async () => {
-    expect(await sentConfig(vertex, { models, efforts: { fast: 'low' } })).toEqual({ format, effort: 'low' });
-    const older = { ...MODELS, fast: 'claude-opus-4-1' };
-    expect(await sentConfig(vertex, { models: older, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
-    expect(await sentConfig(vertex, { models: older })).toBeUndefined();
+  // vercel/ai google-vertex-anthropic-provider.ts: native output is default-denied by the organization policy, so it
+  // is sent only when asked for, and only for Claude 4.5 and later
+  it('sends no Vertex format unless structured outputs are turned on, and keeps effort', async () => {
+    expect(await sentConfig(vertex, { ...onVertex('claude-sonnet-4-6', false), efforts: { fast: 'low' } }))
+      .toEqual({ effort: 'low' });
+    expect(await sentConfig(vertex, onVertex('claude-sonnet-4-6', false))).toBeUndefined();
   });
 
   it.each(['claude-haiku-4-5', 'claude-sonnet-4-5@20250929', 'claude-opus-4-7', 'claude-opus-5-5', 'claude-fable-5-2'])(
-    'sends the format to Vertex for %s, a Claude 4.5 or later', async (fast) => {
-      expect(await sentConfig(vertex, { models: { ...MODELS, fast } })).toEqual({ format });
+    'sends the format to Vertex for %s, a Claude 4.5 or later, when turned on', async (fast) => {
+      expect(await sentConfig(vertex, onVertex(fast))).toEqual({ format });
     },
   );
 
   it.each(['claude-3-5-sonnet-v2@20241022', 'claude-opus-4-1', 'claude-sonnet-4'])(
-    'omits the format on Vertex for %s, older than 4.5', async (fast) => {
-      expect(await sentConfig(vertex, { models: { ...MODELS, fast } })).toBeUndefined();
+    'omits the format on Vertex for %s, older than 4.5, even when turned on', async (fast) => {
+      expect(await sentConfig(vertex, onVertex(fast))).toBeUndefined();
     },
   );
+
+  it('keeps effort beside the Vertex format', async () => {
+    expect(await sentConfig(vertex, { ...onVertex('claude-opus-4-7'), efforts: { fast: 'low' } }))
+      .toEqual({ effort: 'low', format });
+  });
 });
