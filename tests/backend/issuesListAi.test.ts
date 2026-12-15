@@ -4,9 +4,11 @@
 // list against 126 findings, 23 points repeating a finding and 4 repeating an earlier point, and a 400-point list.
 import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call, expectAskedAgainNaming } from './reviewKit';
+import {
+  ask, doc, FINDINGS, isRead, isSort, issueSetup, LIST, modelTitle, P, plain, POINTS, pointsAsked, read, rec,
+  sorter, stand,
+} from './issuesListKit';
 import { issuesListReplies } from '../../src/backend/issuesListReplies';
-import { control } from '../../src/control';
-import { failureLog } from '../../src/backend/failureLog';
 import { cutOff, tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
 
 const setting = vi.hoisted(() => ({ issuesBatch: 400 }));
@@ -16,70 +18,6 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 
-type P = { n: string; text: string };
-const isRead = (c: Call) => c.prompt.includes('is an issues list');
-const isSort = (c: Call) => c.prompt.startsWith('These are the findings already raised');
-const POINTS = Array.from({ length: 164 }, (_, k) => `Clause ${k + 1}.${k % 7} should be changed to the agreed position ${k * 3}.`);
-const LIST: P[] = POINTS.map((text, k) => ({ n: String(k + 1), text }));
-const FINDINGS = Array.from({ length: 126 }, (_, index) => ({
-  id: `f${index}`, title: `Finding ${index} on the credit agreement`, text: `What finding ${index} says. [2019]`,
-}));
-/** point (0-based) → what it repeats: 23 findings and 4 earlier points */
-const SAME = new Map<number, string>([
-  ...Array.from({ length: 23 }, (_, k) => [k * 7, `f${k * 5}`] as [number, string]),
-  [60, 'P26'], [79, 'P30'], [103, 'P62'], [141, 'P113'],
-]);
-const doc = { doc: 'Issues List – Sponsor counsel (Nov 14).pdf', docId: 'doc_0123456789abcdef01234567' };
-const rec = [{ docId: doc.docId, name: doc.doc }] as never;
-const pointsAsked = (c: Call) => {
-  const named = /For each of points ([P\d, ]+):/.exec(c.prompt);
-  return named
-    ? named[1].split(', ').map((x) => +x.slice(1))
-    : [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
-};
-const modelTitle = (p: number) => p === 7 ? '  P7: Covenant timing\t' : `Point ${p} title`;
-
-/** the sorter: titles every point asked about, and says what it repeats */
-function sorter(o: { cutSortOver?: number; skip?: number } = {}) {
-  return (c: Call) => {
-    const asked = pointsAsked(c);
-    if (o.cutSortOver && asked.length > o.cutSortOver) throw Object.assign(new Error('cut off'), { code: 'cutoff' });
-    // a finding the call does not show (another share's) is not named (#1162)
-    const sameAs = (p: number) => {
-      const said = SAME.get(p - 1) ?? '';
-      return /^f\d/.test(said) && !c.prompt.includes(`BEGIN DOCUMENT TEXT ${said}\n`) ? '' : said;
-    };
-    const workstream = (p: number) => (p % 2 ? 'légal' : 'Financial');
-    const row = (p: number) => ({ p, title: modelTitle(p), workstream: workstream(p), same: sameAs(p) });
-    return { points: asked.filter((p) => p !== o.skip).map(row) };
-  };
-}
-/**
- * The stand-in model for the list L. The read gives every point in one reply (`edit` changes what it sends, `cut`
- * cuts it off at the length limit); the sorter titles points and says what each repeats.
- */
-type Opts = {
-  edit?: (pts: P[]) => unknown;
-  cut?: boolean;
-  sort?: (c: Call) => unknown;
-};
-function stand(L: P[], o: Opts = {}) {
-  return (c: Call) => {
-    if (isSort(c)) return (o.sort ?? sorter())(c);
-    if (!isRead(c)) return {};
-    if (o.cut) throw cutOff('cut off', '{"points":[{"n":"1","text":"A complete point."},{"n":"2"');
-    return o.edit ? o.edit(L) : { points: L };
-  };
-}
-const plain = (len: number, label = (k: number) => `${k + 1}.`) => Array.from({ length: len }, (_, k) => ({ n: label(k), text: `Point ${k + 1} raises clause ${k} of the agreement here.` }));
-const ask = (s: ReturnType<typeof setup>) => s.ai.issuesList!({ dealId: 'd1', doc, findings: FINDINGS, workstreams: ['Legal', 'Financial'] });
-const issueSetup = (script: (c: Call) => unknown, retries?: number) =>
-  setup(script, { d1: rec }, { shared: new Mem(), installId: 'pc', retry: { retries, sleep: async () => {} } });
-const read = async (script: (c: Call) => unknown, retries?: number) => {
-  const s = issueSetup(script, retries);
-  const r = await ask(s);
-  return { r, s, n: r.ok ? r.value.points.length : r.error.message, reads: s.calls.filter(isRead) };
-};
 
 describe('reading an issues list', () => {
   it('reads the list in one call, then compares its points with 126 findings in one call, and maps each '
@@ -202,50 +140,6 @@ describe('reading an issues list', () => {
     const t = await read(stand(LIST, { sort: sorter({ skip: 9 }) }));
     expect(t.r.ok).toBe(false);
     expect(t.s.calls.filter(isSort).length).toBe(4);                                     // the whole, then that one point three times
-  });
-  it('re-asks only points with a missing, blank or non-string title, even when they name a match', async () => {
-    const bad: [number, unknown][] = [[1, undefined], [2, undefined], [3, '  \t'], [4, 42], [61, undefined]];
-    const invalid = new Map(bad);
-    const sort = (call: Call) => {
-      const { points } = sorter()(call);
-      if (points.length !== LIST.length) return { points };
-      return { points: points.map((row) => (invalid.has(row.p) ? { ...row, title: invalid.get(row.p) } : row)) };
-    };
-    const { r, s } = await read(stand(LIST, { sort }));
-    expect(s.calls.filter(isSort).slice(1).map(pointsAsked)).toEqual([[1, 2, 3], [4, 61]]);
-    const { points } = val(r);
-    expect(points[0]).toMatchObject({ title: 'Point 1 title', same: { finding: 'f0' } });
-    expect(points[60]).toMatchObject({ title: 'Point 61 title', same: { point: 25 } });
-    expect(points.slice(1, 4).map(({ title }) => title)).toEqual(['Point 2 title', 'Point 3 title', 'Point 4 title']);
-  });
-  it('fails the whole list when a point never gets a title', async () => {
-    const sort = (call: Call) => ({
-      points: sorter()(call).points.map((row) => row.p === 9 ? { ...row, title: undefined } : row),
-    });
-    const { r, s } = await read(stand(LIST, { sort }));
-    // the cause names the point with no title, apart from points left out, led by the provider and model as every
-    // tagged failure is; the reply row itself goes to the failure log, never into the cause
-    expect(r).toMatchObject({ ok: false, error: { cause: expect.stringContaining('No title came back for point 9') } });
-    const cause = (r as { error: { cause: string } }).error.cause;
-    expect(cause).not.toContain('left out');
-    expect(cause).toContain(`${control.models.service} (fast)`);
-    expect(s.calls.filter(isSort).slice(1).map(pointsAsked)).toEqual([[9], [9], [9]]);
-  });
-  it('keeps the last reply row of a point with no title in the failure log', async () => {
-    const log = failureLog(new Mem());
-    const sort = (call: Call) => ({
-      points: sorter()(call).points.map((row) => row.p === 9 ? { ...row, title: undefined } : row),
-    });
-    const s = setup(stand(LIST, { sort }), { d1: rec }, { shared: new Mem(), installId: 'pc', failures: log });
-    await ask(s);
-    const line = log.read().find(({ what }) => what === 'issues list title');
-    expect(line).toMatchObject({ id: 'd1', cause: expect.stringContaining('No title came back for point 9') });
-    expect(line?.reply).toContain('"p":9');
-  });
-  it('says points left out of the replies apart from points with no title', async () => {
-    const { r } = await read(stand(LIST, { sort: sorter({ skip: 9 }) }));
-    expect(r).toMatchObject({ ok: false, error: { cause: expect.stringContaining('left out of the replies') } });
-    expect((r as { error: { cause: string } }).error.cause).not.toContain('No title came back');
   });
   it.each([{ retries: 0, tries: 1 }, { retries: 2, tries: 3 }])(
     'uses $tries attempts for an unusable sorting reply when retries are set to $retries',
