@@ -6,7 +6,7 @@
 import { SERVICE } from '../control';
 import { namedJson, providerStopped } from './providerStopped';
 
-/** a refusal or content filter: the reason word, the provider's refusal text and its detail object, as sent */
+/** a refusal or content filter: the reason word, the provider's refusal text and its detail objects, as sent */
 export const declinedReply = (reason?: string, refusal?: string | null, details?: unknown) =>
   new Error(providerStopped(`${SERVICE} declined to answer this`, reason, { text: refusal, details }));
 
@@ -28,7 +28,9 @@ export function chatChoice<C extends ChoiceShape>(
   }
   const finish = choice.finish_reason ? `finish_reason: ${choice.finish_reason}` : undefined;
   if (choice.message?.refusal || choice.finish_reason === 'content_filter') {
-    throw declinedReply(finish, choice.message?.refusal, choice.content_filter_results);
+    // Azure: what filtered the reply (the choice) and what it found in the prompt, each under the provider's name
+    const found = { content_filter_results: choice.content_filter_results, prompt_filter_results: reply.prompt_filter_results };
+    throw declinedReply(finish, choice.message?.refusal, found);
   }
   if (choice.finish_reason === 'length') {
     throw cutOff(typeof choice.message?.content === 'string' ? choice.message.content : '', finish ?? '');

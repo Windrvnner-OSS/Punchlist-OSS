@@ -39,3 +39,19 @@ export function lengthCutOff(
   const said = `${SERVICE}'s reply was cut off at its length limit (${finishedWith(finish, error)})`;
   return cutOff(withoutSecrets(said, secrets), text);
 }
+
+/** the fields of North's HTTP error body (`NorthErrorResponse`) beyond its code and message, as the reference names them */
+export interface NorthErrorFields {
+  error_type?: string;
+  request_id?: string;
+  trace_id?: string | null;
+  details?: unknown;
+}
+
+/** ` (error_type: …, request_id: …, trace_id: …, details: {…})` for the fields the body carried, else nothing */
+export function northErrorFields(body: NorthErrorFields): string {
+  const named = (['error_type', 'request_id', 'trace_id', 'details'] as const)
+    .filter((name) => body[name] !== undefined && body[name] !== null)
+    .map((name) => `${name}: ${typeof body[name] === 'string' ? body[name] : JSON.stringify(body[name])}`);
+  return named.length ? ` (${named.join(', ')})` : '';
+}

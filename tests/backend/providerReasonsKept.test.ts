@@ -45,8 +45,14 @@ describe('OpenAI chat completions: the finish reason and what the provider adds 
   it('a content_filter finish names itself and keeps the choice\'s content_filter_results', async () => {
     const content_filter_results = { hate: { filtered: true, severity: 'high' } };
     await expect(ask(choice('content_filter', { content_filter_results }), 'chat')).rejects.toThrow(
-      /declined to answer this \(finish_reason: content_filter\) \{"hate":\{"filtered":true,"severity":"high"\}\}/,
+      /declined to answer this \(finish_reason: content_filter\) \{"content_filter_results":\{"hate":\{"filtered":true,"severity":"high"\}\}\}/,
     );
+  });
+
+  it('a content_filter finish keeps the prompt_filter_results the reply carried beside its choice', async () => {
+    const prompt_filter_results = [{ prompt_index: 0, content_filter_results: { jailbreak: { detected: true } } }];
+    await expect(ask({ ...choice('content_filter'), prompt_filter_results }, 'chat'))
+      .rejects.toThrow(/finish_reason: content_filter\).*"prompt_filter_results":\[\{"prompt_index":0/);
   });
 
   it('a refusal keeps its text and the finish reason that came with it', async () => {
@@ -120,5 +126,36 @@ describe('the ChatGPT route: a response.failed ending', () => {
 
   it.each(['server_error', 'ServerError503', 'rate-limit.exceeded'])('keeps the code %s as sent', async (code) => {
     await expect(failedWith(code)).rejects.toThrow(`did not finish the reply (${code}): it broke`);
+  });
+});
+
+describe('a failed HTTP call keeps the whole body the provider sent', () => {
+  it('an Azure content_filter 400 keeps its innererror in the error\'s cause', async () => {
+    const body = { error: {
+      code: 'content_filter', message: 'The prompt was filtered.', innererror: {
+        code: 'ResponsibleAIPolicyViolation', content_filter_result: { jailbreak: { filtered: true, detected: true } },
+      },
+    } };
+    const service = openAiService({
+      base: 'https://models.example/v1/', key: 'k1', models: MODELS, maxRetries: 0, retryMs: 1, api: 'chat',
+      fetch: (async () => Response.json(body, { status: 400 })) as typeof fetch,
+    });
+    const error = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: unknown) => e);
+    expect(String((error as Error).cause)).toContain('"content_filter_result":{"jailbreak":{"filtered":true');
+  });
+
+  it('a North error keeps its error_type, request_id, trace_id and details', async () => {
+    const body = {
+      error_type: 'invalid_request_error', error_code: 'VALIDATION_ERROR', message: 'bad input',
+      request_id: 'req_7', trace_id: 'trace_9', status_code: 400, is_retryable: false,
+      details: { field_errors: [{ field: 'model', message: 'unknown' }] },
+    };
+    const north = northService({
+      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS,
+      fetch: withoutCleanup((async () => json(body, 400)) as typeof fetch), sleep: async () => {}, pollMs: 1,
+    });
+    await expect(north.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(
+      /said 400 VALIDATION_ERROR: bad input \(error_type: invalid_request_error, request_id: req_7, trace_id: trace_9, details: \{"field_errors":\[\{"field":"model","message":"unknown"\}\]\}\)/,
+    );
   });
 });

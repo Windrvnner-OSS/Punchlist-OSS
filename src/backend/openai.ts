@@ -235,7 +235,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const failure = classify({
       provider, status, headers: response.headers, providerCode: err?.code ?? undefined,
       text: said, upload: path === '/files' && method === 'POST',
-    }) ?? new ModelError(said, said, { status });
+      cause: clean,   // the whole body: its message alone leaves out `innererror`, `param` and the rest
+    }) ?? new ModelError(said, clean, { status });
     if (failure.reason === 'quota') throw failure;
     if (isKind(failure, 'unreachable')) {
       const after = retryDelayMs(response.headers, Date.now(), o.route === 'azure');

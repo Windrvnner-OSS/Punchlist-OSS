@@ -37,7 +37,7 @@ import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
 import { limitsOf } from './limits';
-import { lengthCutOff, requireFinished, type NorthChatError } from './northFinish';
+import { lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields } from './northFinish';
 import {
   confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   refusedCredential,
@@ -455,7 +455,7 @@ function textOf(content: unknown): string {
   return content.map((c) => (c?.type === 'text' && typeof c.text === 'string' ? c.text : '')).join('');
 }
 
-interface NorthBody {
+interface NorthBody extends NorthErrorFields {
   error_code?: string;
   message?: string;
   is_retryable?: boolean;
@@ -503,7 +503,7 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
     && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
-  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}`, [token]);
+  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}${northErrorFields(b)}`, [token]);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }
