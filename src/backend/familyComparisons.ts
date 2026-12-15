@@ -369,8 +369,10 @@ function backedFamily(
     if (covered.length) version.backing!.originalPages = covered;
   }
   const attachments = group.map(({ read }) => id(read));
+  // #1801: Each existing version was checked against the new latest above.
+  const order = [...family.order ?? [], ...family.versions.map(({ id }) => [id, version.id] as const)];
   return {
-    versions: [...family.versions, version], latestVersionId: version.id, attachments,
+    versions: [...family.versions, version], order, latestVersionId: version.id, attachments,
     lastCompleteVersionId: first.scope === 'full' ? version.id
       : family.lastCompleteVersionId ?? first.original ?? undefined,
   };

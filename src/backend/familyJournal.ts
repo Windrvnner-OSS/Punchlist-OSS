@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sha256 } from '../domain/sha256';
+import { hasOrderCycle } from './familyOrder';
 import { candidatePairKey } from './meaningSearch';
 
 const id = z.string().min(1);
@@ -20,7 +21,7 @@ const version = z.object({
 });
 const family = z.object({
   versions: z.array(version).min(1), latestVersionId: id.optional(),
-  lastCompleteVersionId: id.optional(), attachments: ids.optional(),
+  lastCompleteVersionId: id.optional(), attachments: ids.optional(), order: z.array(pair).optional(),
 });
 const comparison = z.object({
   candidate: id, scope, original: id.nullable(), clean: id.nullable(),
@@ -58,6 +59,13 @@ export type SharedFamilyScore = { model: string; score: number };
 
 export const familyKey = (input: readonly string[]) => sha256(JSON.stringify([...input].sort()));
 
+/** #1801: A saved order links two different versions of its family and never leads back to a version. */
+function validOrder(order: readonly (readonly [string, string])[], versions: ReadonlySet<string>): boolean {
+  const linksOwnVersions = order.every(([older, newer]) =>
+    older !== newer && versions.has(older) && versions.has(newer));
+  return linksOwnVersions && !hasOrderCycle(order);
+}
+
 function validOutcome(line: z.infer<typeof outcome>): boolean {
   const input = new Set(line.input);
   if (input.size !== line.input.length || line.gone.some((id) => !input.has(id))
@@ -67,6 +75,7 @@ function validOutcome(line: z.infer<typeof outcome>): boolean {
   for (const decision of line.families) {
     const versions = new Set(decision.versions.map(({ id }) => id));
     if (versions.size !== decision.versions.length) return false;
+    if (decision.order && !validOrder(decision.order, versions)) return false;
     if (decision.latestVersionId && !versions.has(decision.latestVersionId)) return false;
     if (decision.lastCompleteVersionId && !decision.versions.some(({ id, completeness }) =>
       id === decision.lastCompleteVersionId && completeness === 'complete')) return false;
