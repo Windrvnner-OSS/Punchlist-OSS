@@ -408,7 +408,8 @@ describe('the check everything action', () => {
     const folders = { ...left, unreadFolders: UNREAD_FOLDERS };
     const unchecked = render('check', null, { ok: false, error: left }, 'text').text;
     expect(unchecked).not.toContain('folder');
-    expect(unchecked).toContain('punchlist check');
+    expect(unchecked).toContain('Run the same check again');
+    expect(unchecked).not.toContain('--only-left');
     expect(render('check', null, { ok: false, error: folders }, 'text').text).toContain('folder');
   });
 

@@ -39,6 +39,27 @@ describe('a folder in the data room that this person may not open', () => {
     await A.backend.close();
   }, processTimeout);
 
+  it('a recheck of the items a shut folder holds back fails the same way; it succeeds once the folder opens', async () => {
+    const { root, vdr } = room(); const A = await pcApp(root, 'Office', { service: model(), checklist: LIST });
+    const dealId = await newDeal(A, 'Proseware', vdr, processTimeout);
+    let open = () => {};
+    try {
+      open = close();
+      await CheckEverything.run(A.store, { dealId, deep: true }); await A.backend.idle();
+      const rows = val(await A.backend.ai.checklist!(dealId));
+      const waiting = rows.filter((x) => x.result === 'unsettled').map((x) => x.id);
+      expect(waiting).toHaveLength(10);
+      const again = await CheckEverything.run(A.store, { dealId, items: waiting }); await A.backend.idle();
+      expect(again).toMatchObject({ ok: false, error: { reason: 'incomplete', unchecked: { items: waiting.length } } });
+      if (again.ok) throw new Error('Expected an incomplete recheck failure');
+      expect(render('check', null, again, 'json').code).toBe(1);
+      expect(render('check', null, again, 'text').text).toContain('Not complete');
+    } finally { open(); }
+    const done = await CheckEverything.run(A.store, { dealId, items: ['b3', 'b15'] }); await A.backend.idle();
+    expect(done.ok).toBe(true);
+    await A.backend.close();
+  }, processTimeout);
+
 });
 
 vi.setConfig(processDeadlines('testTimeout'));

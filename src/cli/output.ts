@@ -27,7 +27,7 @@ const FIXES: Record<string, string> = {
 const INCOMPLETE_FOLDERS =
   'Give this PC access to the folder or use a PC that can open it, then run `punchlist check` again.';
 const INCOMPLETE_UNCHECKED =
-  'Run `punchlist check` again; `punchlist check --only-left` goes over only what was left out.';
+  'Run the same check again; `punchlist check` goes over the whole deal.';
 
 /** Decision: the advice for an incomplete check fits what was left out: folders no PC could open, or unchecked work. */
 function incompleteFix(error: Failure): string {
