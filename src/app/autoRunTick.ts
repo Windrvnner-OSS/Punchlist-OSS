@@ -43,6 +43,8 @@ export function watchAutoRun(store: Store): () => void {
 type Hold = { waiting: AutoRunWaiting } | { error: string; counts: boolean } | { busy: true } | { stopped: true };
 
 const paying = storeMap<Promise<void>>();
+/** which step of a payment is running now, for `status` */
+const stages = storeMap<'lookup' | 'check'>();
 
 export function autoRunTick(store: Store, dealId: string): Promise<void> {
   const running = paying(store);
@@ -50,7 +52,10 @@ export function autoRunTick(store: Store, dealId: string): Promise<void> {
   if (had) return had;
   const work = store.track(payUntilSettled(store, dealId)
     .catch((error) => noted(error, 'paying the follow-up after indexing'))
-    .finally(() => running.delete(dealId)));
+    .finally(() => {
+      running.delete(dealId);
+      stages(store).delete(dealId);
+    }));
   running.set(dealId, work);
   return work;
 }
@@ -70,12 +75,14 @@ async function payUntilSettled(store: Store, dealId: string): Promise<void> {
 
 /** The lookup when the deal has none that settled, then the check; the first thing in the way is handed back. */
 async function payOnce(store: Store, dealId: string): Promise<Hold | undefined> {
+  stages(store).set(dealId, 'lookup');
   const looked = await lookupStep(store, dealId);
   if (looked) return looked;
   const rows = await readChecklistRows(store, dealId);
   if (!rows.ok) return failedHold(rows.error);
   const findings = Object.values(store.get().findings).some((finding) => finding.dealId === dealId);
   if (!rows.value.length && !findings) return { waiting: 'checklist' };
+  stages(store).set(dealId, 'check');
   // the check outlives the caller's stop; the host's stop ends it (#2009)
   const checked = await store.detached(() => CheckNewDocuments.run(store, { dealId }));
   if (!checked.ok) return checked.error.kind === 'rejected' && checked.error.reason === 'busy' ? { busy: true } : failedHold(checked.error);
@@ -116,4 +123,29 @@ function holdRecord(store: Store, dealId: string, hold: Hold): void {
   editRecord(store, dealId, (record) => ({
     ...record, waiting: undefined, lastError: hold.error, attempts: record.attempts + (hold.counts ? 1 : 0),
   }));
+}
+
+/**
+ * What `status` says about the deal's follow-up: `quiet` (documents found by the watch, paid once a poll finds nothing
+ * more), `lookup` or `check` (running now, or next), `retrying` (the last try failed, with its exact error), `resting`
+ * (the retries are used up), `waiting` (for a checklist or for documents) and `declined` (a run asked for no follow-up,
+ * until a lookup or a check runs). `null` when the deal owes nothing.
+ */
+export function autoRunStatus(store: Store, dealId: string) {
+  const record = readRecord(store, dealId);
+  const base = { attempts: record.attempts, ...(record.lastError ? { error: record.lastError } : {}) };
+  const running = stages(store).get(dealId);
+  if (running) return { state: running, ...base };
+  if (record.owed === 'quiet') return { state: 'quiet' as const, ...base };
+  if (record.owed === false) {
+    return record.declinedAt ? { state: 'declined' as const, declinedAt: record.declinedAt } : null;
+  }
+  if (record.attempts > control.limits.aiRetries) return { state: 'resting' as const, ...base };
+  if (record.waiting === 'checklist' || record.waiting === 'documents') {
+    return { state: 'waiting' as const, waiting: record.waiting, ...base };
+  }
+  if (record.lastError) return { state: 'retrying' as const, ...base };
+  const deal = store.get().deals[dealId];
+  const lookedUp = !!deal?.keyInfoAt && !keyInformationError(store.services.local, deal);
+  return { state: lookedUp ? 'check' as const : 'lookup' as const, ...base };
 }

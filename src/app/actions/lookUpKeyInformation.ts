@@ -3,6 +3,7 @@ import { fail, ok, type Result, failureText } from '../../domain/result';
 import type { KeyInformationResult } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { ApplyKeyInformation, lookupTarget, RequestKeyInformation } from '../commands/keyInformation';
+import { clearDeclined } from '../autoRun';
 import { recordFailure } from '../failureLog';
 import { clearKeyInformationWriteFailure, keepKeyInformationWriteFailure } from '../keyInformationStatus';
 import { settled } from '../settled';
@@ -27,6 +28,7 @@ async function runLookup(store: Store, dealId: string): Promise<LookupResult> {
   const missing = dealMissing(store, dealId);
   if (missing) return missing;
   if (await knownEmpty(store, dealId)) return emptyRoom();
+  clearDeclined(store, dealId);
   let ended: LookupResult | undefined;
   let writeFailure: { message: string; previousLookupAt: string } | undefined;
   // The manual CLI needs the applied operation's Undo handle and the model reply, including empty reads.

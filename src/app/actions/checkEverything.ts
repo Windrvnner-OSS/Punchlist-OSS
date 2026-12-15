@@ -2,6 +2,7 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
+import { clearDeclined } from '../autoRun';
 import { fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
 import { checkOutcome } from '../checking';
@@ -52,7 +53,10 @@ export function runCheck(
   if (!check) return unavailable('Checking is not available');
   // a recheck of chosen items shows the deal as checking but is not the deal's check: no poller, no record (#1739)
   if (input.items) store.markItemsCheckRunning(input.dealId);
-  else store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
+  else {
+    store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
+    clearDeclined(store, input.dealId);
+  }
   return ok(settled(async () => {
     const failed = await waitForFolders(store, input.dealId);
     const stopped = stoppedNow();

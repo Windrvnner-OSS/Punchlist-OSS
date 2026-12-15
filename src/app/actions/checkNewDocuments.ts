@@ -1,6 +1,7 @@
 /** Run the first pass on a deal: follow new and changed documents through to settled items and findings (#1739). */
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
+import { clearDeclined } from '../autoRun';
 import { fail, unavailable, type Result } from '../../domain/result';
 import type { FirstPassSummary } from '../../ports';
 import type { Store } from '../store';
@@ -28,6 +29,7 @@ export const CheckNewDocuments = defineAction({
     if (!firstPass) return unavailable('Checking is not available');
     if (busy(store, dealId)) return fail({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
     running(store).set(dealId, true);
+    clearDeclined(store, dealId);
     try {
       return await firstPass.call(store.services.ai, dealId);
     } finally {

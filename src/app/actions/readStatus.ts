@@ -10,6 +10,7 @@ import {
   indexingTotals,
   questionCounts,
 } from '../dealCounts';
+import { autoRunStatus } from '../autoRunTick';
 import { keyInformationError } from '../keyInformationStatus';
 import type { State } from '../state';
 import type { Store } from '../store';
@@ -69,6 +70,7 @@ function dealStatus(store: Store, deal: Deal) {
     competingVersions: competingVersions(state, deal.id),
     check: checkOf(state, deal),
     keyInformationError: keyInformationError(store.services.local, deal),
+    autoRun: autoRunStatus(store, deal.id),
     draftAll: activity.batch?.dealId === deal.id
       ? { total: activity.batch.total, done: activity.batch.done, stopping: activity.batch.stopping } : null,
     reassessing: activity.reassessing.filter((id) => state.findings[id]?.dealId === deal.id),
@@ -88,7 +90,7 @@ export const DealStatus = defineAction({
   name: 'DealStatus',
   description: "Read a deal's status as of now: it first re-reads the last check, the review progress and the "
     + 'checklist, and starts a check the person asked for that was waiting for sync. Returns counts, the last '
-    + 'check, a key information lookup failure, Draft all, memo and indexing progress, stopped work, missing folders, '
+    + 'check, the lookup and first check owed after indexing, a key information lookup failure, Draft all, memo and indexing progress, stopped work, missing folders, '
     + 'why the deal is read-only and the Q&A log',
   confirms: false,
   input: z.object({ deal: dealField }),
