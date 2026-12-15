@@ -980,6 +980,16 @@ describe('a kept conversation', () => {
     expect(val(await none.ai.answer(ask('What is the lock-up?')))).not.toHaveProperty('offer');
   });
 
+  it('native: a turn that makes no tool call is read as the answer', async () => {
+    const prose = () => ({ text: 'The lock-up ratio is 1.25x.', sources: [] });
+    const s = setup(citedSearchReply, undefined, { talks: true, turn: prose, toolCalls: 'native' });
+    const seen = spied(s);
+    const r = val(await s.ai.answer(ask('What is the lock-up?')));
+    expect(seen).toHaveLength(1);
+    expect(seen[0].tools).toBeDefined();
+    expect(r.text).toBe('The lock-up ratio is 1.25x.');
+  });
+
   it('native: a result goes back as its call\'s result, and the next question answers the last call first; a model that refuses tool results steps down to hybrid in the same conversation', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
@@ -1001,7 +1011,7 @@ describe('a kept conversation', () => {
     const at = asked.length; val(await n.ai.answer(ask('And the tenor?'))); expect(asked.slice(at).some((i) => i.results)).toBe(false);
   });
 
-  it('a model that refuses tool calls steps down to the JSON block in a new conversation, and stays there; the block is the default', async () => {
+  it('a model that refuses tool calls steps down to the JSON block in a new conversation and stays', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'hybrid' }); s.svc.noTools = true; const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(one.text).toBe(ratioAnswer);
@@ -1009,8 +1019,12 @@ describe('a kept conversation', () => {
     expect(seen[1].conversation).toBeUndefined();
     expect(seen[1].system).toContain('reply with one JSON object');
     val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread }))); expect(seen.slice(3).some((i) => i.tools)).toBe(false);   // remembered for that model
-    const inline = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns }); const asked = spied(inline);   // the control file's default: inline
-    val(await inline.ai.answer(ask('What is the lock-up?'))); expect(asked.some((i) => i.tools)).toBe(false); expect(asked.length).toBe(2);
+    // the control file's default is native
+    const native = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });
+    const asked = spied(native);
+    val(await native.ai.answer(ask('What is the lock-up?')));
+    expect(asked.every((i) => i.tools)).toBe(true);
+    expect(asked.length).toBe(2);
   });
 
   it('a passing failure on a later turn is asked again as a new conversation, in full, and the answer still comes (decisions: Retries)', async () => {
@@ -1040,7 +1054,9 @@ describe('a kept conversation', () => {
 
   it('with retries off, a failed later turn is not asked again as a new conversation', async () => {
     const failing = (c: Call, n: number) => { if (n >= 2) throw Object.assign(new Error('said 500: internal'), { status: 500 }); return twoTurns(c); };
-    const off = setup(citedSearchReply, undefined, { talks: true, retry: { retries: 0, sleep: async () => {} }, turn: failing }); const sent = spied(off);
+    const retry = { retries: 0, sleep: async () => {} };
+    const off = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'inline', retry, turn: failing });
+    const sent = spied(off);
     expect((await off.ai.answer(ask('What is the lock-up?'))).ok).toBe(false); expect(sent.map((i) => i.conversation ?? null)).toEqual([null, 'conv_1']);
   });
 
@@ -1052,7 +1068,12 @@ describe('a kept conversation', () => {
 
   it('a later turn asked again as a new conversation waits as a retry does: 2 seconds, then 4', async () => {
     const waits: number[] = [];
-    const s = setup(citedSearchReply, undefined, { talks: true, retry: { sleep: async (ms) => { waits.push(ms); } }, turn: (c, n) => { if (n >= 2) throw Object.assign(new Error('said 500: internal'), { status: 500 }); return twoTurns(c); } });
+    const sleep = async (ms: number) => { waits.push(ms); };
+    const failing = (c: Call, n: number) => {
+      if (n >= 2) throw Object.assign(new Error('said 500: internal'), { status: 500 });
+      return twoTurns(c);
+    };
+    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'inline', retry: { sleep }, turn: failing });
     expect((await s.ai.answer(ask('What is the lock-up?'))).ok).toBe(false); expect(waits).toEqual([2000, 4000]);
   });
 
