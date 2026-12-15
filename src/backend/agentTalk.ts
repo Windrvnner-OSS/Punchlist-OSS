@@ -162,7 +162,7 @@ export class KeptConversation {
     this.count = new RequestCount(this.id ? was!.tokens : 0);
     this.transcript = kit.talk ? thread?.transcript : undefined;
     this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
-    this.calls = this.id && was?.call ? [was.call] : [];
+    this.calls = this.id && was?.calls ? [...was.calls] : [];
   }
 
   /**
@@ -355,7 +355,7 @@ export class KeptConversation {
       questions: [...this.run.questionsShown],
       ...(listedHandles ? { listedHandles } : {}),
       ...(this.transcript ? { transcript: this.transcript } : {}),
-      ...(this.calls[0] ? { call: this.calls[0] } : {}),
+      ...(this.calls.length > 0 ? { calls: [...this.calls] } : {}),
     };
   }
 

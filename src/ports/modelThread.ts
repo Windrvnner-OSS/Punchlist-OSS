@@ -20,7 +20,7 @@ export const modelThreadSchema = z.object({
   // The questions this thread may name in its answers (#1665).
   questions: z.array(z.string()).optional().describe('The questions it has shown the model, by id'),
   transcript: z.string().optional().describe('The file that holds the conversation as it was last compacted'),
-  call: z.string().optional().describe('The tool call the last answer was given by'),
+  calls: z.array(z.string()).optional().describe('The tool calls the last answer was given by, in call order'),
 });
 
 export type ModelThread = z.infer<typeof modelThreadSchema>;

@@ -4,6 +4,7 @@
  * call id of a native turn gets its own result in call order, and a reply-text list is run as calls.
  */
 import { describe, expect, it } from 'vitest';
+import { expectOk } from '../expectOk';
 import { chatAgent, replyShape } from '../../src/backend/agent';
 import type { AgentKit, Ask, TalkAsk } from '../../src/backend/agentKit';
 import { CHECK_NATIVE, CHECK_SHAPE, inlineCheckTools } from '../../src/backend/agentCheckTools';
@@ -59,6 +60,20 @@ describe('a native turn of several calls', () => {
     expect(results[1].text).toContain('fees');
     expect(results[2].text).toContain('permit');
     for (const { text } of results) expect(text).not.toContain('Not run');
+  });
+});
+
+describe('a kept conversation whose last turn had several call ids (8.T12)', () => {
+  it('carries every id in its thread, and the next question answers each', async () => {
+    const extra = { questions: async () => ROWS, words: () => new Set(['lock']), dealName: async () => 'Deal' };
+    const first = nativeKit([DONE], [['c1', 'c2']], extra as never);
+    const answered = await chatAgent(first.kit).answer(CHAT);
+    expectOk(answered);
+    expect(answered.value.thread?.calls).toEqual(['c1', 'c2']);
+    const next = nativeKit([DONE], [['c3']], extra as never);
+    await chatAgent(next.kit).answer({ ...CHAT, history: 'earlier', thread: answered.value.thread });
+    const shown = 'The answer was shown to the person.';
+    expect(next.asked[0].results).toEqual([{ id: 'c1', text: shown }, { id: 'c2', text: shown }]);
   });
 });
 
