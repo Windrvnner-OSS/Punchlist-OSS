@@ -89,6 +89,8 @@ The section includes the full text and its own sources. JSON puts it in `draft.e
 pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
 cells omit attached citations and retain literal brackets. An update to a CSV, .xls or .xlsb Q&A log is saved as a new .xlsx
 beside it, which stays as it was; `log` then shows the workbook, and the original is no longer read or updated.
+While a save waits for another editor who has the log open, the text output of `log` and `log --retry` includes
+a line naming that editor; JSON carries the name as `waitingBy` (`log`) or `by` (`log --retry`).
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval

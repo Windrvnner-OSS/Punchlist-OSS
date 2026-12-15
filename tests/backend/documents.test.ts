@@ -1137,7 +1137,6 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
   }, 240000);
 
   it('two PCs whose copies differ do not retract files they never saw over ten reads', async () => {
-    expect(control.timings.folderIdle).toBe(30 * 24 * 60 * 60 * 1000);
     const root = tmp(); const vdr = path.join(root, 'vdr'); const N = 2000; const rel = (i: number) => `${String(1 + (i % 12)).padStart(2, '0')} Section/Document ${String(i).padStart(4, '0')}.pdf`;
     for (let i = 0; i < N; i++) put(vdr, rel(i), pdf(`document ${i}`));
     // each copy is the share and one file more, which never reaches the share

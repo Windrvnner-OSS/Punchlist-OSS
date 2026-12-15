@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { clock, folder, keepLines, olderLine, pc, put, tmp, val } from './docsKit';
 import { bar } from './barFolders';
+import { collectUnreadFolders } from '../../src/backend/unreadFolders';
 
 function closedFolderRead(root: string, rel: string) {
   return { v: 1, pc: 'office', docId: '', at: clock(), read: root, shut: [rel] };
@@ -121,10 +122,10 @@ it.each([
 });
 
 it('does not add a leading slash to an unread notice for a saved POSIX filesystem root', () => {
-  const root = tmp();
-  const { docs } = pc(root, 'office');
-  keepLines(root, [closedFolderRead('/', 'Legal'), closedFolderRead('C:\\Deals\\VDR', 'Legal')]);
-  expect(docs.unread!('d1').map(({ noticePath }) => noticePath)).toEqual(['Legal', 'VDR/Legal']);
+  const reading = () => new Map([['office', { at: clock(), shut: ['Legal'], opened: [] as string[] }]]);
+  const shuts = new Map([['/', reading()], ['C:\\Deals\\VDR', reading()]]);
+  const unread = collectUnreadFolders({ shuts, sight: new Map() }, [], null, () => false);
+  expect(unread.map(({ noticePath }) => noticePath)).toEqual(['Legal', 'VDR/Legal']);
 });
 
 const roomPath = '/Deals/VDR';
@@ -138,12 +139,54 @@ function laptopRead(at = clock()) {
   return { v: 1, pc: 'laptop', docId: '', at, read: roomPath };
 }
 
-it('an idle PC that saw a document does not cover a closed folder', () => {
+it('an old reading from a PC still covers a closed folder, as a PC reading it later would', () => {
   const root = tmp();
   const { docs } = pc(root, 'office');
-  const idleAt = '2026-01-01T00:00:00.000Z';
-  keepLines(root, [laptopSighting(idleAt), laptopRead(idleAt), closedFolderRead(roomPath, closedSection)]);
+  const oldAt = '2020-01-01T00:00:00.000Z';
+  keepLines(root, [laptopSighting(oldAt), laptopRead(oldAt), closedFolderRead(roomPath, closedSection)]);
+  expect(docs.unread!('d1')).toEqual([]);
+});
+
+it('a newer reading from the same PC replaces its old reading', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const oldAt = '2020-01-01T00:00:00.000Z';
+  const lines = [laptopSighting(oldAt), laptopRead(oldAt), closedFolderRead(roomPath, closedSection)];
+  keepLines(root, lines);
+  expect(docs.unread!('d1')).toEqual([]);
+  keepLines(root, [...lines, { ...laptopRead(), shut: [closedSection] }]);
   expect(docs.unread!('d1').map(({ path }) => path)).toEqual(['/Deals/VDR/Legal']);
+});
+
+it('a closed folder missing from a deal folder this PC has is not listed', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const room = path.join(root, 'vdr');
+  fs.mkdirSync(path.join(room, 'Present'), { recursive: true });
+  keepLines(root, [{ ...closedFolderRead(room, 'Present'), shut: ['Present', 'Gone'] }]);
+  expect(docs.unread!('d1').map(({ path }) => path)).toEqual([path.join(room, 'Present')]);
+});
+
+it('a closed folder this PC may not stat stays listed, and a peer that opened it clears it', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const room = path.join(root, 'vdr');
+  fs.mkdirSync(path.join(room, 'Present'), { recursive: true });
+  const realStat = fs.statSync;
+  const denied = (target: unknown) => typeof target === 'string' && target.endsWith('Present');
+  fs.statSync = ((target, ...rest) => {
+    if (denied(target)) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+    return Reflect.apply(realStat, fs, [target, ...rest]);
+  }) as typeof realStat;
+  try {
+    keepLines(root, [closedFolderRead(room, 'Present')]);
+    expect(docs.unread!('d1').map(({ path }) => path)).toEqual([path.join(room, 'Present')]);
+    const peerOpened = { v: 1, pc: 'laptop', docId: '', at: clock(), read: room, opened: ['Present'] };
+    keepLines(root, [closedFolderRead(room, 'Present'), peerOpened]);
+    expect(docs.unread!('d1')).toEqual([]);
+  } finally {
+    fs.statSync = realStat;
+  }
 });
 
 it('a second PC that saw the document covers a folder the first PC closes', () => {

@@ -116,7 +116,7 @@ describe('the control file', () => {
 
   it('keeps a time within what a timer holds, except times used only in date calculations', () => {
     const tooLong = 2 ** 31;
-    const dateOnly = new Set(['busyFileRest', 'heldSaveSettle', 'folderWatchStuck', 'attachmentGrace', 'folderIdle']);
+    const dateOnly = new Set(['busyFileRest', 'heldSaveSettle', 'folderWatchStuck', 'attachmentGrace']);
     for (const [key, value] of Object.entries(control.timings)) {
       if (typeof value !== 'number' || dateOnly.has(key)) continue;
       const problems = checkControl(edited((c) => { c.timings[key] = tooLong; }));
