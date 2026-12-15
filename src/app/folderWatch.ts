@@ -12,7 +12,7 @@ import type { Store } from './store';
 import { RecordIndexingProgress } from './commands/deals';
 import { withProgress } from './indexing';
 import { lookAgain } from './relink';
-import { confirmQuiet, oweAfterRun } from './autoRun';
+import { confirmQuiet, oweAfterRun, payOwed } from './autoRun';
 import { control } from '../control';
 import { handledFiles, type Folder } from '../domain/model';
 import { ok, type Failure } from '../domain/result';
@@ -225,7 +225,10 @@ export function watchFolders(store: Store): () => void {
   const round = async () => {
     for (const deal of Object.values(store.get().deals)) {
       if (stopped || store.quiescing) return;
-      if (deal.group !== 'closed') await listed(store, deal.id);
+      if (deal.group === 'closed') continue;
+      await listed(store, deal.id);
+      // #1739: what the deal owes is asked for again each round, which retries a payment that stopped; not awaited
+      payOwed(store, deal.id);
     }
     if (!stopped) cancel = store.after(FOLDER_CHECK.every, round);
   };

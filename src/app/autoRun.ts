@@ -63,6 +63,9 @@ export function onAutoRunOwed(store: AutoRunHost, nudge: (dealId: string) => voi
 
 const nudge = (store: AutoRunHost, dealId: string) => nudges.get(store)?.(dealId);
 
+/** Ask for the deal's payment: a no-op for a deal that owes nothing payable. */
+export const payOwed = nudge;
+
 /** The decision after one folder look ended: owe a follow-up when it found documents and nobody declined it. */
 export function oweAfterRun(store: AutoRunHost, dealId: string, run: RunEnd): void {
   if (!run.changed) return;
@@ -121,4 +124,19 @@ export function clearDeclined(store: AutoRunHost, dealId: string): void {
 /** The deals of this PC that owe a follow-up. A record of a deal that is gone is dropped. */
 export function owedDeals(store: AutoRunHost): string[] {
   return Object.keys(store.get().deals).filter((dealId) => readRecord(store, dealId).owed !== false);
+}
+
+/**
+ * A payment ended well: the deal owes nothing more, unless a run wrote the record again while it was paid (`seq`
+ * moved), which stays owed. Gives whether the record was settled.
+ */
+export function settleOwed(store: AutoRunHost, dealId: string, seq: number): boolean {
+  let settled = false;
+  editRecord(store, dealId, (record) => {
+    settled = record.seq === seq;
+    return settled
+      ? { ...record, owed: false, attempts: 0, lastError: undefined, waiting: undefined, declinedAt: undefined }
+      : record;
+  });
+  return settled;
 }

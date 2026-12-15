@@ -14,7 +14,8 @@ type LookupResult = Result<LookupOutcome>;
 const pending = storeMap<Promise<LookupResult>>();
 const emptyRoom = () => ok({ sent: 0, parties: [], details: '', message: 'No documents to look up' });
 
-async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
+/** whether the data room is known to hold no documents */
+export async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
   const { docs } = store.services;
   const list = docs.list?.bind(docs);
   if (!list) return false;
@@ -69,7 +70,7 @@ async function recordWriteFailure(
 }
 
 /** Lookups for one deal run one after another. */
-function startLookup(store: Store, dealId: string): Promise<LookupResult> {
+export function startLookup(store: Store, dealId: string): Promise<LookupResult> {
   const running = pending(store);
   const active = running.get(dealId);
   const run = () => runLookup(store, dealId);
