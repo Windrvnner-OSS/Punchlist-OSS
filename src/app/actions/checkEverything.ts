@@ -87,16 +87,19 @@ async function stoppedWithRows(store: Store, input: { dealId: string; items?: st
   return fail(standing.ok ? { ...error, standing: standing.value } : error);
 }
 
-/** Decision: Report incomplete whole checks as failures after recording the work that finished. */
-function checkResult(summary: CheckSummary, standing: ChecklistRow[], items?: string[]) {
+/**
+ * Decision: Report incomplete whole checks as failures after recording the work that finished. When the rows cannot
+ * be read as well, the failure keeps both facts: what was left out, and the read failure as its cause.
+ */
+function checkResult(summary: CheckSummary, standing: Result<ChecklistRow[]>, items?: string[]) {
   const { unread, ...outcome } = summary;
   const message = items ? undefined : incompleteCheckMessage(summary);
-  if (!message) return ok({ ...outcome, standing });
+  if (!message) return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
   return fail({
     kind: 'failed',
     reason: 'incomplete',
     message,
-    standing,
+    ...(standing.ok ? { standing: standing.value } : { cause: standing.error.message }),
     unreadFolders: (unread ?? []).map(({ id, path }) => ({ id, path })),
     unchecked: summary.unchecked ?? { items: 0, findings: 0 },
   });
@@ -125,6 +128,6 @@ export const CheckEverything = defineAction({
     else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
     const standing = await rowsOf(store, input.dealId, input.items);
-    return standing.ok ? checkResult(result.value, standing.value, input.items) : standing;
+    return checkResult(result.value, standing, input.items);
   },
 });

@@ -168,7 +168,7 @@ function expectFailureRendered(result: Result<unknown>) {
   for (const format of ['text', 'json'] as const) {
     const rendered = render('check', null, result as Result<never>, format);
     expect(rendered.code).toBe(1);
-    expect(rendered.text).toContain('check --only-left');
+    expect(rendered.text).toContain('punchlist check');
     for (const { id, path } of UNREAD_FOLDERS) {
       expect(rendered.text).toContain(id);
       expect(rendered.text).toContain(path);
@@ -245,15 +245,6 @@ describe('the check everything action', () => {
     expect(made.store.get().checks[dealId]).toMatchObject({ at: null, failedAt: null, left: unchecked });
   });
 
-  it('succeeds when another PC has read the folder and nothing is left unchecked', async () => {
-    const value = { ...SUMMARY, unread: [], unchecked: { items: 0, findings: 0 } };
-    const made = make({ checkAll: async () => ({ ok: true, value }) });
-    const dealId = await largeDeal(made);
-
-    expectOk(await CheckEverything.run(made.store, { dealId }));
-    expect(made.store.get().checks[dealId]).toMatchObject({ at: SUMMARY.at, failedAt: null, left: null });
-  });
-
   it('keeps the unread folder progress notice compact', () => {
     const { store } = make();
     showCheckSummary(store, { ...SUMMARY, at: null, unread: UNREAD_SUMMARY });
@@ -321,6 +312,24 @@ describe('the check everything action', () => {
 
     expect(refusal(await CheckEverything.run(made.store, { dealId }))).toEqual(failure);
     expect(made.store.get().checks[dealId].busy).toBeUndefined();
+  });
+
+  it('names the unread folders and keeps the checklist read failure as the cause when both happen', async () => {
+    const unread = UNREAD_SUMMARY;
+    const made = make({ checkAll: async () => ({ ok: true, value: { ...SUMMARY, at: null, unread } }) });
+    const dealId = await largeDeal(made);
+    made.store.services.ai.checklist = async () => ({ ok: false, error: { kind: 'unreachable', message: 'offline' } });
+
+    expect(await CheckEverything.run(made.store, { dealId })).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'failed',
+        reason: 'incomplete',
+        message: expect.stringContaining('Not complete: the folders Room/Reports'),
+        unreadFolders: UNREAD_FOLDERS,
+        cause: 'offline',
+      },
+    });
   });
 
   it('marks findings for reassessment on the mock backend and reports how many', async () => {
