@@ -2,6 +2,8 @@
 // The per-tier reasoning effort setting: blank sends nothing; set, it goes in each API's own field.
 import { describe, expect, it } from 'vitest';
 import { checkControl, control } from '../../src/control';
+import { modelService } from '../../src/backend/model';
+import { tokenHolder } from '../../src/backend/signInToken';
 import { openAiService } from '../../src/backend/openai';
 import { fakeServer } from './openaiStandIn';
 import { planServer, signedIn } from './chatgptStandIn';
@@ -56,5 +58,20 @@ describe('the reasoning effort setting', () => {
     expect(checkControl(with_('medium'))).toEqual([]);
     expect(checkControl(with_(''))).toEqual([]);
     expect(checkControl(with_('High 5'))).toEqual(['models.fastEffort must be lower-case letters, like medium.']);
+  });
+
+  it('names two tiers that share a model but differ in effort', () => {
+    const models = { ...control.models, fast: 'one', standard: 'one', fastEffort: 'low', standardEffort: '' };
+    expect(checkControl({ ...control, models })).toEqual([
+      "models.fastEffort and models.standardEffort must match: both tiers use the model 'one'.",
+    ]);
+  });
+
+  it('is forwarded from the control file to the service, on a conversation turn too', async () => {
+    const api = fakeServer({ replies: [{ text: 'a' }] });
+    const models = { ...control.models, service: 'openai' as const, address: 'https://models.example/v1', standard: 'mid', standardEffort: 'high' };
+    const { service } = modelService({ config: { ...control, models }, fetch: api.fetch, token: tokenHolder({ token: 'k', details: { kind: 'apiKey' } }) });
+    await service.converse!({ model: 'mid', prompt: 'hi' });
+    expect(api.sent[0].body.reasoning).toEqual({ effort: 'high' });
   });
 });

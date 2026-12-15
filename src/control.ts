@@ -120,6 +120,14 @@ const effortSetting = (tier: string) => text(
   0, 20, (value) => !value || /^[a-z]+$/.test(value) ? null : 'must be lower-case letters, like medium',
 );
 
+type Tiers = Record<'fast' | 'standard' | 'thorough', string>;
+function sharedModelEffortClash(m: Tiers & Record<'fastEffort' | 'standardEffort' | 'thoroughEffort', string>) {
+  const names = ['fast', 'standard', 'thorough'] as const;
+  const clash = names.flatMap((a) => names.filter((b) => a < b && m[a] === m[b] && m[`${a}Effort`] !== m[`${b}Effort`])
+    .map((b) => `models.${a}Effort and models.${b}Effort must match: both tiers use the model '${m[a]}'`));
+  return clash[0] ?? null;
+}
+
 const DEFAULT_TIERS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 
 const uuidProblem = (value: string) => !value || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
@@ -784,6 +792,8 @@ const ACROSS: ((c: Control) => string | null)[] = [
   // North takes the host only, like https://north.example.com
   (c) => c.models.service !== 'north' || !c.models.address || hostOnly(c.models.address) ? null
     : 'models.address must be a host name only with north, like https://north.example.com',
+  // The call carries the model, not its tier, so tiers naming one model share its effort (Decision in docs/decisions.md)
+  (c) => sharedModelEffortClash(c.models),
   (c) => c.limits.searchMemoKept <= c.limits.searchMemoMax ? null
     : 'limits.searchMemoKept must not exceed limits.searchMemoMax',
   (c) => c.limits.briefCacheKept <= c.limits.briefCacheMax ? null
