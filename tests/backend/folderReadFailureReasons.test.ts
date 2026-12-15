@@ -17,7 +17,7 @@ it('Folder result keeps fitting not-read reasons', async () => {
     },
   };
   const reasons = async (budget: number) => {
-    const run = new AgentRun(kit as never, { message: 'Check permits' } as never, { steps: [] } as never,
+    const run = new AgentRun(kit as never, { message: 'Check permits' } as never, { steps: [], toolStop: new AbortController() } as never,
       { width: 4, searchPage: 25, chars: budget, limit: budget * 2 });
     const pass = new FolderPass(run, { label: heading, lookFor: 'permits', toRead: docs.length }, batches, 4);
     await pass.readAll();
@@ -47,7 +47,7 @@ it('Folder result keeps the failure text the batch read raised', async () => {
       throw new Error('Provider refused the batch');
     },
   };
-  const run = new AgentRun(kit as never, { message: 'Check permits' } as never, { steps: [] } as never,
+  const run = new AgentRun(kit as never, { message: 'Check permits' } as never, { steps: [], toolStop: new AbortController() } as never,
     { width: 4, searchPage: 25, chars: 10000, limit: 20000 });
   const pass = new FolderPass(run, { label: 'Permits', lookFor: 'permits', toRead: 1 }, batches, 4);
   await pass.readAll();

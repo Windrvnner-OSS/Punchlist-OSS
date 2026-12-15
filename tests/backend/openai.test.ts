@@ -408,7 +408,8 @@ describe('the OpenAI-compatible connector', () => {
   it('the chat agent on the ChatGPT route answers both call ids of a two-call turn on the next turn', async () => {
     const twoCalls = (body: Record<string, any>): Plan => {
       const reply = planAgent('never')(body);
-      if (!('calls' in reply)) return reply;
+      // the answer is never doubled: a list of two answers is asked again
+      if (!('calls' in reply) || reply.calls[0].name === 'answer') return reply;
       const second = { ...reply.calls[0], id: 'call_2' };
       return { calls: [...reply.calls, second] };
     };

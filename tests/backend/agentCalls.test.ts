@@ -72,7 +72,8 @@ describe('callsProblem names a bad shape', () => {
 
   it('asks for one answer when a list holds two', () => {
     const problem = callsProblem('[{"text":"a"},{"text":"b"}]', { tool: [{ text: 'a' }, { text: 'b' }] });
-    expect(problem).toBe('Your list holds more than one answer: give one answer, with no tool call, once you are done.');
+    expect(problem).toBe(
+      'Your list holds more than one answer: give one answer, with no tool call, once you are done.');
   });
 
   it('accepts the same two calls in a list, and one call alone', () => {

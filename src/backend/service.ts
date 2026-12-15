@@ -116,8 +116,16 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
  * that cannot call tools throws, without `code: 'unreachable'` or `'gone'`, and the chat goes back to asking for tools
  * in the text.
  */
-export interface ConverseInput { model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[]; results?: ToolResult[] }
-/** a tool call's result; `failed`: the tool threw, which only a service with a field for it (Claude's `is_error`) is told */
+export interface ConverseInput {
+  model: string;
+  system?: string;
+  prompt: string;
+  files?: string[];
+  conversation?: string;
+  tools?: ToolSpec[];
+  results?: ToolResult[];
+}
+/** a tool call's result; `failed`: the tool threw, told only to a service with a field for it (Claude's `is_error`) */
 export interface ToolResult { id: string; text: string; failed?: boolean }
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }

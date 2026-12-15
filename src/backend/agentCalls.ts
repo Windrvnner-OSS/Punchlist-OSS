@@ -153,7 +153,9 @@ export async function runCalls(
     settle(results.filter(Boolean));
     throw firstInCallOrder(fatal, pulled);
   }
-  const all = calls.map((call, at) => results[at] ?? { call, text: NOT_STARTED_TOOL, declined: false, failed: false, at });
+  const notStarted = (call: Call, at: number): CallResult => (
+    { call, text: NOT_STARTED_TOOL, declined: false, failed: false, at });
+  const all = calls.map((call, at) => results[at] ?? notStarted(call, at));
   settle(all);
   return all;
 }

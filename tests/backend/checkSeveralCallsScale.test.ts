@@ -20,8 +20,8 @@ vi.mock('../../src/control', async (original) => {
 const SIZE = 2_000;
 const BATCH = 4;
 const pad = (n: number) => String(n).padStart(4, '0');
-const TOPICS = ['Credit Agreement', 'Lease', 'Fee Letter', 'Permit', 'Hedging Letter', 'Insurance Policy', 'Board Minutes',
-  'Tax Opinion', 'Grid Connection', 'Offtake Contract'];
+const TOPICS = ['Credit Agreement', 'Lease', 'Fee Letter', 'Permit', 'Hedging Letter', 'Insurance Policy',
+  'Board Minutes', 'Tax Opinion', 'Grid Connection', 'Offtake Contract'];
 const KINDS = ['amendment', 'schedule', 'certificate', 'side letter', 'consent', 'notice', 'report', 'undertaking'];
 /** a subject with its own wording and a number no other has: the name of its document and what an item asks of it */
 const subjectOf = (n: number) => `${TOPICS[n % TOPICS.length]} ${KINDS[(n * 7) % KINDS.length]} ${pad(n)}`;

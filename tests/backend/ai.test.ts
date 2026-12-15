@@ -1133,7 +1133,7 @@ describe('a kept conversation', () => {
     expect(seen.slice(before).some((i) => i.results)).toBe(false);
   });
 
-  it('a question after a step down starts a new conversation rather than calling tools in the reply-text one', async () => {
+  it('a question after a step down starts a new conversation, not one calling tools in the reply text', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: twoTurns });
     let failNext = true;
     const was = s.svc.converse.bind(s.svc);
