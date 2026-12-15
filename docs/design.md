@@ -154,8 +154,6 @@ In a checklist preview, `rewords` shows the full ordered `parts` of a proposed s
 item position. Take a proposed split with `--use-reword <position>`. `--remove` leaves out the whole source row.
 Both options use positions from the unexpanded preview. `useReword` lists saved proposals, which are taken again
 on re-import when the source row matches.
-Use the returned handle with `undo imports --checklist` to restore the previous list and revert unchanged deal
-additions.
 
 If a checklist review request throws, the preview reports the first thrown failure. The review waits for the other
 requests and records their failures in the failure log.

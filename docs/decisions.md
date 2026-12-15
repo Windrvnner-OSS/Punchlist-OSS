@@ -259,7 +259,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The model reads every line unless the preview recognizes the template without worksheet options or the caller
   maps the columns. Omitted lines from a model read are listed for `--bring-in`,
   numbered as the worksheet's own rows for a worksheet (#1739).
-  Intake keeps each line verbatim, including bullets, numbers, and edge spaces and tabs. Here accuracy comes
+  A line is read in exactly as written, its bullet or number included. The app keeps every item's wording
+  as written at intake and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
   own text can be taken for, and for a table the columns that hold the item, section and subsection, and the headings
   of section and subsection rows, and the thorough model retries lines it couldn't place, by the first reading's
@@ -343,8 +344,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Importing the same list again keeps a stored match and gives a deal item with
   no workstream the list's, with Undo; it never changes one a deal item has (#1739).
 - Decision: A reworded checklist item keeps both wordings, so importing the original wording again matches the
-  stored wording and adds no duplicate. Saved rewords and identifiable splits are taken again in saved order,
-  and removing the source row leaves out all its parts (#1739).
+  stored wording and adds no duplicate. Saved rewords and identifiable splits are taken again in saved order
+  whatever is chosen now, and removing the source row leaves out all its parts (#1739).
 - Decision: A default checklist's sections use the workstream names.
 - `add unresolved` keeps a chosen link with its exact question and point, and writes it only if both are unchanged
   at commit (#88).

@@ -201,7 +201,8 @@ function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
 
 /**
  * Step 2's review: what the model proposes, and the items worded the same, which need no model. A model that could not
- * be asked leaves its part out and says so. `checked` holds the rewordings and splits taken last time, which start checked.
+ * be asked leaves its part out and says so. `checked` holds the rewordings and splits taken last time, which start
+ * checked.
  */
 function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
   const { rewordReply, sameReply, target } = input;
