@@ -715,8 +715,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- Decision: A document over `limits.fileMB` (default 50 MiB, at least 1) is not sent. It is named, with its size and
-  the limit, on every run that needs it, and is sent once the limit is raised or the file is replaced. It is never
+- Decision: A document whose own file size is over `limits.fileMB` (default 50 MiB, at least 1) is not sent, and is
+  left out before the store plans room, so it never costs a stored copy its place. A cut of a file is not judged. It is
+  named, with its size and the limit, on every run that needs it, and is sent once the limit is raised or the file is replaced. It is never
   labelled unreadable and never saved as having no text. The cap is a configured guard, not a service refusal. A call
   with no failure handler ends with the refusal as its error.
 - The app keeps about `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
