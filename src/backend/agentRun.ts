@@ -14,14 +14,16 @@ import { questionIdsIn } from './qaRow';
 import { docHandle, documentHandlesIn, type ListedRef, listedDocumentRef, pathWithHandle } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
-import { isObject, readJson } from './lenient';
+import { readJson } from './lenient';
 import { familyNoteFor } from './agentTree';
 import { fittedFamilyBlocks, type TreeKit } from './agentTreeKit';
 import {
   documentListingPart, extendPreparation, type familyPresencePart, preparedHandles, preparedPresent,
   sourceKey, type Preparation,
 } from './presentSources';
-import { addReads, callScope, currentCall, readsOfTurn, takeDeclined, unreadInTurn } from './agentCalls';
+import {
+  addReads, callScope, currentCall, readsOfTurn, takeDeclined, unreadInTurn, withoutListedHandles, withoutListedReads,
+} from './agentCalls';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
 import { resolveReadNames } from './agentWorkbookRead';
@@ -193,20 +195,11 @@ export class AgentRun {
     const shown = new Set(this.keptListedHandles(preparation));
     if (!shown.size) return text;
     const reply = readJson(text, keys);
-    if (reply?.tool === 'read') return JSON.stringify(this.withoutListedReads(reply, shown));
-    // Native tool calls reach the same check as a list of calls (ai.ts checkedText).
+    if (reply?.tool === 'read') return JSON.stringify(withoutListedReads(reply, shown));
+    // A list of calls reaches the same check: native calls (ai.ts checkedText) and in-line calls (agentCalls.ts)
     const calls = reply?.[keys[0]];
-    if (!Array.isArray(calls) || !text.trimStart().startsWith('[')) return text;
-    return JSON.stringify(calls.map((call) => isObject(call) && call.name === 'read' && isObject(call.args)
-      ? { ...call, args: this.withoutListedReads(call.args, shown) } : call));
-  }
-
-  private withoutListedReads(
-    args: Record<string, unknown>, shown: ReadonlySet<string>,
-  ): Record<string, unknown> {
-    if (!Array.isArray(args.docs)) return args;
-    const docs = args.docs.filter((name) => typeof name !== 'string' || !shown.has(name));
-    return { ...args, docs };
+    if (!Array.isArray(calls)) return text;
+    return JSON.stringify({ ...reply, [keys[0]]: calls.map((call) => withoutListedHandles(call, shown)) });
   }
 
   private readRecords(): DealDoc[] {

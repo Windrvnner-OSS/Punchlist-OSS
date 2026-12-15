@@ -252,3 +252,16 @@ export function recordCalls(
     run.addToolResult(toolCall(tool, call), again ? `${text}\n${FAILED_TWICE}` : text, pinned(tool), { callAt: at, rerun });
   }
 }
+
+/** a read call's arguments without the handles a listing showed: they are valid names for the id check */
+export function withoutListedReads(args: Call, shown: ReadonlySet<string>): Call {
+  if (!Array.isArray(args.docs)) return args;
+  return { ...args, docs: args.docs.filter((name) => typeof name !== 'string' || !shown.has(name)) };
+}
+
+/** a call of a list with the listed handles taken off its read arguments: native `{name, args}` or in-line */
+export function withoutListedHandles(call: unknown, shown: ReadonlySet<string>): unknown {
+  if (!isObject(call)) return call;
+  if (call.name === 'read' && isObject(call.args)) return { ...call, args: withoutListedReads(call.args, shown) };
+  return call.tool === 'read' ? withoutListedReads(call, shown) : call;
+}

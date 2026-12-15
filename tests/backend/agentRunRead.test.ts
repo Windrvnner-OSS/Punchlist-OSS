@@ -1,6 +1,7 @@
 import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
 import { CallScope, inCallScope } from '../../src/backend/agentCalls';
+import { readJson } from '../../src/backend/lenient';
 import { AgentRun, withPlaces } from '../../src/backend/agentRun';
 import { KeptConversation } from '../../src/backend/agentTalk';
 import type { AgentKit, Run } from '../../src/backend/agentKit';
@@ -88,6 +89,20 @@ describe('the read tool finds a document by the name it has', () => {
     expect(run.textForIdCheck(reply, keys)).toBe(reply);
     run.addToolResult('Read', `Unavailable: ${label}`);
     expect(JSON.parse(run.textForIdCheck(reply, keys))).toEqual({ tool: 'read', docs: [] });
+  });
+
+  it('strips a listed handle from a read call inside an in-line list of calls (8.T13)', () => {
+    const path = 'Attachments/SPA.pdf';
+    const run = runOver([path, path]);
+    const label = pathWithHandle(run.listedRef(path, { dealId: 'deal', rec: { docId: 'd1' } }));
+    const keys = ['tool', 'text'];
+    const list = JSON.stringify([{ tool: 'find', query: 'spa' }, { tool: 'read', docs: ['d1'] }]);
+    run.addToolResult('Read', `Unavailable: ${label}`);
+    expect(readJson(run.textForIdCheck(list, keys), keys)).toEqual({
+      tool: [{ tool: 'find', query: 'spa' }, { tool: 'read', docs: [] }],
+    });
+    const object = JSON.stringify({ tool: [{ tool: 'read', docs: ['d1'] }], notes: 'n' });
+    expect(readJson(run.textForIdCheck(object, keys), keys)).toEqual({ tool: [{ tool: 'read', docs: [] }], notes: 'n' });
   });
 
   it('finds a document whose own name starts and ends with a bracket', () => {
