@@ -36,7 +36,11 @@ describe('memory sections', () => {
     expect(addSection('## A\nx', 'B', 'y\n')).toEqual({ ok: true, text: '## A\nx\n## B\ny\n' });
   });
 
-  it('refuses to add or rename to a heading that exists', () => {
+  it('skips an add that repeats a section exactly, as Open WebUI skips a duplicate', () => {
+    expect(addSection(text, 'Price', 'A\n')).toEqual({ ok: true, text });
+  });
+
+  it('refuses to add a different body to a heading that exists, or rename onto one', () => {
     expect(addSection(text, 'Price', 'x')).toMatchObject({ ok: false });
     expect(renameSection(text, price, 'Timeline')).toMatchObject({ ok: false });
   });

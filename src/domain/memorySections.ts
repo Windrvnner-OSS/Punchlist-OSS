@@ -87,7 +87,8 @@ export function addSection(text: string, heading: string, body: string): Section
   const bad = badHeading(heading) ?? badBody(body);
   if (bad) return refuse(bad);
   const parts = splitSections(text);
-  if (parts.sections.some((one) => one.heading === heading)) return refuse(`A section "${heading}" exists`);
+  const held = parts.sections.find((one) => one.heading === heading);
+  if (held) return held.text === body ? { ok: true, text } : refuse(`A section "${heading}" exists`);
   const last = parts.sections.at(-1);
   if (last && !/[\r\n]$/.test(last.text)) last.text += '\n';
   if (!last && parts.preamble && !/[\r\n]$/.test(parts.preamble)) parts.preamble += '\n';
