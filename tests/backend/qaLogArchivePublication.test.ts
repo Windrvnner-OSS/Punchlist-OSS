@@ -328,7 +328,7 @@ describe('archiving around workbook publication', () => {
       rename(from, to);
     });
     for (let attempt = 0; attempt < 5; attempt++) {
-      expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
+      expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'busy' });
     }
     expect(sha256(fs.readFileSync(live))).toBe(sha256(bytes('theirs')));
     expect(archiveHashes(folder)).toEqual([]);
@@ -347,7 +347,7 @@ describe('archiving around workbook publication', () => {
       if (String(file).includes('01. Archive') && flags === 'wx') throw new Error('Archive write refused');
       return open(file, flags, mode);
     });
-    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'busy' });
     expect(read(folder)).toBe('theirs');
     expect(archiveHashes(folder)).toEqual([]);
   });
@@ -358,7 +358,9 @@ describe('archiving around workbook publication', () => {
       if (peerSaved) fs.writeFileSync(live, 'Peer log');
       throw Object.assign(new Error('Excel holds the log'), { code: 'EBUSY' });
     });
-    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
+    // #2451: a sharing violation over unchanged bytes is busy; over a peer's save it is a conflict
+    const reason = peerSaved ? 'conflict' : 'busy';
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason });
     expect(read(folder)).toBe(peerSaved ? 'Peer log' : 'theirs');
     expect(archiveHashes(folder)).toEqual(peerSaved ? [sha256(bytes('theirs'))] : []);
   });
@@ -371,7 +373,7 @@ describe('archiving around workbook publication', () => {
       throw Object.assign(new Error('Excel holds the log'), { code: 'EBUSY' });
     });
 
-    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'conflict' });
+    expect(save(folder, 'Updated log')).toEqual({ status: 'later', reason: 'busy' });
     expect(read(folder)).toBe('theirs');
     expect(archiveHashes(folder)).toEqual([]);
     expect(fs.readFileSync(aside, 'utf8')).toBe('stale workbook');

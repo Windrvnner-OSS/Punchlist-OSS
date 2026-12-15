@@ -88,14 +88,18 @@ function finishLogSave(at: string, aside: string, identity?: LockIdentity): bool
   return !fs.existsSync(at) && fs.existsSync(aside) && restoreWorkingLog(aside, at, true, identity);
 }
 
-export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'defer' {
+/**
+ * Move the live workbook aside. 'busy': another program holds it (a sharing violation, EBUSY), as the probe before
+ * the move would have found had it opened a moment later (#2451).
+ */
+export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'busy' | 'defer' {
   try {
     return moveThenCheck(at, aside) ? 'moved' : 'defer';
   } catch (error) {
     expected(error, ...busyCodes, 'ENOENT');
     // The live name was refused; the code stays in the failure log.
     noted(error, `moving ${at} aside was refused`);
-    return 'refused';
+    return isKind(error, 'EBUSY') ? 'busy' : 'refused';
   }
 }
 

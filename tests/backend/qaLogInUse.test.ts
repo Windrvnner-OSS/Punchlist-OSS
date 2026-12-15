@@ -101,6 +101,17 @@ describe('a save while another program holds the workbook', () => {
     expect(await service().save(request)).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(fs.readFileSync(live('Log.xlsx'), 'utf8')).toBe('edited workbook');
   });
+
+  it('reports busy, not a conflict, when the workbook is opened between the probe and the move', async () => {
+    const request = logIn('Log.xlsx');
+    const realRename = fs.renameSync;
+    vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (String(from) === live('Log.xlsx')) throw failure('EBUSY');
+      realRename(from, to);
+    });
+    expect(await service().save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy' } });
+    expect(fs.readFileSync(live('Log.xlsx'), 'utf8')).toBe('original workbook');
+  });
 });
 
 describe('reading never probes', () => {

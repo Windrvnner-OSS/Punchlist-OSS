@@ -462,9 +462,10 @@ function saveMovedLog(
       const late = busy();
       if (late) return late;
       const moved = moveLiveLog(at, aside);
-      if (moved === 'refused') {
-        // Archive only if a peer displaced the checked bytes.
+      if (moved === 'refused' || moved === 'busy') {
+        // Archive only if a peer displaced the checked bytes. #2451: unchanged bytes another program holds are busy.
         if (!checkedLog(at, hash)) fileArchive(true);
+        else if (moved === 'busy') return busy() ?? { status: 'later', reason: 'busy' };
         return { status: 'later', reason: 'conflict' };
       }
       const copy = fileArchive(logHash(aside) !== hash);

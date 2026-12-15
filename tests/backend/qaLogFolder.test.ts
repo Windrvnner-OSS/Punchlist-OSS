@@ -268,7 +268,7 @@ describe('saving the log', () => {
   });
   it('writes nothing when Windows refuses the file (open in Excel), and leaves no temporary file', () => {
     const d = withLog(); vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
-    expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'conflict' });
+    expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'busy' });
     expect(read(d)).toBe('theirs');
     expect(list(d).filter((f) => f.startsWith('~'))).toEqual([]);
   });
