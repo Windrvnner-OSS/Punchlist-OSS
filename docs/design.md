@@ -112,9 +112,11 @@ also return the new record's permanent `id`. `add questions` returns its assigne
 To log a question from a chat answer, use `add questions --answer-origin <message-id>` with the question text,
 including any edits. Use the reply's `messageId` from `ask` or the answer message's `id` from `chats`.
 
-When `add deals` finds a likely duplicate, its confirmation lists that deal and an `Impact:` line (also `impact` in
-JSON) with `twin`: `counterparty`, `createdAt`, `technology`, `newTechnology`, `documentsMatched` and
-`documentsInNewFolders`. The count is the data-room documents paired by name and size (see decisions).
+When `add deals` finds a likely duplicate, its confirmation lists that deal and labelled lines for its counterparty,
+structure, sector, technology and creation timestamp beside the new deal's, and how many of the existing data room's
+documents the new folders hold by name and size. `impact.twin` in JSON carries every value: `counterparty`,
+`newCounterparty`, `createdAt`, `structure`, `newStructure`, `sector`, `newSector`, `technology`, `newTechnology`,
+`documentsMatched`, `documentsInExistingRoom` and `documentsInNewFolders`.
 
 ### Kept text and notices
 
