@@ -571,14 +571,14 @@ describe('documents on real folders', () => {
     }
   });
 
-  it('an older version’s index file is not enough: the next freshen reads the folders once more (#1023)', async () => {
+  it('missing word journal coverage triggers one freshen of the folders (#1023)', async () => {
     const root = tmp();
     const vdr = path.join(root, 'vdr');
     put(vdr, 'Rates.csv', 'Tenor,Margin\nSenior term loan,2.25\n');
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
     const current = path.join(root, 'local-office', 'words-office-d1-1.jsonl');
-    fs.renameSync(current, path.join(root, 'local-office', 'words7-d1.jsonl'));
+    fs.rmSync(current);
     fs.rmSync(path.join(root, 'shared', 'words-office-d1-1.jsonl'));
     const restarted = pc(root, 'office', undefined, { index: true });
     expect(val(await restarted.docs.freshen!('d1'))).toBe('running');

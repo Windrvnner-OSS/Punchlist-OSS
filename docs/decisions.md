@@ -442,7 +442,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   saved on the answer as a checkpoint and applied to the next question, and a service that compacts itself is also
   sent a summary first when the chat passes `limits.compactShare` of its input limit. The full chat stays
   saved, and the model can always search it, as written, with the `chat` target of the search tool.
-- Each PC keeps its own word index of the data room; nothing is added to the shared folder.
+- Each PC builds its word index from the shared document journal and its local word lines (#2466).
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
@@ -527,8 +527,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - ListDocuments covers the documents in the deal's data room and cited departed documents. GetDocument also
   reads a known departed document by id and keeps its last name and place (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
-  Spreadsheet words are saved before inference starts. Indexing calls no shared model service, uploads nothing,
-  and resumes when the data room is available again (#1823).
+  Spreadsheet words are saved before inference starts. Indexing calls no shared model service and resumes when
+  the data room is available again (#1823).
 - Meaning indexing uses three-line windows with a two-line step within each native extraction unit, including
   the final nonblank window (#1823).
 - Meaning inference slices source token IDs to fit 512 tokens including the prefix and special tokens.
@@ -542,8 +542,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Meaning search is optional: document search uses keywords and logs the error when its model is missing (#2163).
 - Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
   (#1823).
-- Meaning search embeds document text and queries on this PC and keeps extracted text and vectors there.
-  Family meaning scores for nominated pairs are shared through the synced document journal (#1823, #2098).
+- Embedding and querying run on this PC. The vectors and word index it makes are shared through the synced folder
+  and used by other PCs at their next indexing pass. A deleted deal's shared search files are deleted with it (#2466).
+- Family meaning scores for nominated pairs are shared through the synced document journal (#1823, #2098).
+- A document's content ID is trusted as the identity of the bytes extracted, locally and for shared files (#2466).
 - Catalog and chat sort scored documents by descending score, room path and id, then apply secondary-document and
   draft-family order (#1823).
 - The unembedded tail includes zero-text reads and sorts by room path and id. Chat interleaves deals within each
@@ -556,8 +558,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   eligible document. Documents with failed extraction remain unembedded and are retried (#1823).
 - An empty eligible inventory preserves the current meaning index. Pruning requires a complete, non-empty listing (#1823).
 - A byte count that differs from the listed size leaves the listing unconfirmed for meaning publication (#1823).
-- A deal whose word index file of the current version is missing has its folders read again at the next check, once
-  (#1023).
+- A missing word index entry triggers a read of the document at the next folder check (#1023).
 - A PDF, or a document converted to one, any page of whose text cannot be read keeps its pages and is listed without
   words, named as not read on every run and read again by the next run and the next check of the folders, also after a
   restart; it is never recorded with no words or with only some pages' words (#1056).
