@@ -879,7 +879,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   matched. A North chat reply with no `finish_reason` stands unless it carries an `error`. An OpenAI-compatible turn
   refused with a 400 or 404 is a conversation that is gone only when Retrieve a response answers 404 for its
   previous response; the refusal's own wording is not matched.
-- Decision: Chat Completions calls send `max_completion_tokens`, as the OpenAI reference says. An OpenAI `incomplete`
+- Decision: Chat Completions calls send `max_completion_tokens` to OpenAI and Azure, as their references say, and
+  `max_tokens` to a gateway, which Ollama, LiteLLM's generic route, vLLM and oMLX all read. An OpenAI `incomplete`
   reply is a length cut-off only for `max_output_tokens`; other reasons and the statuses `queued`, `in_progress` and
   `cancelled` fail with the reason named. A Bedrock `ThrottlingException` on a 400 is retried. A Bedrock 403 whose error type is
   `MPAgreementBeingCreated` (a Marketplace subscription still being created) is asked again after 15 minutes, as
