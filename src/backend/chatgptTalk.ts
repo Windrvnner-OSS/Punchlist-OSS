@@ -7,7 +7,7 @@
  * refuses tools is stepped down from by the app (src/backend/ai.ts), which calls them in the reply text instead.
  */
 import { SERVICE } from '../control';
-import { RESULT_IN_MESSAGE } from './service';
+import { hasMemoryTool, hasUserMessage, RESULT_IN_MESSAGE, toolResultText } from './service';
 import type { ConverseInput, Conversed, ReportUse, TokenUse, ToolCall, ToolSpec } from './service';
 
 type Item = Record<string, unknown>;
@@ -25,7 +25,8 @@ const assistantSaid = (text: string): Item => ({ role: 'assistant', content: [{ 
 /** a call the model made, resent as it wrote it, followed by the answer to it */
 function answeredCall(call: ToolCall, results: ConverseInput['results']): Item[] {
   const written = call.raw ?? call.unreadable ?? JSON.stringify(call.args);
-  const output = results?.find((r) => r.id === call.id)?.text ?? RESULT_IN_MESSAGE;
+  const result = results?.find((r) => r.id === call.id);
+  const output = result ? toolResultText(result) : RESULT_IN_MESSAGE;
   return [
     { type: 'function_call', call_id: call.id, name: call.name, arguments: written },
     { type: 'function_call_output', call_id: call.id, output },
@@ -47,16 +48,15 @@ export function planConversations(deps: {
     const answered = [
       ...(kept?.reasoning ?? []), ...(kept?.calls ?? []).flatMap((call) => answeredCall(call, input.results)),
     ];
-    const said: Item[] = [
-      ...(kept?.items ?? []), ...answered, { role: 'user', content: deps.parts(input.files, input.prompt) },
-    ];
+    const said: Item[] = [...(kept?.items ?? []), ...answered];
+    if (hasUserMessage(input)) said.push({ role: 'user', content: deps.parts(input.files, input.prompt) });
     // the app sends its instructions on the first turn only, so they are kept and resent with every turn
     const instructions = input.system ?? kept?.instructions;
     const tools = input.tools?.length
       ? {
         tools: input.tools.map(declared), tool_choice: 'auto', include: ['reasoning.encrypted_content'],
-        // the agent runs one call a turn and answers the rest as not run, so only one is asked for
-        parallel_tool_calls: false,
+        // The memory conversation runs every call. Other agents run one call per turn.
+        ...(!hasMemoryTool(input.tools) ? { parallel_tool_calls: false } : {}),
       }
       : {};
     const reply = await deps.ask({

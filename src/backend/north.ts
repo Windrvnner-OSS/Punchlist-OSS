@@ -27,7 +27,8 @@
  * hints are also honored except on permission refusals. An error not retried keeps North's message and error code.
  */
 import {
-  toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type ReportUse,
+  hasMemoryTool, hasUserMessage, toolCall, toolResultText, withJoinedShared,
+  type ConverseInput, type Conversed, type ModelService, type ReportUse,
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
@@ -333,17 +334,29 @@ export function northService(o: NorthOptions): NorthService {
     },
     async chat(input, report) {
       let sentToken = '';
-      const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
+      const messages = [
+        ...(input.system ? [{ role: 'system', content: input.system }] : []),
+        ...(input.results ?? []).map((result) => ({
+          role: 'tool', tool_call_id: result.id, content: toolResultText(result),
+        })),
+      ];
+      if (hasUserMessage(input)) messages.push({ role: 'user', content: input.prompt });
       // `tools` on the reference's Chat page: "If None, use agent tools". A call that lists tools therefore does not
       // use them, and the control file's north.hostedTools are named alongside (the reference's `north_tool` type)
-      const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
+      const tools = input.tools && [
+        ...input.tools.map((tool) => ({
+          type: 'function', function: { name: tool.name, description: tool.description, parameters: tool.parameters },
+        })),
+        ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } })),
+      ];
       const model = pick(input.model);
       const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify({
         stream: false, model, max_tokens: limits(input.model).output, messages,
         ...(input.files?.length ? { file_ids: input.files } : {}),
         // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
         ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
-        ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
+        ...(tools ? { tools } : {}),
+        ...(tools && !hasMemoryTool(input.tools) ? { tool_choice: 'REQUIRED' } : {}),
       }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
