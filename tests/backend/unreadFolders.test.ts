@@ -162,3 +162,12 @@ it('a PC seeing a document on its first run covers the folder only after its rea
   keepLines(root, [...lines, laptopRead()]);
   expect(docs.unread!('d1')).toEqual([]);
 });
+
+it('a PC that closed a folder above cannot cover the folder below it', () => {
+  const root = tmp();
+  const { docs } = pc(root, 'office');
+  const deep = { ...olderLine(roomPath, Buffer.from('terms'), 'Legal/Deep/terms.csv', ['terms']), pc: 'laptop' };
+  const aboveClosed = { ...laptopRead(), shut: [closedSection] };
+  keepLines(root, [{ ...deep, at: clock() }, aboveClosed, closedFolderRead(roomPath, 'Legal/Deep')]);
+  expect(docs.unread!('d1').map(({ path }) => path)).toEqual(['/Deals/VDR/Legal', '/Deals/VDR/Legal/Deep']);
+});
