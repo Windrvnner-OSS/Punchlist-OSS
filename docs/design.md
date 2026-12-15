@@ -112,6 +112,10 @@ also return the new record's permanent `id`. `add questions` returns its assigne
 To log a question from a chat answer, use `add questions --answer-origin <message-id>` with the question text,
 including any edits. Use the reply's `messageId` from `ask` or the answer message's `id` from `chats`.
 
+When `add deals` finds a likely duplicate, its confirmation lists that deal and an `Impact:` line (also `impact` in
+JSON) with `twin`: `counterparty`, `createdAt`, `technology`, `newTechnology`, `documentsMatched` and
+`documentsInNewFolders`. The count is the data-room documents paired by name and size (see decisions).
+
 ### Kept text and notices
 
 Text you have not sent stays on this PC.

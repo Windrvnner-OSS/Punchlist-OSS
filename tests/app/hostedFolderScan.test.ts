@@ -173,6 +173,9 @@ it('requires approval before creating a deal with a copied room', async () => {
     name: 'CreateDeal', input: { name: 'Birch', folders: [{ path: 'D:/Deals/Copy of Atlas' }] },
   });
   expect(preview).toMatchObject({ ok: true, value: { kind: 'confirmation', affected: [{ id: dealId }] } });
+  expect(preview).toMatchObject({
+    ok: true, value: { impact: { twin: { documentsMatched: 163, documentsInNewFolders: 163 } } },
+  });
   expect(Object.keys(store.get().deals)).toHaveLength(1);
   if (!preview.ok || preview.value.kind !== 'confirmation') throw new Error('Expected an approval receipt');
   const approved = await session.confirm(preview.value.receipt, { kind: 'approve' });

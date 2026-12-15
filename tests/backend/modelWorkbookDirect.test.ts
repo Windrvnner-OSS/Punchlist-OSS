@@ -45,7 +45,7 @@ function workbookDraft(sheets: Sheet[], options: DraftOptions = {}) {
   const service = Object.assign(svc, {
     prepareWorkbook: prepareWorkbook ?? directWorkbookReader(convert),
     async upload(file: Parameters<typeof rawUpload>[0]) {
-      return rawUpload({ ...file, ...(await storable(file, convert, true)) });
+      return rawUpload({ ...file, ...(await storable(file, convert)) });
     },
   });
   const { ai, repo } = setup(() => ({}), records, {
@@ -300,7 +300,7 @@ function unprojectedWorkbook(
     converse: undefined,
     prepareWorkbook: directWorkbookReader(convert),
     async upload(file: Parameters<typeof upload>[0]) {
-      return upload({ ...file, ...(await storable(file, convert, true)) });
+      return upload({ ...file, ...(await storable(file, convert)) });
     },
   });
   const { ai, repo } = setup(() => ({}), { d1: [rec] }, {
@@ -529,16 +529,10 @@ async function checkWorkbookRanges(kind: 'verify' | 'check', revise: boolean) {
   expect(uploads.every((name) => /\.xlsx\.txt$/.test(name))).toBe(true);
 }
 
-it('keeps the North workbook serialization and CSV bytes', async () => {
-  const sheets = financialWorkbook();
-  const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
-  const workbook = await storable({ name: record.name, bytes: modelWorkbookFixture(sheets) }, convert);
-  const expected = sheets.map(({ name, grid }) => `Sheet "${name}"\n${grid.map((row) => row.join('\t')).join('\n')}`);
-  expect(Buffer.from(workbook.bytes).equals(Buffer.from(expected.join('\n\n')))).toBe(true);
-
-  const bytes = new TextEncoder().encode('\uFEFF"Balance",100\r\n"Escrow",25\r\n');
-  const file = { name: 'Cash.csv', bytes };
-  expect((await storable(file, convert)).bytes).toEqual(bytes);
-  expect((await storable(file, convert, true)).bytes).toEqual(bytes);
+it('keeps original CSV and PDF bytes when preparing documents for the model store', async () => {
+  const encode = new TextEncoder();
+  const csv = encode.encode('\uFEFF"Balance",100\r\n"Escrow",25\r\n');
+  const pdf = new Uint8Array([...encode.encode('%PDF-1.7'), 0xff]);
+  expect(await storable({ name: 'Cash.csv', bytes: csv })).toEqual({ bytes: csv, type: 'text/plain' });
+  expect(await storable({ name: 'Cash.pdf', bytes: pdf })).toEqual({ bytes: pdf, type: 'application/pdf' });
 });
-
