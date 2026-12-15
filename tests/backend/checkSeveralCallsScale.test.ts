@@ -34,14 +34,15 @@ const roomKit = (say: Parameters<typeof kitWith>[0]) => kitWith(say, {
   }),
 });
 
+const batchItems = (batch: number) => CHECKLIST.slice(batch * BATCH, (batch + 1) * BATCH);
 const batchQuestion = (batch: number) => {
-  const items = CHECKLIST.slice(batch * BATCH, (batch + 1) * BATCH);
+  const items = batchItems(batch);
   const message = `Items:\n${items.map((item) => `${item.id}: ${item.text}`).join('\n')}`;
-  return { items, ...question({ message, items: items.map((item) => item.id) }) };
+  return question({ message, items: items.map((item) => item.id) });
 };
 /** the six subjects a batch looks for: its items' own, then two documents beside them */
 const subjectsOf = (batch: number) => Array.from({ length: 6 }, (_v, k) => `Subject${pad(batch * BATCH + k)}`);
-const gaps = (batch: number) => answerOf(...batchQuestion(batch).items.map((item) => ({
+const gaps = (batch: number) => answerOf(...batchItems(batch).map((item) => ({
   id: item.id, result: 'gap', need: item.text,
 })));
 
