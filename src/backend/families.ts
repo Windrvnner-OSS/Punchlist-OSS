@@ -130,7 +130,7 @@ function decidedFamily(decision: FamilyDecision, byId: ReadonlyMap<string, Famil
   }];
 }
 
-// #1801: Only an unchanged roster can use the saved order when its latest version is gone.
+// #1801: The saved order still ranks the versions that remain after the roster changed.
 function currentVersion(
   latest: FamilyVersion | undefined, versions: readonly FamilyVersion[],
   byId: ReadonlyMap<string, FamilyDraft>, unchanged: boolean, order?: VersionOrder,
@@ -139,7 +139,7 @@ function currentVersion(
   if (latest && (unchanged || latest.backing) && live(latest)) return latest.id;
   if (unchanged && !latest) return undefined;
   const liveIds = versions.filter(live).map(({ id }) => id);
-  return newestAmong(liveIds, unchanged ? order : undefined);
+  return newestAmong(liveIds, order);
 }
 
 export function families(

@@ -111,8 +111,15 @@ it('uses the lone live version when the saved latest is gone and there is no sav
   expect(family.drafts.map(({ current }) => current)).toEqual([true, false]);
 });
 
-it('leaves current unknown when a removed member changes the saved roster', () => {
+it('uses the saved order among the remaining versions after a member is removed from the roster', () => {
   const docs = [chain[0], chain[2], { ...chain[3], gone: true }];
+  const [family] = families(docs, [], [fork]);
+  expect(family.latestVersionId).toBe('c');
+  expect(family.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['c']);
+});
+
+it('leaves current unset when the saved order cannot separate the remaining versions', () => {
+  const docs = [chain[0], chain[1], { ...chain[3], gone: true }];
   const [family] = families(docs, [], [fork]);
   expect(family.latestVersionId).toBeUndefined();
   expect(family.drafts.some(({ current }) => current)).toBe(false);
