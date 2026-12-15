@@ -50,7 +50,7 @@ type Folders = { shared: Mem; repoDisk: Disk };
 
 /**
  * One app over the 2,000-item checklist. Without `from` it settles the checklist and saves the findings; with `from`
- * it starts again on a copy of those folders, so the 2,000-item first pass is not repeated (#2441).
+ * it starts again on a copy of those folders, so the 2,000-item first pass is not repeated.
  */
 function start(affects: (call: Call, attempt: number) => unknown, from?: Folders) {
   const shared = from?.shared.copy() ?? new Mem();
