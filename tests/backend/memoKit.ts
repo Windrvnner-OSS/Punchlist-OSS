@@ -36,7 +36,7 @@ export class Mem extends MemoryJournal implements Folder {
   }
 }
 
-export type Call = { model: string; prompt: string };
+export type Call = { model: string; prompt: string; schema?: object };
 let tick = 0;
 export const clock = () => new Date(Date.UTC(2026, 10, 15, 9, 0, 0, tick++)).toISOString();
 const isRate = (call: Call) => call.prompt.startsWith('Rate each of these open findings');

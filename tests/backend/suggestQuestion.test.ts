@@ -3,6 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { expectFencedEvidence } from './fence';
 import { asRecord } from '../../src/backend/documentData';
+import { SUGGEST_QUESTION_SCHEMA } from '../../src/backend/replySchemas';
 import { setup, val, Mem, qid, recordsIn, type Call } from './reviewKit';
 
 const questions = (n: number) =>
@@ -31,6 +32,7 @@ describe('the open question an answer addresses', () => {
     expect(call.prompt).toContain(answer);
     expect(call.files).toEqual([]);
     expect(call.model).toBe('standard');
+    expect(call.schema).toBe(SUGGEST_QUESTION_SCHEMA);
   });
 
   it('none proposes no question', async () => {
