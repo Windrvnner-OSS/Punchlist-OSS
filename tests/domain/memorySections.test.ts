@@ -1,0 +1,71 @@
+import { describe, expect, it } from 'vitest';
+import {
+  addSection, joinSections, removeSection, renameSection, replaceSection, splitSections,
+} from '../../src/domain/memorySections';
+
+const text = 'Notes\n## Price\nA\n## Timeline\nB\n';
+const price = { heading: 'Price', shown: 'A\n' };
+
+describe('memory sections', () => {
+  it('splits at any ## line and keeps the text before the first as preamble', () => {
+    const { preamble, sections } = splitSections(text);
+    expect(preamble).toBe('Notes\n');
+    expect(sections.map(({ heading, text: body }) => [heading, body])).toEqual([['Price', 'A\n'], ['Timeline', 'B\n']]);
+  });
+
+  it.each([['empty', ''], ['preamble only', 'x\n'], ['CRLF', '## A\r\nx\r\n## B\r\ny\r\n'], ['no final eol', '## A\nx']])(
+    'joins back to the same text: %s', (_name, input) => {
+      expect(joinSections(splitSections(input))).toBe(input);
+    },
+  );
+
+  it('replaces one section and leaves the rest byte-identical', () => {
+    expect(replaceSection(text, price, 'New\n')).toEqual({ ok: true, text: 'Notes\n## Price\nNew\n## Timeline\nB\n' });
+  });
+
+  it('returns the same text when the body is unchanged', () => {
+    expect(replaceSection(text, price, 'A\n')).toEqual({ ok: true, text });
+  });
+
+  it('refuses a target that is missing or whose text changed since it was shown', () => {
+    expect(replaceSection(text, { heading: 'Gone', shown: '' }, 'x')).toMatchObject({ ok: false });
+    expect(replaceSection(text, { heading: 'Price', shown: 'old\n' }, 'x')).toMatchObject({ ok: false });
+  });
+
+  it('adds a section after the others, ending the previous line', () => {
+    expect(addSection('## A\nx', 'B', 'y\n')).toEqual({ ok: true, text: '## A\nx\n## B\ny\n' });
+  });
+
+  it('refuses to add or rename to a heading that exists', () => {
+    expect(addSection(text, 'Price', 'x')).toMatchObject({ ok: false });
+    expect(renameSection(text, price, 'Timeline')).toMatchObject({ ok: false });
+  });
+
+  it('renames and removes in place', () => {
+    expect(renameSection(text, price, 'Terms')).toEqual({ ok: true, text: 'Notes\n## Terms\nA\n## Timeline\nB\n' });
+    expect(removeSection(text, price)).toEqual({ ok: true, text: 'Notes\n## Timeline\nB\n' });
+  });
+
+  it('refuses text with a line that starts a section, and a heading that is not one line', () => {
+    expect(replaceSection(text, price, 'x\n## Sneaky\n')).toMatchObject({ ok: false });
+    expect(addSection(text, 'a\nb', 'x')).toMatchObject({ ok: false });
+  });
+
+  it('stays the same size over repeated operations at scale', () => {
+    const body = `${'x'.repeat(2000)}\n`;
+    let held = '';
+    const sizes: number[] = [];
+    for (let run = 0; run < 10; run++) {
+      for (let n = 0; n < 40; n++) {
+        const heading = `Section ${n}`;
+        const current = splitSections(held).sections.find((one) => one.heading === heading);
+        const done = current ? replaceSection(held, { heading, shown: current.text }, body) : addSection(held, heading, body);
+        if (!done.ok) throw new Error(done.reason);
+        held = done.text;
+      }
+      sizes.push(held.length);
+    }
+    expect(splitSections(held).sections).toHaveLength(40);
+    expect(new Set(sizes).size).toBe(1);
+  });
+});

@@ -1,0 +1,96 @@
+import { memoryLines } from './dealMemory';
+
+/**
+ * A topic's text as sections that start at a `## ` line. The model names, adds, replaces, renames and removes them
+ * through operations that code applies, so a lookup updates what is there instead of appending to it. Each
+ * operation names its target by heading plus the text the model was shown and is refused when either no longer
+ * matches, as Claude's memory tool refuses a missing or non-unique `str_replace` (#1739).
+ */
+export type MemorySection = { heading: string; text: string; eol: string };
+type Sections = { preamble: string; sections: MemorySection[] };
+export type Target = { heading: string; shown: string };
+export type SectionResult = { ok: true; text: string } | { ok: false; reason: string };
+
+const HEADING = /^## (.+)$/;
+
+export function splitSections(text: string): Sections {
+  const result: Sections = { preamble: '', sections: [] };
+  const parts = memoryLines(text);
+  for (let at = 0; at < parts.length; at += 2) {
+    const line = parts[at];
+    const eol = parts[at + 1] ?? '';
+    const heading = HEADING.exec(line)?.[1];
+    if (heading !== undefined) result.sections.push({ heading, text: '', eol });
+    else if (result.sections.length) result.sections[result.sections.length - 1].text += line + eol;
+    else result.preamble += line + eol;
+  }
+  return result;
+}
+
+export function joinSections({ preamble, sections }: Sections): string {
+  return preamble + sections.map(({ heading, text, eol }) => `## ${heading}${eol}${text}`).join('');
+}
+
+const refuse = (reason: string): SectionResult => ({ ok: false, reason });
+const startsSection = (body: string) => memoryLines(body).some((line, at) => at % 2 === 0 && HEADING.test(line));
+
+function badHeading(heading: string): string | undefined {
+  return /^[^\r\n]+$/.test(heading) && heading.trim() ? undefined : 'A heading must be one non-empty line';
+}
+
+function badBody(body: string): string | undefined {
+  return startsSection(body) ? 'Section text cannot hold a line that starts with "## "' : undefined;
+}
+
+/** Find the section a target names, or say why not. */
+function find(parts: Sections, { heading, shown }: Target): MemorySection | string {
+  const held = parts.sections.find((section) => section.heading === heading);
+  if (!held) return `No section "${heading}"`;
+  return held.text === shown ? held : `Section "${heading}" changed since it was read`;
+}
+
+function edit(text: string, target: Target, change: (held: MemorySection, parts: Sections) => string | undefined) {
+  const parts = splitSections(text);
+  const held = find(parts, target);
+  if (typeof held === 'string') return refuse(held);
+  const problem = change(held, parts);
+  return problem ? refuse(problem) : { ok: true as const, text: joinSections(parts) };
+}
+
+export function replaceSection(text: string, target: Target, body: string): SectionResult {
+  const bad = badBody(body);
+  if (bad) return refuse(bad);
+  return edit(text, target, (held) => {
+    held.text = body;
+    return undefined;
+  });
+}
+
+export function renameSection(text: string, target: Target, heading: string): SectionResult {
+  const bad = badHeading(heading);
+  if (bad) return refuse(bad);
+  return edit(text, target, (held, parts) => {
+    if (parts.sections.some((one) => one !== held && one.heading === heading)) return `A section "${heading}" exists`;
+    held.heading = heading;
+    return undefined;
+  });
+}
+
+export function removeSection(text: string, target: Target): SectionResult {
+  return edit(text, target, (held, parts) => {
+    parts.sections.splice(parts.sections.indexOf(held), 1);
+    return undefined;
+  });
+}
+
+export function addSection(text: string, heading: string, body: string): SectionResult {
+  const bad = badHeading(heading) ?? badBody(body);
+  if (bad) return refuse(bad);
+  const parts = splitSections(text);
+  if (parts.sections.some((one) => one.heading === heading)) return refuse(`A section "${heading}" exists`);
+  const last = parts.sections.at(-1);
+  if (last && !/[\r\n]$/.test(last.text)) last.text += '\n';
+  if (!last && parts.preamble && !/[\r\n]$/.test(parts.preamble)) parts.preamble += '\n';
+  parts.sections.push({ heading, text: body, eol: '\n' });
+  return { ok: true, text: joinSections(parts) };
+}
