@@ -107,7 +107,7 @@ describe('the ChatGPT account route', () => {
       tools: [{
         type: 'function', name: 'search', description: 'Search.', parameters: { type: 'object' }, strict: false,
       }],
-      tool_choice: 'auto', parallel_tool_calls: false, include: ['reasoning.encrypted_content'],
+      tool_choice: 'auto', parallel_tool_calls: true, include: ['reasoning.encrypted_content'],
     });
     expect(turn.calls).toEqual([
       { id: 'call_a', name: 'search', args: { q: 'ratio', n: 1 }, raw: calls[0].arguments },
@@ -125,7 +125,7 @@ describe('the ChatGPT account route', () => {
       { type: 'function_call', call_id: 'call_a', name: 'search', arguments: calls[0].arguments },
       { type: 'function_call_output', call_id: 'call_a', output: 'found it' },
       { type: 'function_call', call_id: 'call_b', name: 'read', arguments: calls[1].arguments },
-      { type: 'function_call_output', call_id: 'call_b', output: 'Its result is in the message that follows.' },
+      { type: 'function_call_output', call_id: 'call_b', output: 'No result.' },
     ]);
     expect(input[5]).toMatchObject({ role: 'user' });
   });

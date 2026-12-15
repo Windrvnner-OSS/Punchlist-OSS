@@ -9,8 +9,7 @@ describe('shared conversation log thread handles', () => {
     tokens: 150,
     opened: [{ dealId: 'd', docId: 'credit-agreement', listed: true }],
     questions: ['q_covenant'],
-    transcript: 'transcript_1',
-    call: 'call_answer',
+    calls: ['call_answer'],
   };
 
   it.each([

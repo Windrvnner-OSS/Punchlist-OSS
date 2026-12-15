@@ -427,6 +427,13 @@
       "processReason": "Took 1.61 / 1.58 s alone and 2.19 / 2.09 s under suite load."
     }
   ],
+  "tests/backend/checkSeveralCallsScale.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 1
+    }
+  ],
   "tests/backend/checkStorage.test.ts": [
     {
       "kind": "afterAll",

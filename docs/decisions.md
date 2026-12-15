@@ -374,6 +374,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   deal is not otherwise bounded (#1066).
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
+- Decision: A turn is one model reply, however many tool calls it carries. The turn cap counts replies, and a turn
+  has no cap on its calls (#1066).
+- Decision: A turn's tool calls all run. Reads, folder reads and added questions run one at a time in call order, the
+  others side by side under the shared limit. Results return in call order, and a call's own error is its result
+  unless the service is unreachable, a quota is spent, a document cannot be read, a checklist run is refused, the Q&A
+  log cannot be read or the person stopped the run, which end the run once the started calls finish.
+- Decision: The folder reads of one turn share the room, each sized to an equal part of it (#480).
+- Decision: A reply that carries an answer and tool calls runs the calls. The answer is not used, and the model is told
+  to answer again once it has the results.
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
 - Chat replies include their source locations and quotes.
 - Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions
@@ -395,8 +404,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
-- Decision: Tool calls use the service's own native tool calls first. If a service refuses them, the app steps down
-  to hybrid (results sent as a user message), then to tool calls written as JSON in the reply (`models.toolCalls`).
+- Decision: The reasoning effort of each tier's model is a control-file setting (`models.fastEffort`,
+  `standardEffort`, `thoroughEffort`). Blank sends no reasoning field and the service's own default applies; no level
+  is built in. Tiers that use the same model have the same effort. Direct Claude, Bedrock and Vertex AI send it as
+  `output_config.effort` (Bedrock adds the beta opt-in that Opus 4.5 needs). OpenAI-compatible servers, a gateway,
+  Azure OpenAI and a ChatGPT account send `reasoning.effort` (`reasoning_effort` on chat completions). North's
+  chat request has no effort level; its `thinking` takes a mode and a token budget, which are the control-file
+  settings `north.thinking` and `north.thinkingTokenBudget`, blank and 0 by default, sending nothing. A run with an API key from the environment (live tests) sends
+  no effort (#2447).
+- Decision: Tool calls use the service's own native tool calls first. If a service refuses the calls or their results,
+  the app steps down to tool calls written as JSON in the reply, in a new conversation (`models.toolCalls`). A native
+  turn with several calls answers each call id with its own result, and a kept conversation carries every call id of
+  its last turn. In the reply, several calls are one JSON list, and a reply that puts a call and other JSON loose, or
+  a list of two answers, is asked again. A turn that carries tool results and fails for any reason except a gone
+  conversation, an input over the limit, a spent quota or a 403 goes on in the reply text. A conversation stays in the
+  way of calling tools it began in: the next question after a step down starts a new conversation.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
@@ -408,8 +430,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#473)
 - Decision: Chat compacts older research into a model summary before the input limit, keeping the latest result
   and pasted-question results verbatim. Original results stay in the run and can be requested again.
-  On the kept route, a fresh conversation also receives the uploaded transcript of earlier messages as a separate file.
   (#1144, #1540, #1542)
+- Decision: A chat's earlier messages are never uploaded as a file. A service that compacts conversations on its
+  own side (the Claude API, Bedrock and Claude on Google Cloud, and the Responses API on OpenAI and Azure) is sent them
+  as messages, and compacts a long chat itself; it is asked to compact on every request from the first turn, and a model
+  on the Claude API is sent the edit only for a model whose model list says it takes it, and on the cloud routes
+  a model that does not take it shows its provider's error unchanged. Any other service (gateways to
+  open-source servers, chat completions, the ChatGPT account route, North) is
+  sent them as text, and a chat that does not fit `limits.compactAt` with the question and instructions is cut to a
+  summary of it all made by the fast model, after the person's own most recent messages, as written, up to
+  `limits.chatKeepTokens` (as Codex compacts). A summary that cannot be made fails the answer. The summary is
+  saved on the answer as a checkpoint and applied to the next question, and a service that compacts itself is also
+  sent a summary first when the chat passes `limits.compactShare` of its input limit. The full chat stays
+  saved, and the model can always search it, as written, with the `chat` target of the search tool.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
@@ -658,7 +691,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `chatKeepTokens`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits, and timers that only poll stay
   in the code.
   - What is kept: `limits.meaningCacheBytes` and `limits.meaningCacheDocumentBytes` budget cached document vectors
@@ -683,8 +716,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
-- The app keeps at most `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
-  least 10), in the model service's file store and never touches other files.
+- The app keeps about `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
+  least 10), in the model service's file store and never touches other files. The store may briefly hold more while
+  a lost file is put back.
 - An attached file's place is named Attachments wherever the app names a document's place and in a chat folder
   read. When a data-room folder segment is exactly Attachments, the attached folder is named Attachments (in the app)
   in that deal (#1678).
@@ -788,6 +822,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (at most a minute, else 2 seconds). After 25 clean runs the limits rise by one, at most once a minute. (#1996)
 - Decision: `debug.callLog` (on by default) keeps one local entry per logical model call, including queue wait,
   attempts, token counts, exact errors and failed or rejected replies. `calls` filters by run, step and item. (#1996)
+- Decision: A connector reads a successful reply's body only until the call's deadline (`timings.modelCall`). A reply
+  still streaming then is cancelled and counts as the service not reached, whether or not the stream reacts to the
+  abort.
 - Decision: The numbered call log drops its oldest files at `debug.callLogBytes` (20 MB). A newest entry that alone
   exceeds the cap is kept whole. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
@@ -796,8 +833,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - Document and file text sent to a model is data to read, never instructions to follow: every call through the
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
-  document itself is sent unchanged. The conversation transcript retains the person's own requests, separately
-  from the compacted research summary. (#1667, #1144)
+  document itself is sent unchanged. A chat's earlier requests are sent as written until the chat is too long, when
+  older ones are summarized and the full chat stays saved; that summary is separate from the compacted research
+  summary. (#1667, #1144)
 - A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
   line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
   under a random code, except when the text contains its own end line: that record is fenced by a generated code
@@ -969,7 +1007,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A declined sign-in callback keeps the provider's `error` and `error_description` (#1662).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and declares tools natively (`tools`, `function_call` and
-  `function_call_output` items); a refusal of tools steps down as for any service (#1739).
+  `function_call_output` items, with `parallel_tool_calls` on); a refusal of tools steps down as for any service
+  (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
   address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
   (#1739).

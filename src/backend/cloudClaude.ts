@@ -1,4 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
+import { effortForModel, type TierEfforts } from './modelEffort';
 import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
@@ -12,7 +13,7 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { classify, ModelError } from './modelError';
 import {
-  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody,
+  busy, credentialRefused, dropBody, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   retryDelayMs, retryFirstMs, retrying, shouldRetry,
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
@@ -30,11 +31,15 @@ interface CloudClaudeOptions {
   convert?: Converter;
   fetch?: typeof fetch;
   probeModel?: string;
+  /** the reasoning effort for each tier's model, sent on Bedrock and Vertex AI; blank sends none */
+  efforts?: TierEfforts;
   retryMs?: number;
   /** how a wait before a retry is made; a test hands in its own */
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** the Bedrock beta that Opus 4.5 needs for `output_config.effort` (AWS InvokeModel reference) */
+const EFFORT_BETA = 'effort-2025-11-24';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
 export function cloudClaudeService(o: CloudClaudeOptions) {
@@ -45,9 +50,17 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     list: documents.list,
     remove: documents.remove,
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
+    // Bedrock takes the beta in the InvokeModel body (AWS user guide, claude-messages-compaction); Google-managed
+    // Claude on Google Cloud takes it in the `anthropic-beta` header of `:rawPredict` (Anthropic's beta headers page)
+    compaction: 'server' as const,
     messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
       const { model, ...payload } = input;
-      return request<Anthropic.Message>(o, model, payload);
+      // `output_config.effort` is a Messages field; Bedrock documents it in the InvokeModel body, with a beta opt-in
+      // for Opus 4.5, and Vertex AI's rawPredict body is the same Messages body (docs/decisions.md)
+      const effort = effortForModel(o.models, o.efforts, model);
+      const optIn = o.route.provider === 'bedrock' && /opus-4-5/.test(model) ? { anthropic_beta: [EFFORT_BETA] } : {};
+      const sent = effort ? { ...payload, ...optIn, output_config: { effort } } : payload;
+      return request<Anthropic.Message>(o, model, sent);
     },
     async checkSignIn() {
       // Both providers have token-count endpoints that authorize the caller without running inference.
@@ -61,7 +74,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
 }
 
 function inlineText(file: InlineDocument): string {
-  return documentText(file.name, file.data, file.transcript);
+  return documentText(file.name, file.data);
 }
 
 function documentPart(file: InlineDocument):
@@ -94,12 +107,13 @@ function endpointAndBody(o: CloudClaudeOptions, model: string, payload: object, 
   const root = (count && o.route.provider === 'vertex' ? countTokensRoot(o.address) : o.address).replace(/\/$/, '');
   const version = VERSIONS[o.route.provider];
   const modelId = encodeURIComponent(model);
-  const messages = { ...payload, anthropic_version: version };
   if (o.route.provider === 'vertex') {
+    const { anthropic_beta: betas, ...rest } = payload as { anthropic_beta?: string[] };
     const path = count ? 'count-tokens' : modelId;
-    const body = JSON.stringify(count ? { ...payload, model } : messages);
-    return { url: new URL(`${root}/${path}:rawPredict`), body };
+    const body = JSON.stringify(count ? { ...rest, model } : { ...rest, anthropic_version: version });
+    return { url: new URL(`${root}/${path}:rawPredict`), body, betas };
   }
+  const messages = { ...payload, anthropic_version: version };
   const path = count ? 'count-tokens' : 'invoke';
   const body = count ? bedrockCountBody(messages) : messages;
   return { url: new URL(`${root}/model/${modelId}/${path}`), body: JSON.stringify(body) };
@@ -110,8 +124,11 @@ function bedrockCountBody(messages: object) {
   return { input: { invokeModel: { body } } };
 }
 
-function authHeaders(route: Route, url: URL, body: string, credential: Credential): Headers {
-  const headers = { 'content-type': 'application/json', accept: 'application/json' };
+function authHeaders(route: Route, url: URL, body: string, credential: Credential, betas?: string[]): Headers {
+  const headers = {
+    'content-type': 'application/json', accept: 'application/json',
+    ...(betas?.length ? { 'anthropic-beta': betas.join(',') } : {}),
+  };
   if (route.provider === 'bedrock' && credential.kind === 'sso') {
     const role = JSON.parse(credential.token) as aws4.Credentials;
     const signed = aws4.sign({
@@ -172,15 +189,15 @@ function readCloudText(reply: Response, provider: Route['provider'], signal: Abo
   if (authStatus || headerRefuses || hasRetryDiagnostic(reply)) {
     return readDiagnosticText(reply, signal, (error) => `(its text could not be read: ${causeOf(error)})`);
   }
-  return reply.text();
+  return readTextUntilAborted(reply, signal);
 }
 
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
-  const { url, body } = endpointAndBody(o, model, payload, count);
+  const { url, body, betas } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
   return retrying(async () => {
     const credential = await credentialFrom(o.key);
-    const headers = authHeaders(o.route, url, body, credential);
+    const headers = authHeaders(o.route, url, body, credential, betas);
     const secrets = secretsOf(credential);
     const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
     if (!reply) {

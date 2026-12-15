@@ -13,7 +13,7 @@
  *   One-off calls never name a conversation; `chat` below carries one on, for the conversations that keep theirs.
  *   The chat agent's turns may name function tools (`tools`, `tool_choice: REQUIRED`): the calls come back as the
  *   assistant message's `tool_calls`, and their results go back on the next turn as `tool` messages, by `tool_call_id`
- *   (native), or in the user message (hybrid, for a service that rejects a client tool's `tool` message).
+ *   (native).
  * - upload: POST /v1/files (multipart), then GET /v1/files/{id} until its status is "processed", since a file that is
  *   still being processed cannot be read. North takes file names in the Latin alphabet only (the My files page:
  *   "File name encoding is only supported for file names using the Latin alphabet"), so only letters of other
@@ -37,7 +37,8 @@ import { conversationMissing, dropOneOffConversation, type ConversationCalls } f
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
+  refusedCredential,
   requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying,
   unreachableError, unreadBody,
@@ -56,6 +57,8 @@ interface NorthOptions {
   models: { fast: string; standard: string; thorough: string };
   /** North's own tools (`north_tool`) sent with the chat agent's function tools (control: north.hostedTools) */
   hostedTools?: string[];
+  /** the Chat request's `thinking` (ReasoningOptions in North's OpenAPI): the mode and the thinking token budget */
+  thinking?: { type?: 'enabled' | 'disabled'; tokenBudget?: number };
   /** LibreOffice, for reading a spreadsheet as text */
   convert?: Converter;
   /** for tests: stands in for the network */
@@ -93,6 +96,31 @@ async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert
   const name = type === 'text/plain' ? `${file.name}.txt` : file.name;
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], type === 'text/plain' ? { type } : undefined);
   return { name, blob };
+}
+
+/** The body of one Chat request: model, reply cap, messages, files, conversation, tools and thinking. */
+function chatBody(
+  input: { files?: string[]; conversation?: string },
+  parts: {
+    model: string; maxTokens: number; messages: unknown[]; tools?: unknown[]; thinking: NorthOptions['thinking'];
+  },
+) {
+  return {
+    stream: false, model: parts.model, max_tokens: parts.maxTokens, messages: parts.messages,
+    ...(input.files?.length ? { file_ids: input.files } : {}),
+    // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
+    ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
+    ...(parts.tools ? { tools: parts.tools, tool_choice: 'REQUIRED' } : {}),
+    ...thinkingField(parts.thinking),
+  };
+}
+
+/** the Chat request's `thinking`, with only the parts that are set; nothing when neither is */
+function thinkingField(thinking: NorthOptions['thinking']): { thinking?: Record<string, unknown> } {
+  const type = thinking?.type;
+  const budget = thinking?.tokenBudget;
+  if (!type && !budget) return {};
+  return { thinking: { ...(type ? { type } : {}), ...(budget ? { token_budget: budget } : {}) } };
 }
 
 /** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
@@ -247,7 +275,7 @@ export function northService(o: NorthOptions): NorthService {
       let raw: string | undefined;
       try {
         reply = await fetch(base + path, init);
-        if (reply.ok) raw = await reply.text();
+        if (reply.ok) raw = await readTextUntilAborted(reply, init.signal);
       } catch (error) {
         const ended = cutIfStopped(unreachable(error), init.signal);
         if (retriesDrop(error, init, inference, reply !== undefined)) {
@@ -285,10 +313,13 @@ export function northService(o: NorthOptions): NorthService {
       firstMs: retryFirstMs(), busyCapMs: RETRY_AFTER_MAX_MS, method, wait: o.sleep,
     });
   }
+  const fileStatus = (id: string) => call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(id)}`);
+  const statusPoll = (i: string) => () => retryWaitFor(undefined, o.sleep)(o.pollMs ?? 1000).then(() => fileStatus(i));
   return {
     async checkSignIn() { await call('GET', '/v1/users/me'); },
     outputLimit: (m: string) => limits(m).output,
     inputLimit: (m: string) => limits(m).input,
+    modelId: pick,
     async whoami() {
       const me = await call<{ first_name?: string; last_name?: string; email?: string }>('GET', '/v1/users/me');
       return { name: [me.first_name, me.last_name].filter(Boolean).join(' ').trim() || me.email || '' };
@@ -338,13 +369,11 @@ export function northService(o: NorthOptions): NorthService {
       // use them, and the control file's north.hostedTools are named alongside (the reference's `north_tool` type)
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
       const model = pick(input.model);
-      const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify({
-        stream: false, model, max_tokens: limits(input.model).output, messages,
-        ...(input.files?.length ? { file_ids: input.files } : {}),
-        // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
-        ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
-        ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
-      }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
+      const maxTokens = limits(input.model).output;
+      const sent = chatBody(input, { model, maxTokens, messages, tools, thinking: o.thinking });
+      const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify(sent), {
+        continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; },
+      });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
       const outputTokens = usage?.output_tokens;
@@ -371,12 +400,13 @@ export function northService(o: NorthOptions): NorthService {
     async upload(file) {
       const form = await uploadForm(file, o.convert);
       const uploaded = await call<UploadedFile>('POST', '/v1/files', form, { json: false });
-      const poll = async () => {
-        await retryWaitFor(undefined, o.sleep)(o.pollMs ?? 1000);
-        return call<UploadedFile>('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
-      };
-      await processedOrRemoved(uploaded, file.name, processWait(o), poll, () => this.remove(uploaded.id));
+      const remove = () => this.remove(uploaded.id);
+      await processedOrRemoved(uploaded, file.name, processWait(o), statusPoll(uploaded.id), remove);
       return uploaded.id;
+    },
+    /** wait until the file status reads "processed" (another PC's upload may still be processing) */
+    async ready(fileId) {
+      await waitForProcessing(await fileStatus(fileId), fileId, processWait(o), statusPoll(fileId));
     },
     async remove(fileId) {
       const path = `/v1/files/${encodeURIComponent(fileId)}`;

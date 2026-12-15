@@ -1,5 +1,7 @@
 import { fenced } from './fence';
 import { describe, expect, it } from 'vitest';
+import { CallScope, TurnReads, inCallScope } from '../../src/backend/agentCalls';
+import { readJson } from '../../src/backend/lenient';
 import { AgentRun, withPlaces } from '../../src/backend/agentRun';
 import { KeptConversation } from '../../src/backend/agentTalk';
 import type { AgentKit, Run } from '../../src/backend/agentKit';
@@ -8,6 +10,10 @@ import { docsUnusable, pathWithHandle } from '../../src/backend/recordIds';
 import { displayedPathFixtures } from './fixtures/displayedPaths';
 import { doc, NOT_GIVEN } from './reviewKit';
 import type { Preparation } from '../../src/backend/presentSources';
+
+/** a read as a loop makes it: inside the scope of its call, which holds what the read declined */
+const readInCall = (run: AgentRun, names: string[], width: number) =>
+  inCallScope(new CallScope(), () => run.read(names, width));
 
 /** a run over one deal whose documents have these names, with only what the read tool uses */
 function runOver(names: string[]) {
@@ -50,7 +56,7 @@ describe('the read tool finds a document by the name it has', () => {
       { width: 8, searchPage: 25, chars: 375_000, limit: 750_000 });
     const keys = ['tool', 'text'];
     const handle = (record: DocRecord) => withDeal ? `deal/${record.docId}` : record.docId;
-    run.addToolResult('Read', run.read([selected.name], 8));
+    run.addToolResult('Read', readInCall(run, [selected.name], 8));
     run.confirmRead([]);
     expect(run.opened).toEqual([]);
     const check = docsUnusable(run.opened, withDeal, keys, where);
@@ -60,14 +66,14 @@ describe('the read tool finds a document by the name it has', () => {
     const citation = JSON.stringify({ text: 'See [^1]', sources: [{ doc: handle(selected), page: 1 }] });
     expect(check(run.textForIdCheck(citation, keys))).toMatch(NOT_GIVEN);
 
-    run.addToolResult('Read', run.read([handle(selected), deferred.name], 1));
+    run.addToolResult('Read', readInCall(run, [handle(selected), deferred.name], 1));
     expect(run.whole.map((sent) => sent.rec.docId)).toEqual([selected.docId]);
     run.confirmRead([]);
     expect(run.ledger.entries[1].text).toContain(`Not attached: ${handle(deferred)}`);
     expect(retry(handle(deferred))).toBe(false);
 
     const unknown = handle(unseen).replace(/.$/, 'f');
-    run.addToolResult('Read', run.read([unknown], 8));
+    run.addToolResult('Read', readInCall(run, [unknown], 8));
     expect(run.ledger.entries[2].text).toMatch(fenced(unknown));
     expect(retry(unknown)).toMatch(NOT_GIVEN);
     expect(retry(handle(unseen))).toMatch(NOT_GIVEN);
@@ -85,20 +91,49 @@ describe('the read tool finds a document by the name it has', () => {
     expect(JSON.parse(run.textForIdCheck(reply, keys))).toEqual({ tool: 'read', docs: [] });
   });
 
+  it('strips a listed handle from a read call inside an in-line list of calls (8.T13)', () => {
+    const path = 'Attachments/SPA.pdf';
+    const run = runOver([path, path]);
+    const label = pathWithHandle(run.listedRef(path, { dealId: 'deal', rec: { docId: 'd1' } }));
+    const keys = ['tool', 'text'];
+    const list = JSON.stringify([{ tool: 'find', query: 'spa' }, { tool: 'read', docs: ['d1'] }]);
+    run.addToolResult('Read', `Unavailable: ${label}`);
+    expect(readJson(run.textForIdCheck(list, keys), keys)).toEqual({
+      tool: [{ tool: 'find', query: 'spa' }, { tool: 'read', docs: [] }],
+    });
+    const object = JSON.stringify({ tool: [{ tool: 'read', docs: ['d1'] }], notes: 'n' });
+    expect(readJson(run.textForIdCheck(object, keys), keys)).toEqual({
+      tool: [{ tool: 'read', docs: [] }], notes: 'n',
+    });
+  });
+
   it('finds a document whose own name starts and ends with a bracket', () => {
     const run = runOver(['[Draft] SPA.docx', '[Draft]']);
-    expect(run.read(['[Draft]'], 5)).toBe('You asked to read d1.');
+    expect(readInCall(run, ['[Draft]'], 5)).toBe('You asked to read d1.');
     expect(run.whole.map((s) => s.rec.name)).toEqual(['[Draft]']);
   });
 
   it('still takes off a quote or bracket the model wrapped around a name', () => {
     const run = runOver(['SPA.docx']);
-    run.read(['"SPA.docx"'], 5);
+    readInCall(run, ['"SPA.docx"'], 5);
     expect(run.whole.map((s) => s.rec.name)).toEqual(['SPA.docx']);
   });
 
   it('says which name it did not find, without the wrapping', () => {
-    expect(runOver(['SPA.docx']).read(['[Lease.pdf]'], 5)).toMatch(fenced('Lease.pdf'));
+    expect(readInCall(runOver(['SPA.docx']), ['[Lease.pdf]'], 5)).toMatch(fenced('Lease.pdf'));
+  });
+});
+
+describe('a turn\'s second read stays within the turn\'s attachment width', () => {
+  it('attaches nothing more once the width is used, and names the document as not attached', () => {
+    const run = runOver(['SPA.docx', 'Lease.pdf']);
+    const turn = new TurnReads();
+    const read = (name: string) => inCallScope(new CallScope(turn), () => run.read([name], 1));
+    read('SPA.docx');
+    const second = read('Lease.pdf');
+    expect(run.whole.map((s) => s.rec.name)).toEqual(['SPA.docx']);
+    expect(second).toContain('No document was attached.');
+    expect(second).toContain('Not attached: d1');
   });
 });
 
@@ -121,14 +156,14 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
     const { run, recs } = runWithBlacklines(24);
     // seven plain documents, then blackline d21, whose clean draft d22 would be the ninth
     const names = [2, 5, 8, 11, 14, 17, 20, 21].map((i) => recs[i].name);
-    const notice = run.read(names, 8);
+    const notice = readInCall(run, names, 8);
     const attached = run.whole.map((s) => s.rec.name);
     expect(attached.length).toBeLessThanOrEqual(8);
     expect(attached).not.toContain(recs[21].name);
     expect(notice).toContain(`Not attached: ${recs[21].docId}`);
     expect(run.touched.size).toBe(run.whole.length);
     expect(run.opened.map((s) => s.rec.name).sort()).toEqual([...attached].sort());
-    run.read([recs[21].docId], 8);
+    readInCall(run, [recs[21].docId], 8);
     expect(run.whole.map((s) => s.rec.name)).toEqual([recs[22].name, recs[21].name]);
   });
 
@@ -138,7 +173,7 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
     const seen: string[] = [];
     let left = wanted;
     for (let guard = 0; left.length && guard < 200; guard++) {
-      const notice = run.read(left, 8);
+      const notice = readInCall(run, left, 8);
       const batch = run.whole.map((s) => s.rec.docId);
       expect(batch.length).toBeLessThanOrEqual(8);
       for (const blackline of batch.filter((id) => cleans.has(id))) {
@@ -153,7 +188,7 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
   });
 
   it('attaches nothing and says so when no document is named', () => {
-    expect(runWithBlacklines(3).run.read([], 8)).toContain('No document was attached');
+    expect(readInCall(runWithBlacklines(3).run, [], 8)).toContain('No document was attached');
   });
 
   it('counts only the attached of a person\'s given files as searched, and names the rest', () => {
@@ -167,7 +202,7 @@ describe('the read tool keeps a blackline with its clean draft and drops nothing
 
   it('attaches a pair alone when the width is one', () => {
     const { run, recs } = runWithBlacklines(6, 1);
-    run.read([recs[0].name, recs[2].name], 1);
+    readInCall(run, [recs[0].name, recs[2].name], 1);
     expect(run.whole.map((s) => s.rec.name)).toEqual([recs[1].name, recs[0].name]);
   });
 });
@@ -181,7 +216,7 @@ describe('the read tool re-asks for a document left out, by the id it was named 
       { width: 1, searchPage: 25, chars: 375_000, limit: 750_000 });
     const notice = run.readDocs([{ dealId: 'a', rec: rec('a1') }, { dealId: 'b', rec: rec('b1') }], 1);
     const id = notice.match(/Not attached: (.*?)\. Ask for/)![1];
-    run.read([id], 1);
+    readInCall(run, [id], 1);
     expect(run.whole.map((s) => s.dealId)).toEqual(['b']);
   });
 });
@@ -189,20 +224,22 @@ describe('the read tool re-asks for a document left out, by the id it was named 
 describe('the read tool declines a call that attached nothing', () => {
   it('declines names that are not there, and not a read that attached a document', () => {
     const run = runOver(['SPA.docx']);
-    run.read(['Lease.pdf'], 5);
-    expect(run.takeRefused()).toBe(true);
-    expect(run.takeRefused()).toBe(false);
-    run.read(['SPA.docx'], 5);
-    expect(run.takeRefused()).toBe(false);
+    const refused = (name: string) => {
+      const scope = new CallScope();
+      inCallScope(scope, () => run.read([name], 5));
+      return scope.declined;
+    };
+    expect(refused('Lease.pdf')).toBe(true);
+    expect(refused('SPA.docx')).toBe(false);
   });
 });
 
 it('requires a handle to read one of two attachments with the same displayed path', () => {
   const path = 'Attachments/Side letter.pdf';
   const run = runOver([path, path, 'Room/Legal/Side letter.pdf']);
-  expect(run.read([path], 5)).toMatch(fenced(path));
+  expect(readInCall(run, [path], 5)).toMatch(fenced(path));
   expect(run.whole).toEqual([]);
-  run.read(['d1'], 5);
+  readInCall(run, ['d1'], 5);
   expect(run.whole.map((s) => s.rec.docId)).toEqual(['d1']);
 });
 
@@ -210,14 +247,14 @@ it('does not unwrap an ambiguous path to a different attachment', () => {
   const literal = 'Attachments/Side letter.pdf]';
   const unwrapped = 'Attachments/Side letter.pdf';
   const run = runOver([literal, literal, unwrapped]);
-  expect(run.read([literal], 5)).toContain('No document was attached');
+  expect(readInCall(run, [literal], 5)).toContain('No document was attached');
   expect(run.whole).toEqual([]);
 });
 
 it('requires a handle to read one of two data room documents that share a path', () => {
   const path = 'Room/Legal/SPA.docx';
   const run = runOver([path, path]);
-  expect(run.read([path], 5)).toMatch(fenced(path));
+  expect(readInCall(run, [path], 5)).toMatch(fenced(path));
   expect(run.whole).toEqual([]);
 });
 
@@ -226,10 +263,10 @@ it('binds every unique path and no shared path across 2,000 documents', () => {
   const shared = Array.from({ length: 100 }, (_, i) => `Room/Shared/Copy ${i}.pdf`);
   const run = runOver([...unique, ...shared, ...shared]);
   const sample = [unique[0], unique[777], unique[1899]];
-  run.read(sample, 5);
+  readInCall(run, sample, 5);
   expect(run.whole.map((s) => s.rec.name)).toEqual(sample);
   const ambiguous = shared.slice(0, 5);
-  expect(run.read(ambiguous, 5)).toMatch(fenced(ambiguous.join('; ')));
+  expect(readInCall(run, ambiguous, 5)).toMatch(fenced(ambiguous.join('; ')));
 });
 
 it('keeps 2,000 quiet documents out of a restored listing without losing access', () => {
@@ -244,7 +281,7 @@ it('keeps 2,000 quiet documents out of a restored listing without losing access'
   });
   expect(run.shown()).toEqual([]);
   expect(new KeptConversation(run, () => 1000).thread()?.opened).toEqual(opened);
-  expect(run.read([records[0].name], 8)).toBe(`You asked to read ${records[0].docId}.`);
+  expect(readInCall(run, [records[0].name], 8)).toBe(`You asked to read ${records[0].docId}.`);
   run.confirmRead(run.whole);
   expect(run.shown().map(({ rec }) => rec.docId)).toEqual([records[0].docId]);
 });
@@ -267,7 +304,7 @@ it('keeps literal wrappers and rejects ambiguous full labels among hundreds of d
   const bracketed = `[${selected}]`;
   const quoted = `"${selected}"`;
   const run = runOver([...paths, bracketed, bracketed.toUpperCase(), quoted]);
-  run.read([bracketed, quoted, `'${selected.toUpperCase()}'`,
+  readInCall(run, [bracketed, quoted, `'${selected.toUpperCase()}'`,
     selected.replace('Zürich', 'Zurich'), selected.replace('  ', ' ')], 8);
   expect(run.whole.map(({ rec }) => rec.name)).toEqual([quoted, selected]);
 });
