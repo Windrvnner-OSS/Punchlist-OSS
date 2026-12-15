@@ -359,7 +359,7 @@ const spreadsheetFormats = {
   xls: { workbook: true, writable: true },
   ods: { workbook: true, writable: true },
   csv: { workbook: false, writable: true },
-  xlsb: { workbook: true, writable: false },
+  xlsb: { workbook: true, writable: true },
 } as const;
 
 function sheetFormat(name: string) {
@@ -372,6 +372,8 @@ export const isSheetName = (name: string): boolean => sheetFormat(name) !== unde
 /** A .csv is plain text with one sheet, named `CSV_SHEET`. */
 export const isCsvName = (name: string): boolean => sheetFormat(name)?.workbook === false;
 export const isWorkbookName = (name: string): boolean => sheetFormat(name)?.workbook === true;
+/** A .csv, .xls or .xlsb log is never written to: an update saves a new .xlsx beside it */
+export const savesAsWorkbook = (name: string): boolean => /\.(csv|xls|xlsb)$/i.test(name);
 export const isWritableLogName = (name: string): boolean => sheetFormat(name)?.writable === true;
 export const writableLogFormats = Object.entries(spreadsheetFormats)
   .filter(([, format]) => format.writable).map(([extension]) => `.${extension}`);
