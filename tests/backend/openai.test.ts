@@ -406,6 +406,22 @@ describe('the OpenAI-compatible connector', () => {
     expect(String(output.output)).toContain(SEARCH_RESULT);
   });
 
+  it('the chat agent on the ChatGPT route answers both call ids of a two-call turn on the next turn', async () => {
+    const twoCalls = (body: Record<string, any>): Plan => {
+      const reply = planAgent('never')(body);
+      if (!('calls' in reply)) return reply;
+      const second = { ...reply.calls[0], id: 'call_2' };
+      return { calls: [...reply.calls, second] };
+    };
+    const api = planServer([], undefined, twoCalls);
+    const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
+    expectOk(r);
+    const turns = api.sent.filter((x) => x.path === '/v1/responses');
+    const outputs = turns[1].body.input.filter((i: Record<string, unknown>) => i.type === 'function_call_output');
+    expect(outputs.map((output: Record<string, unknown>) => output.call_id)).toEqual(['call_1', 'call_2']);
+    expect(turns[0].body.parallel_tool_calls).toBe(true);
+  });
+
   it('the chat agent on the ChatGPT route calls tools in the reply text when native calls are refused', async () => {
     const api = planServer([], undefined, planAgent('tools'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');

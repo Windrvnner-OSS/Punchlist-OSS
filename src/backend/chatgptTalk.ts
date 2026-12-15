@@ -55,8 +55,8 @@ export function planConversations(deps: {
     const tools = input.tools?.length
       ? {
         tools: input.tools.map(declared), tool_choice: 'auto', include: ['reasoning.encrypted_content'],
-        // the agent runs one call a turn and answers the rest as not run, so only one is asked for
-        parallel_tool_calls: false,
+        // the agent runs every call of a turn and answers each call id, so several calls a turn are allowed
+        parallel_tool_calls: true,
       }
       : {};
     const reply = await deps.ask({
