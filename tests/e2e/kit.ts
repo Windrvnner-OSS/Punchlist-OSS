@@ -127,7 +127,7 @@ export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTime
   chooseAutoRun(pc.store, id, false);
   await startIndexing(pc.store, id, pc.store.get().deals[id].folders);
   await untilIndexed(pc, id, indexingTimeout);
-  // The deal's first pass is not started by indexing here; the tests that need the deal's first pass run it here, as a person's command would.
+  // Indexing starts no first pass here; the tests that need one run it here, as a person's command would.
   await until('the deal to be ready', () => pc.store.get().deals[id].stage === 'ready');
   await (pc.backend.ai as typeof pc.backend.ai & { firstPass(dealId: string): Promise<unknown> }).firstPass(id);
   await pc.backend.idle();

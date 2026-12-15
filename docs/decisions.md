@@ -1185,6 +1185,9 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
 - Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
   check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
+- Decision: The lookup and the first check run by default after documents are indexed, including documents the folder
+  watch finds. `--auto-run=false` skips them for one run, like the CLI's other `--flag=false` switches, and `status`
+  shows a skipped run as declined (#1739).
 
 ## Deal memory notes
 
