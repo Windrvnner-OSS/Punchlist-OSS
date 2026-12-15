@@ -1,7 +1,6 @@
 [
   {"file":"src/app/commands/importQuestions.ts","kind":"render","line":"checked.error.message","count":1,"area":14},
   {"file":"src/app/commands/importQuestions.ts","kind":"render","line":"status.error.message","count":1,"area":14},
-  {"file":"src/app/commands/keyInformation.ts","kind":"render","line":"outcome.error.message","count":2,"area":10},
   {"file":"src/app/commands/questions.ts","kind":"render","line":"r.error.message","count":1,"area":14},
   {"file":"src/app/dispatchCatalog.ts","kind":"render","line":"refused.error.message","count":1,"area":10},
   {"file":"src/app/noticeIntents.ts","kind":"render","line":"result.error.message","count":1,"area":7},

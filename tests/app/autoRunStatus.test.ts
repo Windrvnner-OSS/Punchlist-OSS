@@ -32,7 +32,10 @@ describe('status.autoRun', () => {
   it('says what a running lookup and a running check are', async () => {
     const seen: unknown[] = [];
     const d = await owingDeal({
-      lookup: async () => { seen.push(await statusOf(d)); return ok({ sent: 1, parties: [], changes: [], notes: [] }); },
+      lookup: async () => {
+        seen.push(await statusOf(d));
+        return ok({ sent: 1, parties: [], changes: [], notes: [] });
+      },
       pass: async () => {
         seen.push(await statusOf(d));
         return ok({ written: [], gaps: [], unsettled: [], marked: [] });
