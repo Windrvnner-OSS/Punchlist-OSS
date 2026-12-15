@@ -47,7 +47,7 @@ import { reportBusyResponse } from './modelGate';
 import { cutIfStopped } from './stopped';
 import { retryWaitFor } from './sleep';
 import type { Converter } from './convert';
-import { isStorableWorkbook, storable } from './modelDocuments';
+import { isStorableWorkbook, storable, withinFileLimit } from './modelDocuments';
 
 interface NorthOptions {
   /** the North instance, like https://north.example.com (control: models.address) */
@@ -163,7 +163,7 @@ async function uploadForm(file: { name: string; bytes: Uint8Array }, convert?: C
   const form = new FormData();
   const { name, blob } = isStorableWorkbook(file.name)
     ? await workbookUpload(file, convert)
-    : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
+    : { name: file.name, blob: new Blob([withinFileLimit(file.name, file).bytes as Uint8Array<ArrayBuffer>]) };
   form.append('file', blob, latinName(name));
   return form;
 }

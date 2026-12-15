@@ -102,7 +102,7 @@ async function sheetText(convert: Converter, file: DocumentFile, direct: boolean
  * on the prepared bytes (a spreadsheet by its text). The code `oversize` tells the store keeper that this is not a
  * service rejection, so the document is never counted as a failed send or labelled unreadable.
  */
-function withinFileLimit(name: string, prepared: { bytes: Uint8Array; type: string }) {
+export function withinFileLimit<T extends { bytes: Uint8Array }>(name: string, prepared: T): T {
   const allowedBytes = control.limits.fileMB * 1024 * 1024;
   if (prepared.bytes.length <= allowedBytes) return prepared;
   const message = `${name} is ${prepared.bytes.length} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
