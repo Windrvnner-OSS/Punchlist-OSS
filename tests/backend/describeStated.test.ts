@@ -2,6 +2,7 @@
 import { revisions } from './comparisonFixture';
 import { expect, it } from 'vitest';
 import { isFirstTurn } from './aiKit';
+import { describeFields } from '../../src/backend/workbookDispatch';
 import { clock, keepLines, pc, tmp } from './docsKit';
 import {
   affectedAs, affectsShown, deal, doc, itemsIn, OK, sentNames, setup, val,
@@ -132,4 +133,11 @@ it('queues the unread drafts of a listed family', async () => {
   expect(recs.d1.slice(0, 2).every((record) => !!record.summary)).toBe(true);
   expect(recs.d1[2].summary).toBeUndefined();
   expect(fixture.describeCalls).toHaveLength(2);
+});
+
+it('asks every description path (workbook included) only for keywords, never defined terms or synonyms (#1587)', () => {
+  // the workbook, standalone and attached-impact prompts all take their field list from describeFields
+  const fields = describeFields();
+  expect(fields).toContain('"keywords": the terms someone would search for to find it.');
+  expect(fields).not.toMatch(/defined|abbreviation|words people use for the same things/);
 });
