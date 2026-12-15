@@ -111,14 +111,29 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
 }
 
 /**
- * One turn of a kept conversation. With `tools`, the model may call them (native tool calling, `tools` on North's Chat
- * page) and must call one; `results` answer the calls of the turn before, by id, ahead of `prompt`. A service or model
+ * One turn of a kept conversation. With `tools`, the model may call them. Tool choice is set by the adapter.
+ * `results` answer the calls of the turn before, by id, ahead of `prompt`. A service or model
  * that cannot call tools throws, without `code: 'unreachable'` or `'gone'`, and the chat goes back to asking for tools
  * in the text.
  */
-export interface ConverseInput { model: string; system?: string; prompt: string; files?: string[]; conversation?: string; tools?: ToolSpec[]; results?: { id: string; text: string }[] }
+export interface ConverseInput {
+  model: string;
+  system?: string;
+  prompt: string;
+  files?: string[];
+  conversation?: string;
+  tools?: ToolSpec[];
+  results?: ToolResult[];
+}
+
+export interface ToolResult { id: string; text: string; isError?: boolean }
 /** a tool the model may call: its name, what it is for, and its arguments as a JSON schema */
-export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  native?: { type: 'memory_20250818' };
+}
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
 /** a tool the model called; `unreadable` is what was sent when its arguments could not be read (`args` is empty) */
 export interface ToolCall {
@@ -128,6 +143,20 @@ export interface ToolCall {
 }
 /** what answers a tool call whose result goes in the next message instead (hybrid mode) */
 export const RESULT_IN_MESSAGE = 'Its result is in the message that follows.';
+
+/** Function-tool protocols that accept only text need the error marker in the result itself. */
+export function toolResultText(result: ToolResult): string {
+  return result.isError && !result.text.startsWith('Error:') ? `Error: ${result.text}` : result.text;
+}
+
+/** The memory tool can be followed by an ordinary answer. */
+export function hasMemoryTool(tools: ToolSpec[] | undefined): boolean {
+  return tools?.some((tool) => tool.name === 'memory') ?? false;
+}
+
+export function hasUserMessage(input: ConverseInput): boolean {
+  return !!input.prompt || !!input.files?.length || !input.results?.length;
+}
 export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';
@@ -213,9 +242,10 @@ export class StandInService implements ModelService {
     conversation.said.push(prompt, text);
     const tokens = Math.round([conversation.system ?? '', ...conversation.said].join('').length * this.tokensPerChar);
     // Stand-in scripts express tool calls in text.
-    const call = input.tools ? callOf(text, input.tools.map((t) => t.name)) : null;
-    const calls = call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {};
-    return { text: call ? '' : text, conversation: id, tokens, ...calls };
+    const calls = input.tools
+      ? scriptedCalls(text, input.tools.map((t) => t.name)).map((call) => ({ id: `call_${++this.n}`, ...call }))
+      : [];
+    return { text: calls.length ? '' : text, conversation: id, tokens, ...(calls.length ? { calls } : {}) };
   }
 
   private standInConversation(input: ConverseInput) {
@@ -262,10 +292,22 @@ export function replyOfCall(call: ToolCall): Record<string, unknown> {
 }
 
 /** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */
-function callOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> } | null {
-  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return null; }
-  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
-  const { tool, ...args } = r as Record<string, unknown>;
-  const name = typeof tool === 'string' ? tool : 'text' in args ? 'answer' : '';
+function scriptedCalls(text: string, tools: string[]): Omit<ToolCall, 'id'>[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    expected(error, SyntaxError);
+    return [];
+  }
+  const array = Array.isArray(parsed);
+  const calls = (array ? parsed as unknown[] : [parsed]).map((item) => callOf(item, tools, array));
+  return calls.every((call) => call !== null) ? calls : [];
+}
+
+function callOf(item: unknown, tools: string[], named: boolean): Omit<ToolCall, 'id'> | null {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+  const { tool, ...args } = item as Record<string, unknown>;
+  const name = typeof tool === 'string' ? tool : !named && 'text' in args ? 'answer' : '';
   return tools.includes(name) ? { name, args } : null;
 }
