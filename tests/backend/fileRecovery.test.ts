@@ -124,8 +124,8 @@ describe('a file North no longer holds is uploaded again', () => {
       const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [earlier] });
       lose(north, earlier);
       lose(north, current);
-      const error = await svc.converse!({ model: 'fast', prompt: 'and?', files: [current], conversation: first.conversation })
-        .catch((e: Error) => e);
+      const turn = { model: 'fast', prompt: 'and?', files: [current], conversation: first.conversation };
+      const error = await svc.converse!(turn).catch((e: Error) => e);
       expect(error).toMatchObject({ code: 'gone' });
       expect(north.files.size).toBe(2);                                 // the earlier document is in the store again
     }));
