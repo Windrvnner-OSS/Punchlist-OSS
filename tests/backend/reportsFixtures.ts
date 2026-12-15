@@ -53,7 +53,7 @@ export const ISSUES: Record<string, string[]> = {
   'Tax Opinion.pdf': ['ITC basis may be challenged for interconnection costs'],
 };
 /** a scope note, as advisors write them: never a finding */
-export const SCOPE = 'Given this is desktop research we were unable to verify the soil quality';
+export const SCOPE = 'This review was done from the desk, so the soil quality could not be checked';
 
 /** the id a prompt shows the report by (#1162) */
 export const reportId = (prompt: string) => /^(doc_\w+): /m.exec(prompt)?.[1] ?? 'doc_?';

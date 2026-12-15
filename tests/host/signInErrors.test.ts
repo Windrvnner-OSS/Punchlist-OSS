@@ -30,6 +30,11 @@ it('reads the error code and message of an error object, and says only the statu
   );
 });
 
+it("reads the error code and message of North's error body, which has no `error` field", () => {
+  const body = { error_type: 'rate_limit_error', error_code: 'RATE_LIMITED', message: 'Slow down', status_code: 429 };
+  expect(refusedRequest('Renewing failed', 429, body).message).toContain('HTTP 429, RATE_LIMITED: Slow down');
+});
+
 it('carries the status and the provider’s error fields on the error, as an OAuth client library does', () => {
   const body = { error: 'invalid_grant', error_description: 'The code has expired' };
   expect(refusedRequest('Refused', 400, body)).toMatchObject({

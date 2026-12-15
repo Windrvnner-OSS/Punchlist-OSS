@@ -48,19 +48,25 @@ end-to-end suite uses Anthropic. See [Development](development.md#test-and-check
 - `signIn.sso` turns on account authorization, for providers that offer it.
 - `punchlist login` signs in. With the key method on, it takes a key from a hidden prompt or from stdin.
 - `punchlist login --sso` picks account authorization explicitly, when it is enabled.
-- Access tokens, pasted keys, and North account state are kept in memory only.
+- Access tokens, pasted keys, and North and Vertex AI account state are kept in memory only.
 - The ChatGPT account sign-in is the exception. It is saved in this PC's own app folder, so a restart signs in again
   by itself. `punchlist login --logout` removes it.
 - A refused or expired credential needs renewal or a new sign-in.
 - A permission refusal (403) fails only that call. The Bedrock section lists the 403 credential errors that sign you
   out.
 
-OAuth for a custom model gateway, Azure OpenAI, or Google Vertex AI works like this:
+OAuth for a custom model gateway or Azure OpenAI works like this:
 
 - Register a public native client for authorization code with PKCE (S256).
 - Use `http://127.0.0.1` as the loopback redirect, with an ephemeral port. Microsoft Entra uses `http://localhost`.
 - The browser returns a one-time code to the app on the same PC.
 - The app keeps the token until it expires. Run `punchlist login` again when it needs fresh authorization.
+
+Google Vertex AI uses Google's installed-app flow (authorization code with PKCE S256, a `http://127.0.0.1` loopback
+redirect, and a client secret only when `signIn.clientSecret` is set). Google returns a refresh token, which the host
+keeps in memory only and uses to renew the access token when it expires. A code exchange Google answers with 408, 429 or
+5xx, or does not answer, is sent again, as is a renewal. Use `punchlist login --sso`, `--callback` and `--status` as for
+North. A refresh token Google refuses starts a new approval attempt; a restart of the host asks for a new approval.
 
 Bedrock uses the IAM Identity Center device authorization flow instead.
 
@@ -290,7 +296,7 @@ The gateway uses the OpenAI-compatible connector.
     the key.
   - Create a Google OAuth Desktop app client and grant it the `cloud-platform` scope.
   - The app sends the Google OAuth access token in `Authorization: Bearer`. The token normally lasts an hour.
-    Punchlist reauthorizes when the returned lifetime ends.
+    Punchlist renews it from the refresh token Google returned when the lifetime ends.
   - The API key method uses a service-account-bound Google Cloud authorization key restricted to the Vertex AI API.
     It is sent in `x-goog-api-key`.
 - **Endpoints and files:**
@@ -312,6 +318,7 @@ The gateway uses the OpenAI-compatible connector.
 | `models.service` | `'vertex'` |
 | `models.address` | Required HTTPS publisher root. For global, use `https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/anthropic/models`. |
 | `signIn.clientId` | Google Desktop app OAuth client ID. Required for single sign-on. |
+| `signIn.clientSecret` | The secret Google issued with that Desktop client. Optional; sent only when set. |
 | `models.fast`, `models.standard`, `models.thorough` | Claude publisher model IDs for the three tiers. Change them to the ones you can use. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
@@ -335,7 +342,9 @@ The gateway uses the OpenAI-compatible connector.
   - Requests use `store: false` and `stream: true`.
   - Each request carries the whole conversation and any documents inline in `input`.
   - The service keeps nothing.
-  - It takes no native tool calls, so the app calls tools in the reply text.
+  - Tools are declared natively; each call and its result travel as `function_call` and `function_call_output`
+    items, with the model's reasoning items returned beside them. If the service refuses tools, the app steps down to
+    sending results in the user message, then to calling tools in the reply text.
   - It takes none of the sampling or length fields.
   - A reply counts only when its stream ends with the completed event.
 - **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs. The account must list each one
@@ -440,7 +449,8 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
-| `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
+| `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
+| `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default), `'hybrid'`, or `'inline'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |

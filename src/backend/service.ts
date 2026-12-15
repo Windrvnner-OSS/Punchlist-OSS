@@ -121,7 +121,13 @@ export interface ConverseInput { model: string; system?: string; prompt: string;
 export interface ToolSpec { name: string; description: string; parameters: Record<string, unknown> }
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
 /** a tool the model called; `unreadable` is what was sent when its arguments could not be read (`args` is empty) */
-export interface ToolCall { id: string; name: string; args: Record<string, unknown>; unreadable?: string }
+export interface ToolCall {
+  id: string; name: string; args: Record<string, unknown>; unreadable?: string;
+  /** the arguments exactly as the model wrote them, resent as they were when the service takes the call back */
+  raw?: string;
+}
+/** what answers a tool call whose result goes in the next message instead (hybrid mode) */
+export const RESULT_IN_MESSAGE = 'Its result is in the message that follows.';
 export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';

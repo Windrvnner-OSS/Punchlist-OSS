@@ -26,8 +26,11 @@ const HOST_INPUTS: Partial<Record<string, readonly HostInput[]>> = {
     { after: /^const PLAN_SCOPE =\s*$/, values: ['chatgpt.tokens.use.direct'] },
   ],
   'src/host/providerSignIn.ts': [
-    { after: /^case\s+$/, values: ['azure', 'bedrock', 'vertex'] },
+    { after: /^case\s+$/, values: ['azure', 'bedrock'] },
     { after: /(?:^|[\s{])scope:\s*$/, values: ['https://ai.azure.com/.default'] },
+  ],
+  'src/host/hostAccount.ts': [{ after: /^case\s+$/, values: ['north', 'vertex'] }],
+  'src/host/vertexSignIn.ts': [
     { after: /(?:^|[\s{])authorize:\s*$/, values: ['https://accounts.google.com/o/oauth2/v2/auth'] },
   ],
   'src/host/platform.ts': [
