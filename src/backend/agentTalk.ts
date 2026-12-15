@@ -230,7 +230,7 @@ export class KeptConversation {
     const fits = (entries: Earlier) => estimateTokens(answerHistory(entries)) <= room;
     let current = base;
     let text: string | undefined;
-    // Open WebUI folds the summary into the next one when the share it keeps still does not fit; the same here, in one go
+    // Open WebUI folds the summary into the next one when the share it keeps still does not fit; here, in one go
     while (!fits(current) && !(text && current.length === 1)) {
       const split = splitEarlier(current, control.limits.chatKeepPercent);
       // when only the summary would be folded, or nothing, the share kept as written is what does not fit: fold all

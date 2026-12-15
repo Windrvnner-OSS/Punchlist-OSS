@@ -888,7 +888,7 @@ describe('a kept conversation', () => {
     expect(s.turns[2].earlier).toBeUndefined();
   });
 
-  it('a service that compacts on its own side keeps its conversation past the threshold and is asked to compact', async () => {
+  it('a service that compacts on its own side keeps its conversation and is asked to compact', async () => {
     const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
     const s = setup(citedSearchReply, undefined, more);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
@@ -1074,7 +1074,8 @@ describe('a kept conversation', () => {
 
     it('summarizes again, folding the summary in, when the share kept as written is itself too large', async () => {
       const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
-      const wide = said(Array.from({ length: 1000 }, (_, i) => `${'Clause detail about the facility. '.repeat(60)}${i}?`));
+      const clause = 'Clause detail about the facility. '.repeat(60);
+      const wide = said(Array.from({ length: 1000 }, (_, i) => `${clause}${i}?`));
       const history = wide.map((m, i) => ({ ...m, id: `w${i}` }));
       const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'w-now' })));
       expect(s.calls.filter(isSummary).length).toBeGreaterThan(1);
@@ -1085,7 +1086,10 @@ describe('a kept conversation', () => {
     it('keeps a checkpoint on the question when the whole earlier chat was summarized', async () => {
       const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
       const huge = `${'The lenders step in when the facility defaults. '.repeat(1200)}?`;
-      const history = [{ role: 'me' as const, text: huge, id: 'q1' }, { role: 'ai' as const, text: 'Noted.', id: 'a1' }];
+      const history = [
+        { role: 'me' as const, text: huge, id: 'q1' },
+        { role: 'ai' as const, text: 'Noted.', id: 'a1' },
+      ];
       const answered = val(await s.ai.answer(ask('And then?', { history, asked: 'q2' })));
       expect(answered.summary).toEqual({ text: 'Earlier talk, part 1.', upTo: 'q2' });
     });

@@ -31,7 +31,8 @@ import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 import {
-  billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction, withPrompt, type Compaction,
+  billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction,
+  withPrompt, type Compaction,
 } from './claudeCompaction';
 
 interface ClaudeOptions {
@@ -282,7 +283,7 @@ const CACHE = { type: 'ephemeral' } as const;
 const TOOL_CHOICE = { type: 'auto' } as const;
 
 /** a listed model: its display name and its own limits (`max_tokens`, the most it replies with; `max_input_tokens`) */
-type ListedModel = { name: string; limits: { output: number; input: number } };
+type ListedModel = { name: string; limits: { output: number; input: number }; compacts: boolean };
 
 async function listedModels(
   client: Anthropic, learn: (id: string, limits: { output: number; input: number }) => void,
@@ -290,7 +291,9 @@ async function listedModels(
   const models = new Map<string, ListedModel>();
   for await (const model of client.models.list()) {
     const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
-    models.set(model.id, { name: model.display_name || model.id, limits });
+    // the model list says per model whether the compaction edit is taken; a model that takes none gets a 400 to it
+    const compacts = model.capabilities?.context_management?.compact_20260112?.supported === true;
+    models.set(model.id, { name: model.display_name || model.id, limits, compacts });
     learn(model.id, limits);
   }
   return models;
@@ -378,6 +381,13 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     // what the conversation holds is the last message iteration's size
     return heldTokens(usage);
   }
+  /** whether the compaction edit is sent for a model: the direct API says per model; a cloud route sends it for all */
+  let compactable: Map<string, ListedModel> | undefined;
+  async function compacts(model: string): Promise<boolean> {
+    if (o.transport) return true;
+    compactable ??= await call((c) => listedModels(c, sizes.learn));
+    return compactable.get(model)?.compacts === true;
+  }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   type Talk = { system?: string; messages: Anthropic.MessageParam[] };
   // the conversations kept (converse)
@@ -464,7 +474,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({ type: 'tool_result', tool_use_id: id, content: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       const messages = withPrompt(c.messages, [...answered, ...docs, { type: 'text', text: input.prompt }]);
       // every request carries the edit: the API refuses one that holds a compaction block without it
-      const compaction = input.compactAt ? compactionFields(input.compactAt) : undefined;
+      const compaction = input.compactAt && await compacts(model) ? compactionFields(input.compactAt) : undefined;
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;
       try {

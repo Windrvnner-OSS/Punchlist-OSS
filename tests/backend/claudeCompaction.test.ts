@@ -9,6 +9,15 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { fakeApi } from './claudeStandIn';
 
+/** the model list of an API whose models all take the compaction edit */
+const takingCompaction = Object.values(claudeTiers).map((id) => ({
+  id, capabilities: { context_management: { supported: true, compact_20260112: { supported: true } } },
+}));
+const modelList = () => ({
+  data: takingCompaction.map((model) => ({ type: 'model', created_at: '2026-01-01T00:00:00Z', ...model })),
+  has_more: false, first_id: takingCompaction[0].id, last_id: takingCompaction[0].id,
+});
+
 const earlier = [
   { role: 'me' as const, text: 'What is the lock-up?' },
   { role: 'ai' as const, text: 'It is 1.25x.' },
@@ -59,10 +68,12 @@ describe('billedTokens', () => {
 
 describe('a new chat conversation on the Claude API', () => {
   const run = async (input: object) => {
-    const api = fakeApi([{ text: 'ok' }]);
+    const api = fakeApi({ replies: [{ text: 'ok' }], models: takingCompaction });
     const headers: string[] = [];
     const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-      headers.push(new Request(url, init).headers.get('anthropic-beta') ?? '');
+      if (String(url).includes('/v1/messages')) {
+        headers.push(new Request(url, init).headers.get('anthropic-beta') ?? '');
+      }
       return api.fetch(url, init);
     }) as typeof globalThis.fetch;
     const service = claudeService({ key: 'test', models: claudeTiers, fetch, maxRetries: 0 });
@@ -184,6 +195,7 @@ describe('a compaction block in a reply', () => {
       { content: [{ type: 'text', text: 'again' }], usage: { input_tokens: 2_200, output_tokens: 50 } },
     ];
     const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/v1/models')) return Response.json(modelList());
       sent.push(JSON.parse(String(init?.body)));
       betas.push(new Request(url, init).headers.get('anthropic-beta'));
       return streamed(replies.shift()!);
@@ -239,5 +251,41 @@ describe('heldTokens', () => {
 
   it('is the top-level count when the reply reports no iterations', () => {
     expect(heldTokens({ input_tokens: 5, output_tokens: 2, cache_read_input_tokens: 1 } as never)).toBe(8);
+  });
+});
+
+describe('a model that does not support the compaction edit', () => {
+  const listing = (id: string, supported: boolean) => ({
+    data: [{
+      type: 'model', id, display_name: id, created_at: '2026-01-01T00:00:00Z', max_input_tokens: 200_000,
+      max_tokens: 64_000, capabilities: { context_management: { supported: true, compact_20260112: { supported } } },
+    }],
+    has_more: false, first_id: id, last_id: id,
+  });
+  const run = async (supported: boolean) => {
+    const sent: { context_management?: unknown }[] = [];
+    const betas: (string | null)[] = [];
+    const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).includes('/v1/models')) return Response.json(listing('model-x', supported));
+      sent.push(JSON.parse(String(init?.body)));
+      betas.push(new Request(url, init).headers.get('anthropic-beta'));
+      return streamed({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 5, output_tokens: 1 } });
+    }) as typeof globalThis.fetch;
+    const tiers = { fast: 'model-x', standard: 'model-x', thorough: 'model-x' };
+    const service = claudeService({ key: 'test', models: tiers, fetch, maxRetries: 0 });
+    await service.converse!({ model: 'fast', prompt: 'a', earlier, compactAt: 125_000 });
+    return { sent, betas };
+  };
+
+  it('is sent no edit, as the model list says it returns an error to one', async () => {
+    const { sent, betas } = await run(false);
+    expect(sent[0].context_management).toBeUndefined();
+    expect(betas[0]).toBeNull();
+  });
+
+  it('is sent the edit when the model list says it takes one', async () => {
+    const { sent, betas } = await run(true);
+    expect(sent[0].context_management).toBeDefined();
+    expect(betas[0]).toBe('compact-2026-01-12');
   });
 });

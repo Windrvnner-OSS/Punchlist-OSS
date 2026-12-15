@@ -408,7 +408,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A chat's earlier messages are never uploaded as a file. A service that compacts conversations on its
   own side (the Claude API, Bedrock and Claude on Google Cloud, and the Responses API on OpenAI and Azure) is sent them
   as messages, and compacts a long chat itself; it is asked to compact on every request from the first turn, and a model
-  that does not support compaction shows its provider's error unchanged. Any other service (gateways to
+  on the Claude API is sent the edit only for a model whose model list says it takes it, and on the cloud routes
+  a model that does not take it shows its provider's error unchanged. Any other service (gateways to
   open-source servers, chat completions, the ChatGPT account route, North) is
   sent them as text, and a chat that does not fit `limits.compactAt` with the question and instructions is cut to a
   summary of its older requests made by the fast model, followed by the most recent `limits.chatKeepPercent` of its

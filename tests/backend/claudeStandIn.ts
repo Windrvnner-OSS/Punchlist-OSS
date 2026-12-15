@@ -25,7 +25,9 @@ interface Options {
   replies?: Reply[];
   answer?: (seen: SeenTurn) => Reply;
   noTools?: boolean;
-  models?: { id: string; display_name?: string; max_tokens?: number; max_input_tokens?: number }[];
+  models?: {
+    id: string; display_name?: string; max_tokens?: number; max_input_tokens?: number; capabilities?: object;
+  }[];
 }
 
 type Message = Anthropic.MessageParam;

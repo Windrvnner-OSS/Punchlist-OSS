@@ -243,6 +243,7 @@ A service with `compaction: 'server'` is sent the chat's earlier messages as sep
 compacts a long chat itself: the Claude API, Bedrock and Claude on Google Cloud through `context_management`
 (`claudeCompaction.ts`; Bedrock takes the beta in the body, Google Cloud in the `anthropic-beta` header), and the
 Responses API through `compact_threshold` (`responsesCompaction.ts`). The edit rides on every request
+(on the Claude API only for a model the model list says takes it)
 from the first turn, with the app's threshold for the model as its trigger (at most the input limit, and for
 Claude at least `LOWEST_TRIGGER`, the API's 50,000-token floor).
 The app keeps such a conversation until the input limit, so the service gets the request that makes it compact.
@@ -251,7 +252,9 @@ Other services are sent the text in the prompt, shortened first when the chat do
 `limits.chatKeepPercent` of the chat is kept as written (`chatSummary.ts`, `KeptConversation.planEarlier`). A server
 route is shortened the same way when the chat passes `limits.compactShare` of the input limit. The summary is
 saved on the answer as a checkpoint (`summary`: text and the id of the first message kept), and the next question
-applies it and folds it into a new one, as Open WebUI does; when the share kept as written is still too large, the summary is folded again, and a summary of the whole earlier chat is kept up to the question asked; the kept share follows its default of 40 percent.
+applies it and folds it into a new one, as Open WebUI does. When the share kept as written is still too large,
+the summary is folded again, and a summary of the whole earlier chat is kept up to the question asked. The kept share follows its default
+of 40 percent.
 Earlier assistant replies are fenced because they can repeat source text. The search tool's `chat` target is always
 offered and searches the whole saved chat.
 
