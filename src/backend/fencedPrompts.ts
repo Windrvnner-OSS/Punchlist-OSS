@@ -296,8 +296,13 @@ export function suggestPrompt(answer: string, questions: { id: string; text: str
 
 export function issuesListPrompt(
   findingsHead: string, shown: { id: string; text: string }[], pointsHead: string, pointLines: string[], asked: string,
-  workstreams: readonly string[],
+  workstreams: readonly string[], titled: boolean,
 ): string {
+  const titleField = titled ? ', "title": "…"' : '';
+  const titleRule = titled
+    ? '"title": a short title, in plain words, for the issue the point raises, for every point. '
+      + 'Never include a P number.\n'
+    : '';
   return `${findingsHead}. ${ID_ON_MARKERS}\n${shown.length ? asRecords(shown) : '(none)'}\n\n`
     + `${pointsHead}:\n${asData(pointLines.join('\n'))}\n\n`
     + `For each of ${asked}: "workstream": one of ${workstreams.join(', ')}; `
@@ -305,7 +310,8 @@ export function issuesListPrompt(
     + 'one settles the other, or "" when none does. Be strict: only when you are sure. Two points on the same '
     + 'clause that ask for different things are not the same.\n'
     + '"p" is the number after P in the point\'s label.\n'
-    + 'Reply as JSON: {"points": [{"p": 1, "workstream": "Legal", "same": ""}]}';
+    + titleRule
+    + `Reply as JSON: {"points": [{"p": 1${titleField}, "workstream": "Legal", "same": ""}]}`;
 }
 
 export function spreadsheetLayoutPrompt(
