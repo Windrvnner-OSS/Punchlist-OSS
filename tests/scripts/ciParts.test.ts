@@ -41,6 +41,7 @@ const windowsExtras = [
   'tests/backend/sharedFolderAdapterPlacementFailure.test.ts',
   'tests/backend/journalDisk.test.ts', 'tests/backend/journalProcess.test.ts',
   'tests/backend/journalScale.test.ts', 'tests/backend/localChanges.test.ts', ...sharedScale,
+  'tests/backend/qaLogInUse.test.ts', 'tests/backend/qaLogWindowsLock.test.ts',
 ];
 
 function routing(part: ReturnType<typeof matrixParts>[number], files: string[]) {

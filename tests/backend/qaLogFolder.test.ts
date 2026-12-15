@@ -60,35 +60,100 @@ describe('saving the log', () => {
     expect(replaced.map((file) => read(archive, file))).toEqual(['one', 'two']);
   });
   it('writes nothing while the log is open in Excel or LibreOffice', () => {
-    for (const lock of [`~$${FILE}`, `.~lock.${FILE}#`]) { const d = withLog(); fs.writeFileSync(path.join(d, lock), ''); expect(save(d, 'ours')).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs'); }
+    for (const lock of [`~$${FILE}`, `.~lock.${FILE}#`]) {
+      const d = withLog();
+      fs.writeFileSync(path.join(d, lock), '');
+      expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'busy' });
+      expect(read(d)).toBe('theirs');
+    }
   });
-  it('says who has the log open, from the lock file Excel or LibreOffice leaves beside it', () => {
-    // Excel's owner file: a length byte and the name, padded to byte 54, then the name's length and the name in UTF-16
-    const excel = Buffer.alloc(165, 0x20); const name = 'adöe'; excel[0] = name.length; excel.write(name, 1, 'latin1');
-    excel.writeUInt16LE(name.length, 54); excel.write(name, 56, 'utf16le');
-    let d = withLog(); fs.writeFileSync(path.join(d, `~$${FILE}`), excel);
-    expect(whoHasOpen(d, FILE)).toBe('adöe'); expect(save(d, 'ours')).toEqual({ status: 'later', by: 'adöe' });   // as Office has it, not made into a full name
-    d = withLog(); fs.writeFileSync(path.join(d, `.~lock.${FILE}#`), 'sroe,broe,PC-12,16.11.2026 09:12,file:///X:/Deals/Log.xlsx;');
-    expect(whoHasOpen(d, FILE)).toBe('sroe');
-    d = withLog(); fs.writeFileSync(path.join(d, `.~lock.${FILE}#`), ',broe,PC-12,16.11.2026 09:12,file:///X:/Deals/Log.xlsx;');
-    expect(whoHasOpen(d, FILE)).toBe('broe');                                           // no name set in LibreOffice: the user name
-    d = withLog(); fs.writeFileSync(path.join(d, `.~lock.${FILE}#`), 'Doe\\, Jay,broe,PC-12,16.11.2026 09:12,file:///X:/Deals/Log.xlsx;');
-    // a "Last, First" name, its comma escaped
-    expect(whoHasOpen(d, FILE)).toBe('Doe, Jay');
-    d = withLog(); const junk = Buffer.alloc(165, 0x41); junk[0] = 7; junk.writeUInt16LE(9, 54); fs.writeFileSync(path.join(d, `~$${FILE}`), junk);
-    expect(whoHasOpen(d, FILE)).toBe('');                                               // a damaged owner file: in use, no name
-    d = withLog();
-    const bidi = Buffer.alloc(165, 0x20);
-    const odd = 'jdoe\u202Egnp.exe';
-    bidi[0] = odd.length;
-    bidi.writeUInt16LE(odd.length, 54);
-    bidi.write(odd, 56, 'utf16le');
-    fs.writeFileSync(path.join(d, `~$${FILE}`), bidi); expect(whoHasOpen(d, FILE)).toBe('');   // a name that would turn the text around is not shown
-    d = withLog(); expect(whoHasOpen(d, FILE)).toBeNull();
+  // The owner-file fixtures follow LibreOffice's reverse-engineered layout (svl msodocumentlockfile), not a capture.
+  const excelOwner = (name: string, size = 165) => {
+    const bytes = Buffer.alloc(size, 0x20);
+    bytes[0] = name.length;
+    bytes.write(name, 1, 'latin1');
+    bytes.writeUInt16LE(name.length, 55);
+    bytes.write(name, 57, 'utf16le');
+    for (let i = 57 + 2 * name.length; i < size; i += 2) {
+      bytes[i] = 0x20;
+      bytes[i + 1] = 0;
+    }
+    return bytes;
+  };
+  const wordOwner = (name: string, size = 162) => {
+    const bytes = Buffer.alloc(size, 0);
+    bytes[0] = name.length;
+    bytes.write(name, 1, 'latin1');
+    bytes.writeUInt16LE(name.length, 54);
+    bytes.write(name, 56, 'utf16le');
+    return bytes;
+  };
+  const nativeLock = (text: string) => {
+    const d = withLog();
+    fs.writeFileSync(path.join(d, `.~lock.${FILE}#`), text);
+    return whoHasOpen(d, FILE);
+  };
+  const ownerFile = (bytes: Buffer) => {
+    const d = withLog();
+    fs.writeFileSync(path.join(d, `~$${FILE}`), bytes);
+    return { d, by: whoHasOpen(d, FILE) };
+  };
+  it('names the Excel owner of the log, as the file Excel leaves beside it is laid out', () => {
+    const { d, by } = ownerFile(excelOwner('adöe'));
+    expect(by).toBe('adöe');
+    expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'busy', by: 'adöe' });
+  });
+  it('names the Word style owner at its own offsets, including a 32 and a 52 unit name', () => {
+    expect(ownerFile(wordOwner('adöe')).by).toBe('adöe');
+    expect(ownerFile(wordOwner('x'.repeat(32))).by).toBe('x'.repeat(32));
+    expect(ownerFile(wordOwner('x'.repeat(52))).by).toBe('x'.repeat(52));
+    expect(ownerFile(excelOwner('y'.repeat(52))).by).toBe('y'.repeat(52));
+  });
+  it('shows a name as it is, digits only or with spaces kept', () => {
+    expect(ownerFile(excelOwner('1234')).by).toBe('1234');
+    expect(ownerFile(excelOwner(' ab ')).by).toBe(' ab ');
+    expect(ownerFile(excelOwner('   ')).by).toBe('');
+  });
+  it('reads the name from the UTF-16 copy when the ANSI length differs (a name Windows cannot spell in ANSI)', () => {
+    const unequal = excelOwner('adöe');
+    unequal[0] = 3;
+    expect(ownerFile(unequal).by).toBe('adöe');
+  });
+  it('says in use with no name when the owner file cannot be read as one', () => {
+    const zeroAnsi = excelOwner('adöe');
+    zeroAnsi[0] = 0;
+    expect(ownerFile(zeroAnsi).by).toBe('');
+    expect(ownerFile(excelOwner('adöe').subarray(0, 60)).by).toBe('');
+    const cut = wordOwner('x'.repeat(52), 160);
+    expect(ownerFile(cut).by).toBe('');
+    expect(ownerFile(Buffer.alloc(165, 0x41)).by).toBe('');
+    expect(ownerFile(Buffer.alloc(0)).by).toBe('');
+    const tooLong = excelOwner('x'.repeat(53));
+    expect(ownerFile(tooLong).by).toBe('');
+  });
+  it('does not show a name that would turn the text around', () => {
+    expect(ownerFile(excelOwner('jdoe\u202Egnp.exe')).by).toBe('');
+    expect(ownerFile(excelOwner('jd\u0007oe')).by).toBe('');
+    expect(ownerFile(excelOwner('jd\ud83doe')).by).toBe('');
+  });
+  it('says in use with no name when the owner file may not be read, and nothing when there is none', () => {
+    const d = withLog();
+    fs.mkdirSync(path.join(d, `~$${FILE}`));
+    expect(whoHasOpen(d, FILE)).toBe('');
+    expect(whoHasOpen(withLog(), FILE)).toBeNull();
+  });
+  it('names the LibreOffice owner: the display name, else the login, with escapes undone', () => {
+    const tail = 'PC-12,16.11.2026 09:12,file:///X:/Deals/Log.xlsx;';
+    expect(nativeLock(`sroe,broe,${tail}`)).toBe('sroe');
+    expect(nativeLock(`,broe,${tail}`)).toBe('broe');
+    expect(nativeLock(`Doe\\, Jay,broe,${tail}`)).toBe('Doe, Jay');
+    expect(nativeLock(String.raw`A\;B\\C,broe,${tail}`)).toBe('A;B\\C');
+    expect(nativeLock('')).toBe('');
   });
   it('writes nothing over a version someone saved since it was read: the next update starts from theirs', () => {
     const d = withLog(); const was = sha256(bytes('theirs')); fs.writeFileSync(path.join(d, FILE), 'theirs, edited a moment ago');
-    expect(save(d, 'ours', was)).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs, edited a moment ago');
+    expect(save(d, 'ours', was)).toEqual({ status: 'later', reason: 'conflict' });
+    expect(read(d)).toBe('theirs, edited a moment ago');
   });
   // Found by the a save by someone else at the moment the app saves
   it('puts back a log a cut-off save left under its aside name, then saves', () => {
@@ -109,14 +174,16 @@ describe('saving the log', () => {
     const d = folder();
     const aside = asideFixtureName(FILE);
     fs.writeFileSync(path.join(d, aside), 'theirs');
-    expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later' });
+    const saved = saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at });
+    expect(saved).toEqual({ status: 'later', reason: 'conflict' });
     expect(list(d)).toEqual([aside]);
   });
   it('says "in use", not a raw error, when another PC removes its aside file while this one looks at it', () => {
     const d = folder();
     fs.writeFileSync(path.join(d, asideFixtureName(FILE)), 'theirs');
     const stat = fs.statSync; vi.spyOn(fs, 'statSync').mockImplementation(((f: string, o?: never) => { if (String(f).endsWith('.old')) throw Object.assign(new Error('ENOENT: gone'), { code: 'ENOENT' }); return stat(f, o); }) as never);
-    expect(saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at })).toEqual({ status: 'later' });
+    const saved = saveLog({ folder: d, file: FILE, bytes: bytes('ours'), was: sha256(bytes('theirs')), at });
+    expect(saved).toEqual({ status: 'later', reason: 'conflict' });
   });
   it('on a share with no links, still saves', () => {
     const d = withLog(); vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }); });
@@ -201,7 +268,9 @@ describe('saving the log', () => {
   });
   it('writes nothing when Windows refuses the file (open in Excel), and leaves no temporary file', () => {
     const d = withLog(); vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); });
-    expect(save(d, 'ours')).toEqual({ status: 'later' }); expect(read(d)).toBe('theirs'); expect(list(d).filter((f) => f.startsWith('~'))).toEqual([]);
+    expect(save(d, 'ours')).toEqual({ status: 'later', reason: 'busy' });
+    expect(read(d)).toBe('theirs');
+    expect(list(d).filter((f) => f.startsWith('~'))).toEqual([]);
   });
   it('a file called "01. Archive" does not stop the save: the archive is "01. Archive (2)"', () => {
     const d = withLog();
