@@ -161,7 +161,7 @@ it.each([
   } finally {
     await ai.close();
   }
-});
+}, processTimeout);
 
 it.each([
   { overturn: false, result: 'finding' },
