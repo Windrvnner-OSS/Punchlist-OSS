@@ -35,7 +35,8 @@ import { SERVICE, control } from '../control';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
-import { namedJson, providerStopped } from './providerStopped';
+import { providerStopped } from './providerStopped';
+import { chatChoice, declinedReply } from './openaiChatStop';
 import {
   confirmFileDeletion, credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial,
   refusedCredential,
@@ -115,10 +116,6 @@ function readOpenAiText(
     return unreadBody(error);
   });
 }
-
-/** the provider's own refusal text is kept in the error when it gave one (decisions: No error is thrown away) */
-const declinedReply = (reason?: string, refusal?: string | null, details?: unknown) =>
-  new Error(providerStopped(`${SERVICE} declined to answer this`, reason, { text: refusal, details }));
 
 /**
  * An `incomplete` response by its documented reason (`incomplete_details.reason`): `max_output_tokens` is a length
@@ -264,8 +261,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  const cutOff = (text: string | undefined, reason: string) =>
-    cutOffError(providerStopped(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, reason), text);   // see claude.ts
+  const cutOff = (text: string | undefined, reason: string) => cutOffError(
+    providerStopped(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, reason), text,
+  );   // see claude.ts
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
@@ -351,15 +349,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
     );
-    const c = r.choices?.[0];
-    if (!c) throw new Error(providerStopped(`${SERVICE} sent no answer`, namedJson('prompt_filter_results', r.prompt_filter_results)));
-    const finish = c.finish_reason ? `finish_reason: ${c.finish_reason}` : undefined;
-    if (c.message?.refusal || c.finish_reason === 'content_filter') {
-      throw declinedReply(finish, c.message?.refusal, c.content_filter_results);
-    }
-    if (c.finish_reason === 'length') {
-      throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '', finish ?? '');
-    }
+    const c = chatChoice(r, cutOff);
     const calls = (c.message?.tool_calls ?? [])
       .map((x) => toolCall(x.id, x.function?.name ?? '', x.function?.arguments));
     const text = typeof c.message?.content === 'string' ? c.message.content : '';

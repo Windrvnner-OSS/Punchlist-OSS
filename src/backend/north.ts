@@ -36,7 +36,8 @@ import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
-import { cutOff, limitsOf } from './limits';
+import { limitsOf } from './limits';
+import { lengthCutOff, requireFinished, type NorthChatError } from './northFinish';
 import {
   confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   refusedCredential,
@@ -213,32 +214,6 @@ interface NorthChatReply {
   usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null;
 }
 
-/** North's chat `error` object (NorthChatError): its code, message and context are all kept in the failure */
-interface NorthChatError {
-  message?: string;
-  error_code?: string;
-  context?: unknown;
-}
-
-/** the reasons North's reference lists for a chat that did not finish, each named in the failure */
-function requireCompletedReply(
-  finish: string | undefined, toolCalls: number, secrets: string[], refusal?: NorthChatError | null,
-): void {
-  // `finish_reason` is optional in the reference and says nothing of an absent one: the reply stands unless it
-  // carries an `error`
-  if (finish === undefined && !refusal) return;
-  if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
-  throw new Error(withoutSecrets(`${SERVICE} did not finish the reply (${finishedWith(finish, refusal)})`, secrets));
-}
-
-/** the finish reason, and the `error` North sent with it (code, message and context, all kept) */
-function finishedWith(finish: string | undefined, refusal?: NorthChatError | null): string {
-  const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
-  const message = refusal?.message ? `: ${refusal.message}` : '';
-  const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
-  return `${finish ?? 'no finish reason'}${code}${message}${context}`;
-}
-
 export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
@@ -395,11 +370,8 @@ export function northService(o: NorthOptions): NorthService {
       const finish = r.finish_reason;
       try {
         // see claude.ts
-        if (finish === 'MAX_TOKENS') {
-          const cut = `${SERVICE}'s reply was cut off at its length limit (${finishedWith(finish, r.error)})`;
-          throw cutOff(withoutSecrets(cut, [sentToken]), text);
-        }
-        requireCompletedReply(finish, calls.length, [sentToken], r.error);
+        if (finish === 'MAX_TOKENS') throw lengthCutOff(finish, r.error, [sentToken], text);
+        requireFinished(finish, calls.length, [sentToken], r.error);
       } catch (error) {
         // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
         throw Object.assign(error as Error, { storedConversation: r.conversation_id });

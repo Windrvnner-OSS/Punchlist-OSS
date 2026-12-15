@@ -264,7 +264,6 @@ const oneShotRequest = (
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
 function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
   const reason = message.stop_reason;
-  // Decision: No error is thrown away. The provider's stop_reason is named in every error built from it.
   const stoppedFor = (what: string, details?: unknown) =>
     providerStopped(what, `stop_reason: ${reason}`, { details });
   // the Messages reference: on `refusal`, read `stop_details`; its category and explanation are kept
