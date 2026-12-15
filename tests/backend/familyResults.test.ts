@@ -90,3 +90,16 @@ it('keeps one family when saved orders list the same edges in different sequence
   };
   expect(projectOutcomes([first, second]).flatMap(({ families }) => families)).toEqual(first.families);
 });
+
+it.each([false, true])('keeps one family with a redundant order edge (reversed=%s)', (reversed) => {
+  const first = {
+    ...outcome(['a', 'b', 'c', 'x']),
+    families: [{ ...threeDrafts, order: [['a', 'b'], ['b', 'c']] as const }],
+  };
+  const second = {
+    ...outcome(['a', 'b', 'c', 'y']),
+    families: [{ ...threeDrafts, order: [['a', 'b'], ['b', 'c'], ['a', 'c']] as const }],
+  };
+  const projected = projectOutcomes(reversed ? [second, first] : [first, second]);
+  expect(projected.flatMap(({ families }) => families.map(({ versions }) => versions))).toEqual([threeDrafts.versions]);
+});

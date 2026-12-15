@@ -73,26 +73,44 @@ function weakOrders(left: Evidence, right: Evidence) {
 export type VersionOrder = readonly (readonly [older: string, newer: string])[];
 type Links = Map<string, Set<string>>;
 
-function reaches(links: Links, start: string, target: string): boolean {
+function* reachable(links: Links, starts: Iterable<string>): Generator<string> {
   const seen = new Set<string>();
-  const next = [start];
+  const next = [...starts];
   while (next.length) {
     const id = next.pop()!;
-    if (id === target) return true;
     if (seen.has(id)) continue;
     seen.add(id);
-    next.push(...links.get(id) ?? []);
+    yield id;
+    for (const newer of links.get(id) ?? []) next.push(newer);
+  }
+}
+
+function reaches(links: Links, start: string, target: string): boolean {
+  for (const id of reachable(links, [start])) {
+    if (id === target) return true;
   }
   return false;
+}
+
+function linkVersions(links: Links, older: string, newer: string) {
+  const after = links.get(older) ?? new Set<string>();
+  after.add(newer);
+  links.set(older, after);
 }
 
 function addOrder(links: Links, left: string, right: string, order: Order): boolean {
   const [older, newer] = order < 0 ? [left, right] : [right, left];
   if (reaches(links, newer, older)) return false;
-  const after = links.get(older) ?? new Set<string>();
-  after.add(newer);
-  links.set(older, after);
+  linkVersions(links, older, newer);
   return true;
+}
+
+/** Orders that imply the same version pairs have the same sorted transitive closure. */
+export function orderClosure(order: VersionOrder = []): VersionOrder {
+  const links: Links = new Map();
+  for (const [older, newer] of order) linkVersions(links, older, newer);
+  return [...links.keys()].sort().flatMap((older) =>
+    [...reachable(links, links.get(older)!)].sort().map((newer) => [older, newer] as const));
 }
 
 export function familyOrder(
