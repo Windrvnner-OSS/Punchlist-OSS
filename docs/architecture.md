@@ -241,6 +241,20 @@ identifies the matching end marker by its code, so a message can contain several
 model must name goes through `asRecord` instead: its begin and end lines carry the record's own permanent id as the
 code, so the id is shown once and a reply cannot name a second, random code (#1162).
 
+**Structured replies.** A call that needs a reply in a fixed JSON format names its schema (`schema` on the call,
+`src/backend/replySchemas.ts`), and the connector sends it in its provider's own field; the prompt still names the
+shape. Direct Claude sends `output_config.format` to a model whose model list says `structured_outputs` is
+supported; Bedrock sends it to the Claude models whose Bedrock model card lists structured outputs on InvokeModel
+(`src/backend/bedrockStructuredOutput.ts`); OpenAI's own API sends the Responses API's `text.format`
+(chat completions' `response_format`) to the models
+its published rule names (GPT-4o 2024-08-06 and later, GPT-4.1, GPT-5 and later, and the o-series);
+Azure OpenAI and the ChatGPT account send it for every model;
+North sends `response_format` (and
+`strict_tools` with tools). Vertex AI, OpenAI-compatible servers and gateways, and a direct model the list does not
+name keep the prompt-and-repair path. Only the suggested question, the affected-items lists and the memo and brief
+paragraphs name a schema so far; the other JSON replies still rely on the prompt and repair. OpenAI's strict mode needs every field required, so a schema marks an optional field nullable
+(`src/backend/replySchema.ts`).
+
 Inline text, document descriptions, tracked changes, comments, speaker notes, imported rows, saved question text,
 earlier replies, and excerpts from search and folder reads use the same fence. Search and folder tools fence the
 evidence before it reaches a native tool result or the next prompt. Summaries and notes use the same fence when they

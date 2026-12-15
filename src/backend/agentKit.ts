@@ -1,4 +1,5 @@
 /** What the chat agent (agent.ts) is given: the AI runners it works through, its options and the question. */
+import type { ReplySchema } from './replySchema';
 import { control } from '../control';
 import type { Preparation } from './presentSources';
 import type { Result } from '../domain/result';
@@ -72,6 +73,8 @@ export type Unusable = (
 export type Ask = {
   kind: string; model: string; system?: string; prompt: string; files?: string[];
   preparation?: Preparation; unusable?: Unusable;
+  /** the JSON Schema of the reply, sent in the provider's structured-output field (replySchema.ts) */
+  schema?: ReplySchema;
   /** where a read that gave no reply puts why, as an error with the model that gave it */
   why?: { error?: Error };
 };

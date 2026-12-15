@@ -174,6 +174,7 @@ import {
 import { comparisonQuota } from './comparisonQuota';
 import { distinctWordOverlap } from '../domain/words';
 import type { WordIndex } from './wordIndex';
+import { AFFECTED_SCHEMA, PARAGRAPHS_SCHEMA, SUGGEST_QUESTION_SCHEMA } from './replySchemas';
 import { DOCUMENT_CITATION_RULE, DOCUMENT_JSON_RULE } from './agentPrompts';
 import { readReplyKeys, readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import { confirming, quoteFields, type CitationCheck } from './quoteCheck';
@@ -1097,9 +1098,12 @@ export function nodeAi(o: AiOptions) {
     askJson({ ...input, kind: 'issuesList', split: true, system: JSON_ONLY }, keys, undefined, false),
     (reply, said, model) => keptRejection('rejected reply (cut off)', 'issuesList', model, reply, said));
 
-  const repairJson = ({ kind, model, preparation }: Ask, raw: string, keys: string[], shape?: string) =>
-    complete({ kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape) },
-      keys, kind);
+  /** the repair names the reply schema of the ask it repairs */
+  const repairJson = ({ kind, model, preparation, schema }: Ask, raw: string, keys: string[], shape?: string) =>
+    complete({
+      kind: 'fix', model, preparation, system: JSON_ONLY, prompt: jsonRepairPrompt(raw, keys, shape),
+      ...(schema ? { schema } : {}),
+    }, keys, kind);
 
   type DocumentReply = Record<string, unknown> & { paragraphs?: unknown; [replyOriginal]?: OriginalReply };
   const keptMemoReply = (kind: string, dealId: string, original: OriginalReply | undefined, why: string) => {
@@ -2372,7 +2376,9 @@ export function nodeAi(o: AiOptions) {
     const why: Why = {};
     async function withoutDocuments(): Promise<string[]> {
       const question = `${prompt}\nReply as JSON: {"paragraphs": ["…"]}`;
-      const input = { kind: 'memoSummary', model: tiers.standard, system: JSON_ONLY, prompt: question, why };
+      const input = {
+        kind: 'memoSummary', model: tiers.standard, system: JSON_ONLY, prompt: question, why, schema: PARAGRAPHS_SCHEMA,
+      };
       const corrected = await askSentBack(input, ['paragraphs'], usable, wrong);
       if (usable(corrected)) return kept;
       usable(await askJson({ ...input, model: tiers.thorough }, ['paragraphs']));
@@ -3087,7 +3093,11 @@ export function nodeAi(o: AiOptions) {
           const unusable = (text: string) => unshownIdsReason(text, ids)
             || (namesOneShown(text, ids) ? false : NAMES_NONE);
           const reply = await askJson<{ question?: unknown }>(
-            { kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable, strict: true }, ['question'],
+            {
+              kind: 'suggestQuestion', model, system: JSON_ONLY, prompt, unusable, strict: true,
+              schema: SUGGEST_QUESTION_SCHEMA,
+            },
+            ['question'],
           ) as { question?: unknown };
           const named = namedId(String(reply.question ?? ''), ids);
           return { got: new Map(named === null ? [] : [[0, named]]) };
@@ -4392,7 +4402,7 @@ export function nodeAi(o: AiOptions) {
     const items = these.flatMap((t) => (t.item ? [t.item] : []));
     return {
       kind: 'affects', split: true, model, system: JSON_ONLY, ...affectsPrompt(dealId, part, findings, items),
-      unusable, strict: true, why, ...(first ? { first } : {}),
+      unusable, strict: true, why, schema: AFFECTED_SCHEMA, ...(first ? { first } : {}),
     };
   }
   /** an affects call's reply as far as it was written, and whether it was cut off, with the text it was cut at */
@@ -4452,7 +4462,8 @@ export function nodeAi(o: AiOptions) {
     // a link naming a finding by an id it was not shown is a failed reply, asked again (#1162)
     const unusable = memoUnusable(shown, linkedIds);
     const brief = (model: string, text: string, fix = false) => askJson<{ paragraphs?: unknown }>(
-      { kind: 'brief', model, system: JSON_ONLY, prompt: text, unusable }, ['paragraphs'], undefined, fix);
+      { kind: 'brief', model, system: JSON_ONLY, prompt: text, unusable, schema: PARAGRAPHS_SCHEMA },
+      ['paragraphs'], undefined, fix);
     const firstTry = await brief(m.standard, prompt, true);
     let paragraphs = parasOf(firstTry);
     const putRight = replyCorrection(prompt, JSON.stringify(firstTry), '"paragraphs" has no paragraphs in it');
@@ -4769,7 +4780,9 @@ export function nodeAi(o: AiOptions) {
     const findings = listed.map((f) => f.id);
     const unusable: Unusable = (text, reply) =>
       unshownPairsReason(text, [...questions, ...findings], listOf(reply?.affected), findings, questions);
-    const input: Ask = { kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable, strict: true };
+    const input: Ask = {
+      kind: 'affects', split: true, model, system: JSON_ONLY, prompt, unusable, strict: true, schema: AFFECTED_SCHEMA,
+    };
     return askJson<{ affected?: unknown }>(input, ['affected']);
   }
   /**

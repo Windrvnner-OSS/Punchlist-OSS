@@ -106,9 +106,9 @@ async function northSpreadsheet(file: NorthFile, convert?: Converter): Promise<N
   return { name: file.name.replace(xlsb, '.xlsx'), bytes };
 }
 
-/** The body of one Chat request: model, reply cap, messages, files, conversation, tools and thinking. */
+/** The body of one Chat request, including the optional reply schema and strict tool definitions. */
 function chatBody(
-  input: Pick<ConverseInput, 'files' | 'conversation' | 'tools'>,
+  input: Pick<ConverseInput, 'files' | 'conversation' | 'schema' | 'tools'>,
   parts: {
     model: string; maxTokens: number; messages: unknown[]; tools?: unknown[]; thinking: NorthOptions['thinking'];
   },
@@ -118,7 +118,8 @@ function chatBody(
     ...(input.files?.length ? { file_ids: input.files } : {}),
     // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
     ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
-    ...(parts.tools ? { tools: parts.tools } : {}),
+    ...(input.schema ? { response_format: { type: 'json_object', json_schema: input.schema } } : {}),
+    ...(parts.tools ? { tools: parts.tools, strict_tools: true } : {}),
     ...(parts.tools && !hasMemoryTool(input.tools) ? { tool_choice: 'REQUIRED' } : {}),
     ...thinkingField(parts.thinking),
   };
@@ -476,7 +477,7 @@ interface NorthBody extends NorthErrorFields {
   error_code?: string;
   message?: string;
   is_retryable?: boolean;
-  details?: { retry_after_seconds?: unknown };
+  details?: { retry_after_seconds?: unknown } & Record<string, unknown>;
   context?: unknown;
 }
 

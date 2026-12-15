@@ -1,4 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
+import { bedrockTakesStructuredOutput } from './bedrockStructuredOutput';
 import { effortForModel, type TierEfforts } from './modelEffort';
 import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
@@ -45,22 +46,34 @@ const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
 type CloudMessages = Anthropic.MessageCreateParamsNonStreaming & { anthropic_beta?: string[] };
 
-function cloudMessageBody(o: CloudClaudeOptions, { model, ...payload }: CloudMessages) {
+// Bedrock InvokeModel requires an opt-in for the legacy Sonnet 4.5 memory tool (#1739).
+function needsMemoryBeta(input: CloudMessages) {
+  return input.model.endsWith('anthropic.claude-sonnet-4-5-20250929-v1:0') &&
+    input.tools?.some((tool) => tool.type === 'memory_20250818');
+}
+
+function cloudMessage(o: CloudClaudeOptions, input: CloudMessages) {
+  const { model, output_config, anthropic_beta, ...payload } = input;
+  // Vertex AI gets none: vercel/ai sends it there only on an opt-in (google-vertex-anthropic-provider.ts:305-308,
+  // default-denied by the organization policy), and a Vertex-only setting is against the one-model-setting decision
+  const supportsFormat = o.route.provider === 'bedrock' && bedrockTakesStructuredOutput(model);
+  const { format, ...settings } = output_config ?? {};
   const effort = effortForModel(o.models, o.efforts, model);
-  const betas = new Set(payload.anthropic_beta);
+  const outputConfig = {
+    ...settings,
+    ...(supportsFormat && format ? { format } : {}),
+    ...(effort ? { effort } : {}),
+  };
+  const betas = new Set(anthropic_beta);
   if (o.route.provider === 'bedrock') {
     if (effort && /opus-4-5/.test(model)) betas.add(EFFORT_BETA);
-    // Bedrock InvokeModel requires an opt-in for the Sonnet 4.5 memory tool.
-    if (model.endsWith('anthropic.claude-sonnet-4-5-20250929-v1:0') &&
-      payload.tools?.some((tool) => tool.type === 'memory_20250818')) {
-      betas.add(MEMORY_BETA);
-    }
+    if (needsMemoryBeta(input)) betas.add(MEMORY_BETA);
   }
-  return {
+  return request<Anthropic.Message>(o, model, {
     ...payload,
-    ...(betas.size ? { anthropic_beta: [...betas] } : {}),
-    ...(effort ? { output_config: { effort } } : {}),
-  };
+    ...(betas.size || anthropic_beta ? { anthropic_beta: [...betas] } : {}),
+    ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
+  });
 }
 
 export function cloudClaudeService(o: CloudClaudeOptions) {
@@ -74,7 +87,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     // Bedrock takes the beta in the InvokeModel body (AWS user guide, claude-messages-compaction); Google-managed
     // Claude on Google Cloud takes it in the `anthropic-beta` header of `:rawPredict` (Anthropic's beta headers page)
     compaction: 'server' as const,
-    messages: (input: CloudMessages) => request<Anthropic.Message>(o, input.model, cloudMessageBody(o, input)),
+    messages: (input: Anthropic.MessageCreateParamsNonStreaming) => cloudMessage(o, input),
     async checkSignIn() {
       // Both providers have token-count endpoints that authorize the caller without running inference.
       await request(o, o.probeModel || o.models.standard, { messages: [{ role: 'user', content: 'Hello' }] }, true);

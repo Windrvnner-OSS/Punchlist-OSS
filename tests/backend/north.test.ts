@@ -12,7 +12,7 @@ import { northService, latinName } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { northStandIn, jwt, type ChatBody } from './northStandIn';
-import { withoutCleanup } from './northKit';
+import { answer, withoutCleanup } from './northKit';
 import { expectOk } from '../expectOk';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
@@ -540,4 +540,44 @@ it('lets North answer without a memory call and sends errors in the tool message
   expect(chatBodies[1].messages).toEqual([{
     role: 'tool', tool_call_id: 'call_memory', content: expect.stringMatching(/^Error:.*missing/),
   }]);
+});
+
+describe('North structured replies', () => {
+  const schema = { type: 'object', properties: { note: { type: 'string' } } };
+  const format = { type: 'json_object', json_schema: schema };
+  const tools = [{ name: 'search', description: 'Search documents.', parameters: { type: 'object' } }];
+
+  function setup() {
+    const chats: unknown[] = [];
+    const svc = northService({
+      address: 'https://north.example',
+      token: tokenHolder({ waitMs: 100, token: 'good-token' }),
+      models: TIERS,
+      fetch: withoutCleanup(async (_url, init) => {
+        chats.push(JSON.parse(String(init?.body)));
+        return answer();
+      }),
+    });
+    return { chats, svc };
+  }
+
+  it('sends the original reply schema on a one-off chat without strict tools', async () => {
+    const { chats, svc } = setup();
+    await svc.complete({ model: 'fast', prompt: 'q', schema });
+    expect(chats[0]).toHaveProperty('response_format', format);
+    expect(chats[0]).not.toHaveProperty('strict_tools');
+  });
+
+  it('sends a reply schema and strict tools on a conversation turn', async () => {
+    const { chats, svc } = setup();
+    await svc.converse!({ model: 'fast', prompt: 'q', tools, schema });
+    expect(chats[0]).toMatchObject({ response_format: format, strict_tools: true });
+  });
+
+  it('sends strict tools without a response format when only tools are supplied', async () => {
+    const { chats, svc } = setup();
+    await svc.converse!({ model: 'fast', prompt: 'q', tools });
+    expect(chats[0]).toHaveProperty('strict_tools', true);
+    expect(chats[0]).not.toHaveProperty('response_format');
+  });
 });

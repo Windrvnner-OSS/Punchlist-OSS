@@ -437,3 +437,25 @@ it('gives up on a file still processing after timings.processWait', async () => 
     await completion;
   }
 });
+
+describe('North error response fields', () => {
+  // north.json NorthErrorResponse: error_type, error_code, message, request_id (required); trace_id, details (optional)
+  const body = {
+    error_type: 'invalid_request_error', error_code: 'invalid_request', message: 'bad', request_id: 'req_7',
+    status_code: 400, is_retryable: false, trace_id: 'trace_9', details: { field: 'tools' },
+  };
+
+  it('keeps the error type, request id, trace id and details beside the code and message', async () => {
+    const north = service(async () => json(body, 400));
+    const failure = north.complete(question);
+    await expect(failure).rejects.toThrow('said 400 invalid_request: bad');
+    for (const kept of ['invalid_request_error', 'req_7', 'trace_9', '"field":"tools"']) {
+      await expect(failure).rejects.toThrow(kept);
+    }
+  });
+
+  it('adds nothing for a field the body does not carry', async () => {
+    const north = service(async () => json({ error_code: 'invalid_request', message: 'bad' }, 400));
+    await expect(north.complete(question)).rejects.toThrow(/said 400 invalid_request: bad$/);
+  });
+});
