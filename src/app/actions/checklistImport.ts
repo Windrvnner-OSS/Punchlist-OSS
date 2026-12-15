@@ -57,7 +57,7 @@ const ApplyInput = z.object({
   file,
   rewords: z.array(RewordingInput).optional().describe('The suggested rewordings, as the preview returned them'),
   remove: positions('The positions of items to leave out, such as those that repeat another'),
-  useReword: positions('The positions of items to bring in with their suggested rewording'),
+  useReword: positions('The positions of items to bring in with their suggested rewording or split'),
   revisions: ListReviewRevisions
     .describe('The revisions the preview was made against, as it returned them; refused if they changed since'),
 });
