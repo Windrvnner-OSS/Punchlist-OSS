@@ -102,7 +102,7 @@ const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['RetryUnresolved']),
   ...policyEntries({ disposition: 'public', reference: 'dealId' }, ['ReadCitedPage', 'Usage']),
   ...policyEntries({ disposition: 'public', reference: 'dealId', writeAction: true }, [
-    'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
+    'CheckEverything', 'CheckNewDocuments', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
     'LookUpKeyInformation', 'MarkItems',
   ]),
   ...policyEntries({ disposition: 'public', reference: 'deal' }, [

@@ -35,6 +35,16 @@ export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; ne
 export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
 type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
+/** What a first pass wrote, found open and could not settle (ids are the deal's own). */
+export type FirstPassSummary = {
+  written: string[];
+  gaps: { id: string; title: string }[];
+  unsettled: string[];
+  marked: string[];
+  /** The PC whose round this pass joined, when it was not this one. */
+  elsewhere?: string;
+};
+
 export type KeyInformationResult = {
   sent: number;
   parties: { role: string; name: string; sources: Source[]; reason?: string }[];
@@ -218,6 +228,11 @@ export interface AiService extends AiRuns {
     /** only these checklist items, judged again as a deep check judges them; nothing else changes */
     items?: string[];
   }): Promise<Result<CheckSummary>>;
+  /**
+   * Optional. The first pass: check new checklist items and follow new or changed documents through to settled items and
+   * findings, without judging every item again as `checkAll` does. Safe to run again: with nothing new it does little.
+   */
+  firstPass?(dealId: string): Promise<Result<FirstPassSummary>>;
   /** Optional. When everything on the deal was last checked, and whether that check's sample suggests the deep one. Read-only and cheap: no model call. */
   checked?(dealId: string): Promise<Result<CheckState>>;
   /**

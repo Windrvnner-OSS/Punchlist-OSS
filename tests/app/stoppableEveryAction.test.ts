@@ -12,6 +12,7 @@ import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issues
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
+import { CheckNewDocuments } from '../../src/app/actions/checkNewDocuments';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { sha256 } from '../../src/domain/sha256';
@@ -38,7 +39,7 @@ function aiCall<T>(answer: T, hung: ReturnType<typeof hungModel>, replies: 'hung
 
 type DealAction = (store: never, dealId: string) => Promise<Result<unknown>>;
 
-async function dealCase(name: 'dealBrief' | 'addresses' | 'issuesList', answer: unknown, action: DealAction) {
+async function dealCase(name: 'dealBrief' | 'addresses' | 'issuesList' | 'firstPass', answer: unknown, action: DealAction) {
   const made = make();
   const dealId = await largeDeal(made);
   made.store.services.docs.attach = (async (_id: string, { name: file, bytes }: { name: string; bytes: Uint8Array }) =>
@@ -72,6 +73,8 @@ async function checklistCase(run: (store: ReturnType<typeof recoveryApp>['store'
 const point = { n: '1', title: 'Sponsor point', workstream: 'Legal', text: 'The sponsor asks for a bond.' };
 const CASES: Record<string, () => Promise<Case>> = {
   DealBrief: () => dealCase('dealBrief', { paragraphs: [] }, (store, dealId) => DealBrief.run(store, { dealId })),
+  CheckNewDocuments: () => dealCase('firstPass', { written: [], gaps: [], unsettled: [], marked: [] },
+    (store, dealId) => CheckNewDocuments.run(store, { dealId })),
   CheckAnswer: () => dealCase('addresses', { verdict: 'yes', why: 'It does.' },
     (store, dealId) => CheckAnswer.run(store, { dealId, question: 'Q?', answer: 'A.' })),
   PreviewIssuesList: () => dealCase('issuesList', { points: [point] },
@@ -134,6 +137,7 @@ const MODEL_PATHS = {
     { by: 'its request', actions: ['DraftAll'] }, { by: 'stop host', what: 'a question draft, a command effect' },
   ],
   checkAll: [{ by: 'its request', actions: ['CheckEverything'] }, { by: 'stop host', what: 'the background round' }],
+  firstPass: [{ by: 'its request', actions: ['CheckNewDocuments'] }, { by: 'stop host', what: 'the background round' }],
   dealBrief: [{ by: 'its request', actions: ['DealBrief'] }],
   memo: [{ by: 'its request', actions: ['MakeDealMemo'] }],
   addresses: [{ by: 'its request', actions: ['CheckAnswer', 'CheckSuggestion'] }],
