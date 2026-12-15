@@ -51,6 +51,8 @@ npm run ai:check -- <openai|claude|north>     # live model check, only when aske
   `src/host`, which owns the active folder runtime and its Store. Business rules and selectors live in `src/app`
   or `src/backend`. Services and storage reach the Store through `src/ports`. Each public command has a typed name
   in `src/app/typedNames.ts`, a catalog policy and tests for the correct caller-facing behavior (#1739).
+  The frontend is a pane of glass: it only calls public CLI commands and shows what they return, and holds no
+  operation logic of its own.
 - **Readable code.** Every change must be easy for a person to review on GitHub. New or changed code that breaks the
   rules below is a review blocker, just like lost work or a crash.
   - Put one statement on each line, and keep lines to 120 characters at most, comments included.
