@@ -1,0 +1,153 @@
+// @vitest-environment node
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { documentJournal } from '../../src/backend/documentJournal';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { countPages, countWords, wordIndex } from '../../src/backend/wordIndex';
+import { installErrorNotes, type ErrorNote } from '../../src/ports/errorNotes';
+
+const deal = 'deal';
+const clock = () => '2026-01-01T00:00:00.000Z';
+const file = 'words-a-deal-1.jsonl';
+const ids = Array.from({ length: 2_000 }, (_, index) => `doc${index}`);
+const docs = ids.map((docId) => ({ docId, named: new Set<string>() }));
+const query = new Set(['permit', 'schedule']);
+const roots: string[] = [];
+
+afterEach(() => {
+  installErrorNotes(undefined);
+  for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
+});
+
+function fixture() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'word-journal-'));
+  roots.push(root);
+  const sharedPath = path.join(root, 'shared');
+  const roomPath = path.join(root, 'room');
+  fs.mkdirSync(sharedPath);
+  fs.mkdirSync(roomPath);
+  let lists = 0;
+  function pc(installId: string) {
+    const local = nodeFolder(path.join(root, installId));
+    const shared = nodeFolder(sharedPath);
+    const journal = documentJournal({
+      shared: { ...shared, list: () => {
+        lists++;
+        return shared.list();
+      } },
+      local, installId, clock,
+    });
+    return wordIndex(journal);
+  }
+  return { a: pc('a'), b: pc('b'), sharedPath, roomPath, lists: () => lists };
+}
+
+function fill(index: ReturnType<typeof wordIndex>, roomPath: string, count = ids.length) {
+  for (const [number, docId] of ids.slice(0, count).entries()) {
+    const file = path.join(roomPath, `${docId}.txt`);
+    fs.writeFileSync(file, `Environmental permit ${number} applies.\fPermit schedule and renewal.`);
+    index.add(deal, docId, countPages(fs.readFileSync(file, 'utf8').split('\f')));
+  }
+}
+
+function peerRow(docId: string, pages: unknown) {
+  return JSON.stringify({ v: 1, pc: 'peer', at: clock(), kind: 'words', docId, pages });
+}
+
+it('replays 2,000 documents on a second PC with identical scores and cached has calls', () => {
+  const { a, b, sharedPath, roomPath, lists } = fixture();
+  fill(a, roomPath);
+  expect(b.built(deal)).toBe(true);
+  const before = lists();
+  const started = performance.now();
+  const covered = ids.every((id) => b.has(deal, id));
+  const elapsed = performance.now() - started;
+  expect(covered).toBe(true);
+  expect(lists()).toBe(before);
+  expect(b.score(deal, query, docs)).toEqual(a.score(deal, query, docs));
+  const bytes = fs.statSync(path.join(sharedPath, file)).size;
+  const bytesPerLine = (bytes / ids.length).toFixed(1);
+  console.info(`Word journal: ${bytesPerLine} bytes/line; 2,000 has calls: ${elapsed.toFixed(2)} ms`);
+});
+
+it('refreshes a warm PC when a later delivery arrives', () => {
+  const { a, b, roomPath } = fixture();
+  expect(b.built(deal)).toBe(false);
+  fill(a, roomPath, 200);
+  expect(b.score(deal, query, docs).get(ids[199])).toBeGreaterThan(0);
+  expect(b.has(deal, ids[199])).toBe(true);
+  a.add(deal, ids[200], countWords('Permit schedule.'));
+  expect(b.built(deal)).toBe(true);
+  expect(b.has(deal, ids[200])).toBe(true);
+});
+
+it('skips a torn last line and counts a conflict copy once', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  fill(a, roomPath, 200);
+  const expected = a.score(deal, query, docs);
+  fs.copyFileSync(path.join(sharedPath, file), path.join(sharedPath, 'words-a-deal-1-PC.jsonl'));
+  const torn = peerRow(ids[200], [{ d: ids[200], t: 'permit', n: [1], p: ['permit:1'] }]);
+  fs.appendFileSync(path.join(sharedPath, file), torn);
+  expect(b.score(deal, query, docs)).toEqual(expected);
+  expect(b.has(deal, ids[199])).toBe(true);
+  expect(b.has(deal, ids[200])).toBe(false);
+});
+
+it('rejects incomplete and invalid peer rows before they count as coverage', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  fill(a, roomPath, 200);
+  const missingCounts = peerRow(ids[200], [{ d: ids[200], t: 'permit', p: ['permit:1'] }]);
+  const invalidCounts = peerRow(ids[201], [{ d: ids[201], t: 'permit', n: [1], p: ['permit:NaN'] }]);
+  fs.writeFileSync(path.join(sharedPath, 'words-peer-deal-1.jsonl'), [missingCounts, invalidCounts, ''].join('\n'));
+  expect(b.built(deal)).toBe(true);
+  expect(b.has(deal, ids[199])).toBe(true);
+  expect(b.has(deal, ids[200])).toBe(false);
+  expect(b.has(deal, ids[201])).toBe(false);
+  expect(notes.filter(({ what }) => what.includes('words-peer-deal-1.jsonl'))).toHaveLength(2);
+});
+
+it('keeps local coverage during a shared outage and heals without another document change', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  const away = sharedPath + '-away';
+  fill(a, roomPath, 200);
+  fs.renameSync(sharedPath, away);
+  fs.writeFileSync(sharedPath, 'unreachable');
+  a.add(deal, ids[200], countWords('Environmental permit schedule.'));
+  expect(a.has(deal, ids[200])).toBe(true);
+  expect(a.score(deal, query, docs).get(ids[200])).toBeGreaterThan(0);
+  expect(notes.some(({ what, text }) => what.includes('words-a-deal-1.jsonl') && text.includes('ENOTDIR'))).toBe(true);
+  fs.rmSync(sharedPath);
+  fs.renameSync(away, sharedPath);
+  expect(b.built(deal)).toBe(true);
+  expect(b.has(deal, ids[200])).toBe(false);
+  const healed = a.score(deal, query, docs);
+  expect(b.score(deal, query, docs)).toEqual(healed);
+  expect(b.has(deal, ids[200])).toBe(true);
+});
+
+it('chooses the same later line on both PCs after independent reads of one document', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  fill(a, roomPath, 200);
+  expect(b.built(deal)).toBe(true);
+  const original = path.join(sharedPath, file);
+  const away = original + '.away';
+  fs.renameSync(original, away);
+  a.add(deal, ids[200], countWords('Turbine supply.'));
+  b.add(deal, ids[200], countWords('Permit schedule.'));
+  fs.appendFileSync(away, fs.readFileSync(original));
+  fs.renameSync(away, original);
+  const left = a.score(deal, query, docs);
+  expect(left.get(ids[200])).toBeGreaterThan(0);
+  expect(b.score(deal, query, docs)).toEqual(left);
+  expect(a.score(deal, new Set(['turbine']), docs).get(ids[200])).toBe(0);
+  a.add(deal, ids[200], countWords('Turbine maintenance.'));
+  const updated = a.score(deal, query, docs);
+  expect(updated.get(ids[200])).toBe(0);
+  expect(b.score(deal, query, docs)).toEqual(updated);
+});

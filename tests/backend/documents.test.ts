@@ -21,7 +21,7 @@ import {
 import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { pdfText } from '../fixtures/pdfText';
-import { countWords, wordIndex } from '../../src/backend/wordIndex';
+import { countWords } from '../../src/backend/wordIndex';
 import { tokens, fold, topWords } from '../../src/backend/words';
 import { StoreKeeper, fromStoreName, type WantedDoc } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
@@ -80,17 +80,23 @@ describe('converted copies kept for the documents a person has open', () => {
 });
 
 describe('documents on real folders', () => {
-  it("keeps every word on each PC's own index, also for documents another PC indexed first, and nothing of it in the shared folder", async () => {
-    const { root, vdr } = room(); const a = pc(root, 'office', undefined, { index: true }); await indexAll(a, vdr);
-    const b = pc(root, 'home', undefined, { index: true }); await indexAll(b, vdr);
-    for (const x of [a, b]) {
-      const ix = wordIndex(x.local);
-      const fa = x.docs.records('d1').find((r) => r.name === 'Credit Agreement.pdf')!; expect(ix.has('d1', fa.docId)).toBe(true);
-      const q = new Set(tokens('credit').map(fold)); const s = ix.score('d1', q, x.docs.records('d1').map((r) => ({ docId: r.docId, named: new Set<string>() })));
-      expect(s.get(fa.docId)).toBeGreaterThan(0);
-      expect(x.docs.records('d1').filter((r) => r.name === 'Model v12.xlsx' || r.name === 'Notes.docx').every((r) => ix.has('d1', r.docId))).toBe(true);
+  it("shares every word with the PC that indexes the deal second", async () => {
+    const { root, vdr } = room();
+    const a = pc(root, 'office', undefined, { index: true });
+    const b = pc(root, 'home', undefined, { index: true });
+    expect(b.words.built('d1')).toBe(false);
+    await indexAll(a, vdr);
+    await indexAll(b, vdr);
+    for (const computer of [a, b]) {
+      const records = computer.docs.records('d1');
+      const agreement = records.find((record) => record.name === 'Credit Agreement.pdf')!;
+      const query = new Set(tokens('credit').map(fold));
+      const named = records.map(({ docId }) => ({ docId, named: new Set<string>() }));
+      expect(computer.words.score('d1', query, named).get(agreement.docId)).toBeGreaterThan(0);
+      expect(records.every(({ docId }) => computer.words.has('d1', docId))).toBe(true);
     }
-    expect(fs.readdirSync(path.join(root, 'shared')).filter((f) => /^words\d*-/.test(f))).toEqual([]);
+    expect(fs.readdirSync(path.join(root, 'shared')).filter((f) => f.startsWith('words-')))
+      .toEqual(['words-office-d1-1.jsonl']);
     // a second run on the same PC reads nothing again: the index already has every document
     const before = a.converted.length; await indexAll(a, vdr); expect(a.converted.length).toBe(before);
   }, INDEXING_DEADLINE_MS);
@@ -143,7 +149,7 @@ describe('documents on real folders', () => {
     fs.mkdirSync(path.join(root, 'local-office'));
     fs.writeFileSync(path.join(root, 'local-office', 'words2-d1.jsonl'), `${indexed.join('\n')}\n`);
     await indexAll(pc(root, 'office', undefined, { index: true }), vdr);
-    const ix = wordIndex(nodeFolder(path.join(root, 'local-office')));
+    const ix = pc(root, 'office', undefined, { index: true }).words;
     expect(attached.map(([bytes]) => ix.has('d1', idOf(bytes)))).toEqual([true, true]);
     const reread = pc(root, 'office', undefined, { index: true }).docs.records('d1');
     const wordsOf = (bytes: Uint8Array) => reread.find((r) => r.docId === idOf(bytes))?.words;
@@ -158,7 +164,7 @@ describe('documents on real folders', () => {
     await indexAll(a, vdr);
     const rates = a.docs.records('d1').find((r) => r.name === 'Rates.csv')!;
     expect(rates.words).toContain('2027');
-    const ix = wordIndex(a.local);
+    const ix = a.words;
     const score = ix.score('d1', new Set(['2027']), [{ docId: rates.docId, named: new Set<string>() }]);
     expect(score.get(rates.docId)).toBeGreaterThan(0);
   });
@@ -532,7 +538,7 @@ describe('documents on real folders', () => {
     const record = a.docs.records('d1').find((r) => r.name === 'Ledger.csv')!;
     expect(record.words).toContain('4567');
     expect(record.words).toContain('2026');
-    const kept = wordIndex(a.local).score('d1', new Set(['4567']), [{ docId: record.docId, named: new Set() }]);
+    const kept = a.words.score('d1', new Set(['4567']), [{ docId: record.docId, named: new Set() }]);
     expect(kept.get(record.docId)).toBeGreaterThan(0);
   });
 
@@ -555,7 +561,9 @@ describe('documents on real folders', () => {
     const rates = (x: ReturnType<typeof pc>) => x.docs.records('d1').find((r) => r.name === 'Rates.csv')!;
     for (const [i, at] of ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'].entries()) {
       sayEmpty(at);
-      fs.rmSync(path.join(root, 'local-office', 'words7-d1.jsonl'), { force: true });
+      for (const folder of ['local-office', 'shared']) {
+        fs.rmSync(path.join(root, folder, 'words-office-d1-1.jsonl'), { force: true });
+      }
       const restarted = pc(root, 'office', undefined, { index: true });
       expect(rates(restarted).words).toEqual([]);
       await indexAll(restarted, vdr);
@@ -569,15 +577,16 @@ describe('documents on real folders', () => {
     put(vdr, 'Rates.csv', 'Tenor,Margin\nSenior term loan,2.25\n');
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
-    const current = path.join(root, 'local-office', 'words7-d1.jsonl');
-    fs.renameSync(current, path.join(root, 'local-office', 'words-d1.jsonl'));      // what the older build left
+    const current = path.join(root, 'local-office', 'words-office-d1-1.jsonl');
+    fs.renameSync(current, path.join(root, 'local-office', 'words7-d1.jsonl'));
+    fs.rmSync(path.join(root, 'shared', 'words-office-d1-1.jsonl'));
     const restarted = pc(root, 'office', undefined, { index: true });
     expect(val(await restarted.docs.freshen!('d1'))).toBe('running');
     await restarted.docs.settled('d1');
     expect(fs.existsSync(current)).toBe(true);
     const record = restarted.docs.records('d1').find((r) => r.name === 'Rates.csv')!;
     const asked = [{ docId: record.docId, named: new Set<string>() }];
-    const found = wordIndex(restarted.local).score('d1', new Set(['senior']), asked);
+    const found = restarted.words.score('d1', new Set(['senior']), asked);
     expect(found.get(record.docId)).toBeGreaterThan(0);
     expect(val(await restarted.docs.freshen!('d1'))).toBe('same');
   });
@@ -591,9 +600,12 @@ describe('documents on real folders', () => {
     await indexAll(pc(root, 'office', undefined, { index: true, convert: flakyConverter(down) }), vdr);
     // what an earlier build left: an empty record, and an index that lacks the file while another document keeps it
     const docId = idOf(MODEL);
-    const indexFile = path.join(root, 'local-office', 'words7-d1.jsonl');
-    const others = fs.readFileSync(indexFile, 'utf8').split('\n').filter((l) => l && JSON.parse(l).d !== docId);
-    fs.writeFileSync(indexFile, `${others.join('\n')}\n`);
+    const indexFile = path.join(root, 'local-office', 'words-office-d1-1.jsonl');
+    const others = fs.readFileSync(indexFile, 'utf8').split('\n')
+      .filter((line) => line && JSON.parse(line).docId !== docId);
+    const remaining = `${others.join('\n')}\n`;
+    fs.writeFileSync(indexFile, remaining);
+    fs.writeFileSync(path.join(root, 'shared', 'words-office-d1-1.jsonl'), remaining);
     const emptied = { v: 1, pc: 'office', at: '2026-12-01T00:00:00.000Z', docId, hash: sha256(MODEL),
       name: 'Budget.xlsx', folder: vdr, rel: 'Budget.xlsx', size: MODEL.length, words: [] };
     fs.appendFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), `${JSON.stringify(emptied)}\n`);
@@ -638,8 +650,9 @@ describe('documents on real folders', () => {
     expect(expected.counts.size).toBeGreaterThan(200_000);
     const record = a.docs.records('d1').find((r) => r.name === 'Names.csv')!;
     expect(record.words).toEqual(topWords(text));
-    const lines = fs.readFileSync(path.join(root, 'local-office', 'words7-d1.jsonl'), 'utf8').trim().split('\n');
-    const line = lines.map((l) => JSON.parse(l)).find((l) => l.d === record.docId);
+    const file = path.join(root, 'shared', 'words-office-d1-1.jsonl');
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n');
+    const line = lines.map((entry) => JSON.parse(entry)).find((entry) => entry.docId === record.docId).pages[0];
     expect(line.n).toEqual([expected.length]);
     expect(line.t).toBe(expected.title.join(' '));
     expect(line.p).toEqual([[...expected.counts].map(([w, n]) => `${w}:${n}`).join(' ')]);
@@ -651,8 +664,8 @@ describe('documents on real folders', () => {
     put(vdr, 'Report.pdf', pdf('quarterly report', 3));
     put(vdr, 'Notes.docx', NOTES);
     await indexAll(pc(root, 'office', undefined, { index: true }), vdr);
-    const lines = fs.readFileSync(path.join(root, 'local-office', 'words7-d1.jsonl'), 'utf8').trim().split('\n')
-      .map((l) => JSON.parse(l));
+    const file = path.join(root, 'shared', 'words-office-d1-1.jsonl');
+    const lines = fs.readFileSync(file, 'utf8').trim().split('\n').flatMap((line) => JSON.parse(line).pages);
     expect(lines.find((l) => l.d === idOf(pdf('quarterly report', 3)))?.p).toHaveLength(3);
     expect(lines.find((l) => l.d === idOf(NOTES))?.p).toHaveLength(1);
   });
@@ -2344,7 +2357,7 @@ describe('a place named by a record stays inside the folder it is in (#1156)', (
       const x = pc(root, 'office', undefined, { index: true });
       expect(await opens(x.docs, bytes)).toBe(false);
       await indexAll(x, path.join(root, 'vdr'));
-      expect(wordIndex(nodeFolder(path.join(root, 'local-office'))).has('d1', idOf(bytes))).toBe(false);
+      expect(x.words.has('d1', idOf(bytes))).toBe(false);
     });
   }
   it('names an attachment whose file is gone, on every run, and the look at the folders still finds nothing new', async () => {
@@ -2518,7 +2531,7 @@ it('keeps comment and note counts across indexing, attaching, copying and a seco
     }
   }
   const model = files[2];
-  const search = wordIndex(home.local).score('d1', new Set(['threadmarker1000']), [
+  const search = home.words.score('d1', new Set(['threadmarker1000']), [
     { docId: idOf(model.bytes), named: new Set<string>() },
   ]);
   expect(search.get(idOf(model.bytes))).toBeGreaterThan(0);
@@ -2555,7 +2568,7 @@ it('indexes comments from converter-only Word files without adding them to the c
   await indexAll(office, vdr);
   const [record] = office.docs.records('d1');
   expect(record).toMatchObject({ comments: 1, pages: 3 });
-  const index = wordIndex(office.local);
+  const index = office.words;
   const score = index.score('d1', new Set(['convertiblemargin']), [{ docId: record.docId, named: new Set() }]);
   expect(score.get(record.docId)).toBeGreaterThan(0);
   const page = await office.docs.pageText('d1', record.docId, 'p. 1');

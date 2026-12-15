@@ -1655,7 +1655,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       };
       brokeWhy.delete(dealId);
       jobs.set(dealId, job);
-      job.run = withoutSignInRequest(() => run(dealId, job)).catch(async (error) => {
+      job.run = withoutSignInRequest(async () => {
+        o.index?.built(dealId);
+        await run(dealId, job);
+      }).catch(async (error) => {
         if (!job.done) await meaning.end();
         if (jobs.get(dealId) === job) jobs.delete(dealId);
         if (error instanceof Broken) brokeWhy.set(dealId, errorText(error));

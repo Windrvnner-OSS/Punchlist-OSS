@@ -1,13 +1,11 @@
 /**
- * Each PC's own index of every word in a deal's documents. Nothing of it goes to
- * the shared folder: each PC reads the words of the files in its own copy of the data room.
+ * Each PC builds its word index from the deal's shared document journal and its own local word lines.
  *
  * What is kept for a document: for each of its pages, how often the page uses each word of any length (filler words
  * left out, numbers kept, plurals folded, no word order) and how many words it has, and the document's title: the first
  * `limits.titleWords` words of its first page. A page is a PDF page; a file read as one text (Word, PowerPoint,
  * a spreadsheet) is one page.
- * Kept in this PC's local folder as one line per document in words7-<deal id>.jsonl, written once when the document is
- * read and never changed; a later line for the same document replaces an earlier one.
+ * Each document read appends one word line. The latest line in journal order supplies that document's pages.
  *
  * How a document answers to some words: each word counts by how rare it is in the deal (BM25's idf), times 10 when it
  * is in the document's name or folder path and 4 when it is in the title (rare among documents), plus its best pages:
@@ -17,11 +15,10 @@
  * short document, and an agreement whose contents page names the clause as well as its text counts both.
  */
 import { control } from '../control';
-import type { Folder } from './logRepository';
-import { appendLocal, wholeLines } from './ownFile';
+import type { documentJournal } from './documentJournal';
+import type { WordLine } from './wordJournal';
 import { DealPages, type IndexLine } from './pageIndex';
 import { indexWords } from './words';
-import { notedUnless } from '../ports/errorNotes';
 
 /** BM25's usual constants: how soon repeated use levels off, and how much a long document's length is held against it */
 const K1 = 1.2, B = 0.75;
@@ -77,9 +74,9 @@ export class WordTally {
 }
 
 export interface WordIndex {
-  /** whether this PC has read the words of this document */
+  /** whether the loaded deal has words for this document */
   has(dealId: string, docId: string): boolean;
-  /** whether this PC's index file for the deal, of the current version, exists */
+  /** refresh the deal and report whether any document has been read */
   built(dealId: string): boolean;
   /** keep a document's pages (a text read as one page is given as it is); said again, it replaces them */
   add(dealId: string, docId: string, words: DocWords | DocWords[]): void;
@@ -176,39 +173,37 @@ function bodyScores(pages: DealPages, q: Set<string>, docs: Given): Map<string, 
   return out;
 }
 
-export function wordIndex(local: Folder): WordIndex {
-  const deals = new Map<string, DealPages>();
-  // the name carries the index's version: an index built under older rules is not read, so each document is read again
-  // words7 adds Office comments and notes (#1782). words6 keeps pages. words5 folds combining marks.
-  // words3 adds most-used words (#1147).
-  const file = (dealId: string) => `words7-${dealId}.jsonl`;
-  const of = (dealId: string): DealPages => {
-    let pages = deals.get(dealId);
-    if (pages) return pages;
-    pages = new DealPages();
-    deals.set(dealId, pages);
-    for (const line of wholeLines(local.read(file(dealId)) ?? '')) {
-      // a line cut short when the PC stopped: that document is read again
-      try { pages.put(JSON.parse(line) as IndexLine); }
-      catch (error) { notedUnless(error, 'reading an index line', SyntaxError); /* read again later */ }
+type WordJournal = Pick<ReturnType<typeof documentJournal>, 'readWords' | 'appendWords'>;
+
+export function wordIndex(journal: WordJournal): WordIndex {
+  const deals = new Map<string, { lines: ReadonlyMap<string, WordLine>; pages: DealPages }>();
+  function refresh(dealId: string): DealPages {
+    const lines = journal.readWords(dealId);
+    const previous = deals.get(dealId);
+    if (previous?.lines === lines) return previous.pages;
+    const pages = new DealPages();
+    for (const line of lines.values()) {
+      for (const page of line.pages) pages.put(page);
     }
+    deals.set(dealId, { lines, pages });
     return pages;
-  };
+  }
+  const loaded = (dealId: string) => deals.get(dealId)?.pages ?? refresh(dealId);
   return {
-    has: (dealId, docId) => of(dealId).has(docId),
-    built: (dealId) => local.list().includes(file(dealId)),
+    has: (dealId, docId) => loaded(dealId).has(docId),
+    built: (dealId) => refresh(dealId).documentCount > 0,
     add(dealId, docId, words) {
       const pages = Array.isArray(words) ? words : [words];
       const line: IndexLine = {
         d: docId, t: (pages[0]?.title ?? []).join(' '), n: pages.map((p) => p.length),
         p: pages.map((p) => [...p.counts].map(([w, n]) => `${w}:${n}`).join(' ')),
       };
-      const index = of(dealId);
-      appendLocal(local, file(dealId), `${JSON.stringify(line)}\n`);
+      const index = loaded(dealId);
+      journal.appendWords(dealId, { kind: 'words', docId, pages: [line] });
       index.put(line);
     },
     score(dealId, q, docs, namedOnly = false) {
-      const pages = of(dealId);
+      const pages = refresh(dealId);
       const out = nameScores(pages, q, docs, namedOnly);
       if (namedOnly) return out;
       for (const [doc, body] of bodyScores(pages, q, docs)) out.set(doc, (out.get(doc) ?? 0) + body);

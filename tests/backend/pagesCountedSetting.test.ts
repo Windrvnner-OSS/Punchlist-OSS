@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { countPages, wordIndex } from '../../src/backend/wordIndex';
+import { countPages } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import { indexWords } from '../../src/backend/words';
 
 const setting = vi.hoisted(() => ({ pagesCounted: 2 }));
@@ -21,7 +22,7 @@ const filler = 'unrelated words about something else entirely';
 function scoreBoth(): { repeated: number; one: number } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-counted-'));
   try {
-    const index = wordIndex(nodeFolder(dir));
+    const index = testWordIndex(nodeFolder(dir));
     const pages = Array.from({ length: 360 }, (_, index) => index % 15 === 14 ? clause : filler);
     const control = Array.from({ length: 360 }, (_, index) => index === 359 ? clause : filler);
     index.add('d', 'repeated', countPages(pages));

@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { wordIndex, countWords, countPages, bm25, WEIGHT } from '../../src/backend/wordIndex';
+import { countWords, countPages, bm25, WEIGHT } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import { control } from '../../src/control';
 import { tokens, fold } from '../../src/backend/words';
 
@@ -32,7 +33,7 @@ describe("each PC's word index", () => {
     expect(Object.fromEntries(w.counts)).toEqual({ schedule: 1, b: 1, list: 1, item: 2, '5': 1, '12': 1 });
   });
   it('scores documents with the same evidence the same, whatever order the words were asked in', () => {
-    const ix = wordIndex(nodeFolder(dir()));
+    const ix = testWordIndex(nodeFolder(dir()));
     const docs = Array.from({ length: 12 }, (_, i) => `Agreement ${i}`);
     for (const [i, name] of docs.entries()) ix.add('d', `doc${i}`, countWords(`${name} is signed.`, name));
     const files = docs.map((name, i) => named(`doc${i}`, name));
@@ -45,7 +46,7 @@ describe("each PC's word index", () => {
     expect(new Set(scores).size).toBe(1);
   });
   it('ranks a match in the name above the title, and the title above the body, by the agreed weights', () => {
-    const ix = wordIndex(nodeFolder(dir()));
+    const ix = testWordIndex(nodeFolder(dir()));
     ix.add('d', 'body', countWords('Introduction. '.repeat(40) + 'The lock-up applies. The lock-up test is the DSCR lock-up.', 'Introduction'));
     ix.add('d', 'title', countWords('Lock-up provisions. Other matters follow.', 'Lock-up provisions'));
     ix.add('d', 'name', countWords('Other matters entirely.', 'Other matters'));
@@ -57,41 +58,44 @@ describe("each PC's word index", () => {
     expect(only.get('body')).toBe(0); expect(only.get('name')).toBeCloseTo(s.get('name')!);
   });
   it('weighs a rare word above a common one, and scores a document it has not read on its name alone', () => {
-    const ix = wordIndex(nodeFolder(dir()));
+    const ix = testWordIndex(nodeFolder(dir()));
     for (let i = 0; i < 5; i++) ix.add('d', `p${i}`, countWords(`The project agreement number ${i}.`));
     ix.add('d', 'rare', countWords('The project insurance certificate.'));
     const s = ix.score('d', q('project insurance'), [named('p0', 'a.pdf'), named('rare', 'b.pdf'), named('unread', 'Insurance certificate.pdf')]);
     expect(s.get('rare')).toBeGreaterThan(s.get('p0')!); expect(s.get('unread')).toBeGreaterThan(0);
     expect(ix.has('d', 'rare')).toBe(true); expect(ix.has('d', 'unread')).toBe(false); expect(ix.has('other', 'rare')).toBe(false);
   });
-  it('is kept on this PC, read back after a restart, and a document read again replaces its old words', () => {
-    const d = dir(); const a = wordIndex(nodeFolder(d));
-    a.add('deal', 'x', countWords('Turbine supply agreement.')); a.add('deal', 'x', countWords('Operation and maintenance agreement.'));
-    expect(fs.readdirSync(d)).toEqual(['words7-deal.jsonl']);
-    const b = wordIndex(nodeFolder(d)); expect(b.has('deal', 'x')).toBe(true);
+  it('replays after a restart and a document read again replaces its old words', () => {
+    const d = dir();
+    const a = testWordIndex(nodeFolder(d));
+    a.add('deal', 'x', countWords('Turbine supply agreement.'));
+    a.add('deal', 'x', countWords('Operation and maintenance agreement.'));
+    expect(fs.readdirSync(d)).toEqual(['words-test-deal-1.jsonl']);
+    const b = testWordIndex(nodeFolder(d));
+    expect(b.has('deal', 'x')).toBe(true);
     expect(b.score('deal', q('turbine'), [named('x', 'x.pdf')]).get('x')).toBe(0);
     expect(b.score('deal', q('maintenance'), [named('x', 'x.pdf')]).get('x')).toBeGreaterThan(0);
-    fs.appendFileSync(path.join(d, 'words7-deal.jsonl'), '{"d":"y","n":3,"t":"');
-    expect(wordIndex(nodeFolder(d)).has('deal', 'y')).toBe(false);   // a line cut short is read again later
+    fs.appendFileSync(path.join(d, 'words-test-deal-1.jsonl'), '{"d":"y","n":3,"t":"');
+    expect(testWordIndex(nodeFolder(d)).has('deal', 'y')).toBe(false);   // a line cut short is read again later
   });
   it('does not read an index built under older rules, so each document is read again', () => {
     const d = dir();
     fs.writeFileSync(path.join(d, 'words-deal.jsonl'), '{"d":"x","n":1,"t":"","w":"turbine:1"}\n');
     // words2: built before a document's most-used words kept numbers and single letters (#1147)
     fs.writeFileSync(path.join(d, 'words2-deal.jsonl'), '{"d":"y","n":1,"t":"","w":"turbine:1"}\n');
-    const ix = wordIndex(nodeFolder(d));
+    const ix = testWordIndex(nodeFolder(d));
     expect([ix.has('deal', 'x'), ix.has('deal', 'y')]).toEqual([false, false]);
   });
   it('does not read a words5 index (whole-document counts, #1147)', () => {
     const d = dir();
     fs.writeFileSync(path.join(d, 'words5-deal.jsonl'), '{"d":"x","n":1,"t":"","w":"turbine:1"}\n');
-    expect(wordIndex(nodeFolder(d)).has('deal', 'x')).toBe(false);
+    expect(testWordIndex(nodeFolder(d)).has('deal', 'x')).toBe(false);
   });
   it('does not read a words3 index (most-used words, #1147) or a words4 one (words kept marks)', () => {
     const d = dir();
     fs.writeFileSync(path.join(d, 'words3-deal.jsonl'), '{"d":"x","n":1,"t":"","w":"turbine:1"}\n');
     fs.writeFileSync(path.join(d, 'words4-deal.jsonl'), '{"d":"y","n":1,"t":"","w":"turbine:1"}\n');
-    const ix = wordIndex(nodeFolder(d));
+    const ix = testWordIndex(nodeFolder(d));
     expect([ix.has('deal', 'x'), ix.has('deal', 'y')]).toEqual([false, false]);
   });
   it('scores anything given as name, title and body words by the same BM25 the index uses', () => {
@@ -130,7 +134,7 @@ describe("each PC's word index", () => {
     const clause = `${filler(80, 'clause')} zorp quix`;
     const pages = (n: number) => Array.from({ length: n }, (_, i) => filler(80, `p${'abcdefghij'[i % 10]}`));
     const score = (docs: Record<string, string[]>, ask: string) => {
-      const ix = wordIndex(nodeFolder(dir()));
+      const ix = testWordIndex(nodeFolder(dir()));
       for (const [id, texts] of Object.entries(docs)) ix.add('d', id, countPages(texts));
       return ix.score('d', q(ask), Object.keys(docs).map((id) => named(id, `${id} Agreement.pdf`)));
     };
@@ -157,7 +161,7 @@ describe("each PC's word index", () => {
       expect(s.get('many')).toBeCloseTo(s.get('two')!, 10);
     });
     it('keeps no page of a document read again, and scores a document with no pages', () => {
-      const ix = wordIndex(nodeFolder(dir()));
+      const ix = testWordIndex(nodeFolder(dir()));
       ix.add('d', 'x', countPages([intro, clause]));
       ix.add('d', 'x', countPages([intro]));
       ix.add('d', 'empty', []);

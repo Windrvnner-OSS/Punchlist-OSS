@@ -12,6 +12,7 @@ import { resultValue } from '../domain/result';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { familyLinksReader } from './searchMemo';
+import { documentJournal } from './documentJournal';
 import { wordIndex } from './wordIndex';
 import { nodeAi, type AiOptions } from './ai';
 import { nodeSession } from './session';
@@ -150,7 +151,7 @@ export function composeBackend(o: BackendOptions): Backend {
   let ai: ReturnType<typeof nodeAi>;
   const stopping = new AbortController();
   const meaning = control.search.meaningSearch ? o.meaning : undefined;
-  const index = wordIndex(local);                 // each PC's own, in its local folder
+  const index = wordIndex(documentJournal({ shared, local, installId, clock }));
   const failures = failureLog(local);
   // an error ignored on purpose is kept in this PC's failure log
   installErrorNotes(errorNotesTo(failures));

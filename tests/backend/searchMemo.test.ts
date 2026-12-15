@@ -14,7 +14,8 @@ import {
 } from '../../src/backend/searchMemo';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { countPages, wordIndex } from '../../src/backend/wordIndex';
+import { countPages } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import { searchTerms } from '../../src/domain/words';
 import { Mem, memRepo } from '../adapters/memRepo';
 import { deal, setup, val } from './reviewKit';
@@ -124,7 +125,7 @@ function searchFixture(size: number) {
     })),
   ];
   const other = [record(1, 'Revenue.pdf', { summary: 'Offtake' })];
-  const index = wordIndex(new Mem());
+  const index = testWordIndex(new Mem());
   index.add('deal', records[1].docId, countPages(['Generation forecast']));
   const docs: AiDocs = withEvidenceDocs({
     wordIndex: index,

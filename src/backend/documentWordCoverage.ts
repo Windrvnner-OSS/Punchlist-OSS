@@ -1,4 +1,4 @@
-/** Check local word-index coverage independently of the shared document records. */
+/** Check the loaded word index independently of the document sightings. */
 import fs from 'node:fs';
 import { docIdFor } from '../domain/documentId';
 import type { DocPlace, DocRecord, Listed } from './documents';
@@ -9,7 +9,7 @@ import type { WordIndex } from './wordIndex';
 
 type WordCoverage = Pick<WordIndex, 'built' | 'has'>;
 
-/** An unchanged listing still needs a run if its local word index is missing an entry (#1023). */
+/** An unchanged listing still needs a run if the word index is missing an entry (#1023). */
 export function wordsIndexed(
   index: WordCoverage | undefined, dealId: string, files: Listed[],
   hashes: Record<string, { hash: string }>,
@@ -28,6 +28,7 @@ export function attachmentNeedsRead(
   index: WordCoverage | undefined, dealId: string, attachments: string, records: () => Iterable<DocRecord>,
   propertySourceMatches: (place: DocPlace, hash: string) => boolean,
 ): boolean {
+  index?.built(dealId);
   for (const record of records()) {
     const needsWords = index && !index.has(dealId, record.docId);
     for (const place of [record, ...(record.copies ?? [])]) {

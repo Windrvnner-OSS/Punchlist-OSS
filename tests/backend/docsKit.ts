@@ -15,6 +15,7 @@ import { sha256 } from '../../src/domain/sha256';
 import type { Converter } from '../../src/backend/convert';
 import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
+import { documentJournal } from '../../src/backend/documentJournal';
 import { wordIndex } from '../../src/backend/wordIndex';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
@@ -140,6 +141,7 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
   const done: string[] = [];
   const conv = standInConverter();
   // a short settle wait: the default 2 s is slept for real by every look that finds a change (#1441)
+  const words = wordIndex(documentJournal({ shared, local, installId: name, clock }));
   const docs = nodeDocuments({
     settleMs: 50,
     shared, local, sharedPath, installId: name, keeper, clock, workPath,
@@ -151,11 +153,11 @@ export function pc(root: string, name: string, svc = new StandInService(), o: Pc
       o.onIndexed?.();
     },
     ...(o.atOnce ? { atOnce: o.atOnce } : {}),
-    ...(o.index ? { index: wordIndex(local) } : {}),
+    ...(o.index ? { index: words } : {}),
     ...(o.stopping ? { stopping: o.stopping } : {}),
   });
   const work = () => (fs.existsSync(workPath) ? fs.readdirSync(workPath) : []);
-  return { docs, svc, keeper, done, shared, local, converted: conv.calls, work };
+  return { docs, words, svc, keeper, done, shared, local, converted: conv.calls, work };
 }
 export const folder = (p: string) => ({ path: p, label: 'Data room', files: 0, size: '', indexed: 0, reviewed: 0 });
 export const val = <T,>(r: Result<T>) => {

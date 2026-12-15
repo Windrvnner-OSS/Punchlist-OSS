@@ -9,7 +9,7 @@ import { commentWorkbook } from './fixtures/commentWorkbook';
 import { expect, it, vi } from 'vitest';
 import * as conversion from '../../src/backend/convert';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { wordIndex } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import { StandInService } from '../../src/backend/service';
 import { folder, idOf, pdf, pdfObjects, put, standInConverter, val } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
@@ -179,7 +179,7 @@ it('publishes all words from a 100,000-window CSV while the 384-dimension encode
   try {
     await Promise.race([entered.promise, indexing]);
     expect(fixture.encode).toHaveBeenCalledTimes(1);
-    const words = wordIndex(nodeFolder(path.join(fixture.root, 'local')));
+    const words = testWordIndex(nodeFolder(path.join(fixture.root, 'shared')));
     expect(words.has(dealId, docId)).toBe(true);
     expect(words.score(dealId, new Set(['covenant']), [{ docId, named: new Set() }]).get(docId)).toBeGreaterThan(0);
     expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
@@ -224,7 +224,7 @@ it('does not index the contents of a refused attachment', async () => {
   expect(await fixture.backend.docs.attach(dealId, { name: 'Security.pdf', bytes }))
     .toMatchObject({ ok: false });
   expect(fixture.windows()).toEqual([]);
-  expect(wordIndex(nodeFolder(path.join(fixture.root, 'local'))).has(dealId, idOf(bytes))).toBe(false);
+  expect(testWordIndex(nodeFolder(path.join(fixture.root, 'shared'))).has(dealId, idOf(bytes))).toBe(false);
 });
 
 it('keeps attached Office annotations unread on failure even when pages open', async () => {

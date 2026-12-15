@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { countWords, wordIndex } from '../../src/backend/wordIndex';
+import { countWords } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import {
   ask, deal, describing, doc, isFirstTurn, readOrder, searchFor, searching, searchRoomFiller, sentNames, setup, val,
 } from './aiKit';
@@ -85,7 +86,7 @@ describe('answers', () => {
       describing.builtInSynonyms = false;
       const described = doc(20, 'Terms.pdf', { keywords: ['ELT', 'equipment lease transfer'] });
       const byName = doc(21, 'ELT - Equipment Lease Transfer.pdf');
-      const index = wordIndex(nodeFolder(root));
+      const index = testWordIndex(nodeFolder(root));
       const unrelated = countWords('General conditions.');
       index.add('d1', described.docId, unrelated);
       index.add('d1', byName.docId, unrelated);
