@@ -5,6 +5,8 @@ import { processDeadlines } from '../setup/processDeadlines';
 import { processTimeout } from '../deadlines';
 import { describe, it, expect, vi } from 'vitest';
 import { pcApp, newDeal } from './kit';
+import { CheckEverything } from '../../src/app/actions/checkEverything';
+import { render } from '../../src/cli/output';
 import { N_ITEMS, N_DOCS, LIST, model, room, val, recs, saidLeft, close } from './awayKit';
 
 describe('a folder in the data room that this person may not open', () => {
@@ -14,14 +16,20 @@ describe('a folder in the data room that this person may not open', () => {
     let open = () => {};
     try {
       open = close();
-      const r = val(await A.backend.ai.checkAll!({ dealId, deep: true })); await A.backend.idle();
+      const result = await CheckEverything.run(A.store, { dealId, deep: true });
+      await A.backend.idle();
       const rows = val(await A.backend.ai.checklist!(dealId)); const waiting = rows.filter((x) => x.result === 'unsettled');
       // the agreements in Legal D are numbers 3, 15, 27 and on; each item names one agreement (b3 too: its own documents take in Agreement 3).
       // The folders are lettered, not numbered: a folder "10 Legal" would answer to agreement number 10 too. Before the fix every item that
       // shared a batch with one of them waited too (90 of the 2,000).
       expect(waiting.map((x) => x.id)).toEqual(['b3', 'b15', 'b27', 'b39', 'b51', 'b63', 'b75', 'b87', 'b99', 'b111']);
       for (const x of waiting) expect(x.why).toBe('The folder Legal D could not be opened on this PC.');
-      expect(r).toMatchObject({ at: null, unchecked: { items: waiting.length } });                        // and the check is not a complete one
+      expect(result).toMatchObject({
+        ok: false,
+        error: { reason: 'incomplete', unchecked: { items: waiting.length } },
+      });
+      if (result.ok) throw new Error('Expected an incomplete check failure');
+      expect(render('check', null, result, 'json').code).toBe(1);
       expect(rows.filter((x) => x.result === 'satisfied').length).toBe(N_ITEMS - waiting.length);
       expect(recs(A, dealId).length).toBe(N_DOCS); expect(saidLeft(A)).toBe(false);
     } finally { open(); }

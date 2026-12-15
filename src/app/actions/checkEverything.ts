@@ -3,8 +3,8 @@ import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
 import { fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
-import type { CheckSummary } from '../../ports';
-import { checkOutcome } from '../checking';
+import type { ChecklistRow, CheckSummary } from '../../ports';
+import { incompleteCheckMessage } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
@@ -87,6 +87,21 @@ async function stoppedWithRows(store: Store, input: { dealId: string; items?: st
   return fail(standing.ok ? { ...error, standing: standing.value } : error);
 }
 
+/** Decision: Report incomplete whole checks as failures after recording the work that finished. */
+function checkResult(summary: CheckSummary, standing: ChecklistRow[], items?: string[]) {
+  const { unread, ...outcome } = summary;
+  const message = items ? undefined : incompleteCheckMessage(summary);
+  if (!message) return ok({ ...outcome, standing });
+  return fail({
+    kind: 'failed',
+    reason: 'incomplete',
+    message,
+    standing,
+    unreadFolders: (unread ?? []).map(({ id, path }) => ({ id, path })),
+    unchecked: summary.unchecked ?? { items: 0, findings: 0 },
+  });
+}
+
 export const CheckEverything = defineAction({
   name: 'CheckEverything',
   description: 'Check everything on a deal again: findings that may no longer stand come back marked',
@@ -109,8 +124,7 @@ export const CheckEverything = defineAction({
     if (input.items) store.endItemsCheck(input.dealId);
     else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
-    const outcome = checkOutcome(result.value);
     const standing = await rowsOf(store, input.dealId, input.items);
-    return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
+    return standing.ok ? checkResult(result.value, standing.value, input.items) : standing;
   },
 });

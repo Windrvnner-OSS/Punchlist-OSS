@@ -591,7 +591,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Chat can answer from the documents read. It names each explicit document it did not read, including one
   deferred for room, and does not present the evidence as complete (#417).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
-- A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
+- Indexing continues past folders this PC cannot open. A whole check with folders no PC has read or with unchecked
+  items or findings reports "Not complete" and exits 1, keeping the work already recorded.
 - The app never deletes documents.
 - Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).

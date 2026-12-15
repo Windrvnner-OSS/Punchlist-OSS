@@ -7,11 +7,11 @@ import type { MeaningIndexStatus } from './meaningSearch';
  * `linkChanged` (a chosen link changed), `checklistUnread` (the checklist could not be read),
  * `signedOut` (nobody is signed in to the model service, so nothing that needs it can run),
  * `unavailable` (host access, compatibility, or startup prerequisites), `busy` (ownership is occupied),
- * `ambiguous` (more than one match).
+ * `ambiguous` (more than one match), `incomplete` (a whole check left work unverified).
  */
 type Reason =
   | 'diskFull' | 'changedElsewhere' | 'linkChanged' | 'checklistUnread' | 'signedOut'
-  | 'unavailable' | 'busy' | 'ambiguous';
+  | 'unavailable' | 'busy' | 'ambiguous' | 'incomplete';
 
 export interface StaleValues {
   recordId: string;
@@ -71,8 +71,10 @@ export type Failure =
     kind: 'failed'; message: string; reason?: Reason | 'keyDisabled' | 'stopped'; meaningIndex?: MeaningIndexStatus;
     /** The underlying error or what the service said, kept beside the short message. */
     cause?: unknown;
-    /** The checklist rows as they stood when a whole check was stopped part-way (#2186). */
+    /** The checklist rows as they stand after an incomplete or stopped check (#2186). */
     standing?: readonly unknown[];
+    unreadFolders?: { id: string; path: string }[];
+    unchecked?: { items: number; findings: number };
   };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
