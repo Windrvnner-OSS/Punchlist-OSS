@@ -3,7 +3,7 @@
 // the middle of is finished; an import switched off stays off (#1739).
 import { describe, expect, it, vi } from 'vitest';
 import { EditDeal } from '../../src/app/commands/deals';
-import { chooseAutoRun, editRecord, oweAfterFirstIndex, oweAfterRun, recordDecline } from '../../src/app/autoRun';
+import { chooseAutoRun, editRecord, oweAfterRun, recordDecline } from '../../src/app/autoRun';
 import { watchAutoRun } from '../../src/app/autoRunTick';
 import { freshen } from '../../src/app/folderWatch';
 import { ok } from '../../src/domain/result';
@@ -39,13 +39,12 @@ describe('a host start', () => {
     expect(d.record()).toMatchObject({ owed: false, declinedAt: expect.any(String) });
   });
 
-  it('pays nothing for a deal whose first index was switched off, before or after that index ends', async () => {
+  it('pays nothing for a deal whose first index was switched off', async () => {
     const d = await settledDeal();
     chooseAutoRun(d.store, d.dealId, false);
     editRecord(d.store, d.dealId, (record) => ({ ...record, declinedAt: undefined }));
     await startAndWait(d);
     expect(d.calls).toEqual([]);
-    oweAfterFirstIndex(d.store, d.dealId);
     expect(d.record()).toMatchObject({ owed: false, declinedAt: expect.any(String) });
   });
 
@@ -57,6 +56,16 @@ describe('a host start', () => {
     stop();
     expect(d.record().owed).toBe(false);
     expect(d.record().declinedAt).toBeUndefined();
+  });
+
+  it('settles a first-index decline whose end was never saved, so a later run is not declined by it', async () => {
+    const d = await settledDeal();
+    chooseAutoRun(d.store, d.dealId, false);
+    await startAndWait(d);
+    expect(d.record().declineFirstIndex).toBeUndefined();
+    expect(d.record().declinedAt).toEqual(expect.any(String));
+    chooseAutoRun(d.store, d.dealId, true);
+    expect(d.record().declineFirstIndex).toBe(false);
   });
 
   it('pays nothing for a closed deal', async () => {

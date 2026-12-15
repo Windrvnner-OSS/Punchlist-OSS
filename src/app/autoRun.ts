@@ -100,6 +100,18 @@ export function recordRunChoice(store: AutoRunHost, dealId: string, declined: bo
 }
 
 /**
+ * A ready deal still holds its first index's choice: the index ended and the host stopped before the end was saved.
+ * A declined one is recorded as declined, and the choice is dropped so it cannot decline a later run (#1739).
+ */
+function settleFirstIndexChoice(store: AutoRunHost, dealId: string): void {
+  editRecord(store, dealId, (record) => ({
+    ...record,
+    declinedAt: record.declineFirstIndex ? store.services.clock.now() : record.declinedAt,
+    declineFirstIndex: undefined,
+  }), true);
+}
+
+/**
  * At a host start every ready deal that is not declined owes the follow-up, so a run the app was closed in the middle
  * of is finished (#1739). A quiet owe stays quiet; a lookup that is done and the documents a check covered cost
  * nothing to pay again. A declined run, and a first index switched off, stay off.
@@ -108,7 +120,11 @@ export function resumeOwes(store: AutoRunHost): void {
   for (const [dealId, deal] of Object.entries(store.get().deals)) {
     if (deal.stage !== 'ready' || deal.group === 'closed') continue;
     const record = readRecord(store, dealId);
-    if (record.declinedAt !== undefined || record.declineFirstIndex || record.owed !== false) continue;
+    if (record.declineFirstIndex !== undefined) {
+      settleFirstIndexChoice(store, dealId);
+      continue;
+    }
+    if (record.declinedAt !== undefined || record.owed !== false) continue;
     editRecord(store, dealId, (before) => ({ ...before, owed: 'now', ...noError }));
   }
 }
