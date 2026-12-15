@@ -1,3 +1,4 @@
+import MarkdownIt from 'markdown-it';
 import { memoryLines } from './dealMemory';
 
 /**
@@ -14,13 +15,28 @@ export type SectionResult = { ok: true; text: string } | { ok: false; reason: st
 
 const HEADING = /^## (.+)$/;
 
+const markdown = new MarkdownIt();
+
+/**
+ * The line numbers where a `## ` heading starts. A CommonMark parser decides, as every Markdown reader does, so a
+ * `## ` line inside a code fence is text and not a heading (#1739).
+ */
+function headingLines(text: string): Set<number> {
+  const starts = new Set<number>();
+  for (const token of markdown.parse(text, {})) {
+    if (token.type === 'heading_open' && token.markup === '##' && token.map) starts.add(token.map[0]);
+  }
+  return starts;
+}
+
 export function splitSections(text: string): Sections {
   const result: Sections = { preamble: '', sections: [] };
   const parts = memoryLines(text);
+  const starts = headingLines(text);
   for (let at = 0; at < parts.length; at += 2) {
     const line = parts[at];
     const eol = parts[at + 1] ?? '';
-    const heading = HEADING.exec(line)?.[1];
+    const heading = starts.has(at / 2) ? HEADING.exec(line)?.[1] : undefined;
     if (heading !== undefined) result.sections.push({ heading, text: '', eol });
     else if (result.sections.length) result.sections[result.sections.length - 1].text += line + eol;
     else result.preamble += line + eol;
@@ -36,8 +52,15 @@ export function joinSections({ preamble, sections }: Sections): string {
 const closed = (body: string, eol = '\n') => (/[\r\n]$/.test(body) ? body : `${body}${eol}`);
 /** A repeat is judged by its lines, so a reply in LF matches a topic in CRLF. */
 const lineBreaksAlike = (left: string, right: string) => left.replace(/\r\n/g, '\n') === right.replace(/\r\n/g, '\n');
+/** The blank lines a section ends with, so a replacement keeps the layout before the next heading. */
+function trailingBlankLines(text: string): string {
+  const parts = memoryLines(text);
+  let from = parts.length;
+  while (from >= 2 && parts[from - 2].trim() === '') from -= 2;
+  return from < parts.length && from >= 2 ? parts.slice(from).join('') : '';
+}
 const refuse = (reason: string): SectionResult => ({ ok: false, reason });
-const startsSection = (body: string) => memoryLines(body).some((line, at) => at % 2 === 0 && HEADING.test(line));
+const startsSection = (body: string) => splitSections(body).sections.length > 0;
 
 function badHeading(heading: string): string | undefined {
   return HEADING.test(`## ${heading}`) && heading.trim() ? undefined : 'A heading must be one non-empty line';
@@ -70,7 +93,7 @@ export function replaceSection(text: string, target: Target, body: string): Sect
   return edit(text, target, (held) => {
     // A heading that ended the text has no line break yet; its new body needs one after it.
     held.eol ||= '\n';
-    held.text = closed(body, held.eol);
+    held.text = closed(body, held.eol) + trailingBlankLines(held.text);
     return undefined;
   });
 }

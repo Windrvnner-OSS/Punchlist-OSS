@@ -204,7 +204,7 @@ refused. Read the topic again before you retry.
   renames onto a heading that exists, holds a line that starts with `## `, names a heading that more than one
   section holds, or names a section whose text changed since the lookup read it. None of the batch is written, and
   the lookup is not marked as run, so `look up` stays due. Text before the first `##` line is not shown to the
-  model and is never changed.
+  model and is never changed. A `## ` line inside a code fence is text, not a heading, as a Markdown parser reads it.
 - The reasons for refused operations and for citation or format refusals are the lookup's notes, shown by
   `status --deal <deal>`. A later lookup without notes clears them.
 - If no documents were read, it says so and writes nothing.

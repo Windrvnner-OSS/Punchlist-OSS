@@ -91,6 +91,24 @@ describe('memory sections', () => {
     expect(addSection(text, 'C', 'z\n')).toEqual({ ok: true, text });
   });
 
+  it('does not split a section at a heading-looking line inside a code fence', () => {
+    const text = '## A\n```\n## not a heading\n```\n## B\ny\n';
+    expect(splitSections(text).sections.map((section) => section.heading)).toEqual(['A', 'B']);
+    expect(joinSections(splitSections(text))).toBe(text);
+  });
+
+  it('accepts model text that holds a heading-looking line inside a code fence', () => {
+    const body = '```\n## example\n```\n';
+    expect(addSection('', 'Terms', body)).toEqual({ ok: true, text: `## Terms\n${body}` });
+  });
+
+  it('keeps the blank line before the next heading when a section is replaced', () => {
+    const text = '## A\nx\n\n## B\ny\n';
+    expect(replaceSection(text, { heading: 'A', shown: 'x\n\n' }, 'n')).toEqual({
+      ok: true, text: '## A\nn\n\n## B\ny\n',
+    });
+  });
+
   it('refuses an exact repeat when the heading is held by more than one section', () => {
     expect(addSection('## A\nx\n## A\ny\n', 'A', 'x\n')).toMatchObject({ ok: false });
   });
