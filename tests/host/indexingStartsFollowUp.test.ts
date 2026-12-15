@@ -55,7 +55,7 @@ function dealReady(store: ReturnType<typeof openHost>['runtime']['store'], dealI
 }
 
 /** Finished indexing looks up and checks by itself; a folder look that finds a document checks once it is quiet. */
-it('looks up and checks after indexing and after a quiet folder look, and a restart owes nothing', async () => {
+it('looks up and checks after indexing and after a quiet folder look, and a restart checks again', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-indexing-starts-nothing-'));
   roots.push(root);
   const room = path.join(root, 'room');
@@ -89,14 +89,14 @@ it('looks up and checks after indexing and after a quiet folder look, and a rest
   } finally {
     await first.runtime.close();
   }
-  // a restart owes nothing once everything was paid
+  // a restart owes the follow-up again (#1739): the lookup is done and skipped, the check follows only what it missed
   const second = openHost(root);
   try {
     resultValue(await second.runtime.ready());
     expect(second.runtime.store.get().deals[dealId].stage).toBe('ready');
+    await vi.waitFor(() => expect(second.firstPass).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     await second.backend.idle();
     expect(second.lookup).not.toHaveBeenCalled();
-    expect(second.firstPass).not.toHaveBeenCalled();
   } finally {
     await second.runtime.close();
   }
