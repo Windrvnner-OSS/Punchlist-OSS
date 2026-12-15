@@ -12,7 +12,7 @@ import { ok, fail, signedOut } from '../domain/result';
 import type { Session } from '../ports';
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
-import { SERVICE, control } from '../control';
+import { PROVIDER, control } from '../control';
 import { noted } from '../ports/errorNotes';
 import { isObject } from './lenient';
 import { readLocalDataFile, writeLocalDataFile } from './localDataFile';
@@ -115,7 +115,7 @@ export function nodeSession(o: {
         return fail(signedOut('Nobody is signed in. Run punchlist login.'));
       }
       // Decision (#1739): a service that lists no models counts as an outage, so the host opens offline and retries
-      if (!offered.models.length) return fail({ kind: 'unreachable', message: `${SERVICE} offers no models.` });
+      if (!offered.models.length) return fail({ kind: 'unreachable', message: `${PROVIDER} offers no models.` });
       let name = '';
       try {
         name = (await capped(o.service.whoami())).name;
@@ -144,7 +144,7 @@ export function nodeSession(o: {
 
 /** Startup uses the service's spend-cap message without changing the ordinary outage (#450). */
 function failedSession(error: unknown) {
-  const message = `${SERVICE} could not be reached`;
+  const message = `${PROVIDER} could not be reached`;
   if (quotaFailure(error)) return failure(error, message);
   return fail({ kind: 'unreachable', message: `${message}: ${causeOf(error)}` });
 }

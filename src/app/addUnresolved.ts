@@ -1,4 +1,4 @@
-import { SERVICE } from '../control';
+import { PROVIDER } from '../control';
 import { plural } from '../domain/counts';
 import { fail, ok, rejected, type Failure, type Result } from '../domain/result';
 import type { Question } from '../domain/model';
@@ -51,7 +51,7 @@ async function askPhrasing(
   const result = await settled(() => ai.phrase!({ dealId, items }));
   if (!result.ok) return result;
   if (result.value.length !== missing.length) {
-    return fail({ kind: 'failed', message: `${SERVICE}’s reply was cut off, so nothing was added` });
+    return fail({ kind: 'failed', message: `${PROVIDER}’s reply was cut off, so nothing was added` });
   }
   for (const [index, point] of missing.entries()) {
     const text = result.value[index];

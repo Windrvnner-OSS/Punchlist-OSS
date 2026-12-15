@@ -6,7 +6,7 @@
 // back whole is kept, and the rest is asked again in smaller parts. Tested at deal scale.
 import { expectOk } from '../expectOk';
 import { citedFromModel } from '../../src/domain/cite';
-import { SERVICE, control } from '../../src/control';
+import { PROVIDER, control } from '../../src/control';
 import { describe, it, expect, vi } from 'vitest';
 import { setup, doc, deal, itemsIn, OK, Mem, val, type Call, nth } from './reviewKit';
 import { quotedPage } from './citedReplyKit';
@@ -19,9 +19,9 @@ import {
 vi.setConfig(processDeadlines('testTimeout'));
 
 it.each([
-  [UNREACHED, `${SERVICE} could not be reached`],
-  [CUT_BEFORE_IT, `It was not checked: ${SERVICE}’s replies on the items before it were cut off at the length limit.`],
-  [UNUSABLE_ON_IT, `${SERVICE}’s reply on it could not be used.`],
+  [UNREACHED, `${PROVIDER} could not be reached`],
+  [CUT_BEFORE_IT, `It was not checked: ${PROVIDER}’s replies on the items before it were cut off at the length limit.`],
+  [UNUSABLE_ON_IT, `${PROVIDER}’s reply on it could not be used.`],
 ])('names the configured service in “%s”', (message, expected) => {
   expect(message).toBe(expected);
 });
@@ -99,7 +99,7 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
     await deal(s.repo); capped(s, 1500, mode, isCheck);
     const r = val(await s.ai.firstPass('d1')); const rows = val(await s.ai.checklist!('d1'));
     expect(r.unsettled).toEqual(['c3']);
-    const cut = `${SERVICE}’s reply on it was cut off at the length limit.`;
+    const cut = `${PROVIDER}’s reply on it was cut off at the length limit.`;
     expect(rows.find((x) => x.id === 'c3')).toMatchObject({ result: 'unsettled', why: cut });
     expect(rows.filter((x) => x.result === 'satisfied').length).toBe(24); expect(val(await s.repo.list('finding', 'd1'))).toEqual([]);
   });

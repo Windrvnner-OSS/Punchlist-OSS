@@ -10,7 +10,7 @@ import {
 } from '../domain/memo';
 import type { Source } from '../domain/model';
 import { noted } from '../ports/errorNotes';
-import { control, SERVICE } from '../control';
+import { control, PROVIDER } from '../control';
 import { failure, rejectedReply, unreachable, unreadBecause } from './aiFailure';
 import { askInOrder } from './askInOrder';
 import { withCallSubject } from './callTrace';
@@ -431,7 +431,7 @@ export async function memoStages(open: MemoFinding[], deal: MemoDeal | undefined
     grouped = riskGroups(findings, ratings, groups);
     risks = await writeRisks(grouped, byId, log, deps);
   } catch (error) {
-    return failure(error, `${SERVICE} did not answer`);
+    return failure(error, `${PROVIDER} did not answer`);
   }
 
   const facts = deal ? [deal.name, deal.counterparty, deal.product, deal.sector, deal.technology]

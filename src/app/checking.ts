@@ -5,7 +5,7 @@
  * two PCs), the device id is added: "jdoe@example.com (LAPTOP-7Q4M)".
  * For several peers, the summary gives the count and `who` contains their names.
  */
-import { SERVICE } from '../control';
+import { PROVIDER } from '../control';
 import type { CheckState, CheckSummary, Someone } from '../ports';
 import type { Store } from './store';
 
@@ -42,10 +42,10 @@ function failureWaiting(why: NonNullable<NonNullable<CheckState['checking']>['wh
  */
 export function checkingSays(c: CheckState['checking'] | undefined, deep = false): { text: string; who?: string } | null {
   if (!c) return null;
-  if (c.signIn) return { text: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in` };
+  if (c.signIn) return { text: `Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in` };
   if (c.why) return failureWaiting(c.why, c.retryUntil);
-  if (c.retryUntil) return { text: `${SERVICE} can’t be reached. Retrying until ${time(c.retryUntil)}` };
-  if (c.away) return { text: `${SERVICE} can’t be reached. The check resumes once ${SERVICE} is back` };
+  if (c.retryUntil) return { text: `${PROVIDER} can’t be reached. Retrying until ${time(c.retryUntil)}` };
+  if (c.away) return { text: `${PROVIDER} can’t be reached. The check resumes once ${PROVIDER} is back` };
   if (c.quiet.length === 1) { const q = c.quiet[0]; return { text: `${!q.who ? q.pc : q.same ? `${q.who}’s PC ${q.pc}` : `${q.who}’s PC`} stopped responding at ${time(q.since)}. This PC is taking over its share` }; }
   if (c.quiet.length > 1) { const n = count(c.quiet.length); return { text: `${n.charAt(0).toUpperCase()}${n.slice(1)} other PCs stopped responding. This PC is taking over their share`, who: listOf(c.quiet.map(nameOf)) }; }
   if (c.waitingFor) { const w = c.waitingFor; return { text: !w.who ? `Waiting for the check on ${w.pc} to finish` : w.same ? `Waiting for ${w.who}’s check on ${w.pc} to finish` : `Waiting for ${w.who}’s check to finish` }; }

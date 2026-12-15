@@ -31,7 +31,7 @@ import type { Source } from '../domain/model';
 import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
 import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
 import { TOO_LONG_ASK, TOO_LONG_REPLY, withFewerChanges, type ChangeShare } from './limits';
-import { control, SERVICE } from '../control';
+import { control, PROVIDER } from '../control';
 import { keepsPlaces, type Fitted } from '../domain/cite';
 import { agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion } from './agentKit';
 import type { Cited, FittedAnswer, Run, Sent } from './agentKit';
@@ -491,7 +491,7 @@ function failure(error: unknown, gapSearch = false): Result<Answered> {
   const code = codeOf(error);
   if (code === 'unreachable') {
     const stopped = isStopCut(error) ? { reason: 'stopped' as const } : {};
-    return fail({ kind: 'unreachable', message: `${SERVICE} could not be reached.`, cause, ...stopped });
+    return fail({ kind: 'unreachable', message: `${PROVIDER} could not be reached.`, cause, ...stopped });
   }
   if (code === 'cutoff') return fail({ kind: 'failed', message: TOO_LONG_REPLY, cause });
   if (code === 'toolong') return fail({ kind: 'failed', message: TOO_LONG_ASK, cause });

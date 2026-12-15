@@ -31,7 +31,7 @@ import {
   toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type ReportUse,
 } from './service';
 import { callSignal, type SignInToken } from './signInToken';
-import { SERVICE, control } from '../control';
+import { PROVIDER, control } from '../control';
 import { isKind, expected, withoutSecrets } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
@@ -86,7 +86,7 @@ class NorthError extends ModelError {
   }
 }
 
-const unreachable = (cause: unknown) => unreachableError(`${SERVICE} could not be reached`, cause);
+const unreachable = (cause: unknown) => unreachableError(`${PROVIDER} could not be reached`, cause);
 
 /** the name sent to North: letters outside the Latin alphabet become an underscore, as "My files" requires; nothing else */
 export const latinName = (name: string) => name.replace(/(?!\p{Script=Latin})\p{L}/gu, '_');
@@ -138,7 +138,7 @@ function requestInit(
 /** how long an upload may wait for North to process it (`timings.processWait`) */
 const processWait = (o: NorthOptions) => o.processMs ?? control.timings.processWait;
 const stillProcessing = (name: string, ms: number) =>
-  new Error(`${SERVICE} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
+  new Error(`${PROVIDER} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
 
 interface UploadedFile {
   id: string;
@@ -155,7 +155,7 @@ async function waitForProcessing(
   while (status.status !== 'processed') {
     if (status.status === 'error') {
       const detail = status.status_details ? `: ${status.status_details}` : '';
-      throw Object.assign(new Error(`${SERVICE} could not read ${name}${detail}`), { code: 'rejected' });
+      throw Object.assign(new Error(`${PROVIDER} could not read ${name}${detail}`), { code: 'rejected' });
     }
     if (Date.now() >= until) throw stillProcessing(name, wait);
     status = await poll();
@@ -231,7 +231,7 @@ function requireCompletedReply(
   const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
   const message = refusal?.message ? `: ${refusal.message}` : '';
   const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
-  const said = `${SERVICE} did not finish the reply (${finish ?? 'no finish reason'}${code}${message}${context})`;
+  const said = `${PROVIDER} did not finish the reply (${finish ?? 'no finish reason'}${code}${message}${context})`;
   throw new Error(withoutSecrets(said, secrets));
 }
 
@@ -342,7 +342,7 @@ export function northService(o: NorthOptions): NorthService {
         next = page.next_token;
       } while (next);
       const missing = (['fast', 'standard', 'thorough'] as const).filter((t) => !models.some((m) => m.id === tiers[t]));
-      if (missing.length) throw new Error(`${SERVICE} does not offer ${missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ')}.`);
+      if (missing.length) throw new Error(`${PROVIDER} does not offer ${missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ')}.`);
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {
@@ -392,7 +392,7 @@ export function northService(o: NorthOptions): NorthService {
       const finish = r.finish_reason;
       try {
         // see claude.ts
-        if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);
+        if (finish === 'MAX_TOKENS') throw cutOff(`${PROVIDER}'s reply was cut off at its length limit`, text);
         requireCompletedReply(finish, calls.length, [sentToken], r.error);
       } catch (error) {
         // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
@@ -418,7 +418,7 @@ export function northService(o: NorthOptions): NorthService {
       // the reference's DeleteFileResponse is `{id, deleted}`: `deleted: false` is a file still held, not ignored
       const remove = async () => {
         const receipt = await call<{ deleted?: boolean } | null>('DELETE', path);
-        if (receipt?.deleted === false) throw new Error(`${SERVICE} did not delete file ${fileId}`);
+        if (receipt?.deleted === false) throw new Error(`${PROVIDER} did not delete file ${fileId}`);
       };
       await confirmFileDeletion(fileId, remove, () => call('GET', path),
         (error) => error instanceof NorthError && error.status === 404, {
@@ -526,6 +526,6 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
   // a service may echo the request back: the credential it carried is removed
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
   const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}`, [token]);
-  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
+  const message = `${PROVIDER} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }

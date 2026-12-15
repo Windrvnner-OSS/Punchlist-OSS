@@ -3,7 +3,7 @@
 // away), with the secrets the request sent removed.
 import { describe, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { control, SERVICE } from '../../src/control';
+import { control, PROVIDER } from '../../src/control';
 import { errorText, ok } from '../../src/domain/result';
 import { accountHost, RefreshUnavailable, type AccountFlow } from '../../src/host/accountHost';
 import { hostSignIn } from '../../src/host/hostSignIn';
@@ -68,7 +68,7 @@ it('keeps what a failed sign-in said in the account’s problem', async () => {
   const account = accountHost(tokenHolder({ waitMs: 0 }), flow);
   await account.start();
   expect(account.problem()).toBe(
-    `Signing in to ${SERVICE} with the account did not work: `
+    `Signing in to ${PROVIDER} with the account did not work: `
     + 'The account sign-in refused the token request (HTTP 400, invalid_client)',
   );
   account.close();

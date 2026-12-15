@@ -1,6 +1,6 @@
 // What the direct Claude connector needs to read a streamed reply (Anthropic's Messages streaming and errors pages).
 import { AnthropicError, APIConnectionError, APIError } from '@anthropic-ai/sdk';
-import { SERVICE } from '../control';
+import { PROVIDER } from '../control';
 import { withoutSecrets } from '../domain/errors';
 import { ModelError } from './modelError';
 import { reportBusyResponse } from './modelGate';
@@ -30,7 +30,7 @@ function maskedCopy(error: unknown, secrets: string[], depth = 0): unknown {
  * exact text.
  */
 function streamErrorFailure(error: APIError, secrets: string[]): ModelError {
-  const said = withoutSecrets(`${SERVICE} said ${error.type}: ${error.apiMessage ?? error.message}`, secrets);
+  const said = withoutSecrets(`${PROVIDER} said ${error.type}: ${error.apiMessage ?? error.message}`, secrets);
   const fields = { providerCode: error.type ?? undefined };
   const standsFor = BUSY_EVENTS.get(error.type ?? '');
   if (standsFor) {
@@ -53,7 +53,7 @@ export function readStreamFailure(error: unknown, secrets: string[]): ModelError
     return error.status === undefined && error.type ? streamErrorFailure(error, secrets) : undefined;
   }
   if (error instanceof AnthropicError) {
-    const said = withoutSecrets(`${SERVICE} said: ${error.message}`, secrets);
+    const said = withoutSecrets(`${PROVIDER} said: ${error.message}`, secrets);
     return unreachableError(said, maskedCopy(error, secrets));
   }
   return undefined;

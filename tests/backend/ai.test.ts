@@ -69,7 +69,7 @@ import { deckWithComments, deckWithNotes } from './fixtures/zipOf';
 import { asRecord } from '../../src/backend/documentData';
 import { currentStopSignal, signedOut } from '../../src/backend/signInToken';
 import { stopCut } from '../../src/backend/stopCut';
-import { SERVICE } from '../../src/control';
+import { PROVIDER } from '../../src/control';
 import { LISTED_ID, isAgentAsk, Mem } from './reviewKit';
 
 
@@ -487,7 +487,7 @@ describe('answers', () => {
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
     expect(!g.ok && g.error).toEqual({
-      kind: 'failed', message: `${SERVICE}’s reply could not be read`, cause: expect.stringMatching(/JSON|reply/),
+      kind: 'failed', message: `${PROVIDER}’s reply could not be read`, cause: expect.stringMatching(/JSON|reply/),
     });
     const down = setup(() => { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; }); const d = await down.ai.answer(ask('lock-up')); expect(!d.ok && d.error.kind).toBe('unreachable');
     const broke = setup(() => { throw new Error('500'); }); const b = await broke.ai.answer(ask('lock-up')); expect(!b.ok && b.error.kind).toBe('failed');
@@ -657,7 +657,7 @@ describe('the chat agent', () => {
     await finding(unread.repo, 'f_1', lockUpFindingTitle);
     const failed = val(await unread.ai.answer(ask('Catch me up')));
     expect(unread.turns[1].prompt).toContain(
-      `the catch-up could not be written: ${SERVICE}’s reply could not be read (`,
+      `the catch-up could not be written: ${PROVIDER}’s reply could not be read (`,
     );
     expect(failed.text).toBe('Done.');
     expect(failed.research!.steps[0].result).toBe('could not be written');
@@ -1461,7 +1461,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     const long = setup(() => ({ verdict: 'no', why: 'x'.repeat(500) })); expect(val(await long.ai.addresses!(i)).why).toHaveLength(500);
     const odd = setup(() => ({ verdict: 'maybe', why: 'Hard to say.' }));
     const oddResult = await odd.ai.addresses!(i);
-    expect(!oddResult.ok && oddResult.error.message).toBe(`${SERVICE}’s reply could not be read`);
+    expect(!oddResult.ok && oddResult.error.message).toBe(`${PROVIDER}’s reply could not be read`);
     expect(odd.calls).toHaveLength(2);   // sent back once, then given up (#1058)
   });
 
@@ -2430,7 +2430,7 @@ describe('checking everything again', () => {
     const out = await start({ timing: { lapse: 5000, retryFirst: 20, retryMax: 100, watch: 10, giveUp: 200, retryEvery: 60_000 }, now: () => Date.now() }); out.s.svc.script = () => { throw signedOut(); };
     const r = await out.s.ai.checkAll({ dealId: 'd1' }); expect(!r.ok && r.error).toEqual({
       kind: 'rejected',
-      message: `Waiting for ${SERVICE} sign-in. The check resumes once someone signs in.`,
+      message: `Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in.`,
       reason: 'signedOut',
       cause: expect.stringContaining(signedOut().message),
     });
@@ -2448,7 +2448,7 @@ describe('checking everything again', () => {
     const result = await down.s.ai.checkAll({ dealId: 'd1' });
     expect(!result.ok && result.error).toEqual({
       kind: 'rejected',
-      message: 'Intelligence can’t be reached. The check resumes once Intelligence is back.',
+      message: `${PROVIDER} can’t be reached. The check resumes once ${PROVIDER} is back.`,
       cause: expect.stringContaining('ECONNREFUSED'),
     });
     expect(Date.now() - started).toBeGreaterThanOrEqual(300);

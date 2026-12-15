@@ -439,12 +439,12 @@ describe('an issues list whose earlier points and findings go in shares that fit
   });
   it('keeps the service\'s own refusal when one point is too long for any call', async () => {
     const s = issueSetup((c: Call) => {
-      if (isSort(c)) throw tooLong('SERVICE-TEXT: input too long');
+      if (isSort(c)) throw tooLong('PROVIDER-TEXT: input too long');
       return stand(plain(3))(c);
     });
     const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams: ['Legal'] });
     expect(r.ok).toBe(false);
-    expect(JSON.stringify(r)).toContain('SERVICE-TEXT');
+    expect(JSON.stringify(r)).toContain('PROVIDER-TEXT');
   });
   it('halves points that alone do not fit when there are no findings', async () => {
     const s = issueSetup(stand(plain(40)));

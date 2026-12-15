@@ -4,7 +4,7 @@
  * each failure means. The service answers only as a stream, and a call counts as answered only when the stream ends
  * with its completed event.
  */
-import { SERVICE } from '../control';
+import { PROVIDER } from '../control';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import {
   busy, credentialRefused, dropBody, readDiagnosticText, readTextKeepingDenial, requestAborted, shouldRetry, unreadBody,
@@ -59,7 +59,7 @@ export async function planAttempt(
     // With no counts on it, it is reported as an attempt that has none.
     report?.(endingUsage(stream) ?? { input: 0, output: 0, unreported: 1 });
     return {
-      kind: 'retry', problem: `${SERVICE} stopped answering`,
+      kind: 'retry', problem: `${PROVIDER} stopped answering`,
       cause: diagnostic === undefined ? undefined : withoutSecrets(diagnostic, [token]),
     };
   }
@@ -115,7 +115,7 @@ async function planFailure(
   const stop = code && STOPS[code];
   if (!stop && classified?.code !== 'toolong' && shouldRetry(status, headers)) return undefined;
   dropBody(response);
-  const message = `${SERVICE} said ${status}: ${stop || 'this request was refused'}`;
+  const message = `${PROVIDER} said ${status}: ${stop || 'this request was refused'}`;
   const refusal = classified?.code === 'unreachable' || !classified
     ? new ModelError(message, diagnostic, { status, providerCode: code })
     : classified;
@@ -207,7 +207,7 @@ export function rejectTooLong(
   route: string | undefined, reply: { status?: string; error?: { code?: string; diagnostic?: string } | null },
 ) {
   if (route !== 'chatgpt' || reply.status !== 'failed') return;
-  const text = `${SERVICE} said the request is too long`;
+  const text = `${PROVIDER} said the request is too long`;
   const refusal = classify({
     provider: 'chatgpt', providerCode: reply.error?.code, text: reply.error?.diagnostic ?? text,
   });
@@ -219,5 +219,5 @@ export function rejectTooLong(
 /** Stops with a plain message when the account is not offered a model the app is set to use (#1739). */
 export function assertOffered(catalog: unknown, wanted: string[]): void {
   const missing = unofferedModel(catalog, wanted);
-  if (missing) throw new Error(`${SERVICE} does not offer the model '${missing}' to this account`);
+  if (missing) throw new Error(`${PROVIDER} does not offer the model '${missing}' to this account`);
 }

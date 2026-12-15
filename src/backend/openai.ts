@@ -31,7 +31,7 @@ import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { directWorkbookReader, isStorableWorkbook, storable } from './modelDocuments';
-import { SERVICE, control } from '../control';
+import { PROVIDER, control } from '../control';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
@@ -117,7 +117,7 @@ function readOpenAiText(
 
 /** the provider's own refusal text is kept in the error when it gave one (decisions: No error is thrown away) */
 const declinedReply = (refusal?: string | null) =>
-  new Error(`${SERVICE} declined to answer this${refusal ? `: ${refusal}` : ''}`);
+  new Error(`${PROVIDER} declined to answer this${refusal ? `: ${refusal}` : ''}`);
 
 /**
  * An `incomplete` response by its documented reason (`incomplete_details.reason`): `max_output_tokens` is a length
@@ -127,20 +127,20 @@ const declinedReply = (refusal?: string | null) =>
 function incompleteReply(reason: string | undefined, text: string, cutOff: (text: string) => Error): Error {
   if (reason === 'content_filter') return declinedReply();
   if (reason === 'max_output_tokens') return cutOff(text);
-  return new Error(`${SERVICE} did not finish the reply (incomplete: ${reason ?? 'no reason given'})`);
+  return new Error(`${PROVIDER} did not finish the reply (incomplete: ${reason ?? 'no reason given'})`);
 }
 
 /** Decision: No error is thrown away. Keep the provider's explanation of a failed response. */
 function requireCompletedReply(reply: Responded): void {
   // the Response object's `status` also lists `cancelled`, `queued` and `in_progress`; none is a finished reply
   if (reply.status === 'cancelled' || reply.status === 'queued' || reply.status === 'in_progress') {
-    throw new Error(`${SERVICE} did not finish the reply (status ${reply.status})`);
+    throw new Error(`${PROVIDER} did not finish the reply (status ${reply.status})`);
   }
   if (reply.status !== 'failed') return;
   const refusal = reply.error;
   const message = refusal?.message;
   const code = refusal?.code ? ` (${refusal.code})` : '';
-  throw new Error(`${SERVICE} did not finish the reply${code}${message ? `: ${message}` : ''}`, {
+  throw new Error(`${PROVIDER} did not finish the reply${code}${message ? `: ${message}` : ''}`, {
     cause: refusal?.diagnostic,
   });
 }
@@ -202,7 +202,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       return await readAttempt(response, skipBody, path, signal, token, report, init.method);
     } catch (e) {
       if (e instanceof ModelError) throw e;
-      const problem = `${SERVICE} ${response ? 'stopped answering' : 'could not be reached'}`;
+      const problem = `${PROVIDER} ${response ? 'stopped answering' : 'could not be reached'}`;
       if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) {
         throw cutIfStopped(unreachableError(problem, e), signal);
       }
@@ -241,11 +241,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const after = retryDelayMs(response.headers, Date.now(), o.route === 'azure');
       reportBusyResponse(status, () => after);
       return {
-        kind: 'retry', problem: `${SERVICE} is busy (${status})`,
+        kind: 'retry', problem: `${PROVIDER} is busy (${status})`,
         status, providerCode: failure.providerCode, cause: said, retryAfterMs: after,
       };
     }
-    failure.message = `${SERVICE} said ${status}: ${said}`;
+    failure.message = `${PROVIDER} said ${status}: ${said}`;
     Object.assign(failure, { param: err?.param ?? undefined });
     return { kind: 'reply', reply: { ok: false, status, failure } };
   }
@@ -261,7 +261,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
+  const cutOff = (text?: string) => cutOffError(`${PROVIDER}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
@@ -275,7 +275,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const kept = local.get(id);
     // a text document the store keeper rotated out of this connector's memory is refused as a lost file (#411)
     if (!kept && id.startsWith('local_')) {
-      throw Object.assign(new Error(`${SERVICE} no longer has this document.`), { status: 404 });
+      throw Object.assign(new Error(`${PROVIDER} no longer has this document.`), { status: 404 });
     }
     if (!kept) return { type: 'file', file: { file_id: id } };
     return { type: 'text', text: documentText(kept.name, kept.text) };
@@ -294,7 +294,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       return (reply.output ?? []).flatMap((i) => (i.type === 'function_call' && i.call_id ? [i.call_id] : []));
     } catch (error) {
       if ((error as { status?: number } | null)?.status !== 404) throw error;
-      const missing = chained(`${SERVICE} no longer has this conversation`, error);
+      const missing = chained(`${PROVIDER} no longer has this conversation`, error);
       missing.code = 'gone';
       throw missing;
     }
@@ -347,7 +347,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
     );
-    const c = r.choices?.[0]; if (!c) throw new Error(`${SERVICE} sent no answer`);
+    const c = r.choices?.[0]; if (!c) throw new Error(`${PROVIDER} sent no answer`);
     if (c.message?.refusal || c.finish_reason === 'content_filter') throw declinedReply(c.message?.refusal);
     if (c.finish_reason === 'length') throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '');
     const calls = (c.message?.tool_calls ?? [])
@@ -425,7 +425,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);
-        const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
+        const { id, talk: c } = openTalk(talks, input.conversation, PROVIDER, fresh, newId);
         const before = c.at(-1)?.tool_calls?.map((x) => x.id) ?? [];
         const messages: ChatMessage[] = [...c, ...answer(before).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: chatParts(input.files, input.prompt) }];
         const tools = input.tools?.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
@@ -476,9 +476,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
       }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);
       const res = await request('/files', { method: 'POST', body: form }, { skipBody: noFileStore });
-      if (res.status === 404 && o.api === 'chat') throw new Error(`${SERVICE} has no file store, so only text documents can be read, not ${file.name}`);
+      if (res.status === 404 && o.api === 'chat') throw new Error(`${PROVIDER} has no file store, so only text documents can be read, not ${file.name}`);
       const r = parseReply<{ id?: string }>(res);
-      if (!r.id) throw new Error(`${SERVICE} kept no id for ${file.name}`);
+      if (!r.id) throw new Error(`${PROVIDER} kept no id for ${file.name}`);
       return r.id;
     },
     async remove(fileId) {

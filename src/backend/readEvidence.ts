@@ -1,5 +1,5 @@
 import { cleanIdOf, type ComparisonPairs } from './blacklines';
-import { SERVICE } from '../control';
+import { PROVIDER } from '../control';
 import { chained, expected } from '../domain/errors';
 import { fail, ok, resultError, type Failure, type Result } from '../domain/result';
 import { splitBatch } from './agentBatches';
@@ -152,5 +152,5 @@ export async function followUpEvidence({
 }
 
 export function memoSummaryReadFailure(error: Failure) {
-  return error.kind === 'unreachable' ? failure(resultError(error), `${SERVICE} did not answer`) : fail(error);
+  return error.kind === 'unreachable' ? failure(resultError(error), `${PROVIDER} did not answer`) : fail(error);
 }

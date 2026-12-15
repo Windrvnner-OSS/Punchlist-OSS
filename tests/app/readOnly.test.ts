@@ -3,6 +3,7 @@
 // once someone signs in after the app opened signed out.
 import { processDeadlines } from '../setup/processDeadlines';
 import { expectOk } from '../expectOk';
+import { PROVIDER } from '../../src/control';
 import { chained } from '../../src/domain/errors';
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
@@ -85,9 +86,9 @@ describe('read-only while nobody is signed in', () => {
     expect(store.readOnly()).toBeNull();
     si.st.signedIn = false; await tick(30);
     expect(store.get().signin?.out).toBe(true);
-    expect(store.readOnly()).toBe('Sign in to Intelligence to make changes');
+    expect(store.readOnly()).toBe(`Sign in to ${PROVIDER} to make changes`);
     const no = await store.dispatch(CreateQuestion, { dealId, text: 'Is the lease assignable?' }, { quiet: true });
-    expect(no.ok).toBe(false); if (!no.ok) expect(no.error.message).toBe('Sign in to Intelligence to make changes');
+    expect(no.ok).toBe(false); if (!no.ok) expect(no.error.message).toBe(`Sign in to ${PROVIDER} to make changes`);
     expect(Object.values(store.get().questions).length).toBe(0);
     const keeping = await store.dispatch(RecordIndexingProgress, { dealId, folders: [], log: ['Indexed'], done: true }, { quiet: true });
     expectOk(keeping);

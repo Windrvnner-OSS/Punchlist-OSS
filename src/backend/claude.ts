@@ -16,7 +16,7 @@ import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type To
 import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
-import { SERVICE, control } from '../control';
+import { PROVIDER, control } from '../control';
 import { classify, errorEnvelope, ModelError, quotaFailure } from './modelError';
 import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
@@ -86,7 +86,7 @@ interface ClaudeUse {
 }
 
 /** a failure the app shows as "cannot be reached, retrying" rather than as one answer that failed */
-const unreachable = (e: unknown) => unreachableError(`${SERVICE} could not be reached`, e);
+const unreachable = (e: unknown) => unreachableError(`${PROVIDER} could not be reached`, e);
 
 /**
  * The request's end, holding the error as `original` and not as a `cause`: the SDK inspects causes for fetch failures
@@ -266,17 +266,17 @@ function checkStop(message: Anthropic.Message, text: string, maxTokens: number):
   // the Messages reference: on `refusal`, read `stop_details`; its category and explanation are kept
   if (reason === 'refusal') {
     const details = message.stop_details ? ` (${JSON.stringify(message.stop_details)})` : '';
-    throw new Error(`${SERVICE} declined to answer this${details}`);
+    throw new Error(`${PROVIDER} declined to answer this${details}`);
   }
-  if (reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`, text);
+  if (reason === 'max_tokens') throw cutOff(`${PROVIDER}'s reply was cut off at ${maxTokens} tokens`, text);
   if (reason === 'model_context_window_exceeded') {
-    throw cutOff(`${SERVICE}'s reply was cut off at the context limit`, text);
+    throw cutOff(`${PROVIDER}'s reply was cut off at the context limit`, text);
   }
 }
 
 /** the SDK's error as the app says it, with the request id the provider asks to be quoted in support requests */
 const apiErrorText = (e: InstanceType<typeof Anthropic.APIError>) =>
-  `${SERVICE} said ${e.status ?? ''}: ${e.message}${e.requestID ? ` (request-id: ${e.requestID})` : ''}`;
+  `${PROVIDER} said ${e.status ?? ''}: ${e.message}${e.requestID ? ` (request-id: ${e.requestID})` : ''}`;
 
 /** the one cache breakpoint the Messages API takes (prompt caching) */
 const CACHE = { type: 'ephemeral' } as const;
@@ -433,7 +433,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     outputLimit: (m) => sizes.forModel(m).output,
     inputLimit: (m) => sizes.forModel(m).input,
     async whoami() {
-      if (!o.who) throw new Error(`${SERVICE} does not say who is signed in`);
+      if (!o.who) throw new Error(`${PROVIDER} does not say who is signed in`);
       return { name: o.who };
     },
     async models() {
@@ -468,7 +468,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
       const fresh = () => ({ system: input.system, messages: input.earlier ? seededMessages(input.earlier) : [] });
-      const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
+      const { id, talk: c } = openTalk(talks, input.conversation, PROVIDER, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
       // every tool the model called on the turn before is answered first, as the API requires: with its result, or a

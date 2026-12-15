@@ -4,7 +4,7 @@ import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
-import { SERVICE, control } from '../control';
+import { PROVIDER, control } from '../control';
 import { causeOf } from './aiFailure';
 import { BEDROCK_ERROR_HEADER, type BedrockErrorFields, bedrockErrorType } from './bedrockError';
 import { claudeService } from './claude';
@@ -160,7 +160,7 @@ async function readReply(
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
       const ended = unreachableError(
-        `${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`,
+        `${PROVIDER} ${reply ? 'stopped answering' : 'could not be reached'}.`,
         redactedCause(error, secrets),
       );
       throw cutIfStopped(ended, signal);
@@ -201,12 +201,12 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const secrets = secretsOf(credential);
     const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
     if (!reply) {
-      const error = unreachableError(`${SERVICE} could not be reached.`, trouble);
+      const error = unreachableError(`${PROVIDER} could not be reached.`, trouble);
       return { kind: 'drop', error, secrets };
     }
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
     const said = withoutSecrets(raw || (reply.headers.get(BEDROCK_ERROR_HEADER) ?? ''), secrets);
-    const text = `${SERVICE} said ${reply.status}: ${said}`;
+    const text = `${PROVIDER} said ${reply.status}: ${said}`;
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
       const error = new ModelError(text, said, { status: reply.status });
@@ -224,7 +224,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const exact = error.retryAfterMs !== undefined && retryDelayMs(reply.headers) === undefined;
     const after = exact ? error.retryAfterMs : retryDelayMs(reply.headers);
     if (shouldRetry(reply.status, reply.headers)) reportBusyResponse(reply.status, () => after);
-    const exhausted = unreachableError(`${SERVICE} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
+    const exhausted = unreachableError(`${PROVIDER} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
       status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
     });
     return { kind: 'busy', error: exhausted, after, exact, secrets };
