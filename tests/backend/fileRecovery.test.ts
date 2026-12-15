@@ -74,11 +74,10 @@ describe('a file North no longer holds is uploaded again', () => {
       .catch((e: Error) => e);
     expect(error).toMatchObject({ code: 'gone' });                      // the caller carries on in a new conversation
     expect(errorText(error)).toContain('FILE_NOT_FOUND');
-    expect(north.files.size).toBe(1);                                   // and the file is in the store again
-    // the new conversation sends the document again, by the id it held: that is put back from the store's list
+    // the new conversation sends the document again, by the id it held: the call that sends it puts it back
     const fresh = await svc.converse!({ model: 'fast', prompt: 'and?', files: [old] });
     expect(fresh.text).toContain(id(1));
-    expect(north.files.size).toBe(1);
+    expect(north.files.size).toBe(1);                                   // in the store again
   }));
 
   it('a later turn with no files that is refused 404 ends the conversation even if this job holds no file', () =>
@@ -100,35 +99,7 @@ describe('a file North no longer holds is uploaded again', () => {
     const next = { model: 'fast', prompt: 'and?', files: [live], conversation: first.conversation };
     const error = await svc.converse!(next).catch((e: Error) => e);
     expect(error).toMatchObject({ code: 'gone' });
-    expect(north.files.size).toBe(2);                                   // the lost file is in the store again
   }));
-
-  it('a document this job was given that cannot be read does not stop a conversation from ending', () =>
-    inJobFiles(async () => {
-      const { north, keeper, svc } = await setUp();
-      const { [id(2)]: other } = await keeper.ensure([doc(2)]);
-      const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
-      lose(north, other);
-      readable.delete(id(2));
-      north.faults.push({ path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'A file is gone.' });
-      const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
-        .catch((e: Error) => e);
-      expect(error).toMatchObject({ code: 'gone' });
-      expect(notes.some(({ text }) => text.includes('the folder is gone'))).toBe(true);   // the read failure is kept
-    }));
-
-  it('a conversation that holds an earlier lost file is put right when the repeat is refused', () =>
-    inJobFiles(async () => {
-      const { north, keeper, svc } = await setUp();
-      const { [id(1)]: earlier, [id(2)]: current } = await keeper.ensure([doc(1), doc(2)]);
-      const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [earlier] });
-      lose(north, earlier);
-      lose(north, current);
-      const turn = { model: 'fast', prompt: 'and?', files: [current], conversation: first.conversation };
-      const error = await svc.converse!(turn).catch((e: Error) => e);
-      expect(error).toMatchObject({ code: 'gone' });
-      expect(north.files.size).toBe(2);                                 // the earlier document is in the store again
-    }));
 
   it('the refusal that ended a conversation is kept in the log', () => inJobFiles(async () => {
     const { north, svc } = await setUp();
@@ -364,6 +335,15 @@ describe('a file North no longer holds is uploaded again', () => {
     await svc.complete({ model: 'model-fast', prompt: 'q', files: [old] });
     const note = notes.find(({ what }) => what.startsWith('a file the service lost was uploaded again'));
     expect(note?.what).toContain('model-fast');
+  }));
+
+  it('a refusal that was put right is noted with the id of a tier, not its name', () => inJobFiles(async () => {
+    const { north, keeper, svc } = await setUp();
+    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
+    lose(north, old);
+    await svc.complete({ model: 'fast', prompt: 'q', files: [old] });
+    const note = notes.find(({ what }) => what.startsWith('a file the service lost was uploaded again'));
+    expect(note?.what).toContain(`(model ${TIERS.fast})`);
   }));
 
   it('repeats only once: a second miss is raised', () => inJobFiles(async () => {

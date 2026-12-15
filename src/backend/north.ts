@@ -292,6 +292,7 @@ export function northService(o: NorthOptions): NorthService {
     async checkSignIn() { await call('GET', '/v1/users/me'); },
     outputLimit: (m: string) => limits(m).output,
     inputLimit: (m: string) => limits(m).input,
+    modelId: pick,
     async whoami() {
       const me = await call<{ first_name?: string; last_name?: string; email?: string }>('GET', '/v1/users/me');
       return { name: [me.first_name, me.last_name].filter(Boolean).join(' ').trim() || me.email || '' };

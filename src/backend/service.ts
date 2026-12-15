@@ -71,6 +71,8 @@ export interface ModelService {
    * as too long throws with `code: 'toolong'`.
    */
   inputLimit?(model: string): number;
+  /** the id the service calls a model by, where `model` may be a tier name (#411: notes name the id) */
+  modelId?(model: string): string;
   /** The known bytes of text attachments inserted verbatim by the connector. */
   inlineTextBytes?(files: readonly string[]): number;
   /** take a file out of the store. Removing one that is already gone is not an error. */

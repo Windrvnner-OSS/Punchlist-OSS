@@ -6,7 +6,6 @@
 import { chained, copiedFields } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { isChecklistRefusal, requireRunningChecklist } from './checklistRunState';
-import { issuedIds } from './issuedFiles';
 import type { ModelService } from './service';
 import type { StoreKeeper } from './storeKeeper';
 
@@ -53,9 +52,9 @@ function alongside(what: string, first: unknown, last: unknown, classifiedBy: un
 type Files = { files?: string[]; model: string };
 const conversationOf = (input: object) => (input as { conversation?: string }).conversation;
 
-/** The conversation can no longer be carried on, though the files are in the store again. */
+/** The conversation can no longer be carried on: the service refused it for a file it no longer holds. */
 const conversationLostAFile = (refusal: unknown, model: string): Error =>
-  Object.assign(chained(`A file the conversation held was lost and uploaded again (model ${model})`, refusal),
+  Object.assign(chained(`The service refused a conversation turn for a lost file (model ${model})`, refusal),
     { code: 'gone', retryable: false });
 
 /** A stopped checklist round ends the call; the refusal that led here is kept. */
@@ -70,14 +69,14 @@ function stopIfStopped(refusal: unknown, model: string): void {
 
 /** Upload the files this call sends that the service lost; the ids to send now, or none when it sends no lost file. */
 async function filesPutBack(
-  input: Files, error: unknown, keeper: Pick<StoreKeeper, 'restore'>,
+  input: Files, named: string, error: unknown, keeper: Pick<StoreKeeper, 'restore'>,
 ): Promise<string[] | undefined> {
   const sent = input.files ?? [];
   let restored: Map<string, string>;
   try {
-    restored = await keeper.restore(sent, input.model);
+    restored = await keeper.restore(sent, named);
   } catch (restoreError) {
-    if (isChecklistRefusal(restoreError)) stopIfStopped(error, input.model);   // a stopped round is raised as it is
+    if (isChecklistRefusal(restoreError)) stopIfStopped(error, named);   // a stopped round is raised as it is
     throw failedRestore(error, restoreError);
   }
   const files = sent.map((fileId) => restored.get(fileId) ?? fileId);
@@ -92,54 +91,44 @@ function failedRestore(refusal: unknown, restoreError: unknown): Error {
 }
 
 /**
- * A turn of a kept conversation that sends no files is refused: the conversation holds a file the service lost, which
- * no turn can put right, so the conversation is finished and the caller carries on in a new one (agentTalk.ts). The
- * files this job was given are uploaded again first, so the new conversation finds them in the store.
+ * A kept conversation is refused for a file the service lost, which no turn can put right: the conversation is
+ * finished and the caller carries on in a new one (agentTalk.ts). Its files are put back when a call sends them.
  */
-async function endConversation(input: Files, refusal: unknown, keeper: Pick<StoreKeeper, 'restore'>): Promise<never> {
-  const given = issuedIds();
-  if (given.length) {
-    try {
-      await keeper.restore(given, input.model);
-    } catch (restoreError) {
-      // the conversation is over whatever happens to a document it may never have held; the new one fails by itself
-      noted(restoreError, `a file could not be uploaded again as a conversation ended (model ${input.model})`);
-    }
-  }
-  stopIfStopped(refusal, input.model);
-  noted(refusal, `the refusal that ended a conversation (model ${input.model})`);
-  throw conversationLostAFile(refusal, input.model);
+function endConversation(named: string, refusal: unknown): never {
+  stopIfStopped(refusal, named);
+  noted(refusal, `the refusal that ended a conversation (model ${named})`);
+  throw conversationLostAFile(refusal, named);
 }
 
 /** the repeat of a call after its files were put back; its failure is the call's own, with the first refusal kept */
 async function repeated<I extends Files, R>(
-  input: I, files: string[], refusal: unknown, run: (input: I) => Promise<R>, keeper: Pick<StoreKeeper, 'restore'>,
+  input: I, named: string, files: string[], refusal: unknown, run: (input: I) => Promise<R>,
 ): Promise<R> {
   try {
     const answer = await run({ ...input, files });
-    noted(refusal, `a file the service lost was uploaded again (model ${input.model})`);
+    noted(refusal, `a file the service lost was uploaded again (model ${named})`);
     return answer;
   } catch (second) {
-    noted(refusal, `the refusal before a file was uploaded again (model ${input.model})`);
+    noted(refusal, `the refusal before a file was uploaded again (model ${named})`);
     // a conversation that holds a lost file is refused whatever this turn sends: it is finished
-    if (conversationOf(input) && isFileMissing(second)) return await endConversation(input, second, keeper);
+    if (conversationOf(input) && isFileMissing(second)) return endConversation(named, second);
     throw second;
   }
 }
 
 /** what a refusal of a call that may have sent a lost file leads to: a repeat, the end of a conversation, or itself */
 async function afterRefusal<I extends Files, R>(
-  input: I, error: unknown, run: (input: I) => Promise<R>, keeper: Pick<StoreKeeper, 'restore'>,
+  input: I, error: unknown, run: (input: I) => Promise<R>, keeper: Pick<StoreKeeper, 'restore'>, named: string,
 ): Promise<R> {
   if (!isFileMissing(error)) throw error;
-  const files = input.files?.length ? await filesPutBack(input, error, keeper) : undefined;
+  const files = input.files?.length ? await filesPutBack(input, named, error, keeper) : undefined;
   if (!files) {
     // the file lost may be one the conversation attached earlier, which no turn can put right
-    if (conversationOf(input)) return await endConversation(input, error, keeper);
+    if (conversationOf(input)) return endConversation(named, error);
     throw error;
   }
-  stopIfStopped(error, input.model);
-  return repeated(input, files, error, run, keeper);
+  stopIfStopped(error, named);
+  return repeated(input, named, files, error, run);
 }
 
 export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper, 'restore'>): ModelService {
@@ -148,7 +137,7 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
     try {
       return await run(input);
     } catch (error) {
-      return afterRefusal(input, error, run, keeper);
+      return afterRefusal(input, error, run, keeper, service.modelId?.(input.model) ?? input.model);
     }
   }
   return new Proxy(service, {

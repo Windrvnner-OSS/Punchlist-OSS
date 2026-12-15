@@ -23,6 +23,3 @@ export function noteIssued(fileId: string, key: string, sources: readonly Source
 }
 
 export const issuedFile = (fileId: string): Issued | undefined => jobFiles.getStore()?.get(fileId);
-
-/** every file id the running job was given, for a kept conversation's turns that send no files (#411) */
-export const issuedIds = (): string[] => [...(jobFiles.getStore()?.keys() ?? [])];
