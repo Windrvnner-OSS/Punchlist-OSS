@@ -156,6 +156,30 @@ function stageDealFolders(root: string, deals: DealMemoryFolder[]): string[] {
   });
 }
 
+function memoryDirectoryChanges(root: string, start: ReturnType<typeof writeTopics>) {
+  const end = readTopics(root, start.hidden);
+  return { changes: changesBetween(start.filed, end.now), notes: [...start.notes, ...end.notes] };
+}
+
+export function memoryDirectoryFailure(error: unknown) {
+  return error instanceof Error
+    ? (error as Error & { agentMemory?: { memory: MemoryChange[]; memoryNotes?: string[] } }).agentMemory
+    : undefined;
+}
+
+function withFailedMemory(error: unknown, root: string, start: ReturnType<typeof writeTopics>): unknown {
+  try {
+    const { changes, notes } = memoryDirectoryChanges(root, start);
+    if (!changes.length && !notes.length) return error;
+    return Object.assign(chained('The memory run ended before completion', error), {
+      agentMemory: { memory: changes, ...(notes.length ? { memoryNotes: notes } : {}) },
+    });
+  } catch (readError) {
+    noted(readError, 'reading acknowledged memory after a failed run');
+    return error;
+  }
+}
+
 /**
  * Stage topics for the SDK's memory tool and remove the directory afterwards (#1739). For a single deal, return
  * changed topics. The all-deals directory is a read-only snapshot and yields no changes.
@@ -174,9 +198,13 @@ export async function withMemoryDirectory<T>(
     }
     const start = writeTopics(root, source);
     protectDestinations(tool, root, start.hidden, start.notes);
-    const result = await run(tool, directory);
-    const end = readTopics(root, start.hidden);
-    return { result, changes: changesBetween(start.filed, end.now), notes: [...start.notes, ...end.notes] };
+    let result: T;
+    try {
+      result = await run(tool, directory);
+    } catch (error) {
+      throw withFailedMemory(error, root, start);
+    }
+    return { result, ...memoryDirectoryChanges(root, start) };
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }

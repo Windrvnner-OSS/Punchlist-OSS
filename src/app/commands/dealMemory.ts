@@ -1,15 +1,17 @@
 /** Party and deal-memory commands: a topic is edited as text, party lines addressed by number (#1739). */
 import { z } from 'zod';
 import {
-  appendMemoryLine, isPartyBullet, memoryLines, memoryText, PARTIES_TOPIC, partyFormatProblem, partyRoles,
+  appendMemoryLine, applyMemoryChanges, isPartyBullet, memoryLines, memoryText, PARTIES_TOPIC, partyFormatProblem,
+  partyRoles, replaceTopic,
 } from '../../domain/dealMemory';
 import { DealId, type Deal } from '../../domain/model';
 import { namesMatch } from '../../domain/names';
 import { fail, invalid, notFound } from '../../domain/result';
-import type { MemoryChange } from '../../ports';
 import { define, type PlanCtx } from '../command';
 import type { State } from '../state';
 import { EditDeal } from './deals';
+
+export { applyMemoryChanges, replaceTopic } from '../../domain/dealMemory';
 
 const dealId = DealId.describe('The deal whose memory changes');
 export const memoryChangesInput = z.array(z.object({
@@ -42,25 +44,6 @@ export function headerFill(deal: Deal, { role, name }: Party): PartyFields {
   if (deal.counterparty === '' && holds('Counterparty')) fields.counterparty = name;
   if (deal.target === '' && holds('Target')) fields.target = name;
   return fields;
-}
-
-export function replaceTopic(old: Deal['memory'], topic: string, text: string): Deal['memory'] {
-  const memory = [...old];
-  const index = memory.findIndex((entry) => entry.topic === topic);
-  if (index < 0) memory.push({ topic, text });
-  else memory[index] = { topic, text };
-  return memory;
-}
-
-/** Apply an agent's changed files to the topics present at write time (#1739). */
-export function applyMemoryChanges(before: Deal['memory'], changes: MemoryChange[]): Deal['memory'] {
-  let memory = before;
-  for (const { topic, text } of changes) {
-    memory = text === null
-      ? memory.filter((entry) => entry.topic !== topic)
-      : replaceTopic(memory, topic, text);
-  }
-  return memory;
 }
 
 export const ApplyAgentMemory = define({

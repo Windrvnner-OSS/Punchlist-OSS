@@ -38,6 +38,24 @@ describe('withMemoryDirectory', () => {
     expect(changes).toHaveLength(3);
   });
 
+  it('keeps acknowledged changes and the original error chain when the callback throws', async () => {
+    const cause = new Error('Connection closed');
+    const failure = new Error('Provider unavailable', { cause });
+    let directory = '';
+    const run = withMemoryDirectory(topics, async (tool, staged) => {
+      directory = staged;
+      await tool.create({ command: 'create', path: '/memories/risks', file_text: 'risk text' });
+      throw failure;
+    });
+
+    const thrown = await run.catch((error: unknown) => error);
+    expect((thrown as Error).cause).toBe(failure);
+    expect(thrown).toMatchObject({
+      agentMemory: { memory: [{ topic: 'risks', text: 'risk text' }] },
+    });
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+
   it('reports a renamed topic as a new topic and a deleted one', async () => {
     const { changes } = await withMemoryDirectory(topics, async (tool) => {
       await tool.rename({ command: 'rename', old_path: '/memories/timeline', new_path: '/memories/dates' });
