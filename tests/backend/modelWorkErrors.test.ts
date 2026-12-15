@@ -121,3 +121,13 @@ it('names the profile file when saving last seen is refused', () => {
     installErrorNotes(undefined);
   }
 });
+
+it('the signed-in name is exactly what the who-am-I call returned, spaces included', async () => {
+  const service = {
+    models: async () => ({ models: [{ id: 'm', name: 'M' }], default: 'm', fast: 'm', standard: 'm', thorough: 'm' }),
+    whoami: async () => ({ name: ' jdoe@example.com ' }),
+  } as unknown as ModelService;
+  const loaded = await nodeSession({ service, local: new Mem() }).load();
+  expectOk(loaded);
+  expect(loaded.value.user.name).toBe(' jdoe@example.com ');
+});
