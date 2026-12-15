@@ -14,8 +14,11 @@ import { bringIn } from '../../src/app/checklistImport';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { attachIntake } from '../../src/app/intakeFile';
 import { ok } from '../../src/domain/result';
+import type { ChecklistRewording } from '../../src/domain/checklistImport';
+import type { Page } from '../../src/domain/page';
 import type { ListItem } from '../../src/domain/checklist';
 import { make } from './dealKit';
+import { actionData, checklistHost, generalId } from './hostedChecklistFixture';
 
 // Real-disk or process tests: a loaded CI shard can pass vitest's 5 s default (docs/development.md).
 vi.setConfig(processDeadlines('testTimeout', 'hookTimeout'));
@@ -81,4 +84,71 @@ it('imports the original wording again from a model-read list without adding a s
   store.services.ai.readList = async () => ok({ lines: lines.map((_, at) => ({ n: at + 1, k: 'item' as const })) });
   const preview = await PreviewChecklistImport.run(store, { ...choices, text: lines.join('\n') });
   expect(await applyPreview(store, preview)).toEqual(before);
+});
+
+it('re-imports the same 2,000 rows with their 100 saved splits and no new model suggestions', async () => {
+  const proposals = Array.from({ length: ITEMS / 20 }, (_, index) => {
+    const at = index * 20;
+    return { at, parts: [`Agreement ${at} is signed.`, `Certificate ${at} is filed.`] };
+  });
+  const splits = new Map(proposals.map(({ at, parts }) => [at, parts]));
+  const title = 'Terms and Conditions';
+  const lines = Array.from({ length: ITEMS }, (_, at) => at === 1 ? title : original(at));
+  for (const { at } of proposals) lines[at] = `Agreement ${at} is signed and certificate ${at} is filed.`;
+  const { store, peer } = await checklistHost(1, lines);
+  const text = ['Legal', ...lines].join('\n');
+  store.services.ai.readList = async () => ok({
+    lines: [{ n: 1, k: 'section' }, ...lines.map((_, at) => ({ n: at + 2, k: 'item' as const }))],
+  });
+  const reword = vi.fn(async () => ok(proposals));
+  store.services.ai.reword = reword;
+  type PreviewPage = {
+    preview: string;
+    items: Page<ListItem>;
+    rewords: Page<ChecklistRewording & { earlier?: boolean }>;
+    useReword: Page<number>;
+  };
+  const preview = async (askReword: boolean) => {
+    const first = actionData<PreviewPage>(await peer.dispatch({
+      name: 'PreviewChecklistImport', input: { ...choices, text, askReword },
+    }));
+    const rewords = [...first.rewords.items];
+    const useReword = [...first.useReword.items];
+    for (let page = 2; page <= first.rewords.pages; page++) {
+      const next = actionData<PreviewPage>(await peer.dispatch({
+        name: 'PreviewChecklistImport', input: { previewHandle: first.preview, page },
+      }));
+      rewords.push(...next.rewords.items);
+      useReword.push(...next.useReword.items);
+    }
+    return { preview: first.preview, total: first.items.total, rewords, useReword };
+  };
+  const apply = async (previewHandle: string, useReword?: number[]) => actionData(await peer.dispatch({
+    name: 'ApplyChecklistImport', input: { previewHandle, useReword },
+  }));
+  const first = await preview(true);
+  expect(first.total).toBe(ITEMS);
+  expect(first.rewords).toEqual(proposals);
+  expect(first.useReword).toEqual([]);
+  const positions = proposals.map(({ at }) => at);
+  await apply(first.preview, positions);
+  const before = store.get();
+  const saved = before.firmList[generalId].items;
+  const ids = Object.keys(before.items);
+  expect(ids).toHaveLength(2100);
+  expect(saved).toEqual(lines.flatMap((text, at) => {
+    const group = { section: 'Legal', workstream: 'Legal' };
+    return splits.get(at)?.map((part) => ({ ...group, text: part, was: text })) ?? [{ ...group, text }];
+  }));
+  const again = await preview(false);
+  expect(again.total).toBe(ITEMS);
+  expect(again.rewords).toEqual(proposals.map((proposal) => ({ ...proposal, earlier: true })));
+  expect(again.useReword).toEqual(positions);
+  expect(reword).toHaveBeenCalledTimes(1);
+  expect(await apply(again.preview)).toMatchObject({ items: 0, undo: { handle: '' } });
+  const explicitEmpty = await preview(false);
+  expect(await apply(explicitEmpty.preview, [])).toMatchObject({ items: 0, undo: { handle: '' } });
+  expect(store.get().firmList[generalId].items).toEqual(saved);
+  expect(Object.keys(store.get().items)).toEqual(ids);
+  expect(store.get().ops).toEqual(before.ops);
 });

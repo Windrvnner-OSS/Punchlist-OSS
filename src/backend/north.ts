@@ -48,7 +48,7 @@ import { reportBusyResponse } from './modelGate';
 import { cutIfStopped } from './stopped';
 import { retryWaitFor } from './sleep';
 import type { Converter } from './convert';
-import { withStagedModelDocument } from './modelDocuments';
+import { withinFileLimit, withStagedModelDocument } from './modelDocuments';
 
 interface NorthOptions {
   /** the North instance, like https://north.example.com (control: models.address) */
@@ -165,7 +165,8 @@ async function waitForProcessing(
 /** The multipart body of an upload, with a file name North accepts. */
 async function uploadForm(file: NorthFile, convert?: Converter) {
   const { name, bytes } = await northSpreadsheet(file, convert);
-  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>]);
+  // Decision (limits.fileMB): judged on the bytes about to be sent.
+  const blob = new Blob([withinFileLimit(name, { bytes }).bytes as Uint8Array<ArrayBuffer>]);
   const form = new FormData();
   form.append('file', blob, latinName(name));
   return form;

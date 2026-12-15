@@ -24,17 +24,56 @@ describe('rewording a checklist being brought in', () => {
     expect(asked).toEqual([120, 120, 10]);
     expect(out.map((r) => [r.at, r.text])).toEqual([[1, 'Item 2 is in place, signed'], [121, 'Item 122 is in place, signed'], [241, 'Item 242 is in place, signed']]);
   });
-  it('asks for no splitting or "(if applicable)"; an item a reply gives only as "texts" is not reworded', async () => {
-    const joined = 'Wetlands delineation complete; any Section 404 permit in hand';
-    const reply = { items: [
-      { n: 1, texts: ['Wetlands delineation complete.', 'Section 404 permit in hand.'], why: 'two' },
-      { n: 2, text: 'Insurance is in place.', why: 'unclear' },
-    ] };
-    const s = setup((c) => (!isReword(c) ? {} : reply), {}, { shared: new Mem(), installId: 'pc' });
-    const out = val(await s.ai.reword!({ items: [joined, 'Insurance'] }));
-    expect(out).toEqual([{ at: 1, text: 'Insurance is in place.' }]);
+  it('asks for standalone conditions and accepts only valid split proposals', async () => {
+    const parts = ['  The agreement is signed. ', 'Insurance is in place.', 'The deposit is $100.'];
+    const s = setup((c) => {
+      if (!isReword(c)) return {};
+      return { items: [
+        { n: 2, parts },
+        { n: 3, parts: [] },
+        { n: 4, parts: ['Only one'] },
+        { n: 5, parts: ['Valid', '  '] },
+        { n: 6, parts: ['Valid', 42] },
+        { n: 7, parts: ['Valid', ` ${lines(c)[6]} `] },
+        { n: 8, text: 'Rewrite', parts },
+        { n: 9, texts: parts },
+        { n: 10, text: 'The report is complete.' },
+      ] };
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    const out = val(await s.ai.reword!({ items: items(240) }));
+    expect(out).toEqual([
+      { at: 1, parts }, { at: 9, text: 'The report is complete.' },
+      { at: 121, parts }, { at: 129, text: 'The report is complete.' },
+    ]);
     const prompt = s.calls.find(isReword)!.prompt;
-    expect(prompt).not.toMatch(/joins two conditions|if applicable|texts/);
+    expect(prompt).toMatch(/independent conditions joined by “and”/);
+    expect(prompt).toContain('stand alone');
+    expect(prompt).toContain('Keep its meaning exactly');
+    expect(prompt).toContain('keep every figure');
+    expect(prompt).toContain('"parts"');
+    expect(prompt).toContain('"text"');
+    expect(prompt).not.toMatch(/wetlands|section 404|if applicable/i);
+  });
+
+  it('uses the cell target for each completed split part in a cut reply', async () => {
+    const cut = `{"items":[{"n":1,"parts":["Valid","${'x'.repeat(40_000)}"]},{"n":2,"parts":["Ti`;
+    const s = setup((c) => (isReword(c) ? cut : {}), {}, { shared: new Mem(), installId: 'pc' });
+    expect(await s.ai.reword!({ items: items(2) })).toMatchObject({
+      ok: false, error: { kind: 'failed', cause: expect.stringContaining('over its length target') },
+    });
+  });
+
+  it('retries a split cut off before its last part', async () => {
+    const parts = ['The report is complete.', 'The report is signed.'];
+    const cut = '{"items":[{"n":1,"text":"First complete."},{"n":2,"parts":["The report is complete.","The rep';
+    const s = setup((c) => {
+      if (!isReword(c)) return {};
+      return lines(c).length === 2 ? cut : { items: [{ n: 1, parts }] };
+    }, {}, { shared: new Mem(), installId: 'pc' });
+    expect(val(await s.ai.reword!({ items: items(2) }))).toEqual([
+      { at: 0, text: 'First complete.' }, { at: 1, parts },
+    ]);
+    expect(s.calls.filter(isReword).map(lines)).toEqual([items(2), [items(2)[1]]]);
   });
   it('a reply that cannot be read fails the whole review, so nothing half-asked is shown', async () => {
     const s = setup((c) => (isReword(c) ? 'not JSON at all' : {}), {}, { shared: new Mem(), installId: 'pc' });
@@ -99,7 +138,7 @@ describe('model-written text is kept whole up to one Excel cell (#1104)', () => 
     const s = setup((c) => (isReword(c) ? (++n === 1 ? cutOff : second) : {}), {}, stand);
     const r = await s.ai.reword!({ items: ['Wetlands', 'Insurance', 'Title'] });
     const offered = r.ok ? r.value : [];
-    expect(offered.some((x) => x.text.length > 29_490)).toBe(false);             // never offered, cut or whole
+    expect(offered.some((x) => (x.text?.length ?? 0) > 29_490)).toBe(false);             // never offered, cut or whole
     expect(r.ok || r.error.kind === 'failed').toBe(true);                        // and if it fails, the person is told
   });
   it('keeps a 700-character reworded item whole', async () => {

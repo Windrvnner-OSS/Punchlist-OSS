@@ -277,7 +277,9 @@ describe.each(['flagged', 'silent'] as Mode[])('a reply cut off at the length li
       return { items: lines.flatMap((g, k) => (g % 4 === 1 ? [{ n: k + 1, text: `Reworded point ${g}, which must be signed and in force`, why: 'unclear' }] : [])) }; }, {}, { shared: new Mem(), installId: 'pc' });
     const cut = capped(s, 2000, mode, (p) => p.includes('Propose new wording'));
     const out = val(await s.ai.reword!({ items: Array.from({ length: 2400 }, (_, i) => `Item ${i + 1} is in place`) }));
-    expect(cut.n).toBeGreaterThan(0); expect(out.length).toBe(600); expect(out.every((x) => /in force$/.test(x.text))).toBe(true);
+    expect(cut.n).toBeGreaterThan(0);
+    expect(out).toHaveLength(600);
+    expect(out.every(({ text }) => text?.endsWith('in force'))).toBe(true);
     expect(out.map((x) => x.at)).toEqual(Array.from({ length: 600 }, (_, k) => k * 4));
   });
 

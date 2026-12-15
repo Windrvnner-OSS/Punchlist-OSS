@@ -154,6 +154,11 @@ A firm holds many checklist lists: one General list, and one list for each struc
 get items from the General list and from one matching list in each other layer, so from up to four lists. `edit deals`
 sets the matching names with `--product`, `--sector` and `--technology`.
 
+In a checklist preview, `rewords` shows the full ordered `parts` of a proposed split at the original zero-based
+item position. Take a proposed split with `--use-reword <position>`. `--remove` leaves out the whole source row.
+Both options use positions from the unexpanded preview. `useReword` lists saved proposals, which are taken again
+on re-import when the source row matches.
+
 If a checklist review request throws, the preview reports the first thrown failure. The review waits for the other
 requests and records their failures in the failure log.
 
@@ -208,9 +213,13 @@ refused. Read the topic again before you retry.
 - To retry a failure shown in `status --deal <deal>`, run `look up` again.
 - `look up` does not recheck the checklist. Run `check` for that.
 
-`check` checks the whole deal and returns the summary and `standing`, with every row from the deal's checklist read.
-A check that fails or is stopped returns no `standing`.
-If the rows cannot be read after a check finishes, `check` returns the read failure, as it does for chosen items.
+`check` checks the whole deal. On success it returns the summary and `standing`, with every row from the deal's
+checklist. If no PC has read a folder it could not open, or any items or findings remain unchecked, `check` reports
+“Not complete” and exits 1. The failure includes the summary as `summary`, `standing`, `unreadFolders` with folder IDs
+and paths, and `unchecked` item and finding counts. The work already recorded stays available. If the rows cannot be
+read as well, the failure still reports what was left out and carries the read failure as its cause.
+A stopped check returns `standing` when the rows can be read. If the rows cannot be read after a round finishes,
+`check` returns the read failure, as it does for chosen items.
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
