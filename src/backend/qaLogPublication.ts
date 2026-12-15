@@ -103,6 +103,20 @@ export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'b
   }
 }
 
+/**
+ * A save whose move of the live workbook was refused. Archive only if a peer displaced the checked bytes (a
+ * conflict). #2451: unchanged bytes another program holds (EBUSY) are busy, named by `busy` when a lock file names
+ * someone.
+ */
+export function refusedMove(
+  moved: 'refused' | 'busy', log: { at: string; hash: string }, fileArchive: (displaced: boolean) => unknown,
+  busy: () => LogSave | undefined,
+): LogSave {
+  if (!checkedLog(log.at, log.hash)) fileArchive(true);
+  else if (moved === 'busy') return busy() ?? { status: 'later', reason: 'busy' };
+  return { status: 'later', reason: 'conflict' };
+}
+
 export type CreatedCopy = { name: string; file: string; claim: fs.BigIntStats };
 
 /** #21: Claim a free name without replacing a file. A failed shared copy is never unlinked by name. */

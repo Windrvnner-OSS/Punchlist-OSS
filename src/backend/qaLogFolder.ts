@@ -12,7 +12,7 @@ import { cutToBytes } from './temporaryFile.mjs';
 import {
   asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, guardMovedLog,
   readLiveLog, removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
-  tidyArchivedAside, type CreatedCopy, type LogSave, type MovedLog,
+  tidyArchivedAside, type CreatedCopy, type LogSave, type MovedLog, refusedMove,
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { folderNow, RETAINED_EDIT_AGE } from './qaLogClock';
@@ -462,12 +462,7 @@ function saveMovedLog(
       const late = busy();
       if (late) return late;
       const moved = moveLiveLog(at, aside);
-      if (moved === 'refused' || moved === 'busy') {
-        // Archive only if a peer displaced the checked bytes. #2451: unchanged bytes another program holds are busy.
-        if (!checkedLog(at, hash)) fileArchive(true);
-        else if (moved === 'busy') return busy() ?? { status: 'later', reason: 'busy' };
-        return { status: 'later', reason: 'conflict' };
-      }
+      if (moved === 'refused' || moved === 'busy') return refusedMove(moved, log, fileArchive, busy);
       const copy = fileArchive(logHash(aside) !== hash);
       if (logHash(copy.file) !== hash) throw new Error('the archive copy differs');
       archive = copy;
