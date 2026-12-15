@@ -313,8 +313,9 @@ export interface DealProgress {
  */
 /**
  * Another PC working on a deal, as the person is told of it: the person signed in at it (`who`, as the model service's
- * whoami gives it, such as "jdoe") and the PC's own name (`pc`, its device id). `same` says another PC in the check,
- * this one included, has the same person name, so the device id is needed to tell them apart.
+ * whoami gives it, such as
+ * "jdoe@example.com") and the PC's own name (`pc`, its device id). `same` says another PC in the check, this one
+ * included, has the same person name, so the device id is needed to tell them apart.
  */
 export interface Someone { who?: string; pc: string; same: boolean }
 export interface CheckState {
