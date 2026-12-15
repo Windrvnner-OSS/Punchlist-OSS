@@ -14,7 +14,7 @@ export function officeOwnerName(bytes: Buffer): string | null {
   const padded = bytes[54] === SPACE && (bytes[52] !== 0 || bytes[53] !== 0);
   const lengthAt = padded ? 55 : 54;
   const units = bytes.readUInt16LE(lengthAt);
-  if (!inUnitRange(ansiLength) || !inUnitRange(units) || ansiLength !== units) return null;
+  if (!inUnitRange(ansiLength) || !inUnitRange(units)) return null;
   const nameAt = lengthAt + 2;
   if (bytes.length < nameAt + 2 * units) return null;
   return bytes.subarray(nameAt, nameAt + 2 * units).toString('utf16le');
@@ -26,7 +26,7 @@ function inUnitRange(units: number): boolean {
 
 /** Return the name as it is, or '' when it would not show safely: control or direction characters, broken Unicode. */
 export function safeName(name: string): string {
-  const control = /[\x00-\x1F\x7F-\x9F�‎‏‪-‮⁦-⁩]/u;
+  const control = /[\x00-\x1F\x7F-\x9F\uFFFD\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
   const broken = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
   return control.test(name) || broken.test(name) ? '' : name;
 }

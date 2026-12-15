@@ -108,10 +108,15 @@ describe('saving the log', () => {
     expect(ownerFile(excelOwner('1234')).by).toBe('1234');
     expect(ownerFile(excelOwner(' ab ')).by).toBe(' ab ');
   });
-  it('says in use with no name when the owner file cannot be read as one', () => {
+  it('reads the name from the UTF-16 copy when the ANSI length differs (a name Windows cannot spell in ANSI)', () => {
     const unequal = excelOwner('adöe');
     unequal[0] = 3;
-    expect(ownerFile(unequal).by).toBe('');
+    expect(ownerFile(unequal).by).toBe('adöe');
+  });
+  it('says in use with no name when the owner file cannot be read as one', () => {
+    const zeroAnsi = excelOwner('adöe');
+    zeroAnsi[0] = 0;
+    expect(ownerFile(zeroAnsi).by).toBe('');
     expect(ownerFile(excelOwner('adöe').subarray(0, 60)).by).toBe('');
     const cut = wordOwner('x'.repeat(52), 160);
     expect(ownerFile(cut).by).toBe('');
