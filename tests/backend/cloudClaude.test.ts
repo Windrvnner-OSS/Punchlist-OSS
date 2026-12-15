@@ -389,16 +389,22 @@ describe('cloud Claude structured replies', () => {
     expect(await sentConfig(bedrock, { efforts: { fast: 'low' } })).toEqual({ effort: 'low', format });
   });
 
-  it('omits the Vertex format on an unlisted model while keeping effort', async () => {
+  it('omits the Vertex format on a Claude older than 4.5 while keeping effort', async () => {
     expect(await sentConfig(vertex, { models, efforts: { fast: 'low' } })).toEqual({ format, effort: 'low' });
-    const other = { ...MODELS, fast: 'claude-haiku-4-5' };
-    expect(await sentConfig(vertex, { models: other, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
-    expect(await sentConfig(vertex, { models: other })).toBeUndefined();
+    const older = { ...MODELS, fast: 'claude-opus-4-1' };
+    expect(await sentConfig(vertex, { models: older, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
+    expect(await sentConfig(vertex, { models: older })).toBeUndefined();
   });
 
-  it.each(['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-opus-4-6'])(
-    'sends the format to Vertex for the listed model %s', async (fast) => {
+  it.each(['claude-haiku-4-5', 'claude-sonnet-4-5@20250929', 'claude-opus-4-7', 'claude-opus-5-5', 'claude-fable-5-2'])(
+    'sends the format to Vertex for %s, a Claude 4.5 or later', async (fast) => {
       expect(await sentConfig(vertex, { models: { ...MODELS, fast } })).toEqual({ format });
+    },
+  );
+
+  it.each(['claude-3-5-sonnet-v2@20241022', 'claude-opus-4-1', 'claude-sonnet-4'])(
+    'omits the format on Vertex for %s, older than 4.5', async (fast) => {
+      expect(await sentConfig(vertex, { models: { ...MODELS, fast } })).toBeUndefined();
     },
   );
 });

@@ -42,13 +42,21 @@ interface CloudClaudeOptions {
 const EFFORT_BETA = 'effort-2025-11-24';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
-// The models Vertex AI's structured-outputs page lists (the feature is also off until the organization allows it).
-const VERTEX_STRUCTURED_MODELS = new Set(['claude-opus-4-7', 'claude-sonnet-4-6', 'claude-opus-4-6']);
+/**
+ * Vertex AI's structured-outputs page: "supports structured outputs for all Anthropic Claude 4.5 and later models"
+ * (the feature is also off until the organization policy allows `structured_outputs`).
+ */
+function claudeFourFiveOrLater(model: string): boolean {
+  const version = /^claude-(?:[a-z]+-)?(\d+)-(\d+)(?:[@-]|$)/.exec(model);
+  if (!version) return false;
+  const [major, minor] = [Number(version[1]), Number(version[2])];
+  return major > 4 || (major === 4 && minor >= 5);
+}
 
 function cloudMessage(o: CloudClaudeOptions, input: Anthropic.MessageCreateParamsNonStreaming) {
   const { model, output_config, ...payload } = input;
-  // Bedrock's page lists no models; Vertex's page lists the three above, and only those get the format
-  const supportsFormat = o.route.provider === 'bedrock' || VERTEX_STRUCTURED_MODELS.has(model);
+  // Bedrock's page names no models (support varies by model card); Vertex's names Claude 4.5 and later
+  const supportsFormat = o.route.provider === 'bedrock' || claudeFourFiveOrLater(model);
   const { format, ...settings } = output_config ?? {};
   const effort = effortForModel(o.models, o.efforts, model);
   const outputConfig = {
