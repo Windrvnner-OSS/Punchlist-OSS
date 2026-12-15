@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { hostPathCaseKey } from './hostPath';
+import { inUseByAnotherProgram } from './qaLogInUse';
 import type { LogLater } from '../ports/qaLogs';
 import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
@@ -274,13 +275,14 @@ function lostOwnLock(identity: LockIdentity | undefined, claim: EditClaim | unde
 
 /**
  * #2451: The reason a save must stop, or undefined when it may go on. A lock file that is ours by `ownLock` is
- * exempt; any other is busy, and so is a lock file of the claim that is gone or no longer ours (`lostOwnLock`).
+ * exempt; any other is busy, and so is a lock file of the claim that is gone or no longer ours (`lostOwnLock`), and
+ * a workbook another program holds open (`inUseByAnotherProgram`). Only the write paths call this.
  */
 export function busyLogSave(
   folder: string, file: string, identity?: LockIdentity, claim?: EditClaim,
 ): Extract<LogLater, { reason: 'busy' }> | undefined {
   const lost = lostOwnLock(identity, claim);
   const by = whoHasOpen(folder, file, identity);
-  if (by === null && !lost) return undefined;
+  if (by === null && !lost && !inUseByAnotherProgram(path.join(folder, file))) return undefined;
   return { status: 'later', reason: 'busy', ...(by ? { by } : {}) };
 }
