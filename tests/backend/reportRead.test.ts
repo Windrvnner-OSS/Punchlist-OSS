@@ -232,7 +232,7 @@ it('only uses shown earlier-finding handles for still and dropped', async () => 
   expect(cites).toEqual([{ id: prior[0].finding, locs: ['p. 1'] }]);
 });
 
-it.each([true, false])('fits report citations to the workbook sent on a direct route: %s', async (direct) => {
+it.each([true, false])('places report citations when projecting workbook text: %s', async (direct) => {
   const report = doc(201, 'Independent Engineer Report.xlsx');
   const limit = control.limits.workbookCells;
   const grid = Array.from({ length: limit + 1 }, (_, index) => [`Missing consent for parcel ${index + 1}`]);
@@ -243,7 +243,8 @@ it.each([true, false])('fits report citations to the workbook sent on a direct r
   service.offered.standard = service.offered.fast;
   if (direct) Object.assign(service, { prepareWorkbook: directWorkbookReader(convert) });
   const upload = service.upload.bind(service);
-  service.upload = async (file) => upload({ ...file, ...await storable(file, convert, direct) });
+  const uploaded = vi.spyOn(service, 'upload');
+  if (direct) uploaded.mockImplementation(async (file) => upload({ ...file, ...await storable(file, convert) }));
   const reads: string[] = [];
   service.reports = (call) => {
     if (!call.prompt.includes('List every issue')) return JSON.stringify({ reports: [report.docId], unsure: [] });
@@ -275,9 +276,15 @@ it.each([true, false])('fits report citations to the workbook sent on a direct r
   await s.ai.settled();
   const findings = val(await s.repo.list('finding', 'd1'));
   expect(reads).toHaveLength(direct ? 4 : 1);
-  if (direct) expect(reads[3]).toContain('1: Additional consent');
-  expect(reads[0]).toContain(grid[limit - 1][0]);
-  expect(reads[0].includes(grid[limit][0])).toBe(!direct);
+  if (direct) {
+    expect(reads[0]).toContain(grid[limit - 1][0]);
+    expect(reads[0]).not.toContain(grid[limit][0]);
+    expect(reads[3]).toContain('1: Additional consent');
+  } else {
+    expect(uploaded).toHaveBeenCalledWith(expect.objectContaining({
+      name: `${report.docId}__${report.name}`, bytes,
+    }));
+  }
   const places = findings.flatMap(({ envelope }) => (envelope.data as Finding).sources.map(({ loc }) => loc));
   expect(places).toEqual([limit, limit + 1].map((row) => `Issues!A${row}`));
 });

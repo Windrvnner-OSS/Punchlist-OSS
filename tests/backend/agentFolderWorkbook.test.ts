@@ -42,7 +42,7 @@ function folderWorkbook(followUp: boolean, refusals = 0) {
   const service = Object.assign(svc, {
     prepareWorkbook: directWorkbookReader(convert),
     async upload(file: Parameters<typeof upload>[0]) {
-      return upload({ ...file, ...(await storable(file, convert, true)) });
+      return upload({ ...file, ...(await storable(file, convert)) });
     },
   });
   const { ai } = setup(() => ({}), { d1: [record] }, {
