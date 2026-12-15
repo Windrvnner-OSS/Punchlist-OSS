@@ -1136,5 +1136,17 @@
       "count": 1,
       "processReason": "28 s alone; over 60 s in a loaded CI shard (unit 9 run, 74 s file); main kept 900 s."
     }
+  ],
+  "tests/backend/affectsCaching.test.ts": [
+    {
+      "kind": "beforeAll",
+      "timeout": 30000,
+      "count": 1
+    },
+    {
+      "kind": "test",
+      "timeout": 30000,
+      "count": 3
+    }
   ]
 }
