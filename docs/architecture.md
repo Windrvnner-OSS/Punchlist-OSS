@@ -245,6 +245,7 @@ compacts a long chat itself: the Claude API, Bedrock and Claude on Google Cloud 
 Responses API through `compact_threshold` (`responsesCompaction.ts`). The edit rides on every request
 from the first turn, with the app's threshold for the model as its trigger (at most the input limit, and for
 Claude at least `LOWEST_TRIGGER`, the API's 50,000-token floor).
+The app keeps such a conversation until the input limit, so the service gets the request that makes it compact.
 Other services are sent the text in the prompt, shortened first when the chat does not fit
 `limits.compactAt` with the question and instructions: the fast model summarizes the older messages and the last
 `limits.chatKeepPercent` of the chat is kept as written (`chatSummary.ts`, `KeptConversation.planEarlier`). A server

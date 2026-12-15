@@ -170,7 +170,7 @@ export class KeptConversation {
     const { kit, question } = run;
     const { thread } = question;
     const was = kit.talk && thread?.model === question.model ? thread : undefined;
-    this.id = was && was.tokens < compactAt(question.model) ? was.id : undefined;
+    this.id = was && was.tokens < this.releaseAt(question.model) ? was.id : undefined;
     // #2275: a saved conversation this question does not carry on is finished with
     if (thread && thread.id !== this.id) kit.release?.(thread.id);
     this.count = new RequestCount(this.id ? was!.tokens : 0);
@@ -183,7 +183,7 @@ export class KeptConversation {
    * (`charsPerToken` characters each) and what is new since; in a new one, the whole prompt (#480)
    */
   held(turn: Turn, charsPerToken: number): number {
-    const kept = this.id && this.count.next(0) < this.compactAt(this.run.question.model);
+    const kept = this.id && this.count.next(0) < this.releaseAt(this.run.question.model);
     if (!kept) return (systemTokens(turn.system) + this.messageTokens(this.message(turn, true, ''))) * charsPerToken;
     const now = JSON.stringify(turn.files);
     return this.count.next(this.messageTokens(this.message(turn, false, now))) * charsPerToken;
@@ -242,7 +242,7 @@ export class KeptConversation {
     const { kit, question } = this.run;
     const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
     if (turn.compact) await this.fit(turn, system);
-    else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.release();
+    else if (this.id && this.count.next(0) >= this.releaseAt(question.model)) this.release();
     if (!this.id) await this.planEarlier(turn, system);
     const fresh = !this.id;
     const now = JSON.stringify(turn.files);
@@ -286,6 +286,14 @@ export class KeptConversation {
     return systemTokens(system) + this.messageTokens(this.message(fixed, true, ''));
   }
 
+  /**
+   * the size at which the app ends a kept conversation: a service that compacts on its own side is asked to compact
+   * at `compactAt` and keeps the conversation until the input limit, so it gets the request that makes it compact
+   */
+  private releaseAt(model: string): number {
+    return this.run.kit.serverCompaction ? this.inputLimit : this.compactAt(model);
+  }
+
   private get inputLimit(): number {
     const { kit, question } = this.run;
     return kit.inputLimit?.(question.model) ?? control.limits.inputTokens;
@@ -326,7 +334,7 @@ export class KeptConversation {
     if (!turn.compact) return;
     const { question, ledger } = this.run;
     const inputLimit = this.inputLimit;
-    const trigger = Math.min(this.compactAt(question.model), inputLimit);
+    const trigger = Math.min(this.releaseAt(question.model), inputLimit);
     const now = JSON.stringify(turn.files);
     if (this.id && this.count.next(this.messageTokens(this.message(turn, false, now))) < trigger) return;
     this.release();

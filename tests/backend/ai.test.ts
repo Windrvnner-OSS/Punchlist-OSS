@@ -879,18 +879,31 @@ describe('a kept conversation', () => {
     expect(s.turns[2].earlier).toBeUndefined();
   });
 
-  it('a service that compacts on its own side is sent the earlier chat as messages, not as prompt text', async () => {
+  it('a service that compacts on its own side keeps its conversation past the threshold and is asked to compact', async () => {
     const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
     const s = setup(citedSearchReply, undefined, more);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     const history = said(['What is the lock-up?']);
-    val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
-    expect(s.turns[2].earlier).toEqual(history);
+    const two = val(await s.ai.answer(ask('And the margin?', { history, thread: { ...one.thread!, tokens: 20_000 } })));
+    // the app does not end the conversation before the service has had the request that makes it compact
+    expect(two.thread!.id).toBe(one.thread!.id);
+    expect(s.svc.removed).toEqual([]);
+    expect(s.turns[2].earlier).toBeUndefined();
     expect(s.turns[2].compactAt).toBe(20_000);
     expect(s.turns[2].prompt).not.toContain('Earlier in this conversation:');
-    expect(s.turns[3].earlier).toBeUndefined();                       // the conversation keeps it: not sent again
-    expect(s.turns[3].compactAt).toBe(20_000);                        // but every request asks for compaction
     expect([...s.svc.files.values()].filter((f) => /^conversation-/.test(f.name))).toEqual([]);
+  });
+
+  it('a service that compacts on its own side is sent the earlier chat as messages in a new conversation', async () => {
+    const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    const history = said(['What is the lock-up?']);
+    val(await s.ai.answer(ask('And the margin?', { history })));
+    expect(s.turns[0].earlier).toEqual(history);
+    expect(s.turns[0].compactAt).toBe(20_000);
+    expect(s.turns[0].prompt).not.toContain('Earlier in this conversation:');
+    expect(s.turns[1].earlier).toBeUndefined();                       // the conversation keeps it: not sent again
+    expect(s.turns[1].compactAt).toBe(20_000);                        // but every request asks for compaction
   });
 
   it('a chat with no earlier messages asks a service that compacts itself to compact from its first turn', async () => {
