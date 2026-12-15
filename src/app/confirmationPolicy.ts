@@ -24,7 +24,7 @@ import { removable, removalImpact, RemoveIssuesList } from './commands/issuesLis
 import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
-import type { RoomMatch, RoomOverlap } from '../ports';
+import type { RoomMatch } from '../ports';
 import { overlapOfTwin, prepareTypedFolders } from './actions/scanDealFolder';
 import { likelyTwin, twinSimilarities } from './dupes';
 import { typedDeleteNameMatches } from './dealDeleteName';
@@ -44,7 +44,7 @@ type CreationInput = {
   name: string; counterparty?: string; product?: string; sector?: string; technology?: string;
 };
 
-function creationImpact(state: State, input: CreationInput, room?: RoomMatch, overlap?: RoomOverlap) {
+function creationImpact(state: State, input: CreationInput, room?: RoomMatch, overlap?: RoomMatch) {
   const twin = likelyTwin(state, input, room ? [room] : []);
   const deals = Object.values(state.deals).sort((first, second) => first.id.localeCompare(second.id));
   return {
@@ -66,7 +66,7 @@ function dealObservation(state: State, deal: Deal) {
 
 function prepareCreation(
   store: Store, input: z.output<typeof CreateDeal.input>, submissionId?: string, options?: GuardedOptions,
-  room?: RoomMatch, overlap?: RoomOverlap,
+  room?: RoomMatch, overlap?: RoomMatch,
 ) {
   return prepareGuardedCommand(store, {
     command: options?.quiet ? {

@@ -72,7 +72,7 @@ import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsRead, wordsIndexed } from './documentWordCoverage';
-import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { roomCache, shownFolder, ATTACHED } from './roomPath';
 import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import {
@@ -81,7 +81,7 @@ import {
 import { documentWorkFiles, previewPdf } from './documentWorkFiles';
 import { attachmentFiles } from './attachmentFiles';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
-import { roomOverlap, sameRoomAs, type RoomMatch, type RoomOverlap } from './sameRoom';
+import { newRoomFiles, roomOverlap, sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, needsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -1805,11 +1805,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       saveHashes(true);
       return ok(out.sort((a, b) => b.matched - a.matched));
     }),
-    /** How many of one deal's data-room documents these folders hold, by name and size (sameRoom.ts). */
-    roomOverlap: safe(async (paths: string[], dealId: string): Promise<Result<RoomOverlap>> => {
-      const files = await newRoomFiles(paths);
-      return ok(roomOverlap(dealId, files, [...records(dealId).values()].filter(onDeal(dealId))));
-    }),
+    roomOverlap: safe(async (paths: string[], dealId: string): Promise<Result<RoomMatch>> =>
+      ok(roomOverlap(dealId, await newRoomFiles(paths), [...records(dealId).values()].filter(onDeal(dealId))))),
     places: safe(async (dealId, docId) => {
       const { docs, sight } = both(dealId);
       const record = docs.get(docId);
@@ -1826,12 +1823,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     locateTop: safe(placements.locateTop),
     placeFolders: safe(placements.placeFolders),
   };
-  /** The folders' files as they are now, listed fresh, each with its path from the folder's own name. */
-  async function newRoomFiles(paths: string[]) {
-    const withRoom = async (p: string) =>
-      (await walk(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
-    return (await Promise.all(paths.filter(isDir).map(withRoom))).flat().filter((f) => !f.unreadable);
-  }
   /**
    * Whether `candidate` on this PC is the deal's `folder`: it opens, and the documents checked by content are the same. Taken
    * without a person (`shown` false), every document recorded there must be there too at the same place and size (a stat

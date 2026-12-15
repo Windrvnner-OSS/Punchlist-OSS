@@ -29,6 +29,7 @@ import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
 import { type TierEfforts, withEffort } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
+import { providerStopped } from './providerStopped';
 import { directWorkbookReader, storable } from './modelDocuments';
 import {
   billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction,
@@ -263,14 +264,13 @@ const oneShotRequest = (
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
 function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
   const reason = message.stop_reason;
+  const stoppedFor = (what: string, details?: unknown) =>
+    providerStopped(what, `stop_reason: ${reason}`, { details });
   // the Messages reference: on `refusal`, read `stop_details`; its category and explanation are kept
-  if (reason === 'refusal') {
-    const details = message.stop_details ? ` (${JSON.stringify(message.stop_details)})` : '';
-    throw new Error(`${SERVICE} declined to answer this${details}`);
-  }
-  if (reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`, text);
+  if (reason === 'refusal') throw new Error(stoppedFor(`${SERVICE} declined to answer this`, message.stop_details));
+  if (reason === 'max_tokens') throw cutOff(stoppedFor(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`), text);
   if (reason === 'model_context_window_exceeded') {
-    throw cutOff(`${SERVICE}'s reply was cut off at the context limit`, text);
+    throw cutOff(stoppedFor(`${SERVICE}'s reply was cut off at the context limit`), text);
   }
 }
 

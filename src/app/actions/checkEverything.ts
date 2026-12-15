@@ -88,12 +88,13 @@ async function stoppedWithRows(store: Store, input: { dealId: string; items?: st
 }
 
 /**
- * Decision: Report incomplete whole checks as failures after recording the work that finished. When the rows cannot
- * be read as well, the failure keeps both facts: what was left out, and the read failure as its cause.
+ * Decision: Report incomplete checks, whole or of chosen items, as failures after recording the work that finished.
+ * When the rows cannot be read as well, the failure keeps both facts: what was left out, and the read failure as its
+ * cause.
  */
-function checkResult(summary: CheckSummary, standing: Result<ChecklistRow[]>, items?: string[]) {
+function checkResult(summary: CheckSummary, standing: Result<ChecklistRow[]>) {
   const { unread, ...outcome } = summary;
-  const message = items ? undefined : incompleteCheckMessage(summary);
+  const message = incompleteCheckMessage(summary);
   if (!message) return standing.ok ? ok({ ...outcome, standing: standing.value }) : standing;
   return fail({
     kind: 'failed',
@@ -129,6 +130,6 @@ export const CheckEverything = defineAction({
     else store.recordCheckResult(input.dealId, result);
     if (!result.ok) return result;
     const standing = await rowsOf(store, input.dealId, input.items);
-    return checkResult(result.value, standing, input.items);
+    return checkResult(result.value, standing);
   },
 });
