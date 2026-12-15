@@ -342,6 +342,29 @@ describe('looking at an indexed deal’s folders again', () => {
     } finally { undo(); }
   }, 60000);
 
+  it('a folder no PC can open is unread even when a document read from it earlier is still known', async () => {
+    const root = tmp();
+    const vdr = path.join(root, 'vdr');
+    for (let index = 0; index < 20; index++) put(vdr, `0${index % 4} Section/Doc ${index}.csv`, csv(index));
+    const clean = path.join(vdr, '30 Clean team');
+    put(vdr, '30 Clean team/Doc 0.csv', csv('c0'));
+    let closed = false;
+    const undo = bar(() => (closed ? [clean] : []));
+    try {
+      const office = pc(root, { id: 'office' });
+      val(await office.docs.index('d1', [folder(vdr)]));
+      await office.docs.settled('d1');
+      expect(office.docs.unread!('d1')).toEqual([]);
+      closed = true;
+      val(await office.docs.freshen!('d1'));
+      await office.docs.settled('d1');
+      expect(office.docs.records('d1').some((record) => record.rel.startsWith('30 Clean team/'))).toBe(true);
+      expect(office.docs.unread!('d1').map((entry) => entry.path)).toEqual([clean]);
+    } finally {
+      undo();
+    }
+  }, 60000);
+
   it('a closed folder that is renamed is named by its new name only', async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); for (let i = 0; i < 20; i++) put(vdr, `0${i % 4} Section/Doc ${i}.csv`, csv(i));
     const a = path.join(vdr, '30 Clean team'), b = path.join(vdr, '30 Clean team (restricted)'); fs.mkdirSync(a);
