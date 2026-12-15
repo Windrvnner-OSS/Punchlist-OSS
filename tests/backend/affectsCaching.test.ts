@@ -1,12 +1,13 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from 'vitest';
+import { disk, memRepo, type Disk } from '../adapters/memRepo';
 import { claudeTestService } from './claudeTestService';
 import { openAiService } from '../../src/backend/openai';
 import type { StandInService } from '../../src/backend/service';
 import { fakeApi } from './claudeStandIn';
 import { fakeServer } from './openaiStandIn';
 import {
-  affectsShown, checkLines, deal, finding, isAffectsAsk, itemsIn, recordsIn, Mem, OK, setup, val,
+  affectsShown, checkLines, clock, deal, finding, isAffectsAsk, itemsIn, recordsIn, Mem, OK, setup, val,
   type Call,
 } from './reviewKit';
 import {
@@ -45,24 +46,42 @@ function screeningWire(svc: StandInService, cached: boolean): string[] {
   return wire;
 }
 
-/** the retry and cut-off tests need the screening protocol, not a 2,000-item checklist: reading one costs 1 s */
-const smallChecklist = items.slice(0, 100);
+type Folders = { shared: Mem; repoDisk: Disk };
 
-async function run(caches: boolean, count: number, affects = (call: Call, _attempt: number): unknown =>
-  ({ affected: [firstPair(call)] }), checklist = items) {
+/**
+ * One app over the 2,000-item checklist. Without `from` it settles the checklist and saves the findings; with `from`
+ * it starts again on a copy of those folders, so the 2,000-item first pass is not repeated.
+ */
+function start(affects: (call: Call, attempt: number) => unknown, from?: Folders) {
+  const shared = from?.shared.copy() ?? new Mem();
+  const repoDisk = from ? { shared: from.repoDisk.shared.copy(), local: from.repoDisk.local.copy() } : disk();
+  const repo = memRepo(clock, repoDisk);
   const result = setup((call) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) }),
     { d1: [base] }, {
-      shared: new Mem(), installId: 'pc', checklist: () => ({ broad: checklist, product: [], sector: [] }),
+      shared, installId: 'pc', repo,
+      checklist: () => ({ broad: items, product: [], sector: [] }),
       affects, verify: () => ({ stands: false }),
     });
-  const wire = screeningWire(result.svc, caches);
   result.svc.inputLimit = () => 200_000;
   result.svc.outputLimit = () => 48_000;
+  return { result, shared, repoDisk };
+}
+
+/** The deal after its first pass and its 105 findings: the starting point every affects test copies. */
+async function settledDeal(): Promise<Folders> {
+  const { result, shared, repoDisk } = start(() => ({ affected: [] }));
   await deal(result.repo);
   val(await result.ai.firstPass('d1'));
   for (const [index, id] of findings.entries()) {
     await finding(result.repo, id, findingTitle(index));
   }
+  return { shared, repoDisk };
+}
+
+async function run(caches: boolean, count: number, affects = (call: Call, _attempt: number): unknown =>
+  ({ affected: [firstPair(call)] })) {
+  const { result } = start(affects, await settled);
+  const wire = screeningWire(result.svc, caches);
   result.recs.d1.push(...arrivals.slice(0, count));
   const pass = val(await result.ai.firstPass('d1'));
   const calls = result.svc.calls.filter(isAffectsAsk);
@@ -70,8 +89,20 @@ async function run(caches: boolean, count: number, affects = (call: Call, _attem
   return { calls, wire, pass, usage };
 }
 
+/** every checklist item the screening prompts of these calls list, so a test cannot quietly screen a shorter list */
+const itemsScreened = (calls: { shared?: string }[]) => {
+  const shown = calls.flatMap((call) => affectsShown({ prompt: call.shared ?? '' }).items);
+  return [...new Set(shown)].sort();
+};
+const allItems = items.map((item) => item.id).sort();
+
+let settled: Promise<Folders>;
 let cached: Awaited<ReturnType<typeof run>>;
-beforeAll(async () => { cached = await run(true, 1_000); });
+beforeAll(async () => {
+  settled = settledDeal();
+  await settled;
+  cached = await run(true, 1_000);
+});
 
 it('puts 1,000 documents in 20 affects calls', () => {
   expect(cached.calls).toHaveLength(20);
@@ -131,7 +162,8 @@ it('keeps the target lists separate from the 100 arrivals and counts both in usa
 
 it('keeps the shared prefix intact when retrying an unknown id', async () => {
   const { calls, pass } = await run(true, 1, (call, attempt) =>
-    ({ affected: [attempt === 1 ? `unknown ${arrivals[0].docId}` : firstPair(call)] }), smallChecklist);
+    ({ affected: [attempt === 1 ? `unknown ${arrivals[0].docId}` : firstPair(call)] }));
+  expect(itemsScreened(calls)).toEqual(allItems);
   expect(calls[0].shared).toContain(findings[0]);
   expect(calls[1].shared).toBe(calls[0].shared);
   expect(calls[1].prompt).toContain('unknown');
@@ -142,8 +174,8 @@ it('keeps whole pairs from a cut-off reply and asks for the rest', async () => {
   const entry = (id: string) => JSON.stringify(`${id} ${arrivals[0].docId}`);
   const { calls, pass } = await run(true, 1, (call, attempt) => attempt === 1
     ? `{"affected": [${entry(findings[0])}, ${entry(findings[1])}, "f_`
-    : { affected: call.shared?.includes(findings[2]) ? [`${findings[2]} ${arrivals[0].docId}`] : [] },
-  smallChecklist);
+    : { affected: call.shared?.includes(findings[2]) ? [`${findings[2]} ${arrivals[0].docId}`] : [] });
+  expect(itemsScreened(calls)).toEqual(allItems);
   expect(calls[0].shared).toContain(findings[0]);
   expect(calls.slice(1).some((call) => call.shared?.includes(findings[2]))).toBe(true);
   expect(pass.marked.sort()).toEqual(findings.slice(0, 3));
