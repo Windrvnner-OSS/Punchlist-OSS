@@ -227,8 +227,9 @@ that finds documents pays it again), `retrying` (the service is away; each folde
   `declined` until a lookup or a check runs.
 - A first index, and `scan docs`, run it at once. Documents the folder watch finds (`timings.folderCheck`) run it
   once a later poll finds nothing more to index.
-- When the host starts, every ready deal that is not declined runs it, so a run the app was closed in the middle of is
-  finished. A deal whose run was declined stays off until a lookup or a check runs.
+- When the host starts, every ready deal that is open and not declined runs it, so a run the app was closed in the
+  middle of is finished; an owe that waits for a quiet poll still waits. A deal whose run was declined stays off until
+  a lookup, a check or a later run that finds documents.
 - The lookup runs once per deal (`keyInfoAt`); a failed lookup, or a lookup that read no document from a room that
   has some, keeps the check from running. A deal with no documents or no checklist waits.
 - A failed step is tried again at the next round, up to `limits.aiRetries` more times, then rests until the next

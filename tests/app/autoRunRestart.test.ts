@@ -49,6 +49,16 @@ describe('a host start', () => {
     expect(d.record()).toMatchObject({ owed: false, declinedAt: expect.any(String) });
   });
 
+  it('still pays an owe an earlier undeclined run left, and that payment clears the decline', async () => {
+    const d = await owingDeal({}, 'now');
+    recordDecline(d.store, d.dealId);
+    const stop = watchAutoRun(d.store);
+    await vi.waitFor(() => expect(d.calls).toEqual(['lookup', 'pass']));
+    stop();
+    expect(d.record().owed).toBe(false);
+    expect(d.record().declinedAt).toBeUndefined();
+  });
+
   it('pays nothing for a closed deal', async () => {
     const d = await settledDeal();
     await d.store.dispatch(EditDeal, { dealId: d.dealId, group: 'closed' });
