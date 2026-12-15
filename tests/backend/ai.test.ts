@@ -994,13 +994,13 @@ describe('a kept conversation', () => {
   });
 
   describe('a chat too long for the model is summarized by the fast model', () => {
-    const isSummary = (c: Call) => !!c.system?.includes('Summarize the supplied conversation');
-    const longChat = () => said(Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility?`));
+    const isSummary = (c: Call) => !!c.system?.includes('checkpointing a conversation');
+    const longChat = () => said(Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility? ${'Clause detail about the facility. '.repeat(12)}`));
     const script = (c: Call, n: number) =>
       isSummary(c) ? { summary: `Earlier talk, part ${n}.` } : citedSearchReply(c);
 
     it('sends a summary of the older messages and the recent share as written', async () => {
-      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
       const history = longChat();
       val(await s.ai.answer(ask('And the last one?', { history })));
       const summaries = s.calls.filter(isSummary);
@@ -1015,7 +1015,7 @@ describe('a kept conversation', () => {
 
     it('fails the turn with the model named when the summary cannot be made', async () => {
       const broken = (c: Call) => isSummary(c) ? 'not json' : citedSearchReply(c);
-      const s = setup(broken, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const s = setup(broken, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
       const result = await s.ai.answer(ask('And the last one?', { history: longChat() }));
       expect(result.ok).toBe(false);
       expect(JSON.stringify(result)).toContain('Cannot summarize the earlier conversation with fast');
@@ -1023,11 +1023,11 @@ describe('a kept conversation', () => {
     });
 
     it('counts the question with the chat, so a chat that fits alone is summarized when they do not', async () => {
-      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
       const mid = said(Array.from({ length: 150 }, (_v, i) => `Question number ${i + 1} about the facility?`));
       val(await s.ai.answer(ask('A short question?', { history: mid })));
       expect(s.calls.filter(isSummary)).toHaveLength(0);
-      const big = `${'The lenders step in when the facility defaults and the sponsor does not cure it. '.repeat(700)}?`;
+      const big = `${'The lenders step in when the facility defaults and the sponsor does not cure it. '.repeat(3500)}?`;
       val(await s.ai.answer(ask(big, { history: mid })));
       expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
     });
@@ -1035,30 +1035,30 @@ describe('a kept conversation', () => {
     describe('the summary is kept as a checkpoint, as Open WebUI keeps its own', () => {
       const withIds = (chat: ReturnType<typeof longChat>) => chat.map((m, i) => ({ ...m, id: `m${i}` }));
       const midChat = () => longChat().slice(0, 1000);
-      const setupLong = () => setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const setupLong = () => setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
 
-      it('comes back with the answer, naming the first message kept as written', async () => {
+      it('comes back with the answer, covering the whole earlier chat up to the question asked', async () => {
         const s = setupLong();
-        const answered = val(await s.ai.answer(ask('And the last one?', { history: withIds(midChat()) })));
-        expect(answered.summary?.text).toBe('Earlier talk, part 1.');
-        const kept = s.turns[0].prompt.match(/Person: Question number (\d+) about/)![1];
-        expect(answered.summary?.upTo).toBe(`m${(Number(kept) - 1) * 2}`);
+        const answered = val(await s.ai.answer(ask('And the last one?', { history: withIds(midChat()), asked: 'now' })));
+        expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\.$/);
+        expect(answered.summary?.upTo).toBe('now');
       });
 
       it('is used by the next question with no new summary call while the chat fits', async () => {
         const s = setupLong();
         const history = withIds(midChat());
-        const first = val(await s.ai.answer(ask('And the last one?', { history })));
+        const first = val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
         const calls = s.calls.filter(isSummary).length;
         const more = [
           ...history,
-          { role: 'me' as const, text: 'One more?', id: 'x1' },
+          { role: 'me' as const, text: 'And the last one?', id: 'now' },
           { role: 'ai' as const, text: 'Yes.', id: 'x2' },
+          { role: 'me' as const, text: 'One more?', id: 'x1' },
         ];
         const second = val(await s.ai.answer(ask('And then?', { history: more, summary: first.summary })));
         expect(s.calls.filter(isSummary)).toHaveLength(calls);
         const prompt = s.turns.at(-2)!.prompt;
-        expect(prompt).toContain('Earlier talk, part 1.');
+        expect(prompt).toContain(first.summary!.text);
         expect(prompt).not.toContain('Question number 1 about the facility?');
         expect(second.summary).toEqual(first.summary);
       });
@@ -1066,12 +1066,15 @@ describe('a kept conversation', () => {
       it('is folded into the next summary, which moves the checkpoint on', async () => {
         const s = setupLong();
         const history = withIds(midChat());
-        const first = val(await s.ai.answer(ask('And the last one?', { history })));
-        const grown = [...history, ...withIds(midChat()).map((m, i) => ({ ...m, id: `g${i}` }))];
-        const second = val(await s.ai.answer(ask('And then?', { history: grown, summary: first.summary })));
+        const first = val(await s.ai.answer(ask('And the last one?', { history, asked: 'now' })));
+        const grown = [
+          ...history, { role: 'me' as const, text: 'And the last one?', id: 'now' },
+          ...withIds(midChat()).map((m, i) => ({ ...m, id: `g${i}` })),
+        ];
+        const second = val(await s.ai.answer(ask('And then?', { history: grown, summary: first.summary, asked: 'next' })));
         const folded = s.calls.filter(isSummary).at(-1)!;
-        expect(folded.prompt).toContain('Earlier talk, part 1.');
-        expect(second.summary?.text).toMatch(/^Earlier talk, part \d+\.$/);
+        expect(folded.prompt).toContain(first.summary!.text);
+        expect(second.summary?.text).toMatch(/^Earlier talk, part \d+\./);
         expect(second.summary?.upTo).not.toBe(first.summary?.upTo);
       });
 
@@ -1085,46 +1088,48 @@ describe('a kept conversation', () => {
     });
 
     it('summarizes again, folding the summary in, when the share kept as written is itself too large', async () => {
-      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
       const clause = 'Clause detail about the facility. '.repeat(60);
       const wide = said(Array.from({ length: 1000 }, (_, i) => `${clause}${i}?`));
       const history = wide.map((m, i) => ({ ...m, id: `w${i}` }));
       const answered = val(await s.ai.answer(ask('And the last one?', { history, asked: 'w-now' })));
       expect(s.calls.filter(isSummary).length).toBeGreaterThan(1);
       expect(s.turns[0].prompt).toContain('Summary of the earlier conversation:\n');
-      expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\.$/);
+      expect(answered.summary?.text).toMatch(/^Earlier talk, part \d+\./);
     });
 
     it('keeps a checkpoint on the question when the whole earlier chat was summarized', async () => {
-      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
-      const huge = `${'The lenders step in when the facility defaults. '.repeat(1200)}?`;
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
+      const huge = `${'The lenders step in when the facility defaults. '.repeat(6000)}?`;
       const history = [
         { role: 'me' as const, text: huge, id: 'q1' },
         { role: 'ai' as const, text: 'Noted.', id: 'a1' },
       ];
       const answered = val(await s.ai.answer(ask('And then?', { history, asked: 'q2' })));
-      expect(answered.summary).toEqual({ text: 'Earlier talk, part 1.', upTo: 'q2' });
+      expect(answered.summary?.upTo).toBe('q2');
+      expect(answered.summary?.text).toContain('Earlier talk, part 1.');
     });
 
     it('sends a short chat as it is, with no summary call', async () => {
-      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000 });
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000 });
       val(await s.ai.answer(ask('And the last one?', { history: said(['One?', 'Two?']) })));
       expect(s.calls.filter(isSummary)).toHaveLength(0);
     });
 
     it('summarizes first for a service that compacts itself when the chat would not fit its input', async () => {
-      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' });
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000, compaction: 'server' });
       s.svc.inputLimit = () => 30_000;
       val(await s.ai.answer(ask('And the last one?', { history: longChat() })));
       // the limit also bounds the summary's own input, so the older messages are summarized in parts
       expect(s.calls.filter(isSummary).length).toBeGreaterThan(0);
-      expect(s.turns[0].earlier![0].text).toContain('Summary of the earlier conversation:');
+      expect(s.turns[0].earlier!.some((m) => m.text.includes('Summary of the earlier conversation:'))).toBe(true);
       expect(s.turns[0].earlier!.length).toBeLessThan(2000);
     });
 
     it('sends the whole chat to a service that compacts itself when it fits', async () => {
-      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' });
-      val(await s.ai.answer(ask('And the last one?', { history: longChat() })));
+      const s = setup(script, undefined, { talks: true, turn: twoTurns, compactAt: 60_000, compaction: 'server' });
+      const plain = said(Array.from({ length: 1000 }, (_, i) => `Question number ${i + 1} about the facility?`));
+      val(await s.ai.answer(ask('And the last one?', { history: plain })));
       expect(s.calls.filter(isSummary)).toHaveLength(0);
       expect(s.turns[0].earlier).toHaveLength(2000);
     });

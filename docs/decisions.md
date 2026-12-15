@@ -429,10 +429,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   a model that does not take it shows its provider's error unchanged. Any other service (gateways to
   open-source servers, chat completions, the ChatGPT account route, North) is
   sent them as text, and a chat that does not fit `limits.compactAt` with the question and instructions is cut to a
-  summary of its older requests made by the fast model, followed by the most recent `limits.chatKeepPercent` of its
-  messages as written. A summary that cannot be made fails the answer. The summary is saved on the answer as a
-  checkpoint and folded into the next one, and a service that compacts itself is also sent a summary first when the
-  chat passes `limits.compactShare` of its input limit. The full chat stays
+  summary of it all made by the fast model, after the person's own most recent messages, as written, up to
+  `limits.chatKeepTokens` (as Codex compacts). A summary that cannot be made fails the answer. The summary is
+  saved on the answer as a checkpoint and applied to the next question, and a service that compacts itself is also
+  sent a summary first when the chat passes `limits.compactShare` of its input limit. The full chat stays
   saved, and the model can always search it, as written, with the `chat` target of the search tool.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
@@ -682,7 +682,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `chatKeepPercent`, `titleWords`, `pagesCounted`). Layout sizes
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `chatKeepTokens`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits, and timers that only poll stay
   in the code.
   - What is kept: `limits.meaningCacheBytes` and `limits.meaningCacheDocumentBytes` budget cached document vectors

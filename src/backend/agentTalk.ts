@@ -21,7 +21,7 @@ import type { Entry } from './agentLedger';
 import { withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 import { answerHistory } from './fencedPrompts';
-import { SUMMARY_LABEL, checkpointAt, splitEarlier, summarizeOlder, withCheckpoint } from './chatSummary';
+import { checkpointAt, summarizeOlder, summarized, withCheckpoint } from './chatSummary';
 import type { ChatSummary } from '../ports';
 
 /**
@@ -42,7 +42,7 @@ export function earlierContextBytes(
 ): number {
   const earlier = question.earlier && withCheckpoint(question.earlier, question.summary);
   const bytes = Buffer.byteLength(earlierText(kit, { earlier }));
-  return bytes > limit ? Math.floor((limit * control.limits.chatKeepPercent) / 100) : bytes;
+  return bytes > limit ? control.limits.chatKeepTokens * control.limits.charsPerToken : bytes;
 }
 
 export function conversationTools(
@@ -228,8 +228,8 @@ export class KeptConversation {
   }
 
   /**
-   * A chat too long to send is cut to a summary of its older messages (fast model) and its recent share as written,
-   * once per run; the full chat stays saved. A service that compacts on its own side is sent the whole chat unless it
+   * A chat too long to send is cut to a summary of it all (fast model) after the person's own recent messages as
+   * written, as Codex does; the full chat stays saved. A service that compacts on its own side is sent the whole chat unless it
    * would not fit the input at all.
    */
   async planEarlier(turn: Turn, system: string): Promise<void> {
@@ -246,27 +246,17 @@ export class KeptConversation {
       ? Math.min((this.inputLimit * control.limits.compactShare) / 100, this.inputLimit - others)
       : this.compactAt(question.model) - others;
     const fits = (entries: Earlier) => estimateTokens(answerHistory(entries)) <= room;
+    // Codex summarizes the whole chat, its earlier summary among it, and sends the person's recent messages with the
+    // summary; it does not check the result again, and neither does this: a request still too large is refused below
     let current = base;
     let text: string | undefined;
-    // Open WebUI folds the summary into the next one when the share it keeps still does not fit; here, in one go
-    while (!fits(current)) {
-      // a lone summary that still does not fit is summarized again, for as long as that makes it shorter
-      const lone = text !== undefined && current.length === 1;
-      const before = text?.length ?? 0;
-      const split = splitEarlier(current, control.limits.chatKeepPercent);
-      // when only the summary would be folded, or nothing, the share kept as written is what does not fit: fold all
-      const all = lone || split.older.length <= (text ? 1 : 0);
-      const older = all ? current : split.older;
-      const recent = all ? [] : split.recent;
-      const folded = await summarizeOlder(kit, older);
-      if (lone && folded.length >= before) break;
-      text = folded;
-      current = [{ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` }, ...recent];
+    if (!fits(base)) {
+      text = await summarizeOlder(kit, base);
+      current = summarized(base, text);
     }
     this.planned = current;
-    // the checkpoint is the first message kept as written, or the question when the whole earlier chat is summarized
-    const upTo = current[1]?.id ?? question.asked;
-    if (text && upTo) this.made = { text, upTo };
+    // the summary covers the whole earlier chat, up to the question being asked
+    if (text && question.asked) this.made = { text, upTo: question.asked };
   }
 
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */

@@ -1,8 +1,10 @@
 /**
  * The app's own summary of a long chat, for a service that does not compact conversations itself. It follows the way
- * Open WebUI compacts a chat (backend/open_webui/utils/context_compaction.py): once the chat passes a token threshold,
- * the older messages become one summary and the last share is sent as it was written, cut before a message of the
- * person's. The full chat stays saved; only what the model is sent is shorter.
+ * Codex compacts a conversation (`run_compact_task_inner_impl` and `build_compacted_history` in
+ * codex-rs/core/src/compact.rs): once the chat is too long, the model summarizes the whole of it, and what is sent
+ * instead is the person's own most recent messages, as written, followed by that summary. The summary is kept on the
+ * answer as a checkpoint, as Open WebUI keeps its own (backend/open_webui/utils/context_compaction.py). The full chat
+ * stays saved; only what the model is sent is shorter.
  */
 import { chained } from '../domain/errors';
 import { control } from '../control';
@@ -18,9 +20,11 @@ import type { Earlier } from './service';
 /** how a summary is introduced to the model, in the prompt and as the first message sent to a service that compacts */
 export const SUMMARY_LABEL = 'Summary of the earlier conversation:';
 
-const SYSTEM = 'Summarize the supplied conversation between a person and an assistant. Keep what the person asked and '
-  + 'still wants, decisions and preferences they stated, facts the assistant established, and questions still open. '
-  + 'Use only identifiers in the supplied text. Return a JSON object with a nonempty summary string.';
+const SYSTEM = 'You are checkpointing a conversation between a person and an assistant, so that another model can '
+  + 'carry it on. Write a handoff summary of all of it: progress so far and decisions made, what the person asked and '
+  + 'still wants, their stated preferences and constraints, what remains to be done, and any facts or references '
+  + 'needed to continue. Be concise and structured. Use only identifiers in the supplied text. '
+  + 'Return a JSON object with a nonempty summary string.';
 
 const systemTokens = () => estimateTokens(withDataRule({ prompt: '', system: SYSTEM }).system);
 
@@ -29,29 +33,41 @@ export function checkpointAt(earlier: Earlier, summary: ChatSummary | undefined)
   return summary ? earlier.findIndex((message) => message.id === summary.upTo) : -1;
 }
 
+/** the summary as the chat carries it: the model's earlier-reply role, so a service fences it as data */
+const summaryMessage = (text: string): Earlier[number] => ({ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` });
+
 /**
- * The chat with its kept summary in place of the messages before the checkpoint (Open WebUI applies its latest
- * checkpoint before it measures a request); a checkpoint whose message is no longer in the chat is left out.
+ * The person's most recent messages that fit `maxTokens`, as written and in order, and none of the replies. Codex
+ * keeps these with its summary (`build_compacted_history` in codex-rs/core/src/compact.rs): newest first until the
+ * budget is spent. A message that does not fit ends the walk; the summary covers it and the saved chat keeps it.
+ */
+export function keptUserMessages(earlier: Earlier, maxTokens: number): Earlier {
+  const kept: Earlier = [];
+  let left = maxTokens;
+  for (const message of [...earlier].reverse()) {
+    if (message.role !== 'me') continue;
+    const tokens = estimateTokens(message.text);
+    if (tokens > left) break;
+    kept.push(message);
+    left -= tokens;
+  }
+  return kept.reverse();
+}
+
+/** what a summary of the whole `earlier` chat leaves to send: the person's recent messages, then the summary */
+export function summarized(earlier: Earlier, text: string): Earlier {
+  return [...keptUserMessages(earlier, control.limits.chatKeepTokens), summaryMessage(text)];
+}
+
+/**
+ * The chat with its kept summary in place of the messages before the checkpoint: the person's recent messages from
+ * before it, the summary, then the chat from the checkpoint on (Codex's layout). A checkpoint whose message is no
+ * longer in the chat is left out.
  */
 export function withCheckpoint(earlier: Earlier, summary: ChatSummary | undefined): Earlier {
   const at = checkpointAt(earlier, summary);
   if (!summary || at < 0) return earlier;
-  return [{ role: 'ai', text: `${SUMMARY_LABEL}\n${summary.text}` }, ...earlier.slice(at)];
-}
-
-/**
- * Keep the last `keepPercent` of the chat (at least two messages) as written and summarize what is before it, but cut
- * only before a message of the person's, so that no exchange is torn apart. This is Open WebUI's rule
- * (`_find_compaction_boundary` in backend/open_webui/utils/context_compaction.py); a later message of the person's
- * than the share starts at is still a valid cut, and so is the place before the new question.
- */
-export function splitEarlier(earlier: Earlier, keepPercent: number): { older: Earlier; recent: Earlier } {
-  const keep = Math.max(2, Math.floor((earlier.length * keepPercent) / 100));
-  const wanted = Math.max(1, earlier.length - keep);
-  // the person's next message, the new question, also starts an exchange, so one earlier exchange can be cut off
-  const starts = [...earlier.flatMap((message, i) => (i > 0 && message.role === 'me' ? [i] : [])), earlier.length];
-  const cut = [...starts].reverse().find((i) => i <= Math.max(wanted, starts[0] ?? 0)) ?? 0;
-  return { older: earlier.slice(0, cut), recent: earlier.slice(cut) };
+  return [...summarized(earlier.slice(0, at), summary.text), ...earlier.slice(at)];
 }
 
 /** the fast model's summary of `older`; a summary it does not give fails the turn, with the model named */

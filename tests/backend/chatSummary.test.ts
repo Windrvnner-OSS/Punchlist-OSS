@@ -2,7 +2,8 @@
 // The app's own summary of a long chat, for the routes whose service has no compaction of its own: the older
 // messages are summarized by the fast model, the recent share is kept as written.
 import { describe, it, expect } from 'vitest';
-import { splitEarlier, summarizeOlder, SUMMARY_LABEL } from '../../src/backend/chatSummary';
+import { keptUserMessages, summarizeOlder, SUMMARY_LABEL, withCheckpoint } from '../../src/backend/chatSummary';
+import { estimateTokens } from '../../src/backend/agentBudget';
 import type { AgentKit } from '../../src/backend/agentKit';
 import type { Earlier } from '../../src/backend/service';
 
@@ -12,30 +13,36 @@ const chat = (pairs: number): Earlier => Array.from({ length: pairs }, (_, i) =>
   { role: 'ai' as const, text: `Answer ${i + 1}.` },
 ]).flat();
 
-describe('splitEarlier', () => {
-  it('keeps the last share as written, cut before one of the person’s messages, and loses nothing', () => {
+describe('keptUserMessages', () => {
+  it('keeps the person’s most recent messages that fit the budget, as written and in order, and none of the replies', () => {
     const earlier = chat(1_000);
-    const { older, recent } = splitEarlier(earlier, 40);
-    expect([...older, ...recent]).toEqual(earlier);
-    expect(recent.length).toBe(800);
-    expect(recent[0].role).toBe('me');
+    const kept = keptUserMessages(earlier, 100);
+    expect(kept.length).toBeGreaterThan(5);
+    expect(kept.every((message) => message.role === 'me')).toBe(true);
+    expect(kept.at(-1)).toEqual({ role: 'me', text: 'Question 1000?' });
+    expect(kept.map((message) => message.text)).toEqual(
+      earlier.filter((message) => kept.includes(message)).map((message) => message.text),
+    );
+    expect(estimateTokens(kept.map((message) => message.text).join(''))).toBeLessThanOrEqual(100);
   });
 
-  it('keeps at least the last two messages', () => {
-    const { recent } = splitEarlier(chat(3), 10);
-    expect(recent.length).toBeGreaterThanOrEqual(2);
-    expect(recent[0].role).toBe('me');
+  it('stops at a message that does not fit, rather than skipping it for an older one', () => {
+    const earlier: Earlier = [
+      { role: 'me', text: 'old?' }, { role: 'me', text: 'x'.repeat(4_000) }, { role: 'me', text: 'new?' },
+    ];
+    expect(keptUserMessages(earlier, 100)).toEqual([{ role: 'me', text: 'new?' }]);
   });
+});
 
-  it('cuts at the person’s first later message even when it lies inside the share to keep', () => {
-    const earlier = [...chat(1), { role: 'me' as const, text: 'And then?' }];
-    const { older, recent } = splitEarlier(earlier, 40);
-    expect(older).toEqual(chat(1));
-    expect(recent).toEqual([{ role: 'me', text: 'And then?' }]);
-  });
-
-  it('cuts before the new question when the chat is one exchange, as Open WebUI does', () => {
-    expect(splitEarlier(chat(1), 40)).toEqual({ older: chat(1), recent: [] });
+describe('withCheckpoint', () => {
+  it('puts the person’s recent messages before the checkpoint, then the summary, then the chat from the checkpoint', () => {
+    const earlier = chat(10).map((message, i) => ({ ...message, id: `m${i}` }));
+    const placed = withCheckpoint(earlier, { text: 'Before.', upTo: 'm16' });
+    const summary = { role: 'ai', text: `${SUMMARY_LABEL}\nBefore.` };
+    const at = placed.findIndex((message) => message.text.startsWith(SUMMARY_LABEL));
+    expect(placed[at]).toEqual(summary);
+    expect(placed.slice(0, at).every((message) => message.role === 'me' && Number(message.id!.slice(1)) < 16)).toBe(true);
+    expect(placed.slice(at + 1)).toEqual(earlier.slice(16));
   });
 });
 

@@ -25,8 +25,8 @@ describe('earlierContextBytes', () => {
     const short = chat.slice(0, 4);
     expect(earlierContextBytes({}, { earlier: short }, limit)).toBe(Buffer.byteLength(answerHistory(short)));
   });
-  it('counts a chat that will be summarized only as the share kept as written, so search pages stay full', () => {
+  it('counts a chat that will be summarized only as the person’s recent messages kept as written, so search pages stay full', () => {
     const bytes = earlierContextBytes({}, { earlier: chat }, 40_000);
-    expect(bytes).toBe(Math.floor((40_000 * control.limits.chatKeepPercent) / 100));
+    expect(bytes).toBe(control.limits.chatKeepTokens * control.limits.charsPerToken);
   });
 });

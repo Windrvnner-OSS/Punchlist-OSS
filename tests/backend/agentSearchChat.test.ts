@@ -41,7 +41,7 @@ function setup(turn: (c: Call, n: number) => unknown, options: Partial<AiOptions
   const turns: Call[] = [];
   const svc = new StandInService(async (c) => {
     const call = c as Call;
-    if (call.system?.includes('Summarize the supplied conversation')) {
+    if (call.system?.includes('checkpointing a conversation')) {
       return JSON.stringify({ summary: 'Earlier talk.' });
     }
     return JSON.stringify(isTurn(call) ? (turns.push(call), turn(call, turns.length)) : { text: '', sources: [] });
