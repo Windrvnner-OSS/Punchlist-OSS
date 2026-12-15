@@ -52,8 +52,8 @@ export function folderIsAbsent(folder: string): boolean {
 }
 
 /**
- * Whether a closed folder named in a reading is not in the data room now (#2474): the deal folder `top` is on this PC
- * and the folder is not in it. A deal folder that is not on this PC says nothing, so nothing is dropped then.
+ * Whether a closed folder named in a reading is not in the data room now (#2474): the deal folder `top` is on this
+ * PC and the folder is not in it. A deal folder that is not on this PC says nothing, so nothing is dropped then.
  */
 export function closedFolderAbsent(top: string, rel: string): boolean {
   const at = insideRoot(top, rel);

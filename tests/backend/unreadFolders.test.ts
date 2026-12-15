@@ -167,7 +167,7 @@ it('a closed folder missing from a deal folder this PC has is not listed', () =>
   expect(docs.unread!('d1').map(({ path }) => path)).toEqual([path.join(room, 'Present')]);
 });
 
-it('a closed folder this PC may not stat stays listed, and a peer that opened it still covers it', () => {
+it('a closed folder this PC may not stat stays listed, and a peer that opened it clears it', () => {
   const root = tmp();
   const { docs } = pc(root, 'office');
   const room = path.join(root, 'vdr');
