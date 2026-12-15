@@ -999,7 +999,7 @@
       "kind": "test",
       "timeout": 240000,
       "count": 1,
-      "processReason": "Drafting the 1,980 remaining questions on a real disk took 49 s on Linux and 62 to 82 s on passing Windows runs. It took over 119 s in run 49559765089, past the old 120 s deadline (#2444). Same allowance as the Draft All resume proof."
+      "processReason": "Drafting 2,356 questions took 62 to 82 s on Windows and 119 s in a failing run (#2444)."
     }
   ],
   "tests/host/failureLogWiring.test.ts": [
