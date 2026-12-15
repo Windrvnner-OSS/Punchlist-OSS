@@ -10,7 +10,7 @@ import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, forgetCompared, healOwn } from './ownFile';
 import {
-  markOf, marksOf, matchesMarks, readLines, sameMark,
+  markOf, marksOf, matchesMarks, readJournalFile, readLines, sameMark,
   type JournalSnapshot, type Mark, type MeasuredFolder, type ReplayLine,
 } from './documentJournalLines';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
@@ -183,16 +183,18 @@ function applyObservation(journal: Journal, line: DocLine) {
 
 function replay(
   shared: Pick<Folder, 'read'>, { files, marks }: JournalSnapshot, dealId: string,
-  ownNames: string[], rejected: Set<string>,
+  ownNames: string[], previous: JournalCache | undefined,
 ): JournalCache {
-  const { lines, own, rejected: current, complete } = readLines(shared, files, dealId, ownNames, rejected, marks);
+  const { lines, ...result } = readLines(
+    shared, files, dealId, ownNames, previous?.rejected ?? new Set(), marks, previous?.completeReads,
+  );
   const journal: Journal = {
     docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
-    rejectedLines: current.size, lastFamilyOrder: -Infinity, applied: 0,
+    rejectedLines: result.rejected.size, lastFamilyOrder: -Infinity, applied: 0,
     familyOutcomes: new Map(), familyScores: new Map(), familyScoreModels: new Map(), words: new Map(),
   };
   for (const entry of lines) applyReplayLine(journal, entry);
-  return { journal, rejected: current, own, complete, marks };
+  return { journal, ...result, marks };
 }
 
 function applyReplayLine(journal: Journal, entry: ReplayLine) {
@@ -329,8 +331,9 @@ function pendingFiles(cached: JournalCache) {
 function confirmPending(shared: Pick<Folder, 'read'>, cached: JournalCache): boolean {
   const pending = pendingFiles(cached);
   for (const [name, file] of pending) {
-    const text = shared.read(name);
+    const text = readJournalFile(shared, name);
     if (text === null || sha256(text) !== file.hash.copy().digest('hex')) return false;
+    cached.completeReads.set(name, text);
   }
   for (const [, file] of pending) {
     for (const entry of file.pending) applyReplayLine(cached.journal, entry);
@@ -407,7 +410,7 @@ function replayWords(
 ): JournalCache {
   const source = marksOf(folder, files);
   if (previous && canReuse(previous, source)) return previous;
-  return replay(folder, source, dealId, [], previous?.rejected ?? new Set());
+  return replay(folder, source, dealId, [], previous);
 }
 
 function nextHeader(pc: string, at: string, replayed: number) {
@@ -438,7 +441,7 @@ export function documentJournal({ shared: folder, local, installId, clock, isPur
   }
 
   function replayScope(dealId: string, source: JournalSnapshot, previous: JournalCache | undefined) {
-    return replay(shared, source, dealId, [mine(dealId), familyFile(dealId)], previous?.rejected ?? new Set());
+    return replay(shared, source, dealId, [mine(dealId), familyFile(dealId)], previous);
   }
 
   function load(dealId: string, forAppend: boolean): JournalCache {

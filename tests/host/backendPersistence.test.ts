@@ -288,35 +288,51 @@ it.each(['freshen', 'index pass'] as const)('uses delivered words at the start o
   }
 }, processTimeout);
 
-it('checks a word journal delivered during an index pass at the next pass', async () => {
+it('uses word coverage delivered during an index pass at the next pass', async () => {
   const root = tmp();
-  const backend = backendAt(root);
-  const store = storeOn(backend);
+  const office = backendAt(root, 'office');
+  const laptop = backendAt(root, 'laptop');
+  const store = storeOn(office);
   await store.boot();
   const room = writeRoom(root);
   expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [dealFolder(room)] }));
   const [dealId] = Object.keys(store.get().deals);
-  await indexRoom(backend, dealId, room);
+  await storeOn(laptop).boot();
+  await indexRoom(office, dealId, room);
+  await indexRoom(laptop, dealId, room);
 
   const shared = path.join(root, 'shared');
-  const own = path.join(shared, `words-${backend.installId}-${dealId}-1.jsonl`);
-  const peer = path.join(shared, `words-peer-${dealId}-1.jsonl`);
+  const original = path.join(shared, `words-${office.installId}-${dealId}-1.jsonl`);
+  const offline = original + '.offline';
+  const delivered = path.join(shared, `words-peer-${dealId}-1.jsonl`);
+  const own = path.join(shared, `words-${laptop.installId}-${dealId}-1.jsonl`);
+  expect(fs.existsSync(own)).toBe(false);
+  fs.renameSync(original, offline);
+  fs.renameSync(room, room + '-offline');
+  expect(resultValue(await laptop.docs.freshen!(dealId))).toBe('same');
+  fs.renameSync(room + '-offline', room);
   const readdir = fs.promises.readdir;
   const listing = vi.spyOn(fs.promises, 'readdir').mockImplementation((directory, options) => {
-    if (directory === room) fs.copyFileSync(own, peer);
-    return readdir(directory, options);
+    if (directory !== room) return readdir(directory, options);
+    fs.copyFileSync(offline, delivered);
+    // Leave the room unavailable for this pass so it cannot build its own coverage.
+    return Promise.resolve([]);
   });
   const stats = vi.spyOn(fs, 'statSync');
+  const reads = vi.spyOn(fs, 'createReadStream');
   try {
-    await indexRoom(backend, dealId, room);
-    expect(fs.existsSync(peer)).toBe(true);
-    expect(stats.mock.calls.some(([file]) => file === peer)).toBe(false);
+    await indexRoom(laptop, dealId, room);
+    expect(fs.existsSync(delivered)).toBe(true);
+    expect(stats.mock.calls.some(([file]) => file === delivered)).toBe(false);
+    expect(fs.existsSync(own)).toBe(false);
     listing.mockRestore();
-    await indexRoom(backend, dealId, room);
-    expect(stats.mock.calls.some(([file, options]) => file === peer && options?.bigint)).toBe(true);
+    await indexRoom(laptop, dealId, room);
+    expect(reads.mock.calls.filter(([file]) => String(file).startsWith(room + path.sep))).toEqual([]);
+    expect(fs.existsSync(own)).toBe(false);
   } finally {
     listing.mockRestore();
     stats.mockRestore();
+    reads.mockRestore();
   }
 }, processTimeout);
 

@@ -1,13 +1,13 @@
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
 import path from 'node:path';
-import { workerData } from 'node:worker_threads';
+import { parentPort, workerData } from 'node:worker_threads';
 import { pathToFileURL } from 'node:url';
 import { chained } from '../../src/domain/errors';
 
 const standIn = `
   import { appendFileSync } from 'node:fs';
-  import { workerData } from 'node:worker_threads';
+  import { parentPort, workerData } from 'node:worker_threads';
   export const env = {};
   function encode(text) {
     if (workerData.passages && text.startsWith('The signed credit agreement')) {
@@ -89,5 +89,12 @@ fs.linkSync = (source, target) => {
   if (faultAt === 'publish' && path.dirname(String(target)) === sharedPath) throw fault('publish', 'EEXIST');
   originalLink(source, target);
 };
+
+// Register before the request handler so the worker exits with adoption still pending.
+if (workerData.stopOnAdopt) {
+  parentPort!.on('message', ({ request }) => {
+    if (request.kind === 'adopt') process.exit(1);
+  });
+}
 
 await import(pathToFileURL(workerPath).href);

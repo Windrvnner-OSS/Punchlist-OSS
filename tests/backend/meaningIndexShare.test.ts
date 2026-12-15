@@ -402,11 +402,22 @@ it('adopts a repaired pack on the next pass when the first adoption opens a repl
   changed[100] ^= 0xff;
   fs.writeFileSync(pack, changed);
 
+  const listedVersion = fs.statSync(pack, { bigint: true });
   const reader = pc('reader-before-replacement');
   expect(await reader.index.missing(dealId, sample, 1)).toEqual(sample);
   fs.renameSync(good, pack);
   expect(await reader.index.adopt(dealId, sample, 1)).toEqual([]);
   await reader.index.endPass(1);
-  expect(await reader.index.adopt(dealId, sample, 2)).toEqual(sample);
+  // Make the next listing report the cached version, so only explicit eviction reloads the footer.
+  const stat = vi.spyOn(fs, 'fstatSync').mockReturnValueOnce(listedVersion);
+  const read = vi.spyOn(fs, 'readSync');
+  await reader.index.missing(dealId, [], 2);
+  expect(read.mock.calls.some(([, , , length, position]: ReadArgs) => (
+    length === 8 && position === Number(listedVersion.size) - 8
+  ))).toBe(true);
+  stat.mockRestore();
+  read.mockRestore();
+  await reader.index.endPass(2);
+  expect(await reader.index.adopt(dealId, sample, 3)).toEqual(sample);
   expect(reader.encode).not.toHaveBeenCalled();
 });

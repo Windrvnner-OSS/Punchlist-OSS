@@ -53,6 +53,7 @@ export function matchesMarks(previous: Map<string, Mark> | undefined, current: M
 export function readLines(
   shared: Pick<Folder, 'read'>, names: readonly string[], dealId: string, ownNames: string[],
   alreadyNoted: Set<string>, marks: ReadonlyMap<string, { size: number }>,
+  lastRead?: ReadonlyMap<string, string>,
 ) {
   const seen: LineReplay = {
     lines: [], rejected: new Set(), valid: new Set(), invalid: new Map(), alreadyNoted,
@@ -63,6 +64,7 @@ export function readLines(
   };
   const own = new Map(ownNames.map((name): [string, OwnFile] =>
     [name, { complete: true, hash: createHash('sha256'), pending: [] }]));
+  const completeReads = new Map<string, string>();
   let complete = true;
   for (const name of names) {
     const mark = marks.get(name);
@@ -70,21 +72,25 @@ export function readLines(
     const whole = text !== null && (text === '' || text.endsWith('\n'))
       && Buffer.byteLength(text) === mark?.size;
     if (!whole) complete = false;
-    if (text === null) continue;
-    const kind = name.startsWith('docs-') ? 'docs' : name.startsWith('words-') ? 'words' : 'families';
-    const source = kind + ':' + (patterns[kind].exec(name)?.[1] ?? name);
+    // Remember only complete reads of files still in the listing (#2466).
+    const remembered = whole ? text : lastRead?.get(name);
+    if (typeof remembered === 'string') completeReads.set(name, remembered);
     const file = own.get(name);
     if (file) {
       file.complete = whole;
-      file.hash.update(text);
+      if (text !== null) file.hash.update(text);
     }
-    readFileLines(text, name, source, seen, kind);
+    const replayText = text ?? remembered;
+    if (typeof replayText !== 'string') continue;
+    const kind = name.startsWith('docs-') ? 'docs' : name.startsWith('words-') ? 'words' : 'families';
+    const source = kind + ':' + (patterns[kind].exec(name)?.[1] ?? name);
+    readFileLines(replayText, name, source, seen, kind);
   }
   const lines = seen.lines.sort((first, second) => compareLines(first.line, second.line));
-  return { lines, rejected: seen.rejected, own, complete };
+  return { lines, rejected: seen.rejected, own, complete, completeReads };
 }
 
-function readJournalFile(shared: Pick<Folder, 'read'>, name: string): string | null {
+export function readJournalFile(shared: Pick<Folder, 'read'>, name: string): string | null {
   try {
     return shared.read(name);
   } catch (error) {

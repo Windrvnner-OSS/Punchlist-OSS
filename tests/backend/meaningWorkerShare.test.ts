@@ -39,17 +39,16 @@ afterAll(async () => {
 
 async function usingWorker<T>(
   name: string, folder: string, use: (search: MeaningSearch, notes: ErrorNote[]) => Promise<T>, faultAt?: string,
-  spawned?: (worker: Worker) => void,
 ) {
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
-  const spawn = (options: MeaningWorkerOptions) => {
-    const worker = new Worker(fixture, {
-      workerData: { ...options, faultAt, passages: passageLog(name), listings: path.join(root, name + '-list.txt') },
-    });
-    spawned?.(worker);
-    return worker;
-  };
+  let starts = 0;
+  const spawn = (options: MeaningWorkerOptions) => new Worker(fixture, {
+    workerData: {
+      ...options, faultAt, stopOnAdopt: faultAt === 'restart' && starts++ === 0,
+      passages: passageLog(name), listings: path.join(root, name + '-list.txt'),
+    },
+  });
   const settings = { meaningSearch: true, meaningModel: 'small' } as const;
   const search = hostMeaning(path.join(root, name), settings, program, spawn, folder)!;
   try {
@@ -261,20 +260,30 @@ test('the next worker pass finds a pack delivered after an empty missing check',
 });
 
 
+test('ending a worker pass releases its listing snapshot', async () => {
+  const shared = path.join(root, 'released-pass');
+  await mkdir(shared);
+  await usingWorker('released-pass-reader', shared, async (search) => {
+    expect(await search.missing(deal, docs, 1)).toEqual(docs);
+    await search.endPass(1);
+    await usingWorker('released-pass-publisher', shared, index);
+    expect(await search.adopt(deal, docs, 1)).toEqual(docs);
+    await search.endPass(1);
+  });
+});
+
 test('a replacement worker lists afresh when adopting for an open pass', async () => {
   const shared = path.join(root, 'replacement-pass');
   await mkdir(shared);
   const reader = 'replacement-reader';
-  let worker: Worker | undefined;
   await trackPassages(reader);
   await usingWorker(reader, shared, async (search) => {
     expect(await search.missing(deal, docs, 1)).toEqual(docs);
     await usingWorker('replacement-publisher', shared, index);
-    await worker!.terminate();
     expect(await search.adopt(deal, docs, 1)).toEqual(docs);
-    expect(typeof search.endPass).toBe('function');
     await search.endPass(1);
-  }, undefined, (spawned) => { worker = spawned; });
+  }, 'restart');
+  expect(await readFile(path.join(root, reader + '-list.txt'), 'utf8')).toBe('list\n'.repeat(2));
   expect(await readFile(passageLog(reader), 'utf8')).toBe('');
 });
 

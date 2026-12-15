@@ -162,7 +162,8 @@ it.each(['metadata', 'read'])('loads healthy sightings and family scores during 
   if (fault === 'read') {
     recovered = false;
     shared.append(docsFile(deal, 'peer'), sightings('peer', [target], 3));
-    expect(journal.read(deal).docs.size).toBe(100);
+    expect(journal.read(deal).docs.size).toBe(200);
+    expect(journal.read(deal).familyScores.size).toBe(200);
     for (const name of shared.list()) shared.remove(name);
     expect(journal.read(deal).docs.size).toBe(0);
   }
@@ -186,4 +187,42 @@ it('sweeps a late pack for a confirmed deletion while incomplete replay preserve
   const journal = documentJournal({ shared, local, clock, installId: 'reader' });
   await keeper.trim(journal.goneFromEveryScope);
   expect(remove).toHaveBeenCalledTimes(0);
+});
+
+it('preserves word coverage during a search through an unreadable journal', async () => {
+  const { root, shared, local, options } = fixture();
+  const { keeper, remove } = await providerCopies(local);
+  const peer = documentJournal({ shared, local: nodeFolder(path.join(root, 'peer')), installId: 'peer', clock });
+  const sighting = docsFile(deal, 'peer');
+  const words = `words-peer-${deal}-1.jsonl`;
+  let blocked = false;
+  const journal = documentJournal({ ...options, shared: {
+    ...shared,
+    read(name) {
+      if (blocked && (name === words || name === sighting)) denied();
+      return shared.read(name);
+    },
+  } });
+  const publisher = wordIndex(peer);
+  const reader = wordIndex(journal);
+  const pages = countWords('Permit schedule.');
+  const [original, delivered] = ids;
+  for (const id of ids.slice(2)) publisher.add(deal, id, pages);
+  publisher.add(deal, original, pages);
+  reader.built(deal);
+  expect(reader.has(deal, original)).toBe(true);
+  publisher.add(deal, delivered, pages);
+  shared.write(sighting, sightings('peer', [target], 3));
+  blocked = true;
+  reader.score(deal, new Set(['permit']), ids.map((docId) => ({ docId, named: new Set<string>() })));
+  expect(reader.has(deal, original)).toBe(true);
+  expect(reader.has(deal, delivered)).toBe(false);
+  await keeper.trim(journal.goneFromEveryScope);
+  expect(remove).not.toHaveBeenCalled();
+  blocked = false;
+  reader.built(deal);
+  expect(reader.has(deal, delivered)).toBe(true);
+  shared.remove(words);
+  reader.built(deal);
+  expect(reader.has(deal, original)).toBe(false);
 });
