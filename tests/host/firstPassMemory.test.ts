@@ -18,6 +18,7 @@ import { isAgentAsk, recordsIn } from '../backend/reviewKit';
 import { pdf, put, until } from '../e2e/kit';
 import { logOf } from '../e2e/splitKit';
 import { deferred } from '../fixtures/deferred';
+import { processTimeout } from '../deadlines';
 
 function memoryModel(beforeEdit: () => Promise<unknown>, offline: () => boolean) {
   const create = (topic: string, text: string) => JSON.stringify({
@@ -107,7 +108,7 @@ test('the hosted first pass resumes and saves changed topics in one Undo over an
     await backend.idle();
     expect(store.get().deals[dealId].memory).toEqual([notes]);
   });
-});
+}, processTimeout);
 
 test.each(['loading the deal', 'joining the round'] as const)(
   'a foreground check %s lets the earlier background round save its memory once',

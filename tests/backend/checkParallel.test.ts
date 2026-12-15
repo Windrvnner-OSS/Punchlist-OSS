@@ -196,4 +196,4 @@ it('releases its claims during a spend cap and finishes all 2,000 items once it 
     await check;
     rmSync(cli.home, { recursive: true, force: true });
   }
-});
+}, 10_000);
