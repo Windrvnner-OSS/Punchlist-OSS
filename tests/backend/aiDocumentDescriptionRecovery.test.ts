@@ -18,7 +18,8 @@ it('reads a description loosely and retries after a watcher tick if the service 
   expect(fa.summary).toBe(' A senior credit agreement. ');
   expect(fa.keywords!.slice(0, 3)).toEqual(['lock-up', 'covenant', 'k0']);
   expect(fa.keywords).toHaveLength(42);
-  expect(s.describeCalls[0].prompt).toContain('Include the other words people use for the same things');
+  // #1587: synonyms and abbreviations come from the shared library, never from each document
+  expect(s.describeCalls[0].prompt).not.toMatch(/words people use for the same things|defined abbreviations/);
   let down = true;
   const describe = () => {
     if (down) throw Object.assign(new Error('offline'), { code: 'unreachable' });

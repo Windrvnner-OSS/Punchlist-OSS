@@ -712,8 +712,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - "Read" means given to the model in a check that came to a result.
 - Built-in synonyms (`lists.synonyms`) expand a search. They are on by default and `search.builtInSynonyms`
   switches them off (#1587).
-- Search uses the description's keywords, which include defined abbreviations and their expanded forms when
-  supplied by the model. The description keeps every search term the model gives (#1587).
+- Search uses the description's keywords. The model is not asked for a document's defined terms, abbreviations or
+  synonyms: the shared library (`lists.synonyms`) supplies them at search time. The description keeps
+  every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Decision: The earliest waiting description retry wakes each deal. Recovery includes already attempted

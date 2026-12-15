@@ -2,6 +2,7 @@
 import { revisions } from './comparisonFixture';
 import { expect, it } from 'vitest';
 import { isFirstTurn } from './aiKit';
+import { describeFields } from '../../src/backend/workbookDispatch';
 import { clock, keepLines, pc, tmp } from './docsKit';
 import {
   affectedAs, affectsShown, deal, doc, itemsIn, OK, sentNames, setup, val,
@@ -51,7 +52,7 @@ it('keeps a stated version and date with page and quote from the description rep
   expect(recs.d1[0]).toMatchObject({ summary, keywords, stated: { version, date } });
   expect(describeCalls[0].prompt).toContain('"version"');
   expect(describeCalls[0].prompt).toContain('"date"');
-  expect(describeCalls[0].prompt).toMatch(/defined abbreviations and their expanded forms/);
+  expect(describeCalls[0].prompt).not.toMatch(/defined abbreviations|words people use for the same things/);
 
   const root = tmp();
   keepLines(root, recs.d1.map((record) => ({
@@ -91,7 +92,7 @@ it('does the same through the batched description path', async () => {
   const shape = prompt?.split('Reply as JSON').at(-1);
   expect(shape).toContain('"version"');
   expect(shape).toContain('"date"');
-  expect(prompt).toMatch(/defined abbreviations and their expanded forms/);
+  expect(prompt).not.toMatch(/defined abbreviations|words people use for the same things/);
 });
 
 it('makes no extra model call for a document that is read anyway', async () => {
@@ -132,4 +133,11 @@ it('queues the unread drafts of a listed family', async () => {
   expect(recs.d1.slice(0, 2).every((record) => !!record.summary)).toBe(true);
   expect(recs.d1[2].summary).toBeUndefined();
   expect(fixture.describeCalls).toHaveLength(2);
+});
+
+it('asks every description path (workbook included) only for keywords, never defined terms or synonyms (#1587)', () => {
+  // the workbook, standalone and attached-impact prompts all take their field list from describeFields
+  const fields = describeFields();
+  expect(fields).toContain('"keywords": the terms someone would search for to find it.');
+  expect(fields).not.toMatch(/defined|abbreviation|words people use for the same things/);
 });

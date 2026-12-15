@@ -817,8 +817,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   `blacklines.ts` uses the clean later draft as a reading dependency when present and records verified
   comparison-only backing separately. The [provenance rules](blackline-provenance-design.md) cover source gates,
   pending PDFs, missing sources and report treatment.
-- **Search covers indexed documents.** Search uses the document's description keywords as evidence, including
-  any defined abbreviations and their long forms. The built-in synonym library expands queries unless
+- **Search covers indexed documents.** Search uses the document's description keywords as evidence. The model is
+  not asked for per-document defined terms or synonyms. The built-in synonym library expands queries unless
   `search.builtInSynonyms` is off. Names and paths are searchable but do not supply new synonyms.
 - **Descriptions are queued when documents are read or their family is listed.** The existing description
   stores the model's exact quotes and pages for the version and date written inside the document when present.
