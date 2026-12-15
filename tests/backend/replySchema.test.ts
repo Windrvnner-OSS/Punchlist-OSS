@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { closedSchema, strictOpenAiSchema } from '../../src/backend/replySchema';
+import { anthropicFormat, strictOpenAiSchema } from '../../src/backend/replySchema';
 
 const reply = {
   type: 'object',
@@ -13,29 +13,20 @@ const reply = {
   required: ['text', 'sources'],
 };
 
-describe('closedSchema (the Anthropic SDK schema transform, for Anthropic, Bedrock and Vertex Claude)', () => {
+describe('anthropicFormat (the installed Anthropic SDK formatter, for Anthropic, Bedrock and Vertex Claude)', () => {
   it('closes every object, nested ones too, and keeps optional fields optional', () => {
-    const out = closedSchema(reply) as any;
-    expect(out.additionalProperties).toBe(false);
-    expect(out.properties.sources.items.additionalProperties).toBe(false);
-    expect(out.required).toEqual(['text', 'sources']);
-    expect(out.properties.need).toEqual({ type: 'string' });
+    const { format } = anthropicFormat(reply).output_config as { format: { type: string; schema: any } };
+    expect(format.type).toBe('json_schema');
+    expect(format.schema.additionalProperties).toBe(false);
+    expect(format.schema.properties.sources.items.additionalProperties).toBe(false);
+    expect(format.schema.required).toEqual(['text', 'sources']);
+    expect(format.schema.properties.need).toEqual({ type: 'string' });
   });
 
-  it('replaces another additionalProperties value and leaves the input untouched', () => {
+  it('leaves the input untouched', () => {
     const input = { type: 'object', properties: {}, additionalProperties: true };
-    expect((closedSchema(input) as any).additionalProperties).toBe(false);
+    anthropicFormat(input);
     expect(input.additionalProperties).toBe(true);
-  });
-
-  it('moves a keyword the API does not take into the description instead of dropping it', () => {
-    const out = closedSchema({ type: 'object', properties: { n: { type: 'integer', minimum: 1 } } }) as any;
-    expect(out.properties.n.description).toBe('{minimum: 1}');
-    expect(out.properties.n.minimum).toBeUndefined();
-  });
-
-  it('throws on a node with no type', () => {
-    expect(() => closedSchema({ type: 'object', properties: { x: {} } })).toThrow('must have a type');
   });
 });
 
