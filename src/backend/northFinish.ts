@@ -41,7 +41,7 @@ export function lengthCutOff(
   return cutOff(withoutSecrets(said, secrets), text);
 }
 
-/** the fields of North's HTTP error body (`NorthErrorResponse`) beyond its code and message, as the reference names them */
+/** the fields of North's HTTP error body (`NorthErrorResponse`) beyond its code and message, as named there */
 export interface NorthErrorFields {
   error_type?: string;
   request_id?: string;

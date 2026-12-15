@@ -38,7 +38,9 @@ import { noted } from '../ports/errorNotes';
 import { conversationMissing, dropOneOffConversation, type ConversationCalls } from './northConversations';
 import { classify, ModelError } from './modelError';
 import { limitsOf } from './limits';
-import { lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields } from './northFinish';
+import {
+  lengthCutOff, northErrorFields, requireFinished, type NorthChatError, type NorthErrorFields,
+} from './northFinish';
 import {
   confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
   refusedCredential,
