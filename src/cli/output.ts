@@ -162,10 +162,11 @@ function statusTextOf(data: unknown): string[] {
 
 /** #2451: the editor a waiting Q&A log save is blocked by, from `log` (`waitingBy`) or `log --retry` (`by`). */
 function logWaitingLine(data: unknown): string[] {
-  const { waitingBy, by } = (data ?? {}) as { waitingBy?: unknown; by?: unknown };
-  const name = waitingBy ?? by;
+  const { state, waitingBy, by } = (data ?? {}) as { state?: unknown; waitingBy?: unknown; by?: unknown };
+  // While a retry runs (`updating`) the name is from the earlier attempt, so it is not shown.
+  const name = state === undefined || state === 'waiting' ? waitingBy ?? by : undefined;
   if (typeof name !== 'string' || name === '') return [];
-  return [`The Q&A log is locked for editing by ${escapeLine(name)}. Punchlist saves again by itself when it is free.`];
+  return [`The Q&A log is locked for editing by ${escapeLine(name)}. Punchlist will retry the save.`];
 }
 
 /** Use command-specific text where the data has a more useful plain-language form. */
