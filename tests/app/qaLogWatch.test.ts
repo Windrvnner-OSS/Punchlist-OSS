@@ -47,7 +47,8 @@ async function fixture(linked = true, source = LOG, target = 0) {
     return table.ok ? ok({ ...table.value, rows: rows.map((row) => [...row]), stamp }) : table;
   });
   const save = vi.fn<typeof sheet.f.save>(async (req) => {
-    if (busy || req.stamp !== stamp) return ok({ status: 'later', by: 'Lender A' });
+    if (busy) return ok({ status: 'later', reason: 'busy', by: 'Lender A' });
+    if (req.stamp !== stamp) return ok({ status: 'later', reason: 'conflict' });
     for (const step of req.steps) {
       if (step.kind === 'cell') rows[step.row - 1][step.col] = String(step.value);
     }
@@ -236,7 +237,7 @@ it('retries a busy workbook only up to the retry limit', async () => {
   await edit('Pending response');
   await tick();
   expect(port.save).toHaveBeenCalledTimes(1);
-  expect(qaLogStatus(store, dealId).outcome).toEqual({ kind: 'retrying', by: 'Lender A' });
+  expect(qaLogStatus(store, dealId).outcome).toEqual({ kind: 'retrying', reason: 'busy', by: 'Lender A' });
   for (let retry = 0; retry <= control.limits.logRetries; retry++) await tick();
   expect(port.save).toHaveBeenCalledTimes(1 + control.limits.logRetries);
   expect(qaLogStatus(store, dealId).outcome?.kind).toBe('retryLimit');
@@ -339,7 +340,7 @@ it('updates the other cells without settling an unclear retained edit', async ()
 
 it('exposes a public retry that replaces the waiting attempt', async () => {
   const { dealId, edit, port, store } = await fixture();
-  port.save.mockResolvedValueOnce(ok({ status: 'later', by: 'Lender A' }));
+  port.save.mockResolvedValueOnce(ok({ status: 'later', reason: 'busy', by: 'Lender A' }));
   await edit('Ready to save');
   await tick();
   const session = createCatalogSession(store);
@@ -375,7 +376,7 @@ it('finds an unsent app edit after restarting before the debounce ended', async 
 
 it.each(['stamp', 'app edit'])('resumes after the retry limit on a new %s', async (trigger) => {
   const { dealId, direct, edit, port, store } = await fixture();
-  port.save.mockResolvedValue(ok({ status: 'later' }));
+  port.save.mockResolvedValue(ok({ status: 'later', reason: 'conflict' }));
   await edit('Pending response');
   for (let retry = 0; retry <= control.limits.logRetries; retry++) await tick();
   expect(qaLogStatus(store, dealId).outcome?.kind).toBe('retryLimit');

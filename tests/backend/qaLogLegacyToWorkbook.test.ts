@@ -121,7 +121,7 @@ describe.skipIf(!hasOffice)('an .xls log updated as a workbook', () => {
     fs.writeFileSync(path.join(folder, `~$${file}`), '');
     const saved = await nodeQaLogs({ convert: converter })
       .save({ ...where(folder, file), sheet: 'Q&A log', steps: [step(1, 2, 'x')], stamp: stampOf(folder, file) });
-    expect(saved).toMatchObject({ ok: true, value: { status: 'later' } });
+    expect(saved).toEqual({ ok: true, value: { status: 'later', reason: 'busy' } });
     expect(names(folder)).toEqual([file]);
   }, processTimeout);
 
@@ -136,7 +136,7 @@ describe.skipIf(!hasOffice)('an .xls log updated as a workbook', () => {
     });
     const saved = await nodeQaLogs({ convert: opening })
       .save({ ...where(folder, file), sheet: 'Q&A log', steps: [step(1, 2, 'x')], stamp });
-    expect(saved).toMatchObject({ ok: true, value: { status: 'later' } });
+    expect(saved).toEqual({ ok: true, value: { status: 'later', reason: 'busy' } });
     expect(names(folder)).toEqual([file]);
   }, processTimeout);
 
@@ -146,7 +146,7 @@ describe.skipIf(!hasOffice)('an .xls log updated as a workbook', () => {
     fs.appendFileSync(path.join(folder, file), 'x');
     const saved = await nodeQaLogs({ convert: converter })
       .save({ ...where(folder, file), sheet: 'Q&A log', steps: [step(1, 2, 'x')], stamp });
-    expect(saved).toEqual({ ok: true, value: { status: 'later' } });
+    expect(saved).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
     expect(names(folder)).toEqual(['Log.xls']);
   }, processTimeout);
 
@@ -162,7 +162,7 @@ describe.skipIf(!hasOffice)('an .xls log updated as a workbook', () => {
     });
     const saved = await nodeQaLogs({ convert: editing })
       .save({ ...where(folder, file), sheet: 'Q&A log', steps: [step(1, 2, 'x')], stamp });
-    expect(saved).toEqual({ ok: true, value: { status: 'later' } });
+    expect(saved).toEqual({ ok: true, value: { status: 'later', reason: 'conflict' } });
     expect(names(folder)).toEqual(['Log.xls']);
   }, processTimeout);
 

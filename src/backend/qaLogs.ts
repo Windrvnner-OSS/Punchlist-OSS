@@ -3,6 +3,7 @@
  * without the app. The app reads the current log, applies its edits and reads the result back to check that
  * nothing else changed. It archives the old version before saving the updated log (qaLogFolder).
  */
+import { busyLogSave, type EditClaim, type EditLocks, type LockIdentity } from './qaLogEditLock';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,12 +17,11 @@ import {
   type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
-import { whoHasOpen } from './qaLogOfficeLock';
 import { decodeText } from '../domain/textEncoding';
 import { firstExcelEscapedCharacter } from '../domain/cellText';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import {
-  saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, RETAINED_EDIT_AGE,
+  saveLog, createLog, sha256, pendingRestore, keptEdits, settleKept, RETAINED_EDIT_AGE,
 } from './qaLogFolder';
 import { isRefusal, refusal } from './refusal';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
@@ -117,7 +117,11 @@ async function prepareLogEdit(
   }
 }
 
-type LogFileOptions = { convert?: Converter; now?: () => Date; storageRoots?: readonly string[] };
+type LogFileOptions = {
+  convert?: Converter; now?: () => Date; storageRoots?: readonly string[];
+  /** #2451: A save holds the edit lock only while it writes (staging, move, archive, publish). */
+  locks?: EditLocks;
+};
 
 /** #2108: Reading can restore a displaced copy, so all workbook operations use the same guard. */
 function logStorageProblem(o: LogFileOptions, folder: string, file: string) {
@@ -154,11 +158,13 @@ function createLogFile(o: LogFileOptions, req: Parameters<NonNullable<QaLogFiles
 /** Save only while the destination remains outside app storage after conversion. */
 function publishLogEdit(
   o: LogFileOptions, req: Parameters<QaLogFiles['save']>[0], bytes: Uint8Array, baseBytes: Uint8Array,
+  claim?: EditClaim,
 ) {
   const overlap = logStorageProblem(o, req.folder, req.file);
   if (overlap) return overlap;
   const at = o.now?.() ?? new Date();
-  const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes });
+  const identity = o.locks?.identity;
+  const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes, claim, identity });
   return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
 }
 
@@ -181,7 +187,7 @@ async function checkConvertedLog(
 }
 
 /** #2108: Check the destination before restoring a displaced workbook. */
-function logPlace(o: LogFileOptions, folder: string, file: string) {
+async function logPlace(o: LogFileOptions, folder: string, file: string) {
   const overlap = logStorageProblem(o, folder, file);
   if (overlap) return overlap;
   if (!isWritableLogName(file)) {
@@ -189,7 +195,7 @@ function logPlace(o: LogFileOptions, folder: string, file: string) {
   }
   const at = path.join(folder, file);
   try {
-    restoreAside(folder, file);
+    await restoreHoldingLock(o, folder, file);
   } catch (error) {
     return failedWith('The Q&A log could not be restored', error);
   }
@@ -198,14 +204,24 @@ function logPlace(o: LogFileOptions, folder: string, file: string) {
     : fail({ kind: 'notFound' as const, message: `The Q&A log isn’t at ${at} any more` });
 }
 
+/**
+ * #2451: A restore writes the live workbook, so it holds the edit lock while it writes, as LibreOffice locks before
+ * it writes. Finding the restore writes nothing and takes no lock. A busy lock skips the restore: the log then reads
+ * as missing, and its recovery intent stays for a later look.
+ */
+async function restoreHoldingLock(o: LogFileOptions, folder: string, file: string): Promise<void> {
+  const restore = pendingRestore(folder, file);
+  if (restore) await withEditLock(o, { folder, file }, () => restore(o.locks?.identity));
+}
+
 type LogSource = Parameters<QaLogFiles['read']>[0];
 
 function workbookBytes(at: LogSource, file: string): Uint8Array {
   return readLogSnapshot(at.folder, at.file, () => fs.readFileSync(file));
 }
 
-function stampLog(o: LogFileOptions, at: LogSource) {
-  const file = logPlace(o, at.folder, at.file);
+async function stampLog(o: LogFileOptions, at: LogSource) {
+  const file = await logPlace(o, at.folder, at.file);
   if (!file.ok) return file;
   try {
     return ok(sha256(workbookBytes(at, file.value)));
@@ -234,7 +250,7 @@ async function includeRetainedEdits(
 }
 
 async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, at: LogSource, opts: ReadOptions) {
-  const file = logPlace(o, at.folder, at.file);
+  const file = await logPlace(o, at.folder, at.file);
   if (!file.ok) return file;
   let bytes: Uint8Array;
   try {
@@ -277,13 +293,13 @@ type WorkbookSave = { req: LogSaveRequest; base: string; work: string };
 function publishAsWorkbook(o: LogFileOptions, req: LogSaveRequest, bytes: Uint8Array) {
   // The source may have been saved during conversion. Read it again on the next attempt.
   const live = sha256(fs.readFileSync(path.join(req.folder, req.file)));
-  if (live !== req.stamp) return ok({ status: 'later' as const });
+  if (live !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
   const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
   const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes });
   return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
 }
 
-type PublishWorkbook = (bytes: Uint8Array) => ReturnType<typeof publishAsWorkbook>;
+type PublishWorkbook = (bytes: Uint8Array) => ReturnType<typeof withEditLock<ReturnType<typeof publishAsWorkbook>>>;
 
 async function verifyAndPublishWorkbook(
   publish: PublishWorkbook, sheets: LogSheets, { req, work }: WorkbookSave,
@@ -312,6 +328,8 @@ async function saveCsvAsWorkbook(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
 ) {
   const { req, base } = save;
+  const open = openLogWait(req, o.locks?.identity);
+  if (open) return open;
   const before = await sheets(base, true);
   const edited = withSteps(before, req.sheet, req.steps);
   if (!edited) return missingLogSheet(req.sheet);
@@ -319,7 +337,9 @@ async function saveCsvAsWorkbook(
   const written = await libreOfficeSheets(conv).write(sheet.name, sheet.grid);
   if (!written.ok) return written;
   const asWritten = (read: Sheet[]) => withVerifiedEscapes(read, edited);
-  const publish: PublishWorkbook = (made) => publishAsWorkbook(o, req, made);
+  // #2451: The lock is held for the open check, the stamp check and the new workbook only.
+  const publish: PublishWorkbook = (made) =>
+    withEditLock(o, req, (claim) => openLogWait(req, o.locks?.identity, claim) ?? publishAsWorkbook(o, req, made));
   return verifyAndPublishWorkbook(publish, sheets, save, before, asWritten, sheet.name, written.value.bytes);
 }
 
@@ -328,12 +348,14 @@ function resolveLogSheet(before: Sheet[] | undefined, sheet: string): string {
 }
 
 /**
- * An .xls or .xlsb open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it
- * yet: the update waits, whether the file was opened before the conversion or while it ran.
+ * A CSV, .xls or .xlsb open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it
+ * yet: the update waits, whether the file was opened before the conversion or while it ran. The lock identity tells
+ * our own lock files, a crash leftover included, from another program's; inside the edit lock the claim is passed
+ * too (#2451).
  */
-function openLogWait(req: LogSaveRequest) {
-  const by = whoHasOpen(req.folder, req.file);
-  return by === null ? null : ok({ status: 'later' as const, ...(by ? { by } : {}) });
+function openLogWait(req: LogSaveRequest, identity?: LockIdentity, claim?: EditClaim) {
+  const busy = busyLogSave(req.folder, req.file, identity, claim);
+  return busy ? ok(busy) : null;
 }
 
 /** Save legacy workbooks beside the original and use the direct Excel editor to protect formula cells. */
@@ -341,7 +363,7 @@ async function saveLegacyAsWorkbook(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
 ) {
   const { req, base, work } = save;
-  const open = openLogWait(req);
+  const open = openLogWait(req, o.locks?.identity);
   if (open) return open;
   if (!conv.previewWorkbook) throw new Error('The converter cannot re-export the log as an Excel workbook');
   const before = await sheets(base, true);
@@ -354,24 +376,52 @@ async function saveLegacyAsWorkbook(
   fs.writeFileSync(converted, workbook);
   const bytes = await editLog(conv, converted, sheet, req.steps);
   // The converted cells are compared as they read, with no escaped text taken as written: nothing was checked.
-  const publish: PublishWorkbook = (made) => openLogWait(req) ?? publishAsWorkbook(o, req, made);
+  // #2451: The lock is held for the open check, the stamp check and the new workbook only.
+  const publish: PublishWorkbook = (made) =>
+    withEditLock(o, req, (claim) => openLogWait(req, o.locks?.identity, claim) ?? publishAsWorkbook(o, req, made));
   return verifyAndPublishWorkbook(publish, sheets, save, before, (read) => read, sheet, bytes);
+}
+
+/**
+ * #2451: Hold the edit lock only for the write that follows the preparation, and give it back whatever the outcome.
+ * A busy log stops the write with nothing changed; `write` receives the claim to hand to the checks inside it.
+ */
+async function withEditLock<T>(
+  o: LogFileOptions, req: { folder: string; file: string }, write: (claim?: EditClaim) => Promise<T> | T,
+) {
+  const held = o.locks?.acquire(req.folder, req.file);
+  if (held?.status === 'busy') {
+    const by = held.by ? { by: held.by } : {};
+    return ok({ status: 'later' as const, reason: 'busy' as const, ...by });
+  }
+  try {
+    return await write(held?.claim);
+  } finally {
+    if (held) o.locks?.release(held.claim);
+  }
 }
 
 async function saveQaLog(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, req: Parameters<QaLogFiles['save']>[0],
 ) {
-  const file = logPlace(o, req.folder, req.file);
+  const file = await logPlace(o, req.folder, req.file);
   if (!file.ok) return file;
+  return saveHeldQaLog(o, conv, sheets, { req, at: file.value });
+}
+
+async function saveHeldQaLog(
+  o: LogFileOptions, conv: Converter, sheets: LogSheets,
+  { req, at }: { req: Parameters<QaLogFiles['save']>[0]; at: string },
+) {
   const work = makeStagingFolder(os.tmpdir());
   try {
     const ext = path.extname(req.file);
     const base = path.join(work, `base${ext}`);
     const baseBytes = readLogSnapshot(req.folder, req.file, () => {
-      fs.copyFileSync(file.value, base);
+      fs.copyFileSync(at, base);
       return fs.readFileSync(base);
     });
-    if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const });
+    if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
 
     if (savesAsWorkbook(ext)) {
       const save = { req, base, work };
@@ -388,7 +438,7 @@ async function saveQaLog(
     const wrong = await checkConvertedLog(sheets, base, out, baseBytes, bytes, sheet, req.steps);
     if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
 
-    return publishLogEdit(o, req, bytes, baseBytes);
+    return await withEditLock(o, req, (claim) => publishLogEdit(o, req, bytes, baseBytes, claim));
   } catch (error) {
     return saveFailure(req, error);
   } finally {
@@ -404,7 +454,7 @@ export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
   );
   const sheets = logSheets(o.convert);
   return {
-    stamp: async (at) => stampLog(o, at),
+    stamp: (at) => stampLog(o, at),
     read: (at, opts) => readQaLog(o, conv, sheets, at, opts),
     settle: async (req) => settleLogFiles(o, req),
     save: (req) => saveQaLog(o, conv, sheets, req),

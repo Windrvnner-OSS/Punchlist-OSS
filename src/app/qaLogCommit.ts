@@ -7,6 +7,7 @@ import { sameContent } from '../domain/versions';
 import { MoveQaLogFile, RecordQaLogExport } from './commands/qaLogs';
 import { keptClashes, takeLogEdits, type KeptClash } from './qaLogCells';
 import { settleKeptLogEdits, type WrittenTable } from './qaLogFile';
+import type { LogLater } from '../ports/qaLogs';
 import type { Store } from './store';
 
 export type ExportOutcome =
@@ -28,7 +29,7 @@ export type ExportOutcome =
       unmerged: number;
       unread: UnreadLogRow[];
     }
-  | { status: 'later'; by?: string }
+  | LogLater
   | { status: 'canceled'; logChanged?: true };
 
 /**

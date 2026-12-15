@@ -2,9 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chained, copiedFields, expected, isKind } from '../domain/errors';
 import { sha256 as hashBytes } from '../domain/sha256';
+import type { LockIdentity } from './qaLogEditLock';
 import { logCopyReceipt, publishRecovery } from './qaLogReceipts';
 export { workingId, workingPrefix } from './qaLogReceipts';
 import { noted } from '../ports/errorNotes';
+import type { LogLater } from '../ports/qaLogs';
 import { movedWorkbooksIn } from './qaLogWorkbookRecovery';
 import {
   copyWithoutReplacing, fileClaimAt, guardMovedFile, isolateClaim, makeStagingFolder, moveThenCheck,
@@ -56,9 +58,12 @@ function finishPublicationReceipt(
   }
 }
 
-/** Restore an independent copy so an in-place edit cannot change the retained source through a hard link. */
-export function restoreWorkingLog(aside: string, at: string, live = false): boolean {
-  if (live) return restoreAtLiveName(aside, at);
+/**
+ * Restore an independent copy so an in-place edit cannot change the retained source through a hard link. At the live
+ * name, `identity` tells our own lock files from another editor's (#2451).
+ */
+export function restoreWorkingLog(aside: string, at: string, live = false, identity?: LockIdentity): boolean {
+  if (live) return restoreAtLiveName(aside, at, identity);
   try {
     copyWithoutReplacing(aside, at, { verifyClaim: true, cleanFailure: true, write: writeLogBytes });
     return true;
@@ -68,28 +73,48 @@ export function restoreWorkingLog(aside: string, at: string, live = false): bool
   }
 }
 
-function restoreAtLiveName(aside: string, at: string): boolean {
+function restoreAtLiveName(aside: string, at: string, identity?: LockIdentity): boolean {
   const hash = logHash(aside);
   const receipt = logCopyReceipt(at, aside, hash, { recovery: true });
   receipt.start();
-  const restored = publishRecovery(at, aside, hash, `Restoring the log from ${aside} failed at ${at}`, writeLogBytes);
-  receipt.finish();
+  const context = `Restoring the log from ${aside} failed at ${at}`;
+  const restored = publishRecovery(at, aside, hash, context, identity, writeLogBytes);
+  // #2451: A refused restore keeps its pending receipt, the recovery intent that lets a later read restore it.
+  if (restored) receipt.finish();
   return restored;
 }
 
-function finishLogSave(at: string, aside: string): boolean {
-  return !fs.existsSync(at) && fs.existsSync(aside) && restoreWorkingLog(aside, at, true);
+function finishLogSave(at: string, aside: string, identity?: LockIdentity): boolean {
+  return !fs.existsSync(at) && fs.existsSync(aside) && restoreWorkingLog(aside, at, true, identity);
 }
 
-export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'defer' {
+/**
+ * Move the live workbook aside. 'busy': another program holds it (a sharing violation, EBUSY), as the probe before
+ * the move would have found had it opened a moment later (#2451).
+ */
+export function moveLiveLog(at: string, aside: string): 'moved' | 'refused' | 'busy' | 'defer' {
   try {
     return moveThenCheck(at, aside) ? 'moved' : 'defer';
   } catch (error) {
     expected(error, ...busyCodes, 'ENOENT');
     // The live name was refused; the code stays in the failure log.
     noted(error, `moving ${at} aside was refused`);
-    return 'refused';
+    return isKind(error, 'EBUSY') ? 'busy' : 'refused';
   }
+}
+
+/**
+ * A save whose move of the live workbook was refused. Archive only if a peer displaced the checked bytes (a
+ * conflict). #2451: unchanged bytes another program holds (EBUSY) are busy, named by `busy` when a lock file names
+ * someone.
+ */
+export function refusedMove(
+  moved: 'refused' | 'busy', log: { at: string; hash: string }, fileArchive: (displaced: boolean) => unknown,
+  busy: () => LogSave | undefined,
+): LogSave {
+  if (!checkedLog(log.at, log.hash)) fileArchive(true);
+  else if (moved === 'busy') return busy() ?? { status: 'later', reason: 'busy' };
+  return { status: 'later', reason: 'conflict' };
 }
 
 export type CreatedCopy = { name: string; file: string; claim: fs.BigIntStats };
@@ -209,7 +234,7 @@ function writeLogBytes(fd: number, bytes: Uint8Array): void {
   }
 }
 
-export type LogSave = { status: 'written'; archive: string } | { status: 'later'; by?: string };
+export type LogSave = { status: 'written'; archive: string } | LogLater;
 
 export type MovedLog = {
   at: string;
@@ -219,16 +244,18 @@ export type MovedLog = {
   outputHash: string;
   retainStage: (error: unknown) => void;
   hash: string;
+  /** #2451: The lock identity of the save, so a put-back passes its own lock files. */
+  identity?: LockIdentity;
 };
 
 /** #278: Restore this save's aside immediately on failure, without the orphan-recovery age gate. */
 export function guardMovedLog(log: MovedLog, settle: () => LogSave): LogSave {
   const { at, aside, stage } = log;
-  return guardMovedFile(settle, () => finishLogSave(at, aside), (error, restored, failedRestore) => {
+  return guardMovedFile(settle, () => finishLogSave(at, aside, log.identity), (error, restored, failedRestore) => {
     // An archive open refused before claiming a name can be retried once the original is live again.
     if (restored && (error as { exclusiveOpenRefused?: boolean } | null)?.exclusiveOpenRefused === true) {
       noted(error, `deferring the Q&A workbook update at ${at}`);
-      return { status: 'later' };
+      return { status: 'later', reason: 'conflict' };
     }
     const detail = error instanceof Error ? error.message : String(error);
     const message = `${detail}. The moved workbook remains at ${aside} and the staged update at ${stage.file}`;
@@ -248,8 +275,8 @@ export function publishMovedLog(log: MovedLog, archive: CreatedCopy): LogSave {
     log.retainStage(chained(`The replaced workbook remains at ${aside} and ${archive.file}`, error));
   });
   if (published) return { status: 'written', archive: archive.name };
-  finishLogSave(at, aside);
-  return { status: 'later' };
+  finishLogSave(at, aside, log.identity);
+  return { status: 'later', reason: 'conflict' };
 }
 
 /** #278: Tidy this save's aside only while the dated copy still holds its exact bytes. */

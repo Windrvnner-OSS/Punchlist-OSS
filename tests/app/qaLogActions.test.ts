@@ -16,7 +16,7 @@ import { columns, files, PATH } from './qaLogFixture';
 vi.setConfig(processDeadlines('testTimeout'));
 
 const LOGGED_QUESTIONS = 2;
-const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
+const BUSY = ok({ status: 'later' as const, reason: 'busy' as const, by: 'lender.team' });
 
 afterEach(() => {
   vi.clearAllTimers();
@@ -86,7 +86,7 @@ describe('updating the log', () => {
     const { store, dealId } = await loggedDeal({ save });
     vi.useFakeTimers();
     const result = await RetryQaLog.run(store, { dealId });
-    expect(result).toEqual(ok({ kind: 'retrying', by: 'lender.team' }));
+    expect(result).toEqual(ok({ kind: 'retrying', reason: 'busy', by: 'lender.team' }));
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
     expect(save).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(30_000);

@@ -12,12 +12,12 @@ import { cutToBytes } from './temporaryFile.mjs';
 import {
   asideName, checkedLog, createLogCopy, logHash, moveLiveLog, publishMovedLog, guardMovedLog,
   readLiveLog, removeStagedLog, restoreWorkingLog, sha256, stageLog, workingId, workingPrefix,
-  tidyArchivedAside, type CreatedCopy, type LogSave, type MovedLog,
+  tidyArchivedAside, type CreatedCopy, type LogSave, type MovedLog, refusedMove,
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { folderNow, RETAINED_EDIT_AGE } from './qaLogClock';
-import { whoHasOpen } from './qaLogOfficeLock';
-import { readLogSnapshot, restoreInterruptedPublication } from './qaLogReceipts';
+import { busyLogSave, type EditClaim, type LockIdentity } from './qaLogEditLock';
+import { interruptedRestore, type LogRestore, readLogSnapshot } from './qaLogReceipts';
 import { archiveIn, archiveNames, archiveOf } from './qaLogArchive';
 import {
   archiveRecord, keptWork, recordArchivedBaselines, recoveredWorkbookNames, rememberArchive, type KeptWorkingFile,
@@ -27,7 +27,7 @@ import {
 const MAX_NAME = 255;
 
 export { RETAINED_EDIT_AGE } from './qaLogClock';
-export { whoHasOpen } from './qaLogOfficeLock';
+export { whoHasOpen } from './qaLogEditLock';
 
 export { sha256 } from './qaLogPublication';
 export { archiveOf } from './qaLogArchive';
@@ -47,24 +47,30 @@ function fit(name: string, rest: string): string {
  * A save cut off between moving the log aside and putting the new version in place (the app closed, the share dropped)
  * leaves the log under its aside name and nothing at its own. Put it back, the newest if there are several. One moved aside
  * in the last minute is left alone: another PC may be saving it this moment. A minute by the folder's own clock, which
- * stamps the file, not this PC's, which may differ from it by minutes. True when the log is back.
+ * stamps the file, not this PC's, which may differ from it by minutes. True when the log is back. `identity` tells
+ * our own lock files from another editor's (#2451).
  */
-export function restoreAside(folder: string, file: string): boolean {
+export function restoreAside(folder: string, file: string, identity?: LockIdentity): boolean {
+  return pendingRestore(folder, file)?.(identity) ?? false;
+}
+
+/** #2451: The restore `restoreAside` would make now, or undefined when there is none; finding it writes nothing. */
+export function pendingRestore(folder: string, file: string): LogRestore | undefined {
   const at = path.join(folder, file);
-  if (fs.existsSync(at)) return false;
+  if (fs.existsSync(at)) return undefined;
   const names = restoreFolderNames(folder);
-  if (!names) return false;
-  const restored = restoreInterruptedPublication(folder, file, names);
-  if (restored !== undefined) return restored;
+  if (!names) return undefined;
+  const interrupted = interruptedRestore(folder, file, names);
+  if (interrupted) return interrupted;
   const prefix = workingPrefix(file);
   const copies = allArchiveCopies(folder, archiveNames(folder), path.extname(file));
   const candidates = names.flatMap((name) => restoreCandidate(folder, prefix, copies, name));
   candidates.sort((a, b) => b.time - a.time);
   const newest = candidates[0];
-  if (!newest) return false;
+  if (!newest) return undefined;
   const now = folderNow(folder);
-  if (now === null || now - newest.time < RETAINED_EDIT_AGE) return false;
-  return restoreWorkingLog(newest.source, at, true);
+  if (now === null || now - newest.time < RETAINED_EDIT_AGE) return undefined;
+  return (identity) => restoreWorkingLog(newest.source, at, true, identity);
 }
 
 function restoreCandidate(folder: string, prefix: string, copies: ArchiveCopy[], name: string) {
@@ -360,8 +366,8 @@ function discoverReviewedRecoveries(folder: string, prefix: string): Set<string>
 }
 
 /** Keep a displaced edit at the live name or file it as a retained edit if another PC took that name. */
-function putBackOrFile(at: string, aside: string, dir: string, saved: Date): void {
-  if (restoreWorkingLog(aside, at, true)) return;
+function putBackOrFile(at: string, aside: string, dir: string, saved: Date, identity?: LockIdentity): void {
+  if (restoreWorkingLog(aside, at, true, identity)) return;
   if (!fs.existsSync(at)) throw new Error(`Could not restore the Q&A workbook at ${at}`);
   try {
     const bytes = fs.readFileSync(aside);
@@ -403,15 +409,18 @@ function checkedBase(checked: Buffer, was: string, base?: Uint8Array): Uint8Arra
  */
 export function saveLog(o: {
   folder: string; file: string; bytes: Uint8Array; was: string; at: Date; baseBytes?: Uint8Array;
+  /** #2451: The claim the save holds and the identity that tells its lock files from another editor's. */
+  claim?: EditClaim; identity?: LockIdentity;
 }): LogSave {
   const at = path.join(o.folder, o.file);
   const ext = path.extname(o.file);
   const stem = o.file.slice(0, o.file.length - ext.length);
-  restoreAside(o.folder, o.file);
-  const by = whoHasOpen(o.folder, o.file);
-  if (by !== null) return { status: 'later', ...(by ? { by } : {}) };
+  restoreAside(o.folder, o.file, o.identity);
+  const busy = () => busyLogSave(o.folder, o.file, o.identity, o.claim);
+  const early = busy();
+  if (early) return early;
   const checked = readLogSnapshot(o.folder, o.file, () => readLiveLog(at));
-  if (!checked || sha256(checked) !== o.was) return { status: 'later' };
+  if (!checked || sha256(checked) !== o.was) return { status: 'later', reason: 'conflict' };
   const base = checkedBase(checked, o.was, o.baseBytes);
   const id = workingId(o.file);
   const aside = asideName(path.join(o.folder, `${id}.tmp`), id, o.was);
@@ -429,10 +438,10 @@ export function saveLog(o: {
     const found = archiveIn(o.folder);
     const existingArchive = found && path.join(o.folder, found);
     const asideClaim = fs.lstatSync(at, { bigint: true, throwIfNoEntry: false });
-    const context = { at, aside, asideClaim, stage, outputHash, hash: o.was, retainStage };
+    const context = { at, aside, asideClaim, stage, outputHash, hash: o.was, retainStage, identity: o.identity };
     const fileArchive = (displaced: boolean) =>
       saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
-    const result = saveMovedLog(context, fileArchive, o.at);
+    const result = saveMovedLog(context, fileArchive, o.at, busy);
     if (result.status === 'written') {
       recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
     }
@@ -442,23 +451,24 @@ export function saveLog(o: {
   }
 }
 
-function saveMovedLog(log: MovedLog, fileArchive: (displaced: boolean) => CreatedCopy, date: Date): LogSave {
+function saveMovedLog(
+  log: MovedLog, fileArchive: (displaced: boolean) => CreatedCopy, date: Date, busy: () => LogSave | undefined,
+): LogSave {
   const { at, aside, hash } = log;
   let archive: CreatedCopy | undefined;
   try {
     return guardMovedLog(log, () => {
+      // #2451: An owner file that appeared while this save prepared stops it before the live workbook moves.
+      const late = busy();
+      if (late) return late;
       const moved = moveLiveLog(at, aside);
-      if (moved === 'refused') {
-        // Archive only if a peer displaced the checked bytes.
-        if (!checkedLog(at, hash)) fileArchive(true);
-        return { status: 'later' };
-      }
+      if (moved === 'refused' || moved === 'busy') return refusedMove(moved, log, fileArchive, busy);
       const copy = fileArchive(logHash(aside) !== hash);
       if (logHash(copy.file) !== hash) throw new Error('the archive copy differs');
       archive = copy;
       if (moved === 'defer' || !checkedLog(aside, hash)) {
-        putBackOrFile(at, aside, path.dirname(archive.file), date);
-        return { status: 'later' };
+        putBackOrFile(at, aside, path.dirname(archive.file), date, log.identity);
+        return { status: 'later', reason: 'conflict' };
       }
       const result = publishMovedLog(log, archive);
       if (result.status === 'written') tidyArchivedAside(log, archive);

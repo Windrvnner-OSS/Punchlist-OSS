@@ -66,7 +66,8 @@ export async function planAttempt(
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
 
-const TERMINAL_EVENT = /"type"\s*:\s*"response\.(completed|failed|incomplete)"/;
+// the Responses streaming reference's terminal events: the three endings, and an `error` that carries its own code
+const TERMINAL_EVENT = /"type"\s*:\s*"(response\.(completed|failed|incomplete)|error)"/;
 /** an event ends at a blank line; the event-stream format allows LF, CR and CRLF line ends */
 const EVENT_END = /(\r\n|\n|\r){2}/;
 
@@ -155,7 +156,7 @@ function endingUsage(stream: string): TokenUse | undefined {
 
 /**
  * The response a finished stream ends with, as JSON text, if it has one. Failed and incomplete endings keep their
- * status; a failed one keeps a plain error code and a redacted diagnostic. A completed ending that carries no
+ * status; a failed one keeps its error code and a redacted diagnostic. A completed ending that carries no
  * output takes the items the stream finished along the way, and with none at all counts as no ending (the call is
  * made again), so an empty answer is never taken for an answer.
  */
@@ -167,7 +168,13 @@ function finalResponse(stream: string, token: string): string | undefined {
   for (const line of stream.split('\n')) {
     if (!line.startsWith('data:')) continue;
     try {
-      const event = JSON.parse(line.slice(5)) as { type?: string; item?: unknown; response?: Record<string, unknown> };
+      const event = JSON.parse(line.slice(5)) as {
+        type?: string; item?: unknown; response?: Record<string, unknown>; code?: unknown; message?: unknown;
+      };
+      // the Responses streaming reference's `error` event carries `code` and `message` itself, not in a response
+      if (event.type === 'error') {
+        return ending({ error: { code: event.code, message: event.message } }, 'failed', [], token);
+      }
       if (event.type === 'response.output_item.done' && event.item) finished.push(event.item);
       const status = event.type && endings[event.type];
       if (status && event.response) return ending(event.response, status, finished, token);
@@ -181,9 +188,10 @@ function ending(
 ): string | undefined {
   if (status === 'failed') {
     const { code, message } = (response.error as { code?: unknown; message?: unknown } | null) ?? {};
-    const plain = typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
+    // Decision: No error is thrown away. The provider's error code is kept as sent (a string), never filtered.
+    const kept = typeof code === 'string' ? withoutSecrets(code, [token]) : undefined;
     const diagnostic = typeof message === 'string' ? withoutSecrets(message, [token]) : undefined;
-    return JSON.stringify({ ...response, status, error: { code: plain, diagnostic } });
+    return JSON.stringify({ ...response, status, error: { code: kept, diagnostic } });
   }
   const output = Array.isArray(response.output) && response.output.length ? response.output : finished;
   if (status === 'completed' && !output.length) return undefined;

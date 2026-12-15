@@ -14,6 +14,7 @@ import { reportFailureToCaller, resumeQaImportStep, type QaStepAdmission } from 
 import { settled } from './settled';
 import { loadedDeal } from './actions/loadedDeal';
 import { savePreferenceChange } from './localSettings';
+import type { LogLater } from '../ports/qaLogs';
 import type { Store } from './store';
 import { sameContent } from '../domain/versions';
 import type { Deal, QaLog } from '../domain/model';
@@ -265,7 +266,7 @@ export type QaLogStatusData =
   | { kind: 'busy' }
   | { kind: 'canceled'; unmerged?: number; logChanged?: true }
   | { kind: 'failed'; error: Failure; unmerged: number }
-  | { kind: 'retrying'; by?: string }
+  | { kind: 'retrying'; by?: string; reason: LogLater['reason'] }
   | { kind: 'retryLimit'; minutes: number }
   | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number; unread: WrittenLog['unread'] };
 
@@ -327,7 +328,7 @@ export function updateQaLog(store: Store, dealId: string, options: UpdateOptions
 }
 
 function waitForLog(store: Store, dealId: string, options: UpdateOptions,
-  updates: LogUpdates, linked: QaLog, tries: number, by?: string): QaLogStatusData {
+  updates: LogUpdates, linked: QaLog, tries: number, later: LogLater): QaLogStatusData {
   if (store.quiescing) return { kind: 'canceled' };
   if (!sameLogLink(logOf(store, dealId), linked)) return { kind: 'canceled', logChanged: true };
   const { logRetries } = control.limits;
@@ -340,7 +341,8 @@ function waitForLog(store: Store, dealId: string, options: UpdateOptions,
     tries: tries + 1,
   };
   updates.waiting.set(dealId, queued);
-  return { kind: 'retrying', by };
+  const by = later.reason === 'busy' && later.by ? { by: later.by } : {};
+  return { kind: 'retrying', reason: later.reason, ...by };
 }
 
 /** If an export is still writing when a retry is due, wait for it without changing the retry association. */
@@ -421,7 +423,7 @@ function updateOutcome(
   if (!result.ok) return { kind: 'failed', error: result.error, unmerged: result.unmerged ?? 0 };
   if (result.value.status === 'written') return writtenOutcome(result.value);
   if (result.value.status === 'later' && result.retryLink) {
-    return waitForLog(store, dealId, options, updates, result.retryLink, tries, result.value.by);
+    return waitForLog(store, dealId, options, updates, result.retryLink, tries, result.value);
   }
   return canceledOutcome(result.value, result.unmerged);
 }

@@ -585,3 +585,110 @@ it.each(apis)('does not report a usage block without the output count (%s)', asy
   await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
   expect(seen).toEqual([]);
 });
+
+describe('OpenAI structured replies', () => {
+  const schema = {
+    type: 'object', properties: { note: { type: ['string', 'null'] } }, additionalProperties: false, required: ['note'],
+  };
+  const strict = { name: 'reply', schema, strict: true };
+  const format = { type: 'json_schema', ...strict };
+  const reply = '{ "note": null }';
+
+  // vercel/ai: the openai and azure providers send json_schema whatever the model
+  // (openai-responses-language-model.ts:846); openai-compatible sends it only when its supportsStructuredOutputs is on,
+  // which defaults to off (openai-compatible-model-catalog.ts:87)
+  it('sends text.format in Responses on the Azure route, whatever the deployment is named', async () => {
+    const api = fakeServer({ replies: [{ text: reply }] });
+    const result = await svc(api, { route: 'azure' }).complete({ model: 'standard-prod', prompt: 'q', schema });
+    expect(result).toBe(reply);
+    expect(api.sent[0].body.text).toEqual({ format });
+  });
+
+  it('sends text.format on the ChatGPT account route', async () => {
+    // This request is verified against a stand-in only.
+    const api = planServer([{ text: reply }]);
+    const service = svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch });
+    const result = await service.complete({ model: 'standard-prod', prompt: 'q', schema });
+    expect(result).toBe(reply);
+    expect(api.sent[0].body.text).toEqual({ format });
+  });
+
+  // OpenAI's published rule: json_schema works on gpt-4o-mini, gpt-4o-2024-08-06 and later
+  // (developers.openai.com/api/docs/guides/structured-outputs)
+  const direct = (model: string, more = {}) => {
+    const models = { fast: model, standard: model, thorough: model };
+    return { base: 'https://api.openai.com/v1', models, ...more };
+  };
+
+  it.each(['gpt-4o', 'gpt-4o-mini', 'gpt-4o-2024-08-06', 'gpt-4.1', 'gpt-5', 'gpt-6.2-sol', 'o3'])(
+    'sends text.format on the OpenAI API for %s', async (model) => {
+      const api = fakeServer({ replies: [{ text: reply }] });
+      await svc(api, direct(model)).complete({ model: 'fast', prompt: 'q', schema });
+      expect(api.sent[0].body.text).toEqual({ format });
+    },
+  );
+
+  it.each(['https://eu.api.openai.com/v1', 'https://us.api.openai.com/v1'])(
+    'sends text.format on the OpenAI data-residency host %s', async (base) => {
+      const api = fakeServer({ replies: [{ text: reply }] });
+      await svc(api, direct('gpt-4.1', { base })).complete({ model: 'fast', prompt: 'q', schema });
+      expect(api.sent[0].body.text).toEqual({ format });
+    },
+  );
+
+  it('sends no format to a host that only ends in api.openai.com', async () => {
+    const api = fakeServer({ replies: [{ text: reply }] });
+    await svc(api, direct('gpt-4.1', { base: 'https://api.openai.com.example/v1' }))
+      .complete({ model: 'fast', prompt: 'q', schema });
+    expect(api.sent[0].body).not.toHaveProperty('text');
+  });
+
+  it.each(['gpt-4o-2024-05-13', 'gpt-4-turbo', 'gpt-3.5-turbo', 'my-model', 'o1-mini', 'gpt-4o-realtime-preview'])(
+    'sends no format on the OpenAI API for %s, which the rule does not name', async (model) => {
+      const api = fakeServer({ replies: [{ text: reply }] });
+      await svc(api, direct(model)).complete({ model: 'fast', prompt: 'q', schema });
+      expect(api.sent[0].body).not.toHaveProperty('text');
+    },
+  );
+
+  it('sends response_format on api.openai.com and Azure through chat completions', async () => {
+    const wire = { type: 'json_schema', json_schema: strict };
+    for (const options of [direct('gpt-4o-2024-08-06'), { route: 'azure' as const }]) {
+      const server = fakeServer();
+      await svc(server, { ...options, api: 'chat' }).complete({ model: 'fast', prompt: 'q', schema });
+      expect(server.sent[0].body.response_format).toEqual(wire);
+      expect(server.sent[0].body).not.toHaveProperty('text');
+    }
+  });
+
+  it('sends no response_format on api.openai.com through chat completions for an unnamed model', async () => {
+    const server = fakeServer();
+    await svc(server, { ...direct('gpt-4-turbo'), api: 'chat' }).complete({ model: 'fast', prompt: 'q', schema });
+    expect(server.sent[0].body).not.toHaveProperty('response_format');
+  });
+
+  it('sends no format to a gateway on the OpenAI host', async () => {
+    const server = fakeServer();
+    const options = { ...direct('gpt-4o-2024-08-06'), route: 'gateway' as const };
+    await svc(server, options).complete({ model: 'fast', prompt: 'q', schema });
+    expect(server.sent[0].body).not.toHaveProperty('text');
+  });
+
+  it.each([undefined, 'gateway'] as const)('sends no format to a compatible server on route %s', async (route) => {
+    for (const api of APIS) {
+      const server = fakeServer();
+      await svc(server, { route, api }).complete({ model: 'gpt-4o-2024-08-06', prompt: 'q', schema });
+      expect(server.sent[0].body).not.toHaveProperty('text');
+      expect(server.sent[0].body).not.toHaveProperty('response_format');
+    }
+  });
+
+  it('still reports refusal and incomplete Responses when a schema is sent', async () => {
+    const api = fakeServer({ replies: [{ refusal: 'Declined by provider.' }, { finish: 'length', text: '{' }] });
+    const service = svc(api, { route: 'azure' });
+    const input = { model: 'gpt-4.1', prompt: 'q', schema };
+    await expect(service.complete(input)).rejects.toThrow(/Declined by provider\./);
+    await expect(service.complete(input)).rejects.toMatchObject({ code: 'cutoff' });
+    expect(api.sent.map(({ body }) => body.text)).toEqual([{ format }, { format }]);
+  });
+});
