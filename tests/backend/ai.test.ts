@@ -925,6 +925,18 @@ describe('a kept conversation', () => {
     expect(repair?.compactAt).toBe(20_000);
   });
 
+  it('keeps the compaction a reply had when its repair comes back without one', async () => {
+    const turn = (c: Call, n: number) => {
+      if (n === 1) return 'oops, not json';
+      return n === 2 ? searchFor('hedging approved') : twoTurns(c);
+    };
+    const s = setup(citedSearchReply, undefined, { talks: true, turn, compaction: 'server' as const });
+    s.svc.compactedOn = (call) => call === 1;
+    val(await s.ai.answer(ask('Was the hedging approved?', { attachments: [{ doc: FA.name, docId: FA.docId }] })));
+    expect(s.turns.length).toBeGreaterThan(2);
+    expect(sentNames(s.turns[2])).toEqual(['Credit Agreement.pdf']);
+  });
+
   it('a chat with no earlier messages asks a service that compacts itself to compact from its first turn', async () => {
     const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
     const s = setup(citedSearchReply, undefined, more);

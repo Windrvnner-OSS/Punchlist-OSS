@@ -1289,6 +1289,7 @@ export function nodeAi(o: AiOptions) {
     once: (request: TalkInput) => Promise<Conversed & { cut?: true }>,
   ): Promise<Conversed> {
     let reply = first;
+    const compacted = first.compacted;
     let fence = conversationFenceReason(reply);
     if (!fence) return reply;
     const keep = (reason: string) =>
@@ -1314,7 +1315,7 @@ export function nodeAi(o: AiOptions) {
         return !!fence && !reply.cut && !!reply.conversation;
       }, (tried ?? 0) + 1);
       if ('error' in corrected) throw corrected.error;
-      if (!fence) return reply;
+      if (!fence) return compacted && !reply.compacted ? { ...reply, compacted } : reply;
       // This turn already used its quiet retries. Do not replay it in a fresh conversation.
       throw Object.assign(rejectedReply(input.model, undefined, fence), { retryable: false });
     }
@@ -1403,6 +1404,8 @@ export function nodeAi(o: AiOptions) {
     // a cut repair is never shown either
     if (unfinished(f.text ?? '')) throw cutReply(cutOff('The repaired reply stopped before its end', f.text), keys);
     await refuseUnusable(f, { ...input, kind: 'fix', conversation: r.conversation }, keys);
+    // the service compacted on the reply being repaired: that is still so after the repair
+    if (r.compacted) f.compacted = true;
     const fixed = replyOf(f, keys);
     const first = String(r.text ?? '');
     // the first reply is kept too, though the repair worked
