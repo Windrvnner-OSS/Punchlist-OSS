@@ -1,5 +1,6 @@
 import type { FamilyLink } from '../domain/familyLink';
 import type { FamilyLinkProblem } from '../ports';
+import { newestAmong, type VersionOrder } from './familyOrder';
 import {
   automaticFamilies, familyDraft, familyName, type Draft, type Family,
   type FamilyDecision, type FamilyDraft, type FamilyVersion,
@@ -22,20 +23,35 @@ function isFamily(drafts: readonly FamilyDraft[]): boolean {
   return drafts.length >= 2 && drafts.some(({ gone }) => !gone);
 }
 
-/** #1801: Keep the selection when a draft is gone, and mark only a live selection as current. */
+/** #1801: Use checked order between live versions, including a sole survivor without order. */
+function currentAfterMissingSelection(family: Family): Family {
+  if (!family.linked) return family;
+  const live = new Set(family.drafts.filter(({ gone }) => !gone).map(({ docId }) => docId));
+  const liveVersions = family.versions?.filter(({ renditions }) => renditions.some((id) => live.has(id)));
+  const newest = newestAmong(liveVersions?.map(({ id }) => id) ?? [...live], family.order);
+  if (newest === undefined) return family;
+  const version = liveVersions?.find(({ id }) => id === newest);
+  const current = new Set(version?.renditions ?? [newest]);
+  const drafts = family.drafts.map((draft) => ({ ...draft, current: !draft.gone && current.has(draft.docId) }));
+  return { ...family, name: familyName(drafts), drafts, latestVersionId: version?.id };
+}
+
+/** #1801: Keep a missing selection so it can take precedence again when it returns. */
 function chooseCurrent(family: Family, selectedDocId: string | null): Family {
   if (selectedDocId === null) return family;
   const version = family.versions?.find(({ renditions }) => renditions.includes(selectedDocId));
   const selected = family.drafts.find(({ docId }) => docId === selectedDocId);
+  const lastCompleteVersionId = version?.completeness === 'complete' ? version.id : family.lastCompleteVersionId;
+  if (selected?.gone) {
+    return { ...currentAfterMissingSelection(family), selectedDocId, chosen: false, lastCompleteVersionId };
+  }
   const drafts = family.drafts.map((draft) => ({
-    ...draft, current: !draft.gone && !selected?.gone
+    ...draft, current: !draft.gone
       && (version?.renditions.includes(draft.docId) ?? draft.docId === selectedDocId),
   }));
   return {
-    ...family, name: selected?.gone ? familyName(drafts) : selected?.name ?? familyName(drafts),
-    drafts, selectedDocId, chosen: !selected?.gone,
-    latestVersionId: selected?.gone ? undefined : version?.id,
-    lastCompleteVersionId: version?.completeness === 'complete' ? version.id : family.lastCompleteVersionId,
+    ...family, name: selected?.name ?? familyName(drafts), drafts, selectedDocId, chosen: true,
+    latestVersionId: version?.id, lastCompleteVersionId,
   };
 }
 
@@ -68,30 +84,38 @@ function linkedFamilies(
     drafts.push(familyDraft(doc));
     groups.set(link.family, drafts);
   }
-  const storedVersions = decisions && new Map(decisions.flatMap(({ versions }) =>
-    versions.flatMap((version) => version.renditions.map((id) => [id, version] as const))));
+  const storedVersions = decisions && new Map(decisions.flatMap(({ versions, order }) =>
+    versions.flatMap((version) => version.renditions.map((id) => [id, { version, order }] as const))));
   const families: Family[] = [];
   for (const [key, drafts] of groups) {
     const selected = selectedDrafts(drafts, links, 'linked');
     if (competingSelections(selected, problems) || !isFamily(drafts)) continue;
-    const family = { key, name: familyName(drafts), drafts, linked: true, chosen: false, selectedDocId: null,
-      versions: storedVersions && linkedVersions(drafts, storedVersions) };
+    const family = {
+      key, name: familyName(drafts), drafts, linked: true, chosen: false, selectedDocId: null,
+      ...storedVersions && linkedVersions(drafts, storedVersions),
+    };
     families.push(chooseCurrent(family, selected[0] ?? null));
   }
   return families;
 }
 
-function linkedVersions(drafts: readonly FamilyDraft[], stored: ReadonlyMap<string, FamilyVersion>): FamilyVersion[] {
+function linkedVersions(
+  drafts: readonly FamilyDraft[],
+  stored: ReadonlyMap<string, { version: FamilyVersion; order?: VersionOrder }>,
+): Pick<Family, 'versions' | 'order'> {
   const versions = new Map<string, FamilyVersion>();
+  const orders = new Set<VersionOrder>();
   for (const { docId } of drafts) {
-    const previous = stored.get(docId);
+    const saved = stored.get(docId);
+    if (saved?.order) orders.add(saved.order);
+    const previous = saved?.version;
     const id = previous?.id ?? docId;
     const renditions = [...(versions.get(id)?.renditions ?? []), docId];
     versions.set(id, {
       id, renditions, completeness: previous?.completeness ?? 'complete', backing: previous?.backing,
     });
   }
-  return [...versions.values()];
+  return { versions: [...versions.values()], order: orders.size ? [...orders].flat() : undefined };
 }
 
 // A stable order for paging: name, then the smallest document id when names tie. It orders families, not drafts.

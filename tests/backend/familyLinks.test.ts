@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { revisions } from './comparisonFixture';
 import { expect, it } from 'vitest';
+import { familyBlock } from '../../src/backend/familyClues';
 import { families, type Draft } from '../../src/backend/families';
 import { applyFamilyLinks, type LinkRead } from '../../src/backend/familyLinks';
 import { familyLinkId, type FamilyLink } from '../../src/domain/familyLink';
@@ -101,27 +102,32 @@ it.each(['auto', 'linked'] as const)('ignores a %s family with two current membe
   ]);
 });
 
-it('keeps a gone chosen current unmarked and marks it again when the file returns', () => {
+it('uses the automatic current until the missing chosen draft returns', () => {
   const links = [read('a', 'auto', null, true)];
   const gone = [{ ...agreement, gone: true }, revision, arrival];
-  const [family] = targetFamilies(gone, links);
+  const decision = { ...revisions('a', 'b', 'c'), latestVersionId: 'c', order: [['a', 'b'], ['b', 'c']] } as const;
+  const { families: [family], problems } = applyFamilyLinks(gone, links, [decision]);
   expect(family.drafts).toContainEqual({
     docId: 'a', path: agreement.path, name: 'SPA.pdf', folder: 'Legal/2026-01-01',
     date: null, gone: true, current: false,
   });
-  expect(family.selectedDocId).toBe('a');
-  expect(family.drafts.filter(({ current }) => current)).toEqual([]);
-  const [restored] = targetFamilies([agreement, revision, arrival], links);
+  expect(family).toMatchObject({ selectedDocId: 'a', chosen: false, latestVersionId: 'c' });
+  expect(family.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['c']);
+  expect(familyBlock(family, new Map(), (id) => id)).toContain(
+    'the current draft SPA.pdf is no longer in the room; the most recent remaining draft is current',
+  );
+  const [restored] = families([agreement, revision, arrival], links, [decision]);
+  expect(restored).toMatchObject({ chosen: true, latestVersionId: 'a', selectedDocId: 'a' });
   expect(restored.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['a']);
-  expect(roomProblems(gone, links)).toEqual([]);
+  expect(problems).toEqual([]);
 });
 
 it('keeps a linked family with one live draft and one gone draft', () => {
   const links = [read('a', 'linked', 'x'), read('x', 'linked', 'x', true)];
   const [family] = targetFamilies([agreement, { ...attachment, gone: true }], links);
-  expect(family).toMatchObject({ name: 'SPA.pdf / Redraft.pdf', linked: true, selectedDocId: 'x' });
+  expect(family).toMatchObject({ name: 'SPA.pdf', linked: true, chosen: false, selectedDocId: 'x' });
   expect(family.drafts.filter(({ gone }) => gone).map(({ docId }) => docId)).toEqual(['x']);
-  expect(family.drafts.filter(({ current }) => current)).toEqual([]);
+  expect(family.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['a']);
   const [restored] = targetFamilies([agreement, attachment], links);
   expect(restored).toMatchObject({ name: 'Redraft.pdf', linked: true, chosen: true });
   expect(restored.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['x']);
@@ -188,4 +194,46 @@ it.each(['auto', 'linked'] as const)('clears automatic latest for conflicting %s
   const { families: [family] } = applyFamilyLinks([agreement, revision], links, [decision]);
   expect(family.latestVersionId).toBeUndefined();
   expect(family.drafts.some(({ current }) => current)).toBe(false);
+});
+
+it('leaves current unknown when a linked selection is gone and two drafts remain without saved order', () => {
+  const links = [read('a', 'linked', 'x'), read('b', 'linked', 'x'), read('x', 'linked', 'x', true)];
+  const [family] = families([agreement, revision, { ...attachment, gone: true }], links);
+  expect(family).toMatchObject({ chosen: false, selectedDocId: 'x' });
+  expect(family.latestVersionId).toBeUndefined();
+  expect(family.drafts.some(({ current }) => current)).toBe(false);
+});
+
+it('uses saved order for a missing linked selection and marks every live rendition of the winner', () => {
+  const copy = { ...revision, docId: 'b-copy' };
+  const docs = [agreement, revision, copy, { ...arrival, gone: true }];
+  const links = docs.map(({ docId }) => read(docId, 'linked', 'spa', docId === 'c'));
+  const { versions } = revisions('a', 'b', 'c');
+  const decision = {
+    versions: [versions[0], { ...versions[1], renditions: ['b', 'b-copy'] }, versions[2]],
+    order: [['a', 'b'], ['b', 'c']],
+    latestVersionId: 'c',
+  } as const;
+  const [family] = families(docs, links, [decision]);
+  expect(family).toMatchObject({ chosen: false, selectedDocId: 'c', latestVersionId: 'b' });
+  expect(family.drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['b', 'b-copy']);
+});
+
+it('counts two live renditions as one surviving linked version without saved order', () => {
+  const docs = [revision, { ...revision, docId: 'b-copy' }, { ...arrival, gone: true }];
+  const links = docs.map(({ docId }) => read(docId, 'linked', 'spa', docId === 'c'));
+  const { versions } = revisions('b', 'c');
+  const decision = { versions: [{ ...versions[0], renditions: ['b', 'b-copy'] }, versions[1]] };
+  const [family] = families(docs, links, [decision]);
+  expect(family.latestVersionId).toBe('b');
+  expect(family.drafts.map(({ current }) => current)).toEqual([true, true, false]);
+});
+
+it.each([false, true])('describes a missing linked selection with stored versions set to %s', (stored) => {
+  const links = [read('a', 'linked', 'spa', true), read('b', 'linked', 'spa')];
+  const decisions = stored ? [revisions('a', 'b')] : undefined;
+  const [family] = families([{ ...agreement, gone: true }, revision], links, decisions);
+  expect(familyBlock(family, new Map(), (id) => id)).toContain(
+    'Current version is the most recent remaining draft; the chosen draft is no longer in the room.',
+  );
 });

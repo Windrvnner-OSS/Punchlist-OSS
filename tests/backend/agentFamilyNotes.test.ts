@@ -272,8 +272,7 @@ it('says a draft is no longer in the room, linked or not', async () => {
   expect(automatic).toMatch(draftLine(second));
 });
 
-const returns = 'says the chosen current is missing, marks no draft as chosen, '
-  + 'and marks it again when the file returns';
+const returns = 'flags the missing choice and names the fallback until the chosen draft returns';
 it(returns, async () => {
   const live = [first, third, ...room];
   const gone = [annotated];
@@ -281,7 +280,7 @@ it(returns, async () => {
   const missing = await checkPrompt(fixture);
   expect(missing).toContain(
     'the current draft Facility Agreement.pdf is no longer in the room; '
-      + 'work out the most recent of the drafts that remain',
+      + 'the most recent remaining draft is current',
   );
   expect(missing).not.toContain('(current chosen)');
   expect(missing).toContain(dateQuote);
