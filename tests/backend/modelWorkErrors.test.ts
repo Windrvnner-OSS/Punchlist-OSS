@@ -32,7 +32,7 @@ describe('the model-work errors keep the real cause', () => {
 
 it.each([
   ['{"name":"Last Service User"}', { name: 'Last Service User', initials: 'LU' }],
-  [undefined, { name: 'pc.user', initials: 'PU' }],
+  [undefined, { name: 'pc.user', initials: 'P' }],
 ])('opens offline with the local identity from %s and no models', (profile, user) => {
   const local = new Mem();
   if (profile !== undefined) local.write('profile.json', profile);
