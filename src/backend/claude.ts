@@ -30,7 +30,7 @@ import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream
 import { type TierEfforts, withEffort } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
-import { anthropicFormat } from './replySchema';
+import { anthropicFormat, type ReplySchema } from './replySchema';
 import {
   billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction,
   withPrompt, type Compaction,
@@ -287,7 +287,9 @@ const CACHE = { type: 'ephemeral' } as const;
 const TOOL_CHOICE = { type: 'auto' } as const;
 
 /** a listed model: its display name and its own limits (`max_tokens`, the most it replies with; `max_input_tokens`) */
-type ListedModel = { name: string; limits: { output: number; input: number }; compacts: boolean };
+type ListedModel = {
+  name: string; limits: { output: number; input: number }; compacts: boolean; structured: boolean;
+};
 
 async function listedModels(
   client: Anthropic, learn: (id: string, limits: { output: number; input: number }) => void,
@@ -297,7 +299,9 @@ async function listedModels(
     const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
     // the model list says per model whether the compaction edit is taken; a model that takes none gets a 400 to it
     const compacts = model.capabilities?.context_management?.compact_20260112?.supported === true;
-    models.set(model.id, { name: model.display_name || model.id, limits, compacts });
+    // and whether the model takes `output_config.format` (the Models API: `capabilities.structured_outputs.supported`)
+    const structured = model.capabilities?.structured_outputs?.supported === true;
+    models.set(model.id, { name: model.display_name || model.id, limits, compacts, structured });
     learn(model.id, limits);
   }
   return models;
@@ -390,8 +394,16 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   let compactable: Map<string, ListedModel> | undefined;
   async function compacts(model: string): Promise<boolean> {
     if (o.transport) return true;
+    return (await listedModel(model))?.compacts === true;
+  }
+  const listedModel = async (model: string) => {
     compactable ??= await call((c) => listedModels(c, sizes.learn));
-    return compactable.get(model)?.compacts === true;
+    return compactable.get(model);
+  };
+  /** the reply schema goes only to a model the direct API lists as taking structured outputs */
+  async function schemaFor(model: string, schema?: ReplySchema): Promise<ReplySchema | undefined> {
+    if (!schema || o.transport) return schema;
+    return (await listedModel(model))?.structured ? schema : undefined;
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   type Talk = { system?: string; messages: Anthropic.MessageParam[] };
@@ -454,7 +466,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         const requestInput = o.transport
           ? withJoinedShared({ ...input, cacheDocuments: false }, recordPromptChars)
           : input;
-        r = await send(oneShotRequest(model, requestInput, docs, sizes.forModel(model).output));
+        const schema = await schemaFor(model, input.schema);
+        r = await send(oneShotRequest(model, { ...requestInput, schema }, docs, sizes.forModel(model).output));
       } catch (e) { return failed(e); }
       countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');

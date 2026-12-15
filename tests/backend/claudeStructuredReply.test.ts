@@ -3,6 +3,13 @@
 import { describe, expect, it } from 'vitest';
 import { claudeTestService } from './claudeTestService';
 import { fakeApi } from './claudeStandIn';
+import { claudeTiers } from '../fixtures/claudeTiers';
+
+/** the model list the direct API gives: `capabilities.structured_outputs.supported` says per model */
+const listing = (supported: boolean) => [{
+  id: claudeTiers.fast, display_name: 'Fast', capabilities: { structured_outputs: { supported } },
+}];
+const capable = (replies: object[]) => fakeApi({ replies, models: listing(true) });
 
 const schema = {
   type: 'object',
@@ -12,7 +19,7 @@ const schema = {
 
 describe('a Claude call that names a reply schema', () => {
   it('sends the closed schema in output_config.format and no output_format', async () => {
-    const api = fakeApi([{ text: '{"text":"a"}' }]);
+    const api = capable([{ text: '{"text":"a"}' }]);
     await claudeTestService(api).complete({ model: 'fast', prompt: 'q', schema });
     const sent = api.sent[0] as Record<string, any>;
     expect(sent.output_config.format).toEqual({
@@ -23,12 +30,18 @@ describe('a Claude call that names a reply schema', () => {
   });
 
   it('keeps the model effort beside the format in one output_config', async () => {
-    const api = fakeApi([{ text: '{"text":"a"}' }]);
+    const api = capable([{ text: '{"text":"a"}' }]);
     const service = claudeTestService(api, { efforts: { fast: 'low' } });
     await service.complete({ model: 'fast', prompt: 'q', schema });
     expect((api.sent[0] as Record<string, any>).output_config).toMatchObject({
       effort: 'low', format: { type: 'json_schema' },
     });
+  });
+
+  it('sends no format to a model whose listing says structured outputs are not supported', async () => {
+    const api = fakeApi({ replies: [{ text: 'x' }], models: listing(false) });
+    await claudeTestService(api).complete({ model: 'fast', prompt: 'q', schema });
+    expect((api.sent.at(-1) as Record<string, any>).output_config).toBeUndefined();
   });
 
   it('sends no output_config when the call names no schema', async () => {
@@ -38,7 +51,7 @@ describe('a Claude call that names a reply schema', () => {
   });
 
   it('sends no prefilled assistant turn and no citations with the format', async () => {
-    const api = fakeApi([{ text: '{"text":"a"}' }]);
+    const api = capable([{ text: '{"text":"a"}' }]);
     await claudeTestService(api).complete({ model: 'fast', prompt: 'q', files: [], schema });
     const sent = api.sent[0] as Record<string, any>;
     expect(sent.messages.at(-1).role).toBe('user');
