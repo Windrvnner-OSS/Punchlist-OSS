@@ -30,6 +30,8 @@ export class TurnReads {
 export class CallScope {
   /** whether the call declined its arguments (`run.refuse`): counted toward stopping a call that keeps failing */
   declined = false;
+  /** whether the call's tool threw: its result is the failure text (a thrown tool error, not a declined argument) */
+  failed = false;
   /** how to ask the same call again when a checkpoint reruns it */
   rerun?: () => void;
   /** the characters this call's result may add to the prompt, when the turn split the room among its calls */
@@ -55,7 +57,9 @@ export function callScope(): CallScope {
 export const NOT_STARTED_TOOL = 'The person stopped the research before this tool was used.';
 
 /** a call's result: `at` is the call's position among the turn's calls */
-export type CallResult = { call: Call; text: string; declined: boolean; rerun?: () => void; at: number };
+export type CallResult = {
+  call: Call; text: string; declined: boolean; failed: boolean; rerun?: () => void; at: number;
+};
 
 /** the tool a call names, as the loops dispatch it */
 export const toolOf = (call: Call): string => String(call.tool).trim().toLowerCase();
@@ -135,7 +139,7 @@ export async function runCalls(
       fatal.push({ at, error });
       throw error;
     });
-    results[at] = { call, text, declined: scope.declined, rerun: scope.rerun, at };
+    results[at] = { call, text, declined: scope.declined, failed: scope.failed, rerun: scope.rerun, at };
   };
   let pulled: unknown;
   await pullParts(partsOf(calls, oneAtATime), async (part) => {
@@ -149,7 +153,7 @@ export async function runCalls(
     settle(results.filter(Boolean));
     throw firstInCallOrder(fatal, pulled);
   }
-  const all = calls.map((call, at) => results[at] ?? { call, text: NOT_STARTED_TOOL, declined: false, at });
+  const all = calls.map((call, at) => results[at] ?? { call, text: NOT_STARTED_TOOL, declined: false, failed: false, at });
   settle(all);
   return all;
 }
@@ -184,6 +188,7 @@ async function textOfCall(run: AgentRun, scope: CallScope, use: () => Promise<st
     if (endsRun(error)) throw error;
     noted(error, 'running a tool call');
     scope.declined = true;
+    scope.failed = true;
     return `The tool failed: ${causeOf(error)}`;
   }
 }
@@ -227,7 +232,7 @@ export const NOT_USED =
 
 /** a call of the turn with its result, at its position in the reply; the answer beside calls is one of them */
 export type Settled = {
-  tool: string; call: Call; text: string; declined: boolean; rerun?: () => void; at: number;
+  tool: string; call: Call; text: string; declined: boolean; failed: boolean; rerun?: () => void; at: number;
 };
 
 /**
@@ -241,7 +246,7 @@ export async function runTurn(
   const inReplyOrder = (done: CallResult[]): Settled[] => {
     const calls = done.map((result) => ({ ...result, tool: toolOf(result.call), at: turn.positions[result.at] }));
     const unused = turn.answer && turn.answerAt !== undefined
-      ? [{ tool: 'answer', call: turn.answer, text: NOT_USED, declined: false, at: turn.answerAt }] : [];
+      ? [{ tool: 'answer', call: turn.answer, text: NOT_USED, declined: false, failed: false, at: turn.answerAt }] : [];
     return [...calls, ...unused].sort((a, b) => a.at - b.at);
   };
   await runCalls(run, turn.calls, (call) => use(toolOf(call), call), oneAtATime, (done) => settle(inReplyOrder(done)));
@@ -254,10 +259,10 @@ export async function runTurn(
 export function recordCalls(
   run: AgentRun, failures: ToolFailures, items: Settled[], pinned: (tool: string) => boolean = () => false,
 ): void {
-  for (const { tool, call, text, declined, rerun, at } of items) {
+  for (const { tool, call, text, declined, failed, rerun, at } of items) {
     const again = declined && failures.refused(tool, call);
     const told = again ? `${text}\n${FAILED_TWICE}` : text;
-    run.addToolResult(toolCall(tool, call), told, pinned(tool), { callAt: at, rerun });
+    run.addToolResult(toolCall(tool, call), told, pinned(tool), { callAt: at, rerun, failed });
   }
 }
 

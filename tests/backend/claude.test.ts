@@ -277,6 +277,21 @@ describe('conversations', () => {
   });
 });
 
+describe('a failed tool result', () => {
+  it('is sent as a tool_result with is_error', async () => {
+    const api = fakeApi([{ tool: { id: 'toolu_1', name: 'search', input: {} } }, { text: 'fine' }]);
+    const s = svc(api);
+    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: {} } }];
+    const first = await s.converse!({ model: 'standard', prompt: 'q', tools });
+    const results = [{ id: 'toolu_1', text: 'The tool failed: 500', failed: true }];
+    await s.converse!({ model: 'standard', prompt: 'turn 2', tools, results, conversation: first.conversation });
+    const sent = api.sent[1].messages as { content: unknown[] }[];
+    expect(sent[2].content[0]).toEqual(
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: 'The tool failed: 500', is_error: true },
+    );
+  });
+});
+
 describe('request retries', () => {
   const question = { model: 'fast', prompt: 'What ratio?' };
   const dropped = (code: string) => new TypeError('fetch failed', { cause: { code } });

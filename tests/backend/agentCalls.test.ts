@@ -161,6 +161,7 @@ describe('runCalls (8.T6: a call\'s own error is its result)', () => {
     expect(results[1].text).toContain('claude');
     expect(results[1].text).toContain('standard-1');
     expect(results.map((r) => r.declined)).toEqual([false, true, false]);
+    expect(results.map((r) => r.failed)).toEqual([false, true, false]);
     expect(notes.join('\n')).toMatch(/running a tool call: .*said 500: internal/);
   });
 

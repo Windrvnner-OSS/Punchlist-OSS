@@ -7,7 +7,7 @@ import type { Source } from '../domain/model';
 import type { ComparisonBacking } from './families';
 import type { DocRecord } from './documents';
 import type { ListedRef } from './recordIds';
-import type { ToolSpec } from './service';
+import type { ToolResult, ToolSpec } from './service';
 import type { QaRecord } from './qaRow';
 import type { ChangeShare } from './limits';
 import type { TreeKit } from './agentTreeKit';
@@ -78,7 +78,7 @@ export type Ask = {
 export type TalkAsk = Ask & {
   conversation?: string;
   tools?: ToolSpec[];
-  results?: { id: string; text: string }[];
+  results?: ToolResult[];
   tried?: number;
   /** why the last try of this turn failed, told to the first try of its new conversation (#1665) */
   reason?: string;

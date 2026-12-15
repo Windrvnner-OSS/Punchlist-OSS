@@ -9,6 +9,8 @@ export type Entry = {
   readonly rerun: () => void;
   /** the call's position in the turn's reply, when the turn had several calls */
   readonly callAt?: number;
+  /** the call's tool threw: its text is the failure, which a service with a field for it is told */
+  readonly failed?: boolean;
 };
 
 /** Tool results are appended in the order the run received them. */
@@ -21,8 +23,8 @@ export class RunLedger {
     return this.results;
   }
 
-  add(call: string, text: string, rerun = () => {}, pinned = false, callAt?: number): Entry {
-    const entry = { call, text, chars: text.length, rerun, pinned, callAt };
+  add(call: string, text: string, rerun = () => {}, pinned = false, callAt?: number, failed = false): Entry {
+    const entry = { call, text, chars: text.length, rerun, pinned, callAt, ...(failed ? { failed } : {}) };
     this.results.push(entry);
     return entry;
   }

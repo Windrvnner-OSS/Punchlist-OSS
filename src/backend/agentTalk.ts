@@ -14,7 +14,7 @@ import { curable } from './retry';
 import type { AgentRun } from './agentRun';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
-import { NO_RESULT, type ModelService, type ToolSpec } from './service';
+import { NO_RESULT, type ModelService, type ToolResult, type ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
 import type { Entry } from './agentLedger';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
@@ -75,7 +75,7 @@ export interface Turn {
 }
 
 /** a turn's message to the kept conversation */
-type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+type Message = { prompt: string; results?: ToolResult[]; files: string[] };
 
 /** the texts of ledger entries, one after another */
 const textOf = (entries: readonly Entry[]): string => entries.map(({ text }) => text).join('\n\n');
@@ -404,16 +404,19 @@ export class KeptConversation {
    * none, such as an answer sent back for correction, gets the entries that belong to no call; those go in the message
    * when every id has its own
    */
-  private results(entries: readonly Entry[]): { results: { id: string; text: string }[]; rest: string | undefined } {
+  private results(entries: readonly Entry[]): { results: ToolResult[]; rest: string | undefined } {
     if (this.told < 0) {
       const results = this.calls.map((id) => ({ id, text: 'The answer was shown to the person.' }));
       return { results, rest: undefined };
     }
-    const own = (at: number) => entries.find((entry) => entry.callAt === at)?.text;
+    const entryAt = (at: number) => entries.find((entry) => entry.callAt === at);
+    const own = (at: number) => entryAt(at)?.text;
     const loose = textOf(entries.filter((entry) => entry.callAt === undefined));
     const lacking = this.calls.findIndex((_id, at) => own(at) === undefined);
     const lackingText = loose || NO_RESULT;
-    const results = this.calls.map((id, at) => ({ id, text: own(at) ?? (at === lacking ? lackingText : NO_RESULT) }));
+    const results = this.calls.map((id, at) => ({
+      id, text: own(at) ?? (at === lacking ? lackingText : NO_RESULT), ...(entryAt(at)?.failed ? { failed: true } : {}),
+    }));
     return { results, rest: lacking < 0 && loose ? loose : undefined };
   }
 

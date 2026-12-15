@@ -185,9 +185,11 @@ export class AgentRun {
     callScope().rerun = rerun;
   }
 
-  addToolResult(call: string, text: string, pinned = false, from: { callAt?: number; rerun?: () => void } = {}): Entry {
+  addToolResult(
+    call: string, text: string, pinned = false, from: { callAt?: number; rerun?: () => void; failed?: boolean } = {},
+  ): Entry {
     this.noteListing(text);
-    return this.ledger.add(call, text, from.rerun, pinned, from.callAt);
+    return this.ledger.add(call, text, from.rerun, pinned, from.callAt, from.failed);
   }
 
   /** handles shown in listings are valid read arguments before their documents can be cited */

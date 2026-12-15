@@ -449,10 +449,12 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       // every tool the model called on the turn before is answered first, as the API requires: with its result, or a
       // plain note when it has none
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
-      const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({
-        type: 'tool_result', tool_use_id: id,
-        content: input.results?.find((x) => x.id === id)?.text || NO_RESULT,
-      }));
+      const answered = pending.map((id): Anthropic.ToolResultBlockParam => {
+        const result = input.results?.find((x) => x.id === id);
+        // a tool that threw is marked `is_error` (Anthropic's tool use docs: handle tool calls)
+        const flag = result?.failed ? { is_error: true } : {};
+        return { type: 'tool_result', tool_use_id: id, content: result?.text || NO_RESULT, ...flag };
+      });
       const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content: [...answered, ...docs, { type: 'text', text: input.prompt }] }];
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;

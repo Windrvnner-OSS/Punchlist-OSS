@@ -64,6 +64,26 @@ describe('a native turn of several calls', () => {
   });
 });
 
+describe('a tool that threw is told to the service as failed', () => {
+  it('flags the failed call\'s result and no other', async () => {
+    let reads = 0;
+    const extra = {
+      questions: async () => {
+        if (!reads++) throw new Error('said 500: internal');
+        return ROWS;
+      },
+      words: () => new Set(['lock']),
+      dealName: async () => 'Deal',
+    };
+    const turn = { tool: [qa('lock-up'), qa('fees')] };
+    const { kit, asked } = nativeKit([turn, DONE], [['c1', 'c2']], extra as never);
+    await chatAgent(kit).answer(CHAT);
+    const results = asked[1].results ?? [];
+    expect(results[0].text).toContain('said 500: internal');
+    expect(results.map(({ failed }) => failed ?? false)).toEqual([true, false]);
+  });
+});
+
 describe('the same declined call twice in one turn (8.T5)', () => {
   it('puts the failed-twice text on the second and makes the next turn the last', async () => {
     const missing = { tool: 'read', docs: ['Missing.pdf'] };
