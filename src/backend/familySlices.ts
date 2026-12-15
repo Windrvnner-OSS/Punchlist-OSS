@@ -224,7 +224,7 @@ function checkFamily(
   const wholeFamily = result.groups.find(({ versions, status }) =>
     status === 'family' && versions.flat().length === ids.size);
   const wholeVersion = result.versions.find((version) => version.length === ids.size);
-  if (wholeFamily) return cleanFamilyDecision(wholeFamily.versions, wholeFamily.latest);
+  if (wholeFamily) return cleanFamilyDecision(wholeFamily.versions, wholeFamily.latest, wholeFamily.order);
   if (wholeVersion) return cleanFamilyDecision([wholeVersion], wholeVersion[0]);
   throw new Error('Family proposal lacks checked revision or rendition evidence');
 }

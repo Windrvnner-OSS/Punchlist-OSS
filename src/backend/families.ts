@@ -3,6 +3,7 @@ import { comparisonKey } from '../domain/names';
 import { familyNameStem } from './familyGroups';
 import type { DocRecord } from './documents';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
+import { newestAmong, type VersionOrder } from './familyOrder';
 import { roomPath } from './roomPath';
 
 // Project checked versions and their renditions, with verified latest and last complete pointers when established.
@@ -42,6 +43,7 @@ export interface FamilyVersion {
 
 export interface FamilyDecision {
   versions: readonly FamilyVersion[];
+  order?: VersionOrder;
   latestVersionId?: string;
   lastCompleteVersionId?: string;
   attachments?: readonly string[];
@@ -49,7 +51,9 @@ export interface FamilyDecision {
 
 export interface Family {
   versions?: readonly FamilyVersion[];
+  order?: VersionOrder;
   latestVersionId?: string;
+  missingLatestVersionId?: string;
   lastCompleteVersionId?: string;
   name: string;
   drafts: FamilyDraft[];
@@ -112,8 +116,7 @@ function decidedFamily(decision: FamilyDecision, byId: ReadonlyMap<string, Famil
   const storedSizes = new Map(decision.versions.map(({ id, renditions }) => [id, renditions.length]));
   const unchanged = versions.length === decision.versions.length
     && versions.every(({ id, renditions }) => storedSizes.get(id) === renditions.length);
-  const latestVersionId = (unchanged || latest?.backing) && latest?.renditions.some((id) => !byId.get(id)?.gone)
-    ? latest.id : undefined;
+  const latestVersionId = currentVersion(latest, versions, byId, unchanged, decision.order);
   const lastComplete = versions.find(({ id, completeness, renditions }) => id === decision.lastCompleteVersionId
     && completeness === 'complete' && renditions.some((docId) => !byId.get(docId)?.gone));
   const lastCompleteVersionId = lastComplete?.id;
@@ -123,7 +126,19 @@ function decidedFamily(decision: FamilyDecision, byId: ReadonlyMap<string, Famil
       ...draft, current: !draft.gone && (current?.includes(draft.docId) ?? false),
     })),
     versions, latestVersionId, lastCompleteVersionId, linked: false, chosen: false, selectedDocId: null,
+    missingLatestVersionId: latestVersionId && latestVersionId !== latest?.id ? latest?.id : undefined,
   }];
+}
+
+// #1801: The saved order still ranks the versions that remain after the roster changed.
+function currentVersion(
+  latest: FamilyVersion | undefined, versions: readonly FamilyVersion[],
+  byId: ReadonlyMap<string, FamilyDraft>, unchanged: boolean, order?: VersionOrder,
+): string | undefined {
+  const live = (version: FamilyVersion) => version.renditions.some((id) => !byId.get(id)?.gone);
+  if (latest && (unchanged || latest.backing) && live(latest)) return latest.id;
+  const liveIds = versions.filter(live).map(({ id }) => id);
+  return newestAmong(liveIds, order);
 }
 
 export function families(
