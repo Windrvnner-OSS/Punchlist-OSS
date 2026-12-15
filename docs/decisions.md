@@ -1199,8 +1199,8 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 
 - Decision: A deal's memory replaces a separate fact record; the app keeps no second list of deal facts.
 - Decision: The app holds no side information; a deal records its parties and their roles in its deal memory.
-- Decided, not built yet: a note has no Reviewed mark.
-- Decided, not built yet: a deleted note that a later document states again comes back as a new note.
+- Decided: a note has no Reviewed mark.
+- Decided: a section removed from the deal details that a later document states again comes back as a new section.
 
 ## Built, awaiting confirmation
 
