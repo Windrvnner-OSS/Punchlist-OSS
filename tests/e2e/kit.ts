@@ -15,6 +15,7 @@ import { MemoryLocal } from '../adapters/local';
 import { ulidIds } from '../adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { startIndexing } from '../../src/app/indexing';
+import { chooseAutoRun } from '../../src/app/autoRun';
 import type { Checklist, Timing } from '../../src/backend/ai';
 import type { RetryOptions } from '../../src/backend/retry';
 
@@ -122,9 +123,11 @@ export async function newDeal(pc: PcApp, name: string, vdr: string, indexingTime
   const r = await pc.store.dispatch(CreateDeal, { name, folders: [{ path: vdr, label: 'Data room', files: 0, size: '' }] });
   if (!r.ok) throw chained(r.error.message, r.error);
   const id = Object.values(pc.store.get().deals).find((d) => d.name === `Project ${name}` || d.name === name)!.id;
+  // These tests drive the lookups and checks themselves, so the follow-up after indexing is declined (#1739).
+  chooseAutoRun(pc.store, id, false);
   await startIndexing(pc.store, id, pc.store.get().deals[id].folders);
   await untilIndexed(pc, id, indexingTimeout);
-  // Indexing starts no check; the tests that need the deal's first pass run it here, as a person's command would.
+  // The deal's first pass is not started by indexing here; the tests that need the deal's first pass run it here, as a person's command would.
   await until('the deal to be ready', () => pc.store.get().deals[id].stage === 'ready');
   await (pc.backend.ai as typeof pc.backend.ai & { firstPass(dealId: string): Promise<unknown> }).firstPass(id);
   await pc.backend.idle();

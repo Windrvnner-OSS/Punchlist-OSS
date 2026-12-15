@@ -6,7 +6,10 @@ import { autoRunTick, watchAutoRun } from '../../src/app/autoRunTick';
 import { EditDeal } from '../../src/app/commands/deals';
 import { control } from '../../src/control';
 import { fail, ok, type Failure } from '../../src/domain/result';
-import { owingDeal } from './autoRunKit';
+import { expectOk } from '../expectOk';
+import { ROW, owingDeal } from './autoRunKit';
+import { AddDealItems } from '../../src/app/commands/checklist';
+import type { ChecklistRow } from '../../src/ports';
 
 const failing = (failure: Failure) => async () => fail<never>(failure);
 const ATTEMPTS = control.limits.aiRetries + 1;
@@ -49,6 +52,21 @@ describe('a follow-up through a restart and a deal that goes away', () => {
     await vi.waitFor(() => expect(d.calls).toEqual(['lookup', 'pass']));
     stop();
     expect(d.record().owed).toBe(false);
+  });
+
+  it('pays at once when the items arrive, not at the next round', async () => {
+    let rows: ChecklistRow[] = [];
+    const d = await owingDeal({ rows: () => rows });
+    const stop = watchAutoRun(d.store);
+    await autoRunTick(d.store, d.dealId);
+    expect(d.record().waiting).toBe('checklist');
+    rows = [ROW];
+    const added = await d.store.dispatch(AddDealItems, {
+      dealId: d.dealId, fresh: true, items: [{ text: 'An item', from: [{ layer: 'deal', value: '' }] }],
+    });
+    expectOk(added);
+    await vi.waitFor(() => expect(d.calls).toEqual(['lookup', 'pass']));
+    stop();
   });
 
   it('starts its attempts over when the host starts, so a deal that rested is paid again', async () => {
