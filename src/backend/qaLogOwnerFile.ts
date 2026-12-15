@@ -24,11 +24,11 @@ function inUnitRange(units: number): boolean {
   return units >= 1 && units <= MAX_NAME_UNITS;
 }
 
-/** Return the name as it is, or '' when it would not show safely: control or direction characters, broken Unicode. */
+/** Return the name as it is, or '' when it is blank or would not show safely: control or direction characters, broken Unicode. */
 export function safeName(name: string): string {
   const control = /[\x00-\x1F\x7F-\x9F\uFFFD\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
   const broken = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
-  return control.test(name) || broken.test(name) ? '' : name;
+  return !name.trim() || control.test(name) || broken.test(name) ? '' : name;
 }
 
 /**

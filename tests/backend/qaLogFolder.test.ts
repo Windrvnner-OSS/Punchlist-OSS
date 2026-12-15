@@ -107,6 +107,7 @@ describe('saving the log', () => {
   it('shows a name as it is, digits only or with spaces kept', () => {
     expect(ownerFile(excelOwner('1234')).by).toBe('1234');
     expect(ownerFile(excelOwner(' ab ')).by).toBe(' ab ');
+    expect(ownerFile(excelOwner('   ')).by).toBe('');
   });
   it('reads the name from the UTF-16 copy when the ANSI length differs (a name Windows cannot spell in ANSI)', () => {
     const unequal = excelOwner('adöe');
