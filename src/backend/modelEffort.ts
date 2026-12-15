@@ -9,9 +9,9 @@ export function effortForModel(models: Tiers, efforts: TierEfforts | undefined, 
 
 /** where each API takes the effort: the Responses API, chat completions and the Messages API each have their own */
 const FIELD = {
-  responses: (effort: string) => ({ reasoning: { effort } }),
-  chat: (effort: string) => ({ reasoning_effort: effort }),
-  claude: (effort: string) => ({ output_config: { effort } }),
+  responses: (effort: string, _kept?: object) => ({ reasoning: { effort } }),
+  chat: (effort: string, _kept?: object) => ({ reasoning_effort: effort }),
+  claude: (effort: string, kept?: object) => ({ output_config: { ...kept, effort } }),
 };
 
 /** The request with the effort of its model set in the API's own field; unchanged when the tier's effort is blank. */
@@ -20,6 +20,5 @@ export function withEffort<T extends { model?: unknown; output_config?: object }
 ): T {
   const effort = effortForModel(service.models, service.efforts, request.model);
   if (!effort) return request;
-  const field = FIELD[api](effort);
-  return { ...request, ...field, ...(api === 'claude' ? { output_config: { ...request.output_config, effort } } : {}) };
+  return { ...request, ...FIELD[api](effort, request.output_config) };
 }

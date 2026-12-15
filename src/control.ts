@@ -115,7 +115,8 @@ const hostOnly = (address: string) => new URL(address).origin === address;
 const effortSetting = (tier: string) => text(
   '',
   `Reasoning effort for the ${tier} model, like low, medium or high, as the service names it. Blank sends none. ` +
-    'Used by direct Claude, Bedrock and Vertex AI (output_config.effort), OpenAI-compatible servers, a gateway, Azure ' +
+    'Used by direct Claude, Bedrock and Vertex AI (output_config.effort), OpenAI-compatible servers, a gateway, ' +
+    'Azure ' +
     'OpenAI and a ChatGPT account. North has north.thinking.',
   0, 20, (value) => !value || /^[a-z]+$/.test(value) ? null : 'must be lower-case letters, like medium',
 );

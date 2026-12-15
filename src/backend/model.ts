@@ -10,6 +10,7 @@ import { openAiService } from './openai';
 import { cloudClaudeService } from './cloudClaude';
 import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
+import type { TierEfforts } from './modelEffort';
 import { PLAN_ADDRESS } from './chatgptRoute';
 import { control, isCloudProvider, type CloudProvider, type Control, type ModelProvider } from '../control';
 
@@ -85,12 +86,18 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
   const key = o.token ?? envKey(env);
   if (key) {
     // a signed-in person gets each tier's own model; only the env-key live run is light
-    const models = o.token ? tiers : liveModels(env, tiers);
-    const effortsToSend = o.token ? efforts : undefined;
-    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, models, efforts: effortsToSend }) };
+    const tiered = signedInTiers(o.token, env, tiers, efforts);
+    return { service: claudeService({ key, convert: o.convert, fetch: o.fetch, ...tiered }) };
   }
   // the stand-in names nobody, so the person shown is the PC's signed-in user (no guessed identities)
   return { service: new StandInService(() => '', '') };
+}
+
+/** A signed-in person's tiers and efforts as set; the env-key live run uses its light models and no effort. */
+function signedInTiers(
+  token: unknown, env: NodeJS.ProcessEnv, tiers: Parameters<typeof liveModels>[1], efforts: TierEfforts,
+) {
+  return token ? { models: tiers, efforts } : { models: liveModels(env, tiers), efforts: undefined };
 }
 
 /** North's thinking settings as the service takes them: blank and 0 mean none */

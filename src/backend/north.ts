@@ -97,7 +97,6 @@ async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert
   return { name, blob };
 }
 
-/** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
 /** the Chat request's `thinking`, with only the parts that are set; nothing when neither is */
 function thinkingField(thinking: NorthOptions['thinking']): { thinking?: Record<string, unknown> } {
   const type = thinking?.type;
@@ -106,6 +105,7 @@ function thinkingField(thinking: NorthOptions['thinking']): { thinking?: Record<
   return { thinking: { ...(type ? { type } : {}), ...(budget ? { token_budget: budget } : {}) } };
 }
 
+/** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
 function requestInit(
   o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit,
 ) {
