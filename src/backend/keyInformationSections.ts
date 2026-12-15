@@ -29,11 +29,27 @@ function resolveOne(raw: Raw, shown: ShownSection[]): Resolved {
   return { refused: `The "${String(action)}" on ${section.handle} was not complete` };
 }
 
+/** A section changed by an earlier operation no longer matches what was shown, so each handle is used once. */
+function repeatedHandles(operations: unknown[]): string[] {
+  const seen = new Set<unknown>();
+  const repeated = new Set<string>();
+  for (const raw of operations) {
+    const { action, handle } = (raw && typeof raw === 'object' ? raw : {}) as Raw;
+    if (action === 'add' || handle === undefined) continue;
+    if (seen.has(handle)) repeated.add(String(handle));
+    seen.add(handle);
+  }
+  return [...repeated].map((handle) => `Section ${handle} was named by more than one operation`);
+}
+
 /** Map the reply's handles back to headings and the shown text; an operation that cannot be mapped is named. */
 export function resolveOperations(operations: unknown[], shown: ShownSection[]) {
   const resolved = operations.map((raw) => (raw && typeof raw === 'object'
     ? resolveOne(raw as Raw, shown) : { refused: 'An operation was not an object' }));
-  const refused = resolved.flatMap((one) => (one.refused ? [one.refused] : []));
+  const refused = [
+    ...resolved.flatMap((one) => (one.refused ? [one.refused] : [])),
+    ...repeatedHandles(operations),
+  ];
   return {
     operations: resolved.flatMap(({ operation }) => (operation ? [operation] : [])),
     ...(refused.length ? { refused } : {}),
