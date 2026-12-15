@@ -850,8 +850,6 @@ export function shownName(v: unknown, fallback: string): string {
   const t = v.trim();
   return t.length >= 1 && t.length <= 40 && !/[\u0000-\u001f\u007f<>]/.test(t) ? t : fallback;
 }
-/** what the model service is called on a screen (control: names.service) */
-export const SERVICE = shownName(control.names.service, 'Intelligence');
 /** The provider of each model service, as CLI output, errors and logs name it. */
 export const PROVIDER_NAMES: Record<ModelProvider, string> = {
   claude: 'Anthropic', north: 'North', openai: 'OpenAI', gateway: 'gateway', azure: 'Azure OpenAI',

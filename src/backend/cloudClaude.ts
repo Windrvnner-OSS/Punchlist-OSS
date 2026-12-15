@@ -224,9 +224,10 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const exact = error.retryAfterMs !== undefined && retryDelayMs(reply.headers) === undefined;
     const after = exact ? error.retryAfterMs : retryDelayMs(reply.headers);
     if (shouldRetry(reply.status, reply.headers)) reportBusyResponse(reply.status, () => after);
-    const exhausted = unreachableError(`${PROVIDER} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`), {
-      status: reply.status, providerCode: error.providerCode, retryAfterMs: after,
-    });
+    const exhausted = unreachableError(
+      `${PROVIDER} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`),
+      { status: reply.status, providerCode: error.providerCode, retryAfterMs: after },
+    );
     return { kind: 'busy', error: exhausted, after, exact, secrets };
   }, {
     provider: o.route.provider, model,

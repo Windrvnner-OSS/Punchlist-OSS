@@ -51,7 +51,8 @@ export function serviceNameMatchesIn(file: string, source: string): NameMatch[] 
 const PUBLIC_SOURCE = /^src\/(app|cli|host)\//;
 
 function appNameMatches(files: string[], readSource: (file: string) => string): NameMatch[] {
-  return files.filter((file) => PUBLIC_SOURCE.test(file)).flatMap((file) => serviceNameMatchesIn(file, readSource(file)));
+  const scanned = files.filter((file) => PUBLIC_SOURCE.test(file));
+  return scanned.flatMap((file) => serviceNameMatchesIn(file, readSource(file)));
 }
 
 interface NameAllowance extends Omit<NameMatch, 'number'> {

@@ -342,7 +342,10 @@ export function northService(o: NorthOptions): NorthService {
         next = page.next_token;
       } while (next);
       const missing = (['fast', 'standard', 'thorough'] as const).filter((t) => !models.some((m) => m.id === tiers[t]));
-      if (missing.length) throw new Error(`${PROVIDER} does not offer ${missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ')}.`);
+      if (missing.length) {
+        const names = missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ');
+        throw new Error(`${PROVIDER} does not offer ${names}.`);
+      }
       return { models, default: tiers.standard, ...tiers };
     },
     async complete(input, report, recordPromptChars) {

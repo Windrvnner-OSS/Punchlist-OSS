@@ -47,7 +47,8 @@ describe('the service name scan', () => {
 
   it('records each occurrence at its own line, deep in a multi-line template too', () => {
     const service = 'Intel' + 'ligence';
-    const source = ['export const text = `', 'plain', `ask ${service} or ${service}`, `and ${service}`, '`;'].join('\n');
+    const lines = ['export const text = `', 'plain', `ask ${service} or ${service}`, `and ${service}`, '`;'];
+    const source = lines.join('\n');
     const matches = serviceNameMatchesIn('src/app/x.ts', source);
     expect(matches.map((match) => [match.number, match.line])).toEqual([
       [3, `ask ${service} or ${service}`], [3, `ask ${service} or ${service}`], [4, `and ${service}`],

@@ -261,7 +261,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  const cutOff = (text?: string) => cutOffError(`${PROVIDER}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
+  // see claude.ts
+  const cutOff = (text?: string) => cutOffError(`${PROVIDER}'s reply was cut off at ${MAX_TOKENS} tokens`, text);
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
@@ -476,7 +477,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
       }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);
       const res = await request('/files', { method: 'POST', body: form }, { skipBody: noFileStore });
-      if (res.status === 404 && o.api === 'chat') throw new Error(`${PROVIDER} has no file store, so only text documents can be read, not ${file.name}`);
+      if (res.status === 404 && o.api === 'chat') {
+        throw new Error(`${PROVIDER} has no file store, so only text documents can be read, not ${file.name}`);
+      }
       const r = parseReply<{ id?: string }>(res);
       if (!r.id) throw new Error(`${PROVIDER} kept no id for ${file.name}`);
       return r.id;

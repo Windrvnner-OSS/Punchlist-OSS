@@ -102,7 +102,7 @@ describe('command descriptions', () => {
     for (const command of ALL) expect(() => inputSchemaOf(command), command.name).not.toThrow();
   });
 
-  it('describes every field of every input, nested fields and fields of array items too, with no default service name', () => {
+  it('describes every field of every input, nested fields and array items too, with no default service name', () => {
     const missing: string[] = [];
     for (const command of ALL) {
       for (const { path, node } of propertiesOf(inputSchemaOf(command), inputSchemaOf(command), command.name)) {

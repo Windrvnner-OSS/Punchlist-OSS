@@ -11,7 +11,8 @@ import { control, PROVIDER } from '../control';
 export { cutOff, tooLong } from './modelError';
 
 /** what a person is told when a reply stays cut off at the length limit, or a request stays too long, after the work was split, sent with fewer documents or asked for shorter */
-export const TOO_LONG_REPLY = `The reply was longer than ${PROVIDER} allows.`;   // the service named as the control file names it
+// the provider, as CLI output names it
+export const TOO_LONG_REPLY = `The reply was longer than ${PROVIDER} allows.`;
 export const TOO_LONG_ASK = `This was too long to send to ${PROVIDER}.`;
 // A failed call names the service, not the label for model-written content.
 export const UNREAD_REPLY = `${PROVIDER}’s reply could not be read`;

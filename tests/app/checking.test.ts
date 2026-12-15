@@ -23,11 +23,16 @@ describe('the check line while a check is shared', () => {
     expect(checkingSays({ with: [], quiet: [], waitingFor: sroe })!.text).toBe('Waiting for broe’s check to finish');
     expect(checkingSays({ with: [], quiet: [], waitingFor: jdoeB })!.text).toBe('Waiting for jdoe’s check on DESKTOP-3C4D to finish');
     expect(checkingSays({ with: [], quiet: [], waitingFor: nobody })!.text).toBe('Waiting for the check on HOME-PC to finish');
-    expect(checkingSays({ with: [sroe], quiet: [{ ...kroe, since: at(14, 5) }], retryUntil: at(14, 21) })!.text).toBe(`${PROVIDER} can’t be reached. Retrying until 2:21\u00a0PM`);
-    expect(checkingSays({ with: [sroe], quiet: [], away: true })!.text).toBe(`${PROVIDER} can’t be reached. The check resumes once ${PROVIDER} is back`);
+    const quietKroe = { ...kroe, since: at(14, 5) };
+    expect(checkingSays({ with: [sroe], quiet: [quietKroe], retryUntil: at(14, 21) })!.text)
+      .toBe(`${PROVIDER} can’t be reached. Retrying until 2:21\u00a0PM`);
+    expect(checkingSays({ with: [sroe], quiet: [], away: true })!.text)
+      .toBe(`${PROVIDER} can’t be reached. The check resumes once ${PROVIDER} is back`);
     // signed out: the check waits for sign-in, which is said in place of the service being out of reach
-    expect(checkingSays({ with: [sroe], quiet: [], signIn: true, retryUntil: at(14, 21) })!.text).toBe(`Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in`);
-    expect(checkingSays({ with: [], quiet: [], signIn: true, away: true })!.text).toBe(`Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in`);
+    expect(checkingSays({ with: [sroe], quiet: [], signIn: true, retryUntil: at(14, 21) })!.text)
+      .toBe(`Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in`);
+    expect(checkingSays({ with: [], quiet: [], signIn: true, away: true })!.text)
+      .toBe(`Waiting for ${PROVIDER} sign-in. The check resumes once someone signs in`);
     expect(checkingSays({ with: [], quiet: [] })).toBeNull(); expect(checkingSays(undefined)).toBeNull();
     expect(listOf(['A'])).toBe('A'); expect(listOf([])).toBe('');
   });
