@@ -19,6 +19,8 @@ export type AutoRunRecord = {
   declinedAt?: string;
   /** The first index was started with `--auto-run=false` (true) or without (false); cleared once its end is saved */
   declineFirstIndex?: boolean;
+  /** A look's run has no recorded end: `owe` pays at the next host start, `declined` does not */
+  looking?: 'owe' | 'declined';
   attempts: number;
   lastError?: string;
   waiting?: AutoRunWaiting;
@@ -73,8 +75,31 @@ const nudge = (store: AutoRunHost, dealId: string) => nudges.get(store)?.(dealId
 /** Ask for the deal's payment: a no-op for a deal that owes nothing payable. */
 export const payOwed = nudge;
 
+/** A folder look started a run: if the host stops before the end is recorded, the next host start decides from this. */
+export function markLooking(store: AutoRunHost, dealId: string, declined: boolean): void {
+  editRecord(store, dealId, (record) => ({ ...record, looking: declined ? 'declined' : 'owe' }), true);
+}
+
+/** The look's end is recorded (or covered by a check): nothing is left for a host start to decide. */
+export function endLooking(store: AutoRunHost, dealId: string): void {
+  if (readRecord(store, dealId).looking === undefined) return;
+  editRecord(store, dealId, (record) => ({ ...record, looking: undefined }), true);
+}
+
+/** At a host start: a look that never recorded its end owes, unless it was declined. */
+export function resumeLooks(store: AutoRunHost): void {
+  for (const dealId of Object.keys(store.get().deals)) {
+    const { looking } = readRecord(store, dealId);
+    if (looking === undefined) continue;
+    editRecord(store, dealId, (record) => (looking === 'declined'
+      ? { ...record, looking: undefined, declinedAt: store.services.clock.now() }
+      : { ...record, looking: undefined, owed: 'now', declinedAt: undefined, attempts: 0 }));
+  }
+}
+
 /** The decision after one folder look ended: owe a follow-up when it found documents and nobody declined it. */
 export function oweAfterRun(store: AutoRunHost, dealId: string, run: RunEnd): void {
+  endLooking(store, dealId);
   if (!run.changed) return;
   if (run.declined) {
     // a decline owes nothing, so it leaves `seq` alone: a payment running now settles without paying again

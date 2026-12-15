@@ -12,7 +12,7 @@ import type { Store } from './store';
 import { RecordIndexingProgress } from './commands/deals';
 import { withProgress } from './indexing';
 import { lookAgain } from './relink';
-import { confirmQuiet, oweAfterRun, payOwed } from './autoRun';
+import { confirmQuiet, endLooking, markLooking, oweAfterRun, payOwed } from './autoRun';
 import { control } from '../control';
 import { handledFiles, type Folder } from '../domain/model';
 import { ok, type Failure } from '../domain/result';
@@ -120,6 +120,7 @@ async function followRun(
   store: Store, dealId: string, whom: Look, startedRun: boolean,
 ): Promise<FolderLookOutcome> {
   const docs = store.services.docs;
+  markRunStart(store, dealId, whom, startedRun);
   const progress = { last: -1, since: store.now() };
   let failures = 0;
   for (;;) {
@@ -138,6 +139,14 @@ async function followRun(
     if (isStuck(progress, p.value.folders, store.now())) return 'gaveUp';
     await store.wait(FOLDER_CHECK.poll);
   }
+}
+
+/** A run this look started is marked, so a host that stops before its end is recorded still owes it (#1739). */
+function markRunStart(store: Store, dealId: string, whom: Look, startedRun: boolean) {
+  const { byCommand, declined, byCheck } = whom.for;
+  if (!startedRun) return;
+  // a check covers what the run finds, so only another look is marked as owing it
+  if (!(byCheck && !byCommand)) markLooking(store, dealId, !!declined);
 }
 
 /** the data room stopped answering: with its own words when it gave any */
@@ -163,7 +172,7 @@ async function finished(
  */
 function oweFollowUp(store: Store, dealId: string, run: { whom: Look; startedRun: boolean }, countsChanged: boolean) {
   const { byCommand, declined, byCheck } = run.whom.for;
-  if (byCheck && !byCommand) return;
+  if (byCheck && !byCommand) return endLooking(store, dealId);
   const changed = countsChanged || run.startedRun;
   oweAfterRun(store, dealId, { changed, byCommand: !!byCommand, declined: !!declined });
   if (!run.startedRun && !countsChanged && !byCommand) confirmQuiet(store, dealId);

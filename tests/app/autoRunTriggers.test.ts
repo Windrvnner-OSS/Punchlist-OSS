@@ -41,6 +41,22 @@ async function fallBehind(made: Awaited<ReturnType<typeof readyDeal>>) {
     { quiet: true });
 }
 
+describe('a run that has not recorded its end', () => {
+  it('is marked while it runs, so a host that stops now still owes it', async () => {
+    const made = await readyDeal(running);
+    const { store, dealId } = made;
+    store.services.docs = { ...store.services.docs, poll: () => new Promise(() => {}) };
+    void freshen(store, dealId, { byCommand: true });
+    await vi.waitFor(() => expect(readRecord(store, dealId).looking).toBe('owe'));
+  });
+
+  it('is cleared when the run ends', async () => {
+    const made = await readyDeal(running);
+    await freshen(made.store, made.dealId, { byCommand: true });
+    expect(readRecord(made.store, made.dealId).looking).toBeUndefined();
+  });
+});
+
 describe('what a folder look owes', () => {
   it('a look a command made owes at once; the watch owes once it is quiet', async () => {
     const made = await readyDeal(running);

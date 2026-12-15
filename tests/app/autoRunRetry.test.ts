@@ -38,6 +38,13 @@ describe('a follow-up that fails', () => {
     expect(d.record().lastError).toBeUndefined();
   });
 
+  it('does not count an unreachable service, however many ticks it lasts', async () => {
+    const d = await owingDeal({ lookup: failing({ kind: 'unreachable', message: 'no route to the model' }) });
+    for (let i = 0; i < ATTEMPTS + 2; i++) await autoRunTick(d.store, d.dealId);
+    expect(d.calls).toHaveLength(ATTEMPTS + 2);
+    expect(d.record()).toMatchObject({ attempts: 0, lastError: expect.stringContaining('no route') });
+  });
+
   it('does not count a missing sign-in', async () => {
     const d = await owingDeal({ lookup: failing({ kind: 'rejected', reason: 'signedOut', message: 'sign in' }) });
     await autoRunTick(d.store, d.dealId);
