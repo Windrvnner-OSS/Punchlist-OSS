@@ -26,6 +26,14 @@ function pop(node: Node, key: string): any {
   return value;
 }
 
+/**
+ * The Messages API field for a reply schema (Anthropic's structured-outputs page): `output_config.format`. The same
+ * field is documented for Bedrock InvokeModel and Vertex AI rawPredict.
+ */
+export const anthropicFormat = (schema: ReplySchema) => ({
+  output_config: { format: { type: 'json_schema' as const, schema: closedSchema(schema) } },
+});
+
 /** Anthropic SDK transform: the schema with every object closed and unsupported keywords moved into descriptions */
 export function closedSchema(schema: ReplySchema): ReplySchema {
   return closeNode(JSON.parse(JSON.stringify(schema)) as Node);

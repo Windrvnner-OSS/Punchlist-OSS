@@ -1,0 +1,47 @@
+// @vitest-environment node
+// Structured outputs, Anthropic's page: the schema goes in `output_config.format` as `{type: 'json_schema', schema}`.
+import { describe, expect, it } from 'vitest';
+import { claudeTestService } from './claudeTestService';
+import { fakeApi } from './claudeStandIn';
+
+const schema = {
+  type: 'object',
+  properties: { text: { type: 'string' }, need: { type: 'string' } },
+  required: ['text'],
+};
+
+describe('a Claude call that names a reply schema', () => {
+  it('sends the closed schema in output_config.format and no output_format', async () => {
+    const api = fakeApi([{ text: '{"text":"a"}' }]);
+    await claudeTestService(api).complete({ model: 'fast', prompt: 'q', schema });
+    const sent = api.sent[0] as Record<string, any>;
+    expect(sent.output_config.format).toEqual({
+      type: 'json_schema',
+      schema: { ...schema, additionalProperties: false },
+    });
+    expect(sent.output_format).toBeUndefined();
+  });
+
+  it('keeps the model effort beside the format in one output_config', async () => {
+    const api = fakeApi([{ text: '{"text":"a"}' }]);
+    const service = claudeTestService(api, { efforts: { fast: 'low' } });
+    await service.complete({ model: 'fast', prompt: 'q', schema });
+    expect((api.sent[0] as Record<string, any>).output_config).toMatchObject({
+      effort: 'low', format: { type: 'json_schema' },
+    });
+  });
+
+  it('sends no output_config when the call names no schema', async () => {
+    const api = fakeApi([{ text: 'x' }]);
+    await claudeTestService(api).complete({ model: 'fast', prompt: 'q' });
+    expect((api.sent[0] as Record<string, any>).output_config).toBeUndefined();
+  });
+
+  it('sends no prefilled assistant turn and no citations with the format', async () => {
+    const api = fakeApi([{ text: '{"text":"a"}' }]);
+    await claudeTestService(api).complete({ model: 'fast', prompt: 'q', files: [], schema });
+    const sent = api.sent[0] as Record<string, any>;
+    expect(sent.messages.at(-1).role).toBe('user');
+    expect(JSON.stringify(sent)).not.toContain('"citations"');
+  });
+});

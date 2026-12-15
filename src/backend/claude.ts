@@ -30,6 +30,7 @@ import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream
 import { type TierEfforts, withEffort } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
+import { anthropicFormat } from './replySchema';
 import {
   billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction,
   withPrompt, type Compaction,
@@ -251,6 +252,7 @@ const oneShotRequest = (
   model,
   max_tokens: maxTokens,
   ...(input.system ? { system: input.system } : {}),
+  ...(input.schema ? anthropicFormat(input.schema) : {}),
   messages: [{
     role: 'user',
     content: [
