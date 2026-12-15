@@ -74,7 +74,8 @@ function restoreAtLiveName(aside: string, at: string): boolean {
   const receipt = logCopyReceipt(at, aside, hash, { recovery: true });
   receipt.start();
   const restored = publishRecovery(at, aside, hash, `Restoring the log from ${aside} failed at ${at}`, writeLogBytes);
-  receipt.finish();
+  // #2451: A refused restore keeps its pending receipt, the recovery intent that lets a later read restore it.
+  if (restored) receipt.finish();
   return restored;
 }
 
