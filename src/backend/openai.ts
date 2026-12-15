@@ -44,7 +44,9 @@ import {
 import { reportBusyResponse } from './modelGate';
 import { chatCap } from './chatCap';
 import { refusedTurn, responseMissing } from './openaiResponses';
+import { type TierEfforts, withEffort } from './modelEffort';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
+import { compactionField, responsesOpening } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
 
@@ -59,6 +61,8 @@ interface OpenAiOptions {
   key: string | SignInToken;
   /** the model for each tier, as the server names them */
   models: { fast: string; standard: string; thorough: string };
+  /** the reasoning effort for each tier's model; a tier left out sends none and the service's own default applies */
+  efforts?: TierEfforts;
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** LibreOffice, for reading a spreadsheet as text; without it a spreadsheet cannot be uploaded */
@@ -260,7 +264,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: documentText(file.name, file.data, file.transcript) });
+      : { type: 'input_text', text: documentText(file.name, file.data) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
@@ -272,11 +276,11 @@ export function openAiService(o: OpenAiOptions): ModelService {
       throw Object.assign(new Error(`${SERVICE} no longer has this document.`), { status: 404 });
     }
     if (!kept) return { type: 'file', file: { file_id: id } };
-    return { type: 'text', text: documentText(kept.name, kept.text, kept.transcript) };
+    return { type: 'text', text: documentText(kept.name, kept.text) };
   };
   const chatParts = (files: string[] | undefined, text: string) =>
     [...(files ?? []).map(chatFilePart), { type: 'text', text }];
-  const local = new Map<string, { name: string; text: string; transcript?: boolean }>();
+  const local = new Map<string, { name: string; text: string }>();
   let localN = 0;
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions
@@ -304,10 +308,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = {
     id: string; text: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; tokens?: number;
+    compacted?: true;
   };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
-    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), { inference, report });
+    const sent = withEffort(payload, o, 'responses');
+    const r = await post<Responded>('/responses', replyBody(o.route, sent, MAX_TOKENS), { inference, report });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
@@ -322,12 +328,18 @@ export function openAiService(o: OpenAiOptions): ModelService {
       ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
     // reasoning items go back with the tool results on a route that keeps nothing (chatgptTalk.ts)
     const reasoning = out.filter((i) => i.type === 'reasoning');
-    return { id: r.id, text: said, calls, reasoning, ...(tokens !== undefined ? { tokens } : {}) };
+    // the guide: a compaction item in the output says the server summarized the context before it
+    const compacted = out.some((i) => i.type === 'compaction');
+    return {
+      id: r.id, text: said, calls, reasoning, ...(tokens !== undefined ? { tokens } : {}),
+      ...(compacted ? { compacted: true as const } : {}),
+    };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
   async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
-    const r = await post<ChatReply>('/chat/completions', { ...payload, ...chatCap(o.route, MAX_TOKENS) });
+    const sent = withEffort(payload, o, 'chat');
+    const r = await post<ChatReply>('/chat/completions', { ...sent, ...chatCap(o.route, MAX_TOKENS) });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
@@ -356,12 +368,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
+    // OpenAI and Azure Responses compact a long conversation themselves; gateways (open-source servers), chat
+    // completions and the ChatGPT account route do not
+    ...(o.api === 'chat' || o.route === 'chatgpt' || o.route === 'gateway' ? {} : { compaction: 'server' as const }),
     prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
     inlineTextBytes(files) {
-      if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data, file.transcript));
+      if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data));
       return files.reduce((sum, id) => {
         const file = local.get(id);
-        return sum + (file ? Buffer.byteLength(documentText(file.name, file.text, file.transcript)) : 0);
+        return sum + (file ? Buffer.byteLength(documentText(file.name, file.text)) : 0);
       }, 0);
     },
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
@@ -396,7 +411,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // A chat's conversation. On the Responses API the server keeps it: each turn names the last response by its id
     // and sends only what is new, and the system prompt goes in as the first turn's opening message, since `instructions`
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
-    // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
+    // on in a new conversation told the earlier chat. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result, or a plain note when it has none.
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
@@ -419,10 +434,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const before = last ? pending.get(last) ?? await calledIn(last) : [];
       const tools = input.tools?.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false }));
       let r: Awaited<ReturnType<typeof respond>>;
+      const opening = responsesOpening(input, last);
+      const threshold = input.compactAt;
+      const results = answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text }));
       try {
         r = await respond({
-          model, store: true, ...(last ? { previous_response_id: last } : {}), ...(tools ? { tools, tool_choice: 'required' } : {}),
-          input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
+          model, store: true, ...(last ? { previous_response_id: last } : {}),
+          ...(tools ? { tools, tool_choice: 'required' } : {}),
+          ...(threshold ? compactionField(threshold) : {}),
+          input: [...results, ...opening, { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
       } catch (e) {
         const identity = { provider: o.route ?? 'openai', model };
@@ -431,7 +451,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
         throw e;
       }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
-      return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
+      return {
+        text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}),
+        ...(r.calls.length ? { calls: r.calls } : {}), ...(r.compacted ? { compacted: true as const } : {}),
+      };
     },
     /** #2275: a conversation the app has finished with is dropped, on the routes that keep it here */
     release(id) {
@@ -445,7 +468,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const name = `${file.name.replace(/[\\/]/g, '_')}${extension}`;
       if (o.api === 'chat' && type === 'text/plain') {
         const id = `local_${++localN}_${Date.now().toString(36)}`;
-        local.set(id, { name, text: new TextDecoder().decode(bytes), transcript: file.transcript });
+        local.set(id, { name, text: new TextDecoder().decode(bytes) });
         return id;
       }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);

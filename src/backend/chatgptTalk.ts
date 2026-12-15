@@ -2,7 +2,7 @@
  * A conversation on the ChatGPT account service (#1739). The service keeps nothing between calls, so the conversation
  * is kept here and every turn sends all of it again, like the chat-completions route does for a server that keeps none
  * (src/backend/openai.ts). After a restart it is gone, and the app carries on in a new conversation with the
- * transcript attached. Tools are declared natively, as the Responses API takes them: each call the model makes is
+ * earlier chat. Tools are declared natively, as the Responses API takes them: each call the model makes is
  * kept as a `function_call` item and answered by a `function_call_output` item on the next turn. A service that
  * refuses tools is stepped down from by the app (src/backend/ai.ts), which calls them in the reply text instead.
  */

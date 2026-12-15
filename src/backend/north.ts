@@ -57,6 +57,8 @@ interface NorthOptions {
   models: { fast: string; standard: string; thorough: string };
   /** North's own tools (`north_tool`) sent with the chat agent's function tools (control: north.hostedTools) */
   hostedTools?: string[];
+  /** the Chat request's `thinking` (ReasoningOptions in North's OpenAPI): the mode and the thinking token budget */
+  thinking?: { type?: 'enabled' | 'disabled'; tokenBudget?: number };
   /** LibreOffice, for reading a spreadsheet as text */
   convert?: Converter;
   /** for tests: stands in for the network */
@@ -94,6 +96,31 @@ async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert
   const name = type === 'text/plain' ? `${file.name}.txt` : file.name;
   const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], type === 'text/plain' ? { type } : undefined);
   return { name, blob };
+}
+
+/** The body of one Chat request: model, reply cap, messages, files, conversation, tools and thinking. */
+function chatBody(
+  input: { files?: string[]; conversation?: string },
+  parts: {
+    model: string; maxTokens: number; messages: unknown[]; tools?: unknown[]; thinking: NorthOptions['thinking'];
+  },
+) {
+  return {
+    stream: false, model: parts.model, max_tokens: parts.maxTokens, messages: parts.messages,
+    ...(input.files?.length ? { file_ids: input.files } : {}),
+    // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
+    ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
+    ...(parts.tools ? { tools: parts.tools, tool_choice: 'REQUIRED' } : {}),
+    ...thinkingField(parts.thinking),
+  };
+}
+
+/** the Chat request's `thinking`, with only the parts that are set; nothing when neither is */
+function thinkingField(thinking: NorthOptions['thinking']): { thinking?: Record<string, unknown> } {
+  const type = thinking?.type;
+  const budget = thinking?.tokenBudget;
+  if (!type && !budget) return {};
+  return { thinking: { ...(type ? { type } : {}), ...(budget ? { token_budget: budget } : {}) } };
 }
 
 /** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
@@ -342,13 +369,11 @@ export function northService(o: NorthOptions): NorthService {
       // use them, and the control file's north.hostedTools are named alongside (the reference's `north_tool` type)
       const tools = input.tools && [...input.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } })), ...(o.hostedTools ?? []).map((name) => ({ type: 'north_tool', north_tool: { name } }))];
       const model = pick(input.model);
-      const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify({
-        stream: false, model, max_tokens: limits(input.model).output, messages,
-        ...(input.files?.length ? { file_ids: input.files } : {}),
-        // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
-        ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
-        ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
-      }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
+      const maxTokens = limits(input.model).output;
+      const sent = chatBody(input, { model, maxTokens, messages, tools, thinking: o.thinking });
+      const r = await call<NorthChatReply>('POST', '/v1/chat', JSON.stringify(sent), {
+        continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; },
+      });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
       const outputTokens = usage?.output_tokens;

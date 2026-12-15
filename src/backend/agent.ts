@@ -5,7 +5,7 @@
  *
  * Tool results stay in an ordered run ledger. Before each turn, a shared budget step counts the complete request or
  * the kept conversation plus its next message. Compaction summarizes older research and starts a fresh conversation.
- * The newest result and pasted-question results stay verbatim. The conversation transcript is kept separately.
+ * The newest result and pasted-question results stay verbatim. The chat's earlier messages are kept separately.
  *
  * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
@@ -26,7 +26,7 @@ import { asData, DATA_RULE } from './documentData';
 import { ok, fail, type Result } from '../domain/result';
 import { causeOf, isEmptyReply, notRead, quotaResult } from './aiFailure';
 import { isStopCut } from './stopCut';
-import type { ModelThread, Research } from '../ports';
+import type { ChatSummary, ModelThread, Research } from '../ports';
 import type { Source } from '../domain/model';
 import { chatTextWithOmissions, openChatAttachments } from './chatEvidence';
 import { modelStrings, PARAGRAPH_SEAM, prose, list as listOf } from './lenient';
@@ -58,6 +58,8 @@ type Answered = {
   read: { docs: number; of: number };
   research: Research;
   thread?: ModelThread;
+  /** the summary of the chat's older messages this answer was given with, to be kept with it */
+  summary?: ChatSummary;
   /** the action the model offers under its answer, as it gave it: the app checks it (app/answerOffer.ts) */
   offer?: unknown;
   /** the question ids that stand on a line of their own in the answer's text, in order, as the model wrote them */
@@ -71,7 +73,7 @@ type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 /** the tools that write the run's shared state (read attachment, folder memory, pasted questions): one at a time */
 const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', 'folder', 'add_questions']);
 
-const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
+const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'chat', 'all'];
 export const replyShape = (idsOnly: boolean) =>
   `{"tool": …}, a list [{"tool": …}, …] or ` +
   `{"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
@@ -146,9 +148,15 @@ class Answering {
     // Reserve the fixed instructions before dividing the remaining room between results and the next result.
     const tools = inlineTools(width, !!question.pasted, false, !!kit.prepareWorkbook);
     const instructions = Buffer.byteLength(tools + toolLoopRules(kit.rules) + DATA_RULE);
-    const context = Buffer.byteLength(`${question.about ?? ''}${question.history ?? ''}${question.message}`);
-    const chars = Math.max(0, (limit - instructions - context) / 2);
-    this.run = new AgentRun(kit, question, progress, { width, searchPage, chars, limit });
+    const asked = Buffer.byteLength(`${question.about ?? ''}${question.message}`);
+    const earlier = () => question.history
+      ? Buffer.byteLength(question.history) : this.conversation.earlierBytes(limit);
+    // read when a page is made: summarizing the chat frees what it held
+    const pages = {
+      width, searchPage, limit,
+      get chars() { return Math.max(0, (limit - instructions - asked - earlier()) / 2); },
+    };
+    this.run = new AgentRun(kit, question, progress, pages);
     // what a tool result may add depends on what the model holds: a kept conversation's tokens count too (#480)
     this.run.held = () => this.held();
     this.folders = new FolderReader(this.run, folderMemory, limits);
@@ -270,6 +278,7 @@ class Answering {
     turnNumber: number, last: boolean, files: string[], listing: string, preparation: Preparation,
   ): Turn {
     const { kit } = this;
+    const { width } = this.limits;
     const adding = !!this.question.pasted;
     const docLine = (s: Sent) => this.run.docLine(s);
     this.run.prepareTurn(preparation, docLine);
@@ -287,10 +296,10 @@ class Answering {
       listing,
       turnLine,
       docLine,
-      system: `${inlineTools(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n`
+      system: `${inlineTools(width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook)}\n\n`
         + toolLoopRules(kit.rules),
       native: nativeTools(adding, kit.requireSearchAnswer),
-      specs: toolSpecs(this.limits.width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
+      specs: toolSpecs(width, adding, kit.requireSearchAnswer, !!kit.prepareWorkbook),
       keys: REPLY_KEYS,
       shape: replyShape(!!kit.requireSearchAnswer),
       unusable: (text, reply) => this.namesUngiven(text, reply ?? null),
@@ -314,21 +323,17 @@ class Answering {
     return check(run.textForIdCheck(text, REPLY_KEYS, prepared));
   }
 
-  /** the turn's whole prompt; `history`: with the conversation's last messages and its transcript */
+  /** the turn's whole prompt; `history`: with the conversation's earlier messages */
   private prompt(
     history: boolean, listing: string, turnLine: string, docLine: (s: Sent) => string,
     research = this.run.ledger.numbered(),
   ): string {
     const { question, run } = this;
-    const transcript = this.conversation.transcript;
+    const earlier = history ? question.history || this.conversation.earlierPrompt() : '';
     // the turn's steps are numbered only to list them; nothing is mapped back by number (#1162)
     return [
       question.about ? `${question.about}\n` : '',
-      history && question.history ? `Earlier in this conversation:\n${question.history}\n\n` : '',
-      history && transcript
-        ? 'The whole conversation so far is in the attached transcript: search it when the question refers to '
-          + 'something said earlier.\n\n'
-        : '',
+      earlier ? `Earlier in this conversation:\n${earlier}\n\n` : '',
       `Question: ${question.message}\n\n`,
       promptTail(run, { docLine, listing, showListing: listing !== '', research, turnLine }),
     ].join('');
@@ -452,12 +457,13 @@ class Answering {
     this.showCitedPlaces(fitted.sources);
     const read = { docs: run.touched.size, of: question.deals.reduce((sum, d) => sum + kit.records(d).length, 0) };
     const thread = this.conversation.thread();
+    const summary = this.conversation.checkpoint();
     const research = { steps: run.steps.map((s) => ({ ...s })), ms: kit.now() - run.progress.t0, read };
     const offer = offered === undefined ? {} : { offer: offerOf(offered, numbers) };
     return ok({
       ending, text: chatTextWithOmissions(fitted.text, this.given, run.touched),
       sources: fitted.sources, read, research, named: idsOnTheirOwn(said),
-      ...(thread ? { thread } : {}), ...offer,
+      ...(thread ? { thread } : {}), ...(summary ? { summary } : {}), ...offer,
       ...this.takenQuestions(),
     });
   }

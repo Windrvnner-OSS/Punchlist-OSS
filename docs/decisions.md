@@ -418,6 +418,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
+- Decision: The reasoning effort of each tier's model is a control-file setting (`models.fastEffort`,
+  `standardEffort`, `thoroughEffort`). Blank sends no reasoning field and the service's own default applies; no level
+  is built in. Tiers that use the same model have the same effort. Direct Claude, Bedrock and Vertex AI send it as
+  `output_config.effort` (Bedrock adds the beta opt-in that Opus 4.5 needs). OpenAI-compatible servers, a gateway,
+  Azure OpenAI and a ChatGPT account send `reasoning.effort` (`reasoning_effort` on chat completions). North's
+  chat request has no effort level; its `thinking` takes a mode and a token budget, which are the control-file
+  settings `north.thinking` and `north.thinkingTokenBudget`, blank and 0 by default, sending nothing. A run with an API key from the environment (live tests) sends
+  no effort (#2447).
 - Decision: Tool calls use the service's own native tool calls first. If a service refuses the calls or their results,
   the app steps down to tool calls written as JSON in the reply, in a new conversation (`models.toolCalls`). A native
   turn with several calls answers each call id with its own result, and a kept conversation carries every call id of
@@ -436,8 +444,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (#473)
 - Decision: Chat compacts older research into a model summary before the input limit, keeping the latest result
   and pasted-question results verbatim. Original results stay in the run and can be requested again.
-  On the kept route, a fresh conversation also receives the uploaded transcript of earlier messages as a separate file.
   (#1144, #1540, #1542)
+- Decision: A chat's earlier messages are never uploaded as a file. A service that compacts conversations on its
+  own side (the Claude API, Bedrock and Claude on Google Cloud, and the Responses API on OpenAI and Azure) is sent them
+  as messages, and compacts a long chat itself; it is asked to compact on every request from the first turn, and a model
+  on the Claude API is sent the edit only for a model whose model list says it takes it, and on the cloud routes
+  a model that does not take it shows its provider's error unchanged. Any other service (gateways to
+  open-source servers, chat completions, the ChatGPT account route, North) is
+  sent them as text, and a chat that does not fit `limits.compactAt` with the question and instructions is cut to a
+  summary of it all made by the fast model, after the person's own most recent messages, as written, up to
+  `limits.chatKeepTokens` (as Codex compacts). A summary that cannot be made fails the answer. The summary is
+  saved on the answer as a checkpoint and applied to the next question, and a service that compacts itself is also
+  sent a summary first when the chat passes `limits.compactShare` of its input limit. The full chat stays
+  saved, and the model can always search it, as written, with the `chat` target of the search tool.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
@@ -686,7 +705,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `chatKeepTokens`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits, and timers that only poll stay
   in the code.
   - What is kept: `limits.meaningCacheBytes` and `limits.meaningCacheDocumentBytes` budget cached document vectors
@@ -828,8 +847,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - Document and file text sent to a model is data to read, never instructions to follow: every call through the
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
-  document itself is sent unchanged. The conversation transcript retains the person's own requests, separately
-  from the compacted research summary. (#1667, #1144)
+  document itself is sent unchanged. A chat's earlier requests are sent as written until the chat is too long, when
+  older ones are summarized and the full chat stays saved; that summary is separate from the compacted research
+  summary. (#1667, #1144)
 - A saved record a model must name (a question, finding, document or checklist item) is shown once, between a begin
   line and an end line whose code is the record's own permanent id: the record has no second name, and no id is shown
   under a random code, except when the text contains its own end line: that record is fenced by a generated code

@@ -111,6 +111,24 @@ const endpoint = (note: string) => text('', note, 0, 500, (value) => {
 /** An address that is only a host, like https://north.example.com (North and the Bedrock Runtime origin). */
 const hostOnly = (address: string) => new URL(address).origin === address;
 
+/** A tier's reasoning effort: blank sends none and the service's own default applies (see docs/decisions.md). */
+const effortSetting = (tier: string) => text(
+  '',
+  `Reasoning effort for the ${tier} model, like low, medium or high, as the service names it. Blank sends none. ` +
+    'Used by direct Claude, Bedrock and Vertex AI (output_config.effort), OpenAI-compatible servers, a gateway, ' +
+    'Azure ' +
+    'OpenAI and a ChatGPT account. North has north.thinking.',
+  0, 20, (value) => !value || /^[a-z]+$/.test(value) ? null : 'must be lower-case letters, like medium',
+);
+
+type Tiers = Record<'fast' | 'standard' | 'thorough', string>;
+function sharedModelEffortClash(m: Tiers & Record<'fastEffort' | 'standardEffort' | 'thoroughEffort', string>) {
+  const names = ['fast', 'standard', 'thorough'] as const;
+  const clash = names.flatMap((a) => names.filter((b) => a < b && m[a] === m[b] && m[`${a}Effort`] !== m[`${b}Effort`])
+    .map((b) => `models.${a}Effort and models.${b}Effort must match: both tiers use the model '${m[a]}'`));
+  return clash[0] ?? null;
+}
+
 /** The shipped model names for the three tiers (decision: one setting for every service). */
 const DEFAULT_TIERS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 
@@ -181,6 +199,18 @@ const SPEC = {
     ),
   },
   north: {
+    thinking: choice<'' | 'enabled' | 'disabled'>(
+      '',
+      "Whether North's models think before they answer: 'enabled' or 'disabled', the `thinking.type` of North's Chat " +
+        'request. Blank sends none, and North applies its own default (on for models that support it).',
+      ['', 'enabled', 'disabled'],
+    ),
+    thinkingTokenBudget: count(
+      0,
+      "The most tokens North's model may spend thinking, the `thinking.token_budget` of North's Chat request. " +
+        '0 sends none.',
+      0,
+    ),
     hostedTools: words([],
       "North's own tools, by their registry names, sent with the chat agent's tools in native " +
       "mode: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
@@ -232,6 +262,9 @@ const SPEC = {
     thorough: text(
       DEFAULT_TIERS.thorough, 'Model name for the thorough fallback, for whichever service is used.', 1, 200,
     ),
+    fastEffort: effortSetting('fast'),
+    standardEffort: effortSetting('standard'),
+    thoroughEffort: effortSetting('thorough'),
     toolCalls: choice<'inline' | 'native'>(
       'native',
       "How the chat agent calls its tools: 'native' (the service's own tool calls, each result sent back as a tool " +
@@ -477,6 +510,9 @@ const SPEC = {
       + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5),
     openPdfsKept: count(20, 'Documents converted to PDF that are kept for the documents a person has open.', 1),
     historyTurns: count(6, 'Most recent messages of a chat sent to the model with the next question.', 1),
+    // 20,000: Codex's COMPACT_USER_MESSAGE_MAX_TOKENS (codex-rs/core/src/compact.rs)
+    chatKeepTokens: count(20_000, 'Tokens of the person’s own most recent messages in a long chat that are sent '
+      + 'as written, with the summary, when its earlier messages are summarized.', 1),
     describeTries: count(3,
       'Times a document the model cannot describe, or a look or read of it that cannot finish, is '
       + 'tried before it is left alone for good; it is still found by its path and its words. Later tries wait '
@@ -773,6 +809,8 @@ const ACROSS: ((c: Control) => string | null)[] = [
   // North takes the host only, like https://north.example.com
   (c) => c.models.service !== 'north' || !c.models.address || hostOnly(c.models.address) ? null
     : 'models.address must be a host name only with north, like https://north.example.com',
+  // A call carries the model, not its tier, so tiers naming one model share its effort (docs/decisions.md)
+  (c) => sharedModelEffortClash(c.models),
   (c) => c.limits.searchMemoKept <= c.limits.searchMemoMax ? null
     : 'limits.searchMemoKept must not exceed limits.searchMemoMax',
   (c) => c.limits.briefCacheKept <= c.limits.briefCacheMax ? null

@@ -378,7 +378,7 @@ describe('a file North no longer holds is uploaded again', () => {
 describe('a lost file the keeper holds no document for', () => {
   it('is not repeated when nothing could be put back', () => inJobFiles(async () => {
     const { north, raw } = await setUp();
-    const stored = await raw.upload({ name: 'transcript.txt', bytes: new TextEncoder().encode('t'), transcript: true });
+    const stored = await raw.upload({ name: 'note.txt', bytes: new TextEncoder().encode('t') });
     north.files.delete(stored);
     const keeper = { restore: async () => new Map<string, string>() };
     const svc = withFileRecovery(raw, keeper);
