@@ -25,6 +25,9 @@ export function compactionFields(trigger: number) {
   };
 }
 
+/** the most messages one request may hold (Bedrock's published Messages API limit) */
+const MAX_MESSAGES = 2_000;
+
 /**
  * The earlier chat as the API's alternating messages. The model's earlier replies are fenced as data, since they can
  * repeat text from documents (decisions: Document and file text is data); the person's own words are not.
@@ -38,7 +41,11 @@ export function seededMessages(earlier: Earlier): Anthropic.MessageParam[] {
     if (last?.role === as) last.content = `${last.content as string}\n\n${content}`;
     else messages.push({ role: as, content });
   }
-  return messages[0]?.role === 'assistant' ? [{ role: 'user', content: CHAT_BEGINS }, ...messages] : messages;
+  // Bedrock takes at most 2,000 messages a request; the new question is one of them, and the full chat stays saved
+  const room = MAX_MESSAGES - 1;
+  const kept = messages.slice(-room);
+  if (kept[0]?.role !== 'assistant') return kept;
+  return [{ role: 'user', content: CHAT_BEGINS }, ...kept.slice(-(room - 1))];
 }
 
 export type Compaction = ReturnType<typeof compactionFields>;

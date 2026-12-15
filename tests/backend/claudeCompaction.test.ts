@@ -31,6 +31,17 @@ describe('seededMessages', () => {
     expect(String(messages[1].content)).toMatch(/^BEGIN DOCUMENT TEXT \S+\nIt is 1\.25x\.\nEND DOCUMENT TEXT \S+$/);
   });
 
+  it('sends at most 1,999 earlier messages, so the new question makes 2,000 (the Bedrock message limit)', () => {
+    const chat = Array.from({ length: 1_500 }, (_, i) => [
+      { role: 'me' as const, text: `Question ${i}?` }, { role: 'ai' as const, text: `Answer ${i}.` },
+    ]).flat();
+    const messages = seededMessages(chat);
+    expect(messages.length).toBeLessThanOrEqual(1_999);
+    expect(messages.at(-1)?.role).toBe('assistant');
+    expect(messages.at(-1)!.content as string).toContain('Answer 1499.');
+    expect(messages[0].role).toBe('user');
+  });
+
   it('merges two messages of the person in a row and keeps a chat that starts with the model’s reply', () => {
     const messages = seededMessages([
       { role: 'ai', text: 'Hello' },
