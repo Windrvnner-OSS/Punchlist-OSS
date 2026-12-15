@@ -99,10 +99,8 @@ export function showCheckSummary(store: Pick<Store, 'toast'>, summary: CheckSumm
       incompleteCheckMessage(summary), multiple ? undefined : own);
     return;
   }
-  const omitted = uncheckedWork(summary.unchecked);
-  const counts = checkCounts(summary);
-  const text = omitted
-    ? `Checked, except ${omitted} that could not be checked: ${counts}`
-    : `Checklist and findings checked: ${counts}`;
-  store.toast(text, omitted ? 'warn' : 'done');
+  // Decision: an incomplete check shows the CLI's own result text, not a success line with an exception
+  const incomplete = incompleteCheckMessage(summary);
+  const text = incomplete ?? `Checklist and findings checked: ${checkCounts(summary)}`;
+  store.toast(text, incomplete ? 'warn' : 'done');
 }

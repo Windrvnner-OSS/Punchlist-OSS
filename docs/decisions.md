@@ -603,7 +603,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   deferred for room, and does not present the evidence as complete (#417).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - Indexing continues past folders this PC cannot open. A whole check with folders no PC has read or with unchecked
-  items or findings reports "Not complete" and exits 1, keeping the work already recorded.
+  items or findings reports "Not complete" and exits 1, keeping the work already recorded. A recheck of chosen
+  items that leaves any of them unchecked does the same, and the window shows that same text.
 - The app never deletes documents.
 - Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).

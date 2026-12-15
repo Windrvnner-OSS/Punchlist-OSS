@@ -368,6 +368,50 @@ describe('the check everything action', () => {
       { at: recorded.at, offerDeep: recorded.offerDeep, left: recorded.left });
   });
 
+  it('fails a recheck of 2,000 chosen items that leaves some unchecked, as a whole check does', async () => {
+    const unchecked = { items: 150, findings: 0 };
+    const made = make({ checkAll: async () => ({ ok: true, value: { ...SUMMARY, at: null, unchecked } }) });
+    const dealId = await largeDeal(made);
+    const rows = Array.from({ length: 2_000 }, (_, index): ChecklistRow => ({
+      id: `item-${index + 1}`, text: `Review clause ${index + 1} of the credit agreement`,
+      result: 'unsettled', docs: [],
+    }));
+    made.store.services.ai.checklist = async () => ({ ok: true, value: rows });
+    const chosen = rows.map((row) => row.id);
+    const result = await CheckEverything.run(made.store, { dealId, items: chosen });
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        kind: 'failed',
+        reason: 'incomplete',
+        message: 'Not complete: 150 checklist items could not be checked: 1 to update, 2 new findings',
+        unchecked,
+        unreadFolders: [],
+        standing: rows,
+      },
+    });
+    for (const format of ['text', 'json'] as const) {
+      expect(render('check', null, result as Result<never>, format).code).toBe(1);
+    }
+    // the deal is free again, and no check of the deal was recorded or marked as leaving items out
+    expect(made.store.get().checks[dealId].busy).toBeUndefined();
+    expect(made.store.get().checks[dealId]).toEqual({ at: null, offerDeep: null });
+    const again = await CheckEverything.run(made.store, { dealId, items: chosen });
+    expect(refusal(again)).toMatchObject({ reason: 'incomplete' }); // not refused as still running
+  });
+
+  it('names advice that fits what an incomplete check left out', () => {
+    const left: Failure = {
+      kind: 'failed', reason: 'incomplete', message: 'Not complete: 2 checklist items could not be checked',
+      unreadFolders: [], unchecked: { items: 2, findings: 0 },
+    };
+    const folders = { ...left, unreadFolders: UNREAD_FOLDERS };
+    const unchecked = render('check', null, { ok: false, error: left }, 'text').text;
+    expect(unchecked).not.toContain('folder');
+    expect(unchecked).toContain('punchlist check');
+    expect(render('check', null, { ok: false, error: folders }, 'text').text).toContain('folder');
+  });
+
   it('does not report a recheck as done when the rows of the chosen items cannot be read', async () => {
     const made = make();
     const dealId = await largeDeal(made);

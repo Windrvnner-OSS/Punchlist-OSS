@@ -18,16 +18,27 @@ const FIXES: Record<string, string> = {
   unreachable: 'Check that Punchlist is installed and its folder is available, then try again.',
   storageFull: 'Free some disk space, then try again.',
   failed: 'Try again; if it keeps failing, run `punchlist status`.',
-  incomplete: 'Give this PC access to the folder or use a PC that can open it, then run `punchlist check` again.',
   rejected: 'Run `punchlist status` to see why, then try again.',
   ambiguous: 'Pass the deal\'s number from `punchlist deals`, or its id.',
   signedOut: 'Run `punchlist login`.',
   canceled: 'Run `punchlist login` again when you are ready.',
 };
 
+const INCOMPLETE_FOLDERS =
+  'Give this PC access to the folder or use a PC that can open it, then run `punchlist check` again.';
+const INCOMPLETE_UNCHECKED =
+  'Run `punchlist check` again; `punchlist check --only-left` goes over only what was left out.';
+
+/** Decision: the advice for an incomplete check fits what was left out: folders no PC could open, or unchecked work. */
+function incompleteFix(error: Failure): string {
+  const folders = 'unreadFolders' in error && error.unreadFolders?.length;
+  return folders ? INCOMPLETE_FOLDERS : INCOMPLETE_UNCHECKED;
+}
+
 function fixFor(error: Failure, command: string): string {
   const reason = 'reason' in error ? error.reason : undefined;
   const help = command === '' ? 'punchlist --help' : `punchlist ${command} --help`;
+  if (reason === 'incomplete') return incompleteFix(error);
   return (reason && FIXES[reason]) || FIXES[error.kind] || `Check the arguments with \`${help}\`.`;
 }
 
