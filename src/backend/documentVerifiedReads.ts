@@ -68,7 +68,7 @@ export function documentVerifiedReads({ converter, forget, pdfOf, discard, noteS
   function wantedAt(dealId: string, doc: DocRecord, placeNow: () => string | undefined): WantedDoc {
     const { docId, name } = doc;
     return {
-      docId, name: paged(name) ? pdfName(name) : name,
+      docId, name: paged(name) ? pdfName(name) : name, size: doc.size,
       source: { from: { dealId }, docId },
       check: () => checkConverter(doc),
       sent: (outcome) => noteSend(dealId, docId, outcome),

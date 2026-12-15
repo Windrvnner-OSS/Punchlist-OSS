@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { inJobFiles } from '../../src/backend/issuedFiles';
 import { openAiService } from '../../src/backend/openai';
 import { StandInService } from '../../src/backend/service';
+import { wantedSection, wantedWorkbook } from '../../src/backend/modelSourceLoading';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { memoryFolder } from '../adapters/memoryFolder';
 
@@ -27,7 +28,8 @@ function document(size: number, number = 1) {
     docId,
     name: `Document ${number}.pdf`,
     source: { from: { dealId: 'd1' }, docId },
-    read: () => new Uint8Array(size),
+    size,
+    read: () => new Uint8Array(1),
     sent: vi.fn(),
   };
 }
@@ -42,9 +44,9 @@ function storeFolder() {
   };
 }
 
-function setup() {
+function setup(storeLimit?: number) {
   const service = new StandInService();
-  const keeper = new StoreKeeper(service, storeFolder());
+  const keeper = new StoreKeeper(service, storeFolder(), storeLimit ? { limit: storeLimit, recheckMs: 0 } : undefined);
   return { service, keeper };
 }
 
@@ -110,4 +112,29 @@ it('refuses an oversized file before preparing it for inline model input', async
   const keeper = new StoreKeeper(service, storeFolder());
   await expect(keeper.ensure([document(oversized)])).rejects.toThrow(refusal);
   expect(await service.list()).toEqual([]);
+});
+
+it('does not let a refused file take a cached copy out of a full store', async () => {
+  const { service, keeper } = setup(1);
+  const cached = document(1, 2);
+  await keeper.ensure([cached]);
+  const onFailure = vi.fn();
+  expect(await keeper.ensure([document(oversized)], onFailure)).toEqual({});
+  expect(onFailure).toHaveBeenCalledOnce();
+  expect(service.removed).toEqual([]);
+  expect(keeper.loaded()).toEqual([cached.docId]);
+});
+
+it('uploads the small file of a call whose other file is refused, in a store with room for one', async () => {
+  const { service, keeper } = setup(1);
+  const small = document(1, 2);
+  const ids = await keeper.ensure([document(oversized), small], vi.fn());
+  expect(Object.keys(ids)).toEqual([small.docId]);
+  expect(service.uploads).toBe(1);
+});
+
+it('does not refuse a cut of a large file, which is sent as its own smaller file', () => {
+  const big = { ...document(oversized), name: 'Big.pdf' };
+  expect(wantedSection(big, { from: 1, to: 2 }).size).toBeUndefined();
+  expect(wantedWorkbook(big, { text: 'cells', partial: true } as never).size).toBeUndefined();
 });

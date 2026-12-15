@@ -764,7 +764,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   function wantedPreview({ docId, doc: name }: DocumentRef, bytes: Uint8Array): WantedDoc {
     const converted = paged(name) && !PDF.test(name);
     return {
-      docId, name: converted ? pdfName(name) : name,
+      docId, name: converted ? pdfName(name) : name, size: bytes.length,
       read: () => converted ? oneConversion(() => previewPdf(name, bytes, o.convert)) : bytes,
     };
   }

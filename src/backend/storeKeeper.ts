@@ -55,6 +55,8 @@ export interface WantedDoc {
   source?: SourceRecord;
   /** told what happened to this document, once its send has been tried (#1661) */
   sent?: (outcome: SendOutcome) => void;
+  /** The file's own size in bytes, for the size guard (`limits.fileMB`). A cut of a file leaves it out. */
+  size?: number;
 }
 
 /**
@@ -70,24 +72,16 @@ const rejected = (e: unknown) => {
 };
 
 /**
- * Decision (docs/decisions.md, limits.fileMB): a file over the configured size is refused before any send. It never
- * reaches `doc.sent`, so it is never counted as a failed send or labelled unreadable.
+ * Decision (docs/decisions.md, limits.fileMB): a file over the configured size is refused before any send, judged by
+ * its own size so it is left out before the store plans room. It never reaches `doc.sent`, so it is never counted as
+ * a failed send or labelled unreadable. A document with no size, or a cut of a file, is not judged.
  */
-function refuseOversize(doc: WantedDoc, bytes: Uint8Array): Error | undefined {
+function refuseOversize(doc: WantedDoc): Error | undefined {
   const allowedBytes = control.limits.fileMB * 1024 * 1024;
-  if (bytes.length <= allowedBytes) return undefined;
-  const message = `${doc.name} is ${bytes.length} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
+  if (doc.size === undefined || doc.size <= allowedBytes) return undefined;
+  const message = `${doc.name} is ${doc.size} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
     + ' (limits.fileMB); it was not sent';
   return Object.assign(new Error(message), { code: 'rejected' });
-}
-
-/** Report a refusal to the failure handler, or throw it when the caller has none. True when the file was refused. */
-function refuseOversizeSend(doc: WantedDoc, bytes: Uint8Array, onFailure?: (doc: WantedDoc, error: unknown) => void) {
-  const refusal = refuseOversize(doc, bytes);
-  if (!refusal) return false;
-  if (!onFailure) throw refusal;
-  onFailure(doc, refusal);
-  return true;
 }
 
 type WantedMissing = (doc: WantedDoc, reason: string) => void;
@@ -265,7 +259,6 @@ export class StoreKeeper {
       const bytes = await this.readForUpload(doc, missing);
       if (!bytes) continue;
       requireRunningChecklist();
-      if (refuseOversizeSend(doc, bytes, onFailure)) continue;
       const name = this.uploadName(doc);
       const result = await this.upload(name, bytes, model);
       if (!result.ok) {
@@ -280,6 +273,17 @@ export class StoreKeeper {
     }
     return uploaded;
   }
+  /** The documents left once oversize ones are reported (thrown when there is no handler); a stored copy stays. */
+  private withoutOversized(docs: WantedDoc[], onFailure?: HandleUploadFailure): WantedDoc[] {
+    return docs.filter((doc) => {
+      const refusal = this.kept.has(this.key(doc)) ? undefined : refuseOversize(doc);
+      if (!refusal) return true;
+      if (!onFailure) throw refusal;
+      onFailure(doc, refusal);
+      return false;
+    });
+  }
+
   /** The document's bytes, or undefined when its source is gone (reported through `missing`). */
   private async readForUpload(doc: WantedDoc, missing?: WantedMissing): Promise<Uint8Array | undefined> {
     try {
@@ -311,8 +315,9 @@ export class StoreKeeper {
       if (excluded && !eligible.length) return {};
       for (const doc of eligible) doc.check?.();
       if (Date.now() - this.lookedAt >= this.recheckMs) await this.look(model);
-      const present = await presentWanted(eligible,
+      const confirmed = await presentWanted(eligible,
         (doc) => !doc.confirmAtDispatch || !this.kept.has(this.key(doc)), missing);
+      const present = this.withoutOversized(confirmed, onFailure);
       const checkedForUpload = new Set(present.filter((doc) => !this.kept.has(this.key(doc))).map((doc) => doc.docId));
       await this.settlePeerCopies(present, model);        // only the documents this call will send, as confirmed above
       const want = new Map(present.map((d) => [d.docId, d]));
@@ -497,11 +502,11 @@ export class StoreKeeper {
     const doc = await this.reread(source);
     if (this.key(doc) !== key) throw new MissingSourceRead(doc.name);
     const [present] = await presentWanted([doc], () => true);   // as `ensure` does before a read
+    const refusal = refuseOversize(doc);
+    if (refusal) throw refusal;
     if (!present) throw new MissingSourceRead(doc.name);
     const bytes = await doc.read();
     requireRunningChecklist();                                     // as `uploadAll` does, once the bytes are read
-    const refusal = refuseOversize(doc, bytes);
-    if (refusal) throw refusal;
     const result = await this.upload(this.uploadName(doc), bytes, model);
     if (!result.ok) throw result.error;
     return result.fileId;
