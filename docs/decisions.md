@@ -400,7 +400,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `output_config.effort`. OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account send
   `reasoning.effort` (`reasoning_effort` on chat completions). North and Vertex AI send none: their published
   documentation defines no such request field (Cohere) or shows no request shape for it (Vertex AI) (#2447).
-
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).

@@ -50,7 +50,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     parts: (ids: string[] | undefined) => documents.parts(ids, documentPart),
     messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
       const { model, ...payload } = input;
-      // Bedrock documents `output_config.effort` in its InvokeModel body; Vertex AI's page documents none (decisions.md)
+      // Bedrock's InvokeModel body documents `output_config.effort`; Vertex AI's page shows none (docs/decisions.md)
       const effort = o.route.provider === 'bedrock' ? effortForModel(o.models, o.efforts, model) : undefined;
       return request<Anthropic.Message>(o, model, effort ? { ...payload, output_config: { effort } } : payload);
     },

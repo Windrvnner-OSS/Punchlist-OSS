@@ -111,7 +111,6 @@ const endpoint = (note: string) => text('', note, 0, 500, (value) => {
 /** An address that is only a host, like https://north.example.com (North and the Bedrock Runtime origin). */
 const hostOnly = (address: string) => new URL(address).origin === address;
 
-/** The shipped model names for the three tiers (decision: one setting for every service). */
 /** A tier's reasoning effort: blank sends none and the service's own default applies (see docs/decisions.md). */
 const effortSetting = (tier: string) => text(
   '',
@@ -129,6 +128,7 @@ function sharedModelEffortClash(m: Tiers & Record<'fastEffort' | 'standardEffort
   return clash[0] ?? null;
 }
 
+/** The shipped model names for the three tiers (decision: one setting for every service). */
 const DEFAULT_TIERS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 
 const uuidProblem = (value: string) => !value || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
