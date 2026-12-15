@@ -511,10 +511,9 @@ describe('two PCs share a deal\'s checks', () => {
       const ends = [...roundsOf(p.sync.A, p.dealId).values()].map((r) => r.end?.kind).sort();
       expect(ends).toEqual(['abandoned', 'done']);
 
-      // The laptop can recheck c3 in its sample. A later result in another round changes the row, not the finding.
-      const latest = item3(p.sync.A).sort((left, right) =>
-        (left.n ?? 0) - (right.n ?? 0) || left.at.localeCompare(right.at)).at(-1);
-      const expectedRow = latest?.result === 'ok' ? 'c3:satisfied' : `c3:finding:${findingId}`;
+      // The laptop can recheck c3 in its sample and pass it. An open finding on the item still outranks that later
+      // line (#2150), so the row stays the finding whichever of the two rounds' lines is written last.
+      const expectedRow = `c3:finding:${findingId}`;
       const office = await rows(p.A, p.dealId);
       expect(await rows(p.B, p.dealId)).toEqual(office);
       expect(office).toHaveLength(40);
