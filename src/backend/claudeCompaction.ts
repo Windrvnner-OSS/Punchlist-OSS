@@ -79,6 +79,10 @@ export function billedTokens(usage: CompactedUsage): TokenUse {
   return { input, output: sum((p) => p.output_tokens), cacheRead, cacheWrite };
 }
 
+/** whether this reply came with a new compaction (the API lists one iteration of that type only then) */
+export const didCompact = (usage: CompactedUsage | undefined): boolean =>
+  !!usage?.iterations?.some((part) => part.type === 'compaction');
+
 /**
  * what the conversation holds after a reply: the last message iteration's input (cache reads and writes included)
  * and output, which the API gives as the effective context size after compaction (the top-level counts add every

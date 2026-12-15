@@ -278,8 +278,9 @@ export class KeptConversation {
     const estimate = this.messageTokens(message) + (talked.extraTokens ?? 0) + (fresh ? systemTokens(system) : 0);
     this.count.record(estimate, talked.tokens);
     this.told = this.run.ledger.entries.length;
-    if (fresh) this.listed.clear();
-    this.attached = now;
+    // a conversation the service has compacted no longer holds the documents sent before: they go again
+    if (fresh || talked.compacted) this.listed.clear();
+    this.attached = talked.compacted ? '' : now;
     this.alreadyMissing = new Set(preparation.missing.keys());
     this.calls = talked.calls ?? [];
     this.unreadWhy = talked.reply ? undefined : talked.unread;

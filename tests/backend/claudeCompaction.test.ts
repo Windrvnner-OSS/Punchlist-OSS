@@ -193,8 +193,12 @@ describe('a compaction block in a reply', () => {
     const start = { model: 'fast', prompt: 'a', earlier, compactAt: 125_000 };
     const first = await service.converse!(start, (u) => used.push(u as never));
     expect(first.tokens).toBe(2_100);
+    expect(first.compacted).toBe(true);
     expect(used.reduce((sum, u) => sum + u.input + u.output, 0)).toBe(93_000);   // billed: every iteration
-    await service.converse!({ model: 'fast', prompt: 'b', conversation: first.conversation, compactAt: 125_000 });
+    const second = await service.converse!({
+      model: 'fast', prompt: 'b', conversation: first.conversation, compactAt: 125_000,
+    });
+    expect(second.compacted).toBeUndefined();
     // the API refuses a request holding a compaction block unless it carries the edit and the beta (a 400)
     expect(sent[1].context_management).toEqual(sent[0].context_management);
     expect(betas[1]).toBe('compact-2026-01-12');

@@ -91,6 +91,8 @@ export type Talked = {
   reply: Record<string, unknown> | null; conversation: string; tokens?: number; extraTokens?: number; calls?: string[];
   /** why `reply` is null: the model's reply, refused or not JSON */
   unread?: Error;
+  /** the service summarized the conversation's earlier content: what was attached before is no longer held */
+  compacted?: true;
 };
 /** the documents in a folder a person named, as `folder` finds them; `asked` is the name it was found by (#1678) */
 export type FolderFound = { folders: string[]; docs: DealDoc[]; near: string[]; asked?: string };

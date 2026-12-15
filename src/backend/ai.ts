@@ -1336,6 +1336,7 @@ export function nodeAi(o: AiOptions) {
     conversation: r.conversation,
     ...(tokens !== undefined ? { tokens } : {}),
     ...(r.calls?.length ? { calls: r.calls.map((c) => c.id) } : {}),
+    ...(r.compacted ? { compacted: true as const } : {}),
     ...(unread ? { unread } : {}),
   });
   /** the error to throw for a failed turn: a model refusing tool results is said so (`code: 'tools'`) */

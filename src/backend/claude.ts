@@ -31,7 +31,7 @@ import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 import {
-  billedTokens, compactionBlocks, compactionFields, heldTokens, seededMessages, withCompaction, withPrompt, type Compaction,
+  billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction, withPrompt, type Compaction,
 } from './claudeCompaction';
 
 interface ClaudeOptions {
@@ -487,6 +487,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       talks.set(id, c);
       return {
         text, conversation: id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}),
+        ...(didCompact(r.usage) ? { compacted: true as const } : {}),
       };
     },
     /** #2275: a conversation the app has finished with is dropped */

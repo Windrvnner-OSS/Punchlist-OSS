@@ -377,6 +377,15 @@ describe('answers', () => {
     expect(readOrder(s.calls[0])).toEqual(['vdr/Curtailment letter.pdf', 'vdr/Annex 4.pdf']);
   });
 
+  it('sends an attached document again after the service has compacted the conversation', async () => {
+    const more = { talks: true, compaction: 'server' as const };
+    const s = searching(() => ({ text: 'x', sources: [] }), 'hedging approved', undefined, more);
+    s.svc.compactedOn = (call) => call === 1;
+    val(await s.ai.answer(ask('Was the hedging approved?', { attachments: [{ doc: FA.name, docId: FA.docId }] })));
+    expect(sentNames(s.turns[0])).toEqual(['Credit Agreement.pdf']);
+    expect(sentNames(s.turns[1])).toEqual(['Credit Agreement.pdf']);
+  });
+
   it('a chat search reads a page of the keyword ranking as it is, with no pick: only what answers to the words',
     async () => {
     const s = searching(() => ({ text: 'x', sources: [] }), 'hedging approved');

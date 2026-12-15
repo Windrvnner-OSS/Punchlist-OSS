@@ -136,7 +136,11 @@ export interface ToolSpec { name: string; description: string; parameters: Recor
 /** what a turn of a kept conversation gives back; `calls`, the tools the model called, by id, with their arguments */
 /** a tool the model called; `unreadable` is what was sent when its arguments could not be read (`args` is empty) */
 export interface ToolCall { id: string; name: string; args: Record<string, unknown>; unreadable?: string }
-export interface Conversed { text: string; conversation: string; tokens?: number; calls?: ToolCall[] }
+export interface Conversed {
+  text: string; conversation: string; tokens?: number; calls?: ToolCall[];
+  /** the service summarized the conversation's earlier content during this turn: documents sent before are gone */
+  compacted?: true;
+}
 /** the name the loop reads for a call whose arguments could not be read; the call's own name goes beside it */
 export const UNREADABLE_CALL = 'unreadable-arguments';
 
@@ -207,6 +211,9 @@ export class StandInService implements ModelService {
   tokensPerChar = 0.25;
   /** set to stand in for a service that compacts a long conversation on its own side */
   compaction?: 'server';
+  /** set to say which `converse` call (counted from 1) the service compacted the conversation on */
+  compactedOn?: (call: number) => boolean;
+  private conversed = 0;
   /** set to make tool calls fail, as a service or model without them does; `noToolResults`, tool results, as North does */
   noTools = false; noToolResults = false;
   async converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
@@ -227,7 +234,8 @@ export class StandInService implements ModelService {
     // Stand-in scripts express tool calls in text.
     const call = input.tools ? callOf(text, input.tools.map((t) => t.name)) : null;
     const calls = call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {};
-    return { text: call ? '' : text, conversation: id, tokens, ...calls };
+    const compacted = this.compactedOn?.(++this.conversed) ? { compacted: true as const } : {};
+    return { text: call ? '' : text, conversation: id, tokens, ...calls, ...compacted };
   }
 
   private standInConversation(input: ConverseInput) {
