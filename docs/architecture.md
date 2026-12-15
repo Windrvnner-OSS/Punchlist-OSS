@@ -1151,14 +1151,19 @@ as written (#2311).
   A save holds the log's edit lock (`editLocks` in `src/backend/qaLogEditLock.ts`) only for the write (staging,
   move, archive and publish), taking it right before and releasing it in `finally`; preparing the edit takes none.
   The lock is LibreOffice's: the native lock file beside the real file (symlinks are resolved) for every format,
-  plus the Office-style owner file for XLSX and ODS, each owned by the same test LibreOffice uses (`isOwnLock`).
-  The claims this process holds are kept per workbook; `whoHasOpen` skips a held lock file while it is intact, so a
-  put-back of the live workbook inside a save is not refused by the save's own lock. The identity (user, host and
-  the real local folder's URL) is built once by `editLockIdentity` in `compose.ts`.
-  `saveLog` checks that the lock files are still as the lock left them at its start and again
-  just before the live workbook moves, so a program that opened the log meanwhile stops the save with
-  `reason: 'busy'` and changes nothing. Other stops (a changed stamp or publication) carry `reason: 'conflict'`.
-  Stamp, read and refresh take no lock, and closing the backend waits for a write in flight to release it.
+  plus the Office-style owner file for XLSX and ODS. One test, `ownLock`, decides from a lock file's content whether
+  it is ours (the native lock's user, host and profile URL; the owner file's name), on every path: acquire adopts a
+  leftover of ours, release reads each file of the claim and removes it only when it is ours, and `whoHasOpen` skips
+  the files that are ours. The identity (user, host and the real local folder's URL) is built once by
+  `editLockIdentity` in `compose.ts` and travels as `locks.identity` to `whoHasOpen`, `busyLogSave` and the
+  restore helpers; with no identity every lock file is foreign.
+  `saveLog` checks that no other lock file is present and that the claim's own files are still there and ours at
+  its start and again just before the live workbook moves (`lostOwnLock`), so a program that opened the log
+  meanwhile stops the save with `reason: 'busy'` and changes nothing. Other stops (a changed stamp or publication)
+  carry `reason: 'conflict'`.
+  Stamp, read and refresh take no lock unless they restore a missing live workbook: `logPlace` finds the restore
+  first (`pendingRestore`, which writes nothing) and holds the lock only while it writes, skipping it when the lock
+  is busy. Closing the backend waits for a write in flight to release it.
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
   (`matchQuestions` in `src/domain/qaMatch.ts`).

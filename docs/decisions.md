@@ -177,18 +177,22 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Decision: A save holds LibreOffice's lock only while it writes (staging, move, archive and publish, or for a CSV,
   XLS or XLSB log the new workbook beside it), never while it prepares or checks the edit: the native lock
   `.~lock.<file>#` for every format, named beside the real file when the log is a symlink, plus the Office-style
-  owner file `~$<file>` for XLSX and ODS (not XLSM, XLS, XLSB or CSV). Both are placed without
-  replacing anything, and every format probes both. A leftover native lock of this install is adopted when its user
-  name, host and profile URL are all present and equal ours (the time is not compared); the profile URL is the file
-  URL of the app's real local folder, case-folded on Windows. A leftover owner file is adopted only beside such a
-  native lock, never by its name alone. Anything else is busy and never touched. A holder does not ask who has the log
-  open about its own lock: while it holds the claim, a lock file it made or adopted is skipped only while it is
-  still the same file with the same bytes, and any other lock file is reported. Release removes only such a file.
-  On a share that cannot identify files, the same bytes alone decide.
-  A hard crash leaves the lock files until the next save of that log adopts them, as LibreOffice and Excel marker
-  files do. Known limit: two PCs with the same user, host name and local folder path adopt each other's lock.
-  Read, refresh and status hold none. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up
-  to `limits.logRetries` times (default 40) without clearing a foreign lock. A retry reports who has it open only
+  owner file `~$<file>` for XLSX and ODS (not XLSM, XLS, XLSB or CSV). Both are placed without replacing anything,
+  and every format probes both. One test decides from what a lock file says whether it is ours, on every path: a
+  native lock when its user name, host and profile URL are all present and equal ours (the time is not compared;
+  the profile URL is the file URL of the app's real local folder, case-folded on Windows); an owner file of an XLSX
+  or ODS log when the name inside is our system user name, as LibreOffice removes it by name alone. Anything else
+  is busy and never touched, and an empty or unreadable lock stays busy, as LibreOffice's check from a process that
+  holds no lock treats it. A save adopts a leftover lock file of ours, a lone owner file included, and releases the
+  files it created or adopted: each is read and removed only when it is ours, native lock first, and like
+  LibreOffice's removal this is not atomic. Before the live workbook moves, a save also stops as busy when one of
+  its own lock files is gone or no longer ours (stricter than LibreOffice, which does not re-read its own lock).
+  A hard crash leaves the lock files until the next save or restore of that log adopts and releases them, as
+  LibreOffice and Excel marker files do. Known limits: two PCs with the same user, host name and local folder path
+  adopt each other's lock, and a leftover written before a change of host name or profile stays busy until it is
+  removed. Read, refresh and status hold no lock, except that a restore of a missing live workbook holds it while it
+  writes; a busy lock skips that restore. A busy log is retried every `timings.logRetryEvery` (default 30 seconds),
+  up to `limits.logRetries` times (default 40) without clearing a foreign lock. A retry reports who has it open only
   when the lock file does.
   One host per install profile holds the exclusive endpoint, so no other process of this install holds a live lock. A
   lock is a marker file: editors that read it show who has the log, but this app cannot make another program refuse to
