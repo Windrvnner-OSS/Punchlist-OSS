@@ -6,7 +6,7 @@ import { failure, notRead } from './aiFailure';
 import { UNIT_RULE } from './citationUnits';
 import { readJson } from './lenient';
 import type { confirming } from './quoteCheck';
-import { keyInformationMemoryRun, type LookupMemoryRun } from './keyInformationMemoryRun';
+import { documentMemoryRun, type DocumentMemoryRun } from './documentMemoryRun';
 import type { Deal } from '../domain/model';
 import type { ReadAgain } from './reassessReads';
 import { isRangeReply, rangeOnly } from './rangeRequests';
@@ -16,7 +16,7 @@ const KEY_INFORMATION_RULES = `${DOCUMENT_JSON_RULE} ${DOCUMENT_CITATION_RULE}`;
 
 // #1739: Key information cites each party separately and keeps the deal details in memory files.
 export function readSystem(kind: string, standard: string, advisorRule: string, unitField?: string): string {
-  if (kind === KEY_INFORMATION) return `${KEY_INFORMATION_RULES}\n${advisorRule}\n${MEMORY_RULE}`;
+  if (kind === KEY_INFORMATION) return `${KEY_INFORMATION_RULES}\n${advisorRule}`;
   return unitField || kind === 'search' ? `${UNIT_RULE}\n${standard}` : standard;
 }
 
@@ -30,15 +30,13 @@ const PROMPT = `Identify the deal's key information from these documents. ${REQU
 Name each party and its role as shown. Use Counterparty for the party on the other side of the deal and Target for
 the entity or asset being acquired. For each party, cite the document by its listed handle and give a supporting
 quote and page (or the sheet and cell for a spreadsheet). Do not invent parties or terms.`;
-const MEMORY_RULE = 'Start by viewing /memories. Keep deal details in organized files. Read and update existing '
-  + 'files to keep them current and consistent. Rename or delete stale files and create new files only when needed.';
 const SHAPE = '{"parties": [{"role": "…", "name": "…", "sources": [{"doc": "…", "page": 1, "quote": "…"}]}]}';
 
 type Proposal = { role: string; name: string; sources?: Cited[] };
 type Reply = { parties: Proposal[] };
 type Read = (
   kind: string, dealIds: string[], model: string, prompt: string, request: string,
-  must: Record<string, string[]>, shape: string, again?: ReadAgain, options?: { memory?: LookupMemoryRun },
+  must: Record<string, string[]>, shape: string, again?: ReadAgain, options?: { memory?: DocumentMemoryRun },
 ) => Promise<Result<{ reply: Record<string, unknown>; sent: Sent[] }>>;
 type FitConfirmed = ReturnType<typeof confirming>;
 
@@ -88,7 +86,7 @@ async function readKeyInformation(
   if (!service.hasDocuments(dealId)) return ok(empty);
   try {
     const { standard } = await service.models();
-    const run = keyInformationMemoryRun(memory);
+    const run = documentMemoryRun(memory);
     const result = await service.read(KEY_INFORMATION, [dealId], standard, PROMPT, REQUEST, {}, SHAPE, undefined, {
       memory: run,
     });

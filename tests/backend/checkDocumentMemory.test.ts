@@ -1,0 +1,110 @@
+// @vitest-environment node
+import { expect, it, vi } from 'vitest';
+import { ModelError } from '../../src/backend/modelError';
+import type { ConverseInput } from '../../src/backend/service';
+import { MemoryFailures } from '../adapters/failures';
+import { FA, lockupChecklist, setup, val } from './aiKit';
+import { itemsIn, OK } from './reviewKit';
+
+const previous = 'Historical facility was 80 million.';
+const path = '/memories/facility';
+const dealId = 'd1';
+
+async function room() {
+  const failures = new MemoryFailures();
+  const world = setup(
+    (call) => ({ items: itemsIn(call).map(({ tag }) => ({ id: tag, ...OK(call) })) }),
+    { [dealId]: [FA] }, { checklist: () => lockupChecklist, talks: true, samplePercent: 0, failures },
+  );
+  const data = { id: dealId, name: 'Example deal', memory: [{ topic: 'facility', text: previous }] };
+  val(await world.repo.transaction({
+    writes: [{ kind: 'deal', id: dealId, data, expectedRev: null }],
+    index: { dealId: '_', add: [{ kind: 'deal', id: dealId }] },
+  }));
+  val(await world.ai.firstPass(dealId));
+  return { ...world, data, failures };
+}
+
+const modes = ['standard', 'quick'] as const;
+
+it.each(modes)('journals memory changes made during a %s document check', async (mode) => {
+  const { ai, repo, svc, data } = await room();
+  const converse = svc.converse.bind(svc);
+  const memoryTurns: ConverseInput[] = [];
+  const model = mode === 'quick' ? 'fast' : 'standard';
+  let rows = '';
+  vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
+    if (input.model !== model || input.tools?.length !== 1 || input.tools[0].name !== 'memory') {
+      return converse(input);
+    }
+    memoryTurns.push(input);
+    const conversation = 'check memory';
+    if (input.conversation) return { text: rows, conversation };
+    const listing = itemsIn({ model, prompt: input.prompt, files: [] });
+    rows = JSON.stringify({
+      items: listing.map(({ tag }) => ({ id: tag, result: 'ok', where: [{ doc: FA.docId, page: 1 }] })),
+    });
+    const args = { command: 'str_replace', path, old_str: '80', new_str: '90' };
+    return { text: '', conversation, calls: [{ id: 'edit', name: 'memory', args }] };
+  });
+
+  const summary = val(await ai.checkAll({ dealId, deep: mode === 'standard' }));
+
+  expect(summary).toMatchObject({ memory: [{ topic: 'facility', text: 'Historical facility was 90 million.' }] });
+  expect(memoryTurns[0].files).toHaveLength(1);
+  expect(memoryTurns[0].prompt).not.toContain(previous);
+  expect(memoryTurns[0].system).not.toContain(previous);
+  expect(memoryTurns[1].conversation).toBe('check memory');
+  expect(memoryTurns[1].results?.[0]).toMatchObject({ id: 'edit', isError: false });
+  expect(val(await repo.get('deal', dealId))?.envelope.data).toMatchObject({ memory: data.memory });
+});
+
+it.each(modes)('keeps the exact provider diagnostic when a %s check memory turn fails', async (mode) => {
+  const { ai, svc, failures } = await room();
+  const model = mode === 'quick' ? 'fast' : 'standard';
+  const message = 'HTTP 400: integration refused the memory tool';
+  const converse = svc.converse.bind(svc);
+  vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
+    if (input.model !== model || input.tools?.length !== 1 || input.tools[0].name !== 'memory') {
+      return converse(input);
+    }
+    if (!input.conversation) {
+      const args = { command: 'view', path };
+      return { text: '', conversation: 'check', calls: [{ id: 'view', name: 'memory', args }] };
+    }
+    throw new ModelError(message, undefined, { status: 400, retryable: false });
+  });
+
+  const result = await ai.checkAll({ dealId, deep: mode === 'standard' });
+
+  expect(val(result)).toMatchObject({ at: null, unchecked: { items: 1 } });
+  expect(val(await ai.checklist(dealId))[0]).toMatchObject({ why: `claude (${model}): ${message}` });
+  expect(failures.lines.map(({ cause }) => cause)).toContain(`claude (${model}): ${message}`);
+});
+
+it.each(modes)('rejects a citation to an unshown document after memory turns in a %s check', async (mode) => {
+  const { ai, svc, failures } = await room();
+  const converse = svc.converse.bind(svc);
+  let rows = '';
+  vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
+    if (input.tools?.length !== 1 || input.tools[0].name !== 'memory') return converse(input);
+    const conversation = 'check';
+    if (input.conversation) return { text: rows, conversation };
+    const items = itemsIn({ model: input.model, prompt: input.prompt, files: [] });
+    rows = JSON.stringify({
+      items: items.map(({ tag }) => ({ id: tag, result: 'ok', where: [{ doc: 'd_missing', page: 1 }] })),
+    });
+    const args = { command: 'view', path };
+    return { text: '', conversation, calls: [{ id: 'view', name: 'memory', args }] };
+  });
+
+  val(await ai.checkAll({ dealId, deep: mode === 'standard' }));
+
+  expect(val(await ai.checklist(dealId))[0].sources ?? []).not.toContainEqual(
+    expect.objectContaining({ docId: 'd_missing' }),
+  );
+  const model = mode === 'quick' ? 'fast' : 'standard';
+  expect(failures.lines).toContainEqual(expect.objectContaining({
+    cause: expect.stringMatching(new RegExp(String.raw`claude \(${model}\):[\s\S]*d_missing`)),
+  }));
+});

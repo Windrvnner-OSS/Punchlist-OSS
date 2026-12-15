@@ -50,6 +50,7 @@ async function workbookRun(limit: number, standard = false) {
     pageText: async (_, _id, loc) => loc === 'Rates!A2' ? 'Fixed' : null,
     checklist: () => ({ broad: [{ id: 'c1', text: 'Check the rate' }], product: [], sector: [] }),
   });
+  service.converse = StandInService.prototype.converse;
   await deal(result.repo);
   return result;
 }

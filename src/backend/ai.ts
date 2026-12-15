@@ -201,6 +201,7 @@ import {
   unknownInPairs, unshownIdsReason, unshownPairsReason,
 } from './recordIds';
 import {
+  agentLimits,
   codeOf, type Talked, type DealDoc,
   type FolderFound, type Looked, type Unusable,
 } from './agentKit';
@@ -245,7 +246,8 @@ import {
   unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
-import type { LookupMemoryRun } from './keyInformationMemoryRun';
+import { documentMemoryResult, documentMemoryRun, type DocumentMemoryRun, withMemoryInstructions }
+  from './documentMemoryRun';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
@@ -743,7 +745,7 @@ export function nodeAi(o: AiOptions) {
     & {
       kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why; first?: string;
       preparation?: Preparation;
-      memory?: LookupMemoryRun;
+      memory?: DocumentMemoryRun;
       captureChecklistDispatch?: () => void;
     };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
@@ -836,8 +838,15 @@ export function nodeAi(o: AiOptions) {
   }
   type CompleteRead = {
     raw: string; cut: boolean; got: Record<string, unknown> | null; unusable: boolean | string;
+    acceptMemory?: () => void;
   };
   const unreadComplete = (raw: string): CompleteRead => ({ raw, cut: false, got: null, unusable: false });
+  function acceptReadMemory(result: CompleteRead, acceptMemory: (() => void) | undefined): CompleteRead {
+    if (!acceptMemory || result.cut || result.unusable) return result;
+    if (!result.got) return { ...result, acceptMemory }; // JSON repair can still accept this attempt.
+    acceptMemory();
+    return result;
+  }
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = traceCompletion(async (
     { kind, split: _split, unusable, first, why, captureChecklistDispatch, memory, ...input }: Ask,
@@ -853,7 +862,7 @@ export function nodeAi(o: AiOptions) {
       const prepared = await requestWithPresentSources(input);
       requireRunningChecklist();
       spend(b);
-      const asked = withDataRule(tries.prompted(prepared));
+      const asked = withDataRule(tries.prompted(memory ? withMemoryInstructions(prepared) : prepared));
       let sentChars: number | undefined;
       let reply = '';
       let use: TokenUse | undefined;
@@ -861,7 +870,7 @@ export function nodeAi(o: AiOptions) {
       try {
         captureChecklistDispatch?.();
         if (memory) {
-          const attempt = await memory.send({ ...asked, service: memoryReadService });
+          const attempt = await sendMemoryRead(kind, asked, memory);
           ({ text: reply, accept: acceptMemory } = attempt);
         } else {
           reply = await o.service.complete(
@@ -893,10 +902,7 @@ export function nodeAi(o: AiOptions) {
       if (refused) keptRejection('rejected reply', kind, input.model, text, tries.reason || said);
       return refused;
     });
-    if (!fence) {
-      if (result.got && !result.unusable) acceptMemory?.();
-      return result;
-    }
+    if (!fence) return acceptReadMemory(result, acceptMemory);
     // The retry log holds the raw reply. JSON readers still get to recover with another model or keep earlier text.
     const error = rejectedReply(input.model, undefined, tries.reason, 'It echoed a document fence code.');
     if (!why) throw error;
@@ -1137,7 +1143,9 @@ export function nodeAi(o: AiOptions) {
       keptUnread(input, raw);   // the reply that needed repair, though its repair was cut off
       throw cutReply(cutOff('The repaired reply stopped before its end', fixed.raw), keys);
     }
-    return readRepaired<T>(input, keys, raw, fixed, why);
+    const repaired = await readRepaired<T>(input, keys, raw, fixed, why);
+    if (repaired !== null) read.acceptMemory?.();
+    return repaired;
   });
   /** what repair gave for a reply that is not JSON, or null (with `why`) when the repair call itself failed */
   async function repairedReply(
@@ -1231,7 +1239,8 @@ export function nodeAi(o: AiOptions) {
     ? `${reply.text}\n${checkedText(reply)}`
     : reply.text;
   const conversationFenceReason = (reply: Conversed) => fenceCodeReason(conversationReply(reply));
-  const memoryReadService = {
+  const memoryTurns = agentLimits({ turns: o.turns }).turns;
+  const memoryReadService = (kind: string) => ({
     release: o.service.release?.bind(o.service),
     converse: o.service.converse && (async (input: ConverseInput) => {
       let use: TokenUse | undefined;
@@ -1245,10 +1254,14 @@ export function nodeAi(o: AiOptions) {
           ? { text: raw, conversation: reply.conversation }
           : reply;
       } finally {
-        count(KEY_INFORMATION, input, raw, use);
+        count(kind, input, raw, use);
       }
     }),
-  };
+  });
+  function sendMemoryRead(kind: string, asked: ConverseInput, memory: DocumentMemoryRun) {
+    const { model, system, prompt, files, shared, cacheDocuments } = asked;
+    return memory.send({ model, system, prompt, files, shared, cacheDocuments, service: memoryReadService(kind) });
+  }
 
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
   async function refuseUnusable(
@@ -2302,7 +2315,7 @@ export function nodeAi(o: AiOptions) {
     shape: string, again?: ReadAgain,
     { page, shared, comparisonNotices, required, memory }: {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
-      memory?: LookupMemoryRun;
+      memory?: DocumentMemoryRun;
     } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: OriginalReply }>> {
     const ranges = documentRanges(kind, deals, prepareWorkbook);
@@ -2601,6 +2614,16 @@ export function nodeAi(o: AiOptions) {
     items: ChecklistItem[], sent: Sent[], options: Omit<CheckHow, 'share'>,
     planned: ReadonlyMap<string, ReadonlySet<string>>, ledger: SourceLossLedger,
   ) => withFewerChanges((share) => check(items, sent, { ...options, share }, planned, ledger)));
+  async function checkHandfulWithMemory(
+    dealId: string, topics: DealContext['memory'], round: string | undefined,
+    ...args: Parameters<typeof checkHandful>
+  ) {
+    const [items, sent, how, planned, ledger] = args;
+    const memory = documentMemoryRun(topics, memoryTurns);
+    const checked = await checkHandful(items, sent, { ...how, memory }, planned, ledger);
+    if (checked) await completeDocumentMemory(dealId, documentMemoryResult(memory), round);
+    return checked;
+  }
   /** Keep complete rows from a cut so the caller can ask for the rest in smaller parts. */
   async function askChecklistRows(asked: Ask, fix: boolean, contract: RangeReply) {
     const why: Why = {};
@@ -2797,14 +2820,15 @@ export function nodeAi(o: AiOptions) {
   }
   /** When no document bears on the question, earlier responses can still support a draft. */
   async function draftFromEarlier(
-    model: string, ask: string, shape: string, again: ReturnType<typeof draftCheck>, shared?: string,
+    model: string, ask: string, shape: string, again: ReturnType<typeof draftCheck>,
+    context: { shared: string | undefined; memory: DocumentMemoryRun },
   ) {
     const prompt = `No document in the data room was found to bear on this.\n\n${ask}\n\nReply as JSON: ${shape}`;
     try {
       const keys = ['status', 'text', 'reused'];
       const why: Why = {};
       const input = { kind: 'draft', model, system: PRIOR_RULES, prompt, unusable: again.unusable, why,
-        ...(shared ? { shared } : {}) };
+        ...context };
       let reply = await askJson(input, keys, shape);
       if (reply && !(await again.usable(reply))) {
         const correction = await readCorrection(prompt, reply, again);
@@ -2817,7 +2841,8 @@ export function nodeAi(o: AiOptions) {
   }
 
   async function readDraft(
-    dealId: string, question: string, earlier: Alike[], models: { standard: string; thorough: string }, parties: string,
+    dealId: string, question: string, earlier: Alike[], models: { standard: string; thorough: string },
+    parties: string, memory: DocumentMemoryRun,
   ) {
     const ask = draftPrompt(question, priorResponses(earlier), earlier.length > 0);
     const reused = earlier.length ? ', "reused": ["the id of an earlier response it uses"]' : '';
@@ -2825,9 +2850,10 @@ export function nodeAi(o: AiOptions) {
     const shape = `{${fields}${reused}}`;
     const again = draftCheck(earlier, models.thorough, modelTextCells(), completeDraft(fit, mainIn, earlier));
     const shared = sharedParties(parties);
-    const result = await read('draft', [dealId], models.standard, ask, question, {}, shape, again, { shared });
+    const context = { shared, memory };
+    const result = await read('draft', [dealId], models.standard, ask, question, {}, shape, again, context);
     return result.ok && !result.value.sent.length && earlier.length
-      ? draftFromEarlier(models.standard, ask, shape, again, shared)
+      ? draftFromEarlier(models.standard, ask, shape, again, context)
       : result;
   }
 
@@ -2912,15 +2938,17 @@ export function nodeAi(o: AiOptions) {
       const ready = await draftReady(i);
       if (!ready.ok) return ready;
       if (!ready.value) return ok({ status: 'none', text: '', sources: [] });
-      const { earlier, tiers, parties } = ready.value;
-      const r = await readDraft(i.dealId, i.questionText, earlier, tiers, parties);
+      const { earlier, tiers, parties, topics } = ready.value;
+      const memory = documentMemoryRun(topics, memoryTurns);
+      const r = await readDraft(i.dealId, i.questionText, earlier, tiers, parties, memory);
       if (!r.ok) return r;
       // sent back once and then to the thorough model; a response still over the target is never kept, cut or whole
       const reply = r.value.reply;
       if (draftOverTarget(renderUnitParagraphs(readUnits(reply.text).units), listOf(reply.sources).length)) {
         return notRead('The drafted response was over its length target, even after being asked again.');
       }
-      return ok(await draftedResponse(fitConfirmed, mainIn, r.value, earlier));
+      const draft = await draftedResponse(fitConfirmed, mainIn, r.value, earlier);
+      return ok({ ...draft, ...documentMemoryResult(memory) });
     },
     async reassess(i) {
       const f = await record<Pick<Finding, 'title' | 'body' | 'origin' | 'sources'>>('finding', i.findingId);
@@ -3854,7 +3882,7 @@ export function nodeAi(o: AiOptions) {
       }));
       const awayByItem = new Map<string, ReadonlySet<string>>();
       const check: Parameters<typeof readChecklistHandfuls>[2]['check'] = traceCheckItems((part, using, earlier) =>
-        checkHandful(part, sentOf(dealId, using), {
+        checkHandfulWithMemory(dealId, deal.memory, round?.def.id, part, sentOf(dealId, using), {
           model, quick, redo, fix, shared, scope, cacheDocuments: part.length < items.length,
           earlier, earlierSent, attempt: options.attempt,
           priorReads: options.attempt.requireOwnSurvivor ? readFor : undefined,
@@ -4396,7 +4424,10 @@ export function nodeAi(o: AiOptions) {
     const searched = await earlierOn(i.dealId, i.questionText, pool, tiers.value.fast);
     if (!searched.ok) return searched;
     if (!o.docs.records(i.dealId).length && !searched.value.length) return ok(null);
-    return ok({ earlier: searched.value, tiers: tiers.value, parties: context.value?.parties ?? '' });
+    return ok({
+      earlier: searched.value, tiers: tiers.value, parties: context.value?.parties ?? '',
+      topics: context.value?.memory ?? [],
+    });
   }
   /** the model tiers, or the failure that says the service did not answer */
   async function modelsOrFail() {

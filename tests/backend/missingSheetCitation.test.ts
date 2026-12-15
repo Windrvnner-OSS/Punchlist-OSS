@@ -47,6 +47,7 @@ async function run(cited: typeof missing, project: boolean, standard = false) {
     pageText: async (_d, _id, loc) => loc === 'Sheet1!B2' ? '1.20' : null,
     checklist: () => ({ broad: [{ id: 'c1', text: 'Debt coverage ratio is at least 1.50' }], product: [], sector: [] }),
   });
+  service.converse = StandInService.prototype.converse;
   await deal(result.repo);
   return { ...result, rec };
 }

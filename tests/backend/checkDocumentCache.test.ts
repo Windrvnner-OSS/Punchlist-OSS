@@ -54,6 +54,7 @@ function room(count: number, pause?: () => Promise<void>) {
     samplePercent: 0,
     batch: 2_000, // Let model limits split one round batch into 53 parts (#455).
   });
+  service.converse = claude.converse;
   return { api, world, cutNextCheck: () => { cutNext = true; } };
 }
 

@@ -31,10 +31,12 @@ async function check(atOnce: number, o: { failRun?: number; noTools?: boolean } 
   });
   let refused = 0;
   if (o.noTools) {
-    s.svc.noTools = true;
     const converse = s.svc.converse.bind(s.svc);
     s.svc.converse = async (input, report) => {
-      if (input.tools) refused++;
+      if (input.tools?.some(({ name }) => name !== 'memory')) {
+        refused++;
+        throw Object.assign(new Error('this model does not call tools'), { status: 400 });
+      }
       return converse(input, report);
     };
   }

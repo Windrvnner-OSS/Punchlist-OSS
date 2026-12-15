@@ -1,13 +1,19 @@
 import type { Deal } from '../domain/model';
 import type { MemoryChange } from '../ports';
+import { rejectedReply } from './aiFailure';
 import { withMemoryDirectory } from './memoryDirectory';
 import { runMemoryConversation } from './memoryLoop';
+import { MEMORY_INSTRUCTIONS } from './memoryTool';
 
-type Request = Omit<Parameters<typeof runMemoryConversation>[0], 'tool' | 'retry'>;
+type Request = Omit<Parameters<typeof runMemoryConversation>[0], 'tool' | 'retry' | 'maxIterations'>;
 type MemoryAttempt = { text: string; accept: () => void };
 
+export function withMemoryInstructions<T extends { system?: string }>(input: T): T {
+  return { ...input, system: [input.system, MEMORY_INSTRUCTIONS].filter(Boolean).join('\n') };
+}
+
 /** Keep changes from accepted document rounds, starting each retry from the last accepted round. */
-export function keyInformationMemoryRun(topics: Deal['memory']) {
+export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number) {
   const original = new Map(topics.map(({ topic, text }) => [topic, text]));
   const current = new Map(original);
   const changes = new Map<string, MemoryChange>();
@@ -16,7 +22,10 @@ export function keyInformationMemoryRun(topics: Deal['memory']) {
   async function send(input: Request): Promise<MemoryAttempt> {
     const memory = [...current].map(([topic, text]) => ({ topic, text }));
     const attempt = await withMemoryDirectory(memory, (tool) =>
-      runMemoryConversation({ ...input, tool, retry: { retries: 0 } }));
+      runMemoryConversation({ ...input, tool, maxIterations, retry: { retries: 0 } }));
+    if (attempt.result.capped) {
+      throw rejectedReply(input.model, attempt.result.text, true, 'The turn limit was reached during a memory call.');
+    }
     return {
       text: attempt.result.text,
       accept() {
@@ -34,4 +43,12 @@ export function keyInformationMemoryRun(topics: Deal['memory']) {
   return { send, outcome: () => ({ changes: [...changes.values()], notes: [...notes] }) };
 }
 
-export type LookupMemoryRun = ReturnType<typeof keyInformationMemoryRun>;
+export type DocumentMemoryRun = ReturnType<typeof documentMemoryRun>;
+
+export function documentMemoryResult(run: DocumentMemoryRun) {
+  const { changes, notes } = run.outcome();
+  return {
+    ...(changes.length ? { memory: changes } : {}),
+    ...(notes.length ? { memoryNotes: notes } : {}),
+  };
+}

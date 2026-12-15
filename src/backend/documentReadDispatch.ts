@@ -3,7 +3,7 @@ import type { AgentKit, Ask, Sent, Unusable, WorkbookProjection } from './agentK
 import { addReadSources, type EarlierRead } from './documentReadRounds';
 import { requireDispatchedEvidence, requirePreparedEvidence } from './evidenceAvailability';
 import { KEY_INFORMATION, readReplyCheck } from './keyInformation';
-import type { LookupMemoryRun } from './keyInformationMemoryRun';
+import type { DocumentMemoryRun } from './documentMemoryRun';
 import { withFewerChanges } from './limits';
 import type { createListedSend } from './listedSend';
 import type { ListedDispatch } from './rangeDispatch';
@@ -37,7 +37,7 @@ export type ReadAsking = {
   kind: string; ask: string; shape: string; keys: string[]; deals: string[];
   again?: ReadAgain; shared?: string;
   shown?: string[]; using: string; canRetry: boolean; why: NonNullable<Ask['why']>; comparisonNotices?: string[];
-  required?: ReadonlySet<string>; ranges?: boolean; memory?: LookupMemoryRun;
+  required?: ReadonlySet<string>; ranges?: boolean; memory?: DocumentMemoryRun;
 };
 /**
  * One round of an answer's read: `sent` is sent and the question asked. A request refused as too long lists fewer
