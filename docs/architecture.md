@@ -970,11 +970,12 @@ deal at a time. Model calls already retry quietly, so the payment has no retry c
 exact error in the record and waits for a host start or a run that finds documents, except a service that is away,
 a check already running and a wait, which each round pays again. A look made by a check owes like any other look:
 the first pass that follows finds nothing new and makes no model call. `--auto-run=false` skips one run's follow-up.
-A folder look marks its run (`looking`) when it starts and clears the mark when its end is recorded; a host that
-stopped in between finds the mark at start and owes the follow-up (a declined run stays declined). The lookup does
-not need a checklist. The follow-up settles, runs one payment a deal at a time, runs again when more changed meanwhile, and keeps a
-failure without retrying it. The folder look is a poll (`timings.folderCheck`), so nothing waits on a file event, and
-the restart mark is kept on disk so a stopped host can pay what it owed.
+When the host starts, each ready deal that is not declined (`declinedAt`, `declineFirstIndex`) owes the follow-up at
+once, so a run the app was closed in the middle of is finished; the check follows only the documents that finished
+checks did not cover, and a lookup that is done is skipped. A declined run writes `declinedAt` when it starts or is
+joined, and a lookup or a check clears it. The lookup does not need a checklist. The follow-up settles, runs one
+payment a deal at a time, runs again when more changed meanwhile, and keeps a failure without retrying it. The folder
+look is a poll (`timings.folderCheck`), so nothing waits on a file event.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.
 A failure does not change the marker, and `status --deal <deal>` reports the reason. Two PCs that start before
 either applies can both pay to read the documents. Only one completed lookup is applied, so the two reads do not
