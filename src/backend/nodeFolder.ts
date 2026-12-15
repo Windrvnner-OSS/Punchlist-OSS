@@ -6,8 +6,8 @@ import type { LockableFolder } from './folder';
 import { control } from '../control';
 import { chained, expected, isKind } from '../domain/errors';
 import {
-  flushDirectory, flushPublishedDirectory, publishExclusiveBytes, readAndFlushPublished, WriterFlushes,
-  type StageAndPlace,
+  flushDirectory, flushPublishedDirectory, publishExclusiveBytes, publishExclusiveFile, readAndFlushPublished,
+  WriterFlushes, type StageAndPlace,
 } from './publishedBytes';
 import { sweepPrivateSaveTemps } from './startSweep';
 import { insideRoot } from './insideRoot';
@@ -51,6 +51,7 @@ function writeAll(fd: number, text: string) {
 type NodeFolder = JournalFolder & LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
   publishExclusiveBytes(name: string, bytes: Uint8Array): void;
+  publishExclusiveFile(name: string, tempPath: string): void;
   readPublishedBytes(name: string): Buffer | null;
   writeDurable(name: string, text: string): void;
   removeDurable(name: string): void;
@@ -185,12 +186,14 @@ function insideFolder(dir: string): (name: string) => string {
 function publishedOperations(
   dir: string, access: FolderAccess, mode: number | undefined, stageAndPlace: StageAndPlace,
   readWhenFree: <T>(name: string, read: (file: string) => T) => T | null,
-): Pick<NodeFolder, 'publishExclusiveBytes' | 'sweepWorkingFiles' | 'publishedHint' |
-  'retryWriterFlush' | 'releaseWriterFlush' | 'readPublishedBytes' | 'writeDurable' | 'removeDurable'> {
+): Pick<NodeFolder, 'publishExclusiveBytes' | 'publishExclusiveFile' | 'sweepWorkingFiles' |
+  'publishedHint' | 'retryWriterFlush' | 'releaseWriterFlush' | 'readPublishedBytes' |
+  'writeDurable' | 'removeDurable'> {
   const at = insideFolder(dir);
   const flushes = new WriterFlushes();
   return {
     publishExclusiveBytes: (name, bytes) => publishExclusiveBytes(dir, name, bytes, stageAndPlace, mode, flushes),
+    publishExclusiveFile: (name, tempPath) => publishExclusiveFile(at(name), tempPath),
     sweepWorkingFiles: async () => {
       if (access === 'private') await sweepPrivateSaveTemps(dir);
     },

@@ -166,3 +166,49 @@ export function publishExclusiveBytes(
   }
 }
 
+
+export function withPublishedFile<T>(
+  file: string, flags: string | number, mode: number | undefined, use: (fd: number) => T,
+): T {
+  const fd = fs.openSync(file, flags, mode);
+  let result: T;
+  try {
+    result = use(fd);
+  } catch (error) {
+    try {
+      fs.closeSync(fd);
+    } catch (closeError) {
+      noted(closeError, `Closing ${file} after failed publication`);
+    }
+    throw error;
+  }
+  fs.closeSync(fd);
+  return result;
+}
+
+/** The operating system copies a file of any size in blocks; COPYFILE_EXCL never replaces an existing name. */
+function copyPublishedFile(temporary: string, target: string): void {
+  fs.copyFileSync(temporary, target, fs.constants.COPYFILE_EXCL);
+  withPublishedFile(target, 'r+', undefined, (fd) => fs.fsyncSync(fd));
+}
+
+/** Place a finished file at a name nothing holds: linked there, or copied where links are refused (never replacing). */
+export function publishExclusiveFile(target: string, temporary: string): void {
+  try {
+    fs.linkSync(temporary, target);
+  } catch (error) {
+    if (isKind(error, 'EEXIST')) throw error;
+    noted(error, `Linking a published file at ${target}`);
+    try {
+      copyPublishedFile(temporary, target);
+    } catch (copyError) {
+      if (isKind(copyError, 'EEXIST')) throw copyError;
+      throw chained(`Exclusive copy to ${target}`, copyError);
+    }
+  }
+  try {
+    flushPublishedDirectory(path.dirname(target));
+  } catch (error) {
+    throw chained(`Flushing the published file's directory at ${target}`, error);
+  }
+}
