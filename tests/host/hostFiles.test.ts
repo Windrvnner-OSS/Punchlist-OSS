@@ -49,7 +49,7 @@ test('staging requires a name and a bytes frame', async () => {
 async function workbook(options: ReturnType<typeof fixture>, soffice: string) {
   const convert = libreOfficeConverter({ soffice, profile: path.join(options.home, 'workbook-profile') });
   const questions = pastedRows();
-  // An unmapped Notes column keeps unread cells in the file; the 40 MiB test covers file size.
+  // An unmapped Notes column keeps unread cells in the file; the 450 MiB test covers file size.
   const grid = [['No.', 'Question', 'Submitted by', 'Notes'], ...questions.map(({ n, text, askedBy }) =>
     [String(n), text, askedBy, randomBytes(24).toString('hex')])];
   const { bytes } = resultValue(await libreOfficeSheets(convert).write('Q&A', grid));
@@ -230,7 +230,7 @@ test('disconnecting mid-staging leaves a clean connection that accepts a single-
   }
 }, processTimeout);
 
-test('a 40 MiB file stages over the socket and attaches with the exact bytes', async () => {
+test('a 450 MiB file stages over the socket and attaches with the exact bytes', async () => {
   const options = fixture();
   const { dealId } = await seed(options);
   const host = await processHost(options);
@@ -239,7 +239,7 @@ test('a 40 MiB file stages over the socket and attaches with the exact bytes', a
   try {
     // A valid PDF followed by padding after its end marker, so the attach reads it as a real document.
     const pdf = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');
-    const bytes = Buffer.allocUnsafe(pdf.length + 40 * 1024 * 1024);
+    const bytes = Buffer.allocUnsafe(pdf.length + 450 * 1024 * 1024);
     pdf.copy(bytes);
     bytes.fill(0x5a, pdf.length);
     // Distinct boundary bytes distinguish reordered chunks from an exact copy.

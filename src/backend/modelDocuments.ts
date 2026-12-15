@@ -97,6 +97,10 @@ async function sheetText(convert: Converter, file: DocumentFile, direct: boolean
   return withWorkbookComments(grid, workbook.comments);
 }
 
+/** The error code of a refusal for size (see `withinFileLimit`). */
+const OVERSIZE = 'oversize';
+export const isOversize = (e: unknown) => (e as { code?: string } | null)?.code === OVERSIZE;
+
 /**
  * Decision (docs/decisions.md, limits.fileMB): what is about to be sent over the configured size is refused, judged
  * on the prepared bytes (a spreadsheet by its text). The code `oversize` tells the store keeper that this is not a
@@ -107,7 +111,7 @@ export function withinFileLimit<T extends { bytes: Uint8Array }>(name: string, p
   if (prepared.bytes.length <= allowedBytes) return prepared;
   const message = `${name} is ${prepared.bytes.length} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
     + ' (limits.fileMB); it was not sent';
-  throw Object.assign(new Error(message), { code: 'oversize' });
+  throw Object.assign(new Error(message), { code: OVERSIZE });
 }
 
 /** Send the original PDF or text, and convert a spreadsheet to text, within the configured size. */

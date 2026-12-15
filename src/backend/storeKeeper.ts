@@ -20,7 +20,7 @@ import { confirmSourceGroups } from './presentSources';
 import { MissingSourceRead, type PresenceCheck } from './presence';
 import { whenSettled } from '../domain/errors';
 import { errorText } from '../domain/result';
-import { isStorableWorkbook } from './modelDocuments';
+import { isOversize, isStorableWorkbook } from './modelDocuments';
 import { issuedFile, noteIssued, type Issued } from './issuedFiles';
 import { lostByKey, somePresent } from './storeRestore';
 import type { SourceRecord } from './sourceRecord';
@@ -68,9 +68,6 @@ const rejected = (e: unknown) => {
   if (code === 'unreachable') return false;
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
 };
-
-/** The code `storable` gives a file over `limits.fileMB` (modelDocuments.ts). */
-const isOversize = (e: unknown) => (e as { code?: string } | null)?.code === 'oversize';
 
 type WantedMissing = (doc: WantedDoc, reason: string) => void;
 

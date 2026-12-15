@@ -720,7 +720,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   size and the limit, is repeated on every run that needs the document, and is never labelled unreadable or saved as
   having no text. The cap is a configured guard, not a service rejection. A call with no failure handler ends with
   the refusal as its error. A refused file is counted when the store plans room, so one cached copy can be removed
-  and is uploaded again when next needed; nothing is marked unreadable.
+  and is uploaded again when next needed; nothing is marked unreadable (#2463).
 - The app keeps about `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files. The store may briefly hold more while
   a lost file is put back.
