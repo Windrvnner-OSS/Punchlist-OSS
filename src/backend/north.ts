@@ -479,10 +479,14 @@ function textOf(content: unknown): string {
 }
 
 interface NorthBody {
+  /** the error response's other fields (north.json NorthErrorResponse), kept in the message for a support request */
+  error_type?: string;
+  request_id?: string;
+  trace_id?: string;
   error_code?: string;
   message?: string;
   is_retryable?: boolean;
-  details?: { retry_after_seconds?: unknown };
+  details?: { retry_after_seconds?: unknown } & Record<string, unknown>;
   context?: unknown;
 }
 
@@ -505,6 +509,15 @@ const CLEANUP_BODY_MS = 15_000;
 const northRetryableStatus = (status: number) => status === 429 || status === 503;
 const northRetryableCode = (code: string) => code === 'rate_limit_error' || code === 'overloaded_error';
 
+/** the error response's type, request id, trace id and details, as the response gave them; none when it has none */
+function errorFields(b: NorthBody): string {
+  const fields = [
+    ['error_type', b.error_type], ['request_id', b.request_id], ['trace_id', b.trace_id],
+    ['details', b.details === undefined ? undefined : JSON.stringify(b.details)],
+  ].flatMap(([name, value]) => (value === undefined ? [] : [`${name}: ${value}`]));
+  return fields.length ? ` (${fields.join(', ')})` : '';
+}
+
 /** a failed response as a NorthError, read from North's error shape where it is one */
 async function failure(r: Response, signal: AbortSignal, token: string): Promise<NorthError> {
   const { status } = r;
@@ -526,7 +539,7 @@ async function failure(r: Response, signal: AbortSignal, token: string): Promise
     && (isBusy || northRetryableCode(code));
   // a service may echo the request back: the credential it carried is removed
   const context = b.context === undefined ? '' : ` (context: ${JSON.stringify(b.context)})`;
-  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}`, [token]);
+  const said = withoutSecrets(`${b.message ?? (raw.trim() || r.statusText)}${context}${errorFields(b)}`, [token]);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${said}`;
   return new NorthError(message, status, code, retryable, after);
 }
