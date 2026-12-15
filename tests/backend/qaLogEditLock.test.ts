@@ -40,6 +40,19 @@ const NATIVE_ME = ',me,pc1,05.01.2026 09:07,file:///profile-a;';
 const foreignNative = (user: string, host: string, profileUrl: string) =>
   nativeOwnerBytes({ user, host, at: new Date(2026, 0, 5, 9, 7), profileUrl });
 
+type Replace = (at: string, bytes: Buffer) => void;
+const byRename: Replace = (at, bytes) => {
+  fs.writeFileSync(`${at}.new`, bytes);
+  fs.renameSync(`${at}.new`, at);
+};
+const inPlace: Replace = (at, bytes) => fs.writeFileSync(at, bytes);
+/**
+ * #2451: The ways another editor replaces a lock file we hold. In place only off Windows: there our descriptor is
+ * held with delete-on-close, so closing it removes a file rewritten in place (a known limit).
+ */
+const replacements: [string, Replace][] = [['by rename', byRename]];
+if (process.platform !== 'win32') replacements.push(['in place', inPlace]);
+
 function heldClaim(locks: ReturnType<typeof editLocks>, file: string) {
   const result = locks.acquire(folder, file);
   if (result.status !== 'held') throw new Error('expected held');
@@ -68,21 +81,23 @@ describe('acquire and release', () => {
     expect(locks.acquire(folder, 'log.xlsx').status).toBe('held'); // the claim was forgotten too
   });
 
-  it('leaves a replaced native lock alone on release, and still removes our own other file', () => {
+  it.each(replacements)('leaves a native lock replaced %s alone on release, and removes our own other file', (
+    _how, replace,
+  ) => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');
     const foreign = foreignNative('sam', 'pc2', 'file:///x');
-    fs.writeFileSync(nativeSidecar('log.xlsx'), foreign);
+    replace(nativeSidecar('log.xlsx'), foreign);
     locks.release(claim);
     expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreign);
     expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
   });
 
-  it('leaves a replaced owner file alone on release', () => {
+  it.each(replacements)('leaves an owner file replaced %s alone on release', (_how, replace) => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');
     const foreign = excelOwnerBytes('other');
-    fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
+    replace(excelSidecar('log.xlsx'), foreign);
     locks.release(claim);
     expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
     expect(fs.existsSync(nativeSidecar('log.xlsx'))).toBe(false);
@@ -447,11 +462,11 @@ describe('a share that cannot identify files', () => {
     expect(busyLogSave(folder, FILE, options(), claim)).toMatchObject({ reason: 'busy' });
   });
 
-  it('leaves a foreign file with other bytes untouched on release', () => {
+  it.each(replacements)('leaves a foreign file with other bytes, put %s, untouched on release', (_how, replace) => {
     shareWithoutFileIdentity();
     const locks = editLocks(options());
     const claim = heldClaim(locks, FILE);
-    fs.writeFileSync(nativeSidecar(FILE), foreignNative('sam', 'pc9', 'file:///profile-b'));
+    replace(nativeSidecar(FILE), foreignNative('sam', 'pc9', 'file:///profile-b'));
     locks.release(claim);
     expect(names()).toEqual([`.~lock.${FILE}#`]);
   });
