@@ -269,6 +269,7 @@ describe('a file North no longer holds is uploaded again', () => {
     const error = await checklistRun.run(stop, () => svc.complete({ model: 'fast', prompt: 'q', files: [old] }))
       .catch((e: Error) => e);
     expect(error).toBe(stop.refusal);
+    expect(notes.some(({ text }) => text.includes('the folder is gone'))).toBe(true);   // the earlier failure is kept
   }));
 
   it('the call keeps its own ids; a later call holding them is put back with no upload', () => inJobFiles(async () => {
