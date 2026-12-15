@@ -111,5 +111,6 @@ export function keyInformationMemory(deal: Deal, reply: KeyInformationResult) {
   const named = (reply.refused ?? []).map((reason) => `Not applied: ${reason}`);
   const { memory, refused } = applySections(next, reply.operations);
   const notes = [...skipped, ...named, ...refused];
-  return { memory, counterparty: next.counterparty, target: next.target, error: notes.length ? LOOKUP_NOTES + notes.join('; ') : '' };
+  const error = notes.length ? LOOKUP_NOTES + notes.join('; ') : '';
+  return { memory, counterparty: next.counterparty, target: next.target, error };
 }

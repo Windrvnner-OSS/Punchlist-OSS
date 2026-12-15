@@ -55,7 +55,8 @@ describe('deal key-information read', () => {
 
   it('fails a reply that still has the old details text instead of operations', async () => {
     const fixture = setup(() => ({ parties: [], details: 'Old shape' }), { d1: [FA] });
-    expect(await fixture.ai.keyInformation!({ dealId: 'd1', shown: [] })).toMatchObject({ ok: false, error: { kind: 'failed' } });
+    const result = await fixture.ai.keyInformation!({ dealId: 'd1', shown: [] });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'failed' } });
   });
 
   it('keeps uncited or invalidly cited proposals with reasons and leaves supported proposals intact', async () => {
@@ -102,7 +103,8 @@ describe('deal key-information read', () => {
 
   it('does not call the model for an empty data room', async () => {
     const fixture = setup(() => { throw new Error('Unexpected model call'); }, {});
-    expect(val(await fixture.ai.keyInformation!({ dealId: 'd1', shown: [] }))).toEqual({ sent: 0, parties: [], operations: [] });
+    const result = val(await fixture.ai.keyInformation!({ dealId: 'd1', shown: [] }));
+    expect(result).toEqual({ sent: 0, parties: [], operations: [] });
     expect(fixture.calls).toEqual([]);
     expect(fixture.agentCalls).toEqual([]);
   });

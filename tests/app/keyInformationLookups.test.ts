@@ -66,7 +66,9 @@ it('returns a fresh result for a lookup asked while another is running', async (
   const release = gate<void>();
   const firstReply = { sent: 1, parties: [party], operations: [] };
   const secondReply: KeyInformationResult = {
-    sent: 1, parties: [], operations: [{ action: 'add', heading: 'Price', text: 'The purchase price is $2 million.\n' }],
+    sent: 1,
+    parties: [],
+    operations: [{ action: 'add', heading: 'Price', text: 'The purchase price is $2 million.\n' }],
   };
   const keyInformation = vi.fn(async () => ok(secondReply)).mockImplementationOnce(async () => {
     entered.resolve();

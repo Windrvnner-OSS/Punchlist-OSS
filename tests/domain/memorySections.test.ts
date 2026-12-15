@@ -13,7 +13,9 @@ describe('memory sections', () => {
     expect(sections.map(({ heading, text: body }) => [heading, body])).toEqual([['Price', 'A\n'], ['Timeline', 'B\n']]);
   });
 
-  it.each([['empty', ''], ['preamble only', 'x\n'], ['CRLF', '## A\r\nx\r\n## B\r\ny\r\n'], ['no final eol', '## A\nx']])(
+  it.each([
+    ['empty', ''], ['preamble only', 'x\n'], ['CRLF', '## A\r\nx\r\n## B\r\ny\r\n'], ['no final eol', '## A\nx'],
+  ])(
     'joins back to the same text: %s', (_name, input) => {
       expect(joinSections(splitSections(input))).toBe(input);
     },
@@ -68,7 +70,9 @@ describe('memory sections', () => {
       for (let n = 0; n < 40; n++) {
         const heading = `Section ${n}`;
         const current = splitSections(held).sections.find((one) => one.heading === heading);
-        const done = current ? replaceSection(held, { heading, shown: current.text }, body) : addSection(held, heading, body);
+        const done = current
+          ? replaceSection(held, { heading, shown: current.text }, body)
+          : addSection(held, heading, body);
         if (!done.ok) throw new Error(done.reason);
         held = done.text;
       }

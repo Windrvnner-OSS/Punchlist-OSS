@@ -34,7 +34,8 @@ section, replace a section's full text, rename a section, or remove one the docu
 section by its handle. Keep what is still right, update a section instead of adding a near-duplicate, and never add a
 heading that already exists. Section text has no line that starts with "## ". Use an empty list if nothing changes.`;
 const SHAPE = '{"parties": [{"role": "…", "name": "…", "sources": [{"doc": "…", "page": 1, "quote": "…"}]}], '
-  + '"operations": [{"action": "add", "heading": "…", "text": "…"}, {"action": "replace", "handle": "s1", "text": "…"}, '
+  + '"operations": [{"action": "add", "heading": "…", "text": "…"}, '
+  + '{"action": "replace", "handle": "s1", "text": "…"}, '
   + '{"action": "rename", "handle": "s1", "heading": "…"}, {"action": "remove", "handle": "s1"}]}';
 
 type Proposal = { role: string; name: string; sources?: Cited[] };
