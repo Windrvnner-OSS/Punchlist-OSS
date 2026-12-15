@@ -332,6 +332,8 @@ it('keeps 40 sections the same size over ten lookups and returns them with one U
   }
   expect(new Set(sizes).size).toBe(1);
   expect(f.deal().keyInfoError).toBe('');
+  expect(await f.store.undo(f.applied()!.id)).toMatchObject({ ok: true });
+  expect(memory.memoryText(f.deal(), 'details')).toBe('');
 });
 
 it('does not revise the deal when later successful lookups add nothing', async (test) => {

@@ -69,6 +69,27 @@ describe('memory sections', () => {
     expect(removeSection(twice, { heading: 'A', shown: '' })).toMatchObject({ ok: false });
   });
 
+  it('keeps a heading on its own line when its empty last section gets a body', () => {
+    expect(replaceSection('## Terms', { heading: 'Terms', shown: '' }, 'Buyer pays.')).toEqual({
+      ok: true, text: '## Terms\nBuyer pays.\n',
+    });
+  });
+
+  it('refuses a heading the parser would not read back, such as one with a line separator', () => {
+    expect(addSection(text, 'a\u2028b', 'x')).toMatchObject({ ok: false });
+  });
+
+  it('closes a replaced body with the line break the topic already uses', () => {
+    const crlf = '## A\r\nx\r\n## B\r\ny\r\n';
+    expect(replaceSection(crlf, { heading: 'A', shown: 'x\r\n' }, 'z')).toEqual({
+      ok: true, text: '## A\r\nz\r\n## B\r\ny\r\n',
+    });
+  });
+
+  it('refuses an exact repeat when the heading is held by more than one section', () => {
+    expect(addSection('## A\nx\n## A\ny\n', 'A', 'x\n')).toMatchObject({ ok: false });
+  });
+
   it('refuses a second operation on a section the first one changed', () => {
     const first = renameSection(text, price, 'Terms');
     if (!first.ok) throw new Error(first.reason);

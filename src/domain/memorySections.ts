@@ -32,12 +32,12 @@ export function joinSections({ preamble, sections }: Sections): string {
 }
 
 /** A body ends its last line, so the next heading starts on a line of its own. */
-const closed = (body: string) => (/[\r\n]$/.test(body) ? body : `${body}\n`);
+const closed = (body: string, eol = '\n') => (/[\r\n]$/.test(body) ? body : `${body}${eol}`);
 const refuse = (reason: string): SectionResult => ({ ok: false, reason });
 const startsSection = (body: string) => memoryLines(body).some((line, at) => at % 2 === 0 && HEADING.test(line));
 
 function badHeading(heading: string): string | undefined {
-  return /^[^\r\n]+$/.test(heading) && heading.trim() ? undefined : 'A heading must be one non-empty line';
+  return HEADING.test(`## ${heading}`) && heading.trim() ? undefined : 'A heading must be one non-empty line';
 }
 
 function badBody(body: string): string | undefined {
@@ -65,7 +65,9 @@ export function replaceSection(text: string, target: Target, body: string): Sect
   const bad = badBody(body);
   if (bad) return refuse(bad);
   return edit(text, target, (held) => {
-    held.text = closed(body);
+    // A heading that ended the text has no line break yet; its new body needs one after it.
+    held.eol ||= '\n';
+    held.text = closed(body, held.eol);
     return undefined;
   });
 }
@@ -91,11 +93,15 @@ export function addSection(text: string, heading: string, body: string): Section
   const bad = badHeading(heading) ?? badBody(body);
   if (bad) return refuse(bad);
   const parts = splitSections(text);
-  const held = parts.sections.find((one) => one.heading === heading);
-  if (held) return held.text === closed(body) ? { ok: true, text } : refuse(`A section "${heading}" exists`);
+  const matches = parts.sections.filter((one) => one.heading === heading);
+  if (matches.length > 1) return refuse(`More than one section is headed "${heading}"`);
+  const [held] = matches;
+  const repeat = held && held.text === closed(body, held.eol || '\n');
+  if (held) return repeat ? { ok: true, text } : refuse(`A section "${heading}" exists`);
   const last = parts.sections.at(-1);
-  if (last && !/[\r\n]$/.test(last.text)) last.text += '\n';
-  if (!last && parts.preamble && !/[\r\n]$/.test(parts.preamble)) parts.preamble += '\n';
-  parts.sections.push({ heading, text: closed(body), eol: '\n' });
+  const eol = last?.eol || '\n';
+  if (last && !/[\r\n]$/.test(last.text)) last.text += eol;
+  if (!last && parts.preamble && !/[\r\n]$/.test(parts.preamble)) parts.preamble += eol;
+  parts.sections.push({ heading, text: closed(body, eol), eol });
   return { ok: true, text: joinSections(parts) };
 }
