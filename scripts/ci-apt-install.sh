@@ -31,9 +31,23 @@ save_cache() {
     sudo chown -R "$(id -u):$(id -g)" "$cache"
 }
 
+# Refreshes the package indexes. apt-get exits 100 on error, which includes a failed fetch of a third-party
+# source the runner image carries and these packages do not need (packages.microsoft.com answering 403), so that exit
+# is reported and the download that follows decides: it fails when a package it needs cannot be fetched. A cut-off
+# update (timeout exits 124, or 137 after the kill) still fails the try.
+update_indexes() {
+  sudo timeout -k 10 60 apt-get update
+  status=$?
+  if [ "$status" -eq 100 ]; then
+    echo "apt-get update could not fetch every source; going on to the download"
+    return 0
+  fi
+  return "$status"
+}
+
 for try in 1 2 3; do
   # restored after the update: an image that clears the archive when it updates must not clear what was restored
-  if sudo timeout -k 10 60 apt-get update \
+  if update_indexes \
     && restore_cache \
     && sudo timeout -k 10 180 apt-get install -y --no-install-recommends --download-only "$@" \
     && save_cache \
