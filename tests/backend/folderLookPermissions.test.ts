@@ -383,7 +383,10 @@ it(
     // the laptop, still in use, still may not open it
     who = 'office';
     expect(val(await office.docs.freshen!('d1'))).toBe('same');
-  } finally { undo(); fs.statSync = realStat; }
+  } finally {
+    undo();
+    fs.statSync = realStat;
+  }
 }, processTimeout);
 it('a PC that may not open a folder keeps counting it as closed however long nothing changes',
   async () => {
