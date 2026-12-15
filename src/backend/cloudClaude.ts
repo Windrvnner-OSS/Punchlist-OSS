@@ -34,8 +34,6 @@ interface CloudClaudeOptions {
   probeModel?: string;
   /** the reasoning effort for each tier's model, sent on Bedrock and Vertex AI; blank sends none */
   efforts?: TierEfforts;
-  /** Vertex AI only: the organization policy allows `structured_outputs` (it is denied by default) */
-  structuredOutputs?: boolean;
   retryMs?: number;
   /** how a wait before a retry is made; a test hands in its own */
   sleep?: (ms: number) => Promise<void>;
@@ -45,20 +43,11 @@ interface CloudClaudeOptions {
 const EFFORT_BETA = 'effort-2025-11-24';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
-/**
- * Native structured output on Vertex AI is denied by default by an organization policy and needs Claude 4.5 or later:
- * a copy of vercel/ai packages/google-vertex/src/anthropic/google-vertex-anthropic-provider.ts :341-347 (Apache-2.0).
- */
-function vertexTakesStructuredOutput(modelId: string): boolean {
-  const version = /^claude-[a-z]+-(\d+)(?:-(\d+))?(?:@|$)/.exec(modelId);
-  return version != null && (Number(version[1]) > 4 || (Number(version[1]) === 4 && Number(version[2]) >= 5));
-}
-
 function cloudMessage(o: CloudClaudeOptions, input: Anthropic.MessageCreateParamsNonStreaming) {
   const { model, output_config, ...payload } = input;
-  const supportsFormat = o.route.provider === 'bedrock'
-    ? bedrockTakesStructuredOutput(model)
-    : o.structuredOutputs === true && vertexTakesStructuredOutput(model);
+  // Vertex AI gets none: vercel/ai sends it there only on an opt-in (google-vertex-anthropic-provider.ts:305-308,
+  // default-denied by the organization policy), and a Vertex-only setting is against the one-model-setting decision
+  const supportsFormat = o.route.provider === 'bedrock' && bedrockTakesStructuredOutput(model);
   const { format, ...settings } = output_config ?? {};
   const effort = effortForModel(o.models, o.efforts, model);
   const outputConfig = {

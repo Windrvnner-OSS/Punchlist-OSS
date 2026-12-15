@@ -401,8 +401,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     return compactable.get(model);
   };
   /** the reply schema goes only to a model the direct API lists as taking structured outputs */
-  async function schemaFor(model: string, schema?: ReplySchema): Promise<ReplySchema | undefined> {
-    if (!schema || o.transport) return schema;
+  async function schemaFor(model: string, schema: ReplySchema): Promise<ReplySchema | undefined> {
     return (await listedModel(model))?.structured ? schema : undefined;
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
@@ -466,7 +465,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         const requestInput = o.transport
           ? withJoinedShared({ ...input, cacheDocuments: false }, recordPromptChars)
           : input;
-        const schema = await schemaFor(model, input.schema);
+        // only a call that names a schema on the direct API waits for the model list: the others send at once
+        const schema = input.schema && !o.transport ? await schemaFor(model, input.schema) : input.schema;
         r = await send(oneShotRequest(model, { ...requestInput, schema }, docs, sizes.forModel(model).output));
       } catch (e) { return failed(e); }
       countUsage(r.usage, report);

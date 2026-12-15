@@ -380,7 +380,6 @@ describe('cloud Claude structured replies', () => {
   const bedrock = { provider: 'bedrock', region: 'us-east-1' } as const;
   const vertex = { provider: 'vertex' } as const;
   const onBedrock = (fast: string) => ({ models: { ...MODELS, fast } });
-  const onVertex = (fast: string, structuredOutputs = true) => ({ models: { ...MODELS, fast }, structuredOutputs });
 
   // vercel/ai amazon-bedrock-model-catalog.ts: the `nativeStructuredOutput` cell of each Claude row, and the rule for
   // an id that is not listed (a regional prefix, a release date, a revision)
@@ -402,28 +401,11 @@ describe('cloud Claude structured replies', () => {
     expect(await sentConfig(bedrock, options)).toEqual({ effort: 'low', format });
   });
 
-  // vercel/ai google-vertex-anthropic-provider.ts: native output is default-denied by the organization policy, so it
-  // is sent only when asked for, and only for Claude 4.5 and later
-  it('sends no Vertex format unless structured outputs are turned on, and keeps effort', async () => {
-    expect(await sentConfig(vertex, { ...onVertex('claude-sonnet-4-6', false), efforts: { fast: 'low' } }))
-      .toEqual({ effort: 'low' });
-    expect(await sentConfig(vertex, onVertex('claude-sonnet-4-6', false))).toBeUndefined();
-  });
-
-  it.each(['claude-haiku-4-5', 'claude-sonnet-4-5@20250929', 'claude-opus-4-7', 'claude-opus-5-5', 'claude-fable-5-2'])(
-    'sends the format to Vertex for %s, a Claude 4.5 or later, when turned on', async (fast) => {
-      expect(await sentConfig(vertex, onVertex(fast))).toEqual({ format });
-    },
-  );
-
-  it.each(['claude-3-5-sonnet-v2@20241022', 'claude-opus-4-1', 'claude-sonnet-4'])(
-    'omits the format on Vertex for %s, older than 4.5, even when turned on', async (fast) => {
-      expect(await sentConfig(vertex, onVertex(fast))).toBeUndefined();
-    },
-  );
-
-  it('keeps effort beside the Vertex format', async () => {
-    expect(await sentConfig(vertex, { ...onVertex('claude-opus-4-7'), efforts: { fast: 'low' } }))
-      .toEqual({ effort: 'low', format });
+  // vercel/ai sends native output on Vertex AI only on an opt-in (google-vertex-anthropic-provider.ts:305-308), and
+  // the one-model-setting decision allows no Vertex-only setting, so Vertex AI keeps the prompt-only path
+  it.each(['claude-opus-4-7', 'claude-sonnet-5-5'])('sends no format to Vertex for %s, keeps effort', async (fast) => {
+    const models = { ...MODELS, fast };
+    expect(await sentConfig(vertex, { models, efforts: { fast: 'low' } })).toEqual({ effort: 'low' });
+    expect(await sentConfig(vertex, { models })).toBeUndefined();
   });
 });

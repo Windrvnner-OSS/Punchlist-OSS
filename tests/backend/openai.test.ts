@@ -612,7 +612,7 @@ describe('OpenAI structured replies', () => {
     expect(api.sent[0].body.text).toEqual({ format });
   });
 
-  it.each([undefined, 'gateway'] as const)('sends no format to an OpenAI-compatible server on route %s', async (route) => {
+  it.each([undefined, 'gateway'] as const)('sends no format to a compatible server on route %s', async (route) => {
     for (const api of APIS) {
       const server = fakeServer();
       await svc(server, { route, api }).complete({ model: 'gpt-4o-2024-08-06', prompt: 'q', schema });

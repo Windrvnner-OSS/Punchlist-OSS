@@ -226,9 +226,6 @@ const SPEC = {
   azure: {
     tenant: text('', 'The Microsoft Entra directory tenant ID.', 0, 36, uuidProblem),
   },
-  vertex: {
-    structuredOutputs: flag(false, 'Send reply schemas to Vertex AI; the organization policy must allow structured_outputs.'),
-  },
   bedrock: {
     region: text('', 'The AWS region of the Bedrock Runtime endpoint.', 0, 32, awsRegionProblem),
     probeModel: text('', 'An in-region Claude model supporting CountTokens. Empty uses models.standard.', 0, 200),
