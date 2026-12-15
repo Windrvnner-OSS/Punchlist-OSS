@@ -21,7 +21,7 @@ import { fail, ok } from '../../src/domain/result';
 import { operations, refusal } from './dealKit';
 import { checklistOmissions } from '../fixtures/checklistOmissions';
 import { LEFT_OUT, pastedLines } from '../fixtures/pastedList';
-import { firmApp, dealItems, generalItems, DEALS, pastedList, modelReading, REWORDS, ITEMS, REPEATS, HEADING,
+import { firmApp, dealItems, generalItems, DEALS, pastedList, modelReading, REQUESTS, REWORDS, ITEMS, REPEATS, HEADING,
   NOTE, UNPLACED } from './checklistImportActionsKit';
 
 const repeated = Array.from({ length: REPEATS }, (_, index) => ITEMS - REPEATS + index);
@@ -48,7 +48,7 @@ describe('the checklist import actions on a general list of 2,000 items and 3 de
     const preview = await previewed(app);
     expect(preview.items).toHaveLength(ITEMS);
     expect(preview.items[0]).toEqual({
-      text: 'Provide the executed agreement for item 0', section: HEADING, workstream: 'Other',
+      text: REQUESTS[0], section: HEADING, workstream: 'Other',
     });
     expect(preview.duplicates.map(({ b }) => b).sort((a, b) => a - b)).toEqual(repeated);
     expect(preview.left).toEqual([{ line: ITEMS + 2, text: NOTE }, { line: ITEMS + 3, text: UNPLACED }]);
@@ -80,7 +80,7 @@ describe('the checklist import actions on a general list of 2,000 items and 3 de
     const input = ApplyChecklistImport.input.parse({ ...preview, remove: repeated, useReword: [REWORDS[0].at] });
     expectOk(await ApplyChecklistImport.run(app.store, input));
     expect(generalItems(app.store)[1]).toMatchObject({
-      text: REWORDS[0].text, was: 'Provide the executed agreement for item 1',
+      text: REWORDS[0].text, was: REQUESTS[1],
     });
   });
 
@@ -113,7 +113,7 @@ describe('the checklist import actions on a general list of 2,000 items and 3 de
   it('flags a sector list\'s items the general list holds, and refuses once the general list changed', async () => {
     const app = await firmApp();
     const general = { layer: 'broad' as const, name: '', file: '', fileDate: '' };
-    const held = [{ text: 'Provide the executed agreement for item 3' }];
+    const held = [{ text: REQUESTS[3] }];
     expectOk(await bringIn(app.store, { ...general, items: held }));
     const run = await PreviewChecklistImport.run(app.store, { layer: 'sector', name: 'Solar', text: app.text });
     if (!run.ok) throw chained(run.error.message, run.error);
@@ -400,7 +400,7 @@ it('reviews selected omissions before applying a checklist', async () => {
 it('captures General revisions for removals of General matches', async () => {
   const app = await firmApp();
   const held = { layer: 'broad' as const, name: '', file: '', fileDate: '' };
-  const item = { text: 'Provide the executed agreement for item 3' };
+  const item = { text: REQUESTS[3] };
   expectOk(await bringIn(app.store, { ...held, items: [item] }));
   const captured = await ReadChecklistImport.run(app.store, { text: app.text });
   if (!captured.ok) throw chained(captured.error.message, captured.error);
