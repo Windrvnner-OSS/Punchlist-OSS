@@ -112,7 +112,8 @@ server.
   - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
-  - The app sends `limits.outputTokens` as `max_output_tokens`, or as `max_completion_tokens` for Chat Completions.
+  - The app sends `limits.outputTokens` as `max_output_tokens`, or for Chat Completions as
+    `max_completion_tokens` (OpenAI, Azure) or `max_tokens` (a gateway).
   - A Responses reply with `incomplete_details.reason` `max_output_tokens`, or a Chat Completions reply with reason
     `length`, counts as cut off. Any other incomplete reason, and the statuses `queued`, `in_progress` and `cancelled`,
     fail with the status or reason named. A failed response keeps its `error.code`.
