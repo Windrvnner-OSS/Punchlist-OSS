@@ -39,7 +39,7 @@ describe('a folder in the data room that this person may not open', () => {
     await A.backend.close();
   }, processTimeout);
 
-  it('a recheck of the items a shut folder holds back fails the same way; it succeeds once the folder opens', async () => {
+  it('a recheck of the items a shut folder holds back fails the same way, then succeeds once it opens', async () => {
     const { root, vdr } = room(); const A = await pcApp(root, 'Office', { service: model(), checklist: LIST });
     const dealId = await newDeal(A, 'Proseware', vdr, processTimeout);
     let open = () => {};
