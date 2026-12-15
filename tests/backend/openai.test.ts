@@ -587,14 +587,15 @@ it.each(apis)('does not report a usage block without the output count (%s)', asy
 });
 
 describe('OpenAI structured replies', () => {
-  const schema = { type: 'object', properties: { note: { type: ['string', 'null'] } } };
-  const closed = { ...schema, additionalProperties: false, required: ['note'] };
-  const strict = { name: 'reply', schema: closed, strict: true };
+  const schema = {
+    type: 'object', properties: { note: { type: ['string', 'null'] } }, additionalProperties: false, required: ['note'],
+  };
+  const strict = { name: 'reply', schema, strict: true };
   const format = { type: 'json_schema', ...strict };
   const reply = '{ "note": null }';
 
-  // vercel/ai: the openai and azure providers send json_schema whatever the model (openai-chat-language-model.ts:262,
-  // openai-responses-language-model.ts:846); openai-compatible sends it only when its supportsStructuredOutputs is on,
+  // vercel/ai: the openai and azure providers send json_schema whatever the model
+  // (openai-responses-language-model.ts:846); openai-compatible sends it only when its supportsStructuredOutputs is on,
   // which defaults to off (openai-compatible-model-catalog.ts:87)
   it('sends text.format in Responses on the Azure route, whatever the deployment is named', async () => {
     const api = fakeServer({ replies: [{ text: reply }] });

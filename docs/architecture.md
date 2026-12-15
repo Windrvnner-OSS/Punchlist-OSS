@@ -237,8 +237,9 @@ shape. Direct Claude sends `output_config.format` to a model whose model list sa
 supported; Bedrock sends it to the Claude models its catalog marks as taking it
 (`src/backend/bedrockStructuredOutput.ts`);
 Azure OpenAI and the ChatGPT account send the Responses API's `text.format`; North sends `response_format` (and
-`strict_tools` with tools). Vertex AI, OpenAI-compatible servers and gateways, and models not listed keep the
-prompt-and-repair path. OpenAI's strict mode needs every field required, so a schema marks an optional field nullable
+`strict_tools` with tools). Vertex AI, OpenAI-compatible servers and gateways, and a direct model the list does not
+name keep the prompt-and-repair path. Only the suggested question, the affected-items lists and the memo and brief
+paragraphs name a schema so far; the other JSON replies still rely on the prompt and repair. OpenAI's strict mode needs every field required, so a schema marks an optional field nullable
 (`src/backend/replySchema.ts`).
 
 Inline text, document descriptions, tracked changes, comments, speaker notes, imported rows, saved question text,

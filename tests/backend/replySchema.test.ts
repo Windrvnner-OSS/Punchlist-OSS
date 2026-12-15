@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { anthropicFormat, strictOpenAiSchema } from '../../src/backend/replySchema';
+import { anthropicFormat } from '../../src/backend/replySchema';
 
 const reply = {
   type: 'object',
@@ -27,29 +27,5 @@ describe('anthropicFormat (the installed Anthropic SDK formatter, for Anthropic,
     const input = { type: 'object', properties: {}, additionalProperties: true };
     anthropicFormat(input);
     expect(input.additionalProperties).toBe(true);
-  });
-});
-
-describe('strictOpenAiSchema (copy of openai-node toStrictJsonSchema)', () => {
-  it('lists every property as required and closes objects', () => {
-    const out = strictOpenAiSchema({
-      type: 'object',
-      properties: { a: { type: 'string' }, b: { type: ['string', 'null'] } },
-      required: ['a'],
-    }) as any;
-    expect(out.required).toEqual(['a', 'b']);
-    expect(out.additionalProperties).toBe(false);
-  });
-
-  it('throws for an optional property that is not nullable', () => {
-    expect(() => strictOpenAiSchema({
-      type: 'object', properties: { a: { type: 'string' } }, required: [],
-    })).toThrow('not supported by the API');
-  });
-
-  it('throws for tuple-form items', () => {
-    expect(() => strictOpenAiSchema({
-      type: 'object', properties: { a: { type: 'array', items: [{ type: 'string' }] } }, required: ['a'],
-    })).toThrow('tuple-form');
   });
 });

@@ -50,7 +50,7 @@ import { compactionField, responsesOpening } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
 import type { Responded } from './openaiResponded';
-import { type ReplySchema, strictOpenAiSchema } from './replySchema';
+import type { ReplySchema } from './replySchema';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -88,7 +88,7 @@ interface OpenAiOptions {
  */
 function structuredReplyFields(o: OpenAiOptions, schema?: ReplySchema) {
   if (!schema || (o.route !== 'azure' && o.route !== 'chatgpt')) return {};
-  return { text: { format: { type: 'json_schema', name: 'reply', schema: strictOpenAiSchema(schema), strict: true } } };
+  return { text: { format: { type: 'json_schema', name: 'reply', schema, strict: true } } };
 }
 
 type Reply =

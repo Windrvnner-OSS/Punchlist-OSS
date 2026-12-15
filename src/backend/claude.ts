@@ -11,6 +11,7 @@
  */
 import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type ToolResult } from './service';
 import { currentStopSignal, type SignInToken } from './signInToken';
@@ -296,15 +297,20 @@ async function listedModels(
 ): Promise<Map<string, ListedModel>> {
   const models = new Map<string, ListedModel>();
   for await (const model of client.models.list()) {
-    const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
-    // the model list says per model whether the compaction edit is taken; a model that takes none gets a 400 to it
-    const compacts = model.capabilities?.context_management?.compact_20260112?.supported === true;
-    // and whether the model takes `output_config.format` (the Models API: `capabilities.structured_outputs.supported`)
-    const structured = model.capabilities?.structured_outputs?.supported === true;
-    models.set(model.id, { name: model.display_name || model.id, limits, compacts, structured });
-    learn(model.id, limits);
+    const listed = listedModelOf(model);
+    models.set(model.id, listed);
+    learn(model.id, listed.limits);
   }
   return models;
+}
+
+function listedModelOf(model: Anthropic.ModelInfo): ListedModel {
+  const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
+  // the model list says per model whether the compaction edit is taken; a model that takes none gets a 400 to it
+  const compacts = model.capabilities?.context_management?.compact_20260112?.supported === true;
+  // and whether the model takes `output_config.format` (the Models API: `capabilities.structured_outputs.supported`)
+  const structured = model.capabilities?.structured_outputs?.supported === true;
+  return { name: model.display_name || model.id, limits, compacts, structured };
 }
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
@@ -398,8 +404,15 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   }
   const listedModel = async (model: string) => {
     compactable ??= await call((c) => listedModels(c, sizes.learn));
-    return compactable.get(model);
+    return compactable.get(model) ?? await retrievedModel(model);
   };
+  /** a model the list does not name by this id, as the Models API's retrieve gives it: it resolves an alias */
+  async function retrievedModel(model: string): Promise<ListedModel | undefined> {
+    const found = await call((c) => c.models.retrieve(model)).catch((error: unknown) => {
+      noted(error, `retrieving ${model} to see whether it takes structured replies`);
+    });
+    return found ? listedModelOf(found) : undefined;
+  }
   /** the reply schema goes only to a model the direct API lists as taking structured outputs */
   async function schemaFor(model: string, schema: ReplySchema): Promise<ReplySchema | undefined> {
     return (await listedModel(model))?.structured ? schema : undefined;

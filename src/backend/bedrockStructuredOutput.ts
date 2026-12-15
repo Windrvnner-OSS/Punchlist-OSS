@@ -2,8 +2,9 @@
  * Whether Bedrock takes native structured output (`output_config.format`) for a Claude model: a copy of the model
  * catalog of vercel/ai packages/amazon-bedrock/src/amazon-bedrock-model-catalog.ts (Apache-2.0, commit a3cec8f):
  * the `nativeStructuredOutput` cell of each listed Claude row (:176-350, :780-940) and, for an id not listed, the rule
- * of `getUnlistedClaudeStructuredOutput` (:1253-1330) over `unlistedClaudeStructuredOutput`. An id that is not a
- * Claude id gets no format here: the app sends this only to Claude models.
+ * of `getUnlistedClaudeStructuredOutput` (:1253-1330) over `unlistedClaudeStructuredOutput`. Legacy Claude ids and
+ * ids that name no Claude (opaque ids) are not restricted by the catalog, so they get the format; a Claude id the
+ * catalog does not name gets none.
  */
 const LISTED: Readonly<Record<string, boolean>> = {
   'anthropic.claude-v2': true,

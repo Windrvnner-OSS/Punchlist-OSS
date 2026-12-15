@@ -44,6 +44,17 @@ describe('a Claude call that names a reply schema', () => {
     expect((api.sent.at(-1) as Record<string, any>).output_config).toBeUndefined();
   });
 
+  it('resolves an alias through the Models API, so a configured alias is sent the format', async () => {
+    const models = [{
+      id: 'claude-sonnet-4-5-20250929', aliases: ['claude-sonnet-4-5'], display_name: 'Sonnet',
+      capabilities: { structured_outputs: { supported: true } },
+    }];
+    const api = fakeApi({ replies: [{ text: '{"text":"a"}' }], models });
+    await claudeTestService(api, { models: { ...claudeTiers, fast: 'claude-sonnet-4-5' } })
+      .complete({ model: 'fast', prompt: 'q', schema });
+    expect((api.sent[0] as Record<string, any>).output_config.format.type).toBe('json_schema');
+  });
+
   it('sends no output_config when the call names no schema', async () => {
     const api = fakeApi([{ text: 'x' }]);
     await claudeTestService(api).complete({ model: 'fast', prompt: 'q' });
