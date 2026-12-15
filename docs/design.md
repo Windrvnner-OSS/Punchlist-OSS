@@ -208,7 +208,7 @@ refused. Read the topic again before you retry.
 checklist. If no PC has read a folder it could not open, or any items or findings remain unchecked, `check` reports
 “Not complete” and exits 1. The failure includes `standing`, `unreadFolders` with folder IDs and paths, and
 `unchecked` item and finding counts. The work already recorded stays available. If the rows cannot be read as well,
-the failure still names the folders and counts and carries the read failure as its cause.
+the failure still reports what was left out and carries the read failure as its cause.
 A stopped check returns `standing` when the rows can be read. If the rows cannot be read after a round finishes,
 `check` returns the read failure, as it does for chosen items.
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
