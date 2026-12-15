@@ -12,6 +12,7 @@ import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { isDeepStrictEqual } from 'node:util';
 import type { ConversationEvent } from '../ports/conversations';
 import { noted } from '../ports/errorNotes';
+import { chatSummarySchema } from '../ports/chatSummary';
 import { modelThreadSchema } from '../ports/modelThread';
 import { fail, ok, settled } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
@@ -158,8 +159,8 @@ export function transcriptEvents(
   return events;
 }
 
-/** A kept model thread is reusable only if it represents every verified version in the transcript. */
-export function versionedModelThread(
+/** The last answer, if it was made from every verified version now in the transcript. */
+function lastWithCurrentContext(
   messages: Message[], eventOf: (message: Message) => ConversationEvent | undefined,
 ) {
   const last = [...messages].reverse().find((message) => message.state === 'done');
@@ -170,7 +171,27 @@ export function versionedModelThread(
     const previous = last.contextEvents![index];
     return event.id === previous.id && event.digest === previous.digest;
   });
-  if (matches) return carriedThread([last]);
+  return matches ? last : undefined;
+}
+
+/** A kept model thread is reusable only if it represents every verified version in the transcript. */
+export function versionedModelThread(
+  messages: Message[], eventOf: (message: Message) => ConversationEvent | undefined,
+) {
+  const last = lastWithCurrentContext(messages, eventOf);
+  return last && carriedThread([last]);
+}
+
+/** A kept summary stands only for messages that are still as it was made from. */
+export function versionedSummary(
+  messages: Message[], eventOf: (message: Message) => ConversationEvent | undefined,
+) {
+  return lastWithCurrentContext(messages, eventOf)?.summary;
+}
+
+/** The summary the last answer kept, on a conversation kept only on this PC. */
+export function carriedSummary(prior: readonly Pick<KeptMessage, 'role' | 'state' | 'summary'>[]) {
+  return [...prior].reverse().find((m) => m.role === 'ai' && m.state === 'done')?.summary;
 }
 
 /** what the chat agent did for an answer, as it is kept with the answer */
@@ -218,6 +239,7 @@ const Kept = z.object({
   attached: z.array(z.object({ doc: z.string(), docId: z.string().min(1) })).optional(),
   research: Research.optional(),
   thread: Thread.optional(),
+  summary: chatSummarySchema.optional(),
   model: z.string().optional(),
   replyTo: z.string().optional(),
   offer: Offer.optional(),

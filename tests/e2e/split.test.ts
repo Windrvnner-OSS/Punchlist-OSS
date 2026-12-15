@@ -9,7 +9,7 @@ import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
   pair, aiOf, stallFreeClock, linesWritten as linesOf, roots, checks, turns, looked, logOf, roundsOf,
-  allEnded, until, FAST, keptFailures, type Pair,
+  allEnded, allEndedAndSynced, until, FAST, keptFailures, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { pdf, put } from './kit';
@@ -89,7 +89,8 @@ describe('two PCs share a deal\'s checks', () => {
       nowB: stallFreeClock(),
     });
     try {
-      await Promise.all([aiOf(p.A).firstPass(p.dealId), aiOf(p.B).firstPass(p.dealId)]); await allEnded(p);
+      await Promise.all([aiOf(p.A).firstPass(p.dealId), aiOf(p.B).firstPass(p.dealId)]);
+      await allEndedAndSynced(p);
       // if both opened a round before either saw the other's (within one sync gap), the newer ended for the older,
       // and what
       // each did before then may have been done by both (accepted in the design); otherwise every item once
@@ -507,7 +508,7 @@ describe('two PCs share a deal\'s checks', () => {
         logOf(p.sync.A, p.dealId).some((line) => line.abandoned?.to), 20000, linesWritten);
       mayAnswer.resolve();
       await Promise.all(firstPasses);
-      await allEnded(p);
+      await allEndedAndSynced(p);
       const ends = [...roundsOf(p.sync.A, p.dealId).values()].map((r) => r.end?.kind).sort();
       expect(ends).toEqual(['abandoned', 'done']);
 

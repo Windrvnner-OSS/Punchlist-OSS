@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { basename } from 'node:path';
 import { processDeadlines } from '../setup/processDeadlines';
 // @vitest-environment node
 // The North connector against the stand-in North server (tests/backend/northStandIn.ts), which follows North's
@@ -8,12 +10,23 @@ import { northService, latinName } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { northStandIn, jwt, type ChatBody } from './northStandIn';
+import { withoutCleanup } from './northKit';
+import { expectOk } from '../expectOk';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import { Mem } from './reviewKit';
 import type { Converter } from '../../src/backend/convert';
 import { modelService } from '../../src/backend/model';
+import { control } from '../../src/control';
 import { commentWorkbook } from './fixtures/commentWorkbook';
+import { modelWorkbookFixture } from './fixtures/modelWorkbook';
+
+const workbookConverter = (previewWorkbook?: Converter['previewWorkbook']): Converter =>
+  Object.assign(async () => '', {
+    id: 'stand-in',
+    sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
+    previewWorkbook,
+  });
 
 vi.setConfig(processDeadlines('testTimeout'));
 
@@ -139,12 +152,16 @@ describe('asking', () => {
     expect(await svc.agentTools()).toEqual(['file_reader', 'late_tool', 'web_search']);   // late_tool is on the third page of agents
   });
 
-  /** North refuses role:tool results and reads files on a call with tools only through its file tool. */
-  async function agentOnNorth(mode: 'inline' | 'hybrid' | 'native', hostedTools: string[], toolResultStatus = 500) {
+  /** North's stand-in refuses role:tool results (unless `toolResultStatus` is 0). It reads files on a call with tools
+   * only through its file tool. */
+  async function agentOnNorth(mode: 'inline' | 'native', hostedTools: string[], toolResultStatus = 500) {
     const said = (b: ChatBody) => String([...(b.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '');
     const read = (files: { bytes: Uint8Array }[]) => files.map((f) => new TextDecoder().decode(f.bytes)).join(' ');
     let got = '';                                                                                    // what the model read: the conversation keeps its files, so it is read on the turn they come with
-    const readTurn = (b: ChatBody) => said(b).includes('You searched documents for “ratio”');
+    const toolContents = (b: ChatBody) =>
+      (b.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(m.content))
+    const readTurn = (b: ChatBody) => [said(b), ...toolContents(b)]
+      .some((text) => text.includes('You searched documents for “ratio”'));
     const answer = () => ({ text: [[{ sentence: `Read: ${got || 'nothing'}`, absent: true }]], sources: [] });
     const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => {
       got ||= read(files);
@@ -170,12 +187,14 @@ describe('asking', () => {
       toolCalls: mode,
     });
     const r = await ai.answer({ dealId: 'd1', message: 'What is the lock-up ratio?', history: [], model: 'standard', attachments: [{ doc: DOC.name, docId: 'doc_1' }] });
-    return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('call one tool'))) };
+    const named = (m: { role?: string; content?: unknown }) =>
+      m.role === 'system' && String(m.content).includes('call one or more tools');
+    return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some(named)) };
   }
-  it.each(['inline', 'hybrid', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
+  it.each(['inline', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
     const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);
     expect(r).toMatchObject({ ok: true, value: { text: 'Read: The lock-up ratio is 1.25x. [^absent]' } });
-    for (const turn of turns) {
+    for (const turn of mode === 'inline' ? turns : turns.slice(0, -1)) {
       if (mode === 'inline') expect(turn.tools).toBeUndefined();
       else expect(turn.tools).toContainEqual({ type: 'north_tool', north_tool: { name: 'file_reader' } });
     }
@@ -185,12 +204,11 @@ describe('asking', () => {
     const sent = calls.map(({ body }) => JSON.parse(body!) as ChatBody);
     const firstResult = sent.findIndex((body) => body.messages?.some(({ role }) => role === 'tool'));
     expect(firstResult).toBeGreaterThan(0);
-    const native = sent[firstResult];
-    expect(sent[firstResult]).toEqual(native);
-    expect(sent[firstResult + 1]).toMatchObject({
-      conversation: native.conversation,
-      messages: [{ role: 'user', content: expect.stringContaining('You searched documents for “ratio”') }],
-    });
+    // North refused the tool message: the next turn is a new conversation that asks for the reply text
+    const next = sent[firstResult + 1];
+    expect(next.conversation).toBeUndefined();
+    expect(next.tools).toBeUndefined();
+    expect(JSON.stringify(next.messages)).toContain('You searched documents for “ratio”');
   });
   it.each([[403, 'failed', 1], [503, 'unreachable', 3]] as const)(
     'ends a native tool result with %i as %s after %i request(s), without changing tool mode',
@@ -201,7 +219,7 @@ describe('asking', () => {
     },
   );
   it('without North\'s file tool named, a call with tools does not read the attached file: what the setting is for', async () => {
-    const { r } = await agentOnNorth('hybrid', []); expect(r.ok && r.value.text).toBe('Read: nothing [^absent]');
+    const { r } = await agentOnNorth('native', [], 0); expect(r.ok && r.value.text).toBe('Read: nothing [^absent]');
   });
   it('a request that stalls past the timeout counts as unreachable, so a check carries on later', async () => {
     const stalled = (async (_u: unknown, i?: RequestInit) => new Promise<Response>((_, no) => i?.signal?.addEventListener('abort', () => no(i.signal!.reason)))) as typeof fetch;
@@ -297,66 +315,136 @@ describe('failures', () => {
   });
 });
 
+function workbookStore(convert: Converter) {
+  const files = new Map<string, { filename: string; bytes: Uint8Array; type: string }>();
+  const chats: ChatBody[] = [];
+  const { fast, standard, thorough } = control.models;
+  const models = [fast, standard, thorough].map((name) => ({ name }));
+  const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
+    const route = new URL(String(url)).pathname;
+    if (route === '/api/v2/models') return Response.json({ data: models });
+    if (route === '/api/v1/files' && init?.method === 'GET') {
+      return Response.json({ data: [...files].map(([id, { filename }]) => ({ id, filename })) });
+    }
+    if (route.startsWith('/api/v1/files/') && init?.method === 'GET') {
+      const id = route.split('/').at(-1)!;
+      const file = files.get(id);
+      return file
+        ? Response.json({ id, filename: file.filename, status: 'processed' })
+        : Response.json({ message: 'File not found' }, { status: 404 });
+    }
+    if (route === '/api/v1/chat') {
+      chats.push(JSON.parse(String(init?.body)));
+      return Response.json({
+        conversation_id: 'conv_1', finish_reason: 'COMPLETE',
+        messages: [{ role: 'assistant', content: '{"text":"Reviewed the workbook.","sources":[]}' }],
+      });
+    }
+    expect([init?.method, route]).toEqual(['POST', '/api/v1/files']);
+    const file = (await new Request(url, init).formData()).get('file') as File;
+    const id = `file_${files.size + 1}`;
+    files.set(id, { filename: file.name, bytes: new Uint8Array(await file.arrayBuffer()), type: file.type });
+    return Response.json({ id, status: 'processed' });
+  });
+  const { service } = modelService({
+    service: 'north', address: 'https://north.example.test',
+    token: tokenHolder({ token: 'test-token' }), convert, fetch: withoutCleanup(fetch),
+  });
+  return { service, files, chats, fetch };
+}
 describe('the file store', () => {
-  const convert: Converter = Object.assign(async () => '', {
-    id: 'stand-in',
-    sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
+  it.each([
+    ['Model.xlsx', () => commentWorkbook(1, 2)],
+    ['Model.xlsm', () => commentWorkbook(1, 2)],
+    ['Model.xls', () => new Uint8Array([0xd0, 0xcf, 0x11, 0xe0])],
+    ['Model.ods', () => new Uint8Array([0x50, 0x4b, 0x03, 0x04])],
+    ['Model.csv', () => text('a,b\r\n1,"line 1\r\nline 2"\r\n')],
+  ])('uploads %s under its original name with its original bytes', async (name, fixture) => {
+    const convert = workbookConverter();
+    const { service, files } = workbookStore(convert);
+    const bytes = fixture();
+    const id = await service.upload({ name, bytes });
+    const uploaded = files.get(id);
+    expect(uploaded?.filename).toBe(name);
+    expect(uploaded?.bytes).toEqual(bytes);
+    expect(uploaded?.type).not.toBe('text/plain');
   });
 
-  it('keeps the entire workbook and CSV upload bytes unchanged', async () => {
-    const expected = [
-      'Sheet "Debt & Cash"\nItem\tValue\nSenior\t412.5',
-      'Comments\nDebt & Cash!A1 by Reviewer & Co: Legacy1 & first\tnext\nline\n'
-        + 'Debt & Cash!B3 by Thread author on 2026-01-01T12:00:00Z: Threadmarker1\n'
-        + 'Debt & Cash!B3 by Thread author on 2026-01-01T12:00:00Z: Threadmarker2',
-    ].join('\n\n');
-    const uploads: { name: string; bytes: Uint8Array }[] = [];
-    const { service } = modelService({
-      service: 'north', address: 'https://north.example.test', token: tokenHolder({ token: 'test-token' }), convert,
-      fetch: async (_input, request) => {
-        expect(request?.method).toBe('POST');
-        const body = request?.body;
-        if (!(body instanceof FormData)) throw new Error('Expected a multipart upload');
-        const file = body.get('file');
-        if (!(file instanceof File)) throw new Error('Expected a file in the upload');
-        uploads.push({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
-        return Response.json({ id: 'file', status: 'processed' });
-      },
+  it('uploads a 2,000-row, 40-column workbook with every byte', async () => {
+    const grid = Array.from({ length: 2000 }, (_, row) => Array.from({ length: 40 }, (_, col) => `r${row}c${col}`));
+    const bytes = modelWorkbookFixture([{ name: 'Debt', grid }]);
+    const { service, files } = workbookStore(workbookConverter());
+    const id = await service.upload({ name: 'Model.xlsx', bytes });
+    expect(files.get(id)?.bytes).toEqual(bytes);
+  });
+
+  it.each(['Model.xlsb', 'Model.XLSB'])('converts %s to XLSX before uploading', async (name) => {
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0xff]);
+    const xlsx = commentWorkbook(1, 2);
+    const previewWorkbook = vi.fn(async (file: string) => {
+      expect(basename(file)).toBe(name);
+      expect(new Uint8Array(readFileSync(file))).toEqual(bytes);
+      return xlsx;
     });
-    const csv = text('a,b\r\n1,"line 1\r\nline 2"\r\n');
-    await service.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) });
-    await service.upload({ name: 'Model.csv', bytes: csv });
-    expect(uploads).toEqual([
-      { name: 'Model.xlsx.txt', bytes: text(expected) },
-      { name: 'Model.csv', bytes: csv },
+    const convert = workbookConverter(previewWorkbook);
+    const { service, files } = workbookStore(convert);
+    const id = await service.upload({ name, bytes });
+    expect(previewWorkbook).toHaveBeenCalledTimes(1);
+    expect(existsSync(previewWorkbook.mock.calls[0][0])).toBe(false);
+    expect(files.get(id)).toMatchObject({ filename: 'Model.xlsx', bytes: xlsx });
+  });
+
+  it('refuses an XLSB upload without a workbook preview converter', async () => {
+    const convert = workbookConverter();
+    const { service, fetch } = workbookStore(convert);
+    await expect(service.upload({ name: 'Model.xlsb', bytes: text('XLSB') })).rejects.toThrow('Model.xlsb');
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('stores an XLSB conversion separately from a same-named XLSX', async () => {
+    const xlsx = commentWorkbook(1, 2);
+    const convert = workbookConverter(async () => xlsx);
+    const { service, files } = workbookStore(convert);
+    const keeper = new StoreKeeper(service, new Mem(), { recheckMs: 0 });
+    const xlsbId = 'doc_000000000000000000000001';
+    const xlsxId = 'doc_000000000000000000000002';
+    await keeper.ensure([
+      { docId: xlsbId, name: 'a.xlsb', read: () => text('XLSB') },
+      { docId: xlsxId, name: 'a.xlsx', read: () => xlsx },
+    ]);
+    expect([...files.values()].map(({ filename }) => filename).sort()).toEqual([
+      `${xlsbId}__a.xlsx`,
+      `${xlsxId}__a.xlsx`,
     ]);
   });
 
-  it('uploads the spreadsheet grid and comments as a text file through the model service', async () => {
-    const { north, holder } = await setUp();
-    const { service } = modelService({ service: 'north', address: north.address, token: holder, convert });
-    const id = await service.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) });
-    const uploaded = north.files.get(id);
-    expect(uploaded).toMatchObject({ filename: 'Model.xlsx.txt', type: 'text/plain' });
-    const [grid, comments] = new TextDecoder().decode(uploaded?.bytes).split('\n\nComments\n');
-    expect(grid).toBe('Sheet "Debt & Cash"\nItem\tValue\nSenior\t412.5');
-    expect(comments).toContain('Debt & Cash!A1 by Reviewer & Co: Legacy1');
-    expect(comments).toContain('Threadmarker1');
-    expect(comments).toContain('Threadmarker2');
-  });
-
-  it('refuses a spreadsheet upload without a converter', async () => {
-    const { north, svc } = await setUp();
-    const uploaded = svc.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 0) });
-    await expect(uploaded).rejects.toThrow('Model.xlsx is a spreadsheet, and there is no converter to read it with');
-    expect(north.seen).toHaveLength(0);
-  });
-
-  it('refuses a spreadsheet upload when the comments cannot be read', async () => {
-    const { north, holder } = await setUp();
-    const { service } = modelService({ service: 'north', address: north.address, token: holder, convert });
-    await expect(service.upload({ name: 'Model.xlsx', bytes: text('Broken zip') })).rejects.toThrow(/zip/);
-    expect(north.seen).toHaveLength(0);
+  it('sends a room workbook to North chat by its uploaded file ID', async () => {
+    const convert = workbookConverter();
+    const { service, files, chats } = workbookStore(convert);
+    const bytes = commentWorkbook(1, 2);
+    const name = 'Model.xlsx';
+    const docId = 'doc_000000000000000000000001';
+    const record = { docId, name, hash: 'h', folder: 'vdr', rel: name, size: bytes.length };
+    const clock = () => '2026-11-15T09:00:00.000Z';
+    const ai = nodeAi({
+      service,
+      docs: withEvidenceDocs({
+        attachedRoom: () => 'Attachments',
+        records: () => [record],
+        wanted: async () => [{ docId, name, read: () => bytes }],
+      }),
+      keeper: new StoreKeeper(service, new Mem(), { recheckMs: 0, clock }),
+      repo: memRepo(clock), clock, toolCalls: 'inline',
+    });
+    const result = await ai.answer({
+      dealId: 'd1', message: 'Review the workbook.', history: [], model: 'standard',
+      attachments: [{ doc: name, docId }],
+    });
+    expectOk(result);
+    expect(files.size).toBe(1);
+    const [[id, uploaded]] = [...files];
+    expect(uploaded).toMatchObject({ filename: `${docId}__Model.xlsx`, bytes });
+    expect(chats.map(({ file_ids }) => file_ids)).toContainEqual([id]);
   });
 
   it('upload waits until North has processed the file, so it can be read at once', async () => {

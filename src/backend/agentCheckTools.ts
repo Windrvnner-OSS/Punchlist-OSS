@@ -8,6 +8,7 @@ import { readToolSpec, WORKBOOK_READ_HELP } from './agentWorkbookRead';
 import { asData, ID_ON_MARKERS, type ListedLine, listedEntries } from './documentData';
 import type { ToolSpec } from './service';
 import type { AgentRun } from './agentRun';
+import { forgetKeyOnThrow } from './agentSearched';
 import type { DealDoc } from './agentKit';
 import type { TreeKit } from './agentTreeKit';
 import { familyNoteFor, openFolder, type DocLine, type FolderView } from './agentTree';
@@ -38,12 +39,14 @@ const ANSWER_HELP = 'Your answer for the items, once you have what you need: for
 // #2248: The standard check revises rows by range. The check agent uses its read tool.
 export const CHECK_ROWS_KEYS = ['items', 'ranges'];
 export const CHECK_KEYS = ['tool', 'items'];
-export const CHECK_SHAPE = '{"tool": …} or {"items": [{"id": "…", "result": "ok" | "finding" | "gap", '
+export const CHECK_SHAPE = '{"tool": …}, a list [{"tool": …}, …] or '
+  + '{"items": [{"id": "…", "result": "ok" | "finding" | "gap", '
   + '"where": […]}]}';
 
 /** the tools as JSON blocks in the reply: the system prompt of every turn */
 export const inlineCheckTools = (width: number, workbooks = true) => [
-  `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
+  `${ROLE} Each turn, reply with JSON and nothing else: one of these objects, or a list of the tool calls below, `
+    + 'which all run together. Send the answer on its own.',
   '{"tool": "open_folder", "folder": "Finance/Facilities", "page": 1, "notes": "what you have learned so far"}',
   `  ${FOLDER_HELP}`,
   '{"tool": "find", "query": "a few words to search for", "page": 1, "notes": "…"}',
@@ -54,14 +57,15 @@ export const inlineCheckTools = (width: number, workbooks = true) => [
     + '"quote": "a few words from that page"}], "need": "what is missing"}]}',
   `  ${ANSWER_HELP} ${CITE_RULE}`,
   '"notes" carry what you have learned from one turn to the next: only your notes and the results listed below are '
-    + 'kept.',
+    + 'kept. Give notes once a turn, on any call.',
 ].join('\n');
 
 /** the same tools, called natively */
 export const CHECK_NATIVE = [
-  `${ROLE} Each turn, call one tool: open_folder, find, read or answer.`,
+  `${ROLE} Each turn, call one or more tools: open_folder, find, read or answer. Calls in one turn run together. `
+    + 'Call answer on its own, once you have what you need.',
   CITE_RULE,
-  '"notes" carry what you have learned from one turn to the next.',
+  '"notes" carry what you have learned from one turn to the next. Give notes once a turn, on any call.',
 ].join('\n');
 
 const page = { type: 'integer', minimum: 1, description: 'Which page of the results: 1 if left out.' };
@@ -142,6 +146,10 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
     return `You opened ${which} already: the listing is above. Open another folder, find, read a document, or answer.`;
   }
   run.searched.add(key);
+  return forgetKeyOnThrow(run, key, () => folderListed(run, tree, wanted, pageAsked, key));
+}
+
+function folderListed(run: AgentRun, tree: TreeKit, wanted: string, pageAsked: number, key: string): string {
   const chars = Math.max(1, run.pages.chars - asData('').length);
   const shown = openFolder(tree.docs, wanted, pageAsked, run.pages.searchPage, chars);
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
@@ -168,6 +176,10 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
       + 'words, read a document, or answer.';
   }
   run.searched.add(key);
+  return forgetKeyOnThrow(run, key, () => found(run, tree, query, pageAsked, key));
+}
+
+function found(run: AgentRun, tree: TreeKit, query: string, pageAsked: number, key: string): string {
   const shown = findPage(tree.find(query), pageAsked, run.pages.width, run.kit.cleanDrafts);
   const closed = tree.closed(query);
   if (pageAsked === 1) run.finds.push({ q: oneLine(query), n: shown.total });

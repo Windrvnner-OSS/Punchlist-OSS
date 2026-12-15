@@ -11,7 +11,7 @@ import { commentWorkbook } from './fixtures/commentWorkbook';
 import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
-import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
+import { agentReply, answerOn, AGENT_ANSWER, SEARCH_RESULT } from './connectorAgentKit';
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
 import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
 
@@ -154,7 +154,7 @@ describe('the Claude chat agent', () => {
     } });
   }
 
-  it.each(['inline', 'hybrid', 'native'] as const)(
+  it.each(['inline', 'native'] as const)(
     'answers in %s mode by reading the attached PDF after a tool search',
     async (mode) => {
       const api = agentApi();
@@ -176,11 +176,6 @@ describe('the Claude chat agent', () => {
         expect(followUp?.content).toEqual(expect.arrayContaining([
           expect.objectContaining({ type: 'text', text: expect.stringContaining(SEARCH_RESULT) }),
         ]));
-      }
-      if (mode === 'hybrid') {
-        expect(followUp?.content[0]).toEqual({
-          type: 'tool_result', tool_use_id: 'toolu_search', content: HYBRID_RESULT,
-        });
       }
       if (mode === 'inline') {
         expect(followUp?.content).not.toEqual(expect.arrayContaining([
@@ -282,11 +277,28 @@ describe('conversations', () => {
   });
 });
 
+describe('a failed tool result', () => {
+  it('is sent as a tool_result with is_error', async () => {
+    const api = fakeApi([{ tool: { id: 'toolu_1', name: 'search', input: {} } }, { text: 'fine' }]);
+    const s = svc(api);
+    const tools = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: {} } }];
+    const first = await s.converse!({ model: 'standard', prompt: 'q', tools });
+    const results = [{ id: 'toolu_1', text: 'The tool failed: 500', failed: true }];
+    await s.converse!({ model: 'standard', prompt: 'turn 2', tools, results, conversation: first.conversation });
+    const sent = api.sent[1].messages as { content: unknown[] }[];
+    expect(sent[2].content[0]).toEqual(
+      { type: 'tool_result', tool_use_id: 'toolu_1', content: 'The tool failed: 500', is_error: true },
+    );
+  });
+});
+
 describe('request retries', () => {
   const question = { model: 'fast', prompt: 'What ratio?' };
   const dropped = (code: string) => new TypeError('fetch failed', { cause: { code } });
 
-  it.each(DROP_PHASES)('retries a Messages POST when the reply drops %s', async (phase) => {
+  // a streamed reply that drops in its body is the SDK stream helper's to raise (claudeStreaming.test.ts)
+  it('retries a Messages POST when the reply drops before its headers', async () => {
+    const phase = 'before headers';
     const api = fakeApi();
     let posts = 0;
     const service = svc(api, {
@@ -306,7 +318,7 @@ describe('request retries', () => {
     const service = svc(api, {
       fetch: async (url, init) => {
         posts++;
-        return dropReply('in the body', await api.fetch(url, init));
+        return dropReply('before headers', await api.fetch(url, init));
       },
     });
     await expect(service.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
@@ -479,22 +491,12 @@ describe('request retries', () => {
 
 it.each(['complete', 'converse'] as const)('reports Claude usage for %s, including a cut-off', async (method) => {
   const usage = { cache_read_input_tokens: 3, cache_creation_input_tokens: 4 };
-  const s = svc(fakeApi([{ usage }, { usage: null }, { usage, stop: 'max_tokens' }]));
+  const s = svc(fakeApi([{ usage }, { usage, stop: 'max_tokens' }]));
   const seen: unknown[] = [];
   const ask = () => s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
-  await ask();
-  expect(seen).toHaveLength(1);
   await ask();
   expect(seen).toHaveLength(1);
   await expect(ask()).rejects.toMatchObject({ code: 'cutoff' });
   const expected = { input: 17, output: 2, cacheRead: 3, cacheWrite: 4 };
   expect(seen).toEqual([expected, expected]);
-});
-
-const methods = ['complete', 'converse'] as const;
-it.each(methods)('does not report a Claude usage block without its output count (%s)', async (method) => {
-  const s = svc(fakeApi([{ usage: { output_tokens: undefined } }]));
-  const seen: unknown[] = [];
-  await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
-  expect(seen).toEqual([]);
 });

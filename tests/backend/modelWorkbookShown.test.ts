@@ -44,7 +44,7 @@ it('opens a workbook from search with only the cells on the uploaded first page 
   const sheets = [{ name: 'Inputs', grid }];
   const bytes = modelWorkbookFixture(sheets);
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
-  const firstPage = await storable({ name: record.name, bytes }, convert, true);
+  const firstPage = await storable({ name: record.name, bytes }, convert);
   const reads: string[] = [];
   const service = new StandInService((call) => {
     if (isTurn(call)) {
@@ -63,7 +63,7 @@ it('opens a workbook from search with only the cells on the uploaded first page 
     converse: undefined,
     prepareWorkbook: directWorkbookReader(convert),
     async upload(file: Parameters<typeof upload>[0]) {
-      return upload({ ...file, ...(await storable(file, convert, true)) });
+      return upload({ ...file, ...(await storable(file, convert)) });
     },
   });
   const { ai, repo } = setup(() => ({}), { d1: [record] }, {

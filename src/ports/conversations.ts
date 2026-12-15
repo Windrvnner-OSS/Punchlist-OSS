@@ -4,6 +4,7 @@ import type { Source } from '../domain/model';
 import type { Result } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
 import type { Research } from './index';
+import type { ChatSummary } from './chatSummary';
 import type { ModelThread } from './modelThread';
 
 export type { ConversationEvent } from '../domain/conversationEvent';
@@ -26,6 +27,8 @@ export interface KeptMessage {
   research?: Research;
   /** the model service's conversation as this answer left it */
   thread?: ModelThread;
+  /** a long chat's older messages as a summary, kept with the answer that used it */
+  summary?: ChatSummary;
   /** The exact transcript and prompt used to build the retained model thread. */
   contextEvents?: ConversationEvent[];
   model?: string;

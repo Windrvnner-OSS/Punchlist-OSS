@@ -40,7 +40,7 @@ function dimensions(sheet: Sheet, comments: Comments) {
 
 const sheetTitle = (name: string) => `Sheet ${JSON.stringify(name)}`;
 
-export function withWorkbookComments(grid: string, comments: Comments): string {
+function withWorkbookComments(grid: string, comments: Comments): string {
   if (!comments.length) return grid;
   const lines = comments.map((comment) => commentLine(`${comment.sheet}!${comment.cell}`, comment));
   return `${grid}\n\nComments\n${lines.join('\n')}`;

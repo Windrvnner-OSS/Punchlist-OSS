@@ -12,7 +12,7 @@
 import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
-import { withJoinedShared, type ModelService, type ReportUse } from './service';
+import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type ToolResult } from './service';
 import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
@@ -22,18 +22,26 @@ import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
-  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
-  unreachableError, unreadBody,
+  confirmFileDeletion, readBytesUntilAborted, readDiagnosticText, readJsonBody, requestAborted, retrying,
+  retryDelayMs, retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
+import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
+import { type TierEfforts, withEffort } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
+import {
+  billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction,
+  withPrompt, type Compaction,
+} from './claudeCompaction';
 
 interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
   key: string | SignInToken;
   /** the caller-supplied model for each tier */
   models: { fast: string; standard: string; thorough: string };
+  /** the reasoning effort for each tier's model (`output_config.effort`); blank sends none */
+  efforts?: TierEfforts;
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** stop with an error after this many calls to complete(), as a guard on spend in tests */
@@ -51,7 +59,7 @@ interface ClaudeOptions {
     messages(input: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message>;
     parts(ids: string[] | undefined): (Anthropic.DocumentBlockParam | Anthropic.TextBlockParam)[];
     checkSignIn(): Promise<void>;
-  } & Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook'>;
+  } & Pick<ModelService, 'upload' | 'remove' | 'list' | 'prepareWorkbook' | 'compaction'>;
 }
 
 // Decision: a refused credential waits for replacement, without losing the provider diagnostic if the wait ends.
@@ -93,6 +101,20 @@ class RequestEnded extends Error {
   }
 }
 
+/** The stream helper rewraps every error that is not the SDK's own, keeping the original as its cause. */
+function unwrapped(error: unknown): unknown {
+  const original = error instanceof Anthropic.AnthropicError ? error.cause : undefined;
+  return original instanceof RequestEnded ? original : error;
+}
+
+/** A failure that the middleware or the stream reader has already read: the caller needs no further reading. */
+function alreadyClassified(error: unknown, secrets: string[]): ModelError | undefined {
+  if (error instanceof RequestEnded) {
+    return error.original instanceof ModelError ? error.original : unreachable(error.original);
+  }
+  return readStreamFailure(error, secrets);
+}
+
 /** Undici reports a lost response body as a terminated stream. */
 const replyDropped = (error: unknown) => error instanceof TypeError && error.message === 'terminated';
 
@@ -104,8 +126,11 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
       const secrets = requestSecrets(request.headers);
       const received = await untilAbort(signal, async () => {
         const received = await next({ ...request, signal });
-        if (received.status === 200 && (received.body || method === 'DELETE')) {
-          return finishRead(received, secrets, method === 'DELETE');
+        const streaming = streamedBody(options?.body);
+        // a stream goes to the SDK as it arrives; the SDK reads it, raises its errors and keeps the connection busy
+        if (streaming && isEventStream(received)) return received;
+        if (received.ok && (received.body || method === 'DELETE')) {
+          return finishRead(received, secrets, method === 'DELETE', streaming, signal);
         }
         return received;
       });
@@ -168,10 +193,12 @@ async function sdkReply(
 
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
  * the complete response. */
-async function finishRead(response: Response, secrets: string[], deleting: boolean): Promise<Response> {
-  let body: ArrayBuffer;
+async function finishRead(
+  response: Response, secrets: string[], deleting: boolean, streaming: boolean, signal: AbortSignal,
+): Promise<Response> {
+  let body: Uint8Array<ArrayBuffer>;
   try {
-    body = await response.arrayBuffer();
+    body = await readBytesUntilAborted(response, signal);
   } catch (error) {
     if (requestAborted(error)) throw error;
     const cause = error instanceof Error ? error : new Error(String(error));
@@ -180,11 +207,19 @@ async function finishRead(response: Response, secrets: string[], deleting: boole
   const text = new TextDecoder().decode(body);
   try {
     readJsonBody(text, secrets, deleting ? response : undefined);
+    // a streamed request answered with a document (a proxy's) is refused with its text, which the SDK could not read
+    if (streaming) {
+      const said = withoutSecrets(text, secrets);
+      throw new ModelError(said, said);
+    }
   } catch (error) {
     throw requestEnded(error);
   }
   return new Response(body, response);
 }
+
+/** The request asked for a streamed reply. */
+const streamedBody = (body: unknown): boolean => (body as { stream?: unknown } | null | undefined)?.stream === true;
 
 /** Settle the attempt at its deadline even if the fetch has not reacted to its abort signal yet. */
 function untilAbort<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
@@ -225,10 +260,6 @@ const oneShotRequest = (
     ],
   }],
 });
-/** every input token of a reply, cache reads and writes included (the service reports them apart) */
-const inputTokensOf = (u: Anthropic.Usage) =>
-  u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
 function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
   const reason = message.stop_reason;
@@ -254,7 +285,7 @@ const CACHE = { type: 'ephemeral' } as const;
 const TOOL_CHOICE = { type: 'auto' } as const;
 
 /** a listed model: its display name and its own limits (`max_tokens`, the most it replies with; `max_input_tokens`) */
-type ListedModel = { name: string; limits: { output: number; input: number } };
+type ListedModel = { name: string; limits: { output: number; input: number }; compacts: boolean };
 
 async function listedModels(
   client: Anthropic, learn: (id: string, limits: { output: number; input: number }) => void,
@@ -262,7 +293,9 @@ async function listedModels(
   const models = new Map<string, ListedModel>();
   for await (const model of client.models.list()) {
     const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
-    models.set(model.id, { name: model.display_name || model.id, limits });
+    // the model list says per model whether the compaction edit is taken; a model that takes none gets a 400 to it
+    const compacts = model.capabilities?.context_management?.compact_20260112?.supported === true;
+    models.set(model.id, { name: model.display_name || model.id, limits, compacts });
     learn(model.id, limits);
   }
   return models;
@@ -270,8 +303,8 @@ async function listedModels(
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
-  // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
-  // without streaming (unset, it refuses a reply that could take longer than ten minutes)
+  // the client's timeout is the control file's, as on the other connectors; every reply is streamed, as the spec
+  // advises for a large limits.outputTokens, and the timeout still bounds one request, reply included
   const timeout = o.timeoutMs ?? control.timings.modelCall;
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   let client: Anthropic | null = null, clientKey = '';
@@ -286,7 +319,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function clientFor(key: string): Anthropic {
     if (!client || key !== clientKey) {
       client = new Anthropic({
-        apiKey: key, authToken: null, maxRetries, timeout,
+        apiKey: key, authToken: null, maxRetries, timeout, logger: redactedLogger([key]),
         middleware: [requestRetries(timeout, maxRetries)], ...(o.fetch ? { fetch: o.fetch } : {}),
       });
       clientKey = key;
@@ -307,8 +340,33 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       }
     }
   }
-  const send = (input: Anthropic.MessageCreateParamsNonStreaming) =>
-    o.transport ? o.transport.messages(input) : call((client) => client.messages.create(input), true, input.model);
+  // The direct service streams every reply (spec: long replies and long requests); the cloud transports answer whole.
+  // The SDK does not retry a failure after the stream began, so it is asked again here, up to limits.aiRetries, as the
+  // SDK does for a failure before the reply: a busy event, a lost body, a stream that ended early. Spent, it is
+  // `unreachable`, which the app's own retry policy leaves alone.
+  // A request with a beta (compaction) goes through the beta stream, which keeps the `usage.iterations` the plain one
+  // drops.
+  type Params = Anthropic.MessageCreateParamsNonStreaming;
+  const streamed = (input: Params, betas?: string[]) => retrying<Anthropic.Message>(async () => {
+    try {
+      return { kind: 'done', value: await call((c) => (betas
+        ? c.beta.messages.stream({ ...input, betas } as never).finalMessage()
+        : c.messages.stream(input).finalMessage()) as Promise<Anthropic.Message>, true, input.model) };
+    } catch (error) {
+      const lost = readStreamFailure(unwrapped(error), [clientKey]);
+      if (lost?.code !== 'unreachable') throw error;
+      return { kind: 'busy', error: lost, secrets: [clientKey] };
+    }
+  }, { provider: 'claude', model: input.model, tries: maxRetries, firstMs: control.timings.aiRetryWait });
+  /** `compaction`: the provider compacts the conversation itself; the cloud routes carry the beta in the body */
+  const send = (input: Params, compaction?: Compaction) => {
+    const body = compaction ? withCompaction(input, compaction) : input;
+    if (o.transport) {
+      return o.transport.messages(compaction ? { ...body, anthropic_beta: compaction.betas } as typeof body : body);
+    }
+    // the direct service sends the model's set effort in the documented field; a cloud transport sends none
+    return streamed(withEffort(body, o, 'claude'), compaction?.betas);
+  };
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({
       type: 'document', source: { type: 'file', file_id: id }, ...(names.has(id) ? { title: names.get(id) } : {}),
@@ -319,18 +377,25 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   function countUsage(usage: Anthropic.Usage | undefined, report?: ReportUse): number | undefined {
     // a block missing either count is not counted: the call shows as unreported rather than as a part of its cost
     if (typeof usage?.input_tokens !== 'number' || typeof usage.output_tokens !== 'number') return undefined;
-    const input = inputTokensOf(usage);
-    const output = usage.output_tokens;
-    use.input += input;
-    use.output += output;
-    report?.({
-      input, output, cacheRead: usage.cache_read_input_tokens ?? 0,
-      cacheWrite: usage.cache_creation_input_tokens ?? 0,
-    });
-    return input + output;
+    const billed = billedTokens(usage);
+    use.input += billed.input;
+    use.output += billed.output;
+    report?.(billed);
+    // what the conversation holds is the last message iteration's size
+    return heldTokens(usage);
+  }
+  /** whether the compaction edit is sent for a model: the direct API says per model; a cloud route sends it for all */
+  let compactable: Map<string, ListedModel> | undefined;
+  async function compacts(model: string): Promise<boolean> {
+    if (o.transport) return true;
+    compactable ??= await call((c) => listedModels(c, sizes.learn));
+    return compactable.get(model)?.compacts === true;
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
-  const talks = new Map<string, { system?: string; messages: Anthropic.MessageParam[] }>(); let talkN = 0;   // the conversations kept (converse)
+  type Talk = { system?: string; messages: Anthropic.MessageParam[] };
+  // the conversations kept (converse)
+  const talks = new Map<string, Talk>();
+  let talkN = 0;
   // the model for a call: a tier's name (what the stand-in uses, and older tests) or a model's own id
   const pick = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? tiers[m] : m);
   // an API error as the backend reads it: no connection at all, or a service too busy to answer (a rate limit, an
@@ -339,11 +404,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens); a reply cut off at the one throws with
   // `code: 'cutoff'`, a request refused as longer than the other with `code: 'toolong'`, so the backend asks about less (limits.ts)
   const sizes = modelLimits(pick);
-  const failed = (e: unknown, upload = false): never => {
-    if (e instanceof RequestEnded) {
-      if (e.original instanceof ModelError) throw e.original;
-      throw unreachable(e.original);
-    }
+  const failed = (thrown: unknown, upload = false): never => {
+    const e = unwrapped(thrown);
+    const known = alreadyClassified(e, [clientKey]);
+    if (known) throw known;
     if (e instanceof Anthropic.APIConnectionError || requestAborted(e) || replyDropped(e)) throw unreachable(e);
     if (e instanceof Anthropic.APIError) {
       const error = classify({
@@ -356,6 +420,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
+    // the API compacts a long conversation itself (src/backend/claudeCompaction.ts); a cloud route says whether it does
+    compaction: o.transport ? o.transport.compaction : 'server',
     prepareWorkbook: o.transport?.prepareWorkbook ?? directWorkbookReader(o.convert),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
@@ -397,19 +463,21 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
     // prompt caching on: the part sent before is read from the cache at about a tenth of the price. After a
-    // restart the conversation is gone, and the app carries on in a new one with the transcript attached.
+    // restart the conversation is gone, and the app carries on in a new one told the earlier chat.
     async converse(input, report) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
-      const fresh = () => ({ system: input.system, messages: [] });
+      const fresh = () => ({ system: input.system, messages: input.earlier ? seededMessages(input.earlier) : [] });
       const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
-      // every tool the model called on the turn before is answered first, as the API requires: with its result, or pointing to
-      // the message, where the chat sends results that way (hybrid)
+      // every tool the model called on the turn before is answered first, as the API requires: with its result, or a
+      // plain note when it has none
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
-      const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({ type: 'tool_result', tool_use_id: id, content: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
-      const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content: [...answered, ...docs, { type: 'text', text: input.prompt }] }];
+      const answered = toolResultBlocks(pending, input.results);
+      const messages = withPrompt(c.messages, [...answered, ...docs, { type: 'text', text: input.prompt }]);
+      // every request carries the edit: the API refuses one that holds a compaction block without it
+      const compaction = input.compactAt && await compacts(model) ? compactionFields(input.compactAt) : undefined;
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;
       try {
@@ -417,17 +485,26 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           model, max_tokens: sizes.forModel(model).output, ...(o.transport ? {} : { cache_control: CACHE }),
           ...(c.system ? { system: c.system } : {}), messages,
           ...(tools ? { tools, tool_choice: TOOL_CHOICE } : {}),
-        });
+        }, compaction);
       } catch (e) { return failed(e); }
       const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       checkStop(r, text, sizes.forModel(model).output);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
-      const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
-      c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
+      const toolUses = calls.map((x): Anthropic.ToolUseBlockParam => (
+        { type: 'tool_use', id: x.id, name: x.name, input: x.args }));
+      const compactionKept = compactionBlocks(r.content);
+      const kept: Anthropic.ContentBlockParam[] = [
+        ...compactionKept, ...(text ? [{ type: 'text' as const, text }] : []), ...toolUses,
+      ];
+      const reply: Anthropic.MessageParam = { role: 'assistant', content: kept.length ? kept : '(no reply)' };
+      // Anthropic: the messages before the last compaction block are dropped, the block stands for them
+      // kept only once the turn is whole; an empty turn is refused by the API
+      c.messages = compactionKept.length ? [reply] : [...messages, reply];
       talks.set(id, c);
       return {
         text, conversation: id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}),
+        ...(compactionKept.length && didCompact(r.usage) ? { compacted: true as const } : {}),
       };
     },
     /** #2275: a conversation the app has finished with is dropped */
@@ -436,7 +513,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     async upload(file) {
       if (o.transport) return o.transport.upload(file);
-      const { bytes, type } = await storable(file, o.convert, true);
+      const { bytes, type } = await storable(file, o.convert);
       let id: string;
       // the store keeps only the last part of a name, and the document id at its front must survive
       try { const named = await toFile(bytes, file.name.replace(/[\\/]/g, '_'), { type }); id = (await call((c) => c.files.upload({ file: named }))).id; } catch (e) { return failed(e, true); }
@@ -465,4 +542,13 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       return out;
     },
   };
+}
+
+/** the tool_result blocks answering the calls of the turn before: a tool that threw is marked `is_error` */
+function toolResultBlocks(ids: string[], results: ToolResult[] | undefined): Anthropic.ToolResultBlockParam[] {
+  return ids.map((id) => {
+    const result = results?.find((x) => x.id === id);
+    const flag = result?.failed ? { is_error: true } : {};
+    return { type: 'tool_result', tool_use_id: id, content: result?.text || NO_RESULT, ...flag };
+  });
 }

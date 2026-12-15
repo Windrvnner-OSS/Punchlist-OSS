@@ -1,8 +1,10 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { buildCheckpoint, modelSummary } from '../../src/backend/agentCheckpoint';
 import { RunLedger } from '../../src/backend/agentLedger';
 import { AgentRun } from '../../src/backend/agentRun';
 import { KeptConversation, type Turn } from '../../src/backend/agentTalk';
+import { estimateTokens } from '../../src/backend/agentBudget';
+import { answerHistory } from '../../src/backend/fencedPrompts';
 import type { AgentKit, AgentQuestion, Ask, Run } from '../../src/backend/agentKit';
 import { prepareSources } from '../../src/backend/presentSources';
 import { installErrorNotes } from '../../src/ports/errorNotes';
@@ -168,26 +170,71 @@ test('keeps the compaction failure itself when a refused request cannot be short
   expect(notes.join('\n')).toContain('summary service refused');
 });
 
-test('tries the transcript upload again after a failed one, not once per run', async () => {
-  const uploads: string[] = [];
+test('summarizes a chat that fit on the first turn once a later read leaves it no room', async () => {
+  let asked = 0;
   const kit = {
     inputLimit: () => 180_000,
+    serverCompaction: true,
+    models: async () => ({ fast: 'fast' }),
+    askJson: async () => { asked += 1; return { summary: 'Earlier chat.' }; },
     records: () => [],
-    keepTranscript: async (text: string) => {
-      uploads.push(text);
-      if (uploads.length === 1) throw new Error('upload refused');
-      return 'file_1';
-    },
   } as unknown as AgentKit;
-  const { run, turn } = compactionRun(kit);
-  run.question.transcript = 'Person: What is the lock-up?';
-  const talk = new KeptConversation(run, () => 125_000);
-  installErrorNotes(() => undefined);
-  try {
-    await talk.fit(turn, '', true);
-    await talk.fit(turn, '', true);
-  } finally {
-    installErrorNotes(undefined);
-  }
-  expect(uploads).toHaveLength(2);
+  const chat = Array.from({ length: 80 }, (_, i) => ({
+    role: i % 2 ? ('ai' as const) : ('me' as const), text: `${'Clause detail about the facility. '.repeat(80)}${i}`,
+  }));
+  const { run, turn } = compactionRun(kit, 0);
+  (run.question as { earlier?: typeof chat }).earlier = chat;
+  const conversation = new KeptConversation(run, () => 180_000);
+  await conversation.fit(turn, '');
+  expect(asked).toBe(0);
+  const big: Turn = { ...turn, full: () => 'c'.repeat(150_000 * 3) };
+  await conversation.fit(big, '');
+  expect(asked).toBeGreaterThan(0);
+});
+
+test('on a server-compaction route does not summarize a chat below the compaction share that still fits', async () => {
+  let asked = 0;
+  const kit = {
+    inputLimit: () => 100_000,
+    serverCompaction: true,
+    models: async () => ({ fast: 'fast' }),
+    askJson: async () => { asked += 1; return { summary: 'Earlier chat.' }; },
+    records: () => [],
+  } as unknown as AgentKit;
+  // about 45,000 tokens of chat: under the share (80,000) and, with 40,000 of instructions, under the limit
+  const chat = Array.from({ length: 40 }, (_, i) => ({
+    role: i % 2 ? ('ai' as const) : ('me' as const), text: `${'Clause detail about the facility. '.repeat(100)}${i}`,
+  }));
+  const { run, turn } = compactionRun(kit, 40_000);
+  (run.question as { earlier?: typeof chat }).earlier = chat;
+  const tokens = estimateTokens(answerHistory(chat));
+  expect(tokens).toBeGreaterThan(40_000);
+  expect(tokens).toBeLessThan(60_000);
+  await new KeptConversation(run, () => 100_000).fit(turn, '');
+  expect(asked).toBe(0);
+});
+
+describe.each([
+  ['the last exchange is the oversized one', ['small?', 'ok', 'big', 'big']],
+  ['one message is oversized', ['big']],
+])('a chat where %s', (_name, shape) => {
+  it('is summarized whole, with the checkpoint kept up to the question', async () => {
+    const kit = {
+      inputLimit: () => 60_000,
+      serverCompaction: true,
+      models: async () => ({ fast: 'fast' }),
+      askJson: async () => ({ summary: 'Earlier chat.' }),
+      records: () => [],
+    } as unknown as AgentKit;
+    const huge = 'Clause detail about the facility. '.repeat(5_000);
+    const chat = shape.map((text, i) => ({
+      role: i % 2 ? ('ai' as const) : ('me' as const), text: text === 'big' ? huge : text, id: `m${i}`,
+    }));
+    const { run, turn } = compactionRun(kit, 0);
+    Object.assign(run.question, { earlier: chat, asked: 'now' });
+    const conversation = new KeptConversation(run, () => 60_000);
+    await conversation.fit(turn, '');
+    expect(conversation.checkpoint()?.upTo).toBe('now');
+    expect(conversation.checkpoint()?.text).toContain('Earlier chat.');
+  });
 });

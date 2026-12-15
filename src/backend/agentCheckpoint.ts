@@ -19,14 +19,15 @@ const systemTokens = () => estimateTokens(withDataRule({ prompt: '', system: SYS
 
 type Summarize = (text: string) => Promise<string>;
 
+/** `system` and `kind` default to the research summary; a chat's own summary (chatSummary.ts) names its own */
 export function modelSummary(
   kit: Pick<AgentKit, 'askJson'>, model: string, shown: ReadonlySet<string>,
-  preparation = prepareSources([]),
+  preparation = prepareSources([]), system = SYSTEM, kind = 'chat compaction',
 ): Summarize {
   return async (prompt) => {
     const why: { error?: Error } = {};
     const reply = await kit.askJson({
-      kind: 'chat compaction', model, system: SYSTEM, prompt, preparation, why,
+      kind, model, system, prompt, preparation, why,
       unusable: (text) => {
         const summary = readJson(text, ['summary'])?.summary;
         if (typeof summary !== 'string' || !summary.trim()) return 'The summary was empty or not JSON.';

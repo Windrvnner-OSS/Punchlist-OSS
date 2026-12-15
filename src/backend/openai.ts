@@ -22,7 +22,9 @@
  * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
  */
 import { openTalk } from './talkStore';
-import { toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
+import {
+  NO_RESULT, toolCall, withJoinedShared, type ModelService, type ReportUse, type TokenUse, type ToolCall,
+} from './service';
 import { addUse } from './usageCount';
 import { callSignal, credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
@@ -40,10 +42,14 @@ import {
   retryDroppedRequest, unreachableError,
 } from './requestRetry';
 import { reportBusyResponse } from './modelGate';
+import { chatCap } from './chatCap';
 import { refusedTurn, responseMissing } from './openaiResponses';
+import { type TierEfforts, withEffort } from './modelEffort';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
+import { compactionField, responsesOpening } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
+import type { Responded } from './openaiResponded';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -56,6 +62,8 @@ interface OpenAiOptions {
   key: string | SignInToken;
   /** the model for each tier, as the server names them */
   models: { fast: string; standard: string; thorough: string };
+  /** the reasoning effort for each tier's model; a tier left out sends none and the service's own default applies */
+  efforts?: TierEfforts;
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** LibreOffice, for reading a spreadsheet as text; without it a spreadsheet cannot be uploaded */
@@ -101,13 +109,15 @@ function readOpenAiText(
   response: Response, signal: AbortSignal, mayRetry: boolean, vetoed: boolean,
 ): Promise<string> {
   if (mayRetry) return readDiagnosticText(response, signal);
-  return readTextKeepingDenial(response).catch((error: unknown) => {
+  return readTextKeepingDenial(response, signal).catch((error: unknown) => {
     if (response.ok || !vetoed) throw error;
     return unreadBody(error);
   });
 }
 
-const declinedReply = () => new Error(`${SERVICE} declined to answer this`);
+/** the provider's own refusal text is kept in the error when it gave one (decisions: No error is thrown away) */
+const declinedReply = (refusal?: string | null) =>
+  new Error(`${SERVICE} declined to answer this${refusal ? `: ${refusal}` : ''}`);
 
 /**
  * An `incomplete` response by its documented reason (`incomplete_details.reason`): `max_output_tokens` is a length
@@ -251,25 +261,28 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  const declined = declinedReply;
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
       ? { type: 'input_file', filename: file.name, file_data: `data:application/pdf;base64,${file.data}` }
-      : { type: 'input_text', text: documentText(file.name, file.data, file.transcript) });
+      : { type: 'input_text', text: documentText(file.name, file.data) });
     const parts = documents ?? (files ?? []).map((id) => ({ type: 'input_file', file_id: id }));
     return [...parts, { type: 'input_text', text }];
   };
   /** one file on chat completions: a text document kept here goes in as fenced text, a PDF by its file id */
   const chatFilePart = (id: string) => {
     const kept = local.get(id);
+    // a text document the store keeper rotated out of this connector's memory is refused as a lost file (#411)
+    if (!kept && id.startsWith('local_')) {
+      throw Object.assign(new Error(`${SERVICE} no longer has this document.`), { status: 404 });
+    }
     if (!kept) return { type: 'file', file: { file_id: id } };
-    return { type: 'text', text: documentText(kept.name, kept.text, kept.transcript) };
+    return { type: 'text', text: documentText(kept.name, kept.text) };
   };
   const chatParts = (files: string[] | undefined, text: string) =>
     [...(files ?? []).map(chatFilePart), { type: 'text', text }];
-  const local = new Map<string, { name: string; text: string; transcript?: boolean }>();
+  const local = new Map<string, { name: string; text: string }>();
   let localN = 0;
 
   const talks = new Map<string, ChatMessage[]>(); let talkN = 0;                 // the conversations kept here, on chat completions
@@ -290,11 +303,19 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const retrieveResponse = (model: string) => async (id: string) =>
     parseReply<Responded>(await request(`/responses/${encodeURIComponent(id)}`, {}, { model }));
 
+  /** the ChatGPT route resends each call's arguments as the model wrote them (chatgptTalk.ts), so they are kept */
+  const withWritten = (call: ToolCall, arguments_: unknown): ToolCall =>
+    o.route === 'chatgpt' && typeof arguments_ === 'string' ? { ...call, raw: arguments_ } : call;
+
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
-  type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
+  type Responding = {
+    id: string; text: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; tokens?: number;
+    compacted?: true;
+  };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
-    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), { inference, report });
+    const sent = withEffort(payload, o, 'responses');
+    const r = await post<Responded>('/responses', replyBody(o.route, sent, MAX_TOKENS), { inference, report });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
@@ -304,21 +325,30 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     const said = parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join('');
     if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff);
-    if (parts.some((c) => c.type === 'refusal')) throw declined();
+    const refused = parts.find((c) => c.type === 'refusal');
+    if (refused) throw declinedReply(refused.refusal);
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
-      ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));
-    return { id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls, ...(tokens !== undefined ? { tokens } : {}) };
+      ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
+    // reasoning items go back with the tool results on a route that keeps nothing (chatgptTalk.ts)
+    const reasoning = out.filter((i) => i.type === 'reasoning');
+    // the guide: a compaction item in the output says the server summarized the context before it
+    const compacted = out.some((i) => i.type === 'compaction');
+    return {
+      id: r.id, text: said, calls, reasoning, ...(tokens !== undefined ? { tokens } : {}),
+      ...(compacted ? { compacted: true as const } : {}),
+    };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
   async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
-    const r = await post<ChatReply>('/chat/completions', { ...payload, max_completion_tokens: MAX_TOKENS });
+    const sent = withEffort(payload, o, 'chat');
+    const r = await post<ChatReply>('/chat/completions', { ...sent, ...chatCap(o.route, MAX_TOKENS) });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
     );
     const c = r.choices?.[0]; if (!c) throw new Error(`${SERVICE} sent no answer`);
-    if (c.message?.refusal || c.finish_reason === 'content_filter') throw declined();
+    if (c.message?.refusal || c.finish_reason === 'content_filter') throw declinedReply(c.message?.refusal);
     if (c.finish_reason === 'length') throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '');
     const calls = (c.message?.tool_calls ?? [])
       .map((x) => toolCall(x.id, x.function?.name ?? '', x.function?.arguments));
@@ -330,7 +360,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     let usage: TokenUse | undefined;
     try {
       const answer = await respond(payload, (counts) => { usage = addUse(usage, counts); });
-      return { ...answer, usage };
+      return { ...answer, usage };  // text, tokens and the tools it called
     } catch (error) {
       // There is no Answer to carry the token counts on a paid refusal.
       if (usage) reportFailed?.(usage);
@@ -341,12 +371,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
+    // OpenAI and Azure Responses compact a long conversation themselves; gateways (open-source servers), chat
+    // completions and the ChatGPT account route do not
+    ...(o.api === 'chat' || o.route === 'chatgpt' || o.route === 'gateway' ? {} : { compaction: 'server' as const }),
     prepareWorkbook: inline?.prepareWorkbook ?? directWorkbookReader(o.convert),
     inlineTextBytes(files) {
-      if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data, file.transcript));
+      if (inline) return inline.textSize(files, (file) => documentText(file.name, file.data));
       return files.reduce((sum, id) => {
         const file = local.get(id);
-        return sum + (file ? Buffer.byteLength(documentText(file.name, file.text, file.transcript)) : 0);
+        return sum + (file ? Buffer.byteLength(documentText(file.name, file.text)) : 0);
       }, 0);
     },
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
@@ -381,12 +414,14 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // A chat's conversation. On the Responses API the server keeps it: each turn names the last response by its id
     // and sends only what is new, and the system prompt goes in as the first turn's opening message, since `instructions`
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
-    // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
-    // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
+    // on in a new conversation told the earlier chat. Every tool the model called on the turn before is answered
+    // first, as both APIs require: with its result, or a plain note when it has none.
     async converse(input, report) {
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
-      const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
+      const answer = (ids: string[]) => ids.map((id) => ({
+        id, text: input.results?.find((x) => x.id === id)?.text || NO_RESULT,
+      }));
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);
@@ -402,10 +437,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const before = last ? pending.get(last) ?? await calledIn(last) : [];
       const tools = input.tools?.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters, strict: false }));
       let r: Awaited<ReturnType<typeof respond>>;
+      const opening = responsesOpening(input, last);
+      const threshold = input.compactAt;
+      const results = answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text }));
       try {
         r = await respond({
-          model, store: true, ...(last ? { previous_response_id: last } : {}), ...(tools ? { tools, tool_choice: 'required' } : {}),
-          input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
+          model, store: true, ...(last ? { previous_response_id: last } : {}),
+          ...(tools ? { tools, tool_choice: 'required' } : {}),
+          ...(threshold ? compactionField(threshold) : {}),
+          input: [...results, ...opening, { role: 'user', content: inputParts(input.files, input.prompt) }],
         }, report);
       } catch (e) {
         const identity = { provider: o.route ?? 'openai', model };
@@ -414,7 +454,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
         throw e;
       }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
-      return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
+      return {
+        text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}),
+        ...(r.calls.length ? { calls: r.calls } : {}), ...(r.compacted ? { compacted: true as const } : {}),
+      };
     },
     /** #2275: a conversation the app has finished with is dropped, on the routes that keep it here */
     release(id) {
@@ -423,12 +466,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
     },
     async upload(file) {
       if (inline) return inline.upload(file);
-      const { bytes, type } = await storable(file, o.convert, true);
+      const { bytes, type } = await storable(file, o.convert);
       const extension = type === 'text/plain' && isStorableWorkbook(file.name) ? '.txt' : '';
       const name = `${file.name.replace(/[\\/]/g, '_')}${extension}`;
       if (o.api === 'chat' && type === 'text/plain') {
         const id = `local_${++localN}_${Date.now().toString(36)}`;
-        local.set(id, { name, text: new TextDecoder().decode(bytes), transcript: file.transcript });
+        local.set(id, { name, text: new TextDecoder().decode(bytes) });
         return id;
       }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);
@@ -482,16 +525,6 @@ type ChatReply = {
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
 };
 
-type Responded = {
-  id: string;
-  status?: string;
-  incomplete_details?: { reason?: string } | null;
-  error?: { message?: string; code?: string; diagnostic?: string } | null;
-  output?: {
-    type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string;
-  }[];
-  usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
-};
 /** a chat completions message, as kept for a conversation and resent */
 type ChatMessage = { role: string; content: unknown; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[]; tool_call_id?: string };
 

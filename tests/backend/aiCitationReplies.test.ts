@@ -53,7 +53,8 @@ describe('the first pass', () => {
       // the search helper's reading and the main session's turn: each by the same model, with no documents: a small
       // call
       ]);
-      const shape = `{"tool": …} or {"text": ${UNIT_SHAPE}, "sources": […], "offer": {…}}`;
+      const shape = `{"tool": …}, a list [{"tool": …}, …] or ` +
+        `{"text": ${UNIT_SHAPE}, "sources": […], "offer": {…}}`;
       expect(fixesOf(s, 'text')[1].prompt).toContain(`in this shape: ${shape}`);
       expect(fixesOf(s, 'text')[1].prompt).toContain('Here you go: text = It is 1.25x [^1], source D1 page 14');
       // it is not asked to fix a reply that could be read, however loosely it was written

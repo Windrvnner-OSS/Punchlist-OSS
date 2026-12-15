@@ -1,3 +1,4 @@
+import { readsOfTurn } from './agentCalls';
 import { sameDoc } from './agentBatches';
 import { uniqueDisplayedPath } from './recordIds';
 import { failureText } from '../domain/result';
@@ -92,10 +93,10 @@ export async function readAgentDocuments(
   const invalid = options && (wrongSource ? 'Sheet and range options require one workbook.'
     : !prepare ? 'This model route does not support workbook range reads.' : undefined);
   if (invalid) {
-    run.whole = [];
+    run.whole = readsOfTurn(run.whole);
     return run.refuse(invalid);
   }
-  const batch = run.firstReadBatch(picked, width);
+  const batch = run.firstReadBatch(picked, width, Boolean(options));
   const { ready, workbooks, errors } = await prepareReadBatch(batch, prepare!, options, unread);
   const result = run.attachReadBatch(picked, ready, width, missing, workbooks);
   if (!ready.length) return run.refuse(errors.length ? errors.join('\n') : result);

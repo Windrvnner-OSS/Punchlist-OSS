@@ -19,6 +19,7 @@ import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { AiRuns } from './aiRuns';
 import type { ModelThread } from './modelThread';
+import type { ChatSummary } from './chatSummary';
 import type { Repository } from './repository';
 export type { ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
@@ -76,7 +77,11 @@ export interface AiService extends AiRuns {
     findingId?: string;
     questionId?: string;
     message: string;
-    history: { role: 'me' | 'ai'; text: string }[];
+    history: { role: 'me' | 'ai'; text: string; id?: string }[];
+    /** the checkpoint the last answer kept for a long chat: its older messages as a summary */
+    summary?: ChatSummary;
+    /** the person's message being answered: a summary of the whole earlier chat is kept up to it */
+    asked?: string;
     model: string;
     attachments?: DocumentRef[];
     runId?: string;
@@ -91,6 +96,8 @@ export interface AiService extends AiRuns {
     read?: { docs: number; of: number };
     research?: Research;
     thread?: ModelThread;
+    /** the summary of a long chat's older messages this answer used, to be kept with it */
+    summary?: ChatSummary;
     /** an action the model proposes, unchecked (app/answerOffer.ts) */
     offer?: unknown;
     /**
@@ -258,11 +265,11 @@ export interface AiService extends AiRuns {
 /**
  * The conversation the model service keeps for a chat (decisions: Long conversations), kept with each answer so
  * that the next question carries it on, on whichever PC asks it. `opened` are the documents the model was shown in it,
- * which a later answer may cite by their ids (#1162). `transcript` is the file in the service's store
- * that holds the conversation as it was when it was last compacted. `call` is the tool call the answer was given by, when
+ * which a later answer may cite by their ids (#1162). `call` is the tool call the answer was given by, when
  * the model called tools natively: the next question answers it first.
  */
 export type { ModelThread };
+export type { ChatSummary };
 export interface ResearchStep { /** 'stop': the person stopped the answer */ kind: 'search' | 'read' | 'stop'; text: string; result: string; done: boolean; found?: { where: string; quote: string }[] }
 /** What the chat agent did for one answer: its steps, in order, how long it took in all (milliseconds), and how many of the deal's (or deals') documents a model was given (`read.docs` of `read.of`). */
 export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: number; of: number } }

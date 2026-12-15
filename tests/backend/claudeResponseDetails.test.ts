@@ -12,11 +12,8 @@ const serving = (reply: () => Response) => claudeTestService({ fetch: (async () 
 
 describe('what the Claude service keeps of a response', () => {
   it('a refusal keeps stop_details', async () => {
-    const s = serving(() => json({
-      id: 'msg_1', type: 'message', role: 'assistant', model: 'm', content: [], stop_reason: 'refusal',
-      stop_details: { type: 'refusal', category: 'cyber', explanation: 'blocked' },
-      usage: { input_tokens: 1, output_tokens: 1 },
-    }));
+    const stopDetails = { type: 'refusal', category: 'cyber', explanation: 'blocked' };
+    const s = claudeTestService(fakeApi([{ stop: 'refusal', stopDetails }]));
     await expect(s.complete({ model: 'fast', prompt: 'q' }))
       .rejects.toThrow(/declined to answer this.*"category":"cyber"/);
   });
