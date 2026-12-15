@@ -26,6 +26,7 @@ import {
 } from './agentCalls';
 import { RunLedger, type Entry } from './agentLedger';
 import type { Family } from './families';
+import { joinReads } from './agentRangeJoin';
 import { resolveReadNames } from './agentWorkbookRead';
 import { wholeWorkbookPage, type WorkbookPage } from './modelWorkbook';
 
@@ -390,8 +391,8 @@ export class AgentRun {
       ? 'Given to you with this message:\n' : 'Given to you whole with this message:\n';
   }
 
-  firstReadBatch(docs: DealDoc[], width: number) {
-    const left = unreadInTurn(this.whole, docs, width);
+  firstReadBatch(docs: DealDoc[], width: number, ranged = false) {
+    const left = unreadInTurn(this.whole, docs, width, ranged);
     // the turn's width is used up: batchesOf puts a first document in a batch whatever its width
     if (!left.width) return [];
     return batchesOf(left.docs, this.kit.cleanDrafts, left.width)[0]?.recs ?? [];
@@ -400,8 +401,10 @@ export class AgentRun {
   attachReadBatch(
     docs: DealDoc[], batch: DealDoc[], width: number, missing: string[], workbooks = new Map<DealDoc, WorkbookPage>(),
   ): string {
-    const mine = batch.map((doc) => this.selectForRead(doc, workbooks.get(doc)));
-    this.whole = addReads(this.whole, mine);
+    const chosen = batch.map((doc) => this.selectForRead(doc, workbooks.get(doc)));
+    // a second sheet or range of a workbook this turn already attached joins its page (decision: reads in a turn)
+    const { kept, mine } = joinReads(readsOfTurn(this.whole), chosen);
+    this.whole = addReads(kept, mine);
     for (const s of mine) {
       const pages = s.rec.pages ? `${s.rec.pages} pages` : '';
       const step: ResearchStep = { kind: 'read', text: `Reviewed ${s.rec.name}`, result: pages, done: true };

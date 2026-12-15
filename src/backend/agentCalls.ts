@@ -213,9 +213,19 @@ export function readsOfTurn<T>(whole: T[]): T[] {
   return currentCall()?.turn.begun ? whole : [];
 }
 
-/** the documents a read may still attach this turn (not already attached by it), and how many more fit the width */
-export function unreadInTurn(whole: Sent[], docs: DealDoc[], width: number): { docs: DealDoc[]; width: number } {
+/**
+ * the documents a read may still attach this turn, and how many more fit the width. A whole-document read skips what
+ * the turn already attached. A sheet or range read (`ranged`) keeps its workbook, since another range is another
+ * read, and does not count that workbook's earlier attachments against the width: it adds no further document.
+ */
+export function unreadInTurn(
+  whole: Sent[], docs: DealDoc[], width: number, ranged = false,
+): { docs: DealDoc[]; width: number } {
   const kept = readsOfTurn(whole);
+  if (ranged) {
+    const others = kept.filter((sent) => !docs.some((doc) => sameDoc(sent, doc)));
+    return { docs, width: Math.max(0, width - others.length) };
+  }
   const fresh = docs.filter((doc) => !kept.some((sent) => sameDoc(sent, doc)));
   return { docs: fresh, width: Math.max(0, width - kept.length) };
 }
