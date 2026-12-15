@@ -1156,7 +1156,8 @@ as written (#2311).
   leftover of ours, release reads each file of the claim and removes it only when it is ours, and `whoHasOpen` skips
   the files that are ours. The identity (user, host and the real local folder's URL) is built once by
   `editLockIdentity` in `compose.ts` and travels as `locks.identity` to `whoHasOpen`, `busyLogSave` and the
-  restore helpers; with no identity every lock file is foreign.
+  restore helpers; with no identity every lock file is foreign. Acquire refuses, with an error and nothing created,
+  a lock file whose bytes `ownLock` would not take as ours when read back (`mustReadAsOurs`).
   `saveLog` checks that no other lock file is present and that the claim's own files are still there and ours at
   its start and again just before the live workbook moves (`lostOwnLock`), so a program that opened the log
   meanwhile stops the save with `reason: 'busy'` and changes nothing. Other stops (a changed stamp or publication)
