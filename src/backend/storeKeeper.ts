@@ -451,17 +451,9 @@ export class StoreKeeper {
     const failures: unknown[] = [];
     for (const source of sources) {
       try {
-        if (!this.reread) throw new Error('A file cannot be read again: no way to read its source was given.');
-        const doc = await this.reread(source);
-        if (this.key(doc) !== key) throw new MissingSourceRead(doc.name);
-        const [present] = await presentWanted([doc], () => true);   // as `ensure` does before a read
-        if (!present) throw new MissingSourceRead(doc.name);
-        const bytes = await doc.read();
-        requireRunningChecklist();                                     // as `uploadAll` does, once the bytes are read
-        const result = await this.upload(this.uploadName(doc), bytes, model);
-        if (!result.ok) throw result.error;
+        const fileId = await this.uploadSource(key, source, model);
         for (const earlier of failures) noted(earlier, 'reading a source of a file again');
-        return this.keepUpload(key, result.fileId).fileId;
+        return this.keepUpload(key, fileId).fileId;
       } catch (error) {
         if (isChecklistRefusal(error)) {                  // a stopped round ends the recovery, as it is
           for (const earlier of failures) noted(earlier, 'reading a source of a file again before a round stopped');
@@ -470,8 +462,21 @@ export class StoreKeeper {
         failures.push(error);
       }
     }
-    if (failures.length === 1) throw failures[0];
-    throw new AggregateError(failures, 'No source of the file could be read again');
+    throw failures.length === 1 ? failures[0] : new AggregateError(failures, 'No source of the file could be read');
+  }
+
+  /** read one source again, check it is the document stored under `key`, and upload it */
+  private async uploadSource(key: string, source: SourceRecord, model?: string): Promise<string> {
+    if (!this.reread) throw new Error('A file cannot be read again: no way to read its source was given.');
+    const doc = await this.reread(source);
+    if (this.key(doc) !== key) throw new MissingSourceRead(doc.name);
+    const [present] = await presentWanted([doc], () => true);   // as `ensure` does before a read
+    if (!present) throw new MissingSourceRead(doc.name);
+    const bytes = await doc.read();
+    requireRunningChecklist();                                     // as `uploadAll` does, once the bytes are read
+    const result = await this.upload(this.uploadName(doc), bytes, model);
+    if (!result.ok) throw result.error;
+    return result.fileId;
   }
 
   /** Remove provider copies proven gone and enforce the existing capacity limit. */

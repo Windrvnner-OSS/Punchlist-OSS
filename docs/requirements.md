@@ -430,9 +430,10 @@ The gateway uses the OpenAI-compatible connector.
 
 ### Settings for every provider
 
-The app keeps up to `limits.storedFiles` (500 by default) of its own files and removes the least recently used.
-A file the service took out while a call still sends it (a 404) is read again from where it came from, uploaded
-again, and the call repeated once. The store can briefly hold more than the limit.
+The app keeps about `limits.storedFiles` (500 by default) of its own files and removes the least recently used.
+A file the job was given that the service no longer lists, when a call that still sends it is answered 404, is read
+again from where it came from, uploaded again, and the call repeated once. The store can briefly hold more than the
+limit while that file is put back.
 
 - Uploaded files live in the provider's file store. If a successful delete reply is empty or has unreadable JSON,
   the app retrieves the file by ID. It treats HTTP 404 on that lookup as meaning the file is gone.
