@@ -6,6 +6,7 @@ import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateFinding, EditFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { ApplyItemResolution } from '../../src/app/commands/itemResolution';
 import { CreateQuestion, SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
+import { readKeptNotices } from '../../src/app/keptNotices';
 import { unresolvedTargets } from '../../src/app/state';
 import { linkApproval } from '../../src/app/unresolvedLinks';
 import { itemId } from '../../src/domain/checklist';
@@ -194,4 +195,55 @@ test.each(['gap', 'finding'] as const)('a repeated answer is judged against a ch
   await save(answer);
   expect(judged).toHaveLength(4);
   expect(judged[3]).toContain(changed);
+});
+
+const subject = { gap: `checklist item "${text}"`, finding: `issue "${title}"` };
+
+test.each([
+  ['gap', 'no'], ['gap', 'partly'], ['gap', 'yes'], ['finding', 'no'], ['finding', 'partly'],
+] as const)('a judged %s answer keeps its "%s" verdict and the model\'s reason', async (target, verdict) => {
+  const { store, respond } = await fixture(target);
+  store.services.ai.addresses = async () => ok({ verdict, why: 'Only a claim, no document.' });
+  await respond();
+  await store.quiesce();
+  const expected = `Question 1, Project Recovery fixture: the answer was judged "${verdict}" for ${subject[target]}: `
+    + 'Only a claim, no document.';
+  expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([expected]);
+  expect(store.get().ui.toasts.filter(({ kept }) => kept).map(({ text }) => text)).toEqual([expected]);
+});
+
+test.each(['no', 'yes'] as const)('a "%s" verdict with a blank reason is kept as given', async (verdict) => {
+  const { store, respond } = await fixture('gap');
+  store.services.ai.addresses = async () => ok({ verdict, why: ' ' });
+  await respond();
+  await store.quiesce();
+  expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([
+    `Question 1, Project Recovery fixture: the answer was judged "${verdict}" for ${subject.gap}: no reason given`,
+  ]);
+});
+
+test('a failed judgment and a superseded judgment keep no verdict', async () => {
+  const { store, respond } = await fixture('gap');
+  const release = gate<void>();
+  store.services.ai.addresses = async ({ answer: current }) => {
+    if (current !== answer) return fail({ kind: 'failed', message: 'Model service returned an error' });
+    await release.promise;
+    return ok({ verdict: 'no', why: 'Stale verdict' });
+  };
+  await respond();
+  await respond('Coverage is still under review.');
+  release.resolve();
+  await store.quiesce();
+  expect(readKeptNotices(store.services.local)).toEqual([]);
+});
+
+test('forty judged answers keep forty distinct verdicts', async () => {
+  const { store, dealId, id } = await fixture('gap');
+  store.services.ai.addresses = async (input) => ok({ verdict: 'no', why: `Reason for ${input.answer}` });
+  for (let n = 0; n < 40; n++) {
+    const created = resultValue(await store.dispatch(CreateQuestion, { dealId, text: `Ask ${n}`, linkedItem: id }));
+    resultValue(await store.dispatch(SetResponse, { dealId, questionId: created.created!.id, response: `Reply ${n}` }));
+  }
+  await store.quiesce();
+  expect(new Set(readKeptNotices(store.services.local).map(({ text }) => text)).size).toBe(40);
 });

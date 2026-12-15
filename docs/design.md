@@ -137,6 +137,8 @@ service's message in `connection.modelWhy`. Local commands remain available with
 retries.
 
 `status` lists notices with their numbers and actions.
+When an answer is judged against a linked checklist item or issue, the notice gives the verdict (`yes`, `partly` or
+`no`) and the model's reason, kept on this PC until closed.
 
 - `dismiss notices <number>` clears a notice, including a kept one.
 - `run notices <intent id>` runs the action a notice offers, once.

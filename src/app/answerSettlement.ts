@@ -6,6 +6,7 @@ import { contentMark } from '../domain/versions';
 import type { Command, Plan } from './command';
 import { SetFindingStatus } from './commands/findings';
 import { ApplyItemResolution, resolutionItem, resolutionQuestion } from './commands/itemResolution';
+import type { KeptNotice } from './keptNotices';
 import { publishResponseCheckNotice } from './responseCheckNotices';
 import { responseSource, staleResponseSource } from './itemStanding';
 import { itemStanding, type State } from './state';
@@ -93,8 +94,25 @@ async function judgeAnswer(store: Store, question: Question, target: Target) {
     return;
   }
   const { verdict, why } = result.value;
+  store.keepNotice(judgmentNotice(store.get(), question, target, verdict, why));
   if (verdict !== 'yes' || typeof why !== 'string' || !why.trim()) return;
   await writeSettlement(store, question, target, selected, answer);
+}
+
+/**
+ * The model's verdict and its reason are kept whatever the verdict, as a notice on this PC until a person closes it:
+ * only a "yes" changes a record, so the "no" and "partly" would otherwise be lost with their reasons.
+ */
+function judgmentNotice(state: State, question: Question, target: Target, verdict: string, why: unknown): KeptNotice {
+  const dealName = state.deals[question.dealId]?.name ?? question.dealId;
+  const subject = target.kind === 'item'
+    ? `checklist item "${state.items[target.id]?.text ?? target.id}"`
+    : `issue "${state.findings[target.id]?.title ?? target.id}"`;
+  const reason = typeof why === 'string' && why.trim() ? why : 'no reason given';
+  return {
+    text: `Question ${question.n}, ${dealName}: the answer was judged "${verdict}" for ${subject}: ${reason}`,
+    glyph: verdict === 'yes' ? 'done' : 'warn',
+  };
 }
 
 function sameQuestion(state: State, question: Question, target: Target) {
