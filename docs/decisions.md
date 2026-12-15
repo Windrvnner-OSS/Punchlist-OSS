@@ -518,6 +518,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: A folder's `indexed` count holds only the files indexed. A file tried and not readable is counted in
   `unread`. A run is through with a folder when `indexed + unread` reaches its files, and an unreadable file is still
   read again by later runs (#428, #427).
+- Decision: A known document covers a closed folder only while a PC in use that saw it can open the folder.
 - Decision: Standard reconfirms a retained reply’s citations and its own read receipt after a correction (#417).
 - Decision: A correction row whose requested explicit prerequisite cannot be prepared is held before dispatch,
   without retrying on a reduced set (#417).
