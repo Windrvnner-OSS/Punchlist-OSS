@@ -1,10 +1,11 @@
 /** Ask for a draft response to a question from the deal's documents, and say how the draft ended (#1626). */
 import { z } from 'zod';
 import { defineAction } from '../action';
-import { RequestDraft } from '../commands/drafts';
+import { ApplyDraft, RequestDraft } from '../commands/drafts';
+import { applyAgentMemory, type AgentMemory, type AppliedAgentMemory } from '../agentMemory';
 import { failureText, ok, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
-import type { Store } from '../store';
+import type { DispatchOptions, Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 
 /** How a question's draft ended: written, written with no answer found, not made, not finished, or gone. */
@@ -17,7 +18,7 @@ const draftOutcome = (question: Pick<Question, 'draft'> | undefined): DraftOutco
   (question?.draft ? OUTCOMES[question.draft.status] : 'gone');
 
 /** A question's draft ending, with why when it failed. */
-export type DraftEnding = { questionId: string; outcome: DraftOutcome; error?: string };
+export type DraftEnding = { questionId: string; outcome: DraftOutcome; error?: string } & AppliedAgentMemory;
 
 /** How one draft ended, with why when it failed. */
 export function endedEntry(questionId: string, question: Pick<Question, 'draft'> | undefined): DraftEnding {
@@ -55,6 +56,7 @@ const requestDraftInput = z.object({
 
 export function startQuestionDraft(
   store: Store, input: z.output<typeof requestDraftInput>, admit?: () => Result<never> | undefined,
+  onEffect?: DispatchOptions['onEffect'],
 ) {
   const { dealId, questionId } = input;
   const state = store.get();
@@ -67,7 +69,18 @@ export function startQuestionDraft(
     return loaded;
   } : undefined;
   const resume = () => admit?.() ? undefined : resumeKeptDraft(store, dealId, ownQuestion(store, questionId));
-  return store.dispatch(RequestDraft, input, { idempotencyKey: draftRequestKey(questionId), admit }, prepare, resume);
+  const options = { idempotencyKey: draftRequestKey(questionId), admit, onEffect };
+  return store.dispatch(RequestDraft, input, options, prepare, resume);
+}
+
+/** The reply can carry accepted research even while the question's own draft is waiting to be saved. */
+export function draftMemoryEffect(collect: (result: AgentMemory) => void): DispatchOptions['onEffect'] {
+  return (input) => {
+    const { result } = input as z.output<typeof ApplyDraft.input>;
+    if (result.status === 'failed') return;
+    const { memory, memoryNotes } = result;
+    if (memory?.length || memoryNotes?.length) collect({ memory, memoryNotes });
+  };
 }
 
 export const RequestQuestionDraft = defineAction({
@@ -76,9 +89,14 @@ export const RequestQuestionDraft = defineAction({
   confirms: false,
   input: requestDraftInput,
   async run(store, input) {
-    const started = await startQuestionDraft(store, input);
+    const person = store.get().user?.name;
+    let memory: AgentMemory = {};
+    const onEffect = draftMemoryEffect((result) => { memory = result; });
+    const started = await startQuestionDraft(store, input, undefined, onEffect);
     if (!started.ok) return started;
     await store.settled(started.value.opId);
-    return ok(endedEntry(input.questionId, ownQuestion(store, input.questionId)));
+    const applied = await applyAgentMemory(store, input.dealId, memory, person);
+    if (!applied.ok) return applied;
+    return ok({ ...endedEntry(input.questionId, ownQuestion(store, input.questionId)), ...applied.value });
   },
 });

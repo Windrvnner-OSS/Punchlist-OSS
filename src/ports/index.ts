@@ -48,7 +48,14 @@ type ReassessedFinding = { body: string[]; sources: Source[]; notice?: string };
 export type ResponsesChecked = {
   heard: string[]; marked: string[]; withheld?: Record<string, string>; notices?: string[];
 };
-export type DraftReply = { status: 'found' | 'none'; text: string; quotation?: string; sources: Source[] };
+export type DraftReply = {
+  status: 'found' | 'none';
+  text: string;
+  quotation?: string;
+  sources: Source[];
+  memory?: MemoryChange[];
+  memoryNotes?: string[];
+};
 
 export interface AiService extends AiRuns {
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */

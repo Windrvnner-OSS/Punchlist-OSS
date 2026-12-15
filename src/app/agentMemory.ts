@@ -4,7 +4,7 @@ import type { MemoryChange } from '../ports';
 import { notedFailure } from '../ports/errorNotes';
 import type { Store } from './store';
 
-type AgentMemory = { memory?: MemoryChange[]; memoryNotes?: string[] };
+export type AgentMemory = { memory?: MemoryChange[]; memoryNotes?: string[] };
 export type AppliedAgentMemory = { memoryTopics?: string[]; memoryNotes?: string[]; undoOpId?: string };
 
 export async function applyAgentMemory(

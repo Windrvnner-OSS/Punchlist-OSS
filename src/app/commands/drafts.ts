@@ -20,6 +20,7 @@ import { recordFailure } from '../failureLog';
 import { noted } from '../../ports/errorNotes';
 import { cutByStop } from '../../backend/stopped';
 import type { DraftReply, Services } from '../../ports';
+import { memoryChangesInput } from './dealMemory';
 
 const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
 
@@ -135,6 +136,8 @@ export const ApplyDraft = define({
         text: z.string().describe('The fitted model response'),
         quotation: z.string().optional().describe('Literal quotations from earlier responses'),
         sources: z.array(Source).describe('The documents the draft cites'),
+        memory: memoryChangesInput.optional(),
+        memoryNotes: z.array(z.string()).optional().describe('Notes from opening and updating deal memory'),
       }),
       z.object({
         status: z.literal('failed').describe('The draft could not be made'),
