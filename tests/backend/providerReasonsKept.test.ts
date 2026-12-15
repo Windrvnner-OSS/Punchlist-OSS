@@ -45,7 +45,8 @@ describe('OpenAI chat completions: the finish reason and what the provider adds 
   it('a content_filter finish names itself and keeps the choice\'s content_filter_results', async () => {
     const content_filter_results = { hate: { filtered: true, severity: 'high' } };
     await expect(ask(choice('content_filter', { content_filter_results }), 'chat')).rejects.toThrow(
-      /declined to answer this \(finish_reason: content_filter\) \{"content_filter_results":\{"hate":\{"filtered":true,"severity":"high"\}\}\}/,
+      'declined to answer this (finish_reason: content_filter) '
+      + '{"content_filter_results":{"hate":{"filtered":true,"severity":"high"}}}',
     );
   });
 
@@ -155,7 +156,8 @@ describe('a failed HTTP call keeps the whole body the provider sent', () => {
       fetch: withoutCleanup((async () => json(body, 400)) as typeof fetch), sleep: async () => {}, pollMs: 1,
     });
     await expect(north.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(
-      /said 400 VALIDATION_ERROR: bad input \(error_type: invalid_request_error, request_id: req_7, trace_id: trace_9, details: \{"field_errors":\[\{"field":"model","message":"unknown"\}\]\}\)/,
+      'said 400 VALIDATION_ERROR: bad input (error_type: invalid_request_error, request_id: req_7, '
+      + 'trace_id: trace_9, details: {"field_errors":[{"field":"model","message":"unknown"}]})',
     );
   });
 });
@@ -170,4 +172,21 @@ describe('the ChatGPT route: a streamed `error` event', () => {
     await expect(service.complete({ model: 'fast', prompt: 'q' }))
       .rejects.toThrow('did not finish the reply (ServerError503): it broke');
   });
+});
+
+describe('the ChatGPT route: a streamed `error` event on a connection the service leaves open', () => {
+  it('ends the call with its code and message, without waiting for the stream to close', async () => {
+    const wire = 'event: error\ndata: {"type":"error","code":"ServerError503","message":"it broke"}\n\n';
+    const open: typeof fetch = async () => new Response(new ReadableStream({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode(wire));
+      },
+    }), { status: 200 });
+    const service = openAiService({
+      base: 'https://plan.example.test/v1', key: tokenHolder({ token: 'plan-token', details: { kind: 'sso' } }),
+      models: MODELS, fetch: open, route: 'chatgpt', timeoutMs: 5_000, maxRetries: 0, retryMs: 1,
+    });
+    await expect(service.complete({ model: 'fast', prompt: 'q' }))
+      .rejects.toThrow('did not finish the reply (ServerError503): it broke');
+  }, 5_000);
 });

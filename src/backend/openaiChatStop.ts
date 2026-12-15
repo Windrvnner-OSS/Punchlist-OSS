@@ -29,7 +29,10 @@ export function chatChoice<C extends ChoiceShape>(
   const finish = choice.finish_reason ? `finish_reason: ${choice.finish_reason}` : undefined;
   if (choice.message?.refusal || choice.finish_reason === 'content_filter') {
     // Azure: what filtered the reply (the choice) and what it found in the prompt, each under the provider's name
-    const found = { content_filter_results: choice.content_filter_results, prompt_filter_results: reply.prompt_filter_results };
+    const found = {
+      content_filter_results: choice.content_filter_results,
+      prompt_filter_results: reply.prompt_filter_results,
+    };
     throw declinedReply(finish, choice.message?.refusal, found);
   }
   if (choice.finish_reason === 'length') {

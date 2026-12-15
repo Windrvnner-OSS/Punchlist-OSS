@@ -66,7 +66,8 @@ export async function planAttempt(
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
 
-const TERMINAL_EVENT = /"type"\s*:\s*"response\.(completed|failed|incomplete)"/;
+// the Responses streaming reference's terminal events: the three endings, and an `error` that carries its own code
+const TERMINAL_EVENT = /"type"\s*:\s*"(response\.(completed|failed|incomplete)|error)"/;
 /** an event ends at a blank line; the event-stream format allows LF, CR and CRLF line ends */
 const EVENT_END = /(\r\n|\n|\r){2}/;
 
