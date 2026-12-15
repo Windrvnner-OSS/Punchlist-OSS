@@ -69,6 +69,15 @@ describe('a run that has not recorded its end', () => {
     expect(readRecord(store, dealId).owed).toBe('now');
   });
 
+  it('a recovery look keeps the decline of the unfinished look it recovers', async () => {
+    const made = await readyDeal(running);
+    const { store, dealId } = made;
+    markLooking(store, dealId, true);
+    await freshen(store, dealId);
+    expect(readRecord(store, dealId).owed).toBe(false);
+    expect(readRecord(store, dealId).declinedAt).toEqual(expect.any(String));
+  });
+
   it('is cleared when the run ends', async () => {
     const made = await readyDeal(running);
     await freshen(made.store, made.dealId, { byCommand: true });

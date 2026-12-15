@@ -81,7 +81,10 @@ export const payOwed = nudge;
 
 /** A folder look started a run: if the host stops before the end is recorded, the next host start decides from this. */
 export function markLooking(store: AutoRunHost, dealId: string, declined: boolean): void {
-  editRecord(store, dealId, (record) => ({ ...record, looking: declined ? 'declined' : 'owe' }), true);
+  // a run that recovers an unfinished declined one stays declined
+  editRecord(store, dealId, (record) => ({
+    ...record, looking: declined || record.looking === 'declined' ? 'declined' : 'owe',
+  }), true);
 }
 
 /** A command that joined a started run asked for no follow-up: what a host start decides from follows it. */
@@ -110,10 +113,11 @@ export function resumeLooks(store: AutoRunHost): void {
 /** The decision after one folder look ended: owe a follow-up when it found documents and nobody declined it. */
 export function oweAfterRun(store: AutoRunHost, dealId: string, run: RunEnd): void {
   // a look whose end was never recorded owes even when the counts came out the same (a replaced document)
-  const unfinished = readRecord(store, dealId).looking === 'owe';
+  const { looking } = readRecord(store, dealId);
   endLooking(store, dealId);
-  if (!run.changed && !unfinished) return;
-  if (run.declined) {
+  if (!run.changed && looking !== 'owe') return;
+  // the decline of the unfinished look this one recovers still stands
+  if (run.declined || looking === 'declined') {
     // a decline owes nothing, so it leaves `seq` alone: a payment running now settles without paying again
     editRecord(store, dealId, (record) => ({ ...record, declinedAt: store.services.clock.now() }), true);
     return;
