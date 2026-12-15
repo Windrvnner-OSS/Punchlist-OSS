@@ -69,13 +69,25 @@ const rejected = (e: unknown) => {
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
 };
 
-/** The limits.fileMB decision refuses oversized files before they count as send attempts. */
+/**
+ * Decision (docs/decisions.md, limits.fileMB): a file over the configured size is refused before any send. It never
+ * reaches `doc.sent`, so it is never counted as a failed send or labelled unreadable.
+ */
 function refuseOversize(doc: WantedDoc, bytes: Uint8Array): Error | undefined {
   const allowedBytes = control.limits.fileMB * 1024 * 1024;
   if (bytes.length <= allowedBytes) return undefined;
   const message = `${doc.name} is ${bytes.length} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
     + ' (limits.fileMB); it was not sent';
   return Object.assign(new Error(message), { code: 'rejected' });
+}
+
+/** Report a refusal to the failure handler, or throw it when the caller has none. True when the file was refused. */
+function refuseOversizeSend(doc: WantedDoc, bytes: Uint8Array, onFailure?: (doc: WantedDoc, error: unknown) => void) {
+  const refusal = refuseOversize(doc, bytes);
+  if (!refusal) return false;
+  if (!onFailure) throw refusal;
+  onFailure(doc, refusal);
+  return true;
 }
 
 type WantedMissing = (doc: WantedDoc, reason: string) => void;
@@ -250,22 +262,10 @@ export class StoreKeeper {
   ): Promise<Set<string>> {
     const uploaded = new Set<string>();
     for (const doc of docs) {
-      let bytes: Uint8Array;
-      try {
-        bytes = await doc.read();
-      } catch (error) {
-        if (!(error instanceof MissingSourceRead)) throw error;
-        noted(error, 'reading a document for the model store');
-        if (missing) await this.reportMissing(doc, error, missing);
-        continue;
-      }
+      const bytes = await this.readForUpload(doc, missing);
+      if (!bytes) continue;
       requireRunningChecklist();
-      const refusal = refuseOversize(doc, bytes);
-      if (refusal) {
-        if (!onFailure) throw refusal;
-        onFailure(doc, refusal);
-        continue;
-      }
+      if (refuseOversizeSend(doc, bytes, onFailure)) continue;
       const name = this.uploadName(doc);
       const result = await this.upload(name, bytes, model);
       if (!result.ok) {
@@ -279,6 +279,17 @@ export class StoreKeeper {
       doc.sent?.({ ok: true });
     }
     return uploaded;
+  }
+  /** The document's bytes, or undefined when its source is gone (reported through `missing`). */
+  private async readForUpload(doc: WantedDoc, missing?: WantedMissing): Promise<Uint8Array | undefined> {
+    try {
+      return await doc.read();
+    } catch (error) {
+      if (!(error instanceof MissingSourceRead)) throw error;
+      noted(error, 'reading a document for the model store');
+      if (missing) await this.reportMissing(doc, error, missing);
+      return undefined;
+    }
   }
   private async reportMissing(doc: WantedDoc, error: MissingSourceRead, missing: WantedMissing) {
     const confirmed = await doc.confirm?.([doc.docId]);
