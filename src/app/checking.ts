@@ -1,7 +1,7 @@
 /**
  * What the check line says while other PCs share a check with this one (docs/architecture.md, Checks, and how PCs share
- * them). Another PC is named by the person signed in at it, as whoami gives it ("jdoe"); when two PCs in the check have
- * the same person name (two people of that name, or one person on two PCs), the device id is added: "jdoe (LAPTOP-7Q4M)".
+ * them). Another PC is named by the person signed in at it, as whoami gives it ("jdoe@example.com"); when two PCs in the check have
+ * the same person name (two people of that name, or one person on two PCs), the device id is added: "jdoe@example.com (LAPTOP-7Q4M)".
  * For several peers, the summary gives the count and `who` contains their names.
  */
 import { SERVICE } from '../control';

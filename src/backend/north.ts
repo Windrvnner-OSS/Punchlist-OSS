@@ -321,7 +321,7 @@ export function northService(o: NorthOptions): NorthService {
     inputLimit: (m: string) => limits(m).input,
     modelId: pick,
     async whoami() {
-      // Decision: the signed-in name is the email North's whoami returns, unchanged
+      // The signed-in name is the email North's whoami returns, unchanged
       const me = await call<{ email?: string }>('GET', '/v1/users/me');
       return { name: me.email ?? '' };
     },
