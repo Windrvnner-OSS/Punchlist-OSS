@@ -206,23 +206,24 @@ test.each([
   store.services.ai.addresses = async () => ok({ verdict, why: 'Only a claim, no document.' });
   await respond();
   await store.quiesce();
-  const expected = `Question 1, Project Recovery fixture: the answer was judged "${verdict}" for ${subject[target]}: `
-    + 'Only a claim, no document.';
+  const expected = `Question 1, Project Recovery fixture: for ${subject[target]}, the answer "${answer}" was judged `
+    + `"${verdict}": Only a claim, no document.`;
   expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([expected]);
   expect(store.get().ui.toasts.filter(({ kept }) => kept).map(({ text }) => text)).toEqual([expected]);
 });
 
-test.each(['no', 'yes'] as const)('a "%s" verdict with a blank reason is kept as given', async (verdict) => {
+test.each(['no', 'yes'] as const)('a "%s" verdict with a blank reason is kept and says none was given', async (verdict) => {
   const { store, respond } = await fixture('gap');
   store.services.ai.addresses = async () => ok({ verdict, why: ' ' });
   await respond();
   await store.quiesce();
   expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([
-    `Question 1, Project Recovery fixture: the answer was judged "${verdict}" for ${subject.gap}: no reason given`,
+    `Question 1, Project Recovery fixture: for ${subject.gap}, the answer "${answer}" was judged "${verdict}": `
+    + 'no reason given',
   ]);
 });
 
-test('a failed judgment and a superseded judgment keep no verdict', async () => {
+test('a failed judgment keeps no verdict, and a superseded one keeps the answer it judged', async () => {
   const { store, respond } = await fixture('gap');
   const release = gate<void>();
   store.services.ai.addresses = async ({ answer: current }) => {
@@ -234,7 +235,19 @@ test('a failed judgment and a superseded judgment keep no verdict', async () => 
   await respond('Coverage is still under review.');
   release.resolve();
   await store.quiesce();
-  expect(readKeptNotices(store.services.local)).toEqual([]);
+  expect(readKeptNotices(store.services.local).map(({ text }) => text)).toEqual([
+    `Question 1, Project Recovery fixture: for ${subject.gap}, the answer "${answer}" was judged "no": Stale verdict`,
+  ]);
+});
+
+test('two different answers judged alike stay two notices', async () => {
+  const { store, respond } = await fixture('gap');
+  store.services.ai.addresses = async () => ok({ verdict: 'no', why: 'Not provided.' });
+  await respond('First reply');
+  await store.quiesce();
+  await respond('Second reply');
+  await store.quiesce();
+  expect(readKeptNotices(store.services.local)).toHaveLength(2);
 });
 
 test('forty judged answers keep forty distinct verdicts', async () => {

@@ -82,6 +82,7 @@ async function judgeAnswer(store: Store, question: Question, target: Target) {
   const key = `${question.id}|${contentMark(answer)}|${contentMark(selected.text)}|${target.id}`;
   if (seen.has(key)) return;
   seen.add(key);
+  const judged = judgedLabel(store.get(), question, target);
   const result = await settled(() => store.services.ai.addresses!({ dealId, question: selected.text, answer }));
   if (!result.ok) {
     seen.delete(key); // a failed judgment may be tried again when the answer is saved again
@@ -89,28 +90,35 @@ async function judgeAnswer(store: Store, question: Question, target: Target) {
       (text) => store.toast(text, 'warn', undefined, false, undefined, undefined, [dealId]));
     return;
   }
+  const { verdict, why } = result.value;
+  // The verdict belongs to the answer and wording that were sent, so it is kept even if they changed meanwhile.
+  store.keepNotice(judgmentNotice(judged, answer, verdict, why));
   if (!sameQuestion(store.get(), question, target)) {
     seen.delete(key); // the answer changed while judging, so a restored answer must be judged again
     return;
   }
-  const { verdict, why } = result.value;
-  store.keepNotice(judgmentNotice(store.get(), question, target, verdict, why));
   if (verdict !== 'yes' || typeof why !== 'string' || !why.trim()) return;
   await writeSettlement(store, question, target, selected, answer);
 }
 
-/**
- * The model's verdict and its reason are kept whatever the verdict, as a notice on this PC until a person closes it:
- * only a "yes" changes a record, so the "no" and "partly" would otherwise be lost with their reasons.
- */
-function judgmentNotice(state: State, question: Question, target: Target, verdict: string, why: unknown): KeptNotice {
+/** Who and what a judgment is about, as they stood when the model was asked. */
+function judgedLabel(state: State, question: Question, target: Target): string {
   const dealName = state.deals[question.dealId]?.name ?? question.dealId;
   const subject = target.kind === 'item'
     ? `checklist item "${state.items[target.id]?.text ?? target.id}"`
     : `issue "${state.findings[target.id]?.title ?? target.id}"`;
+  return `Question ${question.n}, ${dealName}: for ${subject}, the answer `;
+}
+
+/**
+ * The model's verdict and its reason are kept whatever the verdict, as a notice on this PC until a person closes it:
+ * only a "yes" changes a record, so the "no" and "partly" would otherwise be lost with their reasons. The answer is in
+ * the text, so two answers judged alike stay two notices.
+ */
+function judgmentNotice(judged: string, answer: string, verdict: string, why: unknown): KeptNotice {
   const reason = typeof why === 'string' && why.trim() ? why : 'no reason given';
   return {
-    text: `Question ${question.n}, ${dealName}: the answer was judged "${verdict}" for ${subject}: ${reason}`,
+    text: `${judged}"${answer}" was judged "${verdict}": ${reason}`,
     glyph: verdict === 'yes' ? 'done' : 'warn',
   };
 }
