@@ -1,14 +1,15 @@
 import { expect, it } from 'vitest';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { emptyDeal, make } from './dealKit';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 it('groups the thousands in the notice after adding a large checklist', async () => {
   const made = make();
   const { store } = made;
   const dealId = await emptyDeal(made);
   await store.loadDeal(dealId, { gaps: false });
-  const items = Array.from({ length: 2_000 }, (_, index) => ({
-    text: `Check the permit for site ${index + 1}`,
+  const items = portfolioQuestions().slice(0, 2_000).map((text) => ({
+    text,
     from: [{ layer: 'deal' as const, value: '' }],
   }));
 

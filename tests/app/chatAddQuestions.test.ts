@@ -4,6 +4,7 @@
 import { Ask } from '../../src/app/actions/ask';
 import { queueConversation } from '../../src/app/conversationIntake';
 import { ask } from './conversationFixtures';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
@@ -19,7 +20,7 @@ const at = new Date(2026, 10, 25, 0, 10).toISOString();
 const clock = { now: () => at };
 let seq = 0;
 const ids = { next: (kind: string) => `${kind}_${String(++seq).padStart(26, '0')}` };
-const pasted = Array.from({ length: 2000 }, (_, k) => `Please confirm item ${k} of the lock-up schedule.`);
+const pasted = portfolioQuestions().slice(0, 2000);
 
 type Answer = Parameters<Store['services']['ai']['answer']>[0];
 async function start(answer: (input: Answer) => Promise<ReturnType<typeof ok> | ReturnType<typeof fail>>) {

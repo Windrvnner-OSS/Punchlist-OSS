@@ -8,16 +8,18 @@ import { bringIn } from '../../src/app/checklistImport';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { ok } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
+import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { emptyDeal, make } from './dealKit';
 
 const RESULTS = ['satisfied', 'finding', 'gap', 'unsettled', 'unchecked'] as const;
 const ROWS = 2000;
+const WORDING = portfolioQuestions().slice(0, ROWS);
 
 /** 2,000 checked items: findings of four kinds (open, closed by a person, deleted, in two versions), gaps, the rest. */
 async function deal() {
   const rows: ChecklistRow[] = Array.from({ length: ROWS }, (_, index) => ({
     id: `item_${index}`,
-    text: `Item ${index}`,
+    text: WORDING[index],
     result: RESULTS[index % RESULTS.length],
     docs: [],
     ...(index % RESULTS.length === 1 ? { findingId: `f_${index}` } : {}),
