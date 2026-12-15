@@ -349,7 +349,7 @@
   "tests/host/hostStopInFlight.test.ts",
   "tests/host/hostWork.test.ts",
   "tests/host/indexedKeyInformation.test.ts",
-  "tests/host/indexingStartsNothing.test.ts",
+  "tests/host/indexingStartsFollowUp.test.ts",
   "tests/host/launchArgs.test.ts",
   "tests/host/localSocket.test.ts",
   "tests/host/meaningBuilt.test.ts",
