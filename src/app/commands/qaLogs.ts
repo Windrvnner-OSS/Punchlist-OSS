@@ -108,17 +108,19 @@ export const MoveQaLogFolder = define({
 });
 
 /**
- * A .csv log is saved as a workbook beside it, and the workbook is the deal's log from then on. The CSV is left as it
- * was. No Undo: the workbook is written, and the CSV is the archive copy the update records.
+ * A .csv, .xls or .xlsb log is saved as a .xlsx beside it, and the workbook is the deal's log from then on. The
+ * original is left as it was. No Undo: the workbook is written, and the original is the archive copy the update
+ * records.
  */
 export const MoveQaLogFile = define({
   name: 'MoveQaLogFile',
-  description: 'Record the workbook a deal\'s .csv Q&A log was saved as, which is its log from then on',
+  description: 'Record the workbook a deal\'s .csv, .xls or .xlsb Q&A log was saved as, which is its log from then on',
   confirms: false,
   input: z.object({
     dealId: DealId,
     name: z.string().min(1).describe('The name of the linked log'),
-    from: z.string().min(1).describe('The .csv file the log was linked to, which the move is refused without'),
+    from: z.string().min(1)
+      .describe('The .csv, .xls or .xlsb file the log was linked to, which the move is refused without'),
     folder: z.string().min(1).describe('The folder the log was linked in, which the move is refused without'),
     file: z.string().min(1).describe('The file name of the workbook, in the same folder'),
   }),

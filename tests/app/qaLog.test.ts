@@ -418,9 +418,9 @@ describe('a deal\'s Q&A log', () => {
   });
 });
 
-it('refuses to save an association for a binary Excel log', async () => {
+it('refuses to save an association for a file that is not a spreadsheet', async () => {
   const { store, dealId } = await make(files().f, null);
-  const file = 'Questions.XLSB';
+  const file = 'Questions.PDF';
   const result = await store.dispatch(KeepQaLog, {
     dealId,
     log: {
@@ -432,7 +432,7 @@ it('refuses to save an association for a binary Excel log', async () => {
   expect(logOf(store, dealId)).toBeUndefined();
 });
 
-it('keeps a binary Excel import ineligible for log adoption', async () => {
+it('lets a binary Excel import become the deal’s log, which an update converts to .xlsx', async () => {
   const { store, dealId } = await make(files().f, null);
   const path = PATH.replace('.xlsx', '.xlsb');
   const contents = new TextEncoder().encode('No.,Question\n1,What is the DSCR?\n');
@@ -442,7 +442,7 @@ it('keeps a binary Excel import ineligible for log adoption', async () => {
   await expect(readImportFile(store, source)).resolves.toMatchObject({
     ok: true, value: { rows: [['1', 'What is the DSCR?']] },
   });
-  expect(logChoice(store, dealId, path)).toBeNull();
+  expect(logChoice(store, dealId, path)).toBe('new');
   await expect(keepImportedLog(store, dealId, { ...importedLog, path })).resolves.toMatchObject({ ok: true });
-  expect(logOf(store, dealId)).toBeUndefined();
+  expect(logOf(store, dealId)).toMatchObject({ file: 'Lender A Q&A.xlsb' });
 });

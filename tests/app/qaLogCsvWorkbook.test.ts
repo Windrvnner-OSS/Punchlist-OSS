@@ -137,3 +137,31 @@ describe('a .csv log with a retained edit still too young to read', () => {
   });
 });
 
+
+describe.each(['xls', 'xlsb'])('a .%s log saved as a workbook beside it', (ext) => {
+  const LEGACY_PATH = `X:\\Deals\\Proseware\\Q&A\\Lender A Q&A.${ext}`;
+  it('becomes the deal\'s log, so the next update reads and writes the workbook', async () => {
+    const { f } = files({ save: async () => ok({
+      status: 'written' as const, archive: `Lender A Q&A.${ext}`, stamp: 's', file: 'Lender A Q&A.xlsx',
+    }) });
+    const { store, dealId } = await make(f, LEGACY_PATH);
+    const [first] = dealQuestions(store.get(), dealId);
+    await store.dispatch(SetResponse, { dealId, questionId: first.id, response: 'An answer to write' });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
+    expect(store.get().deals[dealId].qaLogs[0]).toMatchObject({ file: 'Lender A Q&A.xlsx' });
+  });
+
+  it('waits for a young retained edit instead of saving a workbook the edit could not be found beside', async () => {
+    const { f, saves } = files();
+    const young = { ...f, read: async (...args: Parameters<typeof f.read>) => {
+      const read = await f.read(...args);
+      return read.ok ? ok({ ...read.value, retainedRetryAfter: 60_000, retainedEditWaiting: true as const }) : read;
+    } };
+    const { store, dealId } = await make(young, LEGACY_PATH);
+    const [first] = dealQuestions(store.get(), dealId);
+    await store.dispatch(SetResponse, { dealId, questionId: first.id, response: 'An answer to write' });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'retrying' });
+    expect(saves).toEqual([]);
+    expect(store.get().deals[dealId].qaLogs[0].file).toBe(`Lender A Q&A.${ext}`);
+  });
+});
