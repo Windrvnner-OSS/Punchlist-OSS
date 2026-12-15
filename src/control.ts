@@ -112,6 +112,14 @@ const endpoint = (note: string) => text('', note, 0, 500, (value) => {
 const hostOnly = (address: string) => new URL(address).origin === address;
 
 /** The shipped model names for the three tiers (decision: one setting for every service). */
+/** A tier's reasoning effort: blank sends none and the service's own default applies (Decision in docs/decisions.md). */
+const effortSetting = (tier: string) => text(
+  '',
+  `Reasoning effort for the ${tier} model, like low, medium or high, as the service names it. Blank sends none. ` +
+    'Used by OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account.',
+  0, 20, (value) => !value || /^[a-z]+$/.test(value) ? null : 'must be lower-case letters, like medium',
+);
+
 const DEFAULT_TIERS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 
 const uuidProblem = (value: string) => !value || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
@@ -232,6 +240,9 @@ const SPEC = {
     thorough: text(
       DEFAULT_TIERS.thorough, 'Model name for the thorough fallback, for whichever service is used.', 1, 200,
     ),
+    fastEffort: effortSetting('fast'),
+    standardEffort: effortSetting('standard'),
+    thoroughEffort: effortSetting('thorough'),
     toolCalls: choice<'inline' | 'hybrid' | 'native'>(
       'native',
       "How the chat agent calls its tools: 'native' (the service's own tool calls, each result sent back as a tool " +

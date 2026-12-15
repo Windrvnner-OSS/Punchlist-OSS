@@ -59,6 +59,8 @@ interface OpenAiOptions {
   key: string | SignInToken;
   /** the model for each tier, as the server names them */
   models: { fast: string; standard: string; thorough: string };
+  /** the reasoning effort for each tier's model; a tier left out sends none and the service's own default applies */
+  efforts?: { fast?: string; standard?: string; thorough?: string };
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** LibreOffice, for reading a spreadsheet as text; without it a spreadsheet cannot be uploaded */
@@ -301,9 +303,16 @@ export function openAiService(o: OpenAiOptions): ModelService {
   type Responding = {
     id: string; text: string; calls: ToolCall[]; reasoning: Record<string, unknown>[]; tokens?: number;
   };
+  /** the effort set for the tier that names this model, if any */
+  const effortOf = (model: unknown): string | undefined => {
+    const tiers = ['fast', 'standard', 'thorough'] as const;
+    return tiers.map((t) => (o.models[t] === model ? o.efforts?.[t] : undefined)).find(Boolean);
+  };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
     const inference = !payload.previous_response_id;
-    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), { inference, report });
+    const effort = effortOf(payload.model);
+    const sent = effort ? { ...payload, reasoning: { effort } } : payload;
+    const r = await post<Responded>('/responses', replyBody(o.route, sent, MAX_TOKENS), { inference, report });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
@@ -323,7 +332,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
   async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
-    const r = await post<ChatReply>('/chat/completions', { ...payload, ...chatCap(o.route, MAX_TOKENS) });
+    const effort = effortOf(payload.model);
+    const sent = effort ? { ...payload, reasoning_effort: effort } : payload;
+    const r = await post<ChatReply>('/chat/completions', { ...sent, ...chatCap(o.route, MAX_TOKENS) });
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,

@@ -59,6 +59,7 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
   const env = o.env ?? process.env;
   const m = c.models;
   const tiers = { fast: m.fast, standard: m.standard, thorough: m.thorough };
+  const efforts = { fast: m.fastEffort, standard: m.standardEffort, thorough: m.thoroughEffort };
   if (isCloudProvider(service)) return cloudModelService(service, o, c);
   if (service === 'north') {
     if (!o.token) throw new Error('The model service needs a sign-in token holder');
@@ -75,7 +76,7 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
     return {
       service: openAiService({
         base: o.address || m.address, fetch: o.fetch, api: m.api, key: o.token,
-        models: tiers,
+        models: tiers, efforts,
         convert: o.convert, timeoutMs: c.timings.modelCall,
       }),
     };
@@ -94,11 +95,12 @@ function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control)
   if (!o.token) throw new Error('The model service needs a sign-in token holder');
   const models = { fast: c.models.fast, standard: c.models.standard, thorough: c.models.thorough };
   const address = o.address || (provider === 'chatgpt' ? PLAN_ADDRESS : c.models.address);
+  const efforts = { fast: c.models.fastEffort, standard: c.models.standardEffort, thorough: c.models.thoroughEffort };
   const options = { models, key: o.token, convert: o.convert, fetch: o.fetch };
   if (provider === 'gateway' || provider === 'azure' || provider === 'chatgpt') {
     const api = provider === 'gateway' ? c.models.api : 'responses';
     return {
-      service: openAiService({ ...options, base: address, route: provider, api, timeoutMs: c.timings.modelCall }),
+      service: openAiService({ ...options, efforts, base: address, route: provider, api, timeoutMs: c.timings.modelCall }),
     };
   }
   const route = provider === 'bedrock' ? { provider, region: c.bedrock.region } as const : { provider } as const;

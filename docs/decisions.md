@@ -394,6 +394,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
 - Decision: Tool calls use the service's own native tool calls first. If a service refuses them, the app steps down
   to hybrid (results sent as a user message), then to tool calls written as JSON in the reply (`models.toolCalls`).
+- Decision: The reasoning effort of each tier's model is a control-file setting (`models.fastEffort`, `standardEffort`,
+  `thoroughEffort`). Blank sends no reasoning field and the service's own default applies; no level is built in.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).
