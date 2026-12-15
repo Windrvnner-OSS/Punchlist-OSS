@@ -71,12 +71,19 @@ export interface ModelService {
    * as too long throws with `code: 'toolong'`.
    */
   inputLimit?(model: string): number;
+  /** the id the service calls a model by, where `model` may be a tier name (#411: notes name the id) */
+  modelId?(model: string): string;
   /** The known bytes of text attachments inserted verbatim by the connector. */
   inlineTextBytes?(files: readonly string[]): number;
   /** take a file out of the store. Removing one that is already gone is not an error. */
   remove(fileId: string): Promise<void>;
   /** everything in this person's store right now, whoever put it there */
   list(): Promise<{ id: string; name: string }[]>;
+  /**
+   * Optional. Wait until the service has processed a file that was uploaded, by anyone, and so can be read. Throws if
+   * the service could not read it or has not finished after the wait. Without it a listed file is taken as ready.
+   */
+  ready?(fileId: string): Promise<void>;
   /**
    * Optional. One turn of a conversation the service keeps, so that a follow-up is not sent from scratch (decisions:
    * Long conversations): North keeps it on its side; the Claude connector resends it from its prompt cache.
@@ -165,6 +172,8 @@ export class StandInService implements ModelService {
   files = new Map<string, { name: string; bytes: Uint8Array }>();
   calls: CompleteInput[] = [];
   uploads = 0; removed: string[] = [];
+  /** set to stand in for a service that reports whether a file is processed (service.ts `ready`) */
+  ready?: (fileId: string) => Promise<void>;
   /** set to stand in for a service that reports its limits (limits.ts); left out, the control file's apply */
   outputLimit?: (model: string) => number; inputLimit?: (model: string) => number;
   /**

@@ -29,7 +29,8 @@ export function inlineDocuments(convert?: Converter) {
     parts<T>(ids: string[] | undefined, part: (file: InlineDocument) => T) {
       return (ids ?? []).map((id) => {
         const file = files.get(id);
-        if (!file) throw new Error(`${SERVICE} no longer has this document.`);
+        // a document the store keeper rotated out, refused as a service refuses a lost file (#411): 404 starts recovery
+        if (!file) throw Object.assign(new Error(`${SERVICE} no longer has this document.`), { status: 404 });
         return part(file);
       });
     },
