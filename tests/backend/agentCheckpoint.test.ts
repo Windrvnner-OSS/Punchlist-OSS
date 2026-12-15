@@ -3,6 +3,8 @@ import { buildCheckpoint, modelSummary } from '../../src/backend/agentCheckpoint
 import { RunLedger } from '../../src/backend/agentLedger';
 import { AgentRun } from '../../src/backend/agentRun';
 import { KeptConversation, type Turn } from '../../src/backend/agentTalk';
+import { estimateTokens } from '../../src/backend/agentBudget';
+import { answerHistory } from '../../src/backend/fencedPrompts';
 import type { AgentKit, AgentQuestion, Ask, Run } from '../../src/backend/agentKit';
 import { prepareSources } from '../../src/backend/presentSources';
 import { installErrorNotes } from '../../src/ports/errorNotes';
@@ -188,6 +190,28 @@ test('summarizes a chat that fit on the first turn once a later read leaves it n
   const big: Turn = { ...turn, full: () => 'c'.repeat(150_000 * 3) };
   await conversation.fit(big, '');
   expect(asked).toBeGreaterThan(0);
+});
+
+test('on a server-compaction route does not summarize a chat below the compaction share that still fits', async () => {
+  let asked = 0;
+  const kit = {
+    inputLimit: () => 100_000,
+    serverCompaction: true,
+    models: async () => ({ fast: 'fast' }),
+    askJson: async () => { asked += 1; return { summary: 'Earlier chat.' }; },
+    records: () => [],
+  } as unknown as AgentKit;
+  // about 45,000 tokens of chat: under the share (80,000) and, with 40,000 of instructions, under the limit
+  const chat = Array.from({ length: 40 }, (_, i) => ({
+    role: i % 2 ? ('ai' as const) : ('me' as const), text: `${'Clause detail about the facility. '.repeat(100)}${i}`,
+  }));
+  const { run, turn } = compactionRun(kit, 40_000);
+  (run.question as { earlier?: typeof chat }).earlier = chat;
+  const tokens = estimateTokens(answerHistory(chat));
+  expect(tokens).toBeGreaterThan(40_000);
+  expect(tokens).toBeLessThan(60_000);
+  await new KeptConversation(run, () => 100_000).fit(turn, '');
+  expect(asked).toBe(0);
 });
 
 describe.each([

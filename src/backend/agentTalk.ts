@@ -232,9 +232,12 @@ export class KeptConversation {
     if (!base?.length) return;
     // the chat shares the request with the instructions, the question and the documents, so it gets what they leave
     const size = estimateTokens(answerHistory(base));
-    const room = (kit.serverCompaction
-      ? (this.inputLimit * control.limits.compactShare) / 100
-      : this.compactAt(question.model)) - (this.fixedTokens(turn, system) - size);
+    const others = this.fixedTokens(turn, system) - size;
+    // a service that compacts itself is sent the chat whole until it passes the share (the recorded cutoff) or the
+    // request would not fit the input; any other route keeps the chat within its own compaction threshold
+    const room = kit.serverCompaction
+      ? Math.min((this.inputLimit * control.limits.compactShare) / 100, this.inputLimit - others)
+      : this.compactAt(question.model) - others;
     const fits = (entries: Earlier) => estimateTokens(answerHistory(entries)) <= room;
     let current = base;
     let text: string | undefined;
