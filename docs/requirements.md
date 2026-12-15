@@ -341,7 +341,9 @@ The gateway uses the OpenAI-compatible connector.
   - Requests use `store: false` and `stream: true`.
   - Each request carries the whole conversation and any documents inline in `input`.
   - The service keeps nothing.
-  - It takes no native tool calls, so the app calls tools in the reply text.
+  - Tools are declared natively; each call and its result travel as `function_call` and `function_call_output`
+    items, with the model's reasoning items returned beside them. If the service refuses tools, the app steps down to
+    sending results in the user message, then to calling tools in the reply text.
   - It takes none of the sampling or length fields.
   - A reply counts only when its stream ends with the completed event.
 - **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs. The account must list each one
@@ -447,7 +449,7 @@ The app keeps up to `limits.storedFiles` (500 by default) of its own files and r
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
-| `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
+| `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default), `'hybrid'`, or `'inline'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |
