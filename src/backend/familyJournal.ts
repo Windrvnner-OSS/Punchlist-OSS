@@ -20,7 +20,7 @@ const version = z.object({
 });
 const family = z.object({
   versions: z.array(version).min(1), latestVersionId: id.optional(),
-  lastCompleteVersionId: id.optional(), attachments: ids.optional(),
+  lastCompleteVersionId: id.optional(), attachments: ids.optional(), order: z.array(pair).optional(),
 });
 const comparison = z.object({
   candidate: id, scope, original: id.nullable(), clean: id.nullable(),
@@ -58,6 +58,24 @@ export type SharedFamilyScore = { model: string; score: number };
 
 export const familyKey = (input: readonly string[]) => sha256(JSON.stringify([...input].sort()));
 
+/** #1801: A saved order is a chain of older-before-newer links, so a version can never lead back to itself. */
+function hasOrderCycle(order: readonly (readonly [string, string])[]): boolean {
+  const after = new Map<string, string[]>();
+  for (const [older, newer] of order) after.set(older, [...after.get(older) ?? [], newer]);
+  const settled = new Set<string>();
+  const walking = new Set<string>();
+  const loops = (id: string): boolean => {
+    if (walking.has(id)) return true;
+    if (settled.has(id)) return false;
+    walking.add(id);
+    const looped = (after.get(id) ?? []).some(loops);
+    walking.delete(id);
+    settled.add(id);
+    return looped;
+  };
+  return [...after.keys()].some(loops);
+}
+
 function validOutcome(line: z.infer<typeof outcome>): boolean {
   const input = new Set(line.input);
   if (input.size !== line.input.length || line.gone.some((id) => !input.has(id))
@@ -67,6 +85,9 @@ function validOutcome(line: z.infer<typeof outcome>): boolean {
   for (const decision of line.families) {
     const versions = new Set(decision.versions.map(({ id }) => id));
     if (versions.size !== decision.versions.length) return false;
+    if (decision.order?.some(([older, newer]) => older === newer
+      || !versions.has(older) || !versions.has(newer))) return false;
+    if (decision.order && hasOrderCycle(decision.order)) return false;
     if (decision.latestVersionId && !versions.has(decision.latestVersionId)) return false;
     if (decision.lastCompleteVersionId && !decision.versions.some(({ id, completeness }) =>
       id === decision.lastCompleteVersionId && completeness === 'complete')) return false;

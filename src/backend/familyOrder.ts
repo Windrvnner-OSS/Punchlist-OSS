@@ -70,7 +70,9 @@ function weakOrders(left: Evidence, right: Evidence) {
   return orders.filter((order) => order !== 0);
 }
 
+export type VersionOrder = readonly (readonly [older: string, newer: string])[];
 type Links = Map<string, Set<string>>;
+
 function reaches(links: Links, start: string, target: string): boolean {
   const seen = new Set<string>();
   const next = [start];
@@ -95,7 +97,7 @@ function addOrder(links: Links, left: string, right: string, order: Order): bool
 
 export function familyOrder(
   versions: readonly (readonly string[])[], witnesses: readonly Witness[], byId: ReadonlyMap<string, Evidence>,
-): { conflict: boolean; latest?: string } {
+): { conflict: boolean; latest?: string; order?: VersionOrder } {
   const versionOf = new Map(versions.flatMap((ids) => ids.map((id) => [id, ids[0]] as const)));
   const edges = new Map<string, { left: string; right: string; strong: Set<Order>; weak: Set<Order> }>();
   for (const witness of witnesses) {
@@ -122,14 +124,38 @@ export function familyOrder(
   const withWeak: Links = new Map([...links].map(([id, after]) => [id, new Set(after)]));
   for (const { left, right, strong, weak } of edges.values()) {
     if (!strong.size && weak.size === 1 && !addOrder(withWeak, left, right, weak.values().next().value!)) {
-      return { conflict: false, latest: newest(versions, byId, links) };
+      return orderedFamily(versions, byId, links);
     }
   }
-  return { conflict: false, latest: newest(versions, byId, withWeak) };
+  return orderedFamily(versions, byId, withWeak);
 }
 
-function newest(versions: readonly (readonly string[])[], byId: ReadonlyMap<string, Evidence>, links: Links) {
+function orderedFamily(versions: readonly (readonly string[])[], byId: ReadonlyMap<string, Evidence>, links: Links) {
+  const order = [...links].flatMap(([older, after]) => [...after].map((newer) => [older, newer] as const));
+  return { conflict: false, latest: newest(versions, byId, order), order };
+}
+
+function newest(versions: readonly (readonly string[])[], byId: ReadonlyMap<string, Evidence>, order: VersionOrder) {
   const present = versions.filter((ids) => ids.some((id) => !byId.get(id)?.gone)).map((ids) => ids[0]);
-  const newest = present.filter((id) => present.every((prior) => prior === id || reaches(links, prior, id)));
+  return newestAmong(present, order);
+}
+
+/** #1801: A live version is ruled out if it precedes another live version, even through gone versions. */
+export function newestAmong(versionIds: readonly string[], order: VersionOrder = []): string | undefined {
+  const before = new Map<string, string[]>();
+  for (const [older, newer] of order) {
+    const predecessors = before.get(newer) ?? [];
+    predecessors.push(older);
+    before.set(newer, predecessors);
+  }
+  const earlier = new Set<string>();
+  const pending = versionIds.flatMap((id) => before.get(id) ?? []);
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (earlier.has(id)) continue;
+    earlier.add(id);
+    for (const predecessor of before.get(id) ?? []) pending.push(predecessor);
+  }
+  const newest = versionIds.filter((id) => !earlier.has(id));
   if (newest.length === 1) return newest[0];
 }

@@ -3,6 +3,9 @@ import { expect, it } from 'vitest';
 import type { ChangeList } from '../../src/backend/convert';
 import type { DocRecord } from '../../src/backend/documents';
 import { evidenceOf } from '../../src/backend/familyEvidence';
+import { families } from '../../src/backend/families';
+import { parseFamilyLine } from '../../src/backend/familyJournal';
+import { revisions as revisionDecision, storedOutcome } from './comparisonFixture';
 import { proposeGroups } from '../../src/backend/familyGroups';
 import { candidatePairKey } from '../../src/backend/meaningSearch';
 
@@ -147,7 +150,7 @@ it.each([
   ], { c: { words: ['unrelated', 'other'] }, d: { words: ['unrelated', 'other'] } }],
 ])('settles format-independent revisions with no embeddings in %s', async (_layout, paths, fields) => {
   expect((await revisions(paths, fields)).groups).toContainEqual({
-    status: 'family', versions: [['a'], ['b']], latest: 'b',
+    status: 'family', versions: [['a'], ['b']], latest: 'b', order: [['a', 'b']],
   });
 });
 
@@ -170,7 +173,9 @@ it('excludes a comparison from ordinary family membership and latest', async () 
   const result = await revisions([
     'Area/2025-01-01/One.pdf', 'Area/2025-02-01/One.docx', 'Area/2025-03-01/One.docx',
   ], { c: { tracked: 1 } });
-  expect(result.groups).toEqual([{ status: 'family', versions: [['a'], ['b']], latest: 'b' }]);
+  expect(result.groups).toEqual([{
+    status: 'family', versions: [['a'], ['b']], latest: 'b', order: [['a', 'b']],
+  }]);
   expect(result.comparisonPairs).toContainEqual(['c', 'b']);
 });
 
@@ -224,6 +229,43 @@ it('settles a model-confirmed pair whose version labels name no order', async ()
   expect((await revisions(paths, labels)).groups).toEqual([{ status: 'unclear', versions: [['a'], ['b']] }]);
   const confirmed = new Set([candidatePairKey(['a', 'b'])]);
   expect((await revisions(paths, labels, confirmed)).groups).toContainEqual({
-    status: 'family', versions: [['a'], ['b']], latest: 'b',
+    status: 'family', versions: [['a'], ['b']], latest: 'b', order: [['a', 'b']],
   });
 });
+
+it('replays settled version order from the journal after the newest draft goes missing', async () => {
+  const paths = ['Area/2025-01-01/One.pdf', 'Area/2025-02-01/One.docx', 'Area/2025-03-01/One.pdf'];
+  const ids = ['a', 'b', 'c'];
+  const confirmed = new Set([candidatePairKey(['a', 'c']), candidatePairKey(['b', 'c'])]);
+  const { decisions: [decision] } = await revisions(paths, {}, confirmed);
+  const docs = ids.map((docId, index) => ({ docId, path: paths[index], gone: docId === 'c' }));
+  const outcome = storedOutcome([{ docId: 'a', decision }, { docId: 'b' }, { docId: 'c' }]);
+  const line = { ...outcome, v: 1, pc: 'pc', at: '2026-01-01T00:00:00Z' };
+  const parsed = parseFamilyLine(JSON.parse(JSON.stringify(line)));
+  if (parsed.kind !== 'family') throw new Error('Expected a family outcome');
+  expect(parsed.families[0].order).toEqual(expect.arrayContaining([['a', 'b'], ['b', 'c']]));
+  expect(families(docs, [], parsed.families)[0].latestVersionId).toBe('b');
+});
+
+it('rejects a saved order that leads back to a version', () => {
+  const order = [['a', 'b'], ['b', 'a']] as const;
+  const decision = { ...revisionDecision('a', 'b'), order } as const;
+  const outcome = storedOutcome([{ docId: 'a', decision }, { docId: 'b' }]);
+  expect(() => parseFamilyLine({ ...outcome, v: 1, pc: 'pc', at: '2026-01-01T00:00:00Z' }))
+    .toThrow('Invalid family outcome membership');
+});
+
+it('rejects a saved order that names a document outside its family versions', () => {
+  const decision = { ...revisionDecision('a', 'b'), order: [['a', 'outside']] } as const;
+  const outcome = storedOutcome([{ docId: 'a', decision }, { docId: 'b' }, { docId: 'outside' }]);
+  expect(() => parseFamilyLine({ ...outcome, v: 1, pc: 'pc', at: '2026-01-01T00:00:00Z' }))
+    .toThrow('Invalid family outcome membership');
+});
+
+it('rejects a saved order that puts a version before itself', () => {
+  const decision = { ...revisionDecision('a', 'b'), order: [['a', 'b'], ['b', 'b']] } as const;
+  const outcome = storedOutcome([{ docId: 'a', decision }, { docId: 'b' }]);
+  expect(() => parseFamilyLine({ ...outcome, v: 1, pc: 'pc', at: '2026-01-01T00:00:00Z' }))
+    .toThrow('Invalid family outcome membership');
+});
+
