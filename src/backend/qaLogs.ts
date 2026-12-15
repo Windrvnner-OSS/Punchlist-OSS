@@ -328,6 +328,8 @@ async function saveCsvAsWorkbook(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
 ) {
   const { req, base } = save;
+  const open = openLogWait(req, o.locks?.identity);
+  if (open) return open;
   const before = await sheets(base, true);
   const edited = withSteps(before, req.sheet, req.steps);
   if (!edited) return missingLogSheet(req.sheet);
@@ -335,8 +337,9 @@ async function saveCsvAsWorkbook(
   const written = await libreOfficeSheets(conv).write(sheet.name, sheet.grid);
   if (!written.ok) return written;
   const asWritten = (read: Sheet[]) => withVerifiedEscapes(read, edited);
-  // #2451: The lock is held for the stamp check and the new workbook only.
-  const publish: PublishWorkbook = (made) => withEditLock(o, req, () => publishAsWorkbook(o, req, made));
+  // #2451: The lock is held for the open check, the stamp check and the new workbook only.
+  const publish: PublishWorkbook = (made) =>
+    withEditLock(o, req, (claim) => openLogWait(req, o.locks?.identity, claim) ?? publishAsWorkbook(o, req, made));
   return verifyAndPublishWorkbook(publish, sheets, save, before, asWritten, sheet.name, written.value.bytes);
 }
 
@@ -345,7 +348,7 @@ function resolveLogSheet(before: Sheet[] | undefined, sheet: string): string {
 }
 
 /**
- * An .xls or .xlsb open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it
+ * A CSV, .xls or .xlsb open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it
  * yet: the update waits, whether the file was opened before the conversion or while it ran. The lock identity tells
  * our own lock files, a crash leftover included, from another program's; inside the edit lock the claim is passed
  * too (#2451).
