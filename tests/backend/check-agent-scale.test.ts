@@ -231,7 +231,7 @@ it('drains issues-list workers and keeps the first failure by completion order',
     const endedBeforeDrain = ended;
     workers.get(801)!.reject(new Error('later worker failed'));
     for (const first of [1, 401]) {
-      const sorted = points.slice(first - 1, first + 399).map(({ n }) => ({ p: Number(n) }));
+      const sorted = points.slice(first - 1, first + 399).map(({ n }) => ({ p: Number(n), title: `Covenant ${n}` }));
       workers.get(first)!.resolve(JSON.stringify({ points: sorted }));
     }
     const result = await run;
@@ -272,7 +272,7 @@ it('reports a stop between issues-list parts at deal scale', async () => {
     if (!call.prompt.startsWith('These are the findings already raised')) return response(call);
     const first = Number(/For each of points P(\d+)/.exec(call.prompt)?.[1] ?? 1);
     stop.abort(new Error('Stopped between sort batches'));
-    const sorted = points.slice(first - 1, first + 399).map(({ n }) => ({ p: Number(n) }));
+    const sorted = points.slice(first - 1, first + 399).map(({ n }) => ({ p: Number(n), title: `Covenant ${n}` }));
     return JSON.stringify({ points: sorted });
   };
   const result = await withStopSignal(stop.signal, () => s.ai.issuesList!({

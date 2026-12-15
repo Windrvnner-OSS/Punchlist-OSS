@@ -16,7 +16,9 @@ import {
 import {
   key, listId, type FirmLayerList, type ListItem,
 } from '../domain/checklist';
-import { sameWording, earlierRewordings } from '../domain/checklistImport';
+import {
+  sameWording, earlierRewordings, type ChecklistRewording, type ChecklistWording,
+} from '../domain/checklistImport';
 import { WORKSTREAMS } from '../domain/model';
 import type { AiService } from '../ports';
 import { noteSecondary } from '../ports/secondaryErrors';
@@ -130,11 +132,7 @@ type SameMeaningReply = Awaited<ReturnType<NonNullable<AiService['sameMeaning']>
 /** two items that ask for the same thing; `inAgainst` means `b` is an item of the general list, not of this one */
 interface Pair { a: number; b: number; inAgainst: boolean; why: string }
 /** `earlier` marks a rewording a person took when this list was last brought in: it starts checked */
-interface Rewording {
-  at: number;
-  text: string;
-  earlier?: boolean;
-}
+type Rewording = ChecklistRewording & { earlier?: boolean };
 export interface Review {
   choicesKey: string;
   destination: string;
@@ -203,7 +201,8 @@ function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
 
 /**
  * Step 2's review: what the model proposes, and the items worded the same, which need no model. A model that could not
- * be asked leaves its part out and says so. `checked` holds the rewordings taken last time, which start checked.
+ * be asked leaves its part out and says so. `checked` holds the rewordings and splits taken last time, which start
+ * checked.
  */
 function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
   const { rewordReply, sameReply, target } = input;
@@ -237,17 +236,21 @@ function makeReview(input: ReviewInput): { review: Review; checked: Set<number> 
   return { review, checked };
 }
 
+function applyChecklistWording(item: ListItem, wording: ChecklistWording): ListItem[] {
+  return (wording.parts ?? [wording.text]).map((text) => ({ ...item, text, was: item.text }));
+}
+
 /**
  * The items as they will be brought in. A reworded item keeps the file's own wording as `was`, so that bringing the
  * same file in again offers the rewording checked.
  */
 function itemsToBringIn(
-  review: Pick<Review, 'items'>, remove: Set<number>, useReword: Set<number>, rewordAt: Map<number, string>,
+  review: Pick<Review, 'items'>, remove: Set<number>, useReword: Set<number>, rewordAt: Map<number, Rewording>,
 ): ListItem[] {
   return review.items.flatMap((item, at) => {
     if (remove.has(at)) return [];
     if (!useReword.has(at)) return [item];
-    return [{ ...item, text: rewordAt.get(at)!, was: item.text }];
+    return applyChecklistWording(item, rewordAt.get(at)!);
   });
 }
 
@@ -371,7 +374,7 @@ export function checklistSelection(
   review: Pick<Review, 'items' | 'rewords'> | null, remove: Set<number>, useReword: Set<number>,
 ) {
   const rewords = review?.rewords ?? [];
-  const rewordAt = new Map(rewords.map(({ at, text }) => [at, text]));
+  const rewordAt = new Map(rewords.map((wording) => [wording.at, wording]));
   const taken = new Set([...useReword, ...rewords.filter(({ earlier }) => earlier).map(({ at }) => at)]);
   const items = review ? itemsToBringIn(review, remove, taken, rewordAt) : [];
   const counted = [...taken].filter((at) => !remove.has(at));

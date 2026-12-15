@@ -218,6 +218,7 @@
   "tests/backend/qaLogCreateStamp.test.ts",
   "tests/backend/qaLogCsvPaging.test.ts",
   "tests/backend/qaLogCsvToWorkbook.test.ts",
+  "tests/backend/qaLogLegacyToWorkbook.test.ts",
   "tests/backend/qaLogKeptXlsx.test.ts",
   "tests/backend/qaLogScale.test.ts",
   "tests/backend/qaLogTransientFailure.test.ts",

@@ -6,6 +6,7 @@ import { ok, type Result } from '../domain/result';
 import { escapeLine } from './escapeLine';
 import type { CatalogClient } from './main';
 import { textJson } from './output';
+import { twinImpactLines } from './twinImpact';
 import type { TextSink } from './terminal';
 
 /** Where questions go; a sink that can report delivery lets an unseen question be canceled, not answered. */
@@ -36,7 +37,9 @@ export async function confirmHere(
       const label = escapeLine(`${record.kind}: ${record.label}`);
       prompt.write(`  ${label}\n`);
     }
-    if (preview.impact !== undefined) prompt.write(`  Impact: ${textJson(preview.impact)}\n`);
+    const twinLines = twinImpactLines(preview.impact);
+    if (twinLines) prompt.write(twinLines.map((line) => `${line}\n`).join(''));
+    else if (preview.impact !== undefined) prompt.write(`  Impact: ${textJson(preview.impact)}\n`);
     if (preview.stage === 'typeDealName') {
       const name = await ask('Type the deal\'s exact name to delete it: ');
       return name === undefined ? undefined : { kind: 'typeName', name };

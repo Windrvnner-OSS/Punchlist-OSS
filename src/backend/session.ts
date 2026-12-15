@@ -118,7 +118,7 @@ export function nodeSession(o: {
       if (!offered.models.length) return fail({ kind: 'unreachable', message: `${SERVICE} offers no models.` });
       let name = '';
       try {
-        name = (await capped(o.service.whoami())).name.trim();
+        name = (await capped(o.service.whoami())).name;
       } catch (error) {
         noted(error, 'asking who is signed in');
         // the PC's own user, below

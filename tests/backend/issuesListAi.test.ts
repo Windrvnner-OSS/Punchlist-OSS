@@ -4,6 +4,10 @@
 // list against 126 findings, 23 points repeating a finding and 4 repeating an earlier point, and a 400-point list.
 import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call, expectAskedAgainNaming } from './reviewKit';
+import {
+  ask, doc, FINDINGS, isRead, isSort, issueSetup, LIST, modelTitle, P, plain, POINTS, pointsAsked, read, rec,
+  sorter, stand,
+} from './issuesListKit';
 import { issuesListReplies } from '../../src/backend/issuesListReplies';
 import { cutOff, tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
 
@@ -14,68 +18,6 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 
-type P = { n: string; text: string };
-const isRead = (c: Call) => c.prompt.includes('is an issues list');
-const isSort = (c: Call) => c.prompt.startsWith('These are the findings already raised');
-const POINTS = Array.from({ length: 164 }, (_, k) => `Clause ${k + 1}.${k % 7} should be changed to the agreed position ${k * 3}.`);
-const LIST: P[] = POINTS.map((text, k) => ({ n: String(k + 1), text }));
-const FINDINGS = Array.from({ length: 126 }, (_, index) => ({
-  id: `f${index}`, title: `Finding ${index} on the credit agreement`, text: `What finding ${index} says. [2019]`,
-}));
-/** point (0-based) → what it repeats: 23 findings and 4 earlier points */
-const SAME = new Map<number, string>([
-  ...Array.from({ length: 23 }, (_, k) => [k * 7, `f${k * 5}`] as [number, string]),
-  [60, 'P26'], [79, 'P30'], [103, 'P62'], [141, 'P113'],
-]);
-const doc = { doc: 'Issues List – Sponsor counsel (Nov 14).pdf', docId: 'doc_0123456789abcdef01234567' };
-const rec = [{ docId: doc.docId, name: doc.doc }] as never;
-const pointsAsked = (c: Call) => {
-  const named = /For each of points ([P\d, ]+):/.exec(c.prompt);
-  return named
-    ? named[1].split(', ').map((x) => +x.slice(1))
-    : [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
-};
-/** the sorter: titles every point asked about, and says what it repeats */
-function sorter(o: { cutSortOver?: number; skip?: number } = {}) {
-  return (c: Call) => {
-    const asked = pointsAsked(c);
-    if (o.cutSortOver && asked.length > o.cutSortOver) throw Object.assign(new Error('cut off'), { code: 'cutoff' });
-    // a finding the call does not show (another share's) is not named (#1162)
-    const sameAs = (p: number) => {
-      const said = SAME.get(p - 1) ?? '';
-      return /^f\d/.test(said) && !c.prompt.includes(`BEGIN DOCUMENT TEXT ${said}\n`) ? '' : said;
-    };
-    const workstream = (p: number) => (p % 2 ? 'légal' : 'Financial');
-    const row = (p: number) => ({ p, title: `Point ${p} title`, workstream: workstream(p), same: sameAs(p) });
-    return { points: asked.filter((p) => p !== o.skip).map(row) };
-  };
-}
-/**
- * The stand-in model for the list L. The read gives every point in one reply (`edit` changes what it sends, `cut`
- * cuts it off at the length limit); the sorter titles points and says what each repeats.
- */
-type Opts = {
-  edit?: (pts: P[]) => unknown;
-  cut?: boolean;
-  sort?: (c: Call) => unknown;
-};
-function stand(L: P[], o: Opts = {}) {
-  return (c: Call) => {
-    if (isSort(c)) return (o.sort ?? sorter())(c);
-    if (!isRead(c)) return {};
-    if (o.cut) throw cutOff('cut off', '{"points":[{"n":"1","text":"A complete point."},{"n":"2"');
-    return o.edit ? o.edit(L) : { points: L };
-  };
-}
-const plain = (len: number, label = (k: number) => `${k + 1}.`) => Array.from({ length: len }, (_, k) => ({ n: label(k), text: `Point ${k + 1} raises clause ${k} of the agreement here.` }));
-const ask = (s: ReturnType<typeof setup>) => s.ai.issuesList!({ dealId: 'd1', doc, findings: FINDINGS, workstreams: ['Legal', 'Financial'] });
-const issueSetup = (script: (c: Call) => unknown, retries?: number) =>
-  setup(script, { d1: rec }, { shared: new Mem(), installId: 'pc', retry: { retries, sleep: async () => {} } });
-const read = async (script: (c: Call) => unknown, retries?: number) => {
-  const s = issueSetup(script, retries);
-  const r = await ask(s);
-  return { r, s, n: r.ok ? r.value.points.length : r.error.message, reads: s.calls.filter(isRead) };
-};
 
 describe('reading an issues list', () => {
   it('reads the list in one call, then compares its points with 126 findings in one call, and maps each '
@@ -92,10 +34,12 @@ describe('reading an issues list', () => {
     expect(s.calls.filter(isSort)[0].files).toEqual([]);
     expect(out.points.length).toBe(164);
     expect(out.points[0]).toEqual({
-      n: '1', text: `  ${POINTS[0]}\n`, title: `  ${POINTS[0]}\n`, workstream: 'Legal', same: { finding: 'f0' },
+      n: '1', text: `  ${POINTS[0]}\n`, title: 'Point 1 title', workstream: 'Legal', same: { finding: 'f0' },
     });
-    // spacing and line breaks kept, at the edges too
-    expect(out.points[1].text).toBe(`${POINTS[1]}\n  and  more`);
+    expect(out.points.map(({ title, text }) => ({ title, text }))).toEqual(LIST.map((point, k) => ({
+      title: modelTitle(k + 1), text: wordy(point, k),
+    })));
+    expect(out.points[6].title).toBe('  P7: Covenant timing\t');
     expect(out.points[1].workstream).toBe('Financial');
     expect(out.points[2].workstream).toBe('Legal');
     expect(out.points.filter((p) => p.same && 'finding' in p.same).length).toBe(23);
@@ -106,7 +50,8 @@ describe('reading an issues list', () => {
       .toContain(
         'BEGIN DOCUMENT TEXT f0\nFinding 0 on the credit agreement: What finding 0 says. [2019]\nEND DOCUMENT TEXT f0',
       );
-    expect(s.calls.filter(isSort)[0].prompt).not.toContain('"title"');   // the sorter is not asked for a title
+    expect(s.calls.filter(isSort)[0].prompt).toContain('"p": 1, "title":');
+    expect(s.calls.filter(isSort)[0].prompt).toContain('Never include a P number');
   });
   it('asks for each point in the list\'s own words, never reworded', async () => {
     const { reads } = await read(stand(plain(3)));
@@ -132,7 +77,7 @@ describe('reading an issues list', () => {
     const point = { n: '7.a ', text: '  Please confirm\n  the  date.\n' };
     const edit = () => (++tries < 3 ? 'Here are the points, in prose.' : JSON.stringify([point]));
     const { r, s, reads } = await read(stand([point], { edit }));
-    expect(val(r).points[0]).toMatchObject({ ...point, title: point.text });
+    expect(val(r).points[0]).toMatchObject({ ...point, title: 'Point 1 title' });
     expect(reads).toHaveLength(3);
     expect(s.fixCalls).toEqual([]);
   });
@@ -233,8 +178,8 @@ describe('reading an issues list', () => {
       const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: F, workstreams: ['Legal', 'Financial'] });
       expect(r.ok ? r.value.points.length : r.error.message).toBe(L.length);
       expect(biggest).toBeLessThanOrEqual(180_000);
-      // every point titled with its own words
-      expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
+      // Every title and source body survives sorting.
+      expect(val(r).points.every((p, k) => p.text === L[k].text && p.title === modelTitle(k + 1))).toBe(true);
     }
   });
   it('a long list against 5,000 findings is compared with the findings and earlier points a share at a time, '
@@ -245,7 +190,7 @@ describe('reading an issues list', () => {
     const s = setup((c: Call) => { const t = tokensOf(c.prompt); biggest = Math.max(biggest, t); sent += t; if (t > 180_000) throw tooLong('prompt is too long'); return base(c); }, { d1: rec }, { shared: new Mem(), installId: 'pc' });
     const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: F, workstreams: ['Legal', 'Financial'] });
     expect(r.ok ? r.value.points.length : r.error.message).toBe(1200);
-    expect(r.ok && r.value.points.every((p, k) => p.text === L[k].text && p.title === L[k].text)).toBe(true);
+    expect(val(r).points.every((p, k) => p.text === L[k].text && p.title === modelTitle(k + 1))).toBe(true);
     expect(biggest).toBeLessThanOrEqual(108_000);                                       // the budget: 60% of the 180,000 input limit
     // every point meets every finding and earlier point in full: about 4 x points x candidates / budget tokens
     // (85 calls and 9.0M tokens)
@@ -309,7 +254,9 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     return (c: Call) => {
       n++;
       const shown = [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
-      return { points: shown.map((p) => ({ p, workstream: 'Legal', same: p === 4 ? same(n) : '' })) };
+      return { points: shown.map((p) => ({
+        p, title: modelTitle(p), workstream: 'Legal', same: p === 4 ? same(n) : '',
+      })) };
     };
   };
   const sortWith = async (sort: (c: Call) => unknown) => {
@@ -350,15 +297,18 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
   });
 
   it.each([
-    '{"points":[{"p":1,"workstream":"Financial","same":"f5"},{"p":2,"workstream":"Legal","same":"f6"}',
-    '{"points":[{"p":1,"workstream":"Financial","same":"f5"},{"p":2,"works',
+    '{"points":[{"p":1,"title":"First retained title","workstream":"Financial","same":"f5"},'
+      + '{"p":2,"workstream":"Legal","same":"f6"}',
+    '{"points":[{"p":1,"title":"First retained title","workstream":"Financial","same":"f5"},{"p":2,"works',
   ])('keeps the first sorting row when a reply cuts off in or just after the next row', async (cut) => {
     let tries = 0;
     const sort = (call: Call) => ++tries > 1 ? sorter()(call) : cut;
     const { r, s, sorts } = await sortWith(sort);
     const points = val(r).points;
     expect(sorts.slice(1).flatMap(pointsAsked)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(points[0]).toMatchObject({ workstream: 'Financial', same: { finding: 'f5' } });
+    expect(points[0]).toMatchObject({
+      title: 'First retained title', workstream: 'Financial', same: { finding: 'f5' },
+    });
     expect(points[1].workstream).toBe('Financial');
     expect(points[1].same).toBeUndefined();
     expect(s.fixCalls).toEqual([]);
@@ -370,7 +320,9 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     const sort = (c: Call) => {
       n++;
       const asked = pointsAsked(c);
-      const row = (p: number, same: string) => ({ p, workstream: n === 1 ? 'Financial' : 'Legal', same });
+      const row = (p: number, same: string) => ({
+        p, title: modelTitle(p), workstream: n === 1 ? 'Financial' : 'Legal', same,
+      });
       if (n > 1) return { points: asked.map((p) => row(p, p === 2 ? 'f5' : '')) };
       const points = [row(1, 'f5'), row(2, 'f9999')];
       rejected = JSON.stringify({ points }).slice(0, -2) + ',{"p":3,"works';
@@ -391,12 +343,21 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     const LIMIT = 20_000;
     const F = Array.from({ length: 2000 }, (_, k) => ({ id: `f_01HZX3K9Q4V7M2B5N8C1D6${String(k).padStart(4, '0')}`,
       title: `F${k}`, text: '' }));
-    const s = setup(stand(ten, { sort: repeats(() => '') }), { d1: rec }, { shared: new Mem(), installId: 'pc' });
+    const sort = (call: Call) => {
+      const first = call.prompt.includes(`BEGIN DOCUMENT TEXT ${F[0].id}\n`);
+      return { points: pointsAsked(call).map((p) => ({
+        p, title: modelTitle(p),
+        workstream: 'Legal', same: p === 1 && first ? F[0].id : '',
+      })) };
+    };
+    const s = setup(stand(ten, { sort }), { d1: rec }, { shared: new Mem(), installId: 'pc' });
     s.svc.inputLimit = () => LIMIT;
     const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings: F, workstreams: ['Legal'] });
     const sorts = s.calls.filter(isSort);
     expect(val(r).points.length).toBe(10);
-    expect(sorts.length).toBeGreaterThan(1);
+    expect(val(r).points[0]).toMatchObject({ title: 'Point 1 title', same: { finding: F[0].id } });
+    expect(sorts.length).toBeGreaterThan(2);
+    expect(sorts.every((call) => pointsAsked(call).length === ten.length)).toBe(true);
     expect(sorts[0].prompt).toMatch(/^These are the findings already raised on a deal\./);
     for (const c of sorts) expect(tokensOf(c.prompt)).toBeLessThanOrEqual(LIMIT * 0.6);
     // every finding was shown, in full, to the call that asked about the points
@@ -412,7 +373,7 @@ describe('an issues list whose earlier points and findings go in shares that fit
   const many = plain(60);
   const named = (label: string) => (c: Call) => ({
     points: pointsAsked(c).map((p) => ({
-      p, workstream: 'Legal', same: p === 60 && c.prompt.includes(`${label}: `) ? label : '',
+      p, title: modelTitle(p), workstream: 'Legal', same: p === 60 && c.prompt.includes(`${label}: `) ? label : '',
     })),
   });
   const run = async (sort: (c: Call) => unknown) => {
@@ -443,16 +404,16 @@ describe('an issues list whose earlier points and findings go in shares that fit
   });
   it('fails, naming what was asked, when every reply names an earlier point its call did not show', async () => {
     const { r } = await run((c: Call) => ({
-      points: pointsAsked(c).map((p) => ({ p, workstream: 'Legal', same: p === 60 ? 'P3' : '' })),
+      points: pointsAsked(c).map((p) => ({ p, title: modelTitle(p), workstream: 'Legal', same: p === 60 ? 'P3' : '' })),
     }));
     expect(r.ok).toBe(false);
   });
   it('asks again when a cut-off reply names a label its call did not show, keeping none of that reply', async () => {
     let n = 0;
     const sort = (c: Call) => {
-      const rows = pointsAsked(c).map((p) => ({ p, workstream: 'Legal', same: '' }));
+      const rows = pointsAsked(c).map((p) => ({ p, title: modelTitle(p), workstream: 'Legal', same: '' }));
       if (++n > 1) return { points: rows };
-      const first = JSON.stringify({ points: [{ p: 1, workstream: 'Legal', same: 'P40' }] });
+      const first = JSON.stringify({ points: [{ p: 1, title: 'Covenant timing', workstream: 'Legal', same: 'P40' }] });
       throw cutOff('cut off', `${first.slice(0, -2)},{"p":2,"wor`);
     };
     const { r } = await run(sort);
@@ -461,7 +422,9 @@ describe('an issues list whose earlier points and findings go in shares that fit
   it('asks again when a reply names the point itself as what it repeats', async () => {
     let n = 0;
     const sort = (c: Call) => ({
-      points: pointsAsked(c).map((p) => ({ p, workstream: 'Legal', same: ++n === 1 && p === 60 ? 'P60' : '' })),
+      points: pointsAsked(c).map((p) => ({
+        p, title: modelTitle(p), workstream: 'Legal', same: ++n === 1 && p === 60 ? 'P60' : '',
+      })),
     });
     const { s, r } = await run(sort);
     expect(val(r).points.length).toBe(60);
@@ -469,7 +432,7 @@ describe('an issues list whose earlier points and findings go in shares that fit
   });
   it('takes a label written P03 as the third point', async () => {
     const sort = (c: Call) => ({ points: pointsAsked(c).map((p) => ({
-      p, workstream: 'Legal', same: p === 60 && c.prompt.includes('\nP3: ') ? 'P03' : '',
+      p, title: modelTitle(p), workstream: 'Legal', same: p === 60 && c.prompt.includes('\nP3: ') ? 'P03' : '',
     })) });
     const { r } = await run(sort);
     expect(val(r).points[59].same).toEqual({ point: 2 });

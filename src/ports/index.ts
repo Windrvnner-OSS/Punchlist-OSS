@@ -4,6 +4,7 @@
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { ChecklistRewording } from '../domain/checklistImport';
 import type { AnswerEnding } from '../domain/answerEnding';
 import type { IndexProgress } from './indexProgress';
 import type { CheckSummary } from './checkSummary';
@@ -159,11 +160,10 @@ export interface AiService extends AiRuns {
    */
   layout?(input: { fileName: string; bytes: Uint8Array; sheets: SheetPreview[]; fields: string[] }): Promise<Result<{ sheet: string; headerRow: number; fields: Record<string, string> }>>;
   /**
-   * Optional. Clearer wording for checklist items that are unclear, as a checklist is brought in. `at` is the item's
-   * place in `items`; an item that reads well is left out. Proposals only: each is shown beside its wording and used
-   * only if a person checks it. No model is named: this is the fast model's job.
+   * Optional. Proposes clearer wording or an ordered split for checklist items during import review.
+   * `at` is the item's place in `items`. No model is named: this is the fast model's job.
    */
-  reword?(input: { items: string[] }): Promise<Result<{ at: number; text: string }[]>>;
+  reword?(input: { items: string[] }): Promise<Result<ChecklistRewording[]>>;
   /**
    * Optional. Which of the firm's `workstreams` each checklist item belongs to, as a checklist is brought in. `at` is
    * the item's place in `items`, and `workstream` a name from the list in its own spelling; an item the model could not
@@ -329,8 +329,9 @@ export interface DealProgress {
  */
 /**
  * Another PC working on a deal, as the person is told of it: the person signed in at it (`who`, as the model service's
- * whoami gives it, such as "jdoe") and the PC's own name (`pc`, its device id). `same` says another PC in the check,
- * this one included, has the same person name, so the device id is needed to tell them apart.
+ * whoami gives it, such as
+ * "jdoe@example.com") and the PC's own name (`pc`, its device id). `same` says another PC in the check, this one
+ * included, has the same person name, so the device id is needed to tell them apart.
  */
 export interface Someone { who?: string; pc: string; same: boolean }
 export interface CheckState {
@@ -467,12 +468,13 @@ export interface DocumentService {
    * name and size, confirmed by fingerprinting a few. Best first; empty when none. Asked before a new deal is created.
    */
   sameRoom?(paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>>;
+  roomOverlap?(paths: string[], dealId: string): Promise<Result<RoomMatch>>;
 }
 export interface FolderPlace { dealId: string; folder: string; local: string }
 /** `tops` holds every folder to locate: those missing and those that read as empty (`empty`), which are there with nothing in them */
 export interface FolderSearch { placed: number; missing: number; tops: { top: string; folders: { dealId: string; folder: string }[] }[]; empty?: { dealId: string; folder: string }[] }
-/** a deal holding the same data room: `matched` of the new folders' `files` */
-export interface RoomMatch { dealId: string; files: number; matched: number }
+/** a deal holding the same data room: `matched` of the new folders' `files`; `documents` its own, if counted */
+export interface RoomMatch { dealId: string; files: number; matched: number; documents?: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }

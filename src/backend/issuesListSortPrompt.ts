@@ -57,7 +57,7 @@ export type PromptHeads = { findings: string; points: string };
 
 /** the sort prompt: the part's own points `mine` whole, a share of the candidates, and the points `asked` */
 export function issuesListSortPrompt(
-  c: { points: { text: string }[]; workstreams: readonly string[]; heads?: PromptHeads },
+  c: { points: { text: string }[]; workstreams: readonly string[]; heads?: PromptHeads; titled?: boolean },
   mine: number[], share: IssueCandidate[],
   asked: number[] = mine,
 ): string {
@@ -68,6 +68,6 @@ export function issuesListSortPrompt(
   const label = asked.length === c.points.length ? 'the points' : `points ${asked.map((k) => `P${k + 1}`).join(', ')}`;
   return issuesListPrompt(
     c.heads?.findings ?? 'These are the findings already raised on a deal', findings,
-    c.heads?.points ?? 'These are points of an issues list brought in', lines, label, c.workstreams,
+    c.heads?.points ?? 'These are points of an issues list brought in', lines, label, c.workstreams, c.titled === true,
   );
 }

@@ -250,3 +250,11 @@ it.each([
   const result = await read(h.k, test.comparisonFirst ? old : word, before, false);
   expect(result).toMatchObject({ dropped: test.page === 2 ? ['f1'] : [] });
 });
+
+it('lists the live rendition as current when the chosen rendition of the newest version is gone', () => {
+  const goneChoice = docs.map((doc) => draftOf(doc, undefined, doc.docId === 'pdf'));
+  const [family] = applyFamilyLinks(goneChoice, [link('pdf', 'auto', true)], [decision]).families;
+  expect(family.selectedDocId).toBe('pdf');
+  const history = familyDraftRefs(family, records, { room: 'Room', closed: new Map() });
+  expect(history.map(({ docId, current }) => [docId, current])).toEqual([['old', false], ['word', true]]);
+});

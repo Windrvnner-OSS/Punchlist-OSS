@@ -61,13 +61,15 @@ import { foldWhitespace } from '../domain/whitespace';
 import { sleep as wait, sleepUnlessStopped } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { draftOverTarget } from './draftReply';
-import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
+import { MODEL_TEXT_MAX } from '../domain/importExport';
 import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import {
   affectedBeforeCut, combinedAffectsLists, cutRowsRefused, samePairsBeforeCut, usableJson,
 } from './aiReplyValidation';
 import { fenceCodeReason } from './fenceCodes';
+import type { ChecklistWording } from '../domain/checklistImport';
+import { readRewordWording } from './rewordReply';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
@@ -162,7 +164,7 @@ import {
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems } from './workstreamMatchAi';
-import { incompleteIssuesList, issuesListReplies } from './issuesListReplies';
+import { incompleteIssuesList, issuesListReplies, untitledPoints } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
@@ -3077,29 +3079,33 @@ export function nodeAi(o: AiOptions) {
         try {
           reply = await askJson({ ...rewordAsk(fast, part), why }, ['items']);
         }
-        catch (e) { if (!isCutOff(e)) throw e; cut = true; reply = (e as { partial?: { items?: unknown } | null }).partial ?? null; }
+        catch (error) {
+          if (!isCutOff(error)) throw error;
+          cut = true;
+          // Keep the incomplete tail in the parsed list so dropping it preserves the preceding whole entry.
+          reply = readJson((error as { text?: string }).text ?? '', ['items'], { tailFirst: true });
+        }
         if (!cut && (!reply || !Array.isArray(reply.items))) {
           // why the read gave nothing (a refusal, a repair that failed) before blaming a missing list
           throw why.error ? unreadError(fast, why.error) : unreadBecause('The reply had no "items" list.');
         }
-        const rows = listOf(reply?.items) as { n?: unknown; text?: unknown }[];
+        const rows = listOf(reply?.items);
         const kept = cut ? rows.slice(0, -1) : rows;
-        const got = new Map<number, { text: string }>();
+        const got = new Map<number, ChecklistWording>();
         let last = 0;
         let inOrder = true;
-        for (const x of kept) {
-          const n = int(x?.n);
-          const text = typeof x?.text === 'string' ? x.text : '';
-          // a whole entry of a cut-off reply is checked as any reply is (`unusable` does not see a cut-off one)
-          if (overTarget(text)) throw unreadBecause('A reworded item was over its length target.');
+        for (const entry of kept) {
+          if (!isObject(entry)) continue;
+          const n = int(entry.n);
           if (n === null || n < 1 || n > part.length) continue;
           if (n <= last) inOrder = false;
           last = Math.max(last, n);
-          if (!text.trim() || text.trim() === part[n - 1].trim() || got.has(n - 1)) continue;
-          got.set(n - 1, { text });
+          const wording = readRewordWording(entry, part[n - 1]);
+          if (wording && !got.has(n - 1)) got.set(n - 1, wording);
         }
-        // a cut reply listed in order has dealt with every item up to its last whole one; out of order, every item it did not reword is asked again
-        return { got, ...(cut ? { cut: inOrder ? range(last, part.length) : range(0, part.length).filter((k) => !got.has(k)) } : {}) };
+        // An ordered reply covers every item through the last whole entry.
+        const again = inOrder ? range(last, part.length) : range(0, part.length).filter((at) => !got.has(at));
+        return { got, ...(cut ? { cut: again } : {}) };
       });
       // a reply that cannot be read, or an item whose reply is cut off even alone, fails the whole review, so nothing half-asked is shown
       if (done.stopped !== undefined) return stoppedOn(done.stopped);
@@ -3280,8 +3286,15 @@ export function nodeAi(o: AiOptions) {
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
-        const sort = issuesListSorter({ ...i, points, fast, budget, limit: inLimit(fast) }, sorted, askIssueSort);
-        if (!await allAsked(parts, (part) => sort(part, 3))) return incompleteIssuesList();
+        const untitled = new Map<number, string>();
+        const sort = issuesListSorter(
+          { ...i, points, fast, budget, limit: inLimit(fast), titled: true, untitled }, sorted, askIssueSort,
+        );
+        if (!await allAsked(parts, (part) => sort(part, 3))) {
+          const noTitle = untitledPoints(fast, new Map(points.map((p, k) => [k, p.n])), untitled);
+          if (noTitle) keptFailure('issues list title', i.dealId, noTitle);
+          return incompleteIssuesList(noTitle, points.some((_, k) => !sorted.has(k) && !untitled.has(k)));
+        }
       } catch (e) { return failure(e, UNREAD_REPLY); }
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });
     },

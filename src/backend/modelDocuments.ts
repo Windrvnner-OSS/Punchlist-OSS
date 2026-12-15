@@ -97,8 +97,31 @@ async function sheetText(convert: Converter, file: DocumentFile): Promise<string
   return workbookPageText(page.value);
 }
 
-/** Send the original PDF or text, and convert a spreadsheet to text. North sends spreadsheets as files instead. */
+/** The error code of a refusal for size (see `withinFileLimit`). */
+const OVERSIZE = 'oversize';
+export const isOversize = (e: unknown) => (e as { code?: string } | null)?.code === OVERSIZE;
+
+/**
+ * Decision (docs/decisions.md, limits.fileMB): what is about to be sent over the configured size is refused, judged
+ * on the prepared bytes (a spreadsheet by its text). The code `oversize` tells the store keeper that this is not a
+ * service rejection, so the document is never counted as a failed send or labelled unreadable.
+ */
+export function withinFileLimit<T extends { bytes: Uint8Array }>(name: string, prepared: T): T {
+  const allowedBytes = control.limits.fileMB * 1024 * 1024;
+  if (prepared.bytes.length <= allowedBytes) return prepared;
+  const message = `${name} is ${prepared.bytes.length} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
+    + ' (limits.fileMB); it was not sent';
+  throw Object.assign(new Error(message), { code: OVERSIZE });
+}
+
+/** Send the original PDF or text, and convert a spreadsheet to text, within the configured size. */
 export async function storable(
+  file: DocumentFile, convert?: Converter,
+): Promise<{ bytes: Uint8Array; type: string }> {
+  return withinFileLimit(file.name, await prepared(file, convert));
+}
+
+async function prepared(
   file: DocumentFile, convert?: Converter,
 ): Promise<{ bytes: Uint8Array; type: string }> {
   // Identify a PDF from its bytes (%PDF), not the spelling of the name.

@@ -85,8 +85,8 @@ The flat array `["A",{"cite":1}]` is two body items, not one paragraph, and a st
 `questions <number-or-id>` shows the earlier ready draft under “Earlier draft” when a question is redrafted.
 The section includes the full text and its own sources. JSON puts it in `draft.earlier` and keeps the citation
 pieces and sources of each draft and the response. Typed responses are plain text. Q&A log exports and workbook
-cells omit attached citations and retain literal brackets. An update to a CSV Q&A log is saved as a new .xlsx beside
-the CSV, which stays as it was; `log` then shows the workbook, and the CSV is no longer read or updated.
+cells omit attached citations and retain literal brackets. An update to a CSV, .xls or .xlsb Q&A log is saved as a new .xlsx
+beside it, which stays as it was; `log` then shows the workbook, and the original is no longer read or updated.
 
 An action that needs approval first describes what would change and returns a receipt. A separate
 `--approve <receipt>` call approves it. Deleting a deal also requires typing the deal name exactly. An approval
@@ -112,9 +112,11 @@ also return the new record's permanent `id`. `add questions` returns its assigne
 To log a question from a chat answer, use `add questions --answer-origin <message-id>` with the question text,
 including any edits. Use the reply's `messageId` from `ask` or the answer message's `id` from `chats`.
 
-When `add deals` finds a likely duplicate, its confirmation lists that deal and an `Impact:` line (also `impact` in
-JSON) with `twin`: `counterparty`, `createdAt`, `technology`, `newTechnology`, `documentsMatched` and
-`documentsInNewFolders`. The count is the data-room documents paired by name and size (see decisions).
+When `add deals` finds a likely duplicate, its confirmation lists that deal and labelled lines for its counterparty,
+structure, sector, technology and creation timestamp beside the new deal's, and how many of the existing data room's
+documents the new folders hold by name and size. `impact.twin` in JSON carries every value: `counterparty`,
+`newCounterparty`, `createdAt`, `structure`, `newStructure`, `sector`, `newSector`, `technology`, `newTechnology`,
+`documentsMatched`, `documentsInExistingRoom` and `documentsInNewFolders`.
 
 ### Kept text and notices
 
@@ -153,6 +155,11 @@ A firm holds many checklist lists: one General list, and one list for each struc
 `import items` and `export items` work on one list, chosen by `--layer` and, outside General, `--name`. A deal can
 get items from the General list and from one matching list in each other layer, so from up to four lists. `edit deals`
 sets the matching names with `--product`, `--sector` and `--technology`.
+
+In a checklist preview, `rewords` shows the full ordered `parts` of a proposed split at the original zero-based
+item position. Take a proposed split with `--use-reword <position>`. `--remove` leaves out the whole source row.
+Both options use positions from the unexpanded preview. `useReword` lists saved proposals, which are taken again
+on re-import when the source row matches.
 
 If a checklist review request throws, the preview reports the first thrown failure. The review waits for the other
 requests and records their failures in the failure log.
@@ -230,13 +237,19 @@ that finds documents pays it again), `retrying` (the service is away; each folde
 - `check new` runs the first pass by itself: it checks the new and changed documents against the checklist and the
   findings without judging every item again. `check` still checks everything.
 
-`check` checks the whole deal and returns the summary and `standing`, with every row from the deal's checklist read.
-A check that fails or is stopped returns no `standing`.
-If the rows cannot be read after a check finishes, `check` returns the read failure, as it does for chosen items.
+`check` checks the whole deal. On success it returns the summary and `standing`, with every row from the deal's
+checklist. If no PC has read a folder it could not open, or any items or findings remain unchecked, `check` reports
+“Not complete” and exits 1. The failure includes the summary as `summary`, `standing`, `unreadFolders` with folder IDs
+and paths, and `unchecked` item and finding counts. The work already recorded stays available. If the rows cannot be
+read as well, the failure still reports what was left out and carries the read failure as its cause.
+A stopped check returns `standing` when the rows can be read. If the rows cannot be read after a round finishes,
+`check` returns the read failure, as it does for chosen items.
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. Nothing else changes: other items, the date of the last check and the offer to check in depth stay as they
-were. The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
+were. The result gives the summary and `standing`, the rows of the chosen items. If any chosen item stays
+unchecked, the recheck reports “Not complete” and exits 1 in the same shape, with `standing` limited to the chosen
+items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
 
 The check summary keeps three counts apart. `checklistItems` is every item on the checklist. `itemsInRound` and

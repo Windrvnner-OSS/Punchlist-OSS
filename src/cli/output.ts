@@ -24,9 +24,21 @@ const FIXES: Record<string, string> = {
   canceled: 'Run `punchlist login` again when you are ready.',
 };
 
+const INCOMPLETE_FOLDERS =
+  'Give this PC access to the folder or use a PC that can open it, then run `punchlist check` again.';
+const INCOMPLETE_UNCHECKED =
+  'Run the same check again; `punchlist check` goes over the whole deal.';
+
+/** Decision: the advice for an incomplete check fits what was left out: folders no PC could open, or unchecked work. */
+function incompleteFix(error: Failure): string {
+  const folders = 'unreadFolders' in error && error.unreadFolders?.length;
+  return folders ? INCOMPLETE_FOLDERS : INCOMPLETE_UNCHECKED;
+}
+
 function fixFor(error: Failure, command: string): string {
   const reason = 'reason' in error ? error.reason : undefined;
   const help = command === '' ? 'punchlist --help' : `punchlist ${command} --help`;
+  if (reason === 'incomplete') return incompleteFix(error);
   return (reason && FIXES[reason]) || FIXES[error.kind] || `Check the arguments with \`${help}\`.`;
 }
 
