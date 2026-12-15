@@ -17,8 +17,14 @@ const FOLDERS = [{ path: 'C:\\Deals\\Proseware\\VDR export', label: 'Data room',
 const POLL_WAIT = FOLDER_CHECK.poll;
 const INDEX_POLL_WAIT = { ...INDEX_POLL };
 
-beforeEach(() => { FOLDER_CHECK.poll = 5; INDEX_POLL.running = 5; });
-afterEach(() => { FOLDER_CHECK.poll = POLL_WAIT; Object.assign(INDEX_POLL, INDEX_POLL_WAIT); });
+beforeEach(() => {
+  FOLDER_CHECK.poll = 5;
+  INDEX_POLL.running = 5;
+});
+afterEach(() => {
+  FOLDER_CHECK.poll = POLL_WAIT;
+  Object.assign(INDEX_POLL, INDEX_POLL_WAIT);
+});
 
 async function readyDeal(freshenWith?: Freshen, { settleFirstIndex = true } = {}) {
   const made = make();
