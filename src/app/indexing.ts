@@ -13,7 +13,7 @@ import type { Plan } from './command';
 import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
-import { chooseAutoRun, endFirstIndex, oweAfterFirstIndex } from './autoRun';
+import { chooseAutoRun, endFirstIndex, oweAfterFirstIndex, payOwed } from './autoRun';
 import { windowsPath } from '../domain/sheets';
 import { handledFiles, type Deal, type Folder } from '../domain/model';
 import type { State } from './state';
@@ -206,6 +206,8 @@ async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[]
   if (!result.ok) return false;
   if (firstIndex) endFirstIndex(store, dealId);
   store.setIndexing(dealId, undefined);
+  // the deal is ready now: what the end owes can be paid
+  if (firstIndex) payOwed(store, dealId);
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return true;
 }

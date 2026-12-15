@@ -293,6 +293,7 @@
   "tests/host/chatgptHostSignIn.test.ts",
   "tests/host/chatgptSavedSignIn.test.ts",
   "tests/host/cliProof.test.ts",
+  "tests/host/cliProofAutoRun.test.ts",
   "tests/host/cliProofChat.test.ts",
   "tests/host/cliProofCrash.test.ts",
   "tests/host/cliProofDeal.test.ts",

@@ -1,10 +1,11 @@
 // @vitest-environment node
 // What each way a deal's documents get indexed owes afterwards: the first index, a scan, and the folder watch (#1739).
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { whenIndexed } from './indexingTestCompletion';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { editRecord, readRecord } from '../../src/app/autoRun';
+import { watchAutoRun } from '../../src/app/autoRunTick';
 import { freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { ok } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
@@ -100,5 +101,26 @@ describe('what the first index owes', () => {
   it('owes at once when its end is recorded', async () => {
     const made = await readyDeal(undefined, { settleFirstIndex: false });
     expect(readRecord(made.store, made.dealId).owed).toBe('now');
+  });
+});
+
+describe('the first index pays once its end is saved', () => {
+  it('looks up and checks as soon as the deal is ready, not at the next round', async () => {
+    const calls: string[] = [];
+    const made = make({
+      ai: {
+        keyInformation: async () => { calls.push('lookup'); return ok({ sent: 1, parties: [], details: '' }); },
+        firstPass: async () => {
+          calls.push('pass');
+          return ok({ written: [], gaps: [], unsettled: [], marked: [] });
+        },
+        checklist: async () => ok([{ id: 'i_1', text: 'An item' } as never]),
+      },
+      docs: { list: async () => ok([{ docId: 'doc_1', name: 'a.pdf', folder: '' }]) },
+    });
+    await made.store.boot();
+    watchAutoRun(made.store);
+    await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: FOLDERS, indexHere: true });
+    await vi.waitFor(() => expect(calls).toEqual(['lookup', 'pass']), { timeout: 10_000 });
   });
 });
