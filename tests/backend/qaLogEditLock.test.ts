@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  busyLogSave, type EditLockOptions, editLocks, heldClaimFor, whoHasOpen, workbookKey,
+  busyLogSave, editLockIdentity, type EditLockOptions, editLocks, heldClaimFor, whoHasOpen, workbookKey,
 } from '../../src/backend/qaLogEditLock';
 import { excelOwnerBytes, nativeOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
 
@@ -411,5 +412,33 @@ describe('a leftover is ours only with every field present', () => {
     expect(editLocks(options({ profile: '' })).acquire(folder, 'log.csv').status).toBe('busy');
     expect(editLocks(options()).acquire(folder, 'log.csv').status).toBe('busy');
     expect(fs.readFileSync(nativeSidecar('log.csv'), 'utf8')).toBe(',me,pc1;');
+  });
+});
+
+describe('the identity of one install', () => {
+  const localFolder = (name: string) => {
+    const at = path.join(root, name);
+    fs.mkdirSync(at);
+    return at;
+  };
+  const crashedIn = (identity: EditLockOptions) => heldClaim(editLocks(identity), 'log.xlsx');
+
+  it('adopts its own leftover through an alias of its local folder', () => {
+    const local = localFolder('local');
+    fs.symlinkSync(local, path.join(root, 'alias'));
+    crashedIn(editLockIdentity(local));
+    expect(editLocks(editLockIdentity(path.join(root, 'alias'))).acquire(folder, 'log.xlsx').status).toBe('held');
+  });
+
+  it('never adopts the lock of a runtime with another local folder', () => {
+    crashedIn(editLockIdentity(localFolder('first')));
+    expect(editLocks(editLockIdentity(localFolder('second'))).acquire(folder, 'log.xlsx').status).toBe('busy');
+    expect(names()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
+  });
+
+  it('keys the profile without case on Windows only', () => {
+    const local = localFolder('Local');
+    expect(editLockIdentity(local, 'win32').profile).toBe(pathToFileURL(fs.realpathSync(local)).href.toLowerCase());
+    expect(editLockIdentity(local, 'linux').profile).toBe(pathToFileURL(fs.realpathSync(local)).href);
   });
 });

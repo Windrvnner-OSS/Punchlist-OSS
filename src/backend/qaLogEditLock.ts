@@ -1,7 +1,10 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { hostPathCaseKey } from './hostPath';
 import type { LogLater } from '../ports/qaLogs';
 import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
@@ -37,6 +40,16 @@ export interface EditLocks {
   active(folder: string, file: string): EditClaim | undefined;
   /** Stop admitting acquisitions and resolve once every held claim is released. */
   stop(): Promise<void>;
+}
+
+/**
+ * #2451: This install's lock identity: the system user, the host name and, as LibreOffice's user-installation URL,
+ * the file URL of the app's real local folder, keyed by the case rule of installIdentity (src/host/ownership.ts) so an
+ * alias of one install is still that install.
+ */
+export function editLockIdentity(localPath: string, platform: NodeJS.Platform = process.platform): EditLockOptions {
+  const profile = hostPathCaseKey(pathToFileURL(fs.realpathSync(localPath)).href, platform);
+  return { user: os.userInfo().username, host: os.hostname(), profile };
 }
 
 /** An owner file may be a few hundred bytes. Read no more than this of it. */

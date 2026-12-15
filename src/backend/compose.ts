@@ -7,11 +7,9 @@
  * One install id is used throughout: the repository's, kept in the PC's local folder (install.json).
  */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { resultValue } from '../domain/result';
-import { editLocks } from './qaLogEditLock';
+import { editLockIdentity, editLocks } from './qaLogEditLock';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { familyLinksReader } from './searchMemo';
@@ -199,11 +197,7 @@ export function composeBackend(o: BackendOptions): Backend {
   void sweepAtStart({ ...o, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
-  const locks = editLocks({
-    user: os.userInfo().username,
-    host: os.hostname(),
-    profile: pathToFileURL(o.localPath).href,
-  });
+  const locks = editLocks(editLockIdentity(o.localPath));
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: docs.trimModelStore,
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
