@@ -684,7 +684,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   with its default and least there (a most only for a percentage, a file name length, or a time: a timer holds
   at most 2,147,483,647 ms): batches (`limits.workbookCells`, `limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
-  `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`modelAtOnce`);
+  `arrivals`, `sortPaths`, `unzippedMB`, `fileMB`) and parallel work (`modelAtOnce`);
   retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
@@ -715,6 +715,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MiB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
+- Decision: The control-file guard refuses documents over `limits.fileMB` (default 50 MiB, at least 1) before sending.
+  Each attempted send reports the size and limit, with no unreadable label or record of missing text.
 - The app keeps about `limits.storedFiles` of its own files per person, a control-file setting (default 500, at
   least 10), in the model service's file store and never touches other files. The store may briefly hold more while
   a lost file is put back.
