@@ -67,7 +67,8 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
       service: northService({
         address: o.address || m.address, fetch: o.fetch, token: o.token,
         models: tiers,
-        hostedTools: c.north.hostedTools, convert: o.convert, timeoutMs: c.timings.modelCall,
+        hostedTools: c.north.hostedTools, thinking: northThinking(c.north),
+        convert: o.convert, timeoutMs: c.timings.modelCall,
       }),
     };
   }
@@ -91,6 +92,12 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
   // the stand-in names nobody, so the person shown is the PC's signed-in user (no guessed identities)
   return { service: new StandInService(() => '', '') };
 }
+
+/** North's thinking settings as the service takes them: blank and 0 mean none */
+const northThinking = (north: Control['north']) => ({
+  ...(north.thinking ? { type: north.thinking } : {}),
+  ...(north.thinkingTokenBudget ? { tokenBudget: north.thinkingTokenBudget } : {}),
+});
 
 function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control) {
   if (!o.token) throw new Error('The model service needs a sign-in token holder');

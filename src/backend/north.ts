@@ -56,6 +56,8 @@ interface NorthOptions {
   models: { fast: string; standard: string; thorough: string };
   /** North's own tools (`north_tool`) sent with the chat agent's function tools (control: north.hostedTools) */
   hostedTools?: string[];
+  /** the Chat request's `thinking` (ReasoningOptions in North's OpenAPI): the mode and the thinking token budget */
+  thinking?: { type?: 'enabled' | 'disabled'; tokenBudget?: number };
   /** LibreOffice, for reading a spreadsheet as text */
   convert?: Converter;
   /** for tests: stands in for the network */
@@ -96,6 +98,14 @@ async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert
 }
 
 /** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
+/** the Chat request's `thinking`, with only the parts that are set; nothing when neither is */
+function thinkingField(thinking: NorthOptions['thinking']): { thinking?: Record<string, unknown> } {
+  const type = thinking?.type;
+  const budget = thinking?.tokenBudget;
+  if (!type && !budget) return {};
+  return { thinking: { ...(type ? { type } : {}), ...(budget ? { token_budget: budget } : {}) } };
+}
+
 function requestInit(
   o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit,
 ) {
@@ -344,6 +354,7 @@ export function northService(o: NorthOptions): NorthService {
         // the reference: `visibility: "hidden"` is for background interactions, kept out of the person's chat history
         ...(input.conversation ? { conversation: { id: input.conversation } } : { visibility: 'hidden' }),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
+        ...thinkingField(o.thinking),
       }), { continuation: !!input.conversation, model, sentWith: (token) => { sentToken = token; } });
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;

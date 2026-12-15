@@ -116,7 +116,7 @@ const effortSetting = (tier: string) => text(
   '',
   `Reasoning effort for the ${tier} model, like low, medium or high, as the service names it. Blank sends none. ` +
     'Used by direct Claude and Bedrock (output_config.effort), OpenAI-compatible servers, a gateway, Azure ' +
-    'OpenAI and a ChatGPT account. Not used by North or Vertex AI.',
+    'OpenAI and a ChatGPT account. Not used by Vertex AI; North has north.thinking.',
   0, 20, (value) => !value || /^[a-z]+$/.test(value) ? null : 'must be lower-case letters, like medium',
 );
 
@@ -198,6 +198,18 @@ const SPEC = {
     ),
   },
   north: {
+    thinking: choice<'' | 'enabled' | 'disabled'>(
+      '',
+      "Whether North's models think before they answer: 'enabled' or 'disabled', the `thinking.type` of North's Chat " +
+        'request. Blank sends none, and North applies its own default (on for models that support it).',
+      ['', 'enabled', 'disabled'],
+    ),
+    thinkingTokenBudget: count(
+      0,
+      "The most tokens North's model may spend thinking, the `thinking.token_budget` of North's Chat request. " +
+        '0 sends none.',
+      0,
+    ),
     hostedTools: words([],
       "North's own tools, by their registry names, sent with the chat agent's tools in native " +
       "mode: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
