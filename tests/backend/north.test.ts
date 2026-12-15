@@ -43,9 +43,9 @@ async function setUp(o: Parameters<typeof northStandIn>[0] = {}, token = 'good-t
 }
 
 describe('who and which models', () => {
-  it('whoami names the person North has signed in, and every call carries the bearer token under /api', async () => {
+  it('whoami returns the email North sends, unchanged, and every call carries the bearer token', async () => {
     const { north, svc } = await setUp();
-    expect(await svc.whoami()).toEqual({ name: 'jdoe' });
+    expect(await svc.whoami()).toEqual({ name: 'jdoe@example.com' });
     expect(north.seen[0]).toMatchObject({ method: 'GET', path: '/v1/users/me', auth: 'Bearer good-token' });
   });
   it('models: every page of /v2/models, by name, with the tiers from the control file', async () => {

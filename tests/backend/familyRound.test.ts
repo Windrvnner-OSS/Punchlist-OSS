@@ -255,7 +255,7 @@ it('retains the checked family when its latest version goes and rechecks the sha
     { docId: 'a', path: 'Jan/Agreement.pdf' }, { docId: 'b', path: 'Feb/Agreement.pdf', gone: true },
   ], [], after.families);
   expect(shown[0].drafts.map(({ docId }) => docId)).toEqual(['a', 'b']);
-  expect(shown[0].latestVersionId).toBeUndefined();
+  expect(shown[0]).toMatchObject({ latestVersionId: 'a', missingLatestVersionId: 'b' });
 });
 
 it('preserves a checked latest after all copies of that revision depart', async () => {

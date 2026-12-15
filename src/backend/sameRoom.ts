@@ -13,8 +13,8 @@
  */
 import type { DocRecord } from './documents';
 import { ATTACHED } from './roomPath';
-import type { RoomMatch } from '../ports';
-export type { RoomMatch };
+import type { RoomMatch, RoomOverlap } from '../ports';
+export type { RoomMatch, RoomOverlap };
 
 /** a new folder's file: `room` is its path from the folder's own name, as `roomPath` gives a document's */
 interface RoomFile { room: string; size: number }
@@ -106,4 +106,13 @@ export function sameRoomAs<T extends RoomFile>(
     if (rest.length !== own.length - 1) return null;
   }
   return { dealId, files: files.length, matched: matched.length };
+}
+
+/**
+ * How many of the deal's data-room documents have a file of the same name and size among `files`: the pairing of
+ * `sameRoomAs` without its content check, for a deal that is already a likely duplicate (it never makes one).
+ */
+export function roomOverlap<T extends RoomFile>(dealId: string, files: T[], recs: DocRecord[]): RoomOverlap {
+  const own = recs.filter((rec) => !onlyAttached(rec));
+  return { dealId, files: files.length, matched: matchesIn(files, own).length, documents: own.length };
 }

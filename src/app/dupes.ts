@@ -1,6 +1,6 @@
 import type { Deal } from '../domain/model';
 import { namesMatch } from '../domain/names';
-import type { RoomMatch } from '../ports';
+import type { RoomMatch, RoomOverlap } from '../ports';
 import type { State } from './state';
 import { cleanName, withProject } from './commands/deals';
 
@@ -13,23 +13,35 @@ import { cleanName, withProject } from './commands/deals';
  * when it is that deal's data room, the data room check finds it. The likeliest deal comes back, with what was found,
  * for the person to choose; nothing is ever refused.
  */
-interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
+export interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
 
-export function twinSimilarities(twin: Twin, wanted: { technology?: string }): {
-  counterparty: string;
-  createdAt: string;
-  technology: string;
-  newTechnology: string;
-  documentsMatched: number | null;
-  documentsInNewFolders: number | null;
-} {
+/** a complete room match is an overlap of every document it counts */
+const roomAsOverlap = (room: RoomMatch): RoomOverlap => ({ ...room, documents: room.matched });
+
+/**
+ * What the duplicate prompt shows: the existing deal's stored details beside the new deal's, and how many of the
+ * existing data room's documents the new folders hold. `overlap` is that count when the twin was not found by its data
+ * room; `documentsMatched` is null when no folders were compared (#1739).
+ */
+export function twinSimilarities(
+  twin: Twin,
+  wanted: { counterparty?: string; product?: string; sector?: string; technology?: string },
+  overlap?: RoomOverlap,
+) {
+  const compared = twin.room ? roomAsOverlap(twin.room) : overlap?.dealId === twin.deal.id ? overlap : undefined;
   return {
     counterparty: twin.deal.counterparty,
+    newCounterparty: wanted.counterparty ?? '',
     createdAt: twin.deal.createdAt,
+    structure: twin.deal.product,
+    newStructure: wanted.product ?? '',
+    sector: twin.deal.sector,
+    newSector: wanted.sector ?? '',
     technology: twin.deal.technology,
     newTechnology: wanted.technology ?? '',
-    documentsMatched: twin.room?.matched ?? null,
-    documentsInNewFolders: twin.room?.files ?? null,
+    documentsMatched: compared?.matched ?? null,
+    documentsInExistingRoom: compared?.documents ?? null,
+    documentsInNewFolders: compared?.files ?? null,
   };
 }
 
@@ -45,7 +57,9 @@ export function likelyTwin(
     const named = !!counterparty && namesMatch(deal.name, name) && namesMatch(deal.counterparty, counterparty);
     return { deal, ...(r ? { room: r } : {}), named, score: (r ? 2 : 0) + (named ? 1 : 0) };
   }).filter((t) => t.score > 0)
-    .sort((a, b) => b.score - a.score || (b.room?.matched ?? 0) - (a.room?.matched ?? 0) || b.deal.createdAt.localeCompare(a.deal.createdAt));
+    .sort((a, b) => b.score - a.score
+      || (b.room?.matched ?? 0) - (a.room?.matched ?? 0)
+      || b.deal.createdAt.localeCompare(a.deal.createdAt));
   if (!found.length) return null;
   const { score: _score, ...twin } = found[0];
   return twin;

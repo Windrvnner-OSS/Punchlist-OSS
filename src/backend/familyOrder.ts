@@ -70,32 +70,107 @@ function weakOrders(left: Evidence, right: Evidence) {
   return orders.filter((order) => order !== 0);
 }
 
+export type VersionOrder = readonly (readonly [older: string, newer: string])[];
 type Links = Map<string, Set<string>>;
-function reaches(links: Links, start: string, target: string): boolean {
+
+function* reachable(links: Links, starts: Iterable<string>): Generator<string> {
   const seen = new Set<string>();
-  const next = [start];
+  const next = [...starts];
   while (next.length) {
     const id = next.pop()!;
-    if (id === target) return true;
     if (seen.has(id)) continue;
     seen.add(id);
-    next.push(...links.get(id) ?? []);
+    yield id;
+    for (const newer of links.get(id) ?? []) next.push(newer);
+  }
+}
+
+function reaches(links: Links, start: string, target: string): boolean {
+  for (const id of reachable(links, [start])) {
+    if (id === target) return true;
   }
   return false;
+}
+
+function linkVersions(links: Links, older: string, newer: string) {
+  const after = links.get(older) ?? new Set<string>();
+  after.add(newer);
+  links.set(older, after);
 }
 
 function addOrder(links: Links, left: string, right: string, order: Order): boolean {
   const [older, newer] = order < 0 ? [left, right] : [right, left];
   if (reaches(links, newer, older)) return false;
-  const after = links.get(older) ?? new Set<string>();
-  after.add(newer);
-  links.set(older, after);
+  linkVersions(links, older, newer);
   return true;
+}
+
+function versionLinks(order: VersionOrder): Links {
+  const links: Links = new Map();
+  for (const [older, newer] of order) linkVersions(links, older, newer);
+  return links;
+}
+
+/** #1801: A cycle prevents its versions from reaching zero remaining predecessors. */
+function topologicalVersions(links: Links): string[] | undefined {
+  const predecessors = new Map<string, number>();
+  for (const [older, successors] of links) {
+    if (!predecessors.has(older)) predecessors.set(older, 0);
+    for (const newer of successors) predecessors.set(newer, (predecessors.get(newer) ?? 0) + 1);
+  }
+  const sorted = [...predecessors.keys()].filter((id) => predecessors.get(id) === 0);
+  for (const older of sorted) {
+    for (const newer of links.get(older) ?? []) {
+      const remaining = predecessors.get(newer)! - 1;
+      predecessors.set(newer, remaining);
+      if (remaining === 0) sorted.push(newer);
+    }
+  }
+  if (sorted.length === predecessors.size) return sorted;
+}
+
+export function hasOrderCycle(order: VersionOrder): boolean {
+  return topologicalVersions(versionLinks(order)) === undefined;
+}
+
+function directSuccessors(
+  successors: Set<string>, ranks: ReadonlyMap<string, number>, links: Links, reachSets: Links,
+): Set<string> {
+  const sorted = [...successors].sort((left, right) => ranks.get(left)! - ranks.get(right)!);
+  const kept = new Set<string>();
+  const covered = new Set<string>();
+  for (const [index, newer] of sorted.entries()) {
+    if (covered.has(newer)) continue;
+    kept.add(newer);
+    if (index === sorted.length - 1) break;
+    const descendants = reachSets.get(newer) ?? new Set(reachable(links, links.get(newer) ?? []));
+    reachSets.set(newer, descendants);
+    for (const descendant of descendants) covered.add(descendant);
+  }
+  return kept;
+}
+
+/** Orders with the same reachability have the same sorted transitive reduction. */
+export function orderReduction(order: VersionOrder = []): VersionOrder {
+  const links = versionLinks(order);
+  const sorted = topologicalVersions(links);
+  if (!sorted) throw new Error('Version order contains a cycle');
+  const ranks = new Map(sorted.map((id, index) => [id, index]));
+  const reachSets: Links = new Map();
+  // Reduce downstream edges first so reachability walks only direct edges.
+  for (const older of sorted.reverse()) {
+    const successors = links.get(older);
+    if (successors && successors.size > 1) {
+      links.set(older, directSuccessors(successors, ranks, links, reachSets));
+    }
+  }
+  return [...links.keys()].sort().flatMap((older) =>
+    [...links.get(older)!].sort().map((newer) => [older, newer] as const));
 }
 
 export function familyOrder(
   versions: readonly (readonly string[])[], witnesses: readonly Witness[], byId: ReadonlyMap<string, Evidence>,
-): { conflict: boolean; latest?: string } {
+): { conflict: boolean; latest?: string; order?: VersionOrder } {
   const versionOf = new Map(versions.flatMap((ids) => ids.map((id) => [id, ids[0]] as const)));
   const edges = new Map<string, { left: string; right: string; strong: Set<Order>; weak: Set<Order> }>();
   for (const witness of witnesses) {
@@ -122,14 +197,39 @@ export function familyOrder(
   const withWeak: Links = new Map([...links].map(([id, after]) => [id, new Set(after)]));
   for (const { left, right, strong, weak } of edges.values()) {
     if (!strong.size && weak.size === 1 && !addOrder(withWeak, left, right, weak.values().next().value!)) {
-      return { conflict: false, latest: newest(versions, byId, links) };
+      return orderedFamily(versions, byId, links);
     }
   }
-  return { conflict: false, latest: newest(versions, byId, withWeak) };
+  return orderedFamily(versions, byId, withWeak);
 }
 
-function newest(versions: readonly (readonly string[])[], byId: ReadonlyMap<string, Evidence>, links: Links) {
+function orderedFamily(versions: readonly (readonly string[])[], byId: ReadonlyMap<string, Evidence>, links: Links) {
+  const edges = [...links].flatMap(([older, after]) => [...after].map((newer) => [older, newer] as const));
+  const order = orderReduction(edges);
+  return { conflict: false, latest: newest(versions, byId, order), order };
+}
+
+function newest(versions: readonly (readonly string[])[], byId: ReadonlyMap<string, Evidence>, order: VersionOrder) {
   const present = versions.filter((ids) => ids.some((id) => !byId.get(id)?.gone)).map((ids) => ids[0]);
-  const newest = present.filter((id) => present.every((prior) => prior === id || reaches(links, prior, id)));
+  return newestAmong(present, order);
+}
+
+/** #1801: A live version is ruled out if it precedes another live version, even through gone versions. */
+export function newestAmong(versionIds: readonly string[], order: VersionOrder = []): string | undefined {
+  const before = new Map<string, string[]>();
+  for (const [older, newer] of order) {
+    const predecessors = before.get(newer) ?? [];
+    predecessors.push(older);
+    before.set(newer, predecessors);
+  }
+  const earlier = new Set<string>();
+  const pending = versionIds.flatMap((id) => before.get(id) ?? []);
+  while (pending.length) {
+    const id = pending.pop()!;
+    if (earlier.has(id)) continue;
+    earlier.add(id);
+    for (const predecessor of before.get(id) ?? []) pending.push(predecessor);
+  }
+  const newest = versionIds.filter((id) => !earlier.has(id));
   if (newest.length === 1) return newest[0];
 }

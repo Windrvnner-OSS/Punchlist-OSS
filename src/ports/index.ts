@@ -313,8 +313,9 @@ export interface DealProgress {
  */
 /**
  * Another PC working on a deal, as the person is told of it: the person signed in at it (`who`, as the model service's
- * whoami gives it, such as "jdoe") and the PC's own name (`pc`, its device id). `same` says another PC in the check,
- * this one included, has the same person name, so the device id is needed to tell them apart.
+ * whoami gives it, such as
+ * "jdoe@example.com") and the PC's own name (`pc`, its device id). `same` says another PC in the check, this one
+ * included, has the same person name, so the device id is needed to tell them apart.
  */
 export interface Someone { who?: string; pc: string; same: boolean }
 export interface CheckState {
@@ -451,12 +452,19 @@ export interface DocumentService {
    * name and size, confirmed by fingerprinting a few. Best first; empty when none. Asked before a new deal is created.
    */
   sameRoom?(paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>>;
+  /** How many of one deal's data-room documents these folders hold, by name and size. Asked once a twin is chosen. */
+  roomOverlap?(paths: string[], dealId: string): Promise<Result<RoomOverlap>>;
 }
 export interface FolderPlace { dealId: string; folder: string; local: string }
 /** `tops` holds every folder to locate: those missing and those that read as empty (`empty`), which are there with nothing in them */
 export interface FolderSearch { placed: number; missing: number; tops: { top: string; folders: { dealId: string; folder: string }[] }[]; empty?: { dealId: string; folder: string }[] }
 /** a deal holding the same data room: `matched` of the new folders' `files` */
 export interface RoomMatch { dealId: string; files: number; matched: number }
+/**
+ * How much of one deal's data room the new folders hold, whole or not: `matched` of the deal's `documents` have a file
+ * of the same name and size among the folders' `files`. Documents kept only as in-app attachments are not counted.
+ */
+export interface RoomOverlap { dealId: string; files: number; matched: number; documents: number }
 export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }

@@ -124,9 +124,9 @@ it('shares one grouping per deal across both reads and rebuilds once per edit', 
   const final = await read(docs, 'd1');
   expect(final.drafts[1]).toMatchObject({ doc: renamed.name, gone: true });
   expect(initial.drafts[0].current).toBe(true);
-  expect(final.drafts[0].current).toBe(false);
+  expect(final.drafts[0].current).toBe(true);
   expect(initial.families.families[0].drafts[0].current).toBe(true);
-  expect(final.families.families[0].drafts[0].current).toBe(false);
+  expect(final.families.families[0].drafts[0].current).toBe(true);
 });
 
 it('groups the retained records automatically with null links or no link reader', async () => {
