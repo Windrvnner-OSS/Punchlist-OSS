@@ -7,7 +7,7 @@ import { needsFileProperties } from './fileProperties';
 import { ATTACHED } from './roomPath';
 import type { WordIndex } from './wordIndex';
 
-type WordCoverage = Pick<WordIndex, 'built' | 'has'>;
+type WordCoverage = Pick<WordIndex, 'has'>;
 
 /** An unchanged listing still needs a run if the word index is missing an entry (#1023). */
 export function wordsIndexed(
@@ -15,7 +15,6 @@ export function wordsIndexed(
   hashes: Record<string, { hash: string }>,
 ): boolean {
   if (!index) return true;
-  if (!index.built(dealId)) return false;
   return files.every((file) => {
     if (!file.size || file.unreadable) return true;
     const saved = hashes[file.abs];

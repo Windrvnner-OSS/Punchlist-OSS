@@ -1489,19 +1489,21 @@ export function nodeDocuments(o: DocumentsOptions) {
   async function lookAgain(dealId: string): Promise<Result<'same' | 'running' | 'unknown'>> {
     const kept = stoppedAt[dealId] ?? {};
     if (busy(dealId)) return ok('running');
+    // Refresh once before checking attachment and folder coverage (#2466).
+    const wordsBuilt = o.index?.built(dealId) ?? true;
     const attachedUnread = attachmentNeedsRead(o.index, dealId, attachments, () => records(dealId).values(),
       (place, hash) => matchingPlace(dealId, place, hash) !== null);
     if (!o.meaning && !o.index && !Object.keys(kept).length && !attachedUnread) return ok('unknown');
     const pass = meaning.beginPass(dealId);
     try {
-      return await recheckRoom(dealId, kept, attachedUnread, pass);
+      return await recheckRoom(dealId, kept, attachedUnread, pass, wordsBuilt);
     } finally {
       await meaning.endPass(pass);
     }
   }
 
   async function recheckRoom(
-    dealId: string, kept: Record<string, SavedFolder>, attachedUnread: boolean, pass: number,
+    dealId: string, kept: Record<string, SavedFolder>, attachedUnread: boolean, pass: number, wordsBuilt: boolean,
   ): Promise<Result<'same' | 'running' | 'unknown'>> {
     const on = new Set(await readDocumentAccessAsync('Listing the deal folders', () => o.folders(dealId)));
     const check = await meaning.recheck(dealId, on, !!Object.keys(kept).length, pass);
@@ -1529,7 +1531,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       const unchanged = printed[dealId]?.[p] === listingPrint(files)
         && allSighted(both(dealId), o.installId, p, files, prints.get)
         && sameList([...mine].sort(), [...(had?.shut ?? [])].sort()) && sameList(opened, [...vouched].sort());
-      if (f.finished && unchanged && !check.missing.has(p) && wordsIndexed(o.index, dealId, files, prints.all())) {
+      if (f.finished && unchanged && !check.missing.has(p) && wordsBuilt
+        && wordsIndexed(o.index, dealId, files, prints.all())) {
         check.listed(p, files, closed);
         noteUnchangedRead(dealId, p, mine, opened);
         continue;
@@ -1751,8 +1754,6 @@ export function nodeDocuments(o: DocumentsOptions) {
       const was = looking.get(dealId); if (was) return was;
       // A look at an unchanged room is a pass too: sweep files that arrived for a purged deal (#2466).
       o.beforeIndex?.();
-      // Load what other PCs shared before judging whether this PC's word index is complete (#2466).
-      o.index?.built(dealId);
       const p = lookAgain(dealId).finally(() => looking.delete(dealId)); looking.set(dealId, p); return p;
     }),
     readSheet: safe(async (dealId, ref, options) => {

@@ -73,13 +73,15 @@ it('replays 2,000 documents on a second PC with identical scores and cached has 
   console.info(`Word journal: ${bytesPerLine} bytes/line; 2,000 has calls: ${elapsed.toFixed(2)} ms`);
 });
 
-it('refreshes a warm PC when a later delivery arrives', () => {
+it('sees a later delivery on the next score or built call', () => {
   const { a, b, roomPath } = fixture();
-  expect(b.built(deal)).toBe(false);
+  expect(b.has(deal, ids[199])).toBe(false);
   fill(a, roomPath, 200);
+  expect(b.has(deal, ids[199])).toBe(false);
   expect(b.score(deal, query, docs).get(ids[199])).toBeGreaterThan(0);
   expect(b.has(deal, ids[199])).toBe(true);
   a.add(deal, ids[200], countWords('Permit schedule.'));
+  expect(b.has(deal, ids[200])).toBe(false);
   expect(b.built(deal)).toBe(true);
   expect(b.has(deal, ids[200])).toBe(true);
 });
@@ -202,8 +204,8 @@ it.each([
 it('reads a peer journal again after a read failure that left its size and date unchanged', () => {
   const { a, b, sharedPath, roomPath } = fixture();
   installErrorNotes(() => {});
-  fill(a, roomPath, 10);
-  expect(b.has(deal, ids[9])).toBe(true);
+  fill(a, roomPath, 200);
+  expect(b.has(deal, ids[199])).toBe(true);
   const peerFile = path.join(sharedPath, 'words-peer-deal-1.jsonl');
   fs.writeFileSync(peerFile, peerRow(ids[300], [{ d: ids[300], t: 'permit', n: [1], p: ['permit:1'] }]) + '\n');
   const read = fs.readFileSync;
@@ -211,10 +213,13 @@ it('reads a peer journal again after a read failure that left its size and date 
     if (String(file).endsWith('words-peer-deal-1.jsonl')) throw Object.assign(new Error('denied'), { code: 'EACCES' });
     return (read as (...args: unknown[]) => unknown)(file, ...rest);
   }) as typeof fs.readFileSync);
-  expect(b.built(deal)).toBe(true);
-  expect(b.has(deal, ids[300])).toBe(false);
-  spy.mockRestore();
-  expect(b.built(deal)).toBe(true);
+  try {
+    expect(b.score(deal, query, docs).get(ids[300])).toBe(0);
+    expect(b.has(deal, ids[300])).toBe(false);
+  } finally {
+    spy.mockRestore();
+  }
+  expect(b.score(deal, query, docs).get(ids[300])).toBeGreaterThan(0);
   expect(b.has(deal, ids[300])).toBe(true);
 });
 

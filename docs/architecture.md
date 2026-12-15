@@ -688,6 +688,11 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   document in journal order. The word index (`wordIndex.ts`) ranks documents by name, path, title, and BM25 on
   their best pages, up to `limits.pagesCounted` (2 by default), without a page length penalty. A spreadsheet or
   a direct Word or PowerPoint read counts as one page.
+  An index pass, an unchanged-room check, a word search, or a check for a built word index revalidates the word
+  journal's file list and metadata at entry. Changed marks or an incomplete prior replay cause a rebuild of the word
+  view. Per-document coverage checks use the loaded view, so entries delivered during a pass can be picked up at the
+  next operation without listing the journal for each document.
+
   The direct Office reader indexes Word comments and PowerPoint comments and speaker notes in OOXML decks, including
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title

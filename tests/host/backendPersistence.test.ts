@@ -249,6 +249,77 @@ function writeRoom(root: string) {
   return room;
 }
 
+it.each(['freshen', 'index pass'] as const)('uses delivered words at the start of %s', async (operation) => {
+  const root = tmp();
+  const office = backendAt(root, 'office');
+  const laptop = backendAt(root, 'laptop');
+  const store = storeOn(office);
+  await store.boot();
+  const room = writeRoom(root);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [dealFolder(room)] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await storeOn(laptop).boot();
+  await indexRoom(office, dealId, room);
+  await indexRoom(laptop, dealId, room);
+
+  const shared = path.join(root, 'shared');
+  const journal = path.join(shared, `words-${office.installId}-${dealId}-1.jsonl`);
+  expect(searchFiles(shared)).toEqual([path.basename(journal)]);
+  fs.renameSync(journal, journal + '.offline');
+  fs.renameSync(room, room + '-offline');
+  expect(resultValue(await laptop.docs.freshen!(dealId))).toBe('same');
+  fs.renameSync(room + '-offline', room);
+  fs.renameSync(journal + '.offline', journal);
+
+  const stats = vi.spyOn(fs, 'statSync');
+  const reads = vi.spyOn(fs, 'createReadStream');
+  try {
+    if (operation === 'freshen') {
+      expect(resultValue(await laptop.docs.freshen!(dealId))).toBe('same');
+    } else {
+      await indexRoom(laptop, dealId, room);
+    }
+    const marks = stats.mock.calls.filter(([file, options]) => file === journal && options?.bigint);
+    expect(marks).toHaveLength(1);
+    expect(reads.mock.calls.filter(([file]) => String(file).startsWith(room + path.sep))).toEqual([]);
+  } finally {
+    reads.mockRestore();
+    stats.mockRestore();
+  }
+}, processTimeout);
+
+it('checks a word journal delivered during an index pass at the next pass', async () => {
+  const root = tmp();
+  const backend = backendAt(root);
+  const store = storeOn(backend);
+  await store.boot();
+  const room = writeRoom(root);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [dealFolder(room)] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await indexRoom(backend, dealId, room);
+
+  const shared = path.join(root, 'shared');
+  const own = path.join(shared, `words-${backend.installId}-${dealId}-1.jsonl`);
+  const peer = path.join(shared, `words-peer-${dealId}-1.jsonl`);
+  const readdir = fs.promises.readdir;
+  const listing = vi.spyOn(fs.promises, 'readdir').mockImplementation((directory, options) => {
+    if (directory === room) fs.copyFileSync(own, peer);
+    return readdir(directory, options);
+  });
+  const stats = vi.spyOn(fs, 'statSync');
+  try {
+    await indexRoom(backend, dealId, room);
+    expect(fs.existsSync(peer)).toBe(true);
+    expect(stats.mock.calls.some(([file]) => file === peer)).toBe(false);
+    listing.mockRestore();
+    await indexRoom(backend, dealId, room);
+    expect(stats.mock.calls.some(([file, options]) => file === peer && options?.bigint)).toBe(true);
+  } finally {
+    listing.mockRestore();
+    stats.mockRestore();
+  }
+}, processTimeout);
+
 it('sweeps only the confirmed deal’s shared search files and local word mirrors', async () => {
   const root = tmp();
   const backend = backendAt(root, 'office', 'shared', true);
