@@ -22,7 +22,7 @@ import { sweepAtStart } from './startSweep';
 import { hostPathCaseKey } from './hostPath';
 import { StoreKeeper } from './storeKeeper';
 import { withFileRecovery } from './fileRecovery';
-import { rereadSource } from './sourceReread';
+import { rereadSource, sourcePresent } from './sourceReread';
 import { conversationLog } from './conversationLog';
 import type { ModelService } from './service';
 import { assertControl, control } from '../control';
@@ -163,6 +163,7 @@ export function composeBackend(o: BackendOptions): Backend {
     stopping: stopping.signal,
   });
   keeper.reread = rereadSource(docs, o.service.prepareWorkbook);
+  keeper.present = sourcePresent(docs);
   ai = nodeAi({
     failures, service: withFileRecovery(o.service, keeper), linksNow, meaning,
     docs: { ...docs, wordIndex: index },

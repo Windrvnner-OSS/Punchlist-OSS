@@ -57,6 +57,17 @@ describe('a file the service lost is uploaded again from the source the job was 
     expect(svc.removed).not.toContain(restored);              // nothing was taken out to make room
   }));
 
+  it('a file the service still lists whose source left the deal is not sent again with the others', () =>
+    inJobFiles(async () => {
+      const { svc, keeper } = setup(5);
+      const { [id(1)]: lost, [id(2)]: listed } = await keeper.ensure([doc(1), doc(2)]);
+      svc.files.delete(lost);
+      keeper.present = async ({ docId }) => {
+        if (docId === id(2)) throw new MissingSourceRead('Document 2.pdf');
+      };
+      await expect(keeper.restore([lost, listed])).rejects.toBeInstanceOf(MissingSourceRead);
+    }));
+
   it('when a look found it gone before the call that holds it was answered', () => inJobFiles(async () => {
     const { svc, keeper } = setup(5);
     const { [id(1)]: old } = await keeper.ensure([doc(1)]);

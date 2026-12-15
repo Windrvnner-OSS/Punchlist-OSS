@@ -108,6 +108,8 @@ export class StoreKeeper {
   private readonly uploadedHere = new WeakSet<Kept>();
   /** reads a source again from disk (set once the documents exist) */
   reread?: (source: SourceRecord) => Promise<WantedDoc>;
+  /** throws when a source is no longer in its deal or place (set with `reread`) */
+  present?: (source: SourceRecord) => Promise<void>;
   private lookedAt = -Infinity;                              // when the store itself was last looked at
   private recheckMs: number;
   private queue: Promise<unknown> = Promise.resolve();
@@ -413,6 +415,7 @@ export class StoreKeeper {
       const listed = new Set((await this.providerCall(() => this.svc.list(), model)).map(({ id }) => id));
       const now = new Map<string, string>();
       const failures: unknown[] = [];
+      await this.sourcesStillThere(fileIds, listed, failures);
       for (const { key, ids, sources } of lostByKey(fileIds, listed)) {
         try {
           const fileId = await this.fileAgain({ key, sources }, listed, model);
@@ -426,6 +429,26 @@ export class StoreKeeper {
       if (failures.length) throw new AggregateError(failures, 'Several lost files could not be uploaded again');
       return now;
     });
+  }
+
+  /** a file still listed is not sent again when none of its sources is in the deal any more, as a first send checks */
+  private async sourcesStillThere(fileIds: string[], listed: ReadonlySet<string>, failures: unknown[]): Promise<void> {
+    for (const id of new Set(fileIds)) {
+      const issued = listed.has(id) ? issuedFile(id) : undefined;
+      if (!issued || !this.present || !issued.sources.length) continue;
+      const gone: unknown[] = [];
+      for (const source of issued.sources) {
+        try {
+          await this.present(source);
+          gone.length = 0;
+          break;
+        } catch (error) {
+          gone.push(error);
+        }
+      }
+      if (!gone.length) continue;
+      failures.push(gone.length === 1 ? gone[0] : new AggregateError(gone, 'No source of the file is present'));
+    }
   }
 
   private async fileAgain({ key, sources }: Issued, listed: ReadonlySet<string>, model?: string): Promise<string> {

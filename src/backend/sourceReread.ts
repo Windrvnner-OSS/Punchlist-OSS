@@ -26,6 +26,13 @@ async function baseDoc(docs: RereadDocs, { from, docId }: SourceRecord): Promise
   return docs.wantedPreview({ docId, doc: from.name }, bytes);
 }
 
+/** A source is still in its deal or place; nothing is read from it (#411). */
+export function sourcePresent(docs: RereadDocs) {
+  return async (record: SourceRecord): Promise<void> => {
+    await baseDoc(docs, record);
+  };
+}
+
 /** The source as a document that can be read now, made the way it was first sent. */
 export function rereadSource(docs: RereadDocs, prepareWorkbook: ModelService['prepareWorkbook']) {
   return async (record: SourceRecord): Promise<WantedDoc> => {

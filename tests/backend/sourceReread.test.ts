@@ -7,7 +7,7 @@ import { docIdFor } from '../../src/domain/documentId';
 import { ok } from '../../src/domain/result';
 import { sha256 } from '../../src/domain/sha256';
 import { MissingSourceRead } from '../../src/backend/presence';
-import { rereadSource } from '../../src/backend/sourceReread';
+import { rereadSource, sourcePresent } from '../../src/backend/sourceReread';
 import { wantedWorkbook } from '../../src/backend/modelSourceLoading';
 import type { SourceRecord } from '../../src/backend/sourceRecord';
 import type { WantedDoc } from '../../src/backend/storeKeeper';
@@ -39,6 +39,21 @@ describe('a stored file is read again from its source', () => {
       ...base(), confirm: async () => ({ present: [], missing: [{ docId: 'doc_a', reason: 'It left this PC.' }] }),
     };
     await expect(rereadSource(docs(found) as never, undefined)(deal)).rejects.toBeInstanceOf(MissingSourceRead);
+  });
+
+  it('a source is present when it can be confirmed, and no bytes are read', async () => {
+    const found: WantedDoc = {
+      ...base(), confirm: async () => ({ present: [], missing: [] }),
+      read: () => { throw new Error('the bytes were read'); },
+    };
+    await expect(sourcePresent(docs(found) as never)(deal)).resolves.toBeUndefined();
+  });
+
+  it('a source the confirmation finds gone is not present', async () => {
+    const found: WantedDoc = {
+      ...base(), confirm: async () => ({ present: [], missing: [{ docId: 'doc_a', reason: 'It left this PC.' }] }),
+    };
+    await expect(sourcePresent(docs(found) as never)(deal)).rejects.toBeInstanceOf(MissingSourceRead);
   });
 
   it('an outline-only workbook upload keeps its source and is read again the same way', async () => {
