@@ -49,6 +49,7 @@ import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptR
 import { compactionField, responsesOpening } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
+import type { Responded } from './openaiResponded';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -524,20 +525,6 @@ type ChatReply = {
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
 };
 
-type Responded = {
-  id: string;
-  status?: string;
-  incomplete_details?: { reason?: string } | null;
-  error?: { message?: string; code?: string; diagnostic?: string } | null;
-  output?: {
-    type: string;
-    content?: { type: string; text?: string; refusal?: string }[];
-    call_id?: string;
-    name?: string;
-    arguments?: string;
-  }[];
-  usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
-};
 /** a chat completions message, as kept for a conversation and resent */
 type ChatMessage = { role: string; content: unknown; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[]; tool_call_id?: string };
 
