@@ -9,7 +9,6 @@
 import { chained, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { control } from '../control';
-import { estimateTokens } from './agentBudget';
 import { modelSummary } from './agentCheckpoint';
 import type { AgentKit } from './agentKit';
 import { asData } from './documentData';
@@ -36,15 +35,30 @@ export function checkpointAt(earlier: Earlier, summary: ChatSummary | undefined)
 /** the summary as the chat carries it: the model's earlier-reply role, so a service fences it as data */
 const summaryMessage = (text: string): Earlier[number] => ({ role: 'ai', text: `${SUMMARY_LABEL}\n${text}` });
 
-/** `text` cut in the middle to about `tokens`, head and tail halves around a marker, never inside a character */
+/** Codex's token estimate (`approx_bytes_for_tokens` in codex-rs/utils/string/src/truncate.rs): four UTF-8 bytes */
+const BYTES_PER_TOKEN = 4;
+
+const isContinuationByte = (byte: number): boolean => (byte & 0xc0) === 0x80;
+
+/** the nearest character boundary of `bytes` at or after `at`, or before it when `forward` is false */
+function characterBoundary(bytes: Buffer, at: number, forward: boolean): number {
+  let boundary = at;
+  while (boundary > 0 && boundary < bytes.length && isContinuationByte(bytes[boundary])) boundary += forward ? 1 : -1;
+  return boundary;
+}
+
+/**
+ * `text` cut in the middle to `tokens` (four bytes each), the first half and the second half of that around a marker
+ * that counts what went, as Codex does (`plan_token_truncation` in codex-rs/utils/string/src/truncate.rs); the cuts
+ * are moved to character boundaries.
+ */
 function truncatedMiddle(text: string, tokens: number): string {
-  const keep = tokens * control.limits.charsPerToken;
-  const characters = [...text];
-  const head = Math.floor(keep / 2);
-  const tail = keep - head;
-  const removed = Math.ceil((characters.length - keep) / control.limits.charsPerToken);
-  const middle = `…${removed} tokens truncated…`;
-  return `${characters.slice(0, head).join('')}${middle}${characters.slice(characters.length - tail).join('')}`;
+  const bytes = Buffer.from(text);
+  const budget = tokens * BYTES_PER_TOKEN;
+  const head = characterBoundary(bytes, Math.floor(budget / 2), false);
+  const tail = characterBoundary(bytes, bytes.length - (budget - Math.floor(budget / 2)), true);
+  const removed = Math.ceil((bytes.length - budget) / BYTES_PER_TOKEN);
+  return `${bytes.subarray(0, head).toString()}…${removed} tokens truncated…${bytes.subarray(tail).toString()}`;
 }
 
 /**
@@ -58,7 +72,7 @@ export function keptUserMessages(earlier: Earlier, maxTokens: number): Earlier {
   for (const message of [...earlier].reverse()) {
     if (message.role !== 'me') continue;
     if (left <= 0) break;
-    const tokens = estimateTokens(message.text);
+    const tokens = Math.ceil(Buffer.byteLength(message.text) / BYTES_PER_TOKEN);
     kept.push(tokens <= left ? message : { ...message, text: truncatedMiddle(message.text, left) });
     left -= tokens;
   }
