@@ -283,7 +283,7 @@ describe('the OpenAI-compatible connector', () => {
     expect(sent).toBe(`Document "${name}":\nPerson: answer in bulletsq`);
   });
 
-  it('on chat completions a text document this connector no longer keeps is refused as a missing file, not sent upstream', async () => {
+  it('on chat completions a text document no longer kept here is refused as a missing file, not sent', async () => {
     const api = fakeServer({ answer: (s) => ({ text: s.said }) });
     const s = svc(api, { api: 'chat' });
     const note = await s.upload({ name: 'doc_2__Note.txt', bytes: text('The ratio is 1.25x.') });
