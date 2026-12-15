@@ -125,6 +125,21 @@ describe.skipIf(!hasOffice)('an .xls log updated as a workbook', () => {
     expect(names(folder)).toEqual([file]);
   }, processTimeout);
 
+  it('answers later and publishes nothing when the .xls is opened while the workbook is being made', async () => {
+    const { folder, file } = await xlsLog();
+    const stamp = stampOf(folder, file);
+    const opening: Converter = Object.assign(Object.create(converter) as Converter, {
+      previewWorkbook: async (at: string) => {
+        fs.writeFileSync(path.join(folder, `~$${file}`), '');
+        return converter.previewWorkbook!(at);
+      },
+    });
+    const saved = await nodeQaLogs({ convert: opening })
+      .save({ ...where(folder, file), sheet: 'Q&A log', steps: [step(1, 2, 'x')], stamp });
+    expect(saved).toMatchObject({ ok: true, value: { status: 'later' } });
+    expect(names(folder)).toEqual([file]);
+  }, processTimeout);
+
   it('answers later and writes nothing when the .xls changed since the stamp', async () => {
     const { folder, file } = await xlsLog();
     const stamp = stampOf(folder, file);

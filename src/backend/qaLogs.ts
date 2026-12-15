@@ -283,8 +283,10 @@ function publishAsWorkbook(o: LogFileOptions, req: LogSaveRequest, bytes: Uint8A
   return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
 }
 
+type PublishWorkbook = (bytes: Uint8Array) => ReturnType<typeof publishAsWorkbook>;
+
 async function verifyAndPublishWorkbook(
-  o: LogFileOptions, sheets: LogSheets, { req, work }: WorkbookSave,
+  publish: PublishWorkbook, sheets: LogSheets, { req, work }: WorkbookSave,
   before: Sheet[], readBackOf: (read: Sheet[]) => Sheet[], sheet: string, bytes: Uint8Array,
 ) {
   const out = path.join(work, 'out.xlsx');
@@ -294,7 +296,7 @@ async function verifyAndPublishWorkbook(
   if (wrong) {
     return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
   }
-  return publishAsWorkbook(o, req, bytes);
+  return publish(bytes);
 }
 
 function missingLogSheet(sheet: string) {
@@ -317,11 +319,21 @@ async function saveCsvAsWorkbook(
   const written = await libreOfficeSheets(conv).write(sheet.name, sheet.grid);
   if (!written.ok) return written;
   const asWritten = (read: Sheet[]) => withVerifiedEscapes(read, edited);
-  return verifyAndPublishWorkbook(o, sheets, save, before, asWritten, sheet.name, written.value.bytes);
+  const publish: PublishWorkbook = (made) => publishAsWorkbook(o, req, made);
+  return verifyAndPublishWorkbook(publish, sheets, save, before, asWritten, sheet.name, written.value.bytes);
 }
 
 function resolveLogSheet(before: Sheet[] | undefined, sheet: string): string {
   return (before && findSheet(before, sheet, ({ name }) => name)?.name) || sheet;
+}
+
+/**
+ * An .xls or .xlsb open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it
+ * yet: the update waits, whether the file was opened before the conversion or while it ran.
+ */
+function openLogWait(req: LogSaveRequest) {
+  const by = whoHasOpen(req.folder, req.file);
+  return by === null ? null : ok({ status: 'later' as const, ...(by ? { by } : {}) });
 }
 
 /** Save legacy workbooks beside the original and use the direct Excel editor to protect formula cells. */
@@ -329,9 +341,8 @@ async function saveLegacyAsWorkbook(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
 ) {
   const { req, base, work } = save;
-  // An .xls open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it yet.
-  const by = whoHasOpen(req.folder, req.file);
-  if (by !== null) return ok({ status: 'later' as const, ...(by ? { by } : {}) });
+  const open = openLogWait(req);
+  if (open) return open;
   if (!conv.previewWorkbook) throw new Error('The converter cannot re-export the log as an Excel workbook');
   const before = await sheets(base, true);
   const sheet = resolveLogSheet(before, req.sheet);
@@ -343,7 +354,8 @@ async function saveLegacyAsWorkbook(
   fs.writeFileSync(converted, workbook);
   const bytes = await editLog(conv, converted, sheet, req.steps);
   // The converted cells are compared as they read, with no escaped text taken as written: nothing was checked.
-  return verifyAndPublishWorkbook(o, sheets, save, before, (read) => read, sheet, bytes);
+  const publish: PublishWorkbook = (made) => openLogWait(req) ?? publishAsWorkbook(o, req, made);
+  return verifyAndPublishWorkbook(publish, sheets, save, before, (read) => read, sheet, bytes);
 }
 
 async function saveQaLog(
