@@ -176,3 +176,49 @@ describe('runCalls (8.T6: a call\'s own error is its result)', () => {
     expect(results[0].text).toBe(STOPPED_TOOL);
   });
 });
+
+describe('runCalls settles the finished calls before it throws', () => {
+  it('hands the started siblings\' results to settle, in call order, when a run-level error ends the turn', async () => {
+    const gate = deferred<void>();
+    const unreachable = Object.assign(new Error('could not be reached'), { code: 'unreachable' });
+    const settled: string[][] = [];
+    const running = runCalls(runOver(), [call('a'), call('b'), call('c')], async (_c, at) => {
+      if (at === 2) {
+        gate.resolve();
+        throw unreachable;
+      }
+      await gate.promise;
+      return `finished ${at}`;
+    }, nothingSerial, (done) => settled.push(done.map((r) => r.text)));
+    await expect(running).rejects.toBe(unreachable);
+    expect(settled).toEqual([['finished 0', 'finished 1']]);
+  });
+
+  it('hands every result to settle when the turn goes through', async () => {
+    const settled: number[][] = [];
+    await runCalls(runOver(), [call('a'), call('b')], async () => 'x', nothingSerial,
+      (done) => settled.push(done.map((r) => r.at)));
+    expect(settled).toEqual([[0, 1]]);
+  });
+});
+
+describe('runCalls splits the room among the turn\'s folder calls (#480)', () => {
+  it('gives each of several folder calls an equal share of what one result may add', async () => {
+    const run = runOver();
+    const whole = run.room();
+    const shares: (number | undefined)[] = [];
+    await runCalls(run, [call('folder'), call('find'), call('folder')], async () => {
+      shares.push(currentCall()?.room);
+      return 'x';
+    }, new Set(['folder']));
+    expect(shares).toEqual([whole / 2, undefined, whole / 2]);
+  });
+
+  it('leaves a single folder call the whole room', async () => {
+    const run = runOver();
+    await runCalls(run, [call('folder')], async () => {
+      expect(currentCall()?.room).toBeUndefined();
+      return 'x';
+    }, new Set(['folder']));
+  });
+});

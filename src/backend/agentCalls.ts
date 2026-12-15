@@ -52,7 +52,11 @@ export function callScope(): CallScope {
 /** what a call not yet started is told when the person has stopped the research */
 export const NOT_STARTED_TOOL = 'The person stopped the research before this tool was used.';
 
-export type CallResult = { call: Call; text: string; declined: boolean; rerun?: () => void };
+/** a call's result: `at` is the call's position among the turn's calls */
+export type CallResult = { call: Call; text: string; declined: boolean; rerun?: () => void; at: number };
+
+/** the tool a call names, as the loops dispatch it */
+export const toolOf = (call: Call): string => String(call.tool).trim().toLowerCase();
 
 const isCall = (value: unknown): value is Call =>
   isObject(value) && typeof value.tool === 'string' && !!value.tool.trim();
@@ -92,35 +96,54 @@ const endsRun = (error: unknown): boolean => unreachable(error) || isDocumentAcc
  * Run the calls of one turn and give their results in call order. Calls start in call order; the calls named in
  * `oneAtATime` (they write shared run state) are one part of the pool and run one after another, the rest side by side.
  * A call's own error is its result; a run-level error stops further calls, the started ones finish, and the first such
- * error in call order is thrown.
+ * error in call order is thrown. `settle` is given the finished results, in call order, before the results are returned
+ * or the error is thrown, so a run that ends on one call's error still records what its siblings found.
  */
 export async function runCalls(
   run: AgentRun, calls: Call[], use: (call: Call, at: number) => Promise<string>, oneAtATime: ReadonlySet<string>,
+  settle: (done: CallResult[]) => void = () => undefined,
 ): Promise<CallResult[]> {
   const results: CallResult[] = [];
   const fatal: { at: number; error: unknown }[] = [];
   const turn = new TurnReads();
+  const rooms = roomShares(run, calls);
   const runOne = async (at: number) => {
     const scope = new CallScope(turn);
+    scope.room = rooms[at];
     const call = calls[at];
     const text = await inCallScope(scope, () => textOfCall(run, scope, () => use(call, at))).catch((error: unknown) => {
       fatal.push({ at, error });
       throw error;
     });
-    results[at] = { call, text, declined: scope.declined, rerun: scope.rerun };
+    results[at] = { call, text, declined: scope.declined, rerun: scope.rerun, at };
   };
   await pullParts(partsOf(calls, oneAtATime), async (part) => {
     for (const at of part) await runOne(at);
   }).catch((error: unknown) => {
     if (!fatal.length) throw error;
   });
-  if (fatal.length) throw firstInCallOrder(fatal);
-  return calls.map((call, at) => results[at] ?? { call, text: NOT_STARTED_TOOL, declined: false });
+  if (fatal.length) {
+    settle(results.filter(Boolean));
+    throw firstInCallOrder(fatal);
+  }
+  const all = calls.map((call, at) => results[at] ?? { call, text: NOT_STARTED_TOOL, declined: false, at });
+  settle(all);
+  return all;
+}
+
+/** the tool whose result is sized to the room, so the turn's calls of it share the room (decision: #480) */
+const SIZED_TO_ROOM = 'folder';
+
+/** each call's share of the room: equal among the turn's folder calls when there are several, else none (the whole) */
+function roomShares(run: AgentRun, calls: Call[]): (number | undefined)[] {
+  const sized = calls.filter((call) => toolOf(call) === SIZED_TO_ROOM).length;
+  const share = sized > 1 ? run.room() / sized : undefined;
+  return calls.map((call) => toolOf(call) === SIZED_TO_ROOM ? share : undefined);
 }
 
 /** the call positions as pool parts: the serial calls as one part where the first of them is, the others alone */
 function partsOf(calls: Call[], oneAtATime: ReadonlySet<string>): number[][] {
-  const serial = calls.flatMap((call, at) => oneAtATime.has(String(call.tool).trim().toLowerCase()) ? [at] : []);
+  const serial = calls.flatMap((call, at) => oneAtATime.has(toolOf(call)) ? [at] : []);
   const parts = calls.flatMap((_call, at) => serial.includes(at) ? [] : [[at]]);
   return serial.length ? [...parts, serial].sort((a, b) => a[0] - b[0]) : parts;
 }
