@@ -12,6 +12,7 @@ import { settled } from './settled';
 import type { Store } from './store';
 import type { Result } from '../domain/result';
 import { RecordIndexingProgress } from './commands/deals';
+import { endFirstIndex, oweAfterFirstIndex } from './autoRun';
 import { windowsPath } from '../domain/sheets';
 import { handledFiles, type Deal, type Folder } from '../domain/model';
 import type { State } from './state';
@@ -189,8 +190,12 @@ function indexingWatch(store: Store, dealId: string, opts: IndexingOptions): Ind
 async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[], log: string[]) {
   const dealId = deal.id;
   const folders = withProgress(deal.folders, polled);
+  // #1739: decided before the end is saved, so a crash in between decides again the same way
+  const firstIndex = deal.stage === 'indexing';
+  if (firstIndex) oweAfterFirstIndex(store, dealId);
   const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
   if (!result.ok) return false;
+  if (firstIndex) endFirstIndex(store, dealId);
   store.setIndexing(dealId, undefined);
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return true;

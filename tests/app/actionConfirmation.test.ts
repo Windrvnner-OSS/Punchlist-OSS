@@ -26,7 +26,7 @@ const shared = [
   'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
   'AttachSelectedFile', 'AttachChatFile', 'PreviewQaImport', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
-  'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
+  'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'CheckNewDocuments', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Chat', 'Chats', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ReadMemory', 'ListQuestions',
   'AddParties', 'EditMemory', 'EditParties', 'LookUpKeyInformation',

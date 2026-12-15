@@ -93,7 +93,7 @@ test('catalog signed-out actions refuse before loads and writes', async () => {
       const input = { dealId, rows: [qaRow] };
       expect(await callHosted(store, { name: 'ApplyQaImport', input })).toMatchObject(signedOut);
       for (const name of [
-        'ApplyIssuesList', 'ApplyChecklistImport', 'ApplyUnresolved', 'CheckEverything', 'DraftAll', 'IndexDeal',
+        'ApplyIssuesList', 'ApplyChecklistImport', 'ApplyUnresolved', 'CheckEverything', 'CheckNewDocuments', 'DraftAll', 'IndexDeal',
         'KeepImportedLog', 'LookForNewDocuments', 'RequestQuestionDraft', 'RetryQaLog',
       ]) {
         expect(await callHosted(store, { name, input: null }), name).toMatchObject(signedOut);

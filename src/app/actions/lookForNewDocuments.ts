@@ -23,7 +23,7 @@ export const LookForNewDocuments = defineAction({
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
     // #2009: a stop ends the caller's wait; the look goes on for anyone who joined it
-    const look = freshenOutcome(store, input.dealId);
+    const look = freshenOutcome(store, input.dealId, { byCommand: true });
     const looked = await waitUnlessStopped(look.then((outcome) => ok(outcome)));
     if (!looked.ok) return looked;
     const outcome = looked.value;
