@@ -606,7 +606,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   deferred for room, and does not present the evidence as complete (#417).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - Indexing continues past folders this PC cannot open. A whole check with folders no PC has read or with unchecked
-  items or findings reports "Not complete" and exits 1, keeping the work already recorded.
+  items or findings reports "Not complete" and exits 1, keeping the work already recorded. A recheck of chosen
+  items that leaves any of them unchecked does the same. The window's notice for an incomplete check uses the same
+  "Not complete" text.
 - The app never deletes documents.
 - Families group revisions on checked evidence across folder layouts. Alternate renditions share a version, and
   byte-identical copies are places of one document. Unresolved documents stay separate (#2098).
@@ -906,7 +908,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Status shows when other deals hold the same files (by content, whatever the name) as more than `limits.dealOverlapPercent` (10) percent of this deal's documents, at least `limits.dealOverlapLeast` (2) of them, as one flag with `docs`, `of` and the deals holding them, most first. The share is out of all of this deal's documents. A document `limits.dealOverlapCommonIn` (3) or more other deals hold is common material and is not counted. It is worked out again when this deal's documents change, or after `limits.dealOverlapMinutes` (10).
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
-  they were, and the result lists the chosen items' rows (#1739).
+  they were, and the result lists the chosen items' rows. One left unchecked reports "Not complete" and exits 1 (#1739).
 - A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186). A
   check left incomplete returns them, with the rest of its summary, in its failure instead.
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
