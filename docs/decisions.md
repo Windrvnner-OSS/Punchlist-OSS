@@ -172,11 +172,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   staged copy is kept and named in the error. Receipt recovery never moves an occupied live name (#278).
   Only the publisher retires its settled metadata and confirmed redundant stage. An unconfirmed stage stays until
   someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
-  Decision: A save holds LibreOffice's lock only while it writes: the native lock `.~lock.<file>#` for every format,
-  plus the Office-style owner file `~$<file>` for XLSX and ODS (not XLSM, XLS or CSV). Both are placed without
+  Decision: A save holds LibreOffice's lock only while it writes (staging, move, archive and publish), never while it
+  prepares the edit: the native lock `.~lock.<file>#` for every format, named beside the real file when the log is a
+  symlink, plus the Office-style owner file `~$<file>` for XLSX and ODS (not XLSM, XLS or CSV). Both are placed without
   replacing anything, and every format probes both. A leftover native lock is ours when its user name, host and
-  profile URL equal ours (the time is not compared); a leftover owner file is ours when its name equals ours. Anything
-  else is busy and never touched, and release removes a file only when it passes the same test. Read, refresh and
+  profile URL equal ours (the time is not compared); a leftover owner file is adopted only beside such a native lock,
+  never by its name alone. Anything else is busy and never touched, and release removes a file only when it passes the
+  same test (the owner file's name equals ours). Read, refresh and
   status hold none. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40) without clearing a foreign lock. A retry reports who has it open only when the lock file does.
   One host per install profile holds the exclusive endpoint, so no other process of this install holds a live lock. A

@@ -6,7 +6,7 @@ import { nativeLockName, officeOwnerName, safeName } from './qaLogOwnerFile';
 
 /**
  * The workbook's real path: LibreOffice resolves symlinks before it names the lock files (ResolveLinks in
- * svl/source/misc/lockfilecommon.cxx), so the lock sits beside the real file. A path that does not exist stays as given.
+ * svl/source/misc/lockfilecommon.cxx), so the lock sits beside the real file. A missing path stays as given.
  */
 export function realLogPath(folder: string, file: string): string {
   const given = path.resolve(folder, file);
