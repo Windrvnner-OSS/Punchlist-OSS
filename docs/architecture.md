@@ -1165,6 +1165,31 @@ as written (#2311).
   A usable live workbook needs no staged copy. An authorized restore claims only a free name.
   Only the publisher removes its own settled metadata and confirmed redundant stage. An unconfirmed stage stays
   until someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
+  A save holds the log's edit lock (`editLocks` in `src/backend/qaLogEditLock.ts`) only for the write (staging,
+  move, archive and publish), taking it right before and releasing it in `finally`; preparing the edit takes none.
+  The lock is LibreOffice's: the native lock file beside the real file (symlinks are resolved) for every format,
+  plus the Office-style owner file for XLSX and ODS. One test, `ownLock`, decides from a lock file's content whether
+  it is ours (the native lock's user, host and profile URL; the owner file's name), on every path: acquire adopts a
+  leftover of ours, release reads each file of the claim and removes it only when it is ours, and `whoHasOpen` skips
+  the files that are ours. The identity (user, host and the real local folder's URL) is built once by
+  `editLockIdentity` in `compose.ts` and travels as `locks.identity` to `whoHasOpen`, `busyLogSave` and the
+  restore helpers; with no identity every lock file is foreign. Acquire refuses, with an error and nothing created,
+  a lock file whose bytes `ownLock` would not take as ours when read back (`mustReadAsOurs`).
+  On Windows (`holdsLockFilesOpen` in `src/backend/qaLogDeleteOnClose.ts`) acquire creates each lock file with
+  `O_RDWR|O_CREAT|O_EXCL` and `_O_TEMPORARY` (0x40, libuv's delete-on-close), writes and flushes it through the
+  descriptor and keeps the descriptor in the claim (`HeldLockFile`); release closes it after the check by content,
+  and the OS removes the file, also when the process dies. Elsewhere the files are staged and placed, and an adopted
+  leftover is removed by name on every platform.
+  `saveLog` checks that no other lock file is present and that the claim's own files are still there and ours at
+  its start and again just before the live workbook moves (`lostOwnLock`), so a program that opened the log
+  meanwhile stops the save with `reason: 'busy'` and changes nothing. The same checks (`busyLogSave`) also open the
+  workbook for writing and close it at once (`inUseByAnotherProgram` in `src/backend/qaLogInUse.ts`), so a program
+  holding it as Excel does (a sharing violation, EBUSY) makes the save busy; `openLogWait` in `qaLogs.ts` runs them
+  for an XLS or XLSB log. A move of the live workbook refused with EBUSY over unchanged bytes is busy as well
+  (`moveLiveLog`). Other stops (a changed stamp or publication) carry `reason: 'conflict'`.
+  Stamp, read and refresh take no lock unless they restore a missing live workbook: `logPlace` finds the restore
+  first (`pendingRestore`, which writes nothing) and holds the lock only while it writes, skipping it when the lock
+  is busy. Closing the backend waits for a write in flight to release it.
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
   (`matchQuestions` in `src/domain/qaMatch.ts`).

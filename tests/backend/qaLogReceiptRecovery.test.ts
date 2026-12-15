@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
+import { restoreWorkingLog } from '../../src/backend/qaLogPublication';
 import { workingPrefix } from '../../src/backend/qaLogReceipts';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { readZip } from '../../src/backend/zipParts';
@@ -169,4 +170,17 @@ it('settles an exact live match without removing the retained source', async () 
   expect(fs.existsSync(path.join(folder, workingPrefix(file) + 'interrupted.settled'))).toBe(true);
   fs.unlinkSync(live);
   expect(fs.readFileSync(staged)).toEqual(proposed);
+});
+
+it('keeps the recovery intent of a restore that an owner refused, so a later read restores it', async () => {
+  fs.writeFileSync(staged, proposed);
+  const owner = path.join(folder, `.~lock.${file}#`);
+  fs.writeFileSync(owner, ',sam,pc2,05.01.2026 09:00,file:///x;');
+  expect(restoreWorkingLog(staged, live, true)).toBe(false);
+  const names = fs.readdirSync(folder).filter((name) => name.startsWith(workingPrefix(file)));
+  expect(names.filter((name) => name.endsWith('.settled'))).toEqual([]);
+  expect(names.filter((name) => name.endsWith('.pending'))).toHaveLength(1);
+  fs.unlinkSync(owner);
+  expect(await logs.stamp({ folder, file })).toEqual({ ok: true, value: sha256(proposed) });
+  expect(fs.readFileSync(live)).toEqual(proposed);
 });

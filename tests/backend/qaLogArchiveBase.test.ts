@@ -198,7 +198,8 @@ it('Deferred save keeps distinct archive and moved workbook', () => {
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
-    expect(saveLog({ folder, file, bytes: base, was: sha256(base), at })).toMatchObject({ status: 'later' });
+    const saved = saveLog({ folder, file, bytes: base, was: sha256(base), at });
+    expect(saved).toMatchObject({ status: 'later', reason: 'conflict' });
   } finally {
     installErrorNotes(undefined);
   }
@@ -234,7 +235,7 @@ it('An archive uses the checked workbook bytes after a peer saves before the arc
     stamp: sha256(base),
   });
   expect(saved).toBe(true);
-  expect(result).toMatchObject({ ok: true, value: { status: 'later' } });
+  expect(result).toMatchObject({ ok: true, value: { status: 'later', reason: 'conflict' } });
   expect(fs.readFileSync(live)).toEqual(peer);
   const archive = path.join(folder, '01. Archive');
   const archived = datedWorkbookNames(archive).map((name) => sha256(fs.readFileSync(path.join(archive, name))));
@@ -266,7 +267,7 @@ it('keeps the peer workbook that takes an earlier retry baseline at cleanup', ()
     return open(name, flags, mode);
   });
   const save = () => saveLog({ folder, file, bytes: update, was: sha256(base), at });
-  expect(save()).toEqual({ status: 'later' });
+  expect(save()).toEqual({ status: 'later', reason: 'conflict' });
   vi.restoreAllMocks();
 
   const baseline = fs.readdirSync(folder).find((name) => name.endsWith('.old'));
@@ -301,7 +302,7 @@ it.each(['before the move', 'between move and publication'])('keeps a 2,376-row 
     if (from === live && when === 'between move and publication') fs.writeFileSync(live, peer);
   });
   const result = saveLog({ folder, file, bytes: workbookVersion('App update'), was: sha256(base), at });
-  expect(result).toEqual({ status: 'later' });
+  expect(result).toEqual({ status: 'later', reason: 'conflict' });
   expect(fs.readFileSync(live)).toEqual(peer);
   const archive = path.join(folder, '01. Archive');
   expect(datedWorkbookNames(archive).map((name) => fs.readFileSync(path.join(archive, name)))).toEqual([base]);
