@@ -7,6 +7,7 @@ import {
   busyLogSave, editLockIdentity, type EditLockOptions, editLocks, heldClaimFor, whoHasOpen, workbookKey,
 } from '../../src/backend/qaLogEditLock';
 import { excelOwnerBytes, nativeOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
+import { shareWithoutFileIdentity } from './qaLogNoFileIdentity';
 
 let root: string;
 let folder: string;
@@ -440,5 +441,39 @@ describe('the identity of one install', () => {
     const local = localFolder('Local');
     expect(editLockIdentity(local, 'win32').profile).toBe(pathToFileURL(fs.realpathSync(local)).href.toLowerCase());
     expect(editLockIdentity(local, 'linux').profile).toBe(pathToFileURL(fs.realpathSync(local)).href);
+  });
+});
+
+describe('a share that cannot identify files', () => {
+  const FILE = 'log.xlsx';
+
+  it('does not call our own lock foreign while we hold it', () => {
+    shareWithoutFileIdentity();
+    const claim = heldClaim(editLocks(options()), FILE);
+    expect(busyLogSave(folder, FILE, claim)).toBeUndefined();
+    expect(whoHasOpen(folder, FILE)).toBeNull();
+  });
+
+  it('removes both lock files on release', () => {
+    shareWithoutFileIdentity();
+    const locks = editLocks(options());
+    locks.release(heldClaim(locks, FILE));
+    expect(names()).toEqual([]);
+  });
+
+  it('still reports a foreign file with other bytes at our lock name as busy', () => {
+    shareWithoutFileIdentity();
+    const claim = heldClaim(editLocks(options()), FILE);
+    fs.writeFileSync(nativeSidecar(FILE), foreignNative('sam', 'pc9', 'file:///profile-b'));
+    expect(busyLogSave(folder, FILE, claim)).toMatchObject({ reason: 'busy' });
+  });
+
+  it('leaves a foreign file with other bytes untouched on release', () => {
+    shareWithoutFileIdentity();
+    const locks = editLocks(options());
+    const claim = heldClaim(locks, FILE);
+    fs.writeFileSync(nativeSidecar(FILE), foreignNative('sam', 'pc9', 'file:///profile-b'));
+    locks.release(claim);
+    expect(names()).toEqual([`.~lock.${FILE}#`]);
   });
 });

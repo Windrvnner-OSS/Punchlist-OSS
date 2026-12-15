@@ -11,6 +11,7 @@ import { archiveOf, sha256 } from '../../src/backend/qaLogFolder';
 import { logCopyReceipt, publishRecovery, workingId } from '../../src/backend/qaLogReceipts';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { CSV_SHEET, type Sheet } from '../../src/domain/sheets';
+import { shareWithoutFileIdentity } from './qaLogNoFileIdentity';
 import { scaleWorkbook } from './qaLogScaleWorkbook';
 
 let root: string;
@@ -203,6 +204,19 @@ describe('our own claim', () => {
     expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'me' } });
     if (first.status === 'held') locks.release(first.claim);
     expect(await logs.save(request)).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect(here()).toEqual([]);
+  });
+});
+
+describe('a share that cannot identify files', () => {
+  it('saves through the real path and leaves no lock file behind', async () => {
+    shareWithoutFileIdentity();
+    const request = logIn();
+    const { convert } = stubConverter();
+    const { logs } = service(convert);
+    const result = await logs.save(request);
+    expect(result).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect(liveBytes()).toBe('edited workbook');
     expect(here()).toEqual([]);
   });
 });

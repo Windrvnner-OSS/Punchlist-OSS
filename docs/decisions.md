@@ -183,7 +183,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   URL of the app's real local folder, case-folded on Windows. A leftover owner file is adopted only beside such a
   native lock, never by its name alone. Anything else is busy and never touched. A holder does not ask who has the log
   open about its own lock: while it holds the claim, a lock file it made or adopted is skipped only while it is
-  still the same file with the same bytes, and any other lock file is reported. Release removes only such a file.
+  still the same file with the same bytes, and any other lock file is reported. Release removes only such a file. On a share that cannot identify files, the same bytes alone decide.
   A hard crash leaves the lock files until the next save of that log adopts them, as LibreOffice and Excel marker
   files do. Known limit: two PCs with the same user, host name and local folder path adopt each other's lock.
   Read, refresh and status hold none. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up

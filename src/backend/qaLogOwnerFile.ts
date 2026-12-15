@@ -1,6 +1,6 @@
+import { MAX_NAME_UNITS, SPACE } from './qaLogOwnerBytes';
+
 const MIN_OWNER_FILE_BYTES = 162;
-const MAX_NAME_UNITS = 52;
-const SPACE = 0x20;
 
 /**
  * Read the name from an Office owner file ("~$<file>"), laid out as LibreOffice's lock file code has it:

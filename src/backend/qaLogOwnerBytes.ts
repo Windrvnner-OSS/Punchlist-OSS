@@ -1,6 +1,6 @@
 const EXCEL_OWNER_FILE_BYTES = 165;
-const MAX_NAME_UNITS = 52;
-const SPACE = 0x20;
+export const MAX_NAME_UNITS = 52;
+export const SPACE = 0x20;
 /** Excel pads the ANSI name with spaces up to and including this index, then writes the UTF-16 length. */
 const LAST_FILL_INDEX = MAX_NAME_UNITS + 2;
 const UTF16_LENGTH_AT = LAST_FILL_INDEX + 1;

@@ -79,6 +79,14 @@ const isNativeLock = (lockPath: string) => path.basename(lockPath).startsWith('.
 const NATIVE_FIELD_COUNT = 5;
 
 /**
+ * #2451: Whether a different file now sits at the name of a lock file we hold. A share that cannot identify files
+ * answers 'unknown', which is "cannot tell", never "replaced": the bytes comparison then decides.
+ */
+function replacedFile(lockPath: string, held: HeldLockFile): boolean {
+  return fileClaimAt(lockPath, held.claim) === 'other';
+}
+
+/**
  * #2451: The one test of whether the lock file at `lockPath`, holding `found`, is ours.
  * - A file we hold (`claimed` is the HeldLockFile): it is still the very file we made or adopted (its lstat identity)
  *   and holds the same bytes. A file put in its place, even one naming our user, is someone else's.
@@ -89,7 +97,7 @@ const NATIVE_FIELD_COUNT = 5;
  */
 export function isOwnLock(lockPath: string, found: Buffer, claimed: HeldLockFile | Buffer): boolean {
   if (!Buffer.isBuffer(claimed)) {
-    return claimed.bytes.length > 0 && found.equals(claimed.bytes) && fileClaimAt(lockPath, claimed.claim) === 'same';
+    return claimed.bytes.length > 0 && found.equals(claimed.bytes) && !replacedFile(lockPath, claimed);
   }
   if (!isNativeLock(lockPath)) {
     const name = officeOwnerName(found);
@@ -189,9 +197,12 @@ function claimOf(lockPath: string): fs.BigIntStats {
 /**
  * #2451: Remove a lock file only while it is still the file we made or adopted and still ours. The file is moved
  * aside, checked there and deleted only when verified; a replacement that raced is put back (discardClaim).
- * A share that cannot identify files throws; the file stays and the next save adopts it as our leftover.
  */
 function removeIfOurs(held: HeldLockFile): void {
+  if (fileClaimAt(held.path, held.claim) === 'unknown') {
+    removeUnidentified(held);
+    return;
+  }
   const stillOurs = (found: Buffer, at: string) => {
     const ours = isOwnLock(at, found, held);
     if (!ours) {
@@ -201,6 +212,24 @@ function removeIfOurs(held: HeldLockFile): void {
   };
   try {
     discardClaim(held.path, held.claim, stillOurs);
+  } catch (error) {
+    noted(error, 'removing our lock file');
+  }
+}
+
+/**
+ * #2451: Release on a share that cannot identify files: no move-aside check is possible, so the file is removed
+ * directly when its bytes are still the ones we wrote, and left untouched otherwise.
+ */
+function removeUnidentified(held: HeldLockFile): void {
+  try {
+    const found = readLockFile(held.path, MAX_OWNER_READ);
+    if (!found) return;
+    if (isOwnLock(held.path, found, held)) {
+      fs.unlinkSync(held.path);
+      return;
+    }
+    noted(new Error(`The lock file ${held.path} is no longer ours, so it was left untouched`), 'releasing a lock');
   } catch (error) {
     noted(error, 'removing our lock file');
   }
