@@ -15,7 +15,7 @@ async function importGrid(grid: string[][], extract: (text: string, round: numbe
   const convert = Object.assign(async () => '', { id: 'stand-in', sheets: async () => sheets });
   const service = Object.assign(new StandInService(), { prepareWorkbook: directWorkbookReader(convert) });
   const upload = service.upload.bind(service);
-  service.upload = async (file) => upload({ ...file, ...await storable(file, convert, true) });
+  service.upload = async (file) => upload({ ...file, ...await storable(file, convert) });
   const reads: string[] = [];
   service.script = (call) => {
     if (!call.files.length) {
