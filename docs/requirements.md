@@ -109,6 +109,7 @@ server.
   Each tier needs an ID.
 - **Limits:**
   - Files must be under 50 MB, with 50 MB total per request.
+  - Set the app's per-file guard with [`limits.fileMB`](../src/control.ts) (default 50 MiB).
   - A call carries up to `limits.docsPerCall` (8) documents, so several large PDFs can exceed the request limit.
   - The usage tier sets the request and token rates and the spending limits. Free, Build, Launch, and Grow cap
     monthly spending at $100, $500, $5,000, and $200,000.
@@ -388,6 +389,12 @@ The gateway uses the OpenAI-compatible connector.
 
   If polling a newly uploaded file fails, the app tries to delete that upload before it reports the failure.
 
+  Spreadsheets go to North as the original file. North's supported-files page lists XLS, XLSX, XLSM, XLTX, XLTM, ODS
+  and CSV, not XLSB, so an .xlsb is converted to .xlsx with LibreOffice before upload. North's page also says questions
+  about spreadsheet files need North's data interpreter (its successor is the code sandbox) enabled, and North's Chat
+  reference says a call that lists `tools` does not use the agent's tools. So with native tool calls the tool must be
+  named in `north.hostedTools` (`npm run ai:check -- north` lists the registry names); North's reference gives no name.
+
   File names sent to North keep every Latin-alphabet character. North's My files page says file name encoding is
   supported only for Latin-alphabet names, so only letters of other alphabets become an underscore. The app keeps
   the original name.
@@ -408,6 +415,7 @@ The gateway uses the OpenAI-compatible connector.
   - A reply ending with `finish_reason: MAX_TOKENS` counts as cut off.
   - North's My files has a 100MB limit across all files. A file can be up to 50 MB, subject to the organization's
     configured limit. Administrators set total storage and file count per user.
+  - Set the app's per-file guard with [`limits.fileMB`](../src/control.ts) (default 50 MiB).
   - The app's separate `limits.storedFiles` limit counts files, not their size, so North's own limits may be reached
     first.
 - **Retries:**

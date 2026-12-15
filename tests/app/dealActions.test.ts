@@ -134,11 +134,10 @@ describe('the checklist standing action', () => {
 
 describe('the check everything action', () => {
   it('records the check result and a later failure in Store state without a toast', async () => {
-    const at = '2026-11-09T16:00:00.000Z';
     const sample = { size: 10, overturned: 2 };
     const unchecked = { items: 3, findings: 1 };
     const summary = {
-      at,
+      at: null,
       sample,
       unchecked,
       offerDeep: true,
@@ -152,10 +151,15 @@ describe('the check everything action', () => {
     const { store } = made;
     const dealId = await emptyDeal(made);
     const toasts = store.get().ui.toasts;
-    expect(await CheckEverything.run(store, { dealId })).toEqual(ok({ ...summary, standing: [] }));
+    expect(refusal(await CheckEverything.run(store, { dealId }))).toMatchObject({
+      kind: 'failed',
+      reason: 'incomplete',
+      unchecked,
+      standing: [],
+    });
     const checked = store.get().checks[dealId];
     expect(checked).toEqual({
-      at, offerDeep: sample, left: { ...unchecked, changed: false, at: expect.any(String) }, failedAt: null,
+      at: null, offerDeep: sample, left: { ...unchecked, changed: false, at: expect.any(String) }, failedAt: null,
     });
     store.services.ai.checkAll = down;
     expect(refusal(await CheckEverything.run(store, { dealId }))).toEqual(LOST);

@@ -138,6 +138,17 @@ describe('the control file', () => {
     }
   });
 
+  it('ships the file-size guard at 50 MiB, any whole number of MiB from 1 up', () => {
+    expect(control.limits.fileMB).toBe(50);
+    for (const value of [1, 1000]) {
+      expect(checkControl(edited((c) => { c.limits.fileMB = value; }))).toEqual([]);
+    }
+    for (const value of [0, 1.5]) {
+      expect(checkControl(edited((c) => { c.limits.fileMB = value; })))
+        .toEqual(['limits.fileMB must be a whole number from 1.']);
+    }
+  });
+
   it('ships the sample at 0 percent of the passes, at least 5, whole numbers (#1553)', () => {
     expect([control.limits.samplePercent, control.limits.sampleLeast]).toEqual([0, 5]);
     for (const value of [0, 1, 50, 100]) {

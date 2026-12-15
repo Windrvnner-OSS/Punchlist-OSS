@@ -2,7 +2,7 @@ import { reviewedCall } from './callTrace';
 import { errorText, fail } from '../domain/result';
 import type { Ask } from './agentKit';
 import { readJson } from './lenient';
-import { causeOf, unreadBecause } from './aiFailure';
+import { causeOf, rejectedReply, unreadBecause } from './aiFailure';
 import { isCutOff, UNREAD_REPLY } from './limits';
 import { noted } from '../ports/errorNotes';
 import { stoppedNow } from './stopped';
@@ -11,7 +11,7 @@ type IssueAsk = Pick<Ask, 'model' | 'prompt' | 'files' | 'preparation' | 'unusab
 type AskJson = (input: IssueAsk, keys: string[]) => Promise<Record<string, unknown> | null>;
 type IssueArrayField = 'points';
 type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };
-export type SortedIssuePoint = { p?: unknown; workstream?: unknown; same?: unknown };
+export type SortedIssuePoint = { p?: unknown; title?: unknown; workstream?: unknown; same?: unknown };
 
 function issueArray<Row>(
   reply: Record<string, unknown> | null | undefined, field: IssueArrayField,
@@ -69,7 +69,18 @@ export function issuesListReplies(
 }
 
 /** Keep an admission stop distinct from an incomplete model reply (#1996). */
-export function incompleteIssuesList() {
-  const left = 'Points of the list were left out of the replies, even when asked about a few at a time.';
-  return stoppedNow() ?? fail({ kind: 'failed', message: UNREAD_REPLY, cause: left });
+export function incompleteIssuesList(untitled?: Error, left = true) {
+  const gap = 'Points of the list were left out of the replies, even when asked about a few at a time.';
+  const cause = [untitled && causeOf(untitled), left && gap].filter(Boolean).join(' ');
+  return stoppedNow() ?? fail({ kind: 'failed', message: UNREAD_REPLY, cause });
+}
+
+/**
+ * The failure for points whose replies never gave a title, tagged with the provider and model id, naming them by the
+ * list's own numbers and holding the last reply rows; undefined when none lacks one (a failure keeps its reason).
+ */
+export function untitledPoints(model: string, numbers: Map<number, string>, rows: Map<number, string>) {
+  if (!rows.size) return undefined;
+  const named = [...rows.keys()].sort((a, b) => a - b).map((k) => numbers.get(k) ?? String(k + 1)).join(', ');
+  return rejectedReply(model, [...rows.values()].join('\n'), false, `No title came back for point ${named}.`);
 }

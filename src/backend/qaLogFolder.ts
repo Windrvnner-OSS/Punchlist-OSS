@@ -174,7 +174,7 @@ function archiveKeptEdit(dir: string, file: string, workingName: string, bytes: 
 
 /**
  * whether `bytes` are a file of the kind `ext` names: an OpenDocument package (.ods, which names itself in "mimetype"), an
- * Office one (.xlsx, .xlsm), an old Office file (.xls), or none of these (.csv)
+ * Office one (.xlsx, .xlsm, .xlsb), an old Office file (.xls), or none of these (.csv)
  */
 const sameKind = (ext: string, b: Uint8Array) => {
   const kind = ext.toLowerCase();
@@ -184,6 +184,7 @@ const sameKind = (ext: string, b: Uint8Array) => {
   // only a package that shows it is the other kind is another log's: a damaged one (cut short) is still this log's to file
   try {
     const z = readZip(b);
+    if (kind === '.xlsb') return z.entries.some((entry) => entry.name === 'xl/workbook.bin');
     return kind === '.ods' ? partText(z, '[Content_Types].xml') === null : partText(z, 'mimetype') === null;
   }
   catch (error) { noted(error, 'reading the file as a zip'); return true; }

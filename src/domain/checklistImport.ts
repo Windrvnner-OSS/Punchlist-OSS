@@ -4,6 +4,14 @@
  */
 import { key, type ListItem } from './checklist';
 
+export type ChecklistWording = { text: string; parts?: never } | { parts: string[]; text?: never };
+export type ChecklistRewording = { at: number } & ChecklistWording;
+
+export function validChecklistParts(parts: unknown[], original: string): parts is string[] {
+  return parts.length >= 2 && parts.every((part) =>
+    typeof part === 'string' && !!part.trim() && part.trim() !== original.trim());
+}
+
 export interface ChecklistMapping { item: number | null; section: number | null; subsection?: number | null }
 
 /** #1895: The headings shared by the export and the exact-template reader. */
@@ -91,29 +99,57 @@ export function sameWording(items: { text: string }[]): number[][] {
   return [...by.values()].filter((g) => g.length > 1);
 }
 
+type SourceItem = Pick<ListItem, 'text' | 'section' | 'subsection'>;
+
+const wordingGroup = (item: SourceItem) => templateItemKey({ ...item, text: key(item.text) });
+
+function indexSavedWording(before: Pick<ListItem, 'text' | 'section' | 'subsection' | 'was'>[]) {
+  const byGroup = new Map<string, string[]>();
+  const byText = new Map<string, string | null>();
+  for (const item of before) {
+    if (!item.was || key(item.was) === key(item.text)) continue;
+    const group = wordingGroup({ ...item, text: item.was });
+    const parts = byGroup.get(group) ?? [];
+    parts.push(item.text);
+    byGroup.set(group, parts);
+    const original = key(item.was);
+    const seen = byText.get(original);
+    if (seen === undefined) byText.set(original, item.text);
+    else if (seen !== null && key(seen) !== key(item.text)) byText.set(original, null);
+  }
+  return { byGroup, byText };
+}
+
+/** Replay a split only when one source row accounts for the saved wordings in its group. */
+function savedWording(parts: string[], repeated: boolean): ChecklistWording | undefined {
+  const text = parts[0];
+  if (parts.every((part) => key(part) === key(text))) return { text };
+  if (!repeated) return { parts };
+}
+
 /**
- * The rewordings a person took when this list was last brought in, for the rows of the file that still read as they did
- * then: each row whose wording matches an item's `was` (by key) and not already its new wording, with that new
- * wording. A row that matches no earlier rewording is left to the model's suggestions, if any.
+ * Replay the wording taken last time for rows that still read as the source did, including ordered split parts.
+ * If the list already holds a row's wording, that current wording wins.
  */
 export function earlierRewordings(
-  items: { text: string }[], before: { text: string; was?: string }[] | undefined,
-): { at: number; text: string }[] {
-  // a row the file had twice (in two sections), reworded alike, left the same wording twice: that is one rewording
-  const by = new Map<string, string>();
-  // a row that an earlier list saved as several different parts has no single rewording to offer: it stays as the file
-  // has it, so that no saved part is dropped from the import
-  const several = new Set<string>();
-  for (const it of before ?? []) {
-    if (!it.was || key(it.was) === key(it.text)) continue;
-    const seen = by.get(key(it.was));
-    if (seen !== undefined && key(seen) !== key(it.text)) several.add(key(it.was));
-    if (seen === undefined) by.set(key(it.was), it.text);
+  items: SourceItem[], before: Pick<ListItem, 'text' | 'section' | 'subsection' | 'was'>[] | undefined,
+): ChecklistRewording[] {
+  const { byGroup, byText } = indexSavedWording(before ?? []);
+  const current = new Set((before ?? []).map((item) => key(item.text)));
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const item of items) {
+    const group = wordingGroup(item);
+    if (seen.has(group)) repeated.add(group);
+    seen.add(group);
   }
-  // a row that reads exactly as an item the list holds now is that item, not an old wording of another
-  const current = new Set((before ?? []).map((it) => key(it.text)));
-  return items.flatMap((it, at) => {
-    const text = several.has(key(it.text)) || current.has(key(it.text)) ? undefined : by.get(key(it.text));
-    return text === undefined ? [] : [{ at, text }];
+  return items.flatMap((item, at) => {
+    const original = key(item.text);
+    if (current.has(original)) return [];
+    const group = wordingGroup(item);
+    const parts = byGroup.get(group);
+    const text = byText.get(original);
+    const wording = parts ? savedWording(parts, repeated.has(group)) : text ? { text } : undefined;
+    return wording ? [{ at, ...wording }] : [];
   });
 }

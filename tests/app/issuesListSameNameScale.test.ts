@@ -79,6 +79,7 @@ describe('two issues lists saved under the same file name, on three PCs, at 2,00
       }
       // the two lists' point 1 are two marks, one from each list
       const one = findingsOf(a, dealId).find((f) => f.body[0] === 'Point 1 as counsel first wrote it.')!;
+      expect(one.title).toBe('First 1');
       expect(one.onLists!.map((m) => [m.doc, m.n])).toEqual([[FIRST, '1'], [REVISED, '1']]);
     });
 

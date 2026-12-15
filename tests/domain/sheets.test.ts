@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import {
-  cellsAsShown, citedCellPlace, readCsv, sheetPart, spreadsheetDocument, tableFrom,
+  cellsAsShown, citedCellPlace, isWritableLogName, readCsv, savesAsWorkbook, sheetPart, spreadsheetDocument, tableFrom,
 } from '../../src/domain/sheets';
 import { processDeadlines } from '../setup/processDeadlines';
 
@@ -137,4 +137,15 @@ it('drops interior and trailing spaces-only rows from a checklist read', () => {
   const grid = [['Requirement'], ['Financials'], ['   '], ['Contracts'], [' ']];
   const read = tableFrom([{ name: 'Checklist', grid }], { headerRow: 1 });
   expect(read).toMatchObject({ rows: [['Financials'], ['Contracts']], lines: [2, 4], lastRow: 4 });
+});
+
+describe('which Q&A log files are saved as a new .xlsx', () => {
+  it('saves a .csv, .xls or .xlsb log as a workbook and edits the other kinds in place', () => {
+    for (const name of ['Log.csv', 'Log.xls', 'Log.XLSB']) expect(savesAsWorkbook(name)).toBe(true);
+    for (const name of ['Log.xlsx', 'Log.xlsm', 'Log.ods', 'Log.txt']) expect(savesAsWorkbook(name)).toBe(false);
+  });
+
+  it('accepts an .xlsb as a log, since it is converted when updated', () => {
+    expect(isWritableLogName('Log.xlsb')).toBe(true);
+  });
 });
