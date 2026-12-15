@@ -10,7 +10,7 @@
 import { noted } from '../ports/errorNotes';
 import { control } from '../control';
 import { failureText, type Failure } from '../domain/result';
-import { editRecord, onAutoRunOwed, readRecord, settleOwed, type AutoRunWaiting } from './autoRun';
+import { editRecord, onAutoRunOwed, owedDeals, readRecord, settleOwed, type AutoRunWaiting } from './autoRun';
 import { CheckNewDocuments } from './actions/checkNewDocuments';
 import { knownEmpty, startLookup } from './actions/lookUpKeyInformation';
 import { readChecklistRows } from './actions/checklistStanding';
@@ -18,10 +18,25 @@ import { keyInformationError } from './keyInformationStatus';
 import type { Store } from './store';
 import { storeMap } from './storeMap';
 
-/** Pay a deal's follow-up whenever its record becomes payable; gives the way to stop. */
+/**
+ * Pay a deal's follow-up whenever its record becomes payable, and for every deal that owes one once the host is ready
+ * (a payment the last host did not finish); gives the way to stop.
+ */
 export function watchAutoRun(store: Store): () => void {
-  onAutoRunOwed(store, (dealId) => { void autoRunTick(store, dealId); });
-  return () => onAutoRunOwed(store, () => {});
+  const pay = (dealId: string) => { void autoRunTick(store, dealId); };
+  onAutoRunOwed(store, pay);
+  let started = false;
+  const start = (state: { boot: { stage: string } }) => {
+    if (started || state.boot.stage !== 'ready') return;
+    started = true;
+    queueMicrotask(() => owedDeals(store).forEach(pay));
+  };
+  const off = store.subscribe(start);
+  start(store.get());
+  return () => {
+    off();
+    onAutoRunOwed(store, () => {});
+  };
 }
 
 /** Why a payment stopped before it ended: it waits, it failed (and whether that counts), or it was refused as busy. */
