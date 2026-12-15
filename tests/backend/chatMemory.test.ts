@@ -14,7 +14,11 @@ const REPLIES = [
 ];
 
 async function run(mode: ToolMode, replies: object[], scope: object = {}, turns = replies.length) {
-  const { ai, repo, svc, calls } = setup((_request, turn) => replies[turn - 1], {}, { toolCalls: mode, turns });
+  const { ai, repo, svc, calls } = setup((_request, turn) => {
+    const reply = replies[Math.min(turn, replies.length) - 1];
+    if (reply instanceof Error) throw reply;
+    return reply;
+  }, {}, { toolCalls: mode, turns });
   const data = { id: 'd1', name: 'Project Proseware', memory: MEMORY };
   val(await repo.transaction({
     writes: [{ kind: 'deal', id: 'd1', data, expectedRev: null }],
@@ -76,4 +80,16 @@ it('can research after its memory turns and still answer within the default turn
   expect(calls).toHaveLength(25);
   expect(calls.at(-1)?.prompt).toContain('This is turn 25 of at most 25');
   expect(val(answer).research?.steps.filter(({ kind }) => kind === 'search')).toHaveLength(21);
+});
+
+it('carries an acknowledged memory edit on the provider failure', async () => {
+  const error = Object.assign(new Error('Provider refused the final reply'), { code: 'cutoff' });
+  const { answer, turns } = await run('native', [...REPLIES.slice(0, -1), error]);
+  expect(turns[3].results?.[0].text).toContain(CURRENT);
+  expect(answer).toMatchObject({
+    ok: false, error: {
+      cause: expect.stringContaining(error.message),
+      agentMemory: { memory: [{ topic: 'financing', text: CURRENT }] },
+    },
+  });
 });

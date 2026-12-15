@@ -51,7 +51,7 @@ describe('key-information memory tools', () => {
     expect(fixture.calls[1].prompt).toContain('/memories/Conditions');
   });
 
-  it('discards file writes from an attempt whose final reply is refused', async () => {
+  it('discards file writes from a refused attempt that is retried', async () => {
     const fixture = setup((call, turn) => {
       if (turn === 1) return { tool: 'memory', command: 'create', path: '/memories/Price', file_text: 'Unverified' };
       if (turn === 2) return { parties: [], operations: [] };
@@ -64,6 +64,26 @@ describe('key-information memory tools', () => {
     const result = val(await fixture.ai.keyInformation({ dealId: 'd1', memory: [] }));
 
     expect(result.changes).toEqual([{ topic: 'Price', text: 'Verified' }]);
+  });
+
+  it('ends a tool-only lookup at the configured turn limit and keeps its acknowledged writes', async () => {
+    const fixture = setup((_call, turn) => {
+      if (turn === 1) {
+        return { tool: 'memory', command: 'create', path: '/memories/Price', file_text: '£5 million' };
+      }
+      // Bound the stand-in independently so a regression fails an assertion without hanging the suite.
+      if (turn > 3) return { parties: [] };
+      return { tool: 'memory', command: 'view', path: '/memories/Price' };
+    }, { d1: [FA] }, { talks: true, turns: 3 });
+
+    expect(await fixture.ai.keyInformation({ dealId: 'd1', memory: [] })).toMatchObject({
+      ok: false, error: {
+        cause: expect.stringContaining('The turn limit was reached during a memory call.'),
+        agentMemory: { memory: [{ topic: 'Price', text: '£5 million' }] },
+      },
+    });
+    expect(fixture.calls).toHaveLength(3);
+    expect(fixture.calls[1].prompt).toContain('Price');
   });
 
   it('keeps forty topics at the same size over ten successive lookups that update existing files', async () => {

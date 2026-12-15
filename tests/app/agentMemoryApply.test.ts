@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { EditMemory } from '../../src/app/commands/dealMemory';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { render } from '../../src/cli/output';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
 
 test('one undo restores every memory topic written by a deal chat', async () => {
@@ -75,4 +75,34 @@ test.each([
   expect(JSON.parse(json.text).data).toMatchObject({
     memoryTopics: ['Lease'], memoryNotes: changed.memoryNotes, undoOpId: expect.any(String),
   });
+});
+
+test('a failed deal chat keeps its provider failure and offers one undo for accepted edits', async () => {
+  const failure = { kind: 'failed', message: 'The documents could not be read', cause: 'Provider refused' } as const;
+  const { store } = make({ ai: { answer: async () => fail({
+    ...failure, agentMemory: { memory: [{ topic: 'Lease', text: 'Ten years' }, { topic: 'Draft', text: null }] },
+  }) } });
+  const dealId = await deal(store);
+  expect(await store.dispatch(EditMemory, { dealId, topic: 'Draft', text: 'Earlier draft' })).toMatchObject({
+    ok: true,
+  });
+  const before = store.get().deals[dealId];
+  const { dispatch } = createCatalogSession(store);
+  const asked = await dispatch({ name: 'Chat', input: { dealId, message: 'What is the lease term?' } });
+  expect(asked).toMatchObject({
+    ok: false, error: { ...failure, memoryNote: { memoryTopics: ['Lease', 'Draft'], undoOpId: expect.any(String) } },
+  });
+  expect(store.get().deals[dealId]).toMatchObject({
+    rev: before.rev + 1, memory: [{ topic: 'Lease', text: 'Ten years' }],
+  });
+  if (asked.ok || !asked.error.memoryNote?.undoOpId) throw new Error('No memory undo');
+  const { undoOpId } = asked.error.memoryNote;
+  expect(render('ask', null, asked, 'text')).toMatchObject({
+    code: 1, text: expect.stringContaining(undoOpId),
+  });
+  expect(JSON.parse(render('ask', null, asked, 'json').text).error).toMatchObject({
+    cause: failure.cause, memoryNote: { undoOpId },
+  });
+  expect(await dispatch({ name: 'Undo', input: { opId: undoOpId } })).toMatchObject({ ok: true });
+  expect(store.get().deals[dealId].memory).toEqual(before.memory);
 });

@@ -1,13 +1,13 @@
 import { z } from 'zod';
 import { DealId, Source, type Deal } from '../../domain/model';
-import { fail, notFound, ok, type Result } from '../../domain/result';
+import { fail, failureParts, failureText, notFound, ok, type Result } from '../../domain/result';
 import type { KeyInformationResult, Services } from '../../ports';
 import { define, type Plan, type PlanCtx } from '../command';
 import { recordFailure } from '../failureLog';
 import { settled } from '../settled';
 import type { State } from '../state';
 import { EditDeal } from './deals';
-import { memoryChangesInput } from './dealMemory';
+import { applyMemoryChanges, memoryChangesInput } from './dealMemory';
 import { keyInformationMemory } from './keyInformationMemory';
 import { cutByStop } from '../../backend/stopped';
 
@@ -31,7 +31,14 @@ const appliedInput = lookupTarget.extend({
     z.object({ ok: z.literal(true).describe('The lookup succeeded'), value: lookupReply.describe('The lookup reply') }),
     z.object({
       ok: z.literal(false).describe('The lookup failed'),
-      error: z.object({ message: z.string().describe('Why the lookup failed') }).describe('The failure'),
+      error: z.object({
+        message: z.string().describe('Why the lookup failed'),
+        cause: z.string().optional().describe('The underlying lookup diagnostic'),
+        agentMemory: z.object({
+          memory: memoryChangesInput.optional(),
+          memoryNotes: z.array(z.string()).optional().describe('Notes from writing deal memory'),
+        }).optional().describe('Memory changes accepted before the failure'),
+      }).describe('The failure'),
     }),
   ]).describe('The lookup reply or the reason it failed'),
 });
@@ -47,10 +54,10 @@ async function readKeyInformation(
     ?? Promise.resolve(fail({ kind: 'failed', message: 'Key information lookup is unavailable' })));
   if (result.ok) return result;
   if (cutByStop(result)) return STOPPED;
-  const { error } = result;
-  const message = 'cause' in error && error.cause ? `${error.message} (${error.cause})` : error.message;
-  recordFailure(services.failures, { at: services.clock.now(), what: 'key information', id: dealId, cause: message });
-  return fail({ ...error, message });
+  const error = { ...result.error, ...failureParts(result.error) };
+  const cause = failureText(error);
+  recordFailure(services.failures, { at: services.clock.now(), what: 'key information', id: dealId, cause });
+  return fail(error);
 }
 
 function currentDeal(deal: Deal) {
@@ -84,22 +91,30 @@ export const RequestKeyInformation = define({
   },
 });
 
-function applyRead(
-  state: State, deal: Deal, outcome: z.output<typeof appliedInput>['outcome'], ctx: PlanCtx,
-): Result<Plan> {
+type LookupOutcome = z.output<typeof appliedInput>['outcome'];
+type LookupFailure = Extract<LookupOutcome, { ok: false }>['error'];
+
+function applyFailedRead(state: State, deal: Deal, error: LookupFailure, ctx: PlanCtx): Result<Plan> {
+  const dealId = deal.id;
+  const memory = applyMemoryChanges(deal.memory, error.agentMemory?.memory ?? []);
+  const edited = EditDeal.plan(state, { dealId, memory }, ctx);
+  if (!edited.ok) return edited;
+  const message = failureText(error);
+  if (deal.keyInfoError === message && !edited.value.upserts.length) return noWrite();
+  return ok({
+    ...edited.value,
+    dealId,
+    expects: [currentDeal(deal)],
+    upserts: [{
+      kind: 'deal', record: { ...deal, memory, keyInfoError: message, updatedAt: ctx.at },
+      expectedRev: deal.rev,
+    }],
+  });
+}
+
+function applyRead(state: State, deal: Deal, outcome: LookupOutcome, ctx: PlanCtx): Result<Plan> {
   const { id: dealId } = deal;
-  if (!outcome.ok) {
-    // biome-ignore lint/plugin: render-error allowance, area PR 10
-    if (deal.keyInfoError === outcome.error.message) return noWrite();
-    return ok({
-      dealId,
-      expects: [currentDeal(deal)],
-      // biome-ignore lint/plugin: render-error allowance, area PR 10
-      upserts: [{ kind: 'deal', record: { ...deal, keyInfoError: outcome.error.message, updatedAt: ctx.at },
-        expectedRev: deal.rev }],
-      audit: [],
-    });
-  }
+  if (!outcome.ok) return applyFailedRead(state, deal, outcome.error, ctx);
   if (!outcome.value.sent) return noWrite();
   const { error, ...fields } = keyInformationMemory(deal, outcome.value);
   const edited = EditDeal.plan(state, { dealId, ...fields }, ctx);

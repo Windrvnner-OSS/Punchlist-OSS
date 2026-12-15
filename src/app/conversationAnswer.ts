@@ -7,7 +7,7 @@ import {
 } from '../domain/result';
 import { Ask, modelTier } from './actions/ask';
 import { checkedOffer } from './answerOffer';
-import { applyAgentMemory } from './agentMemory';
+import { applyAgentMemory, applyFailureMemory } from './agentMemory';
 import { followResearch, setResearchSteps } from './chatResearch';
 import {
   messageTarget, selectIn, targetIn, targetKey, type MessageTarget, type ReplySelection,
@@ -81,13 +81,18 @@ async function settleTurn(
   const reply = completed?.reply ?? { ...pending, model: tier, state: 'failed' as const };
   const saved = await saveReply(store, key, pending, reply, { ...origin, followUp: completed?.followUp });
   const failure = outcome.ok ? completed?.failure : outcome.error;
+  const dealId = dealIdOf(scope);
+  if (dealId && failure?.agentMemory) {
+    if (!saved.ok) noted(resultError(saved.error), 'saving the failed conversation reply');
+    if (!endedByStop(fail(failure))) noted(resultError(failure), 'answering the conversation');
+    return fail(await applyFailureMemory(store, dealId, failure, origin.person, 'The chat did not finish.'));
+  }
   if (!saved.ok) return failure ? combineReplyFailures(failure, saved.error) : saved;
   // #2009: the result carries the stop marker, but the exception rebuilt for the note does not.
   if (failure && !endedByStop(fail(failure))) noted(resultError(failure), 'answering the conversation');
   if (!outcome.ok) return outcome;
   if (stop) return stoppedFailure(stop.reason);
   if (!completed?.result || !saved.value || !samePerson(store.get().user?.name, origin.person)) return saved;
-  const dealId = dealIdOf(scope);
   const memory = dealId ? await applyAgentMemory(store, dealId, completed.result, origin.person) : ok({});
   if (!memory.ok) noted(resultError(memory.error), 'saving conversation memory changes');
   if (completed.unversioned) {

@@ -25,4 +25,3 @@ export async function fixture(keyInformation: (input: never) => Promise<unknown>
   );
   return { ...made, dealId, session, lookup, edit, deal, applied };
 }
-

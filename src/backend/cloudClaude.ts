@@ -40,7 +40,28 @@ interface CloudClaudeOptions {
 
 /** the Bedrock beta that Opus 4.5 needs for `output_config.effort` (AWS InvokeModel reference) */
 const EFFORT_BETA = 'effort-2025-11-24';
+const MEMORY_BETA = 'context-management-2025-06-27';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
+
+type CloudMessages = Anthropic.MessageCreateParamsNonStreaming & { anthropic_beta?: string[] };
+
+function cloudMessageBody(o: CloudClaudeOptions, { model, ...payload }: CloudMessages) {
+  const effort = effortForModel(o.models, o.efforts, model);
+  const betas = new Set(payload.anthropic_beta);
+  if (o.route.provider === 'bedrock') {
+    if (effort && /opus-4-5/.test(model)) betas.add(EFFORT_BETA);
+    // Bedrock InvokeModel requires an opt-in for the Sonnet 4.5 memory tool.
+    if (model.endsWith('anthropic.claude-sonnet-4-5-20250929-v1:0') &&
+      payload.tools?.some((tool) => tool.type === 'memory_20250818')) {
+      betas.add(MEMORY_BETA);
+    }
+  }
+  return {
+    ...payload,
+    ...(betas.size ? { anthropic_beta: [...betas] } : {}),
+    ...(effort ? { output_config: { effort } } : {}),
+  };
+}
 
 export function cloudClaudeService(o: CloudClaudeOptions) {
   const documents = inlineDocuments(o.convert);
@@ -53,15 +74,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     // Bedrock takes the beta in the InvokeModel body (AWS user guide, claude-messages-compaction); Google-managed
     // Claude on Google Cloud takes it in the `anthropic-beta` header of `:rawPredict` (Anthropic's beta headers page)
     compaction: 'server' as const,
-    messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
-      const { model, ...payload } = input;
-      // `output_config.effort` is a Messages field; Bedrock documents it in the InvokeModel body, with a beta opt-in
-      // for Opus 4.5, and Vertex AI's rawPredict body is the same Messages body (docs/decisions.md)
-      const effort = effortForModel(o.models, o.efforts, model);
-      const optIn = o.route.provider === 'bedrock' && /opus-4-5/.test(model) ? { anthropic_beta: [EFFORT_BETA] } : {};
-      const sent = effort ? { ...payload, ...optIn, output_config: { effort } } : payload;
-      return request<Anthropic.Message>(o, model, sent);
-    },
+    messages: (input: CloudMessages) => request<Anthropic.Message>(o, input.model, cloudMessageBody(o, input)),
     async checkSignIn() {
       // Both providers have token-count endpoints that authorize the caller without running inference.
       await request(o, o.probeModel || o.models.standard, { messages: [{ role: 'user', content: 'Hello' }] }, true);

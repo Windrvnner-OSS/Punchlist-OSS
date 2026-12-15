@@ -249,8 +249,9 @@ import {
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
 import { reserveCheckMemory } from './checkMemoryHandoff';
-import { documentMemoryResult, documentMemoryRun, type DocumentMemoryRun, withMemoryInstructions }
-  from './documentMemoryRun';
+import {
+  documentMemoryResult, documentMemoryRun, type DocumentMemoryRun, withDocumentMemoryFailure, withMemoryInstructions,
+} from './documentMemoryRun';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
@@ -2980,10 +2981,8 @@ export function nodeAi(o: AiOptions) {
         }
         return ok(await draftedResponse(fitConfirmed, mainIn, read.value, earlier));
       });
-      const accepted = documentMemoryResult(memory);
-      if (result.ok) return ok({ ...result.value, ...accepted });
-      if (!accepted.memory?.length && !accepted.memoryNotes?.length) return result;
-      return fail({ ...result.error, agentMemory: accepted });
+      if (result.ok) return ok({ ...result.value, ...documentMemoryResult(memory) });
+      return withDocumentMemoryFailure(result, memory);
     },
     async reassess(i) {
       const f = await record<Pick<Finding, 'title' | 'body' | 'origin' | 'sources'>>('finding', i.findingId);
@@ -6311,7 +6310,7 @@ export function nodeAi(o: AiOptions) {
     ...service, ...extras,
     ...tracedAiEntries(service, asRun),
     keyInformation: asRun(KEY_INFORMATION, keyInformationReader({
-      hasDocuments: (id) => o.docs.records(id).length > 0, models, read, fit: fitConfirmed,
+      hasDocuments: (id) => o.docs.records(id).length > 0, models, read, fit: fitConfirmed, memoryTurns,
     })),
     // the first pass and the check are rounds, shared by the PCs on the deal (see `pass` and `request`); hearing responses is claimed, so no two PCs hear the same responses
     firstPass: entries.firstPass,

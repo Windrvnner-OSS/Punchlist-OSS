@@ -38,13 +38,13 @@ async function runLookup(store: Store, dealId: string): Promise<LookupResult> {
       ended = receipt;
       return;
     }
+    const { opId } = receipt.value;
+    const undoOpId = store.get().ops[opId]?.inverse ? opId : undefined;
     if (!outcome.ok) {
-      ended = fail({ kind: 'failed', ...outcome.error });
+      ended = failedLookup(outcome.error, undoOpId);
       return;
     }
     if (outcome.value.sent) clearKeyInformationWriteFailure(store.services.local, dealId);
-    const { opId } = receipt.value;
-    const undoOpId = store.get().ops[opId]?.inverse ? opId : undefined;
     ended = outcome.value.sent
       ? ok({ ...outcome.value, ...(undoOpId ? { undoOpId } : {}) })
       : emptyRoom();
@@ -56,6 +56,16 @@ async function runLookup(store: Store, dealId: string): Promise<LookupResult> {
   await store.settled(started.value.opId);
   if (writeFailure) await recordWriteFailure(store, dealId, writeFailure);
   return ended ?? fail({ kind: 'failed', message: 'The key information lookup did not finish' });
+}
+
+function failedLookup(
+  { agentMemory, ...error }: Extract<z.output<typeof ApplyKeyInformation.input>['outcome'], { ok: false }>['error'],
+  undoOpId: string | undefined,
+): LookupResult {
+  const memoryTopics = agentMemory?.memory?.map(({ topic }) => topic);
+  const memoryNotes = agentMemory?.memoryNotes;
+  if (!agentMemory) return fail({ kind: 'failed', ...error, message: failureText(error) });
+  return fail({ kind: 'failed', ...error, memoryNote: { memoryTopics, memoryNotes, undoOpId } });
 }
 
 async function recordWriteFailure(

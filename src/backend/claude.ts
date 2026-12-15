@@ -12,7 +12,9 @@
 import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
-import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type ToolResult } from './service';
+import {
+  NO_RESULT, withJoinedShared, type ConverseInput, type ModelService, type ReportUse, type ToolResult, type ToolSpec,
+} from './service';
 import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
@@ -472,22 +474,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
-      // every tool the model called on the turn before is answered first, as the API requires: with its result, or a
-      // plain note when it has none
-      const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
-      const answered = toolResultBlocks(pending, input.results);
-      const content: Anthropic.ContentBlockParam[] = [
-        ...answered, ...sharedBlock(input.shared), ...cacheLastDocument(docs, input.cacheDocuments),
-      ];
-      if (input.prompt || !answered.length) content.push({ type: 'text', text: input.prompt });
-      const messages = withPrompt(c.messages, content);
+      const messages = conversationMessages(c.messages, docs, input);
       // every request carries the edit: the API refuses one that holds a compaction block without it
       const compaction = input.compactAt && await compacts(model) ? compactionFields(input.compactAt) : undefined;
-      const tools = input.tools?.map((tool): Anthropic.ToolUnion => tool.native
-        ? { name: 'memory' as const, ...tool.native }
-        : {
-          name: tool.name, description: tool.description, input_schema: tool.parameters as Anthropic.Tool.InputSchema,
-        });
+      const tools = input.tools?.map(claudeTool);
       let r: Anthropic.Message;
       try {
         r = await send({
@@ -501,10 +491,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       checkStop(r, text, sizes.forModel(model).output);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const compactionKept = compactionBlocks(r.content);
-      // Messages requires the assistant blocks, including signed thinking, unchanged on the next tool turn.
-      const kept = r.content.filter((block: { type: string; content?: unknown }) =>
-        block.type !== 'compaction' || block.content != null);
-      const reply: Anthropic.MessageParam = { role: 'assistant', content: kept.length ? kept : '(no reply)' };
+      const reply = conversationReply(r.content);
       // the compaction block stands for earlier messages; keep the assistant turn only once the turn is whole
       c.messages = compactionKept.length ? [reply] : [...messages, reply];
       talks.set(id, c);
@@ -548,6 +535,30 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       return out;
     },
   };
+}
+
+function claudeTool(tool: ToolSpec): Anthropic.ToolUnion {
+  return tool.native ? { name: 'memory' as const, ...tool.native } : {
+    name: tool.name, description: tool.description, input_schema: tool.parameters as Anthropic.Tool.InputSchema,
+  };
+}
+
+function conversationMessages(
+  messages: Anthropic.MessageParam[], docs: Anthropic.ContentBlockParam[], input: ConverseInput,
+) {
+  const before = messages.at(-1)?.content;
+  const pending = Array.isArray(before) ? before.flatMap((block) => block.type === 'tool_use' ? [block.id] : []) : [];
+  const answered = toolResultBlocks(pending, input.results);
+  const content = [...answered, ...sharedBlock(input.shared), ...cacheLastDocument(docs, input.cacheDocuments)];
+  if (input.prompt || !answered.length) content.push({ type: 'text', text: input.prompt });
+  return withPrompt(messages, content);
+}
+
+// Messages requires the assistant blocks, including signed thinking, unchanged on the next tool turn.
+function conversationReply(content: Anthropic.ContentBlock[]): Anthropic.MessageParam {
+  const kept = content.filter((block: { type: string; content?: unknown }) =>
+    block.type !== 'compaction' || block.content != null);
+  return { role: 'assistant', content: kept.length ? kept : '(no reply)' };
 }
 
 /** the tool_result blocks answering the calls of the turn before: a tool that threw is marked `is_error` */

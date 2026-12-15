@@ -32,9 +32,10 @@ export async function applyAgentMemory(
 /** Keep the operation's own failure and publish the outcome of saving memory alongside it. */
 export async function applyFailureMemory(
   store: Store, dealId: string, { agentMemory, ...failure }: Failure, person: string | undefined,
+  unfinished = 'The check did not finish.',
 ): Promise<Failure> {
   if (!agentMemory?.memory?.length && !agentMemory?.memoryNotes?.length) return failure;
-  const notes = [...agentMemory.memoryNotes ?? [], 'The check did not finish.'];
+  const notes = [...agentMemory.memoryNotes ?? [], unfinished];
   const input = { ...agentMemory, memoryNotes: notes };
   const saved = await withoutStopSignal(() => settled(() => applyAgentMemory(store, dealId, input, person)));
   const memoryNote = saved.ok ? saved.value : {

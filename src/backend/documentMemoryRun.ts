@@ -1,3 +1,4 @@
+import { fail, type Result } from '../domain/result';
 import type { Deal } from '../domain/model';
 import type { MemoryChange } from '../ports';
 import { noted } from '../ports/errorNotes';
@@ -8,20 +9,33 @@ import { runMemoryConversation } from './memoryLoop';
 import { MEMORY_INSTRUCTIONS } from './memoryTool';
 
 type Request = Omit<Parameters<typeof runMemoryConversation>[0], 'tool' | 'retry' | 'maxIterations'>;
-type MemoryAttempt = { text: string; accept: () => void };
 
 export function withMemoryInstructions<T extends { system?: string }>(input: T): T {
   return { ...input, system: [input.system, MEMORY_INSTRUCTIONS].filter(Boolean).join('\n') };
 }
 
 /** #411: Restart once so the opening can restore the attachment. Each attempt gets its own memory directory. */
-async function readWithAttachmentRecovery<T>(files: Request['files'], read: () => Promise<T>): Promise<T> {
+async function readWithAttachmentRecovery<T>(
+  files: Request['files'], read: () => Promise<T>, errorOf: (attempt: T) => unknown,
+): Promise<T> {
+  const attempt = await read();
+  const error = errorOf(attempt);
+  if (!files?.length || !isLostAttachment(error)) return attempt;
+  noted(error, 'restarting a document memory read after its attachment was lost');
+  return read();
+}
+
+/** Return the failed attempt for directory readback before rethrowing its original error. */
+async function readMemoryAttempt(
+  input: Request, tool: Parameters<typeof runMemoryConversation>[0]['tool'], maxIterations: number | undefined,
+) {
   try {
-    return await read();
+    const result = await runMemoryConversation({ ...input, tool, maxIterations, retry: { retries: 0 } });
+    if (!result.capped) return { ok: true as const, text: result.text };
+    const error = rejectedReply(input.model, result.text, true, 'The turn limit was reached during a memory call.');
+    return { ok: false as const, error: Object.assign(error, { retryable: false }) };
   } catch (error) {
-    if (!files?.length || !isLostAttachment(error)) throw error;
-    noted(error, 'restarting a document memory read after its attachment was lost');
-    return read();
+    return { ok: false as const, error };
   }
 }
 
@@ -31,29 +45,44 @@ export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number
   const current = new Map(original);
   const changes = new Map<string, MemoryChange>();
   const notes = new Set<string>();
+  let pending: { changes: MemoryChange[]; notes: string[] } | undefined;
 
-  async function send(input: Request): Promise<MemoryAttempt> {
-    const memory = [...current].map(([topic, text]) => ({ topic, text }));
-    const attempt = await readWithAttachmentRecovery(input.files, () => withMemoryDirectory(memory, (tool) =>
-      runMemoryConversation({ ...input, tool, maxIterations, retry: { retries: 0 } })));
-    if (attempt.result.capped) {
-      throw rejectedReply(input.model, attempt.result.text, true, 'The turn limit was reached during a memory call.');
+  function accept(attempt: { changes: MemoryChange[]; notes: string[] }) {
+    for (const change of attempt.changes) {
+      const { topic, text } = change;
+      if (text === null) current.delete(topic);
+      else current.set(topic, text);
+      if (original.get(topic) === current.get(topic)) changes.delete(topic);
+      else changes.set(topic, change);
     }
-    return {
-      text: attempt.result.text,
-      accept() {
-        for (const change of attempt.changes) {
-          const { topic, text } = change;
-          if (text === null) current.delete(topic);
-          else current.set(topic, text);
-          if (original.get(topic) === current.get(topic)) changes.delete(topic);
-          else changes.set(topic, change);
-        }
-        for (const note of attempt.notes) notes.add(note);
-      },
-    };
+    for (const note of attempt.notes) notes.add(note);
   }
-  return { send, outcome: () => ({ changes: [...changes.values()], notes: [...notes] }) };
+
+  async function send(input: Request) {
+    // A fresh attempt starts from the accepted rounds, dropping the failed attempt's edits.
+    pending = undefined;
+    const memory = [...current].map(([topic, text]) => ({ topic, text }));
+    const read = () => withMemoryDirectory(memory, (tool) => readMemoryAttempt(input, tool, maxIterations));
+    const attempt = await readWithAttachmentRecovery(input.files, read, ({ result }) =>
+      result.ok ? undefined : result.error);
+    pending = attempt;
+    if (!attempt.result.ok) throw attempt.result.error;
+    return { text: attempt.result.text, accept: () => acceptCurrent(attempt) };
+  }
+
+  function acceptCurrent(attempt = pending) {
+    if (!attempt || pending !== attempt) return;
+    accept(attempt);
+    pending = undefined;
+  }
+
+  function outcome() {
+    // No retry followed the final attempt, so its writes survive a failed or cut-off reply.
+    acceptCurrent();
+    return { changes: [...changes.values()], notes: [...notes] };
+  }
+
+  return { send, outcome };
 }
 
 export type DocumentMemoryRun = ReturnType<typeof documentMemoryRun>;
@@ -64,4 +93,11 @@ export function documentMemoryResult(run: DocumentMemoryRun) {
     ...(changes.length ? { memory: changes } : {}),
     ...(notes.length ? { memoryNotes: notes } : {}),
   };
+}
+
+/** Attach accepted writes without replacing a document operation's failure. */
+export function withDocumentMemoryFailure<T>(result: Result<T>, run: DocumentMemoryRun): Result<T> {
+  if (result.ok) return result;
+  const agentMemory = documentMemoryResult(run);
+  return agentMemory.memory || agentMemory.memoryNotes ? fail({ ...result.error, agentMemory }) : result;
 }

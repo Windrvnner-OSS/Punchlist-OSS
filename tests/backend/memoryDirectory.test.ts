@@ -1,6 +1,13 @@
 import * as fs from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import * as os from 'node:os';
+import { describe, expect, it, vi } from 'vitest';
 import { withMemoryDirectory } from '../../src/backend/memoryDirectory';
+import { runMemoryCommand } from '../../src/backend/memoryTool';
+
+vi.mock(import('node:os'), async (importOriginal) => {
+  const os = await importOriginal();
+  return { ...os, platform: vi.fn(os.platform) };
+});
 
 const topics = [
   { topic: 'details', text: '# Details\r\nline one\r\nline two\n' },
@@ -64,10 +71,93 @@ describe('withMemoryDirectory', () => {
     const twins = [{ topic: 'Facility', text: 'shown' }, { topic: 'facility', text: 'original hidden text' }];
     const { changes, notes } = await withMemoryDirectory(twins, async (tool) => {
       await tool.delete({ command: 'delete', path: '/memories/Facility' });
-      await tool.create({ command: 'create', path: '/memories/facility', file_text: 'replacement' });
+      const created = await runMemoryCommand(tool, {
+        command: 'create', path: '/memories/facility', file_text: 'replacement',
+      });
+      expect(created.isError).toBe(true);
     });
     expect(changes).toEqual([{ topic: 'Facility', text: null }]);
-    expect(notes).toContain('Memory entry "facility" was not kept: its topic was not shown to the model.');
+    expect(notes.join('\n')).toContain('replacement');
+  });
+
+  it.each(['nested/finance', '.finance', 'parties', 'DETAILS', 'broken\ud800'])(
+    'keeps the source when a rename destination %s cannot be staged',
+    async (destination) => {
+      const { result, changes, notes } = await withMemoryDirectory(topics, (tool) => runMemoryCommand(tool, {
+        command: 'rename', old_path: '/memories/timeline', new_path: `/memories/${destination}`,
+      }));
+      expect(changes).toEqual([]);
+      expect(result.isError).toBe(true);
+      expect(notes.join('\n')).toContain(destination);
+    },
+  );
+
+  it.each(['nested/finance', '.finance', 'parties', 'DETAILS', 'broken\ud800'])(
+    'reports the proposed text when a create destination %s cannot be staged',
+    async (destination) => {
+      const { result, changes, notes } = await withMemoryDirectory(topics, (tool) => runMemoryCommand(tool, {
+        command: 'create', path: `/memories/${destination}`, file_text: 'proposed text',
+      }));
+      expect(changes).toEqual([]);
+      expect(result.isError).toBe(true);
+      expect(notes.join('\n')).toContain(destination);
+      expect(notes.join('\n')).toContain('proposed text');
+    },
+  );
+
+  it('keeps an overlong manual topic and stages other topics', async () => {
+    const topic = 'a'.repeat(256);
+    const { result, changes, notes } = await withMemoryDirectory(
+      [...topics, { topic, text: 'manual text' }],
+      (tool) => tool.view({ command: 'view', path: '/memories/timeline' }),
+    );
+    expect(result).toContain('no trailing newline');
+    expect(changes).toEqual([]);
+    expect(notes.join('\n')).toContain(topic);
+  });
+
+  it('keeps a manual name the filesystem would rewrite', async () => {
+    const topic = 'broken\ud800';
+    const { changes, notes } = await withMemoryDirectory([{ topic, text: 'manual text' }], async () => undefined);
+    expect(changes).toEqual([]);
+    expect(notes.join('\n')).toContain(topic);
+  });
+
+  it('keeps proposed text when a create path is outside the memory directory', async () => {
+    const { result, changes, notes } = await withMemoryDirectory(topics, (tool) => runMemoryCommand(tool, {
+      command: 'create', path: '/elsewhere/finance', file_text: 'proposed text',
+    }));
+    expect(result.isError).toBe(true);
+    expect(changes).toEqual([]);
+    expect(notes.join('\n')).toContain('proposed text');
+  });
+
+  it.each(['timeline:notes', 'NUL.txt', 'trailing.', ' leading'])(
+    'keeps names that Windows cannot represent as files intact (%s)',
+    async (topic) => {
+      const platform = vi.mocked(os.platform).mockReturnValue('win32');
+      try {
+        const staged = await withMemoryDirectory([{ topic, text: 'manual text' }], async () => undefined);
+        expect(staged.changes).toEqual([]);
+        expect(staged.notes).toEqual([expect.stringContaining('was not shown to the model')]);
+        const { result, changes } = await withMemoryDirectory(topics, (tool) => runMemoryCommand(tool, {
+          command: 'rename', old_path: '/memories/timeline', new_path: `/memories/${topic}`,
+        }));
+        expect(result.isError).toBe(true);
+        expect(changes).toEqual([]);
+      } finally {
+        platform.mockRestore();
+      }
+    },
+  );
+
+  it('keeps the source when the destination is a case twin of the parties topic', async () => {
+    const withParties = [...topics, { topic: 'parties', text: '- Buyer: A' }];
+    const { result, changes } = await withMemoryDirectory(withParties, (tool) => runMemoryCommand(tool, {
+      command: 'rename', old_path: '/memories/timeline', new_path: '/memories/PARTIES',
+    }));
+    expect(changes).toEqual([]);
+    expect(result.isError).toBe(true);
   });
 
   it('keeps a topic when the model renames it onto the name of a topic it was not shown', async () => {

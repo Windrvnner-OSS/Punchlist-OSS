@@ -106,9 +106,12 @@ export function chatAgent(kit: AgentKit, opts: AgentOptions = {}) {
         new Answering(kit, question, progress, limits, folders, memory).work();
       if (!question.memory || question.withDeal || kit.gapSearch) return await work();
       const { result, changes, notes } = await withMemoryDirectory(question.memory, work);
-      if (result.ok && changes.length) result.value.memory = changes;
-      if (result.ok && notes.length) result.value.memoryNotes = notes;
-      return result;
+      const memory = {
+        ...(changes.length ? { memory: changes } : {}),
+        ...(notes.length ? { memoryNotes: notes } : {}),
+      };
+      if (result.ok) return ok({ ...result.value, ...memory });
+      return changes.length || notes.length ? fail({ ...result.error, agentMemory: memory }) : result;
     } finally {
       if (question.runId) running.delete(question.runId);
     }

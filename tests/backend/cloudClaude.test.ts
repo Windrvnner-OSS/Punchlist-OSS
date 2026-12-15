@@ -365,7 +365,10 @@ it.each(['bedrock', 'vertex'] as const)('sends the native memory tool through th
   const address = provider === 'bedrock'
     ? 'https://bedrock-runtime.us-west-2.amazonaws.com'
     : 'https://us-east5-aiplatform.googleapis.com/v1/projects/fixture/locations/us-east5/publishers/anthropic/models';
-  const bodies: { tools: unknown; messages: { role: string; content: unknown }[] }[] = [];
+  const model = provider === 'bedrock'
+    ? 'global.anthropic.claude-sonnet-4-5-20250929-v1:0'
+    : 'claude-sonnet-4-5@20250929';
+  const bodies: { anthropic_beta?: string[]; tools: unknown; messages: { role: string; content: unknown }[] }[] = [];
   const assistantContent = [
     { type: 'thinking', thinking: '', signature: 'fixture-signature' },
     {
@@ -374,9 +377,11 @@ it.each(['bedrock', 'vertex'] as const)('sends the native memory tool through th
     },
   ];
   const service = cloudClaudeService({
-    route, address, key, models: MODELS,
+    route, address, key, models: { ...MODELS, standard: model },
     fetch: async (url, init) => {
       const request = new Request(url, init);
+      expect(decodeURIComponent(new URL(request.url).pathname)).toContain(model);
+      expect(request.headers.get('anthropic-beta')).toBeNull();
       if (provider === 'bedrock') await verifyBedrockSignature(request, role.secretAccessKey);
       else expect(request.headers.get('authorization')).toBe('Bearer fixture-access');
       bodies.push(await request.json());
@@ -389,7 +394,11 @@ it.each(['bedrock', 'vertex'] as const)('sends the native memory tool through th
     service, model: 'standard', prompt: 'Look in memory.', tool,
   }));
   expect(result.text).toBe('Final answer.');
-  expect(bodies[0].tools).toEqual([{ type: 'memory_20250818', name: 'memory' }]);
+  expect(bodies).toHaveLength(2);
+  for (const body of bodies) {
+    expect(body.tools).toEqual([{ type: 'memory_20250818', name: 'memory' }]);
+    expect(body.anthropic_beta).toEqual(provider === 'bedrock' ? ['context-management-2025-06-27'] : undefined);
+  }
   expect(bodies[1].messages.at(-2)).toEqual({ role: 'assistant', content: assistantContent });
   expect(bodies[1].messages.at(-1)).toEqual({
     role: 'user', content: [{

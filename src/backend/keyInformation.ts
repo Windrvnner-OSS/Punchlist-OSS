@@ -6,7 +6,7 @@ import { failure, notRead } from './aiFailure';
 import { UNIT_RULE } from './citationUnits';
 import { readJson } from './lenient';
 import type { confirming } from './quoteCheck';
-import { documentMemoryRun, type DocumentMemoryRun } from './documentMemoryRun';
+import { documentMemoryRun, type DocumentMemoryRun, withDocumentMemoryFailure } from './documentMemoryRun';
 import type { Deal } from '../domain/model';
 import type { ReadAgain } from './reassessReads';
 import { isRangeReply, rangeOnly } from './rangeRequests';
@@ -73,6 +73,7 @@ type KeyInformationService = {
   models: () => Promise<{ standard: string }>;
   read: Read;
   fit: FitConfirmed;
+  memoryTurns: number;
 };
 
 /** The AI service's key-information read, ready to hand to the backend as it is built (#1739). */
@@ -84,19 +85,21 @@ async function readKeyInformation(
 ): Promise<Result<KeyInformationResult>> {
   const empty = { sent: 0, parties: [], changes: [], notes: [] };
   if (!service.hasDocuments(dealId)) return ok(empty);
+  const run = documentMemoryRun(memory, service.memoryTurns);
   try {
     const { standard } = await service.models();
-    const run = documentMemoryRun(memory);
     const result = await service.read(KEY_INFORMATION, [dealId], standard, PROMPT, REQUEST, {}, SHAPE, undefined, {
       memory: run,
     });
-    if (!result.ok) return result;
+    if (!result.ok) return withDocumentMemoryFailure(result, run);
     const { reply, sent } = result.value;
     if (!sent.length) return ok(empty);
-    if (!readable(reply)) return notRead('The reply did not have the parties list that was asked for.');
+    if (!readable(reply)) {
+      return withDocumentMemoryFailure(notRead('The reply did not have the parties list that was asked for.'), run);
+    }
     const parties = await Promise.all(reply.parties.map((party) => proposedParty(party, sent, service.fit)));
     return ok({ sent: sent.length, parties, ...run.outcome() });
   } catch (error) {
-    return failure(error, 'Deal key information could not be read');
+    return withDocumentMemoryFailure(failure(error, 'Deal key information could not be read'), run);
   }
 }

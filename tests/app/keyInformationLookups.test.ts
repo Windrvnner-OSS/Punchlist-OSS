@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { LookUpKeyInformation } from '../../src/app/actions/lookUpKeyInformation';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { Undo } from '../../src/app/commands/undo';
 import { watchIndexing } from '../../src/app/indexing';
 import { fail, ok } from '../../src/domain/result';
 import type { KeyInformationResult } from '../../src/ports';
@@ -58,6 +59,31 @@ it('looks up key information when asked, after a failed lookup', async () => {
   expect(await LookUpKeyInformation.run(made.store, { dealId })).toMatchObject({ ok: true });
   await lookUpTarget(made, dealId);
   expect(made.store.get().deals[dealId].keyInfoError).toBe('');
+});
+
+it('saves writes acknowledged by a failed lookup with one Undo and the original diagnostic', async () => {
+  const hooks = services();
+  const memory = [{ topic: 'Price', text: '£5 million' }, { topic: 'Conditions', text: 'Regulatory approval' }];
+  const cause = 'claude (standard): The turn limit was reached during a memory call.';
+  const keyInformation = async () => fail<KeyInformationResult>({
+    kind: 'failed', message: 'The documents could not be read', cause, agentMemory: { memory },
+  });
+  const made = make({ ...hooks, ai: { keyInformation } });
+  const dealId = await deal(made);
+
+  const result = await LookUpKeyInformation.run(made.store, { dealId });
+
+  expect(result).toMatchObject({
+    ok: false, error: {
+      message: 'The documents could not be read',
+      cause,
+      memoryNote: { memoryTopics: ['Price', 'Conditions'], undoOpId: expect.any(String) },
+    },
+  });
+  expect(made.store.get().deals[dealId].memory).toEqual(memory);
+  const opId = result.ok ? undefined : result.error.memoryNote?.undoOpId;
+  expect(await made.store.dispatch(Undo, { opId })).toMatchObject({ ok: true });
+  expect(made.store.get().deals[dealId].memory).toEqual([]);
 });
 
 it('returns a fresh result for a lookup asked while another is running', async () => {

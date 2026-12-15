@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { cutOff } from '../../src/backend/modelError';
+import type { RetryOptions } from '../../src/backend/retry';
 import type { ConverseInput } from '../../src/backend/service';
 import { MODEL_TEXT_MAX } from '../../src/domain/importExport';
 import { MemoryFailures } from '../adapters/failures';
@@ -12,13 +14,14 @@ const draft = { dealId: 'd1', questionId: 'q_1', questionText: 'Confirm the lock
 const path = '/memories/facility';
 
 async function room(options: {
+  retry?: RetryOptions;
   turns?: number; extra?: { topic: string; text: string }[]; twoRounds?: boolean;
 } = {}) {
   const { turns, extra = [], twoRounds } = options;
   const failures = new MemoryFailures();
   const documents = twoRounds ? [FA, TS] : [FA];
   const world = setup(() => ({ status: 'none' }), { d1: documents }, {
-    talks: true, turns, failures,
+    talks: true, turns, failures, ...(options.retry ? { retry: options.retry } : {}),
     ...(twoRounds ? { width: 1, agent: agentFinds({ d1: documents }, [[FA], [TS]]) } : {}),
   });
   const data = { id: 'd1', name: 'Example deal', memory: [{ topic: 'facility', text: previous }, ...extra] };
@@ -67,21 +70,25 @@ it('drafts from the documents and reads memory in that same conversation', async
   expect(turns[2].results?.[0].id).toBe('edit');
 });
 
-it('keeps the provider error when a draft memory conversation fails', async () => {
+it('keeps the provider error and acknowledged edit when a draft memory conversation fails', async () => {
   const { ai, svc } = await room();
   const converse = svc.converse.bind(svc);
   const message = 'HTTP 400: integration refused the memory tool';
   vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
     if (input.tools?.length !== 1 || input.tools[0].name !== 'memory') return converse(input);
     if (!input.conversation) {
-      const args = { command: 'view', path };
+      const args = { command: 'str_replace', path, old_str: '80', new_str: '90' };
       return { text: '', conversation: 'draft', calls: [{ id: 'view', name: 'memory', args }] };
     }
+    expect(input.results?.[0]).toMatchObject({ isError: false });
     throw Object.assign(new Error(message), { status: 400 });
   });
 
   expect(await ai.draft(draft)).toMatchObject({
-    ok: false, error: { cause: [`claude (standard): ${message}`, `Unread documents: ${FA.name}`].join('\n') },
+    ok: false, error: {
+      cause: [`claude (standard): ${message}`, `Unread documents: ${FA.name}`].join('\n'),
+      agentMemory: { memory: [{ topic: 'facility', text: updated }] },
+    },
   });
 });
 
@@ -174,6 +181,34 @@ it('retries a failed draft from the last accepted memory state', async () => {
   });
 
   expect(val(await ai.draft(draft))).toEqual({ status: 'none', text: '', sources: [] });
+  expect(attempt).toBe(2);
+});
+
+const unsuccessfulReplies = ['exhausted retries', 'cut-off'] as const;
+
+it.each(unsuccessfulReplies)('keeps only the final draft attempt’s edits after %s', async (kind) => {
+  const { ai, svc } = await room({ retry: { retries: 1, sleep: async () => {} } });
+  const converse = svc.converse.bind(svc);
+  const message = 'Provider stopped before delivering the final reply';
+  let attempt = 0;
+  vi.spyOn(svc, 'converse').mockImplementation(async (input) => {
+    if (input.tools?.[0]?.name !== 'memory') return converse(input);
+    if (!input.conversation) {
+      attempt++;
+      const args = { command: 'str_replace', path, old_str: '80', new_str: String(80 + attempt) };
+      return { text: '', conversation: `draft ${attempt}`, calls: [{ id: 'edit', name: 'memory', args }] };
+    }
+    expect(input.results?.[0]).toMatchObject({ isError: false });
+    if (kind === 'cut-off') throw cutOff(message);
+    throw Object.assign(new Error(message), { status: 503 });
+  });
+
+  expect(await ai.draft(draft)).toMatchObject({
+    ok: false, error: {
+      cause: expect.stringContaining(message),
+      agentMemory: { memory: [{ topic: 'facility', text: 'Historical facility was 82 million.' }] },
+    },
+  });
   expect(attempt).toBe(2);
 });
 
