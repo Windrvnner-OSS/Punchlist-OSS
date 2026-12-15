@@ -99,7 +99,8 @@ function isOpenAiApi(o: OpenAiOptions): boolean {
  */
 function structuredReplyFields(o: OpenAiOptions, model: string, schema?: ReplySchema) {
   if (!schema) return {};
-  const sends = o.route === 'azure' || o.route === 'chatgpt' || (isOpenAiApi(o) && OPENAI_STRUCTURED_MODELS.test(model));
+  const ownModels = o.route === 'azure' || o.route === 'chatgpt';
+  const sends = ownModels || (isOpenAiApi(o) && OPENAI_STRUCTURED_MODELS.test(model));
   if (!sends) return {};
   return { text: { format: { type: 'json_schema', name: 'reply', schema, strict: true } } };
 }
