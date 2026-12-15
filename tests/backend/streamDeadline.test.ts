@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The whole-request deadline ends a reply that is still streaming (full-loop proof: a stream of reasoning items ran
-// 15 minutes past the 10-minute deadline). The stand-in body ignores the request's signal, like the live read did.
+// 5 minutes past the 10-minute deadline, until the service closed it at 15). The stand-in body ignores the
+// request's signal, like the live read did.
 import { describe, expect, it } from 'vitest';
 import { openAiService } from '../../src/backend/openai';
 import { readTextUntilAborted } from '../../src/backend/requestRetry';
@@ -71,5 +72,43 @@ describe('the call deadline on a streaming reply', () => {
     const reply = await stream.fetch('https://models.example/');
     await expect(readTextUntilAborted(reply, AbortSignal.timeout(100))).rejects.toMatchObject({ name: 'TimeoutError' });
     expect(stream.cancelled()).toBe(true);
+  });
+
+  it('answers from a completed event the service never closes the stream after', async () => {
+    const done = { type: 'response.completed', response: { id: 'r', status: 'completed', output: [{
+      type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'the answer' }] }] } };
+    let cancelled = false;
+    const open: typeof fetch = async () => new Response(new ReadableStream({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode(`event: response.completed\ndata: ${JSON.stringify(done)}\n\n`));
+      },
+      cancel: () => {
+        cancelled = true;
+      },
+    }), { status: 200 });
+    const service = openAiService({
+      base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: open, route: 'chatgpt',
+      timeoutMs: 5_000, maxRetries: 0, retryMs: 1,
+    });
+    await expect(service.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('the answer');
+    expect(cancelled).toBe(true);
+  }, 5_000);
+
+  it('throws the signal\'s reason when the stream fails as the signal aborts', async () => {
+    const abort = new AbortController();
+    const reason = new DOMException('Timed out', 'TimeoutError');
+    const body = new ReadableStream({
+      start: (controller) => {
+        abort.signal.addEventListener('abort', () => controller.error(new TypeError('terminated')));
+      },
+    });
+    const read = readTextUntilAborted(new Response(body), abort.signal);
+    abort.abort(reason);
+    await expect(read).rejects.toBe(reason);
+  });
+
+  it('throws at once when the signal has already aborted', async () => {
+    const reason = new DOMException('Timed out', 'TimeoutError');
+    await expect(readTextUntilAborted(new Response(null), AbortSignal.abort(reason))).rejects.toBe(reason);
   });
 });

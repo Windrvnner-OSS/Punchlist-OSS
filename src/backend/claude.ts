@@ -22,8 +22,8 @@ import { modelLimits } from './claudeLimits';
 import { cutOff, limitsOf } from './limits';
 import { reportBusyResponse } from './modelGate';
 import {
-  confirmFileDeletion, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs, retryDroppedRequest, shouldRetry,
-  unreachableError, unreadBody,
+  confirmFileDeletion, readBytesUntilAborted, readDiagnosticText, readJsonBody, requestAborted, retryDelayMs,
+  retryDroppedRequest, shouldRetry, unreachableError, unreadBody,
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { noteRequestRetry } from './requestDiagnostics';
@@ -104,8 +104,8 @@ function requestRetries(timeoutMs: number, maxRetries: number): Middleware {
       const secrets = requestSecrets(request.headers);
       const received = await untilAbort(signal, async () => {
         const received = await next({ ...request, signal });
-        if (received.status === 200 && (received.body || method === 'DELETE')) {
-          return finishRead(received, secrets, method === 'DELETE');
+        if (received.ok && (received.body || method === 'DELETE')) {
+          return finishRead(received, secrets, method === 'DELETE', signal);
         }
         return received;
       });
@@ -168,10 +168,12 @@ async function sdkReply(
 
 /** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
  * the complete response. */
-async function finishRead(response: Response, secrets: string[], deleting: boolean): Promise<Response> {
-  let body: ArrayBuffer;
+async function finishRead(
+  response: Response, secrets: string[], deleting: boolean, signal: AbortSignal,
+): Promise<Response> {
+  let body: Uint8Array<ArrayBuffer>;
   try {
-    body = await response.arrayBuffer();
+    body = await readBytesUntilAborted(response, signal);
   } catch (error) {
     if (requestAborted(error)) throw error;
     const cause = error instanceof Error ? error : new Error(String(error));

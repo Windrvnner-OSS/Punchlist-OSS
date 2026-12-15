@@ -65,42 +65,64 @@ export const credentialRefused = (status: number): boolean => status === 401;
 export const permissionDenied = (status: number): boolean => status === 403;
 
 /** A permission denial is known even when its optional details cannot be read (#1886). */
-export function readTextKeepingDenial(reply: Response, signal?: AbortSignal): Promise<string> {
-  return readTextKeepingRefusal(reply, permissionDenied(reply.status), signal);
+export function readTextKeepingDenial(
+  reply: Response, signal?: AbortSignal, complete?: (piece: string) => boolean,
+): Promise<string> {
+  return readTextKeepingRefusal(reply, permissionDenied(reply.status), signal, complete);
 }
 
 /** An unreadable body does not erase a known HTTP refusal. */
 export function readTextKeepingRefusal(
-  reply: Response, keepStatus = !reply.ok, signal?: AbortSignal,
+  reply: Response, keepStatus = !reply.ok, signal?: AbortSignal, complete?: (piece: string) => boolean,
 ): Promise<string> {
   if (keepStatus) return readDiagnosticText(reply, signal);
-  return signal ? readTextUntilAborted(reply, signal) : reply.text();
+  return signal ? readTextUntilAborted(reply, signal, complete) : reply.text();
 }
 
 /**
- * A reply's text, read only until `signal` aborts. A reply that is still streaming at the call's deadline is ended
- * there even when the stream does not react to the abort: a service that kept emitting reasoning events ran 15
- * minutes past the 10-minute deadline. The read is cancelled so the connection closes, and the signal's own reason
- * (the deadline's or the stop's) is thrown, so the caller treats it as it treats any missed deadline.
+ * A reply's bytes, read only until `signal` aborts or `complete` says the reply is whole. A reply still streaming at
+ * the call's deadline is ended there even when the stream does not react to the abort: a service that kept emitting
+ * reasoning events outlived a 10-minute deadline by 5 minutes, until it closed the stream itself at 15. The read is
+ * cancelled so the connection closes, and the signal's own reason (the deadline's or the stop's) is thrown, so the
+ * caller treats it as it treats any missed deadline. `complete` sees each decoded piece (a stream that ends at its
+ * last event without closing is whole at that event, as in Codex's stream reader).
  */
-export async function readTextUntilAborted(reply: Response, signal: AbortSignal): Promise<string> {
+export async function readBytesUntilAborted(
+  reply: Response, signal: AbortSignal, complete?: (piece: string) => boolean,
+): Promise<Uint8Array<ArrayBuffer>> {
+  signal.throwIfAborted();
   const reader = reply.body?.getReader();
-  if (!reader) return reply.text();
+  if (!reader) return new Uint8Array(await reply.arrayBuffer());
   const release = onStop(signal, () => {
     reader.cancel(signal.reason).catch((error: unknown) => noted(error, 'cancelling a reply read past its deadline'));
   });
+  const pieces: Uint8Array[] = [];
   const decoder = new TextDecoder();
-  let text = '';
   try {
     for (;;) {
       const { done, value } = await reader.read();
       signal.throwIfAborted();
-      if (done) return text + decoder.decode();
-      text += decoder.decode(value, { stream: true });
+      if (done) break;
+      pieces.push(value);
+      if (complete?.(decoder.decode(value, { stream: true }))) {
+        await reader.cancel().catch((error: unknown) => noted(error, 'closing a reply read that was whole'));
+        break;
+      }
     }
+  } catch (error) {
+    signal.throwIfAborted();
+    throw error;
   } finally {
     release();
   }
+  return Buffer.concat(pieces);
+}
+
+/** The text of `readBytesUntilAborted`, decoded as a reply's text is. */
+export async function readTextUntilAborted(
+  reply: Response, signal: AbortSignal, complete?: (piece: string) => boolean,
+): Promise<string> {
+  return new TextDecoder().decode(await readBytesUntilAborted(reply, signal, complete));
 }
 
 /** Keep the reason a diagnostic read failed or was cut, even if the stream ignores the attempt signal. */

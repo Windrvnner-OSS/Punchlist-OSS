@@ -66,11 +66,28 @@ export async function planAttempt(
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
 
+const TERMINAL_EVENT = /"type":"response\.(completed|failed|incomplete)"/;
+
+/**
+ * Whether the stream's last event is whole: a terminal event has been read and the chunk ends the event (#1739).
+ * The service may keep the connection open after it, so reading stops there, not only at the end of the body.
+ */
+function endsAtTerminalEvent(): (piece: string) => boolean {
+  let tail = '';
+  let seen = false;
+  return (piece) => {
+    const joined = tail + piece;
+    seen ||= TERMINAL_EVENT.test(joined);
+    tail = joined.slice(-64);
+    return seen && joined.endsWith('\n\n');
+  };
+}
+
 async function planBody(
   response: Response, signal: AbortSignal,
 ): Promise<{ text: string; diagnostic?: string }> {
   try {
-    return { text: await readTextKeepingDenial(response, signal) };
+    return { text: await readTextKeepingDenial(response, signal, endsAtTerminalEvent()) };
   } catch (error) {
     if (signal.aborted || requestAborted(error)) throw error;
     return { text: '', diagnostic: unreadBody(error) };
