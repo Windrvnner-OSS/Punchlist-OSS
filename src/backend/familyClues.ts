@@ -65,46 +65,47 @@ export function missingWantedVersion(family: Family): FamilyVersion | undefined 
   return wanted.renditions.every((id) => gone.has(id)) ? wanted : undefined;
 }
 
+/** The gone draft the notice names and sits on: the chosen one, else the version's first rendition. */
+function noticeDocId(family: Family, wanted: FamilyVersion): string {
+  return family.selectedDocId !== null && wanted.renditions.includes(family.selectedDocId)
+    ? family.selectedDocId : wanted.renditions[0];
+}
+
 export function missingNotice(
   family: Family, handle: (draft: FamilyDraft) => string = ({ name }) => name,
 ): string | undefined {
   const wanted = missingWantedVersion(family);
   if (!wanted) return undefined;
-  const missingId = family.selectedDocId ?? wanted.renditions[0];
-  const missing = family.drafts.find(({ docId }) => docId === missingId)!;
+  const missing = family.drafts.find(({ docId }) => docId === noticeDocId(family, wanted));
+  if (!missing) return undefined;
   const current = family.drafts.find(({ current }) => current);
   const status = current ? `"${handle(current)}" is now current` : 'no draft is current';
   return `"${handle(missing)}" is no longer in the room; ${status}.`;
 }
 
-function currentClue(family: Family, handle: (id: string) => string): string[] {
-  if (family.chosen) {
-    return family.latestVersionId === undefined ? [] : [`Current chosen: ${handle(family.selectedDocId!)}`];
-  }
-  const notice = missingNotice(family);
-  if (notice) {
-    const clues = [asStableData(notice, 'missing draft')];
-    if (family.drafts.some(({ current }) => current)) clues.unshift(fallbackClue(family));
-    return clues;
-  }
-  return family.latestVersionId === undefined ? [] : ['Current version is newest by evidence.'];
-}
-
-function fallbackClue(family: Family): string {
-  if (family.selectedDocId !== null) {
+function currentClue(family: Family, handle: (id: string) => string): string {
+  if (family.chosen) return `Current chosen: ${handle(family.selectedDocId!)}`;
+  // #1801: the same trigger as the notice, so the model text never says a live draft is gone
+  const missing = missingWantedVersion(family);
+  if (missing && family.linked) {
     return 'Current version is the most recent remaining draft; the chosen draft is no longer in the room.';
   }
-  return 'Current version is the next newest by evidence; the newest draft is no longer in the room.';
+  if (missing && family.selectedDocId === null) {
+    return 'Current version is the next newest by evidence; the newest draft is no longer in the room.';
+  }
+  return 'Current version is newest by evidence.';
 }
 
 function latestClues(family: Family, handle: (id: string) => string): string[] {
   const latest = latestFamilyVersion(family);
-  const clues = currentClue(family, handle);
-  if (!latest) return clues;
+  if (!latest) {
+    const linkedFallback = family.linked && !family.chosen && family.drafts.some(({ current }) => current);
+    return linkedFallback ? [currentClue(family, handle)] : [];
+  }
   const current = latest.renditions.map(handle).join(', ');
   const complete = family.versions?.find(({ id }) => id === family.lastCompleteVersionId);
   return [
-    ...clues,
+    currentClue(family, handle),
     `Current renditions: ${current}`,
     ...(latest.backing ? [
       backingLabel(latest.backing.scope), `Last complete: ${complete?.renditions.map(handle).join(', ') ?? 'unknown'}`,
@@ -169,7 +170,8 @@ function draftEntry(
 }
 
 function historyDrafts(family: Family) {
-  const missingId = missingWantedVersion(family)?.renditions[0];
+  const wanted = missingWantedVersion(family);
+  const missingId = wanted && noticeDocId(family, wanted);
   const notice = missingId === undefined ? undefined : missingNotice(family);
   const noticeFor = (docId: string) => docId === missingId ? { notice } : {};
   if (!family.versions) return family.drafts.map((draft) => ({ draft, ...noticeFor(draft.docId) }));

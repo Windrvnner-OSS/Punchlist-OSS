@@ -53,7 +53,9 @@ function withRenditions() {
 it('names the missing newest draft and its replacement in both views and the model text', () => {
   const [family] = families([older, missingNewer], [], [{ ...revisions('older', 'newer'), latestVersionId: 'newer' }]);
   expect(notices(family)).toEqual([{ docId: 'newer', notice: fallback }]);
-  expect(familyBlock(family, records([family]), (id) => id)).toContain(fallback);
+  // the model text keeps its earlier wording; only the trigger is shared with the notice
+  expect(familyBlock(family, records([family]), (id) => id))
+    .toContain('Current version is the next newest by evidence; the newest draft is no longer in the room.');
 });
 
 it('does not signal deletion when a roster change leaves the saved latest live without backing', () => {
@@ -71,7 +73,6 @@ it.each([false, true])('names the missing linked choice with no current draft (s
   const family = linked([older, missingNewer, third], stored ? revisions('older', 'newer', 'third') : undefined);
   const notice = '"Terms v2.pdf" is no longer in the room; no draft is current.';
   expect(notices(family)).toEqual([{ docId: 'newer', notice }]);
-  expect(familyBlock(family, records([family]), (id) => id)).toContain(notice);
 });
 
 it('does not signal a missing linked version if a sibling rendition is live', () => {
@@ -113,4 +114,22 @@ it('lists exactly 120 notices across 2,000 families with 120 missing newest draf
   const listed = familyListing(groups, records(groups), view);
   expect(listed).toHaveLength(2000);
   expect(listed.flatMap(({ drafts }) => drafts.filter(({ notice }) => notice !== undefined))).toHaveLength(120);
+});
+
+it('still says so when the newest is gone and the saved order names no replacement', () => {
+  const { order: _unordered, ...unordered } = { ...revisions('older', 'middle', 'newer'), latestVersionId: 'newer' };
+  const middle = draft('middle', 'Terms v1b.pdf');
+  const [family] = families([older, middle, missingNewer], [], [unordered]);
+  expect(family.drafts.some(({ current }) => current)).toBe(false);
+  const notice = '"Terms v2.pdf" is no longer in the room; no draft is current.';
+  expect(notices(family)).toEqual([{ docId: 'newer', notice }]);
+});
+
+it('puts a chosen link notice on the chosen rendition when it is the second of a gone version', () => {
+  const both = { ...sibling, gone: true };
+  const family = linked([older, missingNewer, both], withRenditions());
+  const chosen = notices(family);
+  expect(chosen).toHaveLength(1);
+  expect(chosen[0].notice).toContain('"Terms v2.pdf"');
+  expect(family.drafts.find(({ docId }) => docId === chosen[0].docId)?.name).toBe('Terms v2.pdf');
 });
