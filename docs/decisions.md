@@ -321,6 +321,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Checklist gaps show linked Q&A responses. An answer that fully settles a gap records a response citation in
   its resolved mark. The mark shows as `person` and counts for approved `close settled`. `mark items` keeps a
   source or unresolved reason, with Clear and Undo (#2).
+- Decision: Each judgment of an answer against a linked checklist item or issue keeps its verdict and the model's
+  reason, whatever the verdict, as a notice kept on this PC until closed (#2).
 - A resolved mark that cites a response records the response it settled on. If that response is changed or
   withdrawn, the mark stays recorded and shows `response changed since marked` or `source no longer present`, the
   item stands as a gap, `close settled` does not offer its questions, and a new answer is judged again (#2).
