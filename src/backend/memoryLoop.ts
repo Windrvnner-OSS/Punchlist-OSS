@@ -3,13 +3,12 @@ import { noted } from '../ports/errorNotes';
 import { retrier, type RetryOptions } from './retry';
 import { memoryToolSpec, runMemoryCommand } from './memoryTool';
 import {
-  withJoinedShared, type ConverseInput, type ModelService, type ReportUse, type ToolCall, type ToolResult,
+  type ConverseInput, type ModelService, type ReportUse, type ToolCall, type ToolResult,
 } from './service';
 import type { BetaLocalFilesystemMemoryTool } from '@anthropic-ai/sdk/tools/memory/node';
 
-type MemoryRequest = Pick<ConverseInput, 'model' | 'system' | 'prompt' | 'files'> & {
+type MemoryRequest = Pick<ConverseInput, 'model' | 'system' | 'prompt' | 'files' | 'shared' | 'cacheDocuments'> & {
   service: Pick<ModelService, 'converse' | 'release'>;
-  shared?: string;
   tool: BetaLocalFilesystemMemoryTool;
   maxIterations?: number;
   report?: ReportUse;
@@ -19,13 +18,12 @@ type MemoryRequest = Pick<ConverseInput, 'model' | 'system' | 'prompt' | 'files'
 /** Keep the request and all its memory calls in the same provider conversation. */
 export async function runMemoryConversation({
   service, tool, maxIterations, report, retry, model, ...opening
-}: MemoryRequest): Promise<{ text: string; turns: number }> {
+}: MemoryRequest): Promise<{ text: string; turns: number; capped?: true }> {
   const converse = service.converse?.bind(service);
   if (!converse) throw new Error(`Model ${model} has no conversation service for deal memory.`);
   const ask = retrier(retry);
   const tools = [memoryToolSpec];
-  const { system, prompt, files } = withJoinedShared({ model, ...opening });
-  let input: ConverseInput = { model, tools, system, prompt, files };
+  let input: ConverseInput = { model, tools, ...opening };
   let conversation: string | undefined;
   // A kept provider conversation may already have received a failed turn. Only the opening can start afresh.
   const first = () => ask(async () => {
@@ -42,11 +40,11 @@ export async function runMemoryConversation({
       const reply = turns ? await converse(input, report) : await first();
       ({ text, conversation } = reply);
       turns++;
-      if (!reply.calls?.length) break;
+      if (!reply.calls?.length) return { text, turns };
       const results = await Promise.all(reply.calls.map((call) => answerMemoryCall(tool, call)));
       input = { model, tools, conversation, prompt: '', results };
     } while (!maxIterations || turns < maxIterations);
-    return { text, turns };
+    return { text, turns, capped: true };
   } finally {
     if (conversation) service.release?.(conversation);
   }

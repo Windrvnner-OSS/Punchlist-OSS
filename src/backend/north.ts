@@ -324,7 +324,8 @@ export function northService(o: NorthOptions): NorthService {
     },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only
     // what is new. Its system message goes with the first turn only; a conversation North no longer has is 'gone'.
-    async converse(input, report) {
+    async converse(request, report) {
+      const input = withJoinedShared(request);
       try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
       catch (e) {
         const refused = input.conversation && e instanceof NorthError && e.status === 404;

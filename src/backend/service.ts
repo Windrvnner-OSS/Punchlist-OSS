@@ -102,7 +102,7 @@ export interface ModelService {
 type CompleteInput = Parameters<ModelService['complete']>[0];
 
 /** Give services without prefix caching the same text in a single prompt. */
-export function withJoinedShared(input: CompleteInput, recordPromptChars?: (chars: number) => void): CompleteInput {
+export function withJoinedShared<T extends CompleteInput>(input: T, recordPromptChars?: (chars: number) => void) {
   if (input.shared === undefined) return input;
   const { shared, ...rest } = input;
   const prompt = shared ? `${shared}\n\n${rest.prompt}` : rest.prompt;
@@ -121,6 +121,8 @@ export interface ConverseInput {
   system?: string;
   prompt: string;
   files?: string[];
+  shared?: string;
+  cacheDocuments?: boolean;
   conversation?: string;
   tools?: ToolSpec[];
   results?: ToolResult[];
@@ -237,6 +239,8 @@ export class StandInService implements ModelService {
     // Keep the identity on this call while the host waits for its credential between converse and complete.
     const asked = {
       model: input.model, ...system, prompt, conversation: id, ...(input.files ? { files: input.files } : {}),
+      ...(input.shared ? { shared: input.shared } : {}),
+      ...(input.cacheDocuments ? { cacheDocuments: true } : {}),
     };
     const text = await this.complete(asked, report);
     conversation.said.push(prompt, text);

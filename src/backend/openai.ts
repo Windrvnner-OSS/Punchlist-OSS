@@ -395,7 +395,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
     // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
-    async converse(input, report) {
+    async converse(request, report) {
+      const input = withJoinedShared(request);
       if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
       const answer = (ids: string[]) => ids.map((id) => {

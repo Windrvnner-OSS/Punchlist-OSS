@@ -439,7 +439,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
     // prompt caching on: the part sent before is read from the cache at about a tenth of the price. After a
     // restart the conversation is gone, and the app carries on in a new one with the transcript attached.
-    async converse(input, report) {
+    async converse(request, report) {
+      const input = o.transport ? { ...withJoinedShared(request), cacheDocuments: false } : request;
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
       const fresh = () => ({ system: input.system, messages: [] });
@@ -456,7 +457,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           ...(result?.isError ? { is_error: true } : {}),
         };
       });
-      const content: Anthropic.ContentBlockParam[] = [...answered, ...docs];
+      const content: Anthropic.ContentBlockParam[] = [
+        ...answered, ...sharedBlock(input.shared), ...cacheLastDocument(docs, input.cacheDocuments),
+      ];
       if (input.prompt || !answered.length) content.push({ type: 'text', text: input.prompt });
       const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content }];
       const tools = input.tools?.map((tool): Anthropic.ToolUnion => tool.native

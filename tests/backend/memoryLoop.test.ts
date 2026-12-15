@@ -112,7 +112,7 @@ test('runs the last allowed turn’s calls without starting another turn', async
   const { result, changes } = await withMemoryDirectory([], (tool) => runMemoryConversation({
     service, model: 'standard', prompt: 'Remember the price.', tool, maxIterations: 1,
   }));
-  expect(result).toEqual({ text: '', turns: 1 });
+  expect(result).toEqual({ text: '', turns: 1, capped: true });
   expect(changes).toEqual([{ topic: 'price', text: 'USD 5 million' }]);
   expect(service.calls).toHaveLength(1);
 });
