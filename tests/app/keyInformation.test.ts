@@ -7,12 +7,12 @@ import * as memory from '../../src/domain/dealMemory';
 import { fail, ok } from '../../src/domain/result';
 import { memRepo } from '../adapters/memRepo';
 import { LOOKUP_NOTES } from '../../src/app/keyInformationStatus';
-import { emptyDeal, make } from './dealKit';
+import { make } from './dealKit';
+import { deferred, docs, financing, fixture, sources } from './keyInformationKit';
 import { waitForStep } from '../deadlines';
 
 vi.setConfig(processDeadlines('testTimeout'));
 
-const sources = [{ doc: 'Agreement.pdf', docId: 'doc_agreement', loc: 'p. 12', quoteConfirmed: true as const }];
 const parties = [
   { role: 'Sponsor', name: 'Áster', sources },
   { role: 'Sponsor', name: 'Aster Fund', sources },
@@ -21,11 +21,9 @@ const parties = [
   { role: 'Target', name: 'Fabrikam', sources },
   { role: 'Target', name: 'Uncited', sources: [], reason: 'No verified source' },
 ];
-const financing = { action: 'add' as const, heading: 'Financing', text: 'A credit facility.\n' };
 const reply = { sent: 1, parties, operations: [financing] };
 const savedDetails = '## Financing\nA credit facility.\n';
 const notAdded = 'Not added: Target: Uncited: No verified source';
-const docs = { list: async () => ok([{ name: sources[0].doc, docId: sources[0].docId, folder: '' }]) };
 
 it('parses only party bullets, leaving name punctuation and spacing alone', () => {
   expect(memory).toHaveProperty('parseParty', expect.any(Function));
@@ -33,25 +31,6 @@ it('parses only party bullets, leaving name punctuation and spacing alone', () =
   expect(memory.parseParty('- Sponsor:  North-West: Holdings—LLC — a note'))
     .toEqual({ role: 'Sponsor', name: ' North-West: Holdings—LLC' });
 });
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((finish) => { resolve = finish; });
-  return { promise, resolve };
-}
-
-async function fixture(keyInformation: (input: never) => Promise<unknown>) {
-  const made = make({ ai: { keyInformation }, docs });
-  const dealId = await emptyDeal(made);
-  const session = createCatalogSession(made.store);
-  const lookup = () => session.dispatch({ name: 'LookUpKeyInformation', input: { dealId } });
-  const edit = (input: Record<string, unknown>) => made.store.dispatch(EditDeal, { dealId, ...input });
-  const deal = () => made.store.get().deals[dealId];
-  const applied = () => Object.values(made.store.get().ops).find(
-    (op) => op.command === 'ApplyKeyInformation' && op.inverse,
-  );
-  return { ...made, dealId, session, lookup, edit, deal, applied };
-}
 
 it('keeps edits and adds only sourced new parties and details in one Undo', async (test) => {
   const reading = deferred<void>();
@@ -256,83 +235,6 @@ it('explains ambiguous party separators instead of appending misparsed lines', a
   expect(status).toContain('Not added: Lender: Agent: Bank: The role cannot contain ": "');
   expect(status).toContain('Not added: Sponsor: North — West: The name cannot contain " — "');
   expect(status).toContain('Not added: Sponsor: Trailing —:');
-  expect(memory.memoryText(f.deal(), 'details')).toBe('');
-});
-
-it('updates a section in place from the sections it is shown and never repeats it', async (test) => {
-  const seen: unknown[] = [];
-  let operations: unknown[] = [financing];
-  const f = await fixture(async (input: unknown) => {
-    seen.push(input);
-    return ok({ sent: 1, parties: [], operations });
-  });
-  test.onTestFinished(() => f.session.dispose());
-  expect(await f.lookup()).toMatchObject({ ok: true });
-  operations = [{ action: 'replace', heading: 'Financing', shown: 'A credit facility.\n', text: 'A term loan.' }];
-  expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(seen[1]).toEqual({
-    dealId: f.dealId, shown: [{ handle: 's1', heading: 'Financing', text: 'A credit facility.\n' }],
-  });
-  operations = [{ action: 'rename', heading: 'Financing', shown: 'A term loan.\n', newHeading: 'Debt' }];
-  expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toBe('## Debt\nA term loan.\n');
-  operations = [{ action: 'remove', heading: 'Debt', shown: 'A term loan.\n' }];
-  expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toBe('');
-});
-
-it('refuses the whole details batch when a person changed a section after it was read, and names it', async (test) => {
-  const f = await fixture(async () => ok({
-    sent: 1, parties: [],
-    operations: [
-      { action: 'replace', heading: 'Financing', shown: 'A credit facility.\n', text: 'Overwrite' },
-      { action: 'add', heading: 'Timeline', text: 'Signing in June.\n' },
-    ],
-  }));
-  test.onTestFinished(() => f.session.dispose());
-  const edited = '## Financing\nEdited by hand\n';
-  expect(await f.edit({ memory: [{ topic: 'details', text: edited }] })).toMatchObject({ ok: true });
-  expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toBe(edited);
-  expect(f.deal().keyInfoError).toContain('Section "Financing" changed since it was read');
-});
-
-it('refuses the whole details batch when model text holds a section heading line', async (test) => {
-  const f = await fixture(async () => ok({
-    sent: 1, parties: [],
-    operations: [
-      { action: 'add', heading: 'Bad', text: 'x\n## Sneaky\n' },
-      { action: 'add', heading: 'Good', text: 'y\n' },
-    ],
-  }));
-  test.onTestFinished(() => f.session.dispose());
-  expect(await f.lookup()).toMatchObject({ ok: true });
-  expect(memory.memoryText(f.deal(), 'details')).toBe('');
-  expect(f.deal().keyInfoError).toContain('cannot hold a line that starts with "## "');
-});
-
-it('keeps 40 sections the same size over ten lookups and returns them with one Undo', async (test) => {
-  const body = `${'x'.repeat(2000)}\n`;
-  const f = await fixture(async (input: unknown) => {
-    const { shown } = input as { shown: { heading: string; text: string }[] };
-    const held = new Map(shown.map((section) => [section.heading, section.text]));
-    const operations = Array.from({ length: 40 }, (_unused, n) => {
-      const heading = `Section ${n}`;
-      return held.has(heading)
-        ? { action: 'replace', heading, shown: held.get(heading), text: body }
-        : { action: 'add', heading, text: body };
-    });
-    return ok({ sent: 1, parties: [], operations });
-  });
-  test.onTestFinished(() => f.session.dispose());
-  const sizes: number[] = [];
-  for (let run = 0; run < 10; run++) {
-    expect(await f.lookup()).toMatchObject({ ok: true });
-    sizes.push(memory.memoryText(f.deal(), 'details').length);
-  }
-  expect(new Set(sizes).size).toBe(1);
-  expect(f.deal().keyInfoError).toBe('');
-  expect(await f.store.undo(f.applied()!.id)).toMatchObject({ ok: true });
   expect(memory.memoryText(f.deal(), 'details')).toBe('');
 });
 
