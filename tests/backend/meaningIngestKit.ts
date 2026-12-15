@@ -8,6 +8,7 @@ import { openMeaningIndex } from '../../src/backend/meaningIndex';
 import type { MeaningEncoder } from '../../src/backend/meaningSearch';
 import type { MeaningModel } from '../../src/domain/meaningSearch';
 import { meaningModelSpec } from '../../src/backend/meaningModels';
+import { MeaningShare } from '../../src/backend/meaningShare';
 import { StandInService } from '../../src/backend/service';
 import { folder, tmp, val } from './docsKit';
 
@@ -35,6 +36,7 @@ afterEach(async () => {
 
 export function setup(options: {
   convert?: conversion.Converter; root?: string; model?: MeaningModel; pc?: string; service?: StandInService;
+  vectorShare?: string;
 } = {}) {
   const root = options.root ?? tmp();
   const localPath = path.join(root, options.pc ?? 'local');
@@ -45,8 +47,12 @@ export function setup(options: {
     return rows;
   });
   const dispose = vi.fn(async () => {});
+  const model = options.model ?? 'small';
+  const shared = options.vectorShare;
+  const share = shared ? () => new MeaningShare(shared, model, '0123456789abcdef',
+    meaningModelSpec(model).dimensions) : undefined;
   const meaning = openMeaningIndex({
-    localPath, model: options.model ?? 'small', encoder: { encode, dispose }, retry: { retries: 0 },
+    localPath, model, shared: share, encoder: { encode, dispose }, retry: { retries: 0 },
   });
   const backend = composeBackend({
     sharedPath: path.join(root, 'shared'), localPath, workPath: path.join(root, 'work'),

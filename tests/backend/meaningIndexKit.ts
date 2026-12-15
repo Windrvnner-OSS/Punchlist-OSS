@@ -3,9 +3,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { openMeaningIndex } from '../../src/backend/meaningIndex';
+import type { MeaningShare } from '../../src/backend/meaningShare';
 import { meaningModelSpec } from '../../src/backend/meaningModels';
 import type { MeaningEncoder, MeaningSearch } from '../../src/backend/meaningSearch';
 import type { MeaningModel } from '../../src/domain/meaningSearch';
+import { sha256 } from '../../src/domain/sha256';
 
 export let localPath: string;
 const opened: MeaningSearch[] = [];
@@ -46,4 +48,24 @@ export async function* passages() {
 export async function fill(index: MeaningSearch) {
   for (const docId of ids) await index.put(dealId, docId, passages());
   await index.cover(dealId, { docIds: ids, completeListing: true });
+}
+
+export function sharedIndex(
+  name: string, shared: () => MeaningShare | undefined, model: MeaningModel = 'small',
+) {
+  const encode = vi.fn<MeaningEncoder['encode']>(async (tier, _kind, texts) => {
+    const { dimensions } = meaningModelSpec(tier);
+    const vectors = new Float32Array(dimensions * texts.length);
+    for (const [index, text] of texts.entries()) {
+      const axis = Number.parseInt(sha256(text).slice(0, 4), 16) % dimensions;
+      vectors[index * dimensions + axis] = 1;
+    }
+    return vectors;
+  });
+  const options = {
+    localPath: path.join(localPath, name), model, encoder: { encode, dispose: async () => {} }, shared,
+  };
+  const index = openMeaningIndex(options);
+  opened.push(index);
+  return { index, encode };
 }

@@ -1,3 +1,4 @@
+import { control } from '../control';
 import type { ListingFailure } from './roomListing';
 import fs from 'node:fs';
 import type { DocRecord, Listed } from './documents';
@@ -145,7 +146,7 @@ export class DocumentMeaning {
     const listed: Listing = new Map();
     const missing = new Set<string>();
     const inventory = search ? this.options.inventory(dealId) : [];
-    const needed = new Set(await this.missing(dealId, inventory.map((doc) => doc.docId)));
+    const needed = await this.pending(dealId, inventory.map((doc) => doc.docId));
     for (const doc of inventory) {
       if (!needed.has(doc.docId)) continue;
       for (const place of [doc, ...(doc.copies ?? [])]) missing.add(place.folder);
@@ -158,6 +159,23 @@ export class DocumentMeaning {
       },
       publish: () => this.publish(dealId, folders, listed),
     };
+  }
+
+  private async pending(dealId: string, docIds: readonly string[]): Promise<Set<string>> {
+    const { search } = this.options;
+    if (!search) return new Set();
+    const missing = await this.missing(dealId, docIds);
+    const needed = new Set(missing);
+    const size = control.limits.meaningIngestBatch;
+    try {
+      for (let offset = 0; offset < missing.length; offset += size) {
+        const adopted = await search.adopt(dealId, missing.slice(offset, offset + size));
+        for (const docId of adopted) needed.delete(docId);
+      }
+    } catch (error) {
+      noted(error, 'adopting the missing documents for search');
+    }
+    return needed;
   }
 
   async ingest(dealId: string, docId: string, units?: readonly string[]): Promise<void> {

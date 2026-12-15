@@ -1,9 +1,12 @@
 import { candidatePairKey, type KnownMeaningScores } from './meaningSearch';
 import path from 'node:path';
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { isKind } from '../domain/errors';
 import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
 import { errorText, fail, ok } from '../domain/result';
 import { type MeaningFile, openMeaningFile } from './meaningFile';
+import { isRecordScope } from './meaningRecords';
+import type { MeaningShare } from './meaningShare';
 import { meaningModelSpec } from './meaningModels';
 import { scoreMeaning, scorePassagePairs, splitRows } from './meaningScores';
 import { meaningSession, type MeaningCoverage, type MeaningEncoder, type MeaningRanking } from './meaningSearch';
@@ -26,6 +29,7 @@ interface Options {
   encoder: MeaningEncoder;
   idleMs?: number;
   retry?: RetryOptions;
+  shared?: () => MeaningShare | undefined;
 }
 
 const fileName = (dealId: string, model: MeaningModel) => `meaning1-${model}-${dealId}.bin`;
@@ -54,6 +58,7 @@ const otherModel = (model: MeaningModel): MeaningModel => model === 'small' ? 'm
 class LocalMeaningIndex implements MeaningSearch {
   private readonly folder: ReturnType<typeof nodeFolder>;
   private readonly files = new Map<string, MeaningFile>();
+  private readonly shares = new Map<string, MeaningShare | undefined>();
   private readonly state = serialQueue();
   private readonly ranks = serialQueue();
   private readonly encodes = serialQueue();
@@ -157,11 +162,30 @@ class LocalMeaningIndex implements MeaningSearch {
     return this.retire(dealId, recovered);
   }
 
+  private refreshShare(dealId: string): MeaningShare | undefined {
+    if (!this.options.shared || isRecordScope(dealId)) return;
+    try {
+      const share = this.options.shared();
+      share?.refresh(dealId);
+      this.shares.set(dealId, share);
+      return share;
+    } catch (error) {
+      noted(error, 'opening shared meaning packs');
+      this.shares.set(dealId, undefined);
+    }
+  }
+
+  // A recheck starts with missing; a first discovery starts with needs. Coverage consumes that pass's listing.
+  private shareFor(dealId: string): MeaningShare | undefined {
+    return this.shares.has(dealId) ? this.shares.get(dealId) : this.refreshShare(dealId);
+  }
+
   async missing(dealId: string, docIds: readonly string[]): Promise<string[]> {
     return this.state(async () => {
       this.checkOpen();
       const { model } = this.options;
       if (this.session.missing(model)) return [];
+      this.refreshShare(dealId);
       await this.manifest(dealId);
       const indexed = await this.file(dealId, model);
       return docIds.filter((docId) => !indexed.has(docId));
@@ -169,13 +193,60 @@ class LocalMeaningIndex implements MeaningSearch {
   }
 
   async needs(dealId: string, docId: string): Promise<boolean> {
-    return this.state(async () => {
+    const check = () => this.state(async () => {
       this.checkOpen();
       const { model } = this.options;
       if (this.session.missing(model)) return false;
-      await this.manifest(dealId);
-      return !(await this.file(dealId, model)).has(docId);
+      const current = await this.manifest(dealId);
+      const file = await this.file(dealId, model);
+      if (file.has(docId)) return false;
+      const share = this.shareFor(dealId);
+      return !share || !this.adoptDocument(dealId, docId, file, share, current);
     });
+    return this.options.shared && !isRecordScope(dealId) ? this.ingests(check) : check();
+  }
+
+  async adopt(dealId: string, docIds: readonly string[]): Promise<string[]> {
+    if (!this.options.shared || isRecordScope(dealId) || !docIds.length) return [];
+    return this.ingests(() => this.state(async () => {
+      this.checkOpen();
+      const { model } = this.options;
+      if (this.session.missing(model)) return [];
+      const share = this.shareFor(dealId);
+      if (!share) return [];
+      let current = await this.manifest(dealId);
+      const file = await this.file(dealId, model);
+      const adopted: string[] = [];
+      for (const docId of docIds) {
+        this.checkOpen();
+        if (!file.has(docId) && this.adoptDocument(dealId, docId, file, share, current)) {
+          adopted.push(docId);
+          current = undefined; // A successful write has already cleared any retirement marker for the requested tier.
+        }
+        // Let the worker observe close before starting the next document.
+        await nextTurn();
+      }
+      return adopted;
+    }));
+  }
+
+  private adoptDocument(
+    dealId: string, docId: string, file: MeaningFile, share: MeaningShare, current: Manifest | null | undefined,
+  ): boolean {
+    for (const candidate of share.candidates(dealId, docId)) {
+      const writer = file.begin(docId);
+      try {
+        if (!share.adopt(dealId, candidate, (vectors) => writer.append(vectors))) continue;
+        this.keepRequestedModel(dealId, current);
+        writer.commit();
+        return true;
+      } catch (error) {
+        noted(error, `Writing adopted meaning rows for ${docId}`);
+      } finally {
+        writer.cancel();
+      }
+    }
+    return false;
   }
 
   async put(dealId: string, docId: string, batches: AsyncIterable<readonly string[]>): Promise<void> {
@@ -187,10 +258,7 @@ class LocalMeaningIndex implements MeaningSearch {
     const { model } = this.options;
     const writer = await this.state(async () => {
       const current = await this.manifest(dealId);
-      if (current?.superseded === model) {
-        // This model is requested again. Keep any readable rows while its replacement is built.
-        this.saveManifest(dealId, { version: current.version, model: current.model });
-      }
+      this.keepRequestedModel(dealId, current);
       return (await this.file(dealId, model)).begin(docId);
     });
     try {
@@ -208,20 +276,31 @@ class LocalMeaningIndex implements MeaningSearch {
     }
   }
 
+  private keepRequestedModel(dealId: string, current: Manifest | null | undefined): void {
+    if (current?.superseded === this.options.model) {
+      // This model is requested again. Keep any readable rows while its replacement is built.
+      this.saveManifest(dealId, { version: current.version, model: current.model });
+    }
+  }
+
   async cover(dealId: string, coverage: MeaningCoverage): Promise<void> {
     this.checkOpen();
     // #1823: An empty eligible inventory does not authorize pruning or publishing a replacement.
     // Remove departed documents only when a complete, non-empty inventory omits them.
-    if (!coverage.completeListing || !coverage.docIds.length) return;
+    if (!coverage.completeListing || !coverage.docIds.length) {
+      this.shares.delete(dealId);
+      return;
+    }
     const liveIds = new Set(coverage.docIds);
     const unreadable = new Set(coverage.unreadableIds);
     await this.ingests(() => this.state(async () => {
       this.checkOpen();
       const { model } = this.options;
-      // A pinned scan uses stable frame offsets until scoring finishes.
-      if (this.pinned === fileName(dealId, model)) return;
       const current = await this.manifest(dealId);
       const file = await this.file(dealId, model);
+      this.publishShared(dealId, file, liveIds);
+      // A pinned scan uses stable frame offsets until scoring finishes.
+      if (this.pinned === fileName(dealId, model)) return;
       const complete = [...liveIds].every((id) => file.has(id) || unreadable.has(id));
       // Keep the serving generation and candidate until the replacement covers the inventory.
       if (!complete && current?.model !== model) return;
@@ -232,6 +311,12 @@ class LocalMeaningIndex implements MeaningSearch {
       if (current?.model !== model && !await this.session.available(model)) return;
       await this.publish(dealId, model, file, liveIds, current?.model);
     }));
+  }
+
+  private publishShared(dealId: string, file: MeaningFile, liveIds: ReadonlySet<string>): void {
+    const share = this.shareFor(dealId);
+    this.shares.delete(dealId);
+    share?.publish(dealId, shareRecords(file, liveIds));
   }
 
   private async publish(
@@ -343,7 +428,10 @@ class LocalMeaningIndex implements MeaningSearch {
   }
 
   async endIngestion(): Promise<void> {
-    await this.ingests(() => this.encodes(() => this.session.dispose()));
+    await this.ingests(() => {
+      this.shares.clear();
+      return this.encodes(() => this.session.dispose());
+    });
   }
 
   close(): Promise<void> {
@@ -359,6 +447,10 @@ class LocalMeaningIndex implements MeaningSearch {
       this.files.clear();
     });
   }
+}
+
+function* shareRecords(file: MeaningFile, docIds: ReadonlySet<string>) {
+  for (const docId of docIds) yield { docId, file };
 }
 
 export function openMeaningIndex(options: Options): MeaningSearch {

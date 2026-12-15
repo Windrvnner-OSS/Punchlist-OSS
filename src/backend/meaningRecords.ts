@@ -6,7 +6,13 @@ import { ingestMeaningFrame, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
 import { serialQueue, type MeaningSearch } from './meaningSearch';
 
-export type RecordKind = 'qa' | 'findings' | 'asked';
+const RECORD_KINDS = ['qa', 'findings', 'asked'] as const;
+const RECORD_SCOPE_MARKER = '-records-';
+export type RecordKind = typeof RECORD_KINDS[number];
+
+export function isRecordScope(dealId: string): boolean {
+  return RECORD_KINDS.some((kind) => dealId.endsWith(`${RECORD_SCOPE_MARKER}${kind}`));
+}
 type MeaningRecord = { id: string; text: string };
 export type RecordScores = ReadonlyMap<string, number>;
 type Scope = { queue: ReturnType<typeof serialQueue>; indexed?: ReadonlySet<string> };
@@ -15,7 +21,7 @@ type Scope = { queue: ReturnType<typeof serialQueue>; indexed?: ReadonlySet<stri
 export function meaningRecords(search: MeaningSearch) {
   const scopes = new Map<string, Scope>();
   return (dealId: string, kind: RecordKind, query: string, records: readonly MeaningRecord[]) => {
-    const name = `${dealId}-records-${kind}`;
+    const name = `${dealId}${RECORD_SCOPE_MARKER}${kind}`;
     const scope = scopes.get(name) ?? { queue: serialQueue() };
     scopes.set(name, scope);
     return scope.queue(() => rankRecordsInScope(search, scope, name, query, records, kind === 'asked'));

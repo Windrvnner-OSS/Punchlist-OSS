@@ -114,6 +114,7 @@ test('keeps the ranking failure as the cause when records cannot be ranked', asy
   const search: MeaningSearch = {
     needs: async () => false,
     missing: async () => [],
+    adopt: async () => [],
     put: async () => undefined,
     cover: async () => undefined,
     async scoreCandidatePairs() {

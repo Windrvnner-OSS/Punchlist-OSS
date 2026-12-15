@@ -9,6 +9,7 @@ const unused = () => { throw new Error('not used by a recheck'); };
 it('asks the meaning index once however many documents the deal holds', async () => {
   const calls = { needs: 0, missing: 0 };
   const search = {
+    adopt: async () => [],
     needs: async () => {
       calls.needs++;
       return false;

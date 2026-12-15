@@ -201,6 +201,7 @@ function meaningFake(scores: ReadonlyMap<string, number>, zeroTextId?: string): 
   return {
     async needs() { return false; },
     async missing() { return []; },
+    adopt: async () => [],
     async put() {},
     async cover() {},
     async endIngestion() {},
