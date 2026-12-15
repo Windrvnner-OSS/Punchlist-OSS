@@ -1151,7 +1151,10 @@ as written (#2311).
   A save holds the log's edit lock (`editLocks` in `src/backend/qaLogEditLock.ts`) only for the write (staging,
   move, archive and publish), taking it right before and releasing it in `finally`; preparing the edit takes none.
   The lock is LibreOffice's: the native lock file beside the real file (symlinks are resolved) for every format,
-  plus the Office-style owner file for XLSX and ODS, each owned by the same test LibreOffice uses.
+  plus the Office-style owner file for XLSX and ODS, each owned by the same test LibreOffice uses (`isOwnLock`).
+  The claims this process holds are kept per workbook; `whoHasOpen` skips a held lock file while it is intact, so a
+  put-back of the live workbook inside a save is not refused by the save's own lock. The identity (user, host and
+  the real local folder's URL) is built once by `editLockIdentity` in `compose.ts`.
   `saveLog` checks that the lock files are still as the lock left them at its start and again
   just before the live workbook moves, so a program that opened the log meanwhile stops the save with
   `reason: 'busy'` and changes nothing. Other stops (a changed stamp or publication) carry `reason: 'conflict'`.

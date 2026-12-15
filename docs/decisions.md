@@ -175,12 +175,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Decision: A save holds LibreOffice's lock only while it writes (staging, move, archive and publish), never while it
   prepares the edit: the native lock `.~lock.<file>#` for every format, named beside the real file when the log is a
   symlink, plus the Office-style owner file `~$<file>` for XLSX and ODS (not XLSM, XLS or CSV). Both are placed without
-  replacing anything, and every format probes both. A leftover native lock is ours when its user name, host and
-  profile URL equal ours (the time is not compared); a leftover owner file is adopted only beside such a native lock,
-  never by its name alone. Anything else is busy and never touched, and release removes a file only when it passes the
-  same test (the owner file's name equals ours). Read, refresh and
-  status hold none. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
-  times (default 40) without clearing a foreign lock. A retry reports who has it open only when the lock file does.
+  replacing anything, and every format probes both. A leftover native lock of this install is adopted when its user
+  name, host and profile URL are all present and equal ours (the time is not compared); the profile URL is the file
+  URL of the app's real local folder, case-folded on Windows. A leftover owner file is adopted only beside such a
+  native lock, never by its name alone. Anything else is busy and never touched. A holder does not ask who has the log
+  open about its own lock: while it holds the claim, a lock file it made or adopted is skipped only while it is
+  still the same file with the same bytes, and any other lock file is reported. Release removes only such a file.
+  A hard crash leaves the lock files until the next save of that log adopts them, as LibreOffice and Excel marker
+  files do. Known limit: two PCs with the same user, host name and local folder path adopt each other's lock.
+  Read, refresh and status hold none. A busy log is retried every `timings.logRetryEvery` (default 30 seconds), up
+  to `limits.logRetries` times (default 40) without clearing a foreign lock. A retry reports who has it open only
+  when the lock file does.
   One host per install profile holds the exclusive endpoint, so no other process of this install holds a live lock. A
   lock is a marker file: editors that read it show who has the log, but this app cannot make another program refuse to
   edit, and it does not hide the lock file (#2451).
