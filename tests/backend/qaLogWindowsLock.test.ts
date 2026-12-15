@@ -273,7 +273,12 @@ async function shareReadHolder(workbook: string) {
   const ready = new Promise<void>((resolve) => {
     opened = resolve;
   });
-  const script = "$f = [IO.File]::Open($env:LOCK_WORKBOOK, 'Open', 'ReadWrite', 'Read'); 'held'; Start-Sleep 600";
+  const script = [
+    "$f = [IO.File]::Open($env:LOCK_WORKBOOK, 'Open', 'ReadWrite', 'Read')",
+    "[Console]::Out.WriteLine('held')",
+    '[Console]::Out.Flush()',
+    'Start-Sleep 600',
+  ].join('; ');
   const holder = startChild({
     name: 'PowerShell holding the workbook with read sharing',
     file: 'powershell.exe',
