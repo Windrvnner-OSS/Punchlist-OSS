@@ -9,32 +9,32 @@ import type { LogLater } from '../ports/qaLogs';
 import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
 import { nativeLockFields, nativeLockName, officeOwnerName, safeName } from './qaLogOwnerFile';
-import { discardClaim, fileClaimAt, placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
+import { placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
 /**
- * One lock file this host holds: where it is, the bytes it holds (written by us, or a leftover of ours) and the
- * identity (lstat) it had when we created or adopted it, so release can tell it from a replacement.
+ * #2451: The lock files one write holds, native first: those it created and those of ours it adopted (a crash
+ * leftover), so release removes them and a save notices one that vanished.
  */
-export interface HeldLockFile {
-  readonly path: string;
-  readonly bytes: Buffer;
-  readonly claim: fs.BigIntStats;
-}
 export interface EditClaim {
   readonly workbook: string;
-  readonly files: readonly HeldLockFile[];
+  readonly files: readonly string[];
 }
 export type EditLockResult = { status: 'held'; claim: EditClaim } | { status: 'busy'; by?: string };
-export interface EditLockOptions {
+/** #2451: Who this install is in a lock file: LibreOffice's user name, host and profile URL. */
+export interface LockIdentity {
   user: string;
   host: string;
   profile: string;
+}
+export interface EditLockOptions extends LockIdentity {
   now?: () => Date;
 }
 export interface EditLocks {
+  /** The identity the lock files of this service name. */
+  readonly identity: LockIdentity;
   /** Take the lock for one write. 'busy' when anything else holds either lock file. */
   acquire(folder: string, file: string): EditLockResult;
-  /** Give it up: remove each lock file that is still ours (the same ownership test LibreOffice uses). */
+  /** Give it up: remove each lock file of the claim that is still ours by `ownLock`. */
   release(claim: EditClaim): void;
   /** The claim this host holds on the workbook now, if any (a save checks it before it publishes). */
   active(folder: string, file: string): EditClaim | undefined;
@@ -79,73 +79,53 @@ const isNativeLock = (lockPath: string) => path.basename(lockPath).startsWith('.
 const NATIVE_FIELD_COUNT = 5;
 
 /**
- * #2451: Whether a different file now sits at the name of a lock file we hold. A share that cannot identify files
- * answers 'unknown', which is "cannot tell", never "replaced": the bytes comparison then decides.
+ * #2451: The one test of whether the lock file at `lockPath`, holding `bytes`, is ours. LibreOffice's tests:
+ * - the native lock: its user, host and profile URL equal ours, the time not compared (docfile.cxx own-lock check,
+ *   documentlockfile.cxx RemoveFile);
+ * - the Office-style owner file, for XLSX and ODS only: the name inside equals ours (msodocumentlockfile.cxx
+ *   RemoveFile, which compares the name alone).
+ * An empty or missing field never matches. With no identity nothing is ours.
  */
-function replacedFile(lockPath: string, held: HeldLockFile): boolean {
-  return fileClaimAt(lockPath, held.claim) === 'other';
+export function ownLock(identity: LockIdentity | undefined, lockPath: string, bytes: Buffer): boolean {
+  if (!identity) return false;
+  if (!isNativeLock(lockPath)) return ownOfficeOwner(identity.user, lockPath, bytes);
+  const fields = nativeLockFields(bytes.toString('utf8'));
+  if (fields.length < NATIVE_FIELD_COUNT) return false;
+  const wanted: [number, string][] = [[USER_FIELD, identity.user], [HOST_FIELD, identity.host],
+    [PROFILE_FIELD, identity.profile]];
+  return wanted.every(([index, value]) => !!value && fields[index] === value);
 }
 
-/**
- * #2451: The one test of whether the lock file at `lockPath`, holding `found`, is ours.
- * - A file we hold (`claimed` is the HeldLockFile): it is still the very file we made or adopted (its lstat identity)
- *   and holds the same bytes. A file put in its place, even one naming our user, is someone else's.
- * - A leftover with no holder (`claimed` is the bytes we would write): LibreOffice's test, the native lock's user,
- *   host and profile URL equal, the time not compared (docfile.cxx own-lock check, documentlockfile.cxx RemoveFile);
- *   for the Office-style file the name inside equals (msodocumentlockfile.cxx RemoveFile).
- * An empty or missing field never matches.
- */
-export function isOwnLock(lockPath: string, found: Buffer, claimed: HeldLockFile | Buffer): boolean {
-  if (!Buffer.isBuffer(claimed)) {
-    return claimed.bytes.length > 0 && found.equals(claimed.bytes) && !replacedFile(lockPath, claimed);
-  }
-  if (!isNativeLock(lockPath)) {
-    const name = officeOwnerName(found);
-    return !!name && name === officeOwnerName(claimed);
-  }
-  const [theirs, mine] = [found, claimed].map((bytes) => nativeLockFields(bytes.toString('utf8')));
-  if (theirs.length < NATIVE_FIELD_COUNT || mine.length < NATIVE_FIELD_COUNT) return false;
-  return [USER_FIELD, HOST_FIELD, PROFILE_FIELD].every((index) => !!mine[index] && theirs[index] === mine[index]);
+/** Whether the owner file "~$<file>" names `user`; only XLSX and ODS get one of ours. */
+function ownOfficeOwner(user: string, lockPath: string, bytes: Buffer): boolean {
+  const workbook = path.basename(lockPath).slice('~$'.length);
+  if (!OFFICE_STYLE_EXTENSIONS.includes(path.extname(workbook).toLowerCase())) return false;
+  const name = officeOwnerName(bytes);
+  return !!name && name === officeOwnerName(excelOwnerBytes(user));
 }
 
-/**
- * #2451: The claims this process holds, by workbook key. A holder does not ask "who has this open" about its own lock
- * (LibreOffice keeps that as holder state, m_bLocked in sfx2/source/doc/docfile.cxx).
- */
-const heldClaims = new Map<string, EditClaim>();
-
-/** The claim this process holds on the workbook now, whichever service took it. */
-export function heldClaimFor(folder: string, file: string): EditClaim | undefined {
-  return heldClaims.get(workbookKey(folder, file));
-}
-
-/** Whether the lock file at `lockPath` is one the claim holds, still intact. */
-function heldIntact(lockPath: string, claim?: EditClaim): boolean {
-  const held = claim?.files.find((file) => file.path === lockPath);
-  const found = held && readLockFile(lockPath, MAX_OWNER_READ);
-  return !!held && !!found && isOwnLock(lockPath, found, held);
+/** The start of the lock file at `lockPath` when it is there and not ours, else null. */
+function foreignLock(identity: LockIdentity | undefined, lockPath: string): Buffer | null {
+  const found = readLockFile(lockPath, MAX_OWNER_READ);
+  return found && !ownLock(identity, lockPath, found) ? found : null;
 }
 
 /**
  * Return null if no one else has the log open, or an empty name if a lock cannot identify who opened it.
  * The Office owner file "~$<file>" is decoded by `officeOwnerName`, LibreOffice's ".~lock.<file>#" by `nativeLockName`.
- * Only read the start of either file. A lock file this process holds is skipped while it is intact; any other is
- * reported, so a foreign file beside ours is never hidden.
+ * Only read the start of either file. A lock file that is ours by `ownLock` is skipped; with no identity none is.
  */
-export function whoHasOpen(folder: string, file: string): string | null {
-  const claim = heldClaimFor(folder, file);
-  const excel = officeOwnerPath(folder, file);
-  const owner = heldIntact(excel, claim) ? null : readLockFile(excel);
+export function whoHasOpen(folder: string, file: string, identity?: LockIdentity): string | null {
+  const owner = foreignLock(identity, officeOwnerPath(folder, file));
   if (owner) return safeName(officeOwnerName(owner) ?? '');
-  const office = nativeLockPath(folder, file);
-  const native = heldIntact(office, claim) ? null : readLockFile(office);
+  const native = foreignLock(identity, nativeLockPath(folder, file));
   if (native) return nativeLockName(native.toString('utf8'));
   return null;
 }
 
-const busyResult = (folder: string, file: string): EditLockResult => ({
+const busyResult = (identity: LockIdentity, folder: string, file: string): EditLockResult => ({
   status: 'busy',
-  by: whoHasOpen(folder, file) || undefined, // '' (no name) becomes undefined
+  by: whoHasOpen(folder, file, identity) || undefined, // '' (no name) becomes undefined
 });
 
 /**
@@ -171,65 +151,32 @@ function publish(lockPath: string, bytes: Buffer): 'published' | 'taken' {
   }
 }
 
-/** The lock files made by this call, so a refusal removes only those. */
-type Taken = { file: HeldLockFile; created: boolean };
+/** A lock file taken by this call, and whether this call created it, so a refusal removes only those. */
+type Taken = { path: string; created: boolean };
 
 /**
- * Create the lock file, or adopt one already there that is our own leftover (a crash). Undefined: someone else's.
- * LibreOffice adopts only through the native lock's user, host and profile test (docfile.cxx) and never takes the
- * Office-style file by name alone, so that file is adopted only beside a native lock adopted in the same acquire.
+ * Create the lock file, or adopt one already there that is ours by `ownLock` (a crash leftover, as LibreOffice
+ * adopts its own lock). Undefined: someone else's.
  */
-function takeLockFile(lockPath: string, bytes: Buffer, mayAdopt: boolean): Taken | undefined {
-  if (publish(lockPath, bytes) === 'published') {
-    return { file: { path: lockPath, bytes, claim: claimOf(lockPath) }, created: true };
-  }
-  const claim = fs.lstatSync(lockPath, { bigint: true, throwIfNoEntry: false });
+function takeLockFile(identity: LockIdentity, lockPath: string, bytes: Buffer): Taken | undefined {
+  if (publish(lockPath, bytes) === 'published') return { path: lockPath, created: true };
   const found = readLockFile(lockPath, MAX_OWNER_READ);
-  if (!claim || !mayAdopt || !found || !isOwnLock(lockPath, found, bytes)) return undefined;
-  return { file: { path: lockPath, bytes: found, claim }, created: false };
-}
-
-/** The identity of the lock file just placed. */
-function claimOf(lockPath: string): fs.BigIntStats {
-  return fs.lstatSync(lockPath, { bigint: true });
+  return found && ownLock(identity, lockPath, found) ? { path: lockPath, created: false } : undefined;
 }
 
 /**
- * #2451: Remove a lock file only while it is still the file we made or adopted and still ours. The file is moved
- * aside, checked there and deleted only when verified; a replacement that raced is put back (discardClaim).
+ * #2451: Remove a lock file when it is ours by what it says, as LibreOffice's RemoveFile: read, test, unlink. Like
+ * LibreOffice's, this is not atomic. Any other file is left and noted; nothing here throws.
  */
-function removeIfOurs(held: HeldLockFile): void {
-  if (fileClaimAt(held.path, held.claim) === 'unknown') {
-    removeUnidentified(held);
-    return;
-  }
-  const stillOurs = (found: Buffer, at: string) => {
-    const ours = isOwnLock(at, found, held);
-    if (!ours) {
-      noted(new Error(`The lock file ${held.path} is no longer ours, so it was left untouched`), 'releasing a lock');
-    }
-    return ours;
-  };
+function removeIfOurs(identity: LockIdentity, lockPath: string): void {
   try {
-    discardClaim(held.path, held.claim, stillOurs);
-  } catch (error) {
-    noted(error, 'removing our lock file');
-  }
-}
-
-/**
- * #2451: Release on a share that cannot identify files: no move-aside check is possible, so the file is removed
- * directly when its bytes are still the ones we wrote, and left untouched otherwise.
- */
-function removeUnidentified(held: HeldLockFile): void {
-  try {
-    const found = readLockFile(held.path, MAX_OWNER_READ);
+    const found = readLockFile(lockPath, MAX_OWNER_READ);
     if (!found) return;
-    if (isOwnLock(held.path, found, held)) {
-      fs.unlinkSync(held.path);
+    if (ownLock(identity, lockPath, found)) {
+      fs.unlinkSync(lockPath);
       return;
     }
-    noted(new Error(`The lock file ${held.path} is no longer ours, so it was left untouched`), 'releasing a lock');
+    noted(new Error(`The lock file ${lockPath} is not ours, so it was left untouched`), 'releasing a lock');
   } catch (error) {
     noted(error, 'removing our lock file');
   }
@@ -239,7 +186,7 @@ function removeUnidentified(held: HeldLockFile): void {
  * Take the native lock for every format, plus the Office-style file for XLSX and ODS. A "~$" file present for any
  * other extension is Excel's own, so it is busy. If any step refuses, remove what this call created and report busy.
  */
-function takeLockFiles(o: EditLockOptions, folder: string, file: string): HeldLockFile[] | undefined {
+function takeLockFiles(o: EditLockOptions, folder: string, file: string): string[] | undefined {
   const at = (o.now ?? (() => new Date()))();
   const wanted: [string, Buffer][] = [
     [nativeLockPath(folder, file), nativeOwnerBytes({ user: o.user, host: o.host, at, profileUrl: o.profile })],
@@ -249,12 +196,11 @@ function takeLockFiles(o: EditLockOptions, folder: string, file: string): HeldLo
   if (officeStyle) wanted.push([officePath, excelOwnerBytes(o.user)]);
   const taken: Taken[] = [];
   const rollBack = () => {
-    for (const item of taken) if (item.created) removeIfOurs(item.file);
+    for (const item of taken) if (item.created) removeIfOurs(o, item.path);
   };
   try {
     for (const [lockPath, bytes] of wanted) {
-      const nativeAdopted = taken.length > 0 && !taken[0].created;
-      const next = takeLockFile(lockPath, bytes, isNativeLock(lockPath) || nativeAdopted);
+      const next = takeLockFile(o, lockPath, bytes);
       if (!next) break;
       taken.push(next);
     }
@@ -263,7 +209,7 @@ function takeLockFiles(o: EditLockOptions, folder: string, file: string): HeldLo
     throw error;
   }
   const refused = taken.length < wanted.length || (!officeStyle && !!readLockFile(officePath, MAX_OWNER_READ));
-  if (!refused) return taken.map((item) => item.file);
+  if (!refused) return taken.map((item) => item.path);
   rollBack();
   return undefined;
 }
@@ -279,24 +225,16 @@ export function editLocks(o: EditLockOptions): EditLocks {
     if (stopped) return { status: 'busy', by: undefined };
     if (claims.has(key)) return { status: 'busy', by: o.user };
     const files = takeLockFiles(o, folder, file);
-    if (!files) return busyResult(folder, file);
+    if (!files) return busyResult(o, folder, file);
     const claim: EditClaim = { workbook: key, files };
     claims.set(key, claim);
-    heldClaims.set(key, claim);
     return { status: 'held', claim };
   }
 
   function release(claim: EditClaim): void {
     // Forget the claim first; the lock files follow, and nothing here throws.
     claims.delete(claim.workbook);
-    if (heldClaims.get(claim.workbook) === claim) heldClaims.delete(claim.workbook);
-    for (const held of claim.files) {
-      try {
-        removeIfOurs(held);
-      } catch (error) {
-        noted(error, 'releasing an edit lock');
-      }
-    }
+    for (const lockPath of claim.files) removeIfOurs(o, lockPath);
     if (claims.size === 0) for (const resolve of waiting.splice(0)) resolve();
   }
 
@@ -306,19 +244,31 @@ export function editLocks(o: EditLockOptions): EditLocks {
     return new Promise((resolve) => waiting.push(resolve));
   }
 
-  return { acquire, release, active: (folder, file) => claims.get(workbookKey(folder, file)), stop };
+  const identity: LockIdentity = { user: o.user, host: o.host, profile: o.profile };
+  return { identity, acquire, release, active: (folder, file) => claims.get(workbookKey(folder, file)), stop };
 }
 
 /**
- * #2451: The reason a save must stop, or undefined when it may go on. Our own lock files are exempt by `isOwnLock`;
- * any other lock file, or one of ours that was replaced or removed, is busy. The name comes from `whoHasOpen`,
- * which leaves out the lock files that are ours and intact.
+ * #2451: Whether a lock file this claim holds is gone or no longer ours. Stricter than LibreOffice, which never
+ * re-reads a lock it holds: a save whose lock was taken from it stops as busy rather than write. The re-check lives
+ * here alone, so dropping this helper is the way back to LibreOffice's holder rule.
+ */
+function lostOwnLock(identity: LockIdentity | undefined, claim: EditClaim | undefined): boolean {
+  return !!claim?.files.some((lockPath) => {
+    const found = readLockFile(lockPath, MAX_OWNER_READ);
+    return !found || !ownLock(identity, lockPath, found);
+  });
+}
+
+/**
+ * #2451: The reason a save must stop, or undefined when it may go on. A lock file that is ours by `ownLock` is
+ * exempt; any other is busy, and so is a lock file of the claim that is gone or no longer ours (`lostOwnLock`).
  */
 export function busyLogSave(
-  folder: string, file: string, claim?: EditClaim,
+  folder: string, file: string, identity?: LockIdentity, claim?: EditClaim,
 ): Extract<LogLater, { reason: 'busy' }> | undefined {
-  const lost = !!claim?.files.some((held) => !heldIntact(held.path, claim));
-  const by = whoHasOpen(folder, file);
+  const lost = lostOwnLock(identity, claim);
+  const by = whoHasOpen(folder, file, identity);
   if (by === null && !lost) return undefined;
   return { status: 'later', reason: 'busy', ...(by ? { by } : {}) };
 }

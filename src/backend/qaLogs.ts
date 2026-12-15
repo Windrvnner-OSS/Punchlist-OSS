@@ -3,7 +3,7 @@
  * without the app. The app reads the current log, applies its edits and reads the result back to check that
  * nothing else changed. It archives the old version before saving the updated log (qaLogFolder).
  */
-import { busyLogSave, type EditClaim, type EditLocks } from './qaLogEditLock';
+import { busyLogSave, type EditClaim, type EditLocks, type LockIdentity } from './qaLogEditLock';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -163,7 +163,8 @@ function publishLogEdit(
   const overlap = logStorageProblem(o, req.folder, req.file);
   if (overlap) return overlap;
   const at = o.now?.() ?? new Date();
-  const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes, claim });
+  const identity = o.locks?.identity;
+  const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at, baseBytes, claim, identity });
   return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
 }
 
@@ -335,11 +336,12 @@ function resolveLogSheet(before: Sheet[] | undefined, sheet: string): string {
 
 /**
  * An .xls or .xlsb open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it
- * yet: the update waits, whether the file was opened before the conversion or while it ran. Inside the edit lock
- * the claim is passed, so our own intact lock files are not taken for another program's (#2451).
+ * yet: the update waits, whether the file was opened before the conversion or while it ran. The lock identity tells
+ * our own lock files, a crash leftover included, from another program's; inside the edit lock the claim is passed
+ * too (#2451).
  */
-function openLogWait(req: LogSaveRequest, claim?: EditClaim) {
-  const busy = busyLogSave(req.folder, req.file, claim);
+function openLogWait(req: LogSaveRequest, identity?: LockIdentity, claim?: EditClaim) {
+  const busy = busyLogSave(req.folder, req.file, identity, claim);
   return busy ? ok(busy) : null;
 }
 
@@ -348,7 +350,7 @@ async function saveLegacyAsWorkbook(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
 ) {
   const { req, base, work } = save;
-  const open = openLogWait(req);
+  const open = openLogWait(req, o.locks?.identity);
   if (open) return open;
   if (!conv.previewWorkbook) throw new Error('The converter cannot re-export the log as an Excel workbook');
   const before = await sheets(base, true);
@@ -363,7 +365,7 @@ async function saveLegacyAsWorkbook(
   // The converted cells are compared as they read, with no escaped text taken as written: nothing was checked.
   // #2451: The lock is held for the open check, the stamp check and the new workbook only.
   const publish: PublishWorkbook = (made) =>
-    withEditLock(o, req, (claim) => openLogWait(req, claim) ?? publishAsWorkbook(o, req, made));
+    withEditLock(o, req, (claim) => openLogWait(req, o.locks?.identity, claim) ?? publishAsWorkbook(o, req, made));
   return verifyAndPublishWorkbook(publish, sheets, save, before, (read) => read, sheet, bytes);
 }
 

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  busyLogSave, editLockIdentity, type EditLockOptions, editLocks, heldClaimFor, whoHasOpen, workbookKey,
+  busyLogSave, editLockIdentity, type EditLockOptions, editLocks, whoHasOpen, workbookKey,
 } from '../../src/backend/qaLogEditLock';
 import { excelOwnerBytes, nativeOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
 import { shareWithoutFileIdentity } from './qaLogNoFileIdentity';
@@ -62,7 +62,7 @@ describe('acquire and release', () => {
   it('removes both lock files on release', () => {
     const locks = editLocks(options());
     const claim = heldClaim(locks, 'log.xlsx');
-    expect(claim.files.map((held) => path.basename(held.path)).sort()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
+    expect(claim.files.map((held) => path.basename(held)).sort()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
     locks.release(claim);
     expect(names()).toEqual([]);
     expect(locks.active(folder, 'log.xlsx')).toBeUndefined();
@@ -92,42 +92,6 @@ describe('acquire and release', () => {
     locks.release(claim);
     expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
     expect(fs.existsSync(nativeSidecar('log.xlsx'))).toBe(false);
-  });
-
-  /** Swap the lock for another editor's file (a new inode) just before release looks at its identity. */
-  function swapOnFirstIdentityCheck(lockPath: string, replacement: Buffer) {
-    const real = fs.lstatSync;
-    let swapped = false;
-    vi.spyOn(fs, 'lstatSync').mockImplementation(((target: fs.PathLike, ...rest: unknown[]) => {
-      if (!swapped && target === lockPath) {
-        swapped = true;
-        fs.rmSync(lockPath);
-        fs.writeFileSync(lockPath, replacement);
-      }
-      return (real as (...args: unknown[]) => unknown)(target, ...rest);
-    }) as typeof fs.lstatSync);
-  }
-
-  it('leaves a lock another editor put in place during release, and removes our other file', () => {
-    const locks = editLocks(options());
-    const claim = heldClaim(locks, 'log.xlsx');
-    const foreign = foreignNative('sam', 'pc2', 'file:///x');
-    swapOnFirstIdentityCheck(nativeSidecar('log.xlsx'), foreign);
-    locks.release(claim);
-    vi.restoreAllMocks();
-    expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreign);
-    expect(fs.existsSync(excelSidecar('log.xlsx'))).toBe(false);
-  });
-
-  it('leaves a lock another editor put in place while a refused acquire rolls back', () => {
-    const foreign = excelOwnerBytes('other');
-    fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
-    const foreignNativeBytes = foreignNative('sam', 'pc2', 'file:///x');
-    swapOnFirstIdentityCheck(nativeSidecar('log.xlsx'), foreignNativeBytes);
-    expect(editLocks(options()).acquire(folder, 'log.xlsx').status).toBe('busy');
-    vi.restoreAllMocks();
-    expect(fs.readFileSync(nativeSidecar('log.xlsx'))).toEqual(foreignNativeBytes);
-    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
   });
 
   it('does nothing when the lock files are already gone', () => {
@@ -178,13 +142,11 @@ describe('another holder', () => {
     expect(names()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
   });
 
-  it('is busy for an owner file naming our own user from another host, and leaves it after release', () => {
-    const foreign = excelOwnerBytes('me');
-    fs.writeFileSync(excelSidecar('log.xlsx'), foreign);
+  it('adopts a lone owner file naming our own user, as LibreOffice removes one by name, and removes it', () => {
+    fs.writeFileSync(excelSidecar('log.xlsx'), excelOwnerBytes('me'));
     const locks = editLocks(options());
-    expect(locks.acquire(folder, 'log.xlsx').status).toBe('busy');
-    expect(fs.readFileSync(excelSidecar('log.xlsx'))).toEqual(foreign);
-    expect(names()).toEqual(['~$log.xlsx']);
+    locks.release(heldClaim(locks, 'log.xlsx'));
+    expect(names()).toEqual([]);
   });
 
   it('is busy for a second acquire of one workbook on one service', () => {
@@ -365,39 +327,44 @@ describe('stop', () => {
   });
 });
 
-describe('a holder does not ask about its own lock', () => {
-  it('knows the claim it holds on a workbook until it releases it', () => {
-    const locks = editLocks(options());
-    const claim = heldClaim(locks, 'log.xlsx');
-    expect(heldClaimFor(folder, 'log.xlsx')).toBe(claim);
-    expect(heldClaimFor(folder, 'other.xlsx')).toBeUndefined();
-    locks.release(claim);
-    expect(heldClaimFor(folder, 'log.xlsx')).toBeUndefined();
+describe('whose lock it is, by what the lock file says', () => {
+  it('finds its own lock files ours with its identity, and every lock file foreign without one', () => {
+    heldClaim(editLocks(options()), 'log.xlsx');
+    expect(whoHasOpen(folder, 'log.xlsx', options())).toBeNull();
+    expect(whoHasOpen(folder, 'log.xlsx')).toBe('me');
   });
 
-  it('finds nobody else while its own lock files are intact', () => {
-    heldClaim(editLocks(options()), 'log.xlsx');
-    expect(whoHasOpen(folder, 'log.xlsx')).toBeNull();
+  it('finds nobody else while its own lock files are in place', () => {
+    const claim = heldClaim(editLocks(options()), 'log.xlsx');
+    expect(whoHasOpen(folder, 'log.xlsx', options())).toBeNull();
+    expect(busyLogSave(folder, 'log.xlsx', options(), claim)).toBeUndefined();
   });
 
   it("still reports Excel's owner file beside its own native lock", () => {
     heldClaim(editLocks(options()), 'log.xlsm');
     fs.writeFileSync(excelSidecar('log.xlsm'), excelOwnerBytes('sam'));
-    expect(whoHasOpen(folder, 'log.xlsm')).toBe('sam');
+    expect(whoHasOpen(folder, 'log.xlsm', options())).toBe('sam');
   });
 
-  it('reports an owner file of the same name that replaced its own, though it names our user', () => {
+  it('counts an owner file of our name that replaced its own as ours (LibreOffice removes it by name)', () => {
     const claim = heldClaim(editLocks(options()), 'log.xlsx');
     fs.writeFileSync(`${excelSidecar('log.xlsx')}.new`, excelOwnerBytes('me'));
     fs.renameSync(`${excelSidecar('log.xlsx')}.new`, excelSidecar('log.xlsx'));
-    expect(whoHasOpen(folder, 'log.xlsx')).toBe('me');
-    expect(busyLogSave(folder, 'log.xlsx', claim)).toEqual({ status: 'later', reason: 'busy', by: 'me' });
+    expect(whoHasOpen(folder, 'log.xlsx', options())).toBeNull();
+    expect(busyLogSave(folder, 'log.xlsx', options(), claim)).toBeUndefined();
   });
 
-  it('reports a native lock rewritten in place with other bytes', () => {
-    heldClaim(editLocks(options()), 'log.csv');
+  it('reports a native lock rewritten in place by another editor', () => {
+    const claim = heldClaim(editLocks(options()), 'log.csv');
     fs.writeFileSync(nativeSidecar('log.csv'), foreignNative('sam', 'pc2', 'file:///x'));
-    expect(whoHasOpen(folder, 'log.csv')).toBe('sam');
+    expect(whoHasOpen(folder, 'log.csv', options())).toBe('sam');
+    expect(busyLogSave(folder, 'log.csv', options(), claim)).toEqual({ status: 'later', reason: 'busy', by: 'sam' });
+  });
+
+  it('stops a save when a lock file it holds is gone', () => {
+    const claim = heldClaim(editLocks(options()), 'log.xlsx');
+    fs.rmSync(excelSidecar('log.xlsx'));
+    expect(busyLogSave(folder, 'log.xlsx', options(), claim)).toEqual({ status: 'later', reason: 'busy' });
   });
 });
 
@@ -450,8 +417,8 @@ describe('a share that cannot identify files', () => {
   it('does not call our own lock foreign while we hold it', () => {
     shareWithoutFileIdentity();
     const claim = heldClaim(editLocks(options()), FILE);
-    expect(busyLogSave(folder, FILE, claim)).toBeUndefined();
-    expect(whoHasOpen(folder, FILE)).toBeNull();
+    expect(busyLogSave(folder, FILE, options(), claim)).toBeUndefined();
+    expect(whoHasOpen(folder, FILE, options())).toBeNull();
   });
 
   it('removes both lock files on release', () => {
@@ -465,7 +432,7 @@ describe('a share that cannot identify files', () => {
     shareWithoutFileIdentity();
     const claim = heldClaim(editLocks(options()), FILE);
     fs.writeFileSync(nativeSidecar(FILE), foreignNative('sam', 'pc9', 'file:///profile-b'));
-    expect(busyLogSave(folder, FILE, claim)).toMatchObject({ reason: 'busy' });
+    expect(busyLogSave(folder, FILE, options(), claim)).toMatchObject({ reason: 'busy' });
   });
 
   it('leaves a foreign file with other bytes untouched on release', () => {

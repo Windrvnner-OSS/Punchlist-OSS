@@ -16,7 +16,7 @@ import {
 } from './qaLogPublication';
 import { noted, notedUnless } from '../ports/errorNotes';
 import { folderNow, RETAINED_EDIT_AGE } from './qaLogClock';
-import { busyLogSave, type EditClaim } from './qaLogEditLock';
+import { busyLogSave, type EditClaim, type LockIdentity } from './qaLogEditLock';
 import { readLogSnapshot, restoreInterruptedPublication } from './qaLogReceipts';
 import { archiveIn, archiveNames, archiveOf } from './qaLogArchive';
 import {
@@ -402,13 +402,16 @@ function checkedBase(checked: Buffer, was: string, base?: Uint8Array): Uint8Arra
  * changes, return 'later' so the next update starts from the peer's bytes instead of replacing them.
  */
 export function saveLog(o: {
-  folder: string; file: string; bytes: Uint8Array; was: string; at: Date; baseBytes?: Uint8Array; claim?: EditClaim;
+  folder: string; file: string; bytes: Uint8Array; was: string; at: Date; baseBytes?: Uint8Array;
+  /** #2451: The claim the save holds and the identity that tells its lock files from another editor's. */
+  claim?: EditClaim; identity?: LockIdentity;
 }): LogSave {
   const at = path.join(o.folder, o.file);
   const ext = path.extname(o.file);
   const stem = o.file.slice(0, o.file.length - ext.length);
   restoreAside(o.folder, o.file);
-  const early = busyLogSave(o.folder, o.file, o.claim);
+  const busy = () => busyLogSave(o.folder, o.file, o.identity, o.claim);
+  const early = busy();
   if (early) return early;
   const checked = readLogSnapshot(o.folder, o.file, () => readLiveLog(at));
   if (!checked || sha256(checked) !== o.was) return { status: 'later', reason: 'conflict' };
@@ -432,7 +435,7 @@ export function saveLog(o: {
     const context = { at, aside, asideClaim, stage, outputHash, hash: o.was, retainStage };
     const fileArchive = (displaced: boolean) =>
       saveCheckedCopy(o.folder, o.file, archiveName, ext, base, displaced, existingArchive);
-    const result = saveMovedLog(context, fileArchive, o.at, () => busyLogSave(o.folder, o.file, o.claim));
+    const result = saveMovedLog(context, fileArchive, o.at, busy);
     if (result.status === 'written') {
       recordArchivedBaselines(o.folder, o.file, o.was, result.archive, earlier);
     }
