@@ -9,6 +9,7 @@ import { sha256 } from '../../src/domain/sha256';
 import { MissingSourceRead } from '../../src/backend/presence';
 import { rereadSource, sourcePresent } from '../../src/backend/sourceReread';
 import { wantedWorkbook } from '../../src/backend/modelSourceLoading';
+import { workbookPageText } from '../../src/backend/modelDocuments';
 import type { SourceRecord } from '../../src/backend/sourceRecord';
 import type { WantedDoc } from '../../src/backend/storeKeeper';
 
@@ -62,6 +63,14 @@ describe('a stored file is read again from its source', () => {
     expect(sent.source?.workbook).toEqual({ textHash: sha256(text(outline.text)) });
     const again = await rereadSource(docs(base()) as never, async () => ok(outline) as never)(sent.source!);
     expect(new TextDecoder().decode(await again.read())).toBe(outline.text);
+  });
+
+  it('a partial workbook sent with its remainder footer is read again to the same text', async () => {
+    const cut = { text: 'rows 1-40', remaining: [{ sheet: 'Debt', rows: [41, 90] }], partial: true, range: undefined };
+    const projected = { ...cut, text: workbookPageText(cut as never) };
+    const sent = wantedWorkbook({ ...base(), source: deal }, projected as never);
+    const again = await rereadSource(docs(base()) as never, async () => ok(cut) as never)(sent.source!);
+    expect(new TextDecoder().decode(await again.read())).toBe(projected.text);
   });
 
   it('a deal document comes back through the deal', async () => {

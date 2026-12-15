@@ -9,6 +9,8 @@ import type { ModelService } from './service';
 import type { SourceRecord } from './sourceRecord';
 import type { WantedDoc } from './storeKeeper';
 import { wantedSection, wantedWorkbook } from './modelSourceLoading';
+import { workbookPageText } from './modelDocuments';
+import type { WorkbookPage } from './modelWorkbook';
 
 type RereadDocs = Pick<AiOptions['docs'], 'wanted'> & Pick<Required<AiOptions['docs']>, 'wantedPreview'>;
 
@@ -24,6 +26,11 @@ async function baseDoc(docs: RereadDocs, { from, docId }: SourceRecord): Promise
   const bytes = new Uint8Array(fs.readFileSync(from.file));
   if (docIdFor(sha256(bytes)) !== docId) throw new MissingSourceRead(from.name);
   return docs.wantedPreview({ docId, doc: from.name }, bytes);
+}
+
+/** The text a workbook was sent as: a cut that was sent with its list of rectangles not shown, or without it. */
+function sentText(page: WorkbookPage, textHash: string): string | undefined {
+  return [page.text, workbookPageText(page)].find((text) => sha256(new TextEncoder().encode(text)) === textHash);
 }
 
 /** A source is still in its deal or place; nothing is read from it (#411). */
@@ -43,7 +50,8 @@ export function rereadSource(docs: RereadDocs, prepareWorkbook: ModelService['pr
     const page = await prepareWorkbook?.({ name: base.name, bytes: await base.read() }, options);
     if (!page?.ok) throw new MissingSourceRead(base.name, page && resultError(page.error));
     // a workbook that changed since is not sent in place of the one the model was shown
-    if (sha256(new TextEncoder().encode(page.value.text)) !== recipe.textHash) throw new MissingSourceRead(base.name);
-    return wantedSection(wantedWorkbook(base, page.value), record.section);
+    const shown = sentText(page.value, recipe.textHash);
+    if (!shown) throw new MissingSourceRead(base.name);
+    return wantedSection(wantedWorkbook(base, { ...page.value, text: shown }), record.section);
   };
 }
