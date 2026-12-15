@@ -97,10 +97,10 @@ export function lastLogWrite(
 }
 
 /**
- * The workbook a .csv log was saved as becomes the deal's log. The workbook is on disk whatever this returns, so a
- * revision conflict is planned again. A log linked to another file or folder meanwhile is `undefined`: the update is
- * dropped like any other that finds its log changed (the next poll starts over), and the workbook is left beside the
- * CSV. Any other refusal names the workbook the update went to.
+ * The workbook a .csv, .xls or .xlsb log was saved as becomes the deal's log. The workbook is on disk whatever
+ * this returns, so a revision conflict is planned again. A log linked to another file or folder meanwhile is
+ * `undefined`: the update is dropped like any other that finds its log changed (the next poll starts over), and the
+ * workbook is left beside the original. Any other refusal names the workbook the update went to.
  */
 async function moveToWorkbook(
   store: Store, dealId: string, log: QaLog, file: string,

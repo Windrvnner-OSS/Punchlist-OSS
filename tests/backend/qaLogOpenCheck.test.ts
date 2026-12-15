@@ -1,5 +1,5 @@
 // @vitest-environment node
-// #2451: A save holds the edit lock from before it prepares the edit until it has published, and checks it twice.
+// #2451: A save holds the edit lock only while it writes, never while it prepares the edit, and checks it twice.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -48,9 +48,12 @@ const STEPS = [{ kind: 'cell' as const, row: 1, col: 2, value: 'Me' }];
 const sidecars = (names: string[]) => names.filter((name) => name.startsWith('~$') || name.startsWith('.~lock.'));
 const here = () => sidecars(fs.readdirSync(folder)).sort();
 
-/** A converter that reads and edits no real workbook: the file named out* shows the edited cells. */
+/**
+ * A converter that reads and edits no real workbook: the file named out* shows the edited cells. An .xls is
+ * converted to a one-row workbook on the sheet "Log", which the direct Excel editor then edits.
+ */
 function stubConverter(during: () => Promise<void> | void = () => undefined, csv = false) {
-  const calls = { edit: 0, sheets: 0, workbook: 0 };
+  const calls = { edit: 0, sheets: 0, workbook: 0, previewWorkbook: 0 };
   const convert = Object.assign(() => Promise.reject(new Error('no pages')), {
     id: 'stub',
     async sheets(file: string): Promise<Sheet[]> {
@@ -67,6 +70,11 @@ function stubConverter(during: () => Promise<void> | void = () => undefined, csv
       calls.workbook++;
       await during();
       return new Uint8Array(Buffer.from('new workbook'));
+    },
+    async previewWorkbook() {
+      calls.previewWorkbook++;
+      await during();
+      return scaleWorkbook(1);
     },
   }) as unknown as Converter;
   return { calls, convert };
@@ -245,6 +253,30 @@ describe('the lock files by extension', () => {
     expect(prepared.flat()).toEqual([]);
     expect(seen[0]).toEqual(held);
     expect(here()).toEqual([]);
+  });
+});
+
+describe('a log saved as a new workbook beside it', () => {
+  const asWorkbook = ['Log.xls', 'Log.csv'];
+  it.each(asWorkbook)('%s is busy and writes nothing when a lock appears while it converts', async (file) => {
+    const request = logIn(file);
+    const { convert } = stubConverter(() => {
+      fs.writeFileSync(path.join(folder, `.~lock.${file}#`), ',sam,pc2,05.01.2026 09:00,file:///x;');
+    }, file.endsWith('.csv'));
+    const { logs, locks } = service(convert);
+    const result = await logs.save(request);
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
+    expect(fs.readdirSync(folder).sort()).toEqual([`.~lock.${file}#`, file]);
+    expect(locks.active(folder, file)).toBeUndefined();
+  });
+
+  it.each(asWorkbook)('%s is written past our own held lock and gives it back', async (file) => {
+    const request = logIn(file);
+    const { logs, locks } = service(stubConverter(() => undefined, file.endsWith('.csv')).convert);
+    const result = await logs.save(request);
+    expect(result).toMatchObject({ ok: true, value: { status: 'written', archive: file, file: 'Log.xlsx' } });
+    expect(fs.readdirSync(folder).sort()).toEqual([file, 'Log.xlsx'].sort());
+    expect(locks.active(folder, file)).toBeUndefined();
   });
 });
 

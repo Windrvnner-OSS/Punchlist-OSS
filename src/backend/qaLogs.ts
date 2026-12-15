@@ -3,7 +3,7 @@
  * without the app. The app reads the current log, applies its edits and reads the result back to check that
  * nothing else changed. It archives the old version before saving the updated log (qaLogFolder).
  */
-import { type EditClaim, type EditLocks } from './qaLogEditLock';
+import { busyLogSave, type EditClaim, type EditLocks } from './qaLogEditLock';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +12,8 @@ import type { QaLogFiles, SpreadsheetCodec } from '../ports';
 import type { Mapping } from '../domain/importExport';
 import { ok, fail, failedAs, failedWith, invalid, type Result } from '../domain/result';
 import {
-  CSV_SHEET, findSheet, isWritableLogName, parseCsvPaced, withSteps, writtenAsMeant, writableLogFormats,
+  CSV_SHEET, findSheet, isCsvName, isWritableLogName, parseCsvPaced, savesAsWorkbook, withSteps, writtenAsMeant,
+  writableLogFormats,
   type Sheet, type SheetEdit, type SheetReadOptions,
 } from '../domain/sheets';
 import { directXlsx, editLog, libreOfficeSheets } from './spreadsheets';
@@ -275,38 +276,95 @@ function withVerifiedEscapes(read: Sheet[], written: Sheet[]): Sheet[] {
   }));
 }
 
+type LogSaveRequest = Parameters<QaLogFiles['save']>[0];
+type WorkbookSave = { req: LogSaveRequest; base: string; work: string };
+
+function publishAsWorkbook(o: LogFileOptions, req: LogSaveRequest, bytes: Uint8Array) {
+  // The source may have been saved during conversion. Read it again on the next attempt.
+  const live = sha256(fs.readFileSync(path.join(req.folder, req.file)));
+  if (live !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
+  const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
+  const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes });
+  return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
+}
+
+type PublishWorkbook = (bytes: Uint8Array) => ReturnType<typeof withEditLock<ReturnType<typeof publishAsWorkbook>>>;
+
+async function verifyAndPublishWorkbook(
+  publish: PublishWorkbook, sheets: LogSheets, { req, work }: WorkbookSave,
+  before: Sheet[], readBackOf: (read: Sheet[]) => Sheet[], sheet: string, bytes: Uint8Array,
+) {
+  const out = path.join(work, 'out.xlsx');
+  fs.writeFileSync(out, bytes);
+  const readBack = readBackOf(await sheets(out, true));
+  const wrong = writtenAsMeant(before, readBack, sheet, req.steps);
+  if (wrong) {
+    return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
+  }
+  return publish(bytes);
+}
+
+function missingLogSheet(sheet: string) {
+  return fail({ kind: 'rejected' as const, message: `The log was not saved: there is no sheet named ${sheet}` });
+}
+
 /**
  * A CSV log is never written to. The update is made in memory on the CSV's cells and saved as a new workbook beside
  * it, named like the CSV with .xlsx (the first free name). The CSV stays as it is and is returned as the archive copy
  * of the version replaced. The workbook is read back and must hold the CSV's cells with the update made, nothing else.
  */
 async function saveCsvAsWorkbook(
-  o: LogFileOptions, conv: Converter, sheets: LogSheets,
-  { req, base, work }: { req: Parameters<QaLogFiles['save']>[0]; base: string; work: string },
+  o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
 ) {
+  const { req, base } = save;
   const before = await sheets(base, true);
   const edited = withSteps(before, req.sheet, req.steps);
-  if (!edited) {
-    return fail({ kind: 'rejected' as const, message: `The log was not saved: there is no sheet named ${req.sheet}` });
-  }
+  if (!edited) return missingLogSheet(req.sheet);
   const sheet = findSheet(edited, req.sheet, ({ name }) => name)!;
   const written = await libreOfficeSheets(conv).write(sheet.name, sheet.grid);
   if (!written.ok) return written;
-  const out = path.join(work, 'out.xlsx');
-  fs.writeFileSync(out, written.value.bytes);
-  const readBack = withVerifiedEscapes(await sheets(out, true), edited);
-  const wrong = writtenAsMeant(before, readBack, sheet.name, req.steps);
-  if (wrong) {
-    return fail({ kind: 'rejected' as const, message: `The log was not saved: in the new version ${wrong}` });
-  }
-  // The CSV may have been saved while the workbook was made: its cells must be read again, so nothing is published.
-  const live = sha256(fs.readFileSync(path.join(req.folder, req.file)));
-  if (live !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
-  const stem = req.file.slice(0, req.file.length - path.extname(req.file).length);
-  return await withEditLock(o, req, () => {
-    const made = createLogFile(o, { folder: req.folder, file: `${stem}.xlsx`, bytes: written.value.bytes });
-    return made.ok ? ok({ status: 'written' as const, archive: req.file, ...made.value }) : made;
-  });
+  const asWritten = (read: Sheet[]) => withVerifiedEscapes(read, edited);
+  // #2451: The lock is held for the stamp check and the new workbook only.
+  const publish: PublishWorkbook = (made) => withEditLock(o, req, () => publishAsWorkbook(o, req, made));
+  return verifyAndPublishWorkbook(publish, sheets, save, before, asWritten, sheet.name, written.value.bytes);
+}
+
+function resolveLogSheet(before: Sheet[] | undefined, sheet: string): string {
+  return (before && findSheet(before, sheet, ({ name }) => name)?.name) || sheet;
+}
+
+/**
+ * An .xls or .xlsb open in Excel or LibreOffice may still be saved by its owner, so the deal does not move off it
+ * yet: the update waits, whether the file was opened before the conversion or while it ran. Inside the edit lock
+ * the claim is passed, so our own intact lock files are not taken for another program's (#2451).
+ */
+function openLogWait(req: LogSaveRequest, claim?: EditClaim) {
+  const busy = busyLogSave(req.folder, req.file, claim);
+  return busy ? ok(busy) : null;
+}
+
+/** Save legacy workbooks beside the original and use the direct Excel editor to protect formula cells. */
+async function saveLegacyAsWorkbook(
+  o: LogFileOptions, conv: Converter, sheets: LogSheets, save: WorkbookSave,
+) {
+  const { req, base, work } = save;
+  const open = openLogWait(req);
+  if (open) return open;
+  if (!conv.previewWorkbook) throw new Error('The converter cannot re-export the log as an Excel workbook');
+  const before = await sheets(base, true);
+  const sheet = resolveLogSheet(before, req.sheet);
+  const edited = withSteps(before, sheet, req.steps);
+  if (!edited) return missingLogSheet(req.sheet);
+  const converted = path.join(work, 'converted.xlsx');
+  const workbook = await conv.previewWorkbook(base);
+  if (!directXlsx('.xlsx', workbook)) throw new Error('The converted log is not an Excel workbook');
+  fs.writeFileSync(converted, workbook);
+  const bytes = await editLog(conv, converted, sheet, req.steps);
+  // The converted cells are compared as they read, with no escaped text taken as written: nothing was checked.
+  // #2451: The lock is held for the open check, the stamp check and the new workbook only.
+  const publish: PublishWorkbook = (made) =>
+    withEditLock(o, req, (claim) => openLogWait(req, claim) ?? publishAsWorkbook(o, req, made));
+  return verifyAndPublishWorkbook(publish, sheets, save, before, (read) => read, sheet, bytes);
 }
 
 /**
@@ -350,10 +408,14 @@ async function saveHeldQaLog(
     });
     if (sha256(baseBytes) !== req.stamp) return ok({ status: 'later' as const, reason: 'conflict' as const });
 
-    if (/\.csv$/i.test(ext)) return await saveCsvAsWorkbook(o, conv, sheets, { req, base, work });
+    if (savesAsWorkbook(ext)) {
+      const save = { req, base, work };
+      if (isCsvName(ext)) return await saveCsvAsWorkbook(o, conv, sheets, save);
+      return await saveLegacyAsWorkbook(o, conv, sheets, save);
+    }
     const direct = directXlsx(ext, baseBytes);
     const before = !direct && conv.sheets ? await sheets(base, true) : undefined;
-    const sheet = before && findSheet(before, req.sheet, ({ name }) => name)?.name || req.sheet;
+    const sheet = resolveLogSheet(before, req.sheet);
     const edited = await prepareLogEdit(conv, base, { ...req, sheet });
     if (!edited.ok) return edited;
     const bytes = edited.value;

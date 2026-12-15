@@ -18,6 +18,7 @@
  *   still being processed cannot be read. North takes file names in the Latin alphabet only (the My files page:
  *   "File name encoding is only supported for file names using the Latin alphabet"), so only letters of other
  *   alphabets are replaced; the document id at the front stays and the app keeps the original.
+ *   Spreadsheets go as files with their original bytes. XLSB is converted to XLSX before upload (#1797).
  * - remove: DELETE /v1/files/{id}; one already gone is not an error. list: GET /v1/files, every page.
  *
  * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
@@ -47,7 +48,7 @@ import { reportBusyResponse } from './modelGate';
 import { cutIfStopped } from './stopped';
 import { retryWaitFor } from './sleep';
 import type { Converter } from './convert';
-import { isStorableWorkbook, storable } from './modelDocuments';
+import { withStagedModelDocument } from './modelDocuments';
 
 interface NorthOptions {
   /** the North instance, like https://north.example.com (control: models.address) */
@@ -59,7 +60,7 @@ interface NorthOptions {
   hostedTools?: string[];
   /** the Chat request's `thinking` (ReasoningOptions in North's OpenAPI): the mode and the thinking token budget */
   thinking?: { type?: 'enabled' | 'disabled'; tokenBudget?: number };
-  /** LibreOffice, for reading a spreadsheet as text */
+  /** LibreOffice, for converting XLSB to XLSX */
   convert?: Converter;
   /** for tests: stands in for the network */
   fetch?: typeof fetch;
@@ -90,12 +91,15 @@ const unreachable = (cause: unknown) => unreachableError(`${SERVICE} could not b
 /** the name sent to North: letters outside the Latin alphabet become an underscore, as "My files" requires; nothing else */
 export const latinName = (name: string) => name.replace(/(?!\p{Script=Latin})\p{L}/gu, '_');
 
-/** Send the workbook grid and its cell comments together as text (#1797). */
-async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert?: Converter) {
-  const { bytes, type } = await storable(file, convert);
-  const name = type === 'text/plain' ? `${file.name}.txt` : file.name;
-  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], type === 'text/plain' ? { type } : undefined);
-  return { name, blob };
+type NorthFile = { name: string; bytes: Uint8Array };
+
+/** North's supported spreadsheet formats omit XLSB (#1797). */
+async function northSpreadsheet(file: NorthFile, convert?: Converter): Promise<NorthFile> {
+  const xlsb = /\.xlsb$/i;
+  if (!xlsb.test(file.name)) return file;
+  if (!convert?.previewWorkbook) throw new Error(`Cannot upload ${file.name} without an XLSB to XLSX converter`);
+  const bytes = await withStagedModelDocument(file, convert.previewWorkbook.bind(convert));
+  return { name: file.name.replace(xlsb, '.xlsx'), bytes };
 }
 
 /** The body of one Chat request: model, reply cap, messages, files, conversation, tools and thinking. */
@@ -158,12 +162,11 @@ async function waitForProcessing(
   }
 }
 
-/** the multipart body of an upload: the file under a name North accepts, a spreadsheet as text */
-async function uploadForm(file: { name: string; bytes: Uint8Array }, convert?: Converter) {
+/** The multipart body of an upload, with a file name North accepts. */
+async function uploadForm(file: NorthFile, convert?: Converter) {
+  const { name, bytes } = await northSpreadsheet(file, convert);
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>]);
   const form = new FormData();
-  const { name, blob } = isStorableWorkbook(file.name)
-    ? await workbookUpload(file, convert)
-    : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
   form.append('file', blob, latinName(name));
   return form;
 }

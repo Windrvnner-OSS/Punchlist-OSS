@@ -354,12 +354,12 @@ export const isWorkbook = (bytes: Uint8Array): boolean => hasZipHeader(bytes) ||
 
 export const CSV_SHEET = 'Sheet1';
 const spreadsheetFormats = {
-  xlsx: { workbook: true, writable: true },
-  xlsm: { workbook: true, writable: true },
-  xls: { workbook: true, writable: true },
-  ods: { workbook: true, writable: true },
-  csv: { workbook: false, writable: true },
-  xlsb: { workbook: true, writable: false },
+  xlsx: { workbook: true, writable: true, savedAsXlsx: false },
+  xlsm: { workbook: true, writable: true, savedAsXlsx: false },
+  xls: { workbook: true, writable: true, savedAsXlsx: true },
+  ods: { workbook: true, writable: true, savedAsXlsx: false },
+  csv: { workbook: false, writable: true, savedAsXlsx: true },
+  xlsb: { workbook: true, writable: true, savedAsXlsx: true },
 } as const;
 
 function sheetFormat(name: string) {
@@ -372,6 +372,8 @@ export const isSheetName = (name: string): boolean => sheetFormat(name) !== unde
 /** A .csv is plain text with one sheet, named `CSV_SHEET`. */
 export const isCsvName = (name: string): boolean => sheetFormat(name)?.workbook === false;
 export const isWorkbookName = (name: string): boolean => sheetFormat(name)?.workbook === true;
+/** A .csv, .xls or .xlsb log is never written to: an update saves a new .xlsx beside it */
+export const savesAsWorkbook = (name: string): boolean => sheetFormat(name)?.savedAsXlsx === true;
 export const isWritableLogName = (name: string): boolean => sheetFormat(name)?.writable === true;
 export const writableLogFormats = Object.entries(spreadsheetFormats)
   .filter(([, format]) => format.writable).map(([extension]) => `.${extension}`);
