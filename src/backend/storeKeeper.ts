@@ -69,6 +69,15 @@ const rejected = (e: unknown) => {
   return code === 'rejected' || (status !== undefined && REJECTING_STATUS.includes(status));
 };
 
+/** The limits.fileMB decision refuses oversized files before they count as send attempts. */
+function refuseOversize(doc: WantedDoc, bytes: Uint8Array): Error | undefined {
+  const allowedBytes = control.limits.fileMB * 1024 * 1024;
+  if (bytes.length <= allowedBytes) return undefined;
+  const message = `${doc.name} is ${bytes.length} bytes, which exceeds the maximum allowed ${allowedBytes} bytes`
+    + ' (limits.fileMB); it was not sent';
+  return Object.assign(new Error(message), { code: 'rejected' });
+}
+
 type WantedMissing = (doc: WantedDoc, reason: string) => void;
 
 /** One presence pass per deal, inside the store queue, before trusting any provider copy. */
@@ -251,6 +260,12 @@ export class StoreKeeper {
         continue;
       }
       requireRunningChecklist();
+      const refusal = refuseOversize(doc, bytes);
+      if (refusal) {
+        if (!onFailure) throw refusal;
+        onFailure(doc, refusal);
+        continue;
+      }
       const name = this.uploadName(doc);
       const result = await this.upload(name, bytes, model);
       if (!result.ok) {
@@ -474,6 +489,8 @@ export class StoreKeeper {
     if (!present) throw new MissingSourceRead(doc.name);
     const bytes = await doc.read();
     requireRunningChecklist();                                     // as `uploadAll` does, once the bytes are read
+    const refusal = refuseOversize(doc, bytes);
+    if (refusal) throw refusal;
     const result = await this.upload(this.uploadName(doc), bytes, model);
     if (!result.ok) throw result.error;
     return result.fileId;
