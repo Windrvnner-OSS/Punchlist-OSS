@@ -55,7 +55,7 @@ verdict, and no criteria in your own words.
 >   Confirm a script can execute each public operation without extra setup outside the documented path.
 > - Scope: name everything the diff does that the issue didn't ask for, at the top of the review.
 > - Test-set tuning: for every prompt the diff adds or changes, compare it with the sample data room and any test
->   data. Nothing in it may come from them (company names, item numbers, topics, examples), and it must read the
+>   data. It must contain no company names, item numbers, topics or examples drawn from them, and it must read the
 >   same for any deal and any parties. A hit is blocker 16.
 > - Simplicity: list every score, threshold, fallback, text normalization or guess the diff adds, with the decision
 >   that asks for it, and say what the simplest version of the stated need would be. `npm run check` lists the added
