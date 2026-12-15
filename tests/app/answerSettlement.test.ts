@@ -200,7 +200,7 @@ test.each(['gap', 'finding'] as const)('a repeated answer is judged against a ch
 const subject = { gap: `checklist item "${text}"`, finding: `issue "${title}"` };
 
 test.each([
-  ['gap', 'no'], ['gap', 'partly'], ['gap', 'yes'], ['finding', 'no'], ['finding', 'partly'],
+  ['gap', 'no'], ['gap', 'partly'], ['gap', 'yes'], ['finding', 'no'], ['finding', 'partly'], ['finding', 'yes'],
 ] as const)('a judged %s answer keeps its "%s" verdict and the model\'s reason', async (target, verdict) => {
   const { store, respond } = await fixture(target);
   store.services.ai.addresses = async () => ok({ verdict, why: 'Only a claim, no document.' });
