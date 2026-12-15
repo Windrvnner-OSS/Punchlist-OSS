@@ -37,4 +37,3 @@ export async function owingDeal(script: Script = {}, owed: 'now' | 'quiet' = 'no
   editRecord(made.store, dealId, (record) => ({ ...record, owed, attempts: 0 }));
   return { ...made, dealId, calls, record: () => readRecord(made.store, dealId) };
 }
-

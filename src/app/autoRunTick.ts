@@ -103,8 +103,9 @@ async function lookupStep(store: Store, dealId: string): Promise<Hold | undefine
   const { local } = store.services;
   if (deal.keyInfoAt && !keyInformationError(local, deal)) return undefined;
   if (await knownEmpty(store, dealId)) return { waiting: 'documents' };
-  const looked = await store.detached(() => startLookup(store, dealId));
+  const looked = await store.detached(() => startLookup(store, dealId, true));
   if (!looked.ok) return failedHold(looked.error);
+  if (looked.value.alreadyDone) return undefined;
   if (looked.value.sent === 0) {
     return { error: `The lookup read no documents: ${looked.value.message ?? 'nothing was sent'}`, counts: true };
   }

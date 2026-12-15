@@ -40,7 +40,8 @@ test('a deal with a checklist is looked up and checked by itself once its folder
   pc = profile(program.file, path.join(root, 'pc-a'));
   const shared = path.join(root, 'shared');
   mkdirSync(shared, { recursive: true });
-  expect((await pc.run(['login'], 'sk-proof\n')).code).toBe(0);
+  const login = await pc.run(['login'], 'sk-proof\n');
+  expect(login.code, login.stdout + login.stderr).toBe(0);
   done(await pc.json('team', '--folder', shared));
   done(await pc.json('add', 'deals', '--name', 'Proseware'));
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));

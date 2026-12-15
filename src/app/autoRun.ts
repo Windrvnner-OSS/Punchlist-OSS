@@ -5,6 +5,8 @@
  * record it read: an owe written while it ran stays owed.
  */
 import type { Clock, LocalStore } from '../ports';
+import { noted, notedFailure } from '../ports/errorNotes';
+import { resultError } from '../domain/result';
 import type { State } from './state';
 
 export type AutoRunWaiting = 'checklist' | 'documents' | 'quiet' | 'lookup';
@@ -36,21 +38,26 @@ export function readRecord(store: AutoRunHost, dealId: string): AutoRunRecord {
   return value && typeof value === 'object' ? { ...blank(), ...(value as Partial<AutoRunRecord>) } : blank();
 }
 
-/** Change the record in one step: through the port's `update` when it has one, else a read then a write. */
+/**
+ * Change the record in one step: through the port's `update` when it has one, else a read then a write. `seq` counts
+ * the write unless `sameSeq` says it only notes something and owes nothing new. A refused write is noted with its exact
+ * error: the record stays as it was and the caller goes on.
+ */
 export function editRecord(
-  store: AutoRunHost, dealId: string, change: (record: AutoRunRecord) => AutoRunRecord,
+  store: AutoRunHost, dealId: string, change: (record: AutoRunRecord) => AutoRunRecord, sameSeq = false,
 ): AutoRunRecord {
   const apply = (value: unknown): AutoRunRecord => {
     const before = value && typeof value === 'object' ? { ...blank(), ...(value as Partial<AutoRunRecord>) } : blank();
-    return { ...change(before), seq: before.seq + 1 };
+    return { ...change(before), seq: sameSeq ? before.seq : before.seq + 1 };
   };
   const { local } = store.services;
   if (local.update) {
     const updated = local.update(keyOf(dealId), apply);
     if (updated.ok) return updated.value;
+    noted(resultError(updated.error), 'saving the follow-up record');
   }
   const next = apply(local.read(keyOf(dealId)));
-  local.write(keyOf(dealId), next);
+  notedFailure(local.write(keyOf(dealId), next), 'saving the follow-up record');
   return next;
 }
 
@@ -70,7 +77,8 @@ export const payOwed = nudge;
 export function oweAfterRun(store: AutoRunHost, dealId: string, run: RunEnd): void {
   if (!run.changed) return;
   if (run.declined) {
-    editRecord(store, dealId, (record) => ({ ...record, declinedAt: store.services.clock.now() }));
+    // a decline owes nothing, so it leaves `seq` alone: a payment running now settles without paying again
+    editRecord(store, dealId, (record) => ({ ...record, declinedAt: store.services.clock.now() }), true);
     return;
   }
   editRecord(store, dealId, (record) => ({
@@ -135,7 +143,7 @@ export function settleOwed(store: AutoRunHost, dealId: string, seq: number): boo
   editRecord(store, dealId, (record) => {
     settled = record.seq === seq;
     return settled
-      ? { ...record, owed: false, attempts: 0, lastError: undefined, waiting: undefined, declinedAt: undefined }
+      ? { ...record, owed: false, attempts: 0, lastError: undefined, waiting: undefined }
       : record;
   });
   return settled;
