@@ -199,8 +199,8 @@ const SPEC = {
   },
   north: {
     hostedTools: words([],
-      "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native " +
-      "modes: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
+      "North's own tools, by their registry names, sent with the chat agent's tools in native " +
+      "mode: North's Chat reference says a call with no `tools` uses the agent's tools, so a call that " +
       "lists tools does not. North's reference does not name them; `npm run ai:check -- north` lists the " +
       "ones its agents show.",
       0, 20),
@@ -252,13 +252,12 @@ const SPEC = {
     fastEffort: effortSetting('fast'),
     standardEffort: effortSetting('standard'),
     thoroughEffort: effortSetting('thorough'),
-    toolCalls: choice<'inline' | 'hybrid' | 'native'>(
+    toolCalls: choice<'inline' | 'native'>(
       'native',
       "How the chat agent calls its tools: 'native' (the service's own tool calls, each result sent back as a tool " +
-        "result; the default), 'hybrid' (the service's own tool calls, each result sent back as a user message, " +
-        "for a service that rejects tool results) or 'inline' (asked for as JSON in the reply). A model that " +
-        'refuses one steps down to the next.',
-      ['native', 'hybrid', 'inline'],
+        "result; the default) or 'inline' (asked for as JSON in the reply). A model that refuses native tool " +
+        'calls or tool results steps down to inline.',
+      ['native', 'inline'],
     ),
   },
   picker: {

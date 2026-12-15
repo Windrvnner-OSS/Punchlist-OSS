@@ -7,12 +7,12 @@ import { zipOf } from './fixtures/zipOf';
 import { openAiService } from '../../src/backend/openai';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
+import { expectOk } from '../expectOk';
+import { agentReply, answerOn, AGENT_ANSWER, NO_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
 import { DROP_PHASES, dropReply, failedBody, timedOutBody } from './fixtures/transportFailure';
 import { planServer, type Plan } from './chatgptStandIn';
-import { expectOk } from '../expectOk';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
@@ -95,7 +95,7 @@ describe('the OpenAI-compatible connector', () => {
   });
 
   for (const which of APIS) {
-    it(`tool calls on ${which}: offered and required, read back by id, answered with their result (native) or pointing to the message (hybrid)`, async () => {
+    it(`tool calls on ${which}: offered, required, read back by id, answered with a result or a note`, async () => {
       const api = fakeServer({ answer: (s) => (s.said.includes('found it') ? { call: { name: 'answer', args: { text: 'done' } } } : { call: { name: 'search', args: { query: 'ratio' } } }) }); const s = svc(api, { api: which });
       const one = await s.converse!({ model: 'standard', system: 'Rules.', prompt: 'q', tools: TOOLS });
       expect(one.text).toBe(''); expect(one.calls).toEqual([{ id: expect.any(String), name: 'search', args: { query: 'ratio' } }]);
@@ -103,13 +103,20 @@ describe('the OpenAI-compatible connector', () => {
       expect(api.sent[0].body.tools[0]).toEqual(which === 'responses' ? { type: 'function', name: 'search', description: 'Search.', parameters: TOOLS[0].parameters, strict: false } : { type: 'function', function: { name: 'search', description: 'Search.', parameters: TOOLS[0].parameters } });
       const native = await s.converse!({ model: 'standard', prompt: 'turn 2', tools: TOOLS, results: [{ id: one.calls![0].id, text: 'found it' }], conversation: one.conversation });
       expect(native.calls).toEqual([{ id: expect.any(String), name: 'answer', args: { text: 'done' } }]);
-      // hybrid: no results given, the result is in the prompt, and the call still gets its answer
+      // no result given: the call still gets its answer, a plain note
       const two = await s.converse!({ model: 'standard', prompt: 'q', tools: TOOLS });
-      const hybrid = await s.converse!({ model: 'standard', prompt: 'found it\n\nturn 2', tools: TOOLS, conversation: two.conversation });
-      expect(hybrid.calls?.[0].name).toBe('answer');
+      const unanswered = await s.converse!({
+        model: 'standard',
+        prompt: 'found it\n\nturn 2',
+        tools: TOOLS,
+        conversation: two.conversation,
+      });
+      expect(unanswered.calls?.[0].name).toBe('answer');
       const last = api.sent.at(-1)!.body;
-      if (which === 'responses') expect(last.input[0]).toEqual({ type: 'function_call_output', call_id: two.calls![0].id, output: 'Its result is in the message that follows.' });
-      else expect(last.messages.at(-2)).toEqual({ role: 'tool', tool_call_id: two.calls![0].id, content: 'Its result is in the message that follows.' });
+      if (which === 'responses') {
+        expect(last.input[0]).toEqual({ type: 'function_call_output', call_id: two.calls![0].id, output: NO_RESULT });
+      }
+      else expect(last.messages.at(-2)).toEqual({ role: 'tool', tool_call_id: two.calls![0].id, content: NO_RESULT });
     });
   }
 
@@ -141,13 +148,13 @@ describe('the OpenAI-compatible connector', () => {
     }
   });
 
-  async function agentOn(which: (typeof APIS)[number], mode: 'inline' | 'hybrid' | 'native', noTools = false) {
+  async function agentOn(which: (typeof APIS)[number], mode: 'inline' | 'native', noTools = false) {
     const api = fakeServer({ noTools, answer: agentReply });
     return { api, r: await answerOn(svc(api, { api: which }), mode) };
   }
   for (const which of APIS) {
     it(`the chat agent answers on ${which} in every way of calling tools, reading the attached file`, async () => {
-      for (const mode of ['inline', 'hybrid', 'native'] as const) {
+      for (const mode of ['inline', 'native'] as const) {
         const { api, r } = await agentOn(which, mode);
         expect(r.ok && r.value.text).toBe(AGENT_ANSWER);
         const turns = api.sent.filter((x) => JSON.stringify(x.body).includes('You work in turns') || x.body.previous_response_id);
@@ -155,7 +162,6 @@ describe('the OpenAI-compatible connector', () => {
         expect(turns.every((x) => (mode === 'inline' ? !x.body.tools : !!x.body.tools))).toBe(true);
         const outputs = JSON.stringify(api.sent.map((x) => x.body.input ?? x.body.messages));
         if (mode === 'native') expect(outputs).toContain(SEARCH_RESULT);
-        if (mode === 'hybrid') expect(outputs).toContain(HYBRID_RESULT);
         if (which === 'responses') expect(turns.slice(1).every((x) => x.body.previous_response_id && !JSON.stringify(x.body).includes('You work in turns'))).toBe(true);   // later turns send only what is new
       }
     });
@@ -399,6 +405,23 @@ describe('the OpenAI-compatible connector', () => {
     expect(String(output.output)).toContain(SEARCH_RESULT);
   });
 
+  it('the chat agent on the ChatGPT route answers both call ids of a two-call turn on the next turn', async () => {
+    const twoCalls = (body: Record<string, any>): Plan => {
+      const reply = planAgent('never')(body);
+      // the answer is never doubled: a list of two answers is asked again
+      if (!('calls' in reply) || reply.calls[0].name === 'answer') return reply;
+      const second = { ...reply.calls[0], id: 'call_2' };
+      return { calls: [...reply.calls, second] };
+    };
+    const api = planServer([], undefined, twoCalls);
+    const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
+    expectOk(r);
+    const turns = api.sent.filter((x) => x.path === '/v1/responses');
+    const outputs = turns[1].body.input.filter((i: Record<string, unknown>) => i.type === 'function_call_output');
+    expect(outputs.map((output: Record<string, unknown>) => output.call_id)).toEqual(['call_1', 'call_2']);
+    expect(turns[0].body.parallel_tool_calls).toBe(true);
+  });
+
   it('the chat agent on the ChatGPT route calls tools in the reply text when native calls are refused', async () => {
     const api = planServer([], undefined, planAgent('tools'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
@@ -409,15 +432,17 @@ describe('the OpenAI-compatible connector', () => {
     expect(turns.length).toBeGreaterThan(2);
   });
 
-  it('the chat agent on the ChatGPT route steps down to reply text when results are refused when results are refused', async () => {
+  it('the chat agent on the ChatGPT route steps down to reply text when results are refused', async () => {
     const api = planServer([], undefined, planAgent('results'));
     const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
     expectOk(r);
     const turns = api.sent.filter((x) => x.path === '/v1/responses');
     const sentResults = (x: (typeof turns)[number]) => JSON.stringify(x.body.input).includes(SEARCH_RESULT);
     expect(turns.some((x) => x.body.tools && sentResults(x))).toBe(true);
-    expect(turns.some((x) => x.body.tools && JSON.stringify(x.body.input).includes(HYBRID_RESULT))).toBe(true);
-    expect(turns.at(-1)!.body.tools).toBeUndefined();
+    expect(turns.map((x) => !!x.body.tools)).toEqual([true, true, false]);   // calls, results refused, reply text
+    const last = JSON.stringify(turns.at(-1)!.body.input);
+    expect(last).not.toContain('function_call_output');
+    expect(last).toContain(SEARCH_RESULT);
   });
 
   it.each([200, 408])('does not retry a streamed response with status %i whose body times out', async (status) => {

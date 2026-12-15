@@ -12,10 +12,12 @@ import type { ModelThread } from '../ports';
 import { noted } from '../ports/errorNotes';
 import { curable } from './retry';
 import type { AgentRun } from './agentRun';
+import { toolLoopRules } from './agentPrompts';
 import { codeOf, type AgentKit, type AgentQuestion, type Sent, type TalkAsk, type Talked, type ToolMode, type Unusable }
   from './agentKit';
-import type { ModelService, ToolSpec } from './service';
+import { NO_RESULT, type ModelService, type ToolResult, type ToolSpec } from './service';
 import { estimateTokens, RequestCount } from './agentBudget';
+import type { Entry } from './agentLedger';
 import { TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import { compactResearch, type Checkpoint } from './agentCheckpoint';
 
@@ -64,7 +66,7 @@ export interface Turn {
   docLine(sent: Sent): string;
   /** the system prompt with the tools as JSON blocks, and what a reply must hold */
   system: string;
-  /** the system prompt of a native or hybrid turn, and the tools as the service's own function tools */
+  /** the system prompt of a native turn, and the tools as the service's own function tools */
   native: string;
   specs: ToolSpec[];
   keys: string[];
@@ -74,7 +76,10 @@ export interface Turn {
 }
 
 /** a turn's message to the kept conversation */
-type Message = { prompt: string; results?: { id: string; text: string }[]; files: string[] };
+type Message = { prompt: string; results?: ToolResult[]; files: string[] };
+
+/** the texts of ledger entries, one after another */
+const textOf = (entries: readonly Entry[]): string => entries.map(({ text }) => text).join('\n\n');
 
 function messageTokens(message: Message): number {
   return estimateTokens(message.prompt)
@@ -148,14 +153,16 @@ export class KeptConversation {
   ) {
     const { kit, question } = run;
     const { thread } = question;
-    const was = kit.talk && thread?.model === question.model ? thread : undefined;
+    this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
+    // a conversation stays in the way of calling tools it began in; one begun in another way is finished with
+    const was = kit.talk && thread?.model === question.model && (thread.mode ?? this.mode) === this.mode
+      ? thread : undefined;
     this.id = was && was.tokens < compactAt(question.model) ? was.id : undefined;
     // #2275: a saved conversation this question does not carry on is finished with
     if (thread && thread.id !== this.id) kit.release?.(thread.id);
     this.count = new RequestCount(this.id ? was!.tokens : 0);
     this.transcript = kit.talk ? thread?.transcript : undefined;
-    this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
-    this.calls = this.id && was?.call ? [was.call] : [];
+    this.calls = this.id && was?.calls ? [...was.calls] : [];
   }
 
   /**
@@ -172,7 +179,7 @@ export class KeptConversation {
   /** one turn in the kept conversation: in full when it is new (or this question is), else only what is new since */
   async ask(turn: Turn, tried = 0, reason = '', shortened = false): Promise<Record<string, unknown> | null> {
     const { kit, question } = this.run;
-    const system = this.mode !== 'inline' ? `${turn.native}\n\n${kit.rules}` : turn.system;
+    const system = this.mode !== 'inline' ? `${turn.native}\n\n${toolLoopRules(kit.rules)}` : turn.system;
     if (turn.compact) await this.fit(turn, system, true);
     else if (this.id && this.count.next(0) >= this.compactAt(question.model)) this.release();
     const fresh = !this.id;
@@ -343,12 +350,13 @@ export class KeptConversation {
     return {
       id: this.id,
       model: question.model,
+      mode: this.mode,
       tokens: this.count.next(0),
       opened: [...kept, ...gone],
       questions: [...this.run.questionsShown],
       ...(listedHandles ? { listedHandles } : {}),
       ...(this.transcript ? { transcript: this.transcript } : {}),
-      ...(this.calls[0] ? { call: this.calls[0] } : {}),
+      ...(this.calls.length > 0 ? { calls: [...this.calls] } : {}),
     };
   }
 
@@ -377,10 +385,11 @@ export class KeptConversation {
    * attached to it: a document goes again only in a new conversation or a new read.
    */
   private message(turn: Turn, fresh: boolean, now: string): Message {
-    const found = this.told < 0 ? '' : this.run.ledger.entries.slice(this.told).map(({ text }) => text).join('\n\n');
+    const entries = this.told < 0 ? [] : this.run.ledger.entries.slice(this.told);
     const asResult = this.mode === 'native' && !fresh && this.calls.length > 0;
-    const results = asResult ? this.results(found) : undefined;
-    const body = this.messageBody(turn, fresh, now, asResult ? undefined : found);
+    const given = asResult ? this.results(entries) : undefined;
+    const results = given?.results;
+    const body = this.messageBody(turn, fresh, now, asResult ? given?.rest : textOf(entries));
     const documents = fresh || now !== this.attached ? turn.files : [];
     const files = [...documents, ...(fresh && this.transcript ? [this.transcript] : [])];
     const prompt = fresh && this.transcript ? `The final attachment is the earlier conversation.\n\n${body}` : body;
@@ -394,11 +403,25 @@ export class KeptConversation {
     return found === undefined ? rest : `${found}\n\n${rest}`;
   }
 
-  /** the results of the model's tool calls: what the last tool found, for the first; one tool is run at a time */
-  private results(found: string): { id: string; text: string }[] {
-    const text = (i: number) =>
-      this.told < 0 ? 'The answer was shown to the person.' : i ? 'Not run: one tool at a time.' : found;
-    return this.calls.map((id, i) => ({ id, text: text(i) }));
+  /**
+   * the results of the model's tool calls: each call id gets the text of its own entry (`callAt`); the first id with
+   * none, such as an answer sent back for correction, gets the entries that belong to no call; those go in the message
+   * when every id has its own
+   */
+  private results(entries: readonly Entry[]): { results: ToolResult[]; rest: string | undefined } {
+    if (this.told < 0) {
+      const results = this.calls.map((id) => ({ id, text: 'The answer was shown to the person.' }));
+      return { results, rest: undefined };
+    }
+    const entryAt = (at: number) => entries.find((entry) => entry.callAt === at);
+    const own = (at: number) => entryAt(at)?.text;
+    const loose = textOf(entries.filter((entry) => entry.callAt === undefined));
+    const lacking = this.calls.findIndex((_id, at) => own(at) === undefined);
+    const lackingText = loose || NO_RESULT;
+    const results = this.calls.map((id, at) => ({
+      id, text: own(at) ?? (at === lacking ? lackingText : NO_RESULT), ...(entryAt(at)?.failed ? { failed: true } : {}),
+    }));
+    return { results, rest: lacking < 0 && loose ? loose : undefined };
   }
 
   /** what is new since the last turn besides what the last tool found: documents opened and attached, and the turn */
@@ -426,13 +449,14 @@ export class KeptConversation {
       this.release();
       return this.ask(turn, tried);
     }
-    // tool results refused: sent as a message, in the same conversation. A 500 may be a passing error rather than a
-    // refusal (North answers both with one), so it moves this answer to hybrid, and the model for the run only when it
-    // comes again before the model has taken tool results
+    // tool results failed: the JSON block in the reply, in a new conversation. A 500 may be a passing error rather
+    // than a refusal, so it moves this answer to the reply text, and the model for the run only when it comes again
+    // before the model has taken tool results
     if (code === 'tools' && hadResults) {
       const sure = [400, 422].includes((error as { status?: number })?.status as number);
-      this.mode = 'hybrid';
+      this.mode = 'inline';
       kit.steppedDown?.(question.model, this.mode, sure);
+      this.release();
       return this.ask(turn, tried + 1);   // the turn's try in the conversation
     }
     if (code === 'tools' && this.mode !== 'inline') {
