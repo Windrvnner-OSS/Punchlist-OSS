@@ -93,6 +93,7 @@ describe('coveringFinding', () => {
     await coveringFinding(d, point);
     expect(prompt).toContain('checklist item');
     expect(prompt).not.toMatch(/issues list/i);
+    expect(prompt).not.toContain('"title"');
   });
 });
 

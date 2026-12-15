@@ -6,6 +6,7 @@ import { documentDescription, ordinaryDocumentReply } from '../../backend/docume
 import { FIRST_REVISION, READ_REVISIONS, SECOND_REVISION } from './documentScenario';
 
 type Call = { system?: string; prompt: string; conversation?: string };
+export const ISSUES_SORT_HEAD = 'These are the findings already raised on a deal';
 const DOC = String.raw`(?:\w+/)?doc_[0-9a-f]{24}`;
 const quotedPage = (doc: string, page: number, quote: string) => ({ doc, page, quote });
 
@@ -187,9 +188,11 @@ const REPLIES: Reply[] = [
   [has('is an issues list: the points one party raises'), () => ({ points: [
     { n: '1', text: 'Lock-up ratio differs between documents' }, { n: '2', text: 'Permit appeal is pending' }] })],
   // an issues list's points each belong to one workstream and repeat nothing already raised
-  [has('{"points": [{"p": 1, "workstream"'), (c) => ({
-    points: [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => ({ p: Number(m[1]),
-      workstream: /"workstream": one of ([^,;]*)/.exec(c.prompt)?.[1] ?? 'Legal', same: '' })) })],
+  [has(ISSUES_SORT_HEAD), (c) => ({
+    points: [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => ({
+      p: Number(m[1]), title: m[1] === '1' ? 'Lock-up ratio discrepancy' : 'Pending permit appeal',
+      workstream: /"workstream": one of ([^,;]*)/.exec(c.prompt)?.[1] ?? 'Legal', same: '',
+    })) })],
   [has('{"same": [1, 3]}'), () => ({ same: [] })],
   // an answer is taken to address the first open question it is offered, and to answer it in part
   [has('{"question": "<an id above>" | "none"}'),

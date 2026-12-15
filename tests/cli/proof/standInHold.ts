@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { control } from '../../../src/control';
 import { callSignal, currentStopSignal } from '../../../src/backend/signInToken';
 import { endedForStop, markCut } from '../../../src/backend/stopCut';
-import { standInScript as scripted } from './standIn';
+import { ISSUES_SORT_HEAD, standInScript as scripted } from './standIn';
 
 type Call = Parameters<typeof scripted>[0];
 
@@ -26,7 +26,7 @@ const KINDS: Record<string, (call: Call) => boolean> = {
   CHECKLIST: (call) => call.prompt.includes('due diligence checklist for deals was pasted or imported'),
   ISSUES: (call) => call.prompt.includes('is an issues list: the points one party raises'),
   // an issues list's points are each given a workstream as the list is previewed
-  POINTS: (call) => call.prompt.includes('{"points": [{"p": 1, "workstream"'),
+  POINTS: (call) => call.prompt.startsWith(ISSUES_SORT_HEAD),
   UNRESOLVED: (call) => call.prompt.includes('These are unresolved points in the due diligence of a deal'),
   VERDICT: (call) => call.prompt.includes('{"verdict": "yes" | "partly" | "no"'),
   // a key-information lookup, whether it reads the documents whole or searches them as an agent

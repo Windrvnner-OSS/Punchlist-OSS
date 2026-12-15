@@ -3,7 +3,6 @@
 // messages are summarized by the fast model, the recent share is kept as written.
 import { describe, it, expect } from 'vitest';
 import { keptUserMessages, summarizeOlder, SUMMARY_LABEL, withCheckpoint } from '../../src/backend/chatSummary';
-import { estimateTokens } from '../../src/backend/agentBudget';
 import type { AgentKit } from '../../src/backend/agentKit';
 import type { Earlier } from '../../src/backend/service';
 
@@ -23,7 +22,7 @@ describe('keptUserMessages', () => {
     expect(kept.map((message) => message.text)).toEqual(
       earlier.filter((message) => kept.includes(message)).map((message) => message.text),
     );
-    expect(estimateTokens(kept.map((message) => message.text).join(''))).toBeLessThanOrEqual(100);
+    expect(Buffer.byteLength(kept.map((message) => message.text).join(''))).toBeLessThanOrEqual(100 * 4);
   });
 
   it('cuts the middle out of the message that does not fit and stops there, as Codex does', () => {
@@ -34,8 +33,16 @@ describe('keptUserMessages', () => {
     const kept = keptUserMessages(earlier, 100);
     expect(kept).toHaveLength(2);
     expect(kept[1]).toEqual({ role: 'me', text: 'new?' });
-    expect(kept[0].text).toMatch(/^a+…\d+ tokens truncated…b+$/);
-    expect(kept[0].text.length).toBeLessThan(big.length);
+    expect(kept[0].text).toBe(`${'a'.repeat(198)}…1401 tokens truncated…${'b'.repeat(198)}`);
+  });
+
+  it('counts UTF-8 bytes at four to a token and cuts on character boundaries, as Codex does', () => {
+    const [wide] = keptUserMessages([{ role: 'me', text: '😀'.repeat(3_000) }], 100);
+    expect(wide.text).toBe(`${'😀'.repeat(50)}…2900 tokens truncated…${'😀'.repeat(50)}`);
+    const [euro] = keptUserMessages([{ role: 'me', text: '€'.repeat(1_000) }], 10);
+    expect(euro.text).toBe(`${'€'.repeat(6)}…740 tokens truncated…${'€'.repeat(6)}`);
+    const exact = 'x'.repeat(400);
+    expect(keptUserMessages([{ role: 'me', text: exact }], 100)).toEqual([{ role: 'me', text: exact }]);
   });
 
   it('never cuts a character in two when it truncates', () => {
