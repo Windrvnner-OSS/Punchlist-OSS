@@ -905,7 +905,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Status shows when other deals hold the same files (by content, whatever the name) as more than `limits.dealOverlapPercent` (10) percent of this deal's documents, at least `limits.dealOverlapLeast` (2) of them, as one flag with `docs`, `of` and the deals holding them, most first. The share is out of all of this deal's documents. A document `limits.dealOverlapCommonIn` (3) or more other deals hold is common material and is not counted. It is worked out again when this deal's documents change, or after `limits.dealOverlapMinutes` (10).
 - `check <item>...` checks only the chosen checklist items again, in full, as a deep check does (an item with a finding
   is its finding's recheck). It leaves every other item, the date of the last check and the offer to check in depth as
-  they were, and the result lists the chosen items' rows (#1739).
+  they were, and the result lists the chosen items' rows. One left unchecked reports "Not complete" and exits 1 (#1739).
 - A whole check returns the summary and `standing`, the rows of every item in the deal's checklist read (#2186). A
   check left incomplete returns them, with the rest of its summary, in its failure instead.
 - Deal status reports incomplete checks and unchecked items. A check requested out of sync starts after sync
