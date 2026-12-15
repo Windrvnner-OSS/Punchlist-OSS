@@ -2,11 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
+import { nativeLockName, officeOwnerName, safeName } from './qaLogOwnerFile';
 
 /**
  * Return null if there is no lock, or an empty name if the lock cannot identify who opened the log.
- * Excel's "~$<file>" repeats the length and name in UTF-16 at byte 54, so mismatched lengths do not name anyone.
- * LibreOffice's ".~lock.<file>#" starts with comma-separated display and user names. A backslash escapes a comma.
+ * The Office owner file "~$<file>" is decoded by `officeOwnerName`, LibreOffice's ".~lock.<file>#" by `nativeLockName`.
  * Only read the start of either file.
  */
 export function whoHasOpen(folder: string, file: string): string | null {
@@ -29,23 +29,9 @@ export function whoHasOpen(folder: string, file: string): string | null {
       if (fd !== undefined) fs.closeSync(fd);
     }
   };
-  const x = read(excel);
-  if (x) {
-    const n = x.length > 55 ? x.readUInt16LE(54) : 0;
-    if (n <= 0 || n > 54 || x[0] !== n || x.length < 56 + 2 * n) return '';
-    return clean(x.subarray(56, 56 + 2 * n).toString('utf16le'));
-  }
-  const o = read(office);
-  if (o) {
-    const f = (o.toString('utf8').split(/[;\n]/)[0] ?? '').split(/(?<!\\),/).map((v) => v.replace(/\\(.)/g, '$1'));
-    return clean(f[0] ?? '') || clean(f[1] ?? '');
-  }
+  const owner = read(excel);
+  if (owner) return safeName(officeOwnerName(owner) ?? '');
+  const native = read(office);
+  if (native) return nativeLockName(native.toString('utf8'));
   return null;
-}
-/** A name needs a letter and cannot carry control characters, direction marks or broken Unicode. */
-function clean(name: string): string {
-  const text = name.replace(/\0/g, '').trim();
-  const control = /[\x00-\x1F\x7F-\x9F\uFFFD\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
-  const broken = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
-  return /\p{L}/u.test(text) && !control.test(text) && !broken.test(text) ? text.slice(0, 80) : '';
 }

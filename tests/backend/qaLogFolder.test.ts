@@ -136,7 +136,7 @@ describe('saving the log', () => {
     expect(nativeLock(`sroe,broe,${tail}`)).toBe('sroe');
     expect(nativeLock(`,broe,${tail}`)).toBe('broe');
     expect(nativeLock(`Doe\\, Jay,broe,${tail}`)).toBe('Doe, Jay');
-    expect(nativeLock(`A\;B\\\\C,broe,${tail}`)).toBe('A;B\\C');
+    expect(nativeLock(String.raw`A\;B\\C,broe,${tail}`)).toBe('A;B\\C');
     expect(nativeLock('')).toBe('');
   });
   it('writes nothing over a version someone saved since it was read: the next update starts from theirs', () => {

@@ -174,6 +174,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
+- The Office owner file `~$<file>` names its owner by LibreOffice's layout: byte 0 and a UTF-16 length, each 1 to 52 and
+  equal, and a UTF-16 name at byte 57 (length at 55) for Excel or byte 56 (length at 54) for Word, told apart by a
+  space at byte 54 with data before it. A LibreOffice lock names its display name, else its user name. A name shows
+  verbatim unless it has control or direction characters or broken Unicode; any other lock is in use, unnamed.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
   Updates are automatic and a no-op preserves Changed marks. A workbook edit blocked by a two-PC conflict is
   retried on the next poll after that conflict is resolved (#1739). An update that sees retained edits schedules one
