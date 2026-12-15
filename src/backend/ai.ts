@@ -61,14 +61,15 @@ import { foldWhitespace } from '../domain/whitespace';
 import { sleep as wait, sleepUnlessStopped } from './sleep';
 import { personWrote } from '../domain/pastedQuestions';
 import { draftOverTarget } from './draftReply';
-import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
+import { MODEL_TEXT_MAX } from '../domain/importExport';
 import { overlongText } from './overlongText';
 import { reasonedTries, unusableSaid } from './retryReason';
 import {
   affectedBeforeCut, combinedAffectsLists, cutRowsRefused, samePairsBeforeCut, usableJson,
 } from './aiReplyValidation';
 import { fenceCodeReason } from './fenceCodes';
-import { validChecklistParts, type ChecklistWording } from '../domain/checklistImport';
+import type { ChecklistWording } from '../domain/checklistImport';
+import { readRewordWording } from './rewordReply';
 import { rewordPrompt } from './rewordPrompt';
 import { verifyFindingPrompt } from './verifyFindingPrompt';
 import {
@@ -913,22 +914,6 @@ export function nodeAi(o: AiOptions) {
     `[${x.kind}] ${foldWhitespace(x.what)}${x.need ? ` — needed: ${foldWhitespace(x.need)}` : ''}`;
   /** a point as a `phrase` call lists it: by its record id, never a per-prompt label, so parts count the id (#1162) */
   const phrasePromptLine = (x: PhrasePoint) => ({ id: x.id, text: phraseLine(x) });
-  /** Read one proposal while keeping the wording verbatim. */
-  function readRewordWording(entry: Record<string, unknown>, original: string): ChecklistWording | undefined {
-    const { text, parts } = entry;
-    if (typeof text === 'string' && overTarget(text)) {
-      throw unreadBecause('A reworded item was over its length target.');
-    }
-    if ('parts' in entry) {
-      if ('text' in entry || !Array.isArray(parts) || !validChecklistParts(parts, original)) return;
-      if (parts.some((part) => overTarget(part))) {
-        throw unreadBecause('A reworded item was over its length target.');
-      }
-      return { parts };
-    }
-    if (typeof text === 'string' && text.trim() && text.trim() !== original.trim()) return { text };
-  }
-
   /** what `reword` asks for a part of a checklist (#1162) */
   const rewordAsk = (model: string, part: string[]): Ask =>
     ({ kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText, prompt: rewordPrompt(part) });
