@@ -184,7 +184,7 @@ describe('runCalls (8.T6: a call\'s own error is its result)', () => {
 });
 
 describe('runCalls settles the finished calls before it throws', () => {
-  it('hands the started siblings\' results to settle, in call order, when a run-level error ends the turn', async () => {
+  it('hands the started siblings\' results to settle, in call order, before a run-level error', async () => {
     const gate = deferred<void>();
     const unreachable = Object.assign(new Error('could not be reached'), { code: 'unreachable' });
     const settled: string[][] = [];

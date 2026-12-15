@@ -409,7 +409,8 @@ export class KeptConversation {
    */
   private results(entries: readonly Entry[]): { results: { id: string; text: string }[]; rest: string | undefined } {
     if (this.told < 0) {
-      return { results: this.calls.map((id) => ({ id, text: 'The answer was shown to the person.' })), rest: undefined };
+      const results = this.calls.map((id) => ({ id, text: 'The answer was shown to the person.' }));
+      return { results, rest: undefined };
     }
     const own = (at: number) => entries.find((entry) => entry.callAt === at)?.text;
     const loose = textOf(entries.filter((entry) => entry.callAt === undefined));

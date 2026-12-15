@@ -249,7 +249,8 @@ export function recordCalls(
 ): void {
   for (const { tool, call, text, declined, rerun, at } of items) {
     const again = declined && failures.refused(tool, call);
-    run.addToolResult(toolCall(tool, call), again ? `${text}\n${FAILED_TWICE}` : text, pinned(tool), { callAt: at, rerun });
+    const told = again ? `${text}\n${FAILED_TWICE}` : text;
+    run.addToolResult(toolCall(tool, call), told, pinned(tool), { callAt: at, rerun });
   }
 }
 

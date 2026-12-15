@@ -174,7 +174,9 @@ describe('asking', () => {
       toolCalls: mode,
     });
     const r = await ai.answer({ dealId: 'd1', message: 'What is the lock-up ratio?', history: [], model: 'standard', attachments: [{ doc: DOC.name, docId: 'doc_1' }] });
-    return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('call one tool'))) };
+    const named = (m: { role?: string; content?: unknown }) =>
+      m.role === 'system' && String(m.content).includes('call one or more tools');
+    return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some(named)) };
   }
   it.each(['inline', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
     const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);

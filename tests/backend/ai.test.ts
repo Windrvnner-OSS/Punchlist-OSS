@@ -935,7 +935,7 @@ describe('a kept conversation', () => {
     const r = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(r.text).toBe(ratioAnswer);
     expect(s.svc.conversations.size).toBe(1);
-    expect(s.svc.conversations.get('conv_1')!.said[2]).toMatch(/^Your reply cannot be read as one JSON object/);
+    expect(s.svc.conversations.get('conv_1')!.said[2]).toMatch(/^Your reply cannot be read as JSON in this shape/);
     expect(s.usage.flatMap((u) => u.calls).some((c) => c.kind === 'fix' && c.model === 'thorough')).toBe(true);                                               // counted for the usage log as a repair
   });
 
@@ -979,11 +979,28 @@ describe('a kept conversation', () => {
     expect(r.text).toBe('The lock-up ratio is 1.25x.');
   });
 
+  it('native: several calls in one turn each go back as their own result, in call order (8.T1)', async () => {
+    const isBrief = (c: Call) => c.prompt.includes('These are the open findings on a deal');
+    const calls = [{ tool: 'brief' }, { tool: 'search', what: 'documents', query: 'ratio' }];
+    const several = (_c: Call, n: number) => (n === 1 ? calls : { text: 'Done.', sources: [] });
+    const s = setup((c) => (isBrief(c) ? { paragraphs: ['Lock-up first.'] } : citedSearchReply(c)), undefined,
+      { talks: true, turn: several as never, toolCalls: 'native' });
+    const seen = spied(s);
+    await deal(s.repo);
+    await finding(s.repo, 'f_1', lockUpFindingTitle);
+    expect(val(await s.ai.answer(ask('Catch me up'))).text).toBe('Done.');
+    expect(seen[1].results).toHaveLength(2);
+    expect(seen[1].results![0].text).toMatch(fenced('Lock-up first.'));
+    expect(seen[1].results![1].text).toMatch(/^You searched documents for “ratio”\./);
+    expect(JSON.stringify(seen[1].results)).not.toContain('Not run');
+  });
+
   it('native: a result goes back as its call\'s result; a refusal of results steps down to reply text', async () => {
     const s = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); const seen = spied(s);
     const one = val(await s.ai.answer(ask('What is the lock-up?')));
     expect(seen[0].tools!.map((t) => t.name)).toEqual(['search', 'read', 'folder', 'brief', 'add_questions', 'answer']);
-    expect(seen[0].system).toMatch(/^You are researching .*call one tool: search, read, folder, brief, add_questions or answer\./s);
+    const names = 'search, read, folder, brief, add_questions or answer';
+    expect(seen[0].system).toMatch(new RegExp(`^You are researching .*call one or more tools: ${names}\\.`, 's'));
     expect(seen[0].results).toBeUndefined();
     expect(seen[1].results).toHaveLength(1);
     expect(seen[1].results![0].text).toMatch(/^You searched documents for “ratio”\./);
@@ -1013,7 +1030,7 @@ describe('a kept conversation', () => {
     expect(one.text).toBe(ratioAnswer);
     expect(seen.map((i) => !!i.tools)).toEqual([true, false, false]);
     expect(seen[1].conversation).toBeUndefined();
-    expect(seen[1].system).toContain('reply with one JSON object');
+    expect(seen[1].system).toContain('reply with JSON and nothing else');
     val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread }))); expect(seen.slice(3).some((i) => i.tools)).toBe(false);   // remembered for that model
     // the control file's default is native
     const native = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns });

@@ -102,7 +102,9 @@ describe('the read tool finds a document by the name it has', () => {
       tool: [{ tool: 'find', query: 'spa' }, { tool: 'read', docs: [] }],
     });
     const object = JSON.stringify({ tool: [{ tool: 'read', docs: ['d1'] }], notes: 'n' });
-    expect(readJson(run.textForIdCheck(object, keys), keys)).toEqual({ tool: [{ tool: 'read', docs: [] }], notes: 'n' });
+    expect(readJson(run.textForIdCheck(object, keys), keys)).toEqual({
+      tool: [{ tool: 'read', docs: [] }], notes: 'n',
+    });
   });
 
   it('finds a document whose own name starts and ends with a bracket', () => {

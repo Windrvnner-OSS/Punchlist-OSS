@@ -4,8 +4,10 @@
  * call id of a native turn gets its own result in call order, and a reply-text list is run as calls.
  */
 import { describe, expect, it } from 'vitest';
-import { chatAgent } from '../../src/backend/agent';
+import { chatAgent, replyShape } from '../../src/backend/agent';
 import type { AgentKit, Ask, TalkAsk } from '../../src/backend/agentKit';
+import { CHECK_NATIVE, CHECK_SHAPE, inlineCheckTools } from '../../src/backend/agentCheckTools';
+import { inlineTools, nativeTools } from '../../src/backend/agentPrompts';
 import { ITEM, RECORDS, agent, answerOf, find, folder, kitWith, question } from './agentCheckToolsKit';
 
 type Reply = Record<string, unknown>;
@@ -26,7 +28,8 @@ function nativeKit(replies: Reply[], calls: string[][], extra: Partial<AgentKit>
   const talk = async (request: TalkAsk) => {
     asked.push(request);
     const turn = asked.length - 1;
-    return { conversation: 'talk-1', tokens: 1_000, reply: replies[turn], ...(calls[turn] ? { calls: calls[turn] } : {}) };
+    const ids = calls[turn] ? { calls: calls[turn] } : {};
+    return { conversation: 'talk-1', tokens: 1_000, reply: replies[turn], ...ids };
   };
   const made = kitWith(() => null, { talk, toolMode: () => 'native', ...extra });
   return { kit: made.kit, asked };
@@ -47,7 +50,8 @@ describe('a native turn of several calls', () => {
 
   it('chat: each call id gets its own result, in call order, and none says Not run', async () => {
     const turn = { tool: [qa('lock-up'), qa('fees'), qa('permit')] };
-    const { kit, asked } = nativeKit([turn, DONE], [['c1', 'c2', 'c3']], { questions: async () => ROWS, words: () => new Set(['lock']), dealName: async () => 'Deal' } as never);
+    const extra = { questions: async () => ROWS, words: () => new Set(['lock']), dealName: async () => 'Deal' };
+    const { kit, asked } = nativeKit([turn, DONE], [['c1', 'c2', 'c3']], extra as never);
     await chatAgent(kit).answer(CHAT);
     const results = asked[1].results ?? [];
     expect(results.map(({ id }) => id)).toEqual(['c1', 'c2', 'c3']);
@@ -95,5 +99,30 @@ describe('a reply with badly shaped calls is re-asked with its reason (8.T3)', (
       expect(await hook!(list, reply)).toBe(false);
       expect(await hook!('{"tool": "find", "query": "a"}', { tool: 'find', query: 'a' })).toBe(false);
     }
+  });
+});
+
+describe('the prompts and shapes allow several calls a turn', () => {
+  it('both inline prompts offer a list of calls and the answer on its own', () => {
+    for (const text of [inlineCheckTools(8), inlineTools(8)]) {
+      expect(text).toContain('Each turn, reply with JSON and nothing else: one of these objects, or a list of');
+      expect(text).toContain('which all run together. Send the answer on its own.');
+      expect(text).toContain('Give notes once a turn, on any call.');
+    }
+  });
+
+  it('both native prompts say calls in one turn run together', () => {
+    const adding = nativeTools(true);
+    const names = 'search, read, folder, brief, add_questions or answer.';
+    expect(adding).toContain(`Each turn, call one or more tools: ${names}`);
+    expect(CHECK_NATIVE).toContain('Each turn, call one or more tools: open_folder, find, read or answer.');
+    for (const text of [adding, CHECK_NATIVE]) {
+      expect(text).toContain('Calls in one turn run together. Call answer on its own, once you have what you need.');
+    }
+  });
+
+  it('the reply shapes name a list of calls', () => {
+    expect(CHECK_SHAPE).toMatch(/^\{"tool": …\}, a list \[\{"tool": …\}, …\] or \{"items"/);
+    expect(replyShape(false)).toMatch(/^\{"tool": …\}, a list \[\{"tool": …\}, …\] or \{"text"/);
   });
 });

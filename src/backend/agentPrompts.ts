@@ -82,7 +82,8 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
 
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
 export const inlineTools = (width: number, adding = false, idsOnly = false, workbooks = true) => [
-  `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
+  `${ROLE} Each turn, reply with JSON and nothing else: one of these objects, or a list of the tool calls below, `
+    + 'which all run together. Send the answer on its own.',
   '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
     + '"page": 1, "notes": "what you have learned so far, with document and page"}',
   `  ${SEARCH_HELP}`,
@@ -103,14 +104,15 @@ export const inlineTools = (width: number, adding = false, idsOnly = false, work
   `  Your answer, once you have what you need. ${CITE_RULE} ${idsOnly ? '' : UNIT_RULE}`
     + ` "offer" is optional. ${OFFER_HELP}`,
   '"notes" carry what you have learned from one turn to the next: only your notes and the results listed below are '
-    + 'kept.',
+    + 'kept. Give notes once a turn, on any call.',
 ].join('\n');
 
-/** the same tools, called natively (`native`): the model calls one each turn */
+/** the same tools, called natively (`native`): the model calls one or more each turn */
 export const nativeTools = (adding = false, idsOnly = false) => [
-  `${ROLE} Each turn, call one tool: search, read, folder, brief${adding ? ', add_questions' : ''} or answer.`,
+  `${ROLE} Each turn, call one or more tools: search, read, folder, brief${adding ? ', add_questions' : ''} or answer. `
+    + 'Calls in one turn run together. Call answer on its own, once you have what you need.',
   idsOnly ? 'Put the requested ids in the "text" of your answer.' : `${CITE_RULE} ${UNIT_RULE}`,
-  '"notes" carry what you have learned from one turn to the next.',
+  '"notes" carry what you have learned from one turn to the next. Give notes once a turn, on any call.',
 ].join('\n');
 
 /** schema pieces both loops' tools share (#2275): the notes field, a text field and a cited source */

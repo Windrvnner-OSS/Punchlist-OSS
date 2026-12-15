@@ -1322,10 +1322,14 @@ export function nodeAi(o: AiOptions) {
   const stepped = new Map<string, ToolMode>();
   /** models and the step down that one unclear refusal suggested, until the model takes tool results again */
   const doubted = new Set<string>();
-  /** a turn's reply: the first tool it called, as the JSON block would name it ("answer" is the answer itself), or its text read as that block */
+  /**
+   * a turn's reply as the JSON block would give it ("answer" is the answer itself): the one tool it called, the list of
+   * its calls when there are several (what an in-line list reads as, agentCalls.ts), or its text read as that block
+   */
   const replyOf = (r: Conversed, keys: string[]) => {
-    const c = r.calls?.[0];
-    return c ? replyOfCall(c) : json(r.text, ...keys);
+    const calls = r.calls ?? [];
+    if (calls.length > 1) return { tool: calls.map(replyOfCall) };
+    return calls.length ? replyOfCall(calls[0]) : json(r.text, ...keys);
   };
   /** a turn's result: its reply, or null with `unread`, why the model's reply could not be read (agentKit.ts Talked) */
   const out = (r: Conversed, reply: Record<string, unknown> | null, tokens = r.tokens, unread?: Error) => ({
@@ -1393,7 +1397,7 @@ export function nodeAi(o: AiOptions) {
       conversation: r.conversation,
       preparation: input.preparation,
       alreadyMissing: input.alreadyMissing,
-      prompt: `Your reply cannot be read as one JSON object in this shape: ${shape}. `
+      prompt: `Your reply cannot be read as JSON in this shape: ${shape}. `
         + 'Send it again as valid JSON, changing nothing else.',
       ...(input.tools ? { tools: input.tools } : {}),
     }, keys);

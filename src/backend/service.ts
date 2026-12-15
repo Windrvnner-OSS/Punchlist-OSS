@@ -213,9 +213,9 @@ export class StandInService implements ModelService {
     conversation.said.push(prompt, text);
     const tokens = Math.round([conversation.system ?? '', ...conversation.said].join('').length * this.tokensPerChar);
     // Stand-in scripts express tool calls in text.
-    const call = input.tools ? callOf(text, input.tools.map((t) => t.name)) : null;
-    const calls = call ? { calls: [{ id: `call_${++this.n}`, ...call }] } : {};
-    return { text: call ? '' : text, conversation: id, tokens, ...calls };
+    const called = input.tools ? callsOf(text, input.tools.map((t) => t.name)) : [];
+    const calls = called.length ? { calls: called.map((call) => ({ id: `call_${++this.n}`, ...call })) } : {};
+    return { text: called.length ? '' : text, conversation: id, tokens, ...calls };
   }
 
   private standInConversation(input: ConverseInput) {
@@ -261,9 +261,15 @@ export function replyOfCall(call: ToolCall): Record<string, unknown> {
   return call.name === 'answer' ? call.args : { ...call.args, tool: call.name };
 }
 
-/** a scripted reply read as a tool call, for the stand-ins: {"tool": "search", …} calls search, {"text": …} calls answer */
-function callOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> } | null {
-  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return null; }
+/** a scripted reply read as tool calls, for the stand-ins: a JSON list of calls is several; none when it is not */
+function callsOf(text: string, tools: string[]): { name: string; args: Record<string, unknown> }[] {
+  let r: unknown; try { r = JSON.parse(text); } catch (error) { expected(error, SyntaxError); return []; }
+  const called = (Array.isArray(r) ? r : [r]).map((one) => callOf(one, tools));
+  return called.every((call) => call) ? called as { name: string; args: Record<string, unknown> }[] : [];
+}
+
+/** a scripted call: {"tool": "search", …} calls search, {"text": …} calls answer */
+function callOf(r: unknown, tools: string[]): { name: string; args: Record<string, unknown> } | null {
   if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
   const { tool, ...args } = r as Record<string, unknown>;
   const name = typeof tool === 'string' ? tool : 'text' in args ? 'answer' : '';

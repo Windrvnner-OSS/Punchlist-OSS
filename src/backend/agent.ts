@@ -70,8 +70,8 @@ type Limits = ReturnType<typeof agentLimits> & { folderDocs: number };
 const ONE_AT_A_TIME: ReadonlySet<string> = new Set(['read', 'folder', 'add_questions']);
 
 const SEARCHES: readonly What[] = ['documents', 'findings', 'qa', 'all'];
-const replyShape = (idsOnly: boolean) =>
-  `{"tool": …} or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
+export const replyShape = (idsOnly: boolean) =>
+  `{"tool": …}, a list [{"tool": …}, …] or {"text": ${idsOnly ? '"…"' : UNIT_SHAPE}, "sources": […], "offer": {…}}`;
 /** the fields a turn's reply is read for */
 const REPLY_KEYS = ['tool', 'text'];
 
