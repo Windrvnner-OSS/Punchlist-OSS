@@ -30,7 +30,7 @@ export function punchlistJournal(folder: JournalFiles): JournalFiles {
   return {
     list: () => punchlistFolderIo(() => folder.list()),
     read: (name) => punchlistFolderIo(() => folder.read(name)),
-    append: (name, text, observe) => punchlistFolderIo(() => folder.append(name, text, observe)),
+    append: (...args) => punchlistFolderIo(() => folder.append(...args)),
     ...(folder.journalCursor ? { journalCursor: (name: string) => punchlistFolderIo(() => folder.journalCursor!(name)) }
       : {}),
     ...(folder.size ? { size: (name: string) => punchlistFolderIo(() => folder.size!(name)) } : {}),

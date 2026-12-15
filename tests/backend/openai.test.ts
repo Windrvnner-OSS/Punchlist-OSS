@@ -11,7 +11,8 @@ import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from
 import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
 import { DROP_PHASES, dropReply, failedBody, timedOutBody } from './fixtures/transportFailure';
-import { planServer } from './chatgptStandIn';
+import { planServer, type Plan } from './chatgptStandIn';
+import { expectOk } from '../expectOk';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
@@ -49,7 +50,7 @@ describe('the OpenAI-compatible connector', () => {
           { role: 'system', content: 'Be brief.' },
           { role: 'user', content: [{ type: 'file', file: { file_id: id } }, { type: 'text', text: 'And now?' }] },
         ],
-        max_tokens: 32000,
+        max_completion_tokens: 32000,
       },
     });
     expect(api.files.get(id)).toMatchObject({ name: 'doc_1__Credit Agreement.pdf', type: 'application/pdf', purpose: 'user_data' });
@@ -119,6 +120,14 @@ describe('the OpenAI-compatible connector', () => {
     expect((await other.converse!({ model: 'standard', prompt: 'next', conversation: one.conversation })).text).toBe('ok');
     expect(api.gets).toEqual([one.conversation]);
     expect(api.sent.at(-1)!.body.input[0]).toMatchObject({ type: 'function_call_output', call_id: one.calls![0].id });
+  });
+
+  it('a turn refused with a bare 404 is "gone" only when GET /responses/{id} also finds nothing', async () => {
+    const api = fakeServer({ bareMissing: true }); const s = svc(api);
+    const known = await s.converse!({ model: 'standard', prompt: 'q' }); api.responses.clear();
+    await expect(s.converse!({ model: 'standard', prompt: 'q', conversation: known.conversation }))
+      .rejects.toMatchObject({ code: 'gone' });
+    expect(api.gets).toContain(known.conversation);
   });
 
   it('a conversation the server no longer has is "gone", so the app carries on in a new one; a model without tools fails with its status', async () => {
@@ -363,6 +372,52 @@ describe('the OpenAI-compatible connector', () => {
     await expect(next).rejects.toMatchObject({ code: 'unreachable' });
     expect(drop.paths).toEqual(['/v1/responses']);
     expect(api.sent).toHaveLength(2);
+  });
+
+  /** the chat agent's scripted turns, as the ChatGPT account service answers them (a refusing service rejects tools) */
+  const planAgent = (refuse: 'never' | 'tools' | 'results') => (body: Record<string, any>): Plan => {
+    const answering = JSON.stringify(body.input).includes('function_call_output');
+    if (body.tools && (refuse === 'tools' || (refuse === 'results' && answering))) {
+      return { status: 400, error: { code: 'unsupported_parameter', param: 'tools', message: 'no tools' } };
+    }
+    const said = JSON.stringify(body.input);
+    const seen = { system: String(body.instructions ?? ''), said, files: '', tools: !!body.tools };
+    const reply = agentReply(seen) as { text?: string; call?: { name: string; args: unknown } };
+    if (!reply.call) return { text: reply.text ?? '' };
+    return { calls: [{ id: 'call_1', name: reply.call.name, arguments: JSON.stringify(reply.call.args) }] };
+  };
+
+  it('the chat agent on the ChatGPT route calls tools natively and answers each call with its result', async () => {
+    const api = planServer([], undefined, planAgent('never'));
+    const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
+    expectOk(r);
+    const turns = api.sent.filter((x) => x.path === '/v1/responses');
+    expect(turns.length).toBeGreaterThan(1);
+    expect(turns.every((x) => !!x.body.tools)).toBe(true);
+    const output = turns[1].body.input.find((i: Record<string, unknown>) => i.type === 'function_call_output');
+    expect(output).toMatchObject({ call_id: 'call_1' });
+    expect(String(output.output)).toContain(SEARCH_RESULT);
+  });
+
+  it('the chat agent on the ChatGPT route calls tools in the reply text when native calls are refused', async () => {
+    const api = planServer([], undefined, planAgent('tools'));
+    const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
+    expectOk(r);
+    const turns = api.sent.filter((x) => x.path === '/v1/responses');
+    expect(turns[0].body.tools).toBeDefined();
+    expect(turns.slice(1).some((x) => x.body.tools)).toBe(false);
+    expect(turns.length).toBeGreaterThan(2);
+  });
+
+  it('the chat agent on the ChatGPT route steps down to reply text when results are refused when results are refused', async () => {
+    const api = planServer([], undefined, planAgent('results'));
+    const r = await answerOn(svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch }), 'native');
+    expectOk(r);
+    const turns = api.sent.filter((x) => x.path === '/v1/responses');
+    const sentResults = (x: (typeof turns)[number]) => JSON.stringify(x.body.input).includes(SEARCH_RESULT);
+    expect(turns.some((x) => x.body.tools && sentResults(x))).toBe(true);
+    expect(turns.some((x) => x.body.tools && JSON.stringify(x.body.input).includes(HYBRID_RESULT))).toBe(true);
+    expect(turns.at(-1)!.body.tools).toBeUndefined();
   });
 
   it.each([200, 408])('does not retry a streamed response with status %i whose body times out', async (status) => {

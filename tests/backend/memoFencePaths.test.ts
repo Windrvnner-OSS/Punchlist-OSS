@@ -59,7 +59,12 @@ it('retries a draft that prints the question fence code as a source', async () =
   expect(fixture.calls[1].prompt).toContain('not a name or a source');
 });
 
-it.each(['new', 'kept', 'cut', 'repeated'])('handles a fence echo in a %s chat turn', async (mode) => {
+// The correction turn is written for the reply-text way of calling tools; with native calls a cut reply that echoes a
+// fence code is kept as a failure and the turn is asked again, so the code never reaches the answer.
+const modes = [
+  ['new', 'inline'], ['kept', 'inline'], ['cut', 'inline'], ['repeated', 'inline'], ['cut', 'native'],
+] as const;
+it.each(modes)('handles a fence echo in a %s chat turn (%s tool calls)', async (mode, toolCalls) => {
   const text = 'What approval is still pending?';
   const recordId = 'q_01HZZZZZZZZZZZZZZZZZZZZ110';
   let leaked = '';
@@ -76,7 +81,7 @@ it.each(['new', 'kept', 'cut', 'repeated'])('handles a fence echo in a %s chat t
     }
     return { text: 'The approval is not shown. [^absent]', sources: [] };
   };
-  const fixture = setup(() => ({}), { d1: [FA] }, { talks: true, turn, failures });
+  const fixture = setup(() => ({}), { d1: [FA] }, { talks: true, turn, failures, toolCalls });
   await deal(fixture.repo);
   val(await fixture.repo.transaction({
     writes: [{ kind: 'question', id: recordId, expectedRev: null, data: { id: recordId, text, dealId: 'd1' } }],
@@ -97,6 +102,12 @@ it.each(['new', 'kept', 'cut', 'repeated'])('handles a fence echo in a %s chat t
   expect(answer.text).toContain('The approval is not shown.');
   expect(leaked).not.toBe('');
   expect(answer.text).not.toContain(leaked);
+  if (toolCalls === 'native') {
+    expect(failures.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ reply: expect.stringContaining(leaked) }),
+    ]));
+    return;
+  }
   const correction = fixture.turns.find(({ prompt }) => prompt.includes('not a name or a source'));
   expect(correction).toBeDefined();
   if (mode === 'kept') {

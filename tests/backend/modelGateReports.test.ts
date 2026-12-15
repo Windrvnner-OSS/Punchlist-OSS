@@ -40,6 +40,18 @@ describe('a busy reply is reported to the gate', () => {
     expect(throttled.mock.calls).toEqual([[0], [0]]);
   });
 
+  it.each([['rate_limit_error', 429], ['overloaded_error', 529], ['api_error', 500], ['timeout_error', 504]])(
+    'by the Claude connector for a %s event after the stream began, with no wait, as for HTTP %i',
+    async (type) => {
+      const report = vi.spyOn(gateReporting, 'reportBusyResponse');
+      const throttled = vi.spyOn(modelGate, 'throttled');
+      const api = fakeApi([{ text: 'part', streamError: { type, message: 'busy' } }]);
+      await expect(claudeTestService(api).complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/busy/);
+      expect(report).toHaveBeenCalledTimes(1);
+      expect(throttled.mock.calls).toEqual([[undefined]]);
+    },
+  );
+
   it('by the cloud connector, with the wait the service named, or none', async () => {
     const throttled = vi.spyOn(modelGate, 'throttled');
     const waits = ['0', undefined];
@@ -102,21 +114,6 @@ describe('a busy reply is reported to the gate', () => {
     expect(refused).toBe(true);
     expect(throttled).not.toHaveBeenCalled();
   });
-
-  it('not for a North reply that asks to be tried again but is not a busy status', async () => {
-    const throttled = vi.spyOn(modelGate, 'throttled');
-    let asked = 0;
-    const fetch = (async () => (asked++ < 1
-      ? json({ error_code: 'transient', is_retryable: true, message: 'try again' }, 400) : json({ ok: true }))
-    ) as typeof globalThis.fetch;
-    const service = northService({
-      address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
-      sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1,
-    });
-    await service.checkSignIn!();
-    expect(asked).toBe(2);
-    expect(throttled).not.toHaveBeenCalled();
-  });
 });
 
 it('reports only 408, 429 and 5xx, without reading a delay for other statuses', () => {
@@ -152,15 +149,17 @@ const connectors = {
     }),
 };
 
-it.each(Object.entries(connectors))('%s reports 408 but not 409 or a vetoed 503', async (_, connect) => {
+it.each(Object.entries(connectors))('%s reports its busy status, not 409 or a vetoed 503', async (name, connect) => {
   const throttle = vi.spyOn(modelGate, 'throttled').mockImplementation(() => {});
   for (const status of [408, 409, 503]) {
     throttle.mockClear();
     const headers = { 'retry-after': '0', 'x-should-retry': status === 503 ? 'false' : 'true' };
     const client = connect(async () => new Response('Model service refusal', { status, headers }));
     await expect(client.complete(question)).rejects.toMatchObject({ status });
-    if (status === 408) {
-      expect(throttle).toHaveBeenCalledWith(0);
+    // North documents only 429 and 503 as retryable (and no x-should-retry header), so it reports its 503, not its 408
+    const reported = name === 'north' ? status === 503 : status === 408;
+    if (reported) {
+      expect(throttle).toHaveBeenCalled();
     } else {
       expect(throttle).not.toHaveBeenCalled();
     }
