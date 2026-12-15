@@ -271,6 +271,7 @@ jobs:
               tests/host/cliProofChat.test.ts
               tests/host/cliProofCrash.test.ts
               tests/host/cliProofDraft.test.ts
+              tests/host/cliProofDraftGone.test.ts
               tests/host/cliProofFailures.test.ts
               tests/host/cliProofGuard.test.ts
               tests/host/cliProofKeptText.test.ts
