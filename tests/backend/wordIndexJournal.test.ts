@@ -206,8 +206,53 @@ it('replays the lines of a file and its conflict copy once, not twice', () => {
   const { a, sharedPath, roomPath } = fixture();
   fill(a, roomPath, 50);
   const folder = nodeFolder(sharedPath);
-  const read = (names: string[]) => readLines(folder, names, deal, [], new Set()).lines.length;
+  const read = (names: string[]) => {
+    const marks = new Map(names.map((name) => [name, { size: folder.size(name) }]));
+    return readLines(folder, names, deal, [], new Set(), marks).lines.length;
+  };
   expect(read([file])).toBe(50);
   fs.copyFileSync(path.join(sharedPath, file), path.join(sharedPath, 'words-a-deal-1-PC.jsonl'));
   expect(read([file, 'words-a-deal-1-PC.jsonl'])).toBe(50);
+});
+
+it('loads healthy word rows during a peer metadata failure', () => {
+  const { a, sharedPath, roomPath } = fixture();
+  fill(a, roomPath, 200);
+  const shared = nodeFolder(sharedPath);
+  const peer = 'words-peer-deal-1.jsonl';
+  const rows = ids.slice(200, 400).map((id) => peerRow(id, [{ d: id, t: 'permit', n: [1], p: ['permit:1'] }]));
+  shared.write(peer, rows.join('\n') + '\n');
+  let recovered = false;
+  const index = wordIndex(documentJournal({
+    local: nodeFolder(path.join(roomPath, 'reader')),
+    shared: { ...shared, journalCursor: (name) => {
+      if (name === peer && !recovered) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      return shared.journalCursor!(name);
+    } },
+    installId: 'reader',
+    clock,
+  }));
+  expect(index.built(deal)).toBe(true);
+  expect(index.has(deal, ids[199])).toBe(true);
+  expect(index.has(deal, ids[399])).toBe(false);
+  recovered = true;
+  expect(index.built(deal)).toBe(true);
+  expect(index.has(deal, ids[399])).toBe(true);
+});
+
+it('drops vanished word rows after a partial replay', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  fill(a, roomPath, 200);
+  const broken = path.join(sharedPath, 'words-broken-deal-1.jsonl');
+  fs.mkdirSync(broken);
+  expect(b.built(deal)).toBe(true);
+  expect(b.has(deal, ids[199])).toBe(true);
+  fs.rmdirSync(broken);
+  fs.unlinkSync(path.join(sharedPath, file));
+  const cold = wordIndex(documentJournal({
+    shared: nodeFolder(sharedPath), local: nodeFolder(path.join(roomPath, 'cold')), installId: 'cold', clock,
+  }));
+  expect(cold.built(deal)).toBe(false);
+  expect(b.built(deal)).toBe(false);
+  expect(b.has(deal, ids[199])).toBe(false);
 });
