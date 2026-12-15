@@ -9,7 +9,8 @@
  *
  * The run's tool stop scope cancels work in flight, while the final answer uses the caller's original signal.
  * An unfinished reply keeps its research notes separately. Every citation is still checked against opened documents.
- * Tools run inline by default, with optional native or hybrid calls and the same evidence checks in each mode.
+ * Tools are called natively by default, stepping down to hybrid and then to JSON blocks in the reply, with the same
+ * evidence checks in each mode.
  */
 import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
