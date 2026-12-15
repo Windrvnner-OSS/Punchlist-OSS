@@ -1008,7 +1008,8 @@ describe('a kept conversation', () => {
     expect(one.text).toBe(ratioAnswer);
     expect(one.thread!.calls![0]).toMatch(/^call_/);
     val(await s.ai.answer(ask('And the margin?', { history: said(['What is the lock-up?']), thread: one.thread })));
-    expect(seen[2].results).toEqual([{ id: one.thread!.calls![0], text: 'The answer was shown to the person.' }]); expect(seen[2].prompt).toContain('Question: And the margin?');
+    expect(seen[2].results).toEqual([{ id: one.thread!.calls![0], text: 'The answer was shown to the person.' }]);
+    expect(seen[2].prompt).toContain('Question: And the margin?');
     const n = setup(citedSearchReply, undefined, { talks: true, turn: twoTurns, toolCalls: 'native' }); n.svc.noToolResults = true; const asked = spied(n);
     const two = val(await n.ai.answer(ask('What is the lock-up?'))); expect(two.text).toBe(ratioAnswer);
     const asking = asked.map((i) => [!!i.tools, !!i.results, i.conversation ?? null])
