@@ -2,6 +2,7 @@ import { SERVICE } from '../control';
 import type { ActionOutcome } from '../app/dispatchCatalog';
 import { fail, invalid, type Failure, type Result } from '../domain/result';
 import type { TextSink } from './terminal';
+import { warningLines } from './warnings';
 import { EXIT, render, type DealLabel, type Format, type RenderOptions } from './output';
 
 /** Whether the person asked for JSON, read before the arguments are understood so that even a mistake answers in it. */
@@ -36,6 +37,9 @@ export function reporter(io: { stdout: TextSink; stderr: TextSink }, format: For
   const show: Reporter['show'] = (command, label, outcome, options) => {
     const { text, code } = render(command, label, outcome, format, options);
     (outcome.ok || format === 'json' ? io.stdout : io.stderr).write(`${text}\n`);
+    if (outcome.ok && format === 'text' && outcome.value.kind === 'action') {
+      for (const line of warningLines(outcome.value.data)) io.stderr.write(`${line}\n`);
+    }
     return code;
   };
   const usage: Reporter['usage'] = (command, error) => {

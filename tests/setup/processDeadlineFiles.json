@@ -300,6 +300,7 @@
   "tests/host/cliProofCrash.test.ts",
   "tests/host/cliProofDeal.test.ts",
   "tests/host/cliProofDraft.test.ts",
+  "tests/host/cliProofDraftGone.test.ts",
   "tests/host/cliProofDraftHostDeath.test.ts",
   "tests/host/cliProofDraftInterrupted.test.ts",
   "tests/host/cliProofFailures.test.ts",
