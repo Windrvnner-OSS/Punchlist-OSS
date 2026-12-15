@@ -228,11 +228,15 @@ function requireCompletedReply(
   // carries an `error`
   if (finish === undefined && !refusal) return;
   if (finish === 'COMPLETE' || finish === 'STOP_SEQUENCE' || (finish === 'TOOL_CALL' && toolCalls)) return;
+  throw new Error(withoutSecrets(`${SERVICE} did not finish the reply (${finishedWith(finish, refusal)})`, secrets));
+}
+
+/** the finish reason, and the `error` North sent with it (code, message and context, all kept) */
+function finishedWith(finish: string | undefined, refusal?: NorthChatError | null): string {
   const code = refusal?.error_code ? ` ${refusal.error_code}` : '';
   const message = refusal?.message ? `: ${refusal.message}` : '';
   const context = refusal?.context === undefined ? '' : ` (context: ${JSON.stringify(refusal.context)})`;
-  const said = `${SERVICE} did not finish the reply (${finish ?? 'no finish reason'}${code}${message}${context})`;
-  throw new Error(withoutSecrets(said, secrets));
+  return `${finish ?? 'no finish reason'}${code}${message}${context}`;
 }
 
 export function northService(o: NorthOptions): NorthService {
@@ -391,7 +395,10 @@ export function northService(o: NorthOptions): NorthService {
       const finish = r.finish_reason;
       try {
         // see claude.ts
-        if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);
+        if (finish === 'MAX_TOKENS') {
+          const cut = `${SERVICE}'s reply was cut off at its length limit (${finishedWith(finish, r.error)})`;
+          throw cutOff(withoutSecrets(cut, [sentToken]), text);
+        }
         requireCompletedReply(finish, calls.length, [sentToken], r.error);
       } catch (error) {
         // North stored this conversation although its reply is unusable: the one-off call deletes it (`complete`)
