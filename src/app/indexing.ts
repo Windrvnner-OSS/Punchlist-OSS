@@ -75,6 +75,8 @@ const said = (store: Store, dealId: string, why: string | null) => {
     return { indexWhy: next };
   });
 };
+/** How long to wait between indexing polls: a run going, a run ended, a failed poll; a copy tests may shorten. */
+export const INDEX_POLL = { running: 600, ended: 2000, failed: 2000 };
 /** How long to wait before trying again: indexRetryFirst in the control file, then twice as long each time, up to indexRetryMax. */
 export const RETRY = { first: control.timings.indexRetryFirst, max: control.timings.indexRetryMax };   // a copy tests may shorten
 export const retryWait = (n: number) => Math.min(RETRY.max, RETRY.first * 2 ** Math.min(n, 20));
@@ -264,7 +266,7 @@ async function pollIndexing(store: Store, dealId: string, options: IndexingOptio
   // #1739: Record completed progress that the original backend already returned.
   if (store.quiescing && !(ended && result.value.folders.length)) return false;
   if (!result.ok) {
-    await store.wait(2000);
+    await store.wait(INDEX_POLL.failed);
     return true;
   }
   if (!result.value.folders.length || result.value.stopped) {
@@ -282,7 +284,7 @@ async function publishIndexingProgress(
   const log = progress.log.length ? progress.log : deal.log;
   store.setIndexing(deal.id, { folders, log });
   if (ended && await recordFinishedIndexing(store, deal, folders, log)) return false;
-  await store.wait(ended ? 2000 : 600);
+  await store.wait(ended ? INDEX_POLL.ended : INDEX_POLL.running);
   return true;
 }
 
