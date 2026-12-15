@@ -5,7 +5,7 @@ import { paged } from './documentVerifiedReads';
 import { evidenceOf, roomDateOrder, type Evidence } from './familyEvidence';
 import { connectedRoots, proposeGroups } from './familyGroups';
 import { familyKey, type FamilyOutcome, type ScoreRows } from './familyJournal';
-import { orderClosure } from './familyOrder';
+import { orderReduction } from './familyOrder';
 import { evidenceFingerprint, memberMark, orderRanks, type Component } from './familyReads';
 import { candidatePairKey, type MeaningCandidatePair as Pair } from './meaningSearch';
 
@@ -157,7 +157,7 @@ const sameComparison = (left: FamilyOutcome['comparisons'][number], right: Famil
 type Family = FamilyOutcome['families'][number];
 const familyDocs = (family: Family) => family.versions.flatMap(({ renditions }) => renditions);
 const versionShape = (family: Family) => JSON.stringify(family.versions.map(({ id, renditions }) => [id, renditions]));
-const orderShape = (family: Family) => JSON.stringify(orderClosure(family.order));
+const orderShape = (family: Family) => JSON.stringify(orderReduction(family.order));
 
 // The checked drafts, their order and latest version; attachments differ between PCs without disagreement.
 const familyShape = (family: Family) => JSON.stringify([

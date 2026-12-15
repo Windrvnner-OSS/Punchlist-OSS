@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sha256 } from '../domain/sha256';
+import { hasOrderCycle } from './familyOrder';
 import { candidatePairKey } from './meaningSearch';
 
 const id = z.string().min(1);
@@ -57,30 +58,6 @@ export type FamilyLine = FamilyObservation & { v: 1; pc: string; at: string; ord
 export type SharedFamilyScore = { model: string; score: number };
 
 export const familyKey = (input: readonly string[]) => sha256(JSON.stringify([...input].sort()));
-
-/** #1801: Remove versions with no remaining predecessors. A cycle prevents its versions from being removed. */
-function hasOrderCycle(order: readonly (readonly [string, string])[]): boolean {
-  const after = new Map<string, string[]>();
-  const predecessors = new Map<string, number>();
-  for (const [older, newer] of order) {
-    const successors = after.get(older) ?? [];
-    successors.push(newer);
-    after.set(older, successors);
-    if (!predecessors.has(older)) predecessors.set(older, 0);
-    predecessors.set(newer, (predecessors.get(newer) ?? 0) + 1);
-  }
-  const ready = [...predecessors.keys()].filter((id) => predecessors.get(id) === 0);
-  while (ready.length) {
-    const id = ready.pop()!;
-    predecessors.delete(id);
-    for (const successor of after.get(id) ?? []) {
-      const remaining = predecessors.get(successor)! - 1;
-      predecessors.set(successor, remaining);
-      if (remaining === 0) ready.push(successor);
-    }
-  }
-  return predecessors.size > 0;
-}
 
 /** #1801: A saved order links two different versions of its family and never leads back to a version. */
 function validOrder(order: readonly (readonly [string, string])[], versions: ReadonlySet<string>): boolean {

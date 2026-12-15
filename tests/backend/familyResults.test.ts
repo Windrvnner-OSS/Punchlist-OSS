@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { FamilyOutcome } from '../../src/backend/familyJournal';
 import { evidenceOf } from '../../src/backend/familyEvidence';
+import { newestAmong, orderReduction } from '../../src/backend/familyOrder';
 import { familyFingerprint, projectOutcomes } from '../../src/backend/familyResults';
 
 const pairsOf = (ids: string[]) => ids.flatMap((left, index) =>
@@ -102,4 +103,39 @@ it.each([false, true])('keeps one family with a redundant order edge (reversed=%
   };
   const projected = projectOutcomes(reversed ? [second, first] : [first, second]);
   expect(projected.flatMap(({ families }) => families.map(({ versions }) => versions))).toEqual([threeDrafts.versions]);
+});
+
+const chainIds = Array.from({ length: 2000 }, (_, index) => String(index).padStart(4, '0'));
+const chainOrder = chainIds.slice(1).map((newer, index) => [chainIds[index], newer] as const);
+
+it('reduces a 2,000-version all-pairs order to 1,999 sorted edges in under three seconds', () => {
+  const allPairs = pairsOf(chainIds).reverse();
+  const started = performance.now();
+  const reduced = orderReduction(allPairs);
+  expect(performance.now() - started).toBeLessThan(3000);
+  expect(reduced).toEqual(chainOrder);
+});
+
+it('keeps one shared 2,000-version family in under one second', () => {
+  const family = {
+    versions: chainIds.map((id) => ({ id, renditions: [id], completeness: 'complete' as const })),
+    latestVersionId: chainIds.at(-1),
+    order: chainOrder,
+  };
+  const outcomes = ['extra-a', 'extra-b'].map((extra): FamilyOutcome => ({
+    ...outcome([]), input: [...chainIds, extra], fingerprint: extra, families: [family],
+  }));
+  const started = performance.now();
+  const projected = projectOutcomes(outcomes);
+  expect(performance.now() - started).toBeLessThan(1000);
+  expect(projected.flatMap(({ families }) => families)).toEqual([family]);
+});
+
+it('removes only the redundant edge from a fork that rejoins', () => {
+  expect(orderReduction([['A', 'D'], ['C', 'D'], ['A', 'C'], ['B', 'D'], ['A', 'B']]))
+    .toEqual([['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D']]);
+});
+
+it('finds the newest live version through a missing intermediate version', () => {
+  expect(newestAmong(['a', 'c'], [['a', 'b'], ['b', 'c']])).toBe('c');
 });

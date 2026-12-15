@@ -105,12 +105,67 @@ function addOrder(links: Links, left: string, right: string, order: Order): bool
   return true;
 }
 
-/** Orders that imply the same version pairs have the same sorted transitive closure. */
-export function orderClosure(order: VersionOrder = []): VersionOrder {
+function versionLinks(order: VersionOrder): Links {
   const links: Links = new Map();
   for (const [older, newer] of order) linkVersions(links, older, newer);
+  return links;
+}
+
+/** #1801: A cycle prevents its versions from reaching zero remaining predecessors. */
+function topologicalVersions(links: Links): string[] | undefined {
+  const predecessors = new Map<string, number>();
+  for (const [older, successors] of links) {
+    if (!predecessors.has(older)) predecessors.set(older, 0);
+    for (const newer of successors) predecessors.set(newer, (predecessors.get(newer) ?? 0) + 1);
+  }
+  const sorted = [...predecessors.keys()].filter((id) => predecessors.get(id) === 0);
+  for (const older of sorted) {
+    for (const newer of links.get(older) ?? []) {
+      const remaining = predecessors.get(newer)! - 1;
+      predecessors.set(newer, remaining);
+      if (remaining === 0) sorted.push(newer);
+    }
+  }
+  if (sorted.length === predecessors.size) return sorted;
+}
+
+export function hasOrderCycle(order: VersionOrder): boolean {
+  return topologicalVersions(versionLinks(order)) === undefined;
+}
+
+function directSuccessors(
+  successors: Set<string>, ranks: ReadonlyMap<string, number>, links: Links, reachSets: Links,
+): Set<string> {
+  const sorted = [...successors].sort((left, right) => ranks.get(left)! - ranks.get(right)!);
+  const kept = new Set<string>();
+  const covered = new Set<string>();
+  for (const [index, newer] of sorted.entries()) {
+    if (covered.has(newer)) continue;
+    kept.add(newer);
+    if (index === sorted.length - 1) break;
+    const descendants = reachSets.get(newer) ?? new Set(reachable(links, links.get(newer) ?? []));
+    reachSets.set(newer, descendants);
+    for (const descendant of descendants) covered.add(descendant);
+  }
+  return kept;
+}
+
+/** Orders with the same reachability have the same sorted transitive reduction. */
+export function orderReduction(order: VersionOrder = []): VersionOrder {
+  const links = versionLinks(order);
+  const sorted = topologicalVersions(links);
+  if (!sorted) throw new Error('Version order contains a cycle');
+  const ranks = new Map(sorted.map((id, index) => [id, index]));
+  const reachSets: Links = new Map();
+  // Reduce downstream edges first so reachability walks only direct edges.
+  for (const older of sorted.reverse()) {
+    const successors = links.get(older);
+    if (successors && successors.size > 1) {
+      links.set(older, directSuccessors(successors, ranks, links, reachSets));
+    }
+  }
   return [...links.keys()].sort().flatMap((older) =>
-    [...reachable(links, links.get(older)!)].sort().map((newer) => [older, newer] as const));
+    [...links.get(older)!].sort().map((newer) => [older, newer] as const));
 }
 
 export function familyOrder(
@@ -149,7 +204,8 @@ export function familyOrder(
 }
 
 function orderedFamily(versions: readonly (readonly string[])[], byId: ReadonlyMap<string, Evidence>, links: Links) {
-  const order = [...links].flatMap(([older, after]) => [...after].map((newer) => [older, newer] as const));
+  const edges = [...links].flatMap(([older, after]) => [...after].map((newer) => [older, newer] as const));
+  const order = orderReduction(edges);
   return { conflict: false, latest: newest(versions, byId, order), order };
 }
 

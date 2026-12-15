@@ -243,7 +243,7 @@ it('replays settled version order from the journal after the newest draft goes m
   const line = { ...outcome, v: 1, pc: 'pc', at: '2026-01-01T00:00:00Z' };
   const parsed = parseFamilyLine(JSON.parse(JSON.stringify(line)));
   if (parsed.kind !== 'family') throw new Error('Expected a family outcome');
-  expect(parsed.families[0].order).toEqual(expect.arrayContaining([['a', 'b'], ['b', 'c']]));
+  expect(parsed.families[0].order).toEqual([['a', 'b'], ['b', 'c']]);
   expect(families(docs, [], parsed.families)[0].latestVersionId).toBe('b');
 });
 
@@ -256,10 +256,10 @@ it('parses a saved order of 5,000 consecutive versions', () => {
   expect(parseFamilyLine(line)).toMatchObject({ families: [{ order }] });
 });
 
-it('rejects a saved order that leads back to a version', () => {
-  const order = [['a', 'b'], ['b', 'a']] as const;
-  const decision = { ...revisionDecision('a', 'b'), order } as const;
-  const outcome = storedOutcome([{ docId: 'a', decision }, { docId: 'b' }]);
+it('rejects a back edge that closes a cycle through consecutive versions', () => {
+  const order = [['a', 'b'], ['b', 'c'], ['c', 'a']] as const;
+  const decision = { ...revisionDecision('a', 'b', 'c'), order } as const;
+  const outcome = storedOutcome([{ docId: 'a', decision }, { docId: 'b' }, { docId: 'c' }]);
   expect(() => parseFamilyLine({ ...outcome, v: 1, pc: 'pc', at: '2026-01-01T00:00:00Z' }))
     .toThrow('Invalid family outcome membership');
 });
