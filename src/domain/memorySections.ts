@@ -15,7 +15,8 @@ export type SectionResult = { ok: true; text: string } | { ok: false; reason: st
 
 const HEADING = /^## (.+)$/;
 
-const markdown = new MarkdownIt();
+// `html` is on so an HTML block is recognised as one, as CommonMark reads it; only block structure is used.
+const markdown = new MarkdownIt({ html: true });
 
 /**
  * The line numbers where a `## ` heading starts. A CommonMark parser decides, as every Markdown reader does, so a
@@ -66,8 +67,12 @@ function badHeading(heading: string): string | undefined {
   return HEADING.test(`## ${heading}`) && heading.trim() ? undefined : 'A heading must be one non-empty line';
 }
 
+/** A heading placed after the body is lost when the body opens a code fence it never closes. */
+const swallowsNextHeading = (body: string) => !startsSection(`${closed(body)}## After\n`);
+
 function badBody(body: string): string | undefined {
-  return startsSection(body) ? 'Section text cannot hold a line that starts with "## "' : undefined;
+  if (startsSection(body)) return 'Section text cannot hold a line that starts with "## "';
+  return swallowsNextHeading(body) ? 'Section text cannot hold an unclosed code fence' : undefined;
 }
 
 /** Find the section a target names, or say why not. */
@@ -79,12 +84,24 @@ function find(parts: Sections, { heading, shown }: Target): MemorySection | stri
   return shown === undefined || held.text === shown ? held : `Section "${heading}" changed since it was read`;
 }
 
+/**
+ * The text a change produces, if it still splits into exactly the sections the change meant. An unclosed code fence
+ * would otherwise swallow the headings after it and hide those sections from the next lookup (#1739).
+ */
+function written(parts: Sections): SectionResult {
+  const text = joinSections(parts);
+  const meant = parts.sections.map((section) => section.heading);
+  const read = splitSections(text).sections.map((section) => section.heading);
+  const same = meant.length === read.length && meant.every((heading, at) => heading === read[at]);
+  return same ? { ok: true, text } : refuse('The text would hide a section, for example with an unclosed code fence');
+}
+
 function edit(text: string, target: Target, change: (held: MemorySection, parts: Sections) => string | undefined) {
   const parts = splitSections(text);
   const held = find(parts, target);
   if (typeof held === 'string') return refuse(held);
   const problem = change(held, parts);
-  return problem ? refuse(problem) : { ok: true as const, text: joinSections(parts) };
+  return problem ? refuse(problem) : written(parts);
 }
 
 export function replaceSection(text: string, target: Target, body: string): SectionResult {
@@ -129,5 +146,5 @@ export function addSection(text: string, heading: string, body: string): Section
   if (last && !/[\r\n]$/.test(last.text)) last.text += eol;
   if (!last && parts.preamble && !/[\r\n]$/.test(parts.preamble)) parts.preamble += eol;
   parts.sections.push({ heading, text: closed(body, eol), eol });
-  return { ok: true, text: joinSections(parts) };
+  return written(parts);
 }

@@ -109,6 +109,23 @@ describe('memory sections', () => {
     });
   });
 
+  it('refuses text that opens a code fence it does not close, which would hide the sections after it', () => {
+    const text = '## A\nx\n## B\ny\n';
+    const refused = { ok: false, reason: expect.stringContaining('unclosed code fence') };
+    expect(replaceSection(text, { heading: 'A', shown: 'x\n' }, '```js\ncode')).toEqual(refused);
+    expect(addSection(text, 'C', '~~~\ncode')).toEqual(refused);
+  });
+
+  it('refuses an add that a person\'s unclosed fence would swallow, so a repeat cannot grow the topic', () => {
+    const text = '## A\n```\nx\n';
+    expect(addSection(text, 'B', 'b text')).toMatchObject({ ok: false });
+  });
+
+  it('treats a heading-looking line inside an HTML block as text', () => {
+    const html = '## A\n<div>\n## not\n</div>\n\n## B\ny\n';
+    expect(splitSections(html).sections.map((section) => section.heading)).toEqual(['A', 'B']);
+  });
+
   it('refuses an exact repeat when the heading is held by more than one section', () => {
     expect(addSection('## A\nx\n## A\ny\n', 'A', 'x\n')).toMatchObject({ ok: false });
   });
