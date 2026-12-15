@@ -97,7 +97,7 @@ async function sheetText(convert: Converter, file: DocumentFile): Promise<string
   return workbookPageText(page.value);
 }
 
-/** Send the original PDF or text, and convert a spreadsheet to text. */
+/** Send the original PDF or text, and convert a spreadsheet to text. North sends spreadsheets as files instead. */
 export async function storable(
   file: DocumentFile, convert?: Converter,
 ): Promise<{ bytes: Uint8Array; type: string }> {

@@ -232,7 +232,7 @@ it('only uses shown earlier-finding handles for still and dropped', async () => 
   expect(cites).toEqual([{ id: prior[0].finding, locs: ['p. 1'] }]);
 });
 
-it.each([true, false])('places report citations when projecting workbook text: %s', async (direct) => {
+it.each([true, false])('places report citations; service reads workbook ranges itself: %s', async (direct) => {
   const report = doc(201, 'Independent Engineer Report.xlsx');
   const limit = control.limits.workbookCells;
   const grid = Array.from({ length: limit + 1 }, (_, index) => [`Missing consent for parcel ${index + 1}`]);

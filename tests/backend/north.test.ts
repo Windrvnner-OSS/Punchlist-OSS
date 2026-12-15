@@ -19,6 +19,7 @@ import type { Converter } from '../../src/backend/convert';
 import { modelService } from '../../src/backend/model';
 import { control } from '../../src/control';
 import { commentWorkbook } from './fixtures/commentWorkbook';
+import { modelWorkbookFixture } from './fixtures/modelWorkbook';
 
 const workbookConverter = (previewWorkbook?: Converter['previewWorkbook']): Converter =>
   Object.assign(async () => '', {
@@ -367,6 +368,14 @@ describe('the file store', () => {
     expect(uploaded?.filename).toBe(name);
     expect(uploaded?.bytes).toEqual(bytes);
     expect(uploaded?.type).not.toBe('text/plain');
+  });
+
+  it('uploads a 2,000-row, 40-column workbook with every byte', async () => {
+    const grid = Array.from({ length: 2000 }, (_, row) => Array.from({ length: 40 }, (_, col) => `r${row}c${col}`));
+    const bytes = modelWorkbookFixture([{ name: 'Debt', grid }]);
+    const { service, files } = workbookStore(workbookConverter());
+    const id = await service.upload({ name: 'Model.xlsx', bytes });
+    expect(files.get(id)?.bytes).toEqual(bytes);
   });
 
   it.each(['Model.xlsb', 'Model.XLSB'])('converts %s to XLSX before uploading', async (name) => {
