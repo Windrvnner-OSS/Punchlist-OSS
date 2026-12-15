@@ -788,7 +788,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   back from the store's list without another upload. A kept conversation's later turn that sends no files and is
   refused 404, or a repeat that the conversation refuses for a file again, ends that conversation as lost: the files
   the job was given are uploaded again and the caller carries on in a new conversation with its transcript, where the
-  model asks for a document by id again as it does after any compaction. A copy another PC uploaded is waited for
+  model asks for a document by id again as it does after any compaction. The service does not name the file it lost,
+  so a 404 with another cause also ends the conversation. A copy another PC uploaded is waited for
   (`ModelService.ready`) before its first use here, and one the service rejected is replaced.
   Inline routes cache documents locally.
 
