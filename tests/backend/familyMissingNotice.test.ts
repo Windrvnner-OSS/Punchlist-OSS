@@ -133,3 +133,19 @@ it('puts a chosen link notice on the chosen rendition when it is the second of a
   expect(chosen[0].notice).toContain('"Terms v2.pdf"');
   expect(family.drafts.find(({ docId }) => docId === chosen[0].docId)?.name).toBe('Terms v2.pdf');
 });
+
+it('also warns about an older draft that is gone while the newest is live', () => {
+  const goneOlder = { ...older, gone: true };
+  const [family] = families([goneOlder, newer], [], [{ ...revisions('older', 'newer'), latestVersionId: 'newer' }]);
+  expect(notices(family)).toEqual([{ docId: 'older', notice: '"Terms v1.pdf" is no longer in the room.' }]);
+});
+
+it('warns about every gone draft, naming the replacement only on the missing newest', () => {
+  const middle = draft('middle', 'Terms v1b.pdf', true);
+  const decision = { ...revisions('older', 'middle', 'newer'), latestVersionId: 'newer' };
+  const [family] = families([older, middle, missingNewer], [], [decision]);
+  expect(notices(family)).toEqual([
+    { docId: 'middle', notice: '"Terms v1b.pdf" is no longer in the room.' },
+    { docId: 'newer', notice: '"Terms v2.pdf" is no longer in the room; "Terms v1.pdf" is now current.' },
+  ]);
+});

@@ -30,8 +30,8 @@ A terminal and a script use the same command names, inputs and defaults.
   record ID or conflicting versions.
 - Exit status: `0` success, `1` refusal or failure, `2` invalid usage, `3` approval required.
 - Streams: results, and every `--format json` envelope, go to stdout. Failures and refusals in text, and
-  progress lines go to stderr, and so does a `Warning:` line for each draft whose newest or chosen version is
-  gone (`families`, `docs` of one document; JSON keeps the `notice` field and the exit status stays `0`).
+  progress lines go to stderr, and so does a `Warning:` line for each draft that is gone (`families`, `docs` of one
+  document; JSON keeps the `notice` field and the exit status stays `0`).
   Failures reading or saving the local deal records keep the cause in both formats.
 - In either format, a command asks a question (a confirmation, a typed deal name) only when stdin is a terminal and
   a terminal can show it. In text mode it asks on stderr, or on stdout when only stdout is a terminal. With

@@ -171,8 +171,8 @@ are read and applied in batches, with one state publication per batch.
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
-  that need review. A draft whose newest or chosen version is gone carries a `notice`
-  (also on `GetDocument` drafts). The text-mode CLI prints it as a `Warning:` line on stderr
+  that need review. A draft that is gone carries a `notice` (the missing current one also names what is
+  current now), also on `GetDocument` drafts. The text-mode CLI prints it as a `Warning:` line on stderr
   (`src/cli/warnings.ts`), and JSON keeps the field.
   Drafts behind closed folders retain their membership, name, and path in the catalog.
   `LinkDocuments`, `UnlinkDocuments`, and `SetCurrentDraft` each write one transaction through the private
