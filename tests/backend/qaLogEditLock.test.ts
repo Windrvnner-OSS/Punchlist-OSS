@@ -65,13 +65,7 @@ describe('acquire and release', () => {
     expect(claim.files.map((held) => path.basename(held)).sort()).toEqual(['.~lock.log.xlsx#', '~$log.xlsx']);
     locks.release(claim);
     expect(names()).toEqual([]);
-    expect(locks.active(folder, 'log.xlsx')).toBeUndefined();
-  });
-
-  it('reports the claim as active while held', () => {
-    const locks = editLocks(options());
-    const claim = heldClaim(locks, 'log.xlsx');
-    expect(locks.active(folder, 'log.xlsx')).toEqual(claim);
+    expect(locks.acquire(folder, 'log.xlsx').status).toBe('held'); // the claim was forgotten too
   });
 
   it('leaves a replaced native lock alone on release, and still removes our own other file', () => {

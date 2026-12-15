@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Converter } from '../../src/backend/convert';
-import { editLocks, type EditLockOptions } from '../../src/backend/qaLogEditLock';
+import { type EditLockOptions, type EditLocks, editLocks } from '../../src/backend/qaLogEditLock';
 import { excelOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
 import { archiveOf, sha256 } from '../../src/backend/qaLogFolder';
 import { logCopyReceipt, publishRecovery, workingId } from '../../src/backend/qaLogReceipts';
@@ -57,6 +57,26 @@ function service(convert: Converter, locks = editLocks(lockOptions())) {
 }
 
 const scratchLeft = () => fs.readdirSync(scratch);
+/** The name start of the copy a save stages in the share before it moves the live workbook. */
+const STAGE_PREFIX = '~punchlist-retained-stage-';
+
+/** Edit locks that run `after` once each acquisition has taken its lock files, before the write goes on. */
+function afterAcquire(after: () => void) {
+  const locks = editLocks(lockOptions());
+  const acquire = (dir: string, file: string) => {
+    const held = locks.acquire(dir, file);
+    after();
+    return held;
+  };
+  return { ...locks, acquire };
+}
+
+/** The save gave its claim back: the same service takes the lock on `file` again. */
+function expectFree(locks: EditLocks, file = LOG) {
+  const again = locks.acquire(folder, file);
+  expect(again.status).toBe('held');
+  if (again.status === 'held') locks.release(again.claim);
+}
 const liveBytes = (file = LOG) => fs.readFileSync(path.join(folder, file), 'utf8');
 
 describe('an early busy log', () => {
@@ -103,20 +123,40 @@ describe('a late busy log', () => {
     const request = logIn();
     const real = fs.readdirSync;
     let injected = false;
+    // The first listing of the share that shows the staged copy comes after the stage and before the move.
     vi.spyOn(fs, 'readdirSync').mockImplementation(((dir: fs.PathLike, ...rest: unknown[]) => {
-      if (!injected && String(dir) === folder) {
+      const listed = (real as (...args: unknown[]) => unknown)(dir, ...rest);
+      if (!injected && String(dir) === folder && String(listed).includes(STAGE_PREFIX)) {
         injected = true;
-        fs.writeFileSync(path.join(folder, `.~lock.${LOG}#`), ',sam,pc2,05.01.2026 09:00,file:///x;');
+        fs.writeFileSync(path.join(folder, `~$${LOG}`), excelOwnerBytes('sam'));
       }
-      return (real as (...args: unknown[]) => unknown)(dir, ...rest);
+      return listed;
     }) as typeof fs.readdirSync);
     const result = await service(stubConverter().convert).logs.save(request);
     vi.restoreAllMocks();
     expect(injected).toBe(true);
     expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
     expect(liveBytes()).toBe('original workbook');
-    expect(fs.readdirSync(folder).sort()).toEqual([`.~lock.${LOG}#`, LOG]);
+    expect(fs.readdirSync(folder).sort()).toEqual([LOG, `~$${LOG}`]);
     expect(scratchLeft()).toEqual([]);
+  });
+
+  it('stops before it stages a copy when a lock file it holds is gone once the lock is taken', async () => {
+    const request = logIn();
+    const ownOffice = path.join(folder, `~$${LOG}`);
+    const { logs } = service(stubConverter().convert, afterAcquire(() => fs.unlinkSync(ownOffice)));
+    const staged: string[] = [];
+    const mkdtemp = fs.mkdtempSync;
+    vi.spyOn(fs, 'mkdtempSync').mockImplementation(((prefix: string, ...rest: unknown[]) => {
+      if (path.basename(prefix).startsWith(STAGE_PREFIX)) staged.push(prefix);
+      return (mkdtemp as (...args: unknown[]) => unknown)(prefix, ...rest);
+    }) as typeof fs.mkdtempSync);
+    const result = await logs.save(request);
+    vi.restoreAllMocks();
+    expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy' } });
+    expect(staged).toEqual([]);
+    expect(liveBytes()).toBe('original workbook');
+    expect(fs.readdirSync(folder)).toEqual([LOG]);
   });
 
   it('is busy when an owner file appears while the edit is prepared', async () => {
@@ -144,7 +184,7 @@ describe('our own claim', () => {
     expect(seen).toEqual([[]]); // preparation takes no lock
     expect(liveBytes()).toBe('edited workbook');
     expect(here()).toEqual([]);
-    expect(locks.active(folder, LOG)).toBeUndefined();
+    expectFree(locks);
   });
 
   it('is released after a failure is thrown', async () => {
@@ -156,7 +196,7 @@ describe('our own claim', () => {
     const result = await logs.save(request);
     expect(result).toMatchObject({ ok: false });
     expect(here()).toEqual([]);
-    expect(locks.active(folder, LOG)).toBeUndefined();
+    expectFree(locks);
     expect(scratchLeft()).toEqual([]);
   });
 
@@ -244,7 +284,17 @@ describe('a log saved as a new workbook beside it', () => {
     const result = await logs.save(request);
     expect(result).toEqual({ ok: true, value: { status: 'later', reason: 'busy', by: 'sam' } });
     expect(fs.readdirSync(folder).sort()).toEqual([`.~lock.${file}#`, file]);
-    expect(locks.active(folder, file)).toBeUndefined();
+    fs.unlinkSync(path.join(folder, `.~lock.${file}#`)); // the other program closes the log
+    expectFree(locks, file);
+  });
+
+  it('Log.xls stops as busy and writes no new workbook when its held lock file is gone once taken', async () => {
+    const file = 'Log.xls';
+    const request = logIn(file);
+    const ownNative = path.join(folder, `.~lock.${file}#`);
+    const { logs } = service(stubConverter().convert, afterAcquire(() => fs.unlinkSync(ownNative)));
+    expect(await logs.save(request)).toEqual({ ok: true, value: { status: 'later', reason: 'busy' } });
+    expect(fs.readdirSync(folder)).toEqual([file]);
   });
 
   it.each(asWorkbook)('%s is written past our own held lock and gives it back', async (file) => {
@@ -253,7 +303,7 @@ describe('a log saved as a new workbook beside it', () => {
     const result = await logs.save(request);
     expect(result).toMatchObject({ ok: true, value: { status: 'written', archive: file, file: 'Log.xlsx' } });
     expect(fs.readdirSync(folder).sort()).toEqual([file, 'Log.xlsx'].sort());
-    expect(locks.active(folder, file)).toBeUndefined();
+    expectFree(locks, file);
   });
 });
 
@@ -283,7 +333,7 @@ describe('a put-back of the live workbook while we hold the lock (2,500 rows)', 
     expect(fs.existsSync(live())).toBe(true);
     expect(fs.readFileSync(live()).equals(bytes)).toBe(true);
     expect(here()).toEqual([]);
-    expect(locks.active(folder, LOG)).toBeUndefined();
+    expectFree(locks);
   };
   /** Run `after` once the save has moved the live workbook aside. */
   const afterMove = (after: (aside: string) => void) => {

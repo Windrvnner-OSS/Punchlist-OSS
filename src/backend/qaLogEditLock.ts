@@ -36,8 +36,6 @@ export interface EditLocks {
   acquire(folder: string, file: string): EditLockResult;
   /** Give it up: remove each lock file of the claim that is still ours by `ownLock`. */
   release(claim: EditClaim): void;
-  /** The claim this host holds on the workbook now, if any (a save checks it before it publishes). */
-  active(folder: string, file: string): EditClaim | undefined;
   /** Stop admitting acquisitions and resolve once every held claim is released. */
   stop(): Promise<void>;
 }
@@ -245,7 +243,7 @@ export function editLocks(o: EditLockOptions): EditLocks {
   }
 
   const identity: LockIdentity = { user: o.user, host: o.host, profile: o.profile };
-  return { identity, acquire, release, active: (folder, file) => claims.get(workbookKey(folder, file)), stop };
+  return { identity, acquire, release, stop };
 }
 
 /**
