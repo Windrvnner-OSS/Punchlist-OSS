@@ -26,6 +26,8 @@ type Deps = {
   /** how the prompt names the findings and the points, when the points are not an issues list's */
   heads?: PromptHeads;
   titled?: boolean;
+  /** the last reply row of each point that came back with no title, by place: kept for the failure's cause */
+  untitled?: Map<number, string>;
   fast: string;
   /** what a call is sized to fill, and the most the service takes */
   budget: number;
@@ -80,7 +82,11 @@ function keepRow(sorted: Sorted, d: Deps, shown: Shown, row: SortedIssuePoint, k
   const had = sorted.get(k);
   // Any point may end up making its own finding (a person can keep a match apart in the preview), so every point
   // needs a title. A row without one is left for the existing partial-reply retry.
-  if (d.titled && !title && !had) return false;
+  if (d.titled && !title && !had) {
+    d.untitled?.set(k, JSON.stringify(row));
+    return false;
+  }
+  d.untitled?.delete(k);
   // none of the firm's: left blank for a person, as a new finding's is (decisions)
   const workstream = workstreamOf(row.workstream, d.workstreams);
   if (!had) {

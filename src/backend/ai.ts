@@ -162,7 +162,7 @@ import {
 } from './lenient';
 import { listReadPrompt, listReply, readListInParts } from './listReadAi';
 import { matchItems } from './workstreamMatchAi';
-import { incompleteIssuesList, issuesListReplies } from './issuesListReplies';
+import { incompleteIssuesList, issuesListReplies, untitledPoints } from './issuesListReplies';
 import { cutOff, isCutOff, isTooLong, tokensOf, UNREAD_REPLY, UNREACHED,
   UNUSABLE_ON_IT, withFewerChanges, type ChangeShare } from './limits';
 import { initialPartWidths, inParts, partSize, type PartReply, type PartsDone } from './parts';
@@ -3280,10 +3280,15 @@ export function nodeAi(o: AiOptions) {
       const budget = Math.floor((inLimit(fast) * control.limits.partShare) / 100);
       const parts = inBatches(range(0, points.length), control.limits.issuesBatch);
       try {
+        const untitled = new Map<number, string>();
         const sort = issuesListSorter(
-          { ...i, points, fast, budget, limit: inLimit(fast), titled: true }, sorted, askIssueSort,
+          { ...i, points, fast, budget, limit: inLimit(fast), titled: true, untitled }, sorted, askIssueSort,
         );
-        if (!await allAsked(parts, (part) => sort(part, 3))) return incompleteIssuesList();
+        if (!await allAsked(parts, (part) => sort(part, 3))) {
+          const noTitle = untitledPoints(fast, new Map(points.map((p, k) => [k, p.n])), untitled);
+          if (noTitle) keptFailure('issues list title', i.dealId, noTitle);
+          return incompleteIssuesList(noTitle, points.some((_, k) => !sorted.has(k) && !untitled.has(k)));
+        }
       } catch (e) { return failure(e, UNREAD_REPLY); }
       return ok({ points: points.map((p, k) => ({ ...p, ...sorted.get(k)! })) });
     },
