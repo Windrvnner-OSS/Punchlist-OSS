@@ -375,7 +375,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   has no cap on its calls (#1066).
 - Decision: A turn's tool calls all run. Reads, folder reads and added questions run one at a time in call order, the
   others side by side under the shared limit. Results return in call order, and a call's own error is its result
-  unless the service is unreachable or the question needs the run to end.
+  unless the service is unreachable, a quota is spent, a document cannot be read, a checklist run is refused, the Q&A
+  log cannot be read or the person stopped the run, which end the run once the started calls finish.
 - Decision: The folder reads of one turn share the room, each sized to an equal part of it (#480).
 - Decision: A reply that carries an answer and tool calls runs the calls. The answer is not used, and the model is told
   to answer again once it has the results.
@@ -403,8 +404,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Tool calls use the service's own native tool calls first. If a service refuses the calls or their results,
   the app steps down to tool calls written as JSON in the reply, in a new conversation (`models.toolCalls`). A native
   turn with several calls answers each call id with its own result, and a kept conversation carries every call id of
-  its last turn. In the reply, several calls are one JSON list, and a reply of several separate objects is asked
-  again.
+  its last turn. In the reply, several calls are one JSON list, and a reply that puts a call and other JSON loose, or
+  a list of two answers, is asked again. A turn that carries tool results and fails for any reason except a gone
+  conversation, an input over the limit, a spent quota or a 403 goes on in the reply text. A conversation stays in the
+  way of calling tools it began in: the next question after a step down starts a new conversation.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
 - Chat returns whole findings and Q&A records, ranked by BM25 and local meaning when available (#1961).

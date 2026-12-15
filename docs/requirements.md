@@ -169,7 +169,7 @@ server.
     that is smaller.
   - With tools the app sends `tool_choice: auto`: `any` and `tool` are a 400 on Opus 5.5 and Sonnet 5.5.
   - A reply may carry several `tool_use` blocks. The app answers all of them with `tool_result` blocks in one user
-    message, in call order.
+    message, in call order. The result of a tool that threw has `is_error` set to true.
   - A failed call keeps the `request-id` header. A refusal keeps `stop_details`. A 400 saying the organization's own
     usage limit was reached counts as a spend cap.
   - A reply with `stop_reason` set to `max_tokens` or `model_context_window_exceeded` counts as cut off.

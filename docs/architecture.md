@@ -884,14 +884,16 @@ recorded for a later command.
   any page. `brief` pages the open-findings briefs (`dealBrief`), written once until a finding changes.
   **Several calls a turn** (`src/backend/agentCalls.ts`, in both loops). A reply is read as tool calls and an answer
   (`turnOf`): natively as every call it carries, in the reply text as one object or one JSON list of calls. A badly
-  shaped list, or several separate objects, is asked again with the reason (`callsProblem`); an answer beside calls
+  shaped list, several separate objects, a call with other JSON loose beside it or a list of two answers is asked
+  again with the reason (`callsProblem`); an answer beside calls
   is told it was not used. `runCalls` runs every call inside its own `CallScope`, which holds that call's declined
   flag, rerun and room share. Reads, folder reads and `add_questions` write shared run state and run one at a time in
   call order, as one part of the inner fan-out pool; the other calls are parts of their own, side by side, and model
   calls inside tools take the per-call permit, so `limits.modelAtOnce` bounds them all. Results enter the ledger, and
   go back one per native call id, in call order whatever order they finish. A call's own error is its result (the
-  provider's exact text kept); an unreachable service, a quota error, a document access failure, a checklist refusal
-  or an unreadable Q&A log ends the run after the started calls finish. A kept conversation stores every call id of
+  provider's exact text kept, and sent as `is_error` to Claude, the only service with a field for it); an
+  unreachable service, a quota error, a document access failure, a checklist refusal, a stop cut or an unreadable Q&A
+  log ends the run after the started calls finish. A kept conversation stores every call id of
   its last turn (`ModelThread.calls`), and its next question answers each.
   Each tool result is appended to a run ledger. Before sending a turn, the budget counts the full request or the
   kept conversation plus its next message. Compaction summarizes older results without deleting them from the run,

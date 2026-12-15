@@ -445,9 +445,9 @@ export class KeptConversation {
       this.release();
       return this.ask(turn, tried);
     }
-    // tool results refused: the JSON block in the reply, in a new conversation. A 500 may be a passing error rather
-    // than a refusal (North answers both with one), so it moves this answer to the reply text, and the model for the
-    // run only when it comes again before the model has taken tool results
+    // tool results failed: the JSON block in the reply, in a new conversation. A 500 may be a passing error rather
+    // than a refusal, so it moves this answer to the reply text, and the model for the run only when it comes again
+    // before the model has taken tool results
     if (code === 'tools' && hadResults) {
       const sure = [400, 422].includes((error as { status?: number })?.status as number);
       this.mode = 'inline';

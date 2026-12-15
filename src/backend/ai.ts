@@ -595,7 +595,10 @@ async function readCorrection(
   return replyCorrection(prompt, previous, said);
 }
 
-/** A service can refuse a native tool result, North with a 500 even after the connector's busy retries. */
+/**
+ * Any failure of a turn that carries tool results, other than the ones named below, steps down to reply text: native
+ * tool calls first, and the calls in the message body when they fail (docs/decisions.md).
+ */
 function refusesToolMode(error: unknown, hasResults: boolean): boolean {
   const { code, status } = (error ?? {}) as { code?: string; status?: number };
   if (code === 'unreachable') return hasResults && status === 500 && !quotaFailure(error);
