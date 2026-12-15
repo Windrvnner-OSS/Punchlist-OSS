@@ -89,7 +89,8 @@ describe('two PCs share a deal\'s checks', () => {
       nowB: stallFreeClock(),
     });
     try {
-      await Promise.all([aiOf(p.A).firstPass(p.dealId), aiOf(p.B).firstPass(p.dealId)]); await allEndedAndSynced(p);
+      await Promise.all([aiOf(p.A).firstPass(p.dealId), aiOf(p.B).firstPass(p.dealId)]);
+      await allEndedAndSynced(p);
       // if both opened a round before either saw the other's (within one sync gap), the newer ended for the older,
       // and what
       // each did before then may have been done by both (accepted in the design); otherwise every item once
