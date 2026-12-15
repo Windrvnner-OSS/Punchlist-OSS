@@ -13,9 +13,9 @@ import { failRecoveryWrite, recoveryApp } from './recoveryKit';
 type App = Awaited<ReturnType<typeof checklistHost>>;
 type Peer = App['peer'];
 
-async function importChecklist(app: App) {
+async function importChecklist(app: App, choices?: Parameters<App['apply']>[1]) {
   const { preview } = actionData<{ preview: string }>(await app.preview());
-  return actionData<{ undo: { handle: string } }>(await app.apply(preview)).undo.handle;
+  return actionData<{ undo: { handle: string } }>(await app.apply(preview, choices)).undo.handle;
 }
 
 const undo = (peer: Peer, handle: string) => peer.dispatch({ name: 'UndoChecklistImport', input: { handle } });
@@ -307,4 +307,18 @@ it('names the changed checklist when an import targets a named list', async () =
       message: expect.stringContaining("the “Renewables” list changed since"),
     },
   });
+});
+
+it('restores the prior list and takes both new split items out of the deal', async () => {
+  const parts = ['The report is complete.', 'The report is signed.'];
+  const app = await checklistHost(1, ['The report is complete and signed.']);
+  resultValue(await app.changeList());
+  const before = app.store.get().firmList[generalId].items;
+  app.store.services.ai.reword = async () => ({ ok: true, value: [{ at: 0, parts }] });
+  const handle = await importChecklist(app, { useReword: [0] });
+  const added = Object.values(app.store.get().items).filter(({ text }) => parts.includes(text));
+  expect(added.map(({ text }) => text).sort()).toEqual([...parts].sort());
+  actionData(await undo(app.peer, handle));
+  expect(app.store.get().firmList[generalId].items).toEqual(before);
+  expect(added.map(({ id }) => app.store.get().items[id].off)).toEqual([true, true]);
 });

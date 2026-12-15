@@ -134,3 +134,16 @@ it('reports the missed deal and counts only records that were written', async ()
   expect(result.undo.handle.split(',')).toHaveLength(2);
   expect(Object.values(app.store.get().items).map((item) => item.dealId)).toEqual(Array(3).fill(first.id));
 });
+
+it.each(['omit', 'decline', 'take', 'remove'] as const)('imports a proposed split with the %s choice', async (choice) => {
+  const parts = ['The report is complete.', 'The report is signed.'];
+  const original = 'The report is complete and signed.';
+  const app = await checklistHost(0, [original, 'Keep this item']);
+  app.store.services.ai.reword = async () => ({ ok: true, value: [{ at: 0, parts }] });
+  const preview = actionData<Preview>(await app.preview());
+  expect(preview).toMatchObject({ rewords: { items: [{ at: 0, parts }] }, useReword: { items: [] } });
+  const choices = { omit: {}, decline: { useReword: [] }, take: { useReword: [0] }, remove: { remove: [0] } };
+  expectOk(await app.apply(preview.preview, choices[choice]));
+  const first = { omit: [original], decline: [original], take: parts, remove: [] }[choice];
+  expect(app.store.get().firmList[generalId].items.map(({ text }) => text)).toEqual([...first, 'Keep this item']);
+});
