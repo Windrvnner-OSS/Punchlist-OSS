@@ -9,6 +9,7 @@ import { checkOutcome } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
+import { firstPassRuns } from './firstPassRuns';
 import { readChecklistRows } from './checklistStanding';
 import { currentStopSignal } from '../../backend/signInToken';
 import { endedByStop, stoppedNow, untilStopped } from '../../backend/stopped';
@@ -46,7 +47,7 @@ type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean; items?: strin
 export function runCheck(
   store: Store, input: Input,
 ): Result<Promise<Result<CheckSummary>>> {
-  if (checkIsRunning(store.get(), input.dealId)) {
+  if (checkIsRunning(store.get(), input.dealId) || firstPassRuns(store).has(input.dealId)) {
     return fail({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
   }
   const check = store.services.ai.checkAll;

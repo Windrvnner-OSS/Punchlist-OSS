@@ -398,6 +398,16 @@ const rows = (): Row[] => {
         await new Promise((resolve) => setTimeout(resolve, 20));
         return { ok: true, value: { written: [], gaps: [], unsettled: [], marked: [] } };
       } }),
+    onDeal(CheckEverything, 'a first pass already running', { kind: 'rejected', reason: 'busy' },
+      async ({ made, dealId }) => {
+        const first = CheckNewDocuments.run(made.store, { dealId });
+        const second = refusal(await CheckEverything.run(made.store, { dealId }));
+        await first;
+        return second;
+      }, { firstPass: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { ok: true, value: { written: [], gaps: [], unsettled: [], marked: [] } };
+      } }),
     onDeal(ChecklistStanding, 'the checklist is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ChecklistStanding.run(made.store, { dealId })), { checklist: undefined }),
     onDeal(CheckAnswer, 'checking an answer is not offered', NOT_OFFERED, async ({ made, dealId }) =>

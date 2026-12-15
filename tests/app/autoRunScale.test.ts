@@ -18,8 +18,10 @@ const POLL_WAIT = FOLDER_CHECK.poll;
 beforeEach(() => { FOLDER_CHECK.poll = 5; });
 afterEach(() => { FOLDER_CHECK.poll = POLL_WAIT; });
 
-const room = () => Array.from({ length: DOCUMENTS }, (_, at) => ({ docId: `doc_${at}`, name: `File ${at}.pdf`, folder: '' }));
-const checklist = () => Array.from({ length: ITEMS }, (_, at) => ({ id: `i_${at}`, text: `Item ${at}` }) as unknown as ChecklistRow);
+const room = () => Array.from({ length: DOCUMENTS }, (_, at) => (
+  { docId: `doc_${at}`, name: `File ${at}.pdf`, folder: '' }));
+const checklist = () => Array.from({ length: ITEMS }, (_, at) => (
+  { id: `i_${at}`, text: `Item ${at}` }) as unknown as ChecklistRow);
 
 describe('a data room that arrives in batches', () => {
   it('waits for the room to go quiet, then looks up and checks once', async () => {

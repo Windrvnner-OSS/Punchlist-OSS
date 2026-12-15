@@ -46,7 +46,7 @@ const looks = storeMap<Look>();
 
 /** A caller that joins a look adds what it is for: a command's decline and a check's cover stay for the whole look. */
 function joinLook(look: Look, joiner: LookFor) {
-  if (joiner.byCommand) look.for = { ...look.for, byCommand: true, declined: !!joiner.declined };
+  if (joiner.byCommand) look.for = { ...look.for, byCommand: true, declined: !!look.for.declined || !!joiner.declined };
   if (joiner.byCheck) look.for = { ...look.for, byCheck: true };
 }
 
@@ -166,7 +166,7 @@ function oweFollowUp(store: Store, dealId: string, run: { whom: Look; startedRun
   if (byCheck && !byCommand) return;
   const changed = countsChanged || run.startedRun;
   oweAfterRun(store, dealId, { changed, byCommand: !!byCommand, declined: !!declined });
-  if (!run.startedRun && !countsChanged) confirmQuiet(store, dealId);
+  if (!run.startedRun && !countsChanged && !byCommand) confirmQuiet(store, dealId);
 }
 
 /** whether the number of indexed files has stayed the same for longer than `FOLDER_CHECK.stuck` */

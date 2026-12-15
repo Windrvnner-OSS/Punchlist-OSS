@@ -32,7 +32,8 @@ const CHECKLIST = [
   'The financial model has been audited',
 ].join('\n');
 
-const runsOf = async () => done(await pc.json('usage', '--deal', '1')).entries.map((entry: { run: string }) => entry.run);
+const runsOf = async () => done(await pc.json('usage', '--deal', '1'))
+  .entries.map((entry: { run: string }) => entry.run);
 const autoRun = async () => done(await pc.json('status', '--deal', '1')).autoRun;
 
 test('a deal with a checklist is looked up and checked by itself once its folders are indexed', async () => {
@@ -66,7 +67,7 @@ test('--auto-run=false skips the lookup and the first check for that run, and st
   await vi.waitFor(async () => {
     const status = done(await pc.json('status', '--deal', '2'));
     expect(status.deal.stage).toBe('ready');
-    expect(status.autoRun).toMatchObject({ state: 'declined' });
+    expect(status.autoRun, JSON.stringify(status.indexing)).toMatchObject({ state: 'declined' });
   }, proofWait('the second deal to be indexed'));
   const usage = done(await pc.json('usage', '--deal', '2'));
   expect(usage.entries.map((entry: { run: string }) => entry.run)).not.toContain('keyinfo');

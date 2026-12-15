@@ -11,7 +11,9 @@
 import { noted } from '../ports/errorNotes';
 import { control } from '../control';
 import { failureText, type Failure } from '../domain/result';
-import { editRecord, onAutoRunOwed, owedDeals, readRecord, settleOwed, type AutoRunWaiting } from './autoRun';
+import {
+  clearDeclined, editRecord, onAutoRunOwed, owedDeals, readRecord, settleOwed, type AutoRunWaiting,
+} from './autoRun';
 import { CheckNewDocuments } from './actions/checkNewDocuments';
 import { knownEmpty, startLookup } from './actions/lookUpKeyInformation';
 import { readChecklistRows } from './actions/checklistStanding';
@@ -30,7 +32,8 @@ export function watchAutoRun(store: Store): () => void {
   const start = (state: { boot: { stage: string } }) => {
     if (started || state.boot.stage !== 'ready') return;
     started = true;
-    queueMicrotask(() => owedDeals(store).forEach(pay));
+    // a payment that rested is tried again by a new host
+    queueMicrotask(() => owedDeals(store).forEach((dealId) => { restAgain(store, dealId); pay(dealId); }));
   };
   const off = store.subscribe(start);
   start(store.get());
@@ -66,8 +69,11 @@ async function payUntilSettled(store: Store, dealId: string): Promise<void> {
   for (;;) {
     const deal = store.get().deals[dealId];
     if (store.quiescing || !deal || deal.stage !== 'ready' || deal.group === 'closed') return;
+    const owed = readRecord(store, dealId);
+    if (owed.owed !== 'now' || owed.attempts > control.limits.aiRetries) return;
+    // the payer's own bookkeeping comes before the seq it settles against, so it never makes the settle fail
+    clearDeclined(store, dealId);
     const record = readRecord(store, dealId);
-    if (record.owed !== 'now' || record.attempts > control.limits.aiRetries) return;
     const hold = await payOnce(store, dealId);
     if (hold) return holdRecord(store, dealId, hold);
     if (settleOwed(store, dealId, record.seq)) return;
@@ -114,6 +120,12 @@ function failedHold(failure: Failure): Hold {
   }
   const away = failure.kind === 'unreachable' || (failure.kind === 'rejected' && failure.reason === 'signedOut');
   return { error: failureText(failure), counts: !away };
+}
+
+/** a new host starts the attempts over, so a deal that rested is paid again */
+function restAgain(store: Store, dealId: string): void {
+  if (readRecord(store, dealId).attempts === 0) return;
+  editRecord(store, dealId, (record) => ({ ...record, attempts: 0 }));
 }
 
 function holdRecord(store: Store, dealId: string, hold: Hold): void {

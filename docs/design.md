@@ -215,7 +215,7 @@ retries are used up), `waiting` (`checklist` or `documents`) or `declined`; it i
 - The lookup runs once per deal (`keyInfoAt`); a failed lookup, or a lookup that read no document from a room that
   has some, keeps the check from running. A deal with no documents or no checklist waits.
 - A failed step is tried again at the next round, up to `limits.aiRetries` more times, then rests until the next
-  run that finds documents. A service that cannot be reached, a missing sign-in and a check already running do not
+  run that finds documents or the host starts again. A service that cannot be reached, a missing sign-in and a check already running do not
   count as tries.
 - `check new` runs the first pass by itself: it checks the new and changed documents against the checklist and the
   findings without judging every item again. `check` still checks everything.

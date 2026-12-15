@@ -81,6 +81,23 @@ describe('what a folder look owes', () => {
     expect(readRecord(made.store, made.dealId).owed).toBe('quiet');
   });
 
+  it('a declined scan stays declined when a second command joins its look', async () => {
+    const slow: Freshen = async () => { await new Promise((r) => setTimeout(r, 20)); return ok('running' as const); };
+    const made = await readyDeal(slow);
+    const first = freshen(made.store, made.dealId, { byCommand: true, declined: true });
+    const second = freshen(made.store, made.dealId, { byCommand: true });
+    await Promise.all([first, second]);
+    expect(readRecord(made.store, made.dealId)).toMatchObject({ owed: false, declinedAt: expect.any(String) });
+  });
+
+  it('a declined scan of an unchanged room does not make an earlier quiet find payable', async () => {
+    const made = await readyDeal(running);
+    await freshen(made.store, made.dealId);
+    made.store.services.docs = { ...made.store.services.docs, freshen: same };
+    await freshen(made.store, made.dealId, { byCommand: true, declined: true });
+    expect(readRecord(made.store, made.dealId).owed).toBe('quiet');
+  });
+
   it('a look made for a check owes nothing, since the check covers the documents', async () => {
     const made = await readyDeal(running);
     await freshen(made.store, made.dealId, { byCheck: true });

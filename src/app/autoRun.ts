@@ -121,7 +121,7 @@ export function clearDeclined(store: AutoRunHost, dealId: string): void {
   editRecord(store, dealId, (record) => ({ ...record, declinedAt: undefined }));
 }
 
-/** The deals of this PC that owe a follow-up. A record of a deal that is gone is dropped. */
+/** The deals of this PC that owe a follow-up. A record of a deal that is gone is ignored. */
 export function owedDeals(store: AutoRunHost): string[] {
   return Object.keys(store.get().deals).filter((dealId) => readRecord(store, dealId).owed !== false);
 }
