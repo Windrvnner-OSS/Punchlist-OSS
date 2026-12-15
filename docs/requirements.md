@@ -118,6 +118,7 @@ server.
   - A Responses reply with `incomplete_details.reason` `max_output_tokens`, or a Chat Completions reply with reason
     `length`, counts as cut off. Any other incomplete reason, and the statuses `queued`, `in_progress` and `cancelled`,
     fail with the status or reason named. A failed response keeps its `error.code`.
+  - A failed HTTP call keeps the whole body the provider sent as the error's cause (Azure's `innererror` included).
   - A refusal, `content_filter`, or an Azure prompt-filter 400 with code `content_filter` counts as a decline. The
     error names the reason (`incomplete: content_filter` or `finish_reason`), the refusal text and the choice's
     `content_filter_results`; a reply with no choice keeps `prompt_filter_results`. A cut-off names its reason.
@@ -415,7 +416,8 @@ The gateway uses the OpenAI-compatible connector.
   - The app sends `limits.outputTokens`, or the model's own `max_tokens` from `/v2/models` when that is smaller.
     North's model list gives `max_tokens` as the model's maximum output tokens.
   - A reply ending with `finish_reason: MAX_TOKENS` counts as cut off. The error names `MAX_TOKENS` and keeps the
-    reply's `error` (code, message and context).
+    reply's `error` (code, message and context). A failed HTTP call keeps the body's `error_type`, `request_id`,
+    `trace_id` and `details` in its message.
   - North's My files has a 100MB limit across all files. A file can be up to 50 MB, subject to the organization's
     configured limit. Administrators set total storage and file count per user.
   - Set the app's per-file guard with [`limits.fileMB`](../src/control.ts) (default 50 MiB).
