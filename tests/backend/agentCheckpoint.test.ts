@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { buildCheckpoint, modelSummary } from '../../src/backend/agentCheckpoint';
 import { RunLedger } from '../../src/backend/agentLedger';
 import { AgentRun } from '../../src/backend/agentRun';
@@ -188,4 +188,29 @@ test('summarizes a chat that fit on the first turn once a later read leaves it n
   const big: Turn = { ...turn, full: () => 'c'.repeat(150_000 * 3) };
   await conversation.fit(big, '');
   expect(asked).toBeGreaterThan(0);
+});
+
+describe.each([
+  ['the last exchange is the oversized one', ['small?', 'ok', 'big', 'big']],
+  ['one message is oversized', ['big']],
+])('a chat where %s', (_name, shape) => {
+  it('is summarized whole, with the checkpoint kept up to the question', async () => {
+    const kit = {
+      inputLimit: () => 60_000,
+      serverCompaction: true,
+      models: async () => ({ fast: 'fast' }),
+      askJson: async () => ({ summary: 'Earlier chat.' }),
+      records: () => [],
+    } as unknown as AgentKit;
+    const huge = 'Clause detail about the facility. '.repeat(5_000);
+    const chat = shape.map((text, i) => ({
+      role: i % 2 ? ('ai' as const) : ('me' as const), text: text === 'big' ? huge : text, id: `m${i}`,
+    }));
+    const { run, turn } = compactionRun(kit, 0);
+    Object.assign(run.question, { earlier: chat, asked: 'now' });
+    const conversation = new KeptConversation(run, () => 60_000);
+    await conversation.fit(turn, '');
+    expect(conversation.checkpoint()?.upTo).toBe('now');
+    expect(conversation.checkpoint()?.text).toContain('Earlier chat.');
+  });
 });
