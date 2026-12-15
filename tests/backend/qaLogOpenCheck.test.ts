@@ -10,9 +10,10 @@ import { excelOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
 import { archiveOf, sha256 } from '../../src/backend/qaLogFolder';
 import { logCopyReceipt, publishRecovery, workingId } from '../../src/backend/qaLogReceipts';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { CSV_SHEET, type Sheet } from '../../src/domain/sheets';
+import { CSV_SHEET } from '../../src/domain/sheets';
 import { shareWithoutFileIdentity } from './qaLogNoFileIdentity';
 import { scaleWorkbook } from './qaLogScaleWorkbook';
+import { content, STEPS, stubConverter } from './qaLogStubConverter';
 
 let root: string;
 let folder: string;
@@ -42,46 +43,8 @@ const lockOptions = (): EditLockOptions => ({
   profile: 'file:///profile-a',
 });
 const LOG = 'Log.xlsx';
-const HEADER = ['No', 'Question', 'Answer'];
-const BEFORE: Sheet['grid'] = [HEADER, ['1', 'Who?', '']];
-const AFTER: Sheet['grid'] = [HEADER, ['1', 'Who?', 'Me']];
-const STEPS = [{ kind: 'cell' as const, row: 1, col: 2, value: 'Me' }];
 const sidecars = (names: string[]) => names.filter((name) => name.startsWith('~$') || name.startsWith('.~lock.'));
 const here = () => sidecars(fs.readdirSync(folder)).sort();
-
-/**
- * A converter that reads and edits no real workbook: the file named out* shows the edited cells. An .xls is
- * converted to a one-row workbook on the sheet "Log", which the direct Excel editor then edits.
- */
-function stubConverter(during: () => Promise<void> | void = () => undefined, csv = false) {
-  const calls = { edit: 0, sheets: 0, workbook: 0, previewWorkbook: 0 };
-  const convert = Object.assign(() => Promise.reject(new Error('no pages')), {
-    id: 'stub',
-    async sheets(file: string): Promise<Sheet[]> {
-      calls.sheets++;
-      const grid = path.basename(file).startsWith('out') ? AFTER : BEFORE;
-      return [{ name: csv ? CSV_SHEET : 'Log', grid }];
-    },
-    async edit() {
-      calls.edit++;
-      await during();
-      return new Uint8Array(Buffer.from('edited workbook'));
-    },
-    async workbook() {
-      calls.workbook++;
-      await during();
-      return new Uint8Array(Buffer.from('new workbook'));
-    },
-    async previewWorkbook() {
-      calls.previewWorkbook++;
-      await during();
-      return scaleWorkbook(1);
-    },
-  }) as unknown as Converter;
-  return { calls, convert };
-}
-
-const content = (file: string) => (file.endsWith('.csv') ? 'No,Question,Answer\r\n1,Who?,\r\n' : 'original workbook');
 
 function logIn(file = LOG) {
   fs.writeFileSync(path.join(folder, file), content(file));
