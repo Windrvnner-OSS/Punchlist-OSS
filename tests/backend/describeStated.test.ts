@@ -51,7 +51,7 @@ it('keeps a stated version and date with page and quote from the description rep
   expect(recs.d1[0]).toMatchObject({ summary, keywords, stated: { version, date } });
   expect(describeCalls[0].prompt).toContain('"version"');
   expect(describeCalls[0].prompt).toContain('"date"');
-  expect(describeCalls[0].prompt).toMatch(/defined abbreviations and their expanded forms/);
+  expect(describeCalls[0].prompt).not.toMatch(/defined abbreviations|words people use for the same things/);
 
   const root = tmp();
   keepLines(root, recs.d1.map((record) => ({
@@ -91,7 +91,7 @@ it('does the same through the batched description path', async () => {
   const shape = prompt?.split('Reply as JSON').at(-1);
   expect(shape).toContain('"version"');
   expect(shape).toContain('"date"');
-  expect(prompt).toMatch(/defined abbreviations and their expanded forms/);
+  expect(prompt).not.toMatch(/defined abbreviations|words people use for the same things/);
 });
 
 it('makes no extra model call for a document that is read anyway', async () => {
