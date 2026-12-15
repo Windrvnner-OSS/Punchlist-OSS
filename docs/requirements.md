@@ -458,6 +458,8 @@ limit while that file is put back.
 | `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure, Vertex AI and North single sign-on. |
 | `signIn.clientSecret` | The client secret issued with the Vertex AI Desktop client; sent only when set. |
+| `models.fastEffort`, `models.standardEffort`, `models.thoroughEffort` | The reasoning effort for each tier's model, like `low`, `medium` or `high`, as the service names it. Blank sends none. Sent by direct Claude, Bedrock and Vertex AI (`output_config.effort`) and by OpenAI-compatible servers, a gateway, Azure OpenAI and a ChatGPT account (`reasoning.effort`; `reasoning_effort` on chat completions). North has `north.thinking` and `north.thinkingTokenBudget` instead. |
+| `north.thinking`, `north.thinkingTokenBudget` | North's Chat request `thinking`: `'enabled'` or `'disabled'`, and the most tokens the model may spend thinking. Blank and 0 send none. |
 | `models.toolCalls` | How the chat agent calls its tools: `'native'` (the default) or `'inline'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers `model` offers. At least one must be on. |
 | `limits.modelAtOnce` | Separate caps on concurrent model jobs and provider calls (default 4 each). Busy replies reduce both caps. |

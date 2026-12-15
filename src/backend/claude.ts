@@ -27,6 +27,7 @@ import {
 } from './requestRetry';
 import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
+import { type TierEfforts, withEffort } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 import {
@@ -39,6 +40,8 @@ interface ClaudeOptions {
   key: string | SignInToken;
   /** the caller-supplied model for each tier */
   models: { fast: string; standard: string; thorough: string };
+  /** the reasoning effort for each tier's model (`output_config.effort`); blank sends none */
+  efforts?: TierEfforts;
   /** who whoami() names; without it whoami() fails and the PC's signed-in user is used (src/backend/session.ts) */
   who?: string;
   /** stop with an error after this many calls to complete(), as a guard on spend in tests */
@@ -361,7 +364,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     if (o.transport) {
       return o.transport.messages(compaction ? { ...body, anthropic_beta: compaction.betas } as typeof body : body);
     }
-    return streamed(body, compaction?.betas);
+    // the direct service sends the model's set effort in the documented field; a cloud transport sends none
+    return streamed(withEffort(body, o, 'claude'), compaction?.betas);
   };
   const documents = (files?: string[]) => o.transport?.parts(files)
     ?? (files ?? []).map((id) => ({

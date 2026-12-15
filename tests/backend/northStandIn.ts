@@ -33,7 +33,16 @@ export interface StandInFile {
   looks: number;
   failed?: string;
 }
-export interface ChatBody { model?: string; messages?: { role: string; content: unknown; tool_call_id?: string }[]; file_ids?: string[]; conversation?: { id: string }; stream?: unknown; agent?: unknown; tools?: unknown }
+export interface ChatBody {
+  model?: string;
+  messages?: { role: string; content: unknown; tool_call_id?: string }[];
+  file_ids?: string[];
+  conversation?: { id: string };
+  stream?: unknown;
+  agent?: unknown;
+  tools?: unknown;
+  thinking?: unknown;
+}
 /** the next call to `path` (a prefix, like "/v1/chat") fails: an HTTP error in North's shape, or a dropped connection */
 export interface Fault {
   path: string;
