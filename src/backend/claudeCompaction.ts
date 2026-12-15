@@ -64,7 +64,7 @@ export function compactionBlocks(content: readonly { type: string }[]): Anthropi
   return content.filter((block) => block.type === 'compaction') as unknown as Anthropic.ContentBlockParam[];
 }
 
-type Iteration = { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null;
+type Iteration = { type?: string; input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null;
   cache_creation_input_tokens?: number | null };
 type CompactedUsage = Anthropic.Usage & { iterations?: Iteration[] | null };
 
@@ -77,4 +77,15 @@ export function billedTokens(usage: CompactedUsage): TokenUse {
   const cacheWrite = sum((p) => p.cache_creation_input_tokens);
   const input = sum((p) => p.input_tokens) + cacheRead + cacheWrite;
   return { input, output: sum((p) => p.output_tokens), cacheRead, cacheWrite };
+}
+
+/**
+ * what the conversation holds after a reply: the last message iteration's input (cache reads and writes included)
+ * and output, which the API gives as the effective context size after compaction (the top-level counts add every
+ * message iteration up)
+ */
+export function heldTokens(usage: CompactedUsage): number {
+  const last = usage.iterations?.filter((part) => part.type === 'message').at(-1) ?? usage;
+  return last.input_tokens + (last.cache_read_input_tokens ?? 0) + (last.cache_creation_input_tokens ?? 0)
+    + last.output_tokens;
 }

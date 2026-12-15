@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
 import { cloudClaudeService } from '../../src/backend/cloudClaude';
-import { billedTokens, compactionFields, seededMessages } from '../../src/backend/claudeCompaction';
+import { billedTokens, compactionFields, heldTokens, seededMessages } from '../../src/backend/claudeCompaction';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { claudeTiers } from '../fixtures/claudeTiers';
 import { fakeApi } from './claudeStandIn';
@@ -217,5 +217,23 @@ describe('which Claude routes compact on the provider’s side', () => {
     expect(claudeService({ key: 'test', models: claudeTiers }).compaction).toBe('server');
     expect(cloud('bedrock').compaction).toBe('server');
     expect(cloud('vertex').compaction).toBe('server');
+  });
+});
+
+describe('heldTokens', () => {
+  it('is the last message iteration, which is the context after compaction and any earlier iterations', () => {
+    const usage = {
+      input_tokens: 90_000, output_tokens: 1_500,
+      iterations: [
+        { type: 'compaction', input_tokens: 150_000, output_tokens: 3_000 },
+        { type: 'message', input_tokens: 40_000, output_tokens: 500, cache_read_input_tokens: 10_000 },
+        { type: 'message', input_tokens: 50_000, output_tokens: 1_000, cache_creation_input_tokens: 2_000 },
+      ],
+    };
+    expect(heldTokens(usage as never)).toBe(50_000 + 2_000 + 1_000);
+  });
+
+  it('is the top-level count when the reply reports no iterations', () => {
+    expect(heldTokens({ input_tokens: 5, output_tokens: 2, cache_read_input_tokens: 1 } as never)).toBe(8);
   });
 });

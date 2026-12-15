@@ -31,7 +31,7 @@ import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream
 import { noteRequestRetry } from './requestDiagnostics';
 import { directWorkbookReader, storable } from './modelDocuments';
 import {
-  billedTokens, compactionBlocks, compactionFields, seededMessages, withCompaction, withPrompt, type Compaction,
+  billedTokens, compactionBlocks, compactionFields, heldTokens, seededMessages, withCompaction, withPrompt, type Compaction,
 } from './claudeCompaction';
 
 interface ClaudeOptions {
@@ -257,10 +257,6 @@ const oneShotRequest = (
     ],
   }],
 });
-/** every input token of a reply, cache reads and writes included (the service reports them apart) */
-const inputTokensOf = (u: Anthropic.Usage) =>
-  u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
-
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
 function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
   const reason = message.stop_reason;
@@ -379,8 +375,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     use.input += billed.input;
     use.output += billed.output;
     report?.(billed);
-    // what the conversation holds is the last iteration's size, which the top-level counts are
-    return inputTokensOf(usage) + usage.output_tokens;
+    // what the conversation holds is the last message iteration's size
+    return heldTokens(usage);
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   type Talk = { system?: string; messages: Anthropic.MessageParam[] };
