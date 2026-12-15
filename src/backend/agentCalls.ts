@@ -129,14 +129,17 @@ export async function runCalls(
     });
     results[at] = { call, text, declined: scope.declined, rerun: scope.rerun, at };
   };
+  let pulled: unknown;
   await pullParts(partsOf(calls, oneAtATime), async (part) => {
-    for (const at of part) await runOne(at);
+    // a serial part starts no further call once a run-level error has ended the run
+    for (const at of part) if (!fatal.length) await runOne(at);
   }).catch((error: unknown) => {
     if (!fatal.length) throw error;
+    pulled = error;
   });
   if (fatal.length) {
     settle(results.filter(Boolean));
-    throw firstInCallOrder(fatal);
+    throw firstInCallOrder(fatal, pulled);
   }
   const all = calls.map((call, at) => results[at] ?? { call, text: NOT_STARTED_TOOL, declined: false, at });
   settle(all);
@@ -177,9 +180,13 @@ async function textOfCall(run: AgentRun, scope: CallScope, use: () => Promise<st
   }
 }
 
-function firstInCallOrder(fatal: { at: number; error: unknown }[]): unknown {
-  const [first, ...later] = [...fatal].sort((a, b) => a.at - b.at);
-  if (later.length) noted(later.map(({ error }) => error), 'finishing a turn of tool calls');
+/**
+ * The run-level error to throw: the first in call order. `pullParts` already notes every failure but the one it
+ * throws (`pulled`), so that one is noted here when another error is thrown in its place.
+ */
+function firstInCallOrder(fatal: { at: number; error: unknown }[], pulled: unknown): unknown {
+  const [first] = [...fatal].sort((a, b) => a.at - b.at);
+  if (pulled !== first.error) noted(pulled, 'finishing a turn of tool calls');
   return first.error;
 }
 

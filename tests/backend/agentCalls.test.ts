@@ -173,6 +173,44 @@ describe('runCalls (8.T6: a call\'s own error is its result)', () => {
     }
   });
 
+  it.each([[0, 1], [1, 0]])('notes each run-level error once, with its text, when calls %i then %i fail', async (
+    first, second,
+  ) => {
+    const notes: string[] = [];
+    installErrorNotes(({ text }) => notes.push(text));
+    const gate = deferred<void>();
+    const errors = ['one could not be reached', 'two could not be reached'].map(
+      (message) => Object.assign(new Error(message), { code: 'unreachable' }),
+    );
+    const running = runCalls(runOver(), [call('a'), call('b')], async (_c, at) => {
+      if (at === second) await gate.promise;
+      if (at === first) gate.resolve();
+      throw errors[at];
+    }, nothingSerial);
+    await expect(running).rejects.toBe(errors[0]);
+    const later = notes.filter((text) => text.includes('two could not be reached'));
+    expect(later).toHaveLength(1);
+    expect(notes.filter((text) => text.startsWith('['))).toEqual([]);
+  });
+
+  it('starts no queued serial call after a sibling ends the run', async () => {
+    const gate = deferred<void>();
+    const started: number[] = [];
+    const unreachable = Object.assign(new Error('could not be reached'), { code: 'unreachable' });
+    const running = runCalls(runOver(), [call('read'), call('search'), call('read')], async (_c, at) => {
+      started.push(at);
+      if (at === 1) {
+        gate.resolve();
+        throw unreachable;
+      }
+      await gate.promise;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return `finished ${at}`;
+    }, new Set(['read']));
+    await expect(running).rejects.toBe(unreachable);
+    expect(started).toEqual([0, 1]);
+  });
+
   it('gives a call the person stopped the stopped text', async () => {
     const run = runOver();
     const results = await runCalls(run, [call('find')], async () => {
