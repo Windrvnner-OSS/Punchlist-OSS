@@ -97,10 +97,12 @@ async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert
   return { name, blob };
 }
 
-/** The body of one Chat request: the model, its reply cap, the messages, the files and conversation, tools, thinking. */
+/** The body of one Chat request: model, reply cap, messages, files, conversation, tools and thinking. */
 function chatBody(
   input: { files?: string[]; conversation?: string },
-  parts: { model: string; maxTokens: number; messages: unknown[]; tools?: unknown[]; thinking: NorthOptions['thinking'] },
+  parts: {
+    model: string; maxTokens: number; messages: unknown[]; tools?: unknown[]; thinking: NorthOptions['thinking'];
+  },
 ) {
   return {
     stream: false, model: parts.model, max_tokens: parts.maxTokens, messages: parts.messages,
