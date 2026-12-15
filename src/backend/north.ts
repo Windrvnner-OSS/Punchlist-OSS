@@ -37,7 +37,8 @@ import { conversationMissing, dropOneOffConversation, type ConversationCalls } f
 import { classify, ModelError } from './modelError';
 import { cutOff, limitsOf } from './limits';
 import {
-  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, refusedCredential,
+  confirmFileDeletion, credentialRefused, permissionDenied, readDiagnosticText, readJsonBody, readTextUntilAborted,
+  refusedCredential,
   requestAborted,
   RETRY_AFTER_MAX_MS, retryAfterMs, retryDelayMs, retryDroppedRequest, retryFirstMs, retrying,
   unreachableError, unreadBody,
@@ -247,7 +248,7 @@ export function northService(o: NorthOptions): NorthService {
       let raw: string | undefined;
       try {
         reply = await fetch(base + path, init);
-        if (reply.ok) raw = await reply.text();
+        if (reply.ok) raw = await readTextUntilAborted(reply, init.signal);
       } catch (error) {
         const ended = cutIfStopped(unreachable(error), init.signal);
         if (retriesDrop(error, init, inference, reply !== undefined)) {

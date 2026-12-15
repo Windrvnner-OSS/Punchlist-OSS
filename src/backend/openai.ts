@@ -104,7 +104,7 @@ function readOpenAiText(
   response: Response, signal: AbortSignal, mayRetry: boolean, vetoed: boolean,
 ): Promise<string> {
   if (mayRetry) return readDiagnosticText(response, signal);
-  return readTextKeepingDenial(response).catch((error: unknown) => {
+  return readTextKeepingDenial(response, signal).catch((error: unknown) => {
     if (response.ok || !vetoed) throw error;
     return unreadBody(error);
   });

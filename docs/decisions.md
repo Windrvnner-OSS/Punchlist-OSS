@@ -801,6 +801,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (at most a minute, else 2 seconds). After 25 clean runs the limits rise by one, at most once a minute. (#1996)
 - Decision: `debug.callLog` (on by default) keeps one local entry per logical model call, including queue wait,
   attempts, token counts, exact errors and failed or rejected replies. `calls` filters by run, step and item. (#1996)
+- Decision: A connector reads a successful reply's body only until the call's deadline (`timings.modelCall`). A reply
+  still streaming then is cancelled and counts as the service not reached, whether or not the stream reacts to the
+  abort.
 - Decision: The numbered call log drops its oldest files at `debug.callLogBytes` (20 MB). A newest entry that alone
   exceeds the cap is kept whole. (#1996)
 - Decision: The usage log (`debug.usageLogBytes`, 20 MB, numbered files) and the file fingerprint cache
