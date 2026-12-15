@@ -136,6 +136,7 @@ export function withJoinedShared(input: CompleteInput, recordPromptChars?: (char
  */
 export interface ConverseInput {
   model: string;
+  schema?: ReplySchema;
   system?: string;
   prompt: string;
   files?: string[];
