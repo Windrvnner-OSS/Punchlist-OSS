@@ -121,6 +121,7 @@ it('sends all windows across configured acknowledgments', async () => {
   const search: MeaningSearch = {
     needs: async () => true,
     missing: async (_deal: string, docIds: readonly string[]) => [...docIds],
+    adopt: async () => [],
     put: async (_dealId, _docId, windows) => {
       for await (const batch of windows) {
         batches.push(batch);
@@ -133,11 +134,12 @@ it('sends all windows across configured acknowledgments', async () => {
     cover: unused,
     rank: unused,
     scoreCandidatePairs: unused,
+    endPass: async () => undefined,
     endIngestion: unused,
     close: unused,
   };
   const inputs = ['Credit agreement', 'Lease schedule', 'Board minutes', 'Insurance binder', 'Site permits'];
-  const ingest = ingestMeaning(search, 'deal', 'doc', windowsFromUnits(inputs));
+  const ingest = ingestMeaning(search, 'deal', 'doc', windowsFromUnits(inputs), 1);
   try {
     await first.promise;
     expect(batches).toEqual([inputs.slice(0, 2)]);

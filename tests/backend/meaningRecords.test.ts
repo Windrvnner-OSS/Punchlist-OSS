@@ -114,12 +114,14 @@ test('keeps the ranking failure as the cause when records cannot be ranked', asy
   const search: MeaningSearch = {
     needs: async () => false,
     missing: async () => [],
+    adopt: async () => [],
     put: async () => undefined,
     cover: async () => undefined,
     async scoreCandidatePairs() {
       throw new Error('Unexpected meaning pair scoring');
     },
     rank: async () => ({ result: { ok: false, error: refusal }, status: null }),
+    endPass: async () => undefined,
     endIngestion: async () => undefined,
     close: async () => undefined,
   };

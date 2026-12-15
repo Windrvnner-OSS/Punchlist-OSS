@@ -5,14 +5,15 @@ import type { DocRecord } from '../../src/backend/documents';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { CitationModel as StandInService } from './citationModel';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { countPages, wordIndex } from '../../src/backend/wordIndex';
+import { countPages } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import { Mem, memRepo } from '../adapters/memRepo';
 
 export const RANKING_DEAL = 'd1';
 export const RANKING_ROOM = '/fixtures/VDR';
 
 export function rankingKit(meaning?: MeaningSearch) {
-  const index = wordIndex(new Mem());
+  const index = testWordIndex(new Mem());
   const rooms = new Map<string, DocRecord[]>();
   const docs: AiDocs = withEvidenceDocs({
     wordIndex: index,

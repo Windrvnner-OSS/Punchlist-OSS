@@ -4,9 +4,15 @@ import { sha256 } from '../domain/sha256';
 import { noted } from '../ports/errorNotes';
 import { ingestMeaningFrame, windowsFromUnits } from './meaningIngest';
 import { orderMeaning } from './meaningRanking';
-import { serialQueue, type MeaningSearch } from './meaningSearch';
+import { nextMeaningPass, serialQueue, type MeaningSearch } from './meaningSearch';
 
-export type RecordKind = 'qa' | 'findings' | 'asked';
+const RECORD_KINDS = ['qa', 'findings', 'asked'] as const;
+const RECORD_SCOPE_MARKER = '-records-';
+export type RecordKind = typeof RECORD_KINDS[number];
+
+export function isRecordScope(dealId: string): boolean {
+  return RECORD_KINDS.some((kind) => dealId.endsWith(`${RECORD_SCOPE_MARKER}${kind}`));
+}
 type MeaningRecord = { id: string; text: string };
 export type RecordScores = ReadonlyMap<string, number>;
 type Scope = { queue: ReturnType<typeof serialQueue>; indexed?: ReadonlySet<string> };
@@ -15,7 +21,7 @@ type Scope = { queue: ReturnType<typeof serialQueue>; indexed?: ReadonlySet<stri
 export function meaningRecords(search: MeaningSearch) {
   const scopes = new Map<string, Scope>();
   return (dealId: string, kind: RecordKind, query: string, records: readonly MeaningRecord[]) => {
-    const name = `${dealId}-records-${kind}`;
+    const name = `${dealId}${RECORD_SCOPE_MARKER}${kind}`;
     const scope = scopes.get(name) ?? { queue: serialQueue() };
     scopes.set(name, scope);
     return scope.queue(() => rankRecordsInScope(search, scope, name, query, records, kind === 'asked'));
@@ -57,15 +63,28 @@ async function coverRecords(
   search: MeaningSearch, scope: Scope, name: string,
   frames: readonly { frame: string; text: string }[], ids: readonly string[],
 ): Promise<void> {
+  const pass = nextMeaningPass();
+  try {
+    const unreadableIds = await ingestRecords(search, name, frames, pass);
+    if (unreadableIds === undefined) return;
+    await search.cover(name, { docIds: ids, completeListing: true, unreadableIds }, pass);
+    if (!unreadableIds.length) scope.indexed = new Set(ids);
+  } finally {
+    await search.endPass(pass);
+  }
+}
+
+async function ingestRecords(
+  search: MeaningSearch, name: string, frames: readonly { frame: string; text: string }[], pass: number,
+): Promise<string[] | undefined> {
   const unreadableIds: string[] = [];
   for (const { frame, text } of frames) {
-    const outcome = await ingestMeaningFrame(search, name, frame, windowsFromUnits([text]));
+    const outcome = await ingestMeaningFrame(search, name, frame, windowsFromUnits([text]), pass);
     // A missing optional model says nothing about record readability (#2163).
     if (outcome === 'missingModel') return;
     if (outcome === 'failed') unreadableIds.push(frame);
   }
-  await search.cover(name, { docIds: ids, completeListing: true, unreadableIds });
-  if (!unreadableIds.length) scope.indexed = new Set(ids);
+  return unreadableIds;
 }
 
 /** A missing optional replacement must not block keyword search of the complete question pool (#2163). */

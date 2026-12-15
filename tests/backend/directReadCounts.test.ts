@@ -2,7 +2,7 @@
 import { slidePart, relsPart } from './fixtures/officeParts';
 import { expect, it } from 'vitest';
 import { readDirect, type DirectRead } from '../../src/backend/directRead';
-import { wordIndex } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { put, tmp } from './docsKit';
 import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
@@ -10,7 +10,7 @@ import { deckWithComments, deckWithNotes, wordWithComments, zipOf } from './fixt
 function directReadFixture(name: string, bytes: Uint8Array, search: string, pages?: number) {
   const dir = tmp();
   const file = put(dir, name, bytes);
-  const index = wordIndex(nodeFolder(dir));
+  const index = testWordIndex(nodeFolder(dir));
   const read: DirectRead = { textUnread: false, pages };
   readDirect(index, 'deal', 'doc', name, file, read);
   const score = index.score('deal', new Set([search]), [{ docId: 'doc', named: new Set<string>() }]).get('doc');

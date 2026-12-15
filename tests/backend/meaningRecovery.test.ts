@@ -25,11 +25,11 @@ it('publishes a replacement with unreadable documents still pending', async () =
   const replacement = start('small');
   await replacement.put(dealId, ids[0], passages());
   const coverage = { docIds: ids, unreadableIds: [ids[1]], completeListing: true };
-  await replacement.cover(dealId, coverage);
+  await replacement.cover(dealId, coverage, 1);
   expect((await replacement.rank(dealId, 'Loan maturity', ids)).status).toEqual({
     serving: 'small', indexed: 1, total: 2, unembedded: 1,
   });
-  expect(await replacement.needs(dealId, ids[1])).toBe(true);
+  expect(await replacement.needs(dealId, ids[1], 1)).toBe(true);
 });
 
 it('retires a partial alternate index after the requested model finishes', async () => {
@@ -46,7 +46,7 @@ it('stops requesting extraction after the requested model is found missing', asy
   encoder.encode.mockRejectedValue(Object.assign(new Error('Missing weights'), { code: 'missingModel' }));
   await expect(index.put(dealId, ids[0], passages())).rejects.toThrow('Missing weights');
   await index.endIngestion();
-  expect(await index.needs(dealId, ids[1])).toBe(false);
+  expect(await index.needs(dealId, ids[1], 1)).toBe(false);
   expect((await index.rank(dealId, 'Loan maturity', ids)).result).toMatchObject({
     ok: false, error: { message: 'Missing weights' },
   });
@@ -128,7 +128,7 @@ it('recovers the latest complete generation when both files survive retirement',
   try {
     const replacement = start('small');
     for (const docId of amended) await replacement.put(dealId, docId, passages());
-    await replacement.cover(dealId, { docIds: amended, completeListing: true });
+    await replacement.cover(dealId, { docIds: amended, completeListing: true }, 1);
     await replacement.close();
   } finally {
     held.mockRestore();
@@ -166,7 +166,7 @@ it('keeps a held previous generation if the published replacement is damaged', a
   bytes[bytes.indexOf(ids[0])] = 0;
   fs.writeFileSync(replacementFile, bytes);
   const restarted = start('small');
-  expect(await restarted.needs(dealId, ids[0])).toBe(true);
+  expect(await restarted.needs(dealId, ids[0], 1)).toBe(true);
   expect(fs.existsSync(oldFile)).toBe(true);
   await fill(restarted);
   expect(fs.existsSync(oldFile)).toBe(false);
@@ -184,9 +184,9 @@ it('keeps the serving generation when every candidate document is locked and the
   const notes: ErrorNote[] = [];
   installErrorNotes((note) => notes.push(note));
   try {
-    await replacement.cover(dealId, { docIds: ids, unreadableIds: ids, completeListing: true });
+    await replacement.cover(dealId, { docIds: ids, unreadableIds: ids, completeListing: true }, 1);
     expect((await replacement.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('medium');
-    expect(await replacement.needs(dealId, ids[0])).toBe(false);
+    expect(await replacement.needs(dealId, ids[0], 1)).toBe(false);
     expect(notes).toEqual([expect.objectContaining({ text: 'Small model files are missing' })]);
   } finally {
     installErrorNotes(undefined);
@@ -208,7 +208,7 @@ it('recovers and retires the older model after compacting a serving generation',
   try {
     const replacement = start('small');
     await fill(replacement);
-    await replacement.cover(dealId, { docIds: [ids[0], 'new-doc'], completeListing: true });
+    await replacement.cover(dealId, { docIds: [ids[0], 'new-doc'], completeListing: true }, 1);
     await replacement.close();
   } finally {
     held.mockRestore();
@@ -232,16 +232,16 @@ it.each(['medium', 'small'] as const)('keeps the serving file on an empty listin
   const before = fs.statSync(file).size;
 
   const index = start(model);
-  await index.cover(dealId, { docIds: [], completeListing: true });
+  await index.cover(dealId, { docIds: [], completeListing: true }, 1);
   expect(fs.statSync(file).size).toBe(before);
   expect((await index.rank(dealId, 'Loan maturity', ids)).status).toMatchObject({
     serving: 'medium', unembedded: 0,
   });
 
-  await index.cover(dealId, { docIds: [ids[0]], completeListing: false });
+  await index.cover(dealId, { docIds: [ids[0]], completeListing: false }, 1);
   expect(fs.statSync(file).size).toBe(before);
   if (model === 'small') await index.put(dealId, ids[0], passages());
-  await index.cover(dealId, { docIds: [ids[0]], completeListing: true });
+  await index.cover(dealId, { docIds: [ids[0]], completeListing: true }, 1);
   expect((await index.rank(dealId, 'Loan maturity', ids)).result).toEqual({
     ok: true, value: new Map([[ids[0], 1]]),
   });

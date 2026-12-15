@@ -199,7 +199,7 @@ async function startBackend(o: BackendStart) {
         ...(machine.owner ? { machine: () => machine.owner } : {}),
         ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
         ...hostModelOptions(holder, convert, hostService(holder, convert, real, calls)),
-        meaning: hostMeaning(localPath),
+        meaning: hostMeaning(localPath, control.search, undefined, undefined, sharedPath),
         convert,
       };
     },

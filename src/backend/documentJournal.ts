@@ -1,22 +1,24 @@
 import { compareLines, journalOrder } from './journalOrder';
 /** Shared document sightings, folder reads, and descriptions, replayed in the same order on each PC. */
 import path from 'node:path';
-import { ZodError } from 'zod';
 import {
-  familyKey, parseFamilyLine, type FamilyLine, type FamilyObservation, type FamilyOutcome, type SharedFamilyScore,
+  familyKey, parseFamilyLine, type FamilyObservation, type FamilyOutcome, type SharedFamilyScore,
 } from './familyJournal';
+import { parseWordLine, wordFilesOf, type WordLine, type WordObservation } from './wordJournal';
 import { candidatePairKey } from './meaningSearch';
-import { createHash } from 'node:crypto';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
 import type { Folder } from './logRepository';
-import { appendOwn, dealFilePattern, dealFiles, forgetCompared, healOwn, terminatedLines } from './ownFile';
+import { appendOwn, dealFiles, forgetCompared, healOwn } from './ownFile';
+import {
+  markOf, marksOf, matchesMarks, readJournalFile, readLines, sameMark,
+  type JournalSnapshot, type Mark, type MeasuredFolder, type ReplayLine,
+} from './documentJournalLines';
 import { copyPlace, takeDescription, takeSend, takeTimes } from './placeTimes';
 import { ULID } from '../domain/model';
 import { sha256 } from '../domain/sha256';
-import { expected } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import { punchlistJournal } from './punchlistFolderFault';
-import { sameJournalIdentity, sameJournalMetadata, type JournalCursor } from './journalFolder';
+import type { JournalCursor } from './journalFolder';
 
 interface SightedPlace extends DocPlace {
   by: Set<string>;
@@ -47,6 +49,7 @@ export interface Journal {
   shuts: Shuts;
   lastOrder: number;
   lastFamilyOrder: number;
+  words: Map<string, WordLine>;
   familyOutcomes: Map<string, Map<string, FamilyOutcome>>;
   familyScores: Map<string, SharedFamilyScore>;
   familyScoreModels: Map<string, Map<string, number>>;
@@ -58,6 +61,7 @@ export interface Journal {
 type Observation = Omit<DocLine, 'v' | 'pc' | 'at' | 'order'>;
 type JournalOptions = Pick<DocumentsOptions, 'shared' | 'local' | 'installId'> & {
   clock: () => string;
+  isPurgedDeal?: (dealId: string) => boolean;
 };
 
 export const placeKey = (folder: string, rel: string) => `${folder}\u0000${rel}`;
@@ -177,108 +181,20 @@ function applyObservation(journal: Journal, line: DocLine) {
   journal.docs.set(line.docId, record);
 }
 
-type FileKind = 'docs' | 'families';
-type ReplayLine = { kind: 'docs'; line: DocLine } | { kind: 'families'; line: FamilyLine };
-type OwnFile = { complete: boolean; hash: ReturnType<typeof createHash>; pending: ReplayLine[] };
-
-function readLines(
-  shared: Pick<Folder, 'read'>, names: string[], dealId: string, ownNames: string[], alreadyNoted: Set<string>,
-) {
-  const seen: LineReplay = {
-    lines: [], rejected: new Set(), valid: new Set(), invalid: new Map(), alreadyNoted,
-  };
-  const patterns = { docs: dealFilePattern('docs', dealId), families: dealFilePattern('families', dealId) };
-  const own = new Map(ownNames.map((name): [string, OwnFile] =>
-    [name, { complete: true, hash: createHash('sha256'), pending: [] }]));
-  for (const name of names) {
-    const kind = name.startsWith('families-') ? 'families' : 'docs';
-    const source = kind + ':' + (patterns[kind].exec(name)?.[1] ?? name);
-    const text = shared.read(name) ?? '';
-    const file = own.get(name);
-    if (file) {
-      file.complete = !text || text.endsWith('\n');
-      file.hash.update(text);
-    }
-    readFileLines(text, name, source, seen, kind);
-  }
-  const lines = seen.lines.sort((first, second) => compareLines(first.line, second.line));
-  return { lines, rejected: seen.rejected, own };
-}
-
-type LineReplay = {
-  lines: ReplayLine[];
-  rejected: Set<string>;
-  valid: Set<string>;
-  invalid: Map<string, { error: unknown }>;
-  alreadyNoted: Set<string>;
-};
-
-function readFileLines(text: string, name: string, source: string, seen: LineReplay, kind: FileKind) {
-  const occurrences = new Map<string, number>();
-  let offset = 0;
-  for (const raw of terminatedLines(text)) {
-    const position = { raw, name, source, offset };
-    offset += Buffer.byteLength(raw) + 1;
-    // A valid line and its sync-conflict copy count as one observation.
-    const key = kind + ':' + raw;
-    if (!raw || seen.valid.has(key)) continue;
-    const invalid = seen.invalid.get(key);
-    if (invalid) {
-      noteRejectedLine(position, invalid.error, occurrences, seen.rejected, seen.alreadyNoted);
-      continue;
-    }
-    try {
-      seen.lines.push(readLine(raw, kind));
-      seen.valid.add(key);
-    } catch (error) {
-      seen.invalid.set(key, { error });
-      noteRejectedLine(position, error, occurrences, seen.rejected, seen.alreadyNoted);
-    }
-  }
-}
-
-class InvalidObservation extends Error {}
-
-function readLine(raw: string, kind: FileKind): ReplayLine {
-  const line = JSON.parse(raw) as DocLine;
-  if (line?.v !== 1) {
-    const version = line?.v;
-    const described = typeof version === 'object' && version !== null ? 'non-scalar value' : String(version);
-    throw new InvalidObservation(`Unsupported document journal version: ${described}`);
-  }
-  if (kind === 'families') return { kind, line: parseFamilyLine(line) };
-  if (typeof line.docId !== 'string') throw new InvalidObservation('The document observation has no text docId');
-  if (typeof line.at !== 'string') throw new InvalidObservation('The document observation has no text at field');
-  return { kind, line };
-}
-
-/** The nth occurrence of identical corrupt bytes in a sync copy is the same rejection, not an extra one. */
-function noteRejectedLine(
-  { raw, name, source, offset }: { raw: string; name: string; source: string; offset: number },
-  error: unknown, occurrences: Map<string, number>, rejected: Set<string>, alreadyNoted: Set<string>,
-): void {
-  const occurrence = (occurrences.get(raw) ?? 0) + 1;
-  occurrences.set(raw, occurrence);
-  const key = `${source}:${sha256(Buffer.from(raw))}:${occurrence}`;
-  if (rejected.has(key) || alreadyNoted.has(key)) {
-    expected(error, SyntaxError, InvalidObservation, ZodError);
-  } else {
-    noted(error, `reading a document observation in ${name} at offset ${offset}`);
-  }
-  rejected.add(key);
-}
-
 function replay(
-  shared: Pick<Folder, 'read'>, files: string[], dealId: string, ownNames: string[], rejected: Set<string>,
-) {
-  const { lines, own, rejected: current } = readLines(shared, files, dealId, ownNames, rejected);
+  shared: Pick<Folder, 'read'>, { files, marks }: JournalSnapshot, dealId: string,
+  ownNames: string[], previous: JournalCache | undefined,
+): JournalCache {
+  const { lines, ...result } = readLines(
+    shared, files, dealId, ownNames, previous?.rejected ?? new Set(), marks, previous?.completeReads,
+  );
   const journal: Journal = {
     docs: new Map(), sight: new Map(), reads: new Map(), shuts: new Map(), lastOrder: -Infinity,
-    rejectedLines: current.size, lastFamilyOrder: -Infinity, applied: 0,
-    familyOutcomes: new Map(), familyScores: new Map(), familyScoreModels: new Map(),
+    rejectedLines: result.rejected.size, lastFamilyOrder: -Infinity, applied: 0,
+    familyOutcomes: new Map(), familyScores: new Map(), familyScoreModels: new Map(), words: new Map(),
   };
   for (const entry of lines) applyReplayLine(journal, entry);
-  return { journal, rejected: current, own };
+  return { journal, ...result, marks };
 }
 
 function applyReplayLine(journal: Journal, entry: ReplayLine) {
@@ -286,6 +202,10 @@ function applyReplayLine(journal: Journal, entry: ReplayLine) {
   if (entry.kind === 'docs') {
     applyObservation(journal, entry.line);
     journal.lastOrder = journalOrder(entry.line);
+    return;
+  }
+  if (entry.kind === 'words') {
+    journal.words.set(entry.line.docId, entry.line);
     return;
   }
   const { line } = entry;
@@ -309,13 +229,12 @@ function applyReplayLine(journal: Journal, entry: ReplayLine) {
 
 const JOURNAL_SCOPE = new RegExp(`^docs-.+-(d_${ULID}|me_[a-f0-9]{16})(?:[- ][^/]*)?\\.jsonl$`);
 
-function knownDocumentScopes(shared: Pick<Folder, 'list' | 'size'>): Set<string> | undefined {
+function knownDocumentScopes(names: string[]): Set<string> | undefined {
   const scopes = new Set<string>();
-  for (const file of shared.list()) {
+  for (const file of names) {
     if (!file.startsWith('docs-') || !file.endsWith('.jsonl')) continue;
     const scope = JOURNAL_SCOPE.exec(file)?.[1];
-    // An unknown or unreadable scope is not proof that it lost the document.
-    if (!scope || shared.size(file) < 0) return undefined;
+    if (!scope) return undefined;
     scopes.add(scope);
   }
   return scopes;
@@ -327,42 +246,49 @@ function gatherScopeDepartures(journal: Journal, ids: readonly string[], gone: S
   }
 }
 
+type SnapshotFolder = MeasuredFolder & Pick<Folder, 'list'>;
+type JournalCache = Omit<ReturnType<typeof readLines>, 'lines'> & { journal: Journal; marks?: Map<string, Mark> };
+
+function scopeFiles(names: string[], scope: string): string[] {
+  return [...dealFiles(names, 'docs', scope), ...dealFiles(names, 'families', scope)];
+}
+
+function scopeSnapshots(shared: SnapshotFolder): Map<string, JournalSnapshot> | undefined {
+  const names = shared.list();
+  const scopes = knownDocumentScopes(names);
+  if (!scopes) return undefined;
+  return new Map([...scopes].map((scope) => [scope, marksOf(shared, scopeFiles(names, scope))]));
+}
+
+function sameScopeSnapshots(
+  before: Map<string, JournalSnapshot>, after: Map<string, JournalSnapshot> | undefined,
+): boolean {
+  return before.size === after?.size && [...before].every(([scope, source]) => {
+    const next = after.get(scope);
+    return next !== undefined && next.files.length === next.marks.size && matchesMarks(source.marks, next.marks);
+  });
+}
+
 /** Store ids are content ids and can be shared by multiple deals or Home attachments. */
 function goneFromEveryScope(
-  shared: Pick<Folder, 'list' | 'size'>, read: (dealId: string) => Journal, ids: readonly string[],
-): Set<string> {
-  const scopes = knownDocumentScopes(shared);
-  if (!scopes) return new Set();
+  shared: SnapshotFolder, read: (scope: string, source: JournalSnapshot) => JournalCache, ids: readonly string[],
+): ReadonlySet<string> {
+  const before = scopeSnapshots(shared);
+  if (!before) return new Set();
   const gone = new Set<string>();
   const standing = new Set<string>();
-  for (const scope of scopes) {
-    gatherScopeDepartures(read(scope), ids, gone, standing);
+  for (const [scope, source] of before) {
+    const replayed = read(scope, source);
+    if (!replayed.complete) return new Set();
+    gatherScopeDepartures(replayed.journal, ids, gone, standing);
   }
+  // A delivery to any scope during replay can invalidate the inferred departure (#2466).
+  if (!sameScopeSnapshots(before, scopeSnapshots(shared))) return new Set();
   for (const id of standing) gone.delete(id);
   return gone;
 }
 
-
-/** Sync can replace a file without changing its length. Reuse the folder's journal time signal (#2071). */
-function journalFileMark(shared: Pick<Folder, 'size' | 'modifiedAt'>, name: string): string {
-  const size = shared.size(name);
-  try {
-    const time = size < 0 ? undefined : shared.modifiedAt?.(name);
-    return `${size}:${time}`;
-  } catch (error) {
-    expected(error, 'ENOENT');
-    return 'missing';
-  }
-}
-
-type Mark = JournalCursor | string | null;
-type JournalCache = ReturnType<typeof replay> & { marks?: Map<string, Mark> };
 type AppendReceipt = { before: JournalCursor; after: JournalCursor };
-
-function sameMark(left: Mark | undefined, right: Mark): boolean {
-  if (!left || !right || typeof left === 'string' || typeof right === 'string') return left === right;
-  return sameJournalIdentity(left, right) && sameJournalMetadata(left, right);
-}
 
 function matchesReplay(before: JournalCursor, mark: Mark | undefined): boolean {
   return mark === undefined ? before.size === 0 : sameMark(mark, before);
@@ -370,7 +296,7 @@ function matchesReplay(before: JournalCursor, mark: Mark | undefined): boolean {
 
 /** A receipt advances the append cursor, not the replay watermark returned to readers. */
 function cacheAppend(
-  mark: (name: string) => Mark, cached: JournalCache, name: string, text: string, entry: ReplayLine,
+  mark: (name: string) => Mark | null, cached: JournalCache, name: string, text: string, entry: ReplayLine,
   receipt?: AppendReceipt,
 ): boolean {
   const marks = cached.marks;
@@ -392,8 +318,9 @@ function cacheAppend(
   }
 }
 
-function matchesMarks(previous: Map<string, Mark> | undefined, current: Map<string, Mark>): boolean {
-  return previous?.size === current.size && [...current].every(([name, mark]) => sameMark(previous.get(name), mark));
+function canReuse(previous: JournalCache, source: JournalSnapshot): boolean {
+  return previous.complete && source.files.length === source.marks.size
+    && matchesMarks(previous.marks, source.marks);
 }
 
 /** An in-place rewrite can leave the append receipt unchanged. Only a full digest can confirm the prefix. */
@@ -404,8 +331,9 @@ function pendingFiles(cached: JournalCache) {
 function confirmPending(shared: Pick<Folder, 'read'>, cached: JournalCache): boolean {
   const pending = pendingFiles(cached);
   for (const [name, file] of pending) {
-    const text = shared.read(name);
+    const text = readJournalFile(shared, name);
     if (text === null || sha256(text) !== file.hash.copy().digest('hex')) return false;
+    cached.completeReads.set(name, text);
   }
   for (const [, file] of pending) {
     for (const entry of file.pending) applyReplayLine(cached.journal, entry);
@@ -414,41 +342,119 @@ function confirmPending(shared: Pick<Folder, 'read'>, cached: JournalCache): boo
   return true;
 }
 
-export function documentJournal({ shared: folder, local, installId, clock }: JournalOptions) {
+/** The newest line for each document across the peers' journals and this PC's own. */
+function latestWords(
+  peer: ReadonlyMap<string, WordLine> | undefined, mine: ReadonlyMap<string, WordLine>,
+): Map<string, WordLine> {
+  const words = new Map(peer);
+  for (const line of mine.values()) {
+    const prior = words.get(line.docId);
+    if (!prior || compareLines(prior, line) < 0) words.set(line.docId, line);
+  }
+  return words;
+}
+
+/** Keep the word stream's cursor separate from sightings, which can be read and appended for every document. */
+function wordStream(
+  shared: Pick<Folder, 'append' | 'list' | 'read' | 'size' | 'modifiedAt' | 'journalCursor'>,
+  { local, installId, clock, isPurgedDeal }: Omit<JournalOptions, 'shared'>,
+) {
+  const sharedWords = new Map<string, JournalCache>();
+  const localWords = new Map<string, JournalCache>();
+  const views = new Map<string, Map<string, WordLine>>();
+  const orders = new Map<string, number>();
+  const own = (dealId: string) => `words-${installId}-${dealId}-1.jsonl`;
+
+  function readWords(dealId: string): ReadonlyMap<string, WordLine> {
+    if (isPurgedDeal?.(dealId)) return new Map();
+    const name = own(dealId);
+    const before = sharedWords.get(dealId);
+    const beforeLocal = localWords.get(dealId);
+    healOwn(shared, local, name);
+    let peer = before;
+    try {
+      peer = replayWords(shared, wordFilesOf(shared.list(), dealId), dealId, before);
+      sharedWords.set(dealId, peer);
+    } catch (error) {
+      noted(error, `reading the shared word journal for ${dealId}`);
+    }
+    const mine = replayWords(local, local.list().filter((file) => file === name), dealId, beforeLocal);
+    localWords.set(dealId, mine);
+    const view = views.get(dealId);
+    if (view && before === peer && beforeLocal === mine) return view;
+    const words = latestWords(peer?.journal.words, mine.journal.words);
+    let order = orders.get(dealId) ?? -Infinity;
+    for (const line of words.values()) order = Math.max(order, journalOrder(line));
+    orders.set(dealId, order);
+    views.set(dealId, words);
+    return words;
+  }
+
+  function appendWords(dealId: string, observation: WordObservation): WordLine | undefined {
+    if (isPurgedDeal?.(dealId)) return;
+    if (!views.has(dealId)) readWords(dealId);
+    const line = parseWordLine({ ...observation, ...nextHeader(installId, clock(), orders.get(dealId) ?? -Infinity) });
+    const name = own(dealId);
+    const failure = appendOwn(shared, local, name, JSON.stringify(line) + '\n', 'local-first');
+    if (failure !== undefined) noted(failure, `sharing word counts in ${name}`);
+    orders.set(dealId, journalOrder(line));
+    return line;
+  }
+
+  return { readWords, appendWords };
+}
+
+function replayWords(
+  folder: Pick<Folder, 'size' | 'read' | 'modifiedAt' | 'journalCursor'>, files: string[],
+  dealId: string, previous: JournalCache | undefined,
+): JournalCache {
+  const source = marksOf(folder, files);
+  if (previous && canReuse(previous, source)) return previous;
+  return replay(folder, source, dealId, [], previous);
+}
+
+function nextHeader(pc: string, at: string, replayed: number) {
+  const time = Date.parse(at);
+  // The journal's replay order survives a clock correction. Keep the observed time for expiry.
+  // At the largest safe order, ties use the existing PC ID comparison.
+  const order = Math.max(time, Math.min(replayed, Number.MAX_SAFE_INTEGER - 1) + 1);
+  return { v: 1 as const, pc, at, ...(order > time ? { order } : {}) };
+}
+
+function lastOrder(cached: JournalCache, name: string, replayed: number): number {
+  const pending = cached.own.get(name)?.pending.at(-1);
+  return pending ? journalOrder(pending.line) : replayed;
+}
+
+export function documentJournal({ shared: folder, local, installId, clock, isPurgedDeal }: JournalOptions) {
   const shared = punchlistJournal(folder);
   const cache = new Map<string, JournalCache>();
   const mine = (dealId: string) => `docs-${installId}-${dealId}.jsonl`;
   const familyFile = (dealId: string) => `families-${installId}-${dealId}.jsonl`;
-  function filesOf(dealId: string) {
-    const names = shared.list();
-    return [...dealFiles(names, 'docs', dealId), ...dealFiles(names, 'families', dealId)];
-  }
-  const mark = (name: string): Mark =>
-    shared.journalCursor ? shared.journalCursor(name) : journalFileMark(shared, name);
+  const mark = (name: string) => markOf(shared, name);
+  const snapshot = (dealId: string) => marksOf(shared, scopeFiles(shared.list(), dealId));
 
-  function snapshot(dealId: string) {
-    const files = filesOf(dealId);
-    return { files, marks: new Map(files.map((name) => [name, mark(name)])) };
+  function healScope(dealId: string, forAppend: boolean) {
+    healOwn(shared, local, mine(dealId));
+    const name = familyFile(dealId);
+    if (!forAppend && (shared.size(name) >= 0 || local.size(name) >= 0)) healOwn(shared, local, name);
+  }
+
+  function replayScope(dealId: string, source: JournalSnapshot, previous: JournalCache | undefined) {
+    return replay(shared, source, dealId, [mine(dealId), familyFile(dealId)], previous);
   }
 
   function load(dealId: string, forAppend: boolean): JournalCache {
-    const ownName = mine(dealId);
     const previous = cache.get(dealId);
-    healOwn(shared, local, ownName);
-    const familyName = familyFile(dealId);
-    if (!forAppend && (shared.size(familyName) >= 0 || (local && local.size(familyName) >= 0))) {
-      healOwn(shared, local, familyName);
-    }
+    healScope(dealId, forAppend);
     let source = snapshot(dealId);
-    if (previous && matchesMarks(previous.marks, source.marks)
-      && (forAppend || confirmPending(shared, previous))) return previous;
+    if (previous && canReuse(previous, source) && (forAppend || confirmPending(shared, previous))) return previous;
     const pending = previous ? pendingFiles(previous) : [];
     if (pending.length) {
       for (const [name] of pending) healOwn(shared, local, name, { whole: true });
       source = snapshot(dealId);
     }
-    const next = replay(shared, source.files, dealId, [ownName, familyName], previous?.rejected ?? new Set());
-    const cached = { ...next, marks: source.marks };
+    const cached = replayScope(dealId, source, previous);
     cache.set(dealId, cached);
     return cached;
   }
@@ -466,32 +472,28 @@ export function documentJournal({ shared: folder, local, installId, clock }: Jou
     }
   }
 
-  function nextHeader(cached: JournalCache, name: string, replayed: number) {
-    const at = clock();
-    const time = Date.parse(at);
-    // The journal's replay order survives a clock correction. Keep the observed time for expiry.
-    const pending = cached.own.get(name)?.pending.at(-1);
-    const order = Math.max(time, (pending ? journalOrder(pending.line) : replayed) + 1);
-    return { v: 1 as const, pc: installId, at, ...(order > time ? { order } : {}) };
-  }
-
   function append(dealId: string, observation: Observation) {
     const cached = load(dealId, true);
     const name = mine(dealId);
-    const line = { ...observation, ...nextHeader(cached, name, cached.journal.lastOrder) };
+    const order = lastOrder(cached, name, cached.journal.lastOrder);
+    const line = { ...observation, ...nextHeader(installId, clock(), order) };
     appendLine(cached, name, { kind: 'docs', line });
   }
 
   function appendFamily(dealId: string, observation: FamilyObservation) {
     const cached = load(dealId, true);
     const name = familyFile(dealId);
-    const line = parseFamilyLine({ ...observation, ...nextHeader(cached, name, cached.journal.lastFamilyOrder) });
+    const order = lastOrder(cached, name, cached.journal.lastFamilyOrder);
+    const line = parseFamilyLine({ ...observation, ...nextHeader(installId, clock(), order) });
     appendLine(cached, name, { kind: 'families', line });
   }
 
   const read = (dealId: string) => load(dealId, false).journal;
   return {
-    read, append, appendFamily,
-    goneFromEveryScope: (ids: readonly string[]) => goneFromEveryScope(shared, read, ids),
+    read, append, appendFamily, ...wordStream(shared, { local, installId, clock, isPurgedDeal }),
+    goneFromEveryScope: (ids: readonly string[]) => goneFromEveryScope(shared, (scope, source) => {
+      healScope(scope, false);
+      return replayScope(scope, source, cache.get(scope));
+    }, ids),
   };
 }

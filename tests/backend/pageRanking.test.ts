@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
-import { wordIndex, countPages, countWords, bm25 } from '../../src/backend/wordIndex';
+import { countPages, countWords, bm25 } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import { indexWords } from '../../src/backend/words';
 import { processTimeout } from '../host/hostLifecycleHarness';
 import { buildRoom } from './pageRankingRoom';
@@ -23,7 +24,7 @@ describe('a clause on one page of a long agreement, in a room of 1,000 documents
   const room = buildRoom(7);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-'));
   roots.push(dir);
-  const index = wordIndex(nodeFolder(dir));
+  const index = testWordIndex(nodeFolder(dir));
   const named = room.docs.map((d) => ({ docId: d.id, named: new Set(indexWords(d.name)) }));
   for (const d of room.docs) index.add('deal', d.id, countPages(d.pages));
 

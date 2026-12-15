@@ -329,8 +329,10 @@ it('hides remote-only meaning hits and unembedded tail entries without erasing t
   const meaning: MeaningSearch = {
     async needs() { return false; },
     async missing() { return []; },
+    adopt: async () => [],
     async put() {},
     async cover() {},
+    async endPass() {},
     async endIngestion() {},
     async close() {},
     async scoreCandidatePairs() {

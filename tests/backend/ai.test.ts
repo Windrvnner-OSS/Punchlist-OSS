@@ -73,7 +73,8 @@ import { SERVICE } from '../../src/control';
 import { LISTED_ID, isAgentAsk, Mem } from './reviewKit';
 
 
-import { wordIndex as makeIndex, countWords } from '../../src/backend/wordIndex';
+import { countWords } from '../../src/backend/wordIndex';
+import { testWordIndex } from './wordIndexKit';
 import {
   LIST,
   USUAL_FLAGS,
@@ -304,7 +305,9 @@ describe('answers', () => {
       .toEqual(['vdr/Drafts/2026-03-01/EPC contract.pdf', 'vdr/Drafts/2026-05-01/O&M contract.pdf']);
   });
   it('what the fast model said of a document adds only its own matches: a described document does not outrank an equal one not yet described', async () => {
-    const ix = makeIndex(new Mem()); const A = doc(65, 'Annex A.pdf'), B = doc(66, 'Annex B.pdf', { summary: 'An annex to the agreement.' });
+    const ix = testWordIndex(new Mem());
+    const A = doc(65, 'Annex A.pdf');
+    const B = doc(66, 'Annex B.pdf', { summary: 'An annex to the agreement.' });
     for (const d of [A, B]) ix.add('d1', d.docId, countWords('Curtailment compensation is paid monthly.', 'Payment terms'));
     const s = searching(() => ({ text: 'ok', sources: [] }), 'curtailment', { d1: [B, A] }, {
       wordIndex: ix, width: 1,
@@ -365,7 +368,10 @@ describe('answers', () => {
     expect(r.research?.steps).toEqual([]);
   });
   it("ranks documents by this PC's word index: a word deep in a document's body finds it, and its name still counts most", async () => {
-    const ix = makeIndex(new Mem()); const A = doc(21, 'Annex 4.pdf'), B = doc(22, 'Curtailment letter.pdf'), C = doc(23, 'Schedule 7.pdf');
+    const ix = testWordIndex(new Mem());
+    const A = doc(21, 'Annex 4.pdf');
+    const B = doc(22, 'Curtailment letter.pdf');
+    const C = doc(23, 'Schedule 7.pdf');
     ix.add('d1', A.docId, countWords(`${'General provisions. '.repeat(200)} Curtailment compensation is paid monthly.`, 'General provisions'));
     ix.add('d1', C.docId, countWords('Insurance schedule.', 'Insurance schedule'));
     const s = searching(() => ({ text: 'ok', sources: [] }), 'curtailment', { d1: [C, A, B] }, {

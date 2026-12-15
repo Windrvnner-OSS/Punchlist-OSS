@@ -6,7 +6,6 @@ import { PassThrough } from 'node:stream';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
-import { wordIndex } from '../../src/backend/wordIndex';
 import { emptyDeal, make } from '../app/dealKit';
 import { EYR, FA, folder, idOf, later, pc, put, room, standInConverter, tmp, val } from './docsKit';
 
@@ -105,7 +104,7 @@ it.each([false, true])('repairs a torn word-index line on the next folder look (
   const { root, vdr } = room();
   const computer = pc(root, 'office', undefined, { index: true });
   await index(computer, vdr);
-  const filename = path.join(root, 'local-office', 'words7-d1.jsonl');
+  const filename = path.join(root, 'local-office', 'words-office-d1-1.jsonl');
   const lines = fs.readFileSync(filename, 'utf8').trimEnd().split('\n');
   const docId = idOf(FA);
   const line = lines.find((entry) => entry.includes(docId))!;
@@ -114,11 +113,12 @@ it.each([false, true])('repairs a torn word-index line on the next folder look (
     ? lines.filter((entry) => entry !== line).join('\n') + '\n' + torn
     : lines.map((entry) => entry === line ? torn : entry).join('\n') + '\n';
   fs.writeFileSync(filename, damaged);
+  fs.writeFileSync(path.join(root, 'shared', 'words-office-d1-1.jsonl'), damaged);
   const reopened = pc(root, 'office', undefined, { index: true });
-  expect(wordIndex(reopened.local).has('d1', docId)).toBe(false);
+  expect(reopened.words.has('d1', docId)).toBe(false);
   expect(val(await reopened.docs.freshen!('d1'))).toBe('running');
   await reopened.docs.settled('d1');
-  expect(wordIndex(reopened.local).has('d1', docId)).toBe(true);
+  expect(reopened.words.has('d1', docId)).toBe(true);
   expect(val(await reopened.docs.freshen!('d1'))).toBe('same');
 }, processTimeout);
 
@@ -127,13 +127,15 @@ it('repairs a torn word-index entry for an attachment even on a deal with no lin
   const options = { index: true, folders: [] };
   const computer = pc(root, 'office', undefined, options);
   const attached = val(await computer.docs.attach('d1', { name: 'Credit Agreement.pdf', bytes: FA }));
-  const filename = path.join(root, 'local-office', 'words7-d1.jsonl');
+  const filename = path.join(root, 'local-office', 'words-office-d1-1.jsonl');
   const line = fs.readFileSync(filename, 'utf8');
-  fs.writeFileSync(filename, line.slice(0, Math.floor(line.length / 2)));
+  const damaged = line.slice(0, Math.floor(line.length / 2));
+  fs.writeFileSync(filename, damaged);
+  fs.writeFileSync(path.join(root, 'shared', 'words-office-d1-1.jsonl'), damaged);
   const reopened = pc(root, 'office', undefined, options);
   expect(val(await reopened.docs.freshen!('d1'))).toBe('running');
   await reopened.docs.settled('d1');
-  expect(wordIndex(reopened.local).has('d1', attached.docId)).toBe(true);
+  expect(reopened.words.has('d1', attached.docId)).toBe(true);
 }, processTimeout);
 
 it('names an empty file even if another folder has an unread file at the same relative path', async () => {

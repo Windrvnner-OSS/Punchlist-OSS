@@ -3,8 +3,10 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { sha256 } from '../../src/domain/sha256';
 
-/** Files that hash with Node's `createHash` on purpose: `documentJournal.ts` needs a digest it can copy mid-stream. */
-const OWN_HASH = new Set(['src/domain/sha256.ts', 'src/backend/documentJournal.ts']);
+/** Files that hash with Node's `createHash` on purpose: the document journal needs a digest it can copy mid-stream. */
+const OWN_HASH = new Set([
+  'src/domain/sha256.ts', 'src/backend/documentJournal.ts', 'src/backend/documentJournalLines.ts',
+]);
 
 function sources(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

@@ -7,6 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { composeBackend, type Backend } from '../../src/backend/compose';
+import { openMeaningIndex } from '../../src/backend/meaningIndex';
+import { MeaningShare } from '../../src/backend/meaningShare';
+import { fakeEncoder } from '../backend/meaningIndexKit';
 import { StandInService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
 import { hostServices } from '../../src/host/runtime';
@@ -31,14 +34,20 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 }, processTimeout);
 
-function backendAt(root: string, user = 'jdoe', shared = 'shared') {
+function backendAt(root: string, user = 'jdoe', shared = 'shared', shareMeaning = false) {
+  const sharedPath = path.join(root, shared);
+  const localPath = path.join(root, user, 'local');
+  const meaning = shareMeaning ? openMeaningIndex({
+    localPath, model: 'small', encoder: fakeEncoder(),
+    shared: () => new MeaningShare(sharedPath, 'small', '0123456789abcdef', 384),
+  }) : undefined;
   const backend = composeBackend({
-    sharedPath: path.join(root, shared), localPath: path.join(root, user, 'local'),
+    sharedPath, localPath, meaning, settleMs: 0,
     workPath: path.join(root, user, 'work'), label: user, user: () => user,
     service: new StandInService(() => '', ''),
   });
   onTestFinished(() => backend.close());
-  return backend;
+  return { ...backend, testMeaning: meaning };
 }
 
 function storeOn(backend: Backend, overrides: Partial<ReturnType<typeof hostServices>> = {}) {
@@ -197,6 +206,267 @@ it('keeps a deal deleted on another PC as a recovered copy, at deal scale', asyn
   const laptopDeals = resultValue(await ListDeals.run(B, {}));
   expect(officeDeals.items.map(({ id }) => id)).not.toContain(copy.id);
   expect(laptopDeals.items.map(({ id }) => id)).toContain(copy.id);
+}, processTimeout);
+
+async function deleteWithConfirmation(store: Store, dealId: string) {
+  const deleted = resultValue(await callHosted(
+    store, { name: 'DeleteDeal', input: { dealId } },
+    { kind: 'typeName', name: 'Project Proseware' }, { kind: 'approve' },
+  ));
+  expect(deleted.kind).toBe('command');
+}
+
+function searchFiles(directory: string) {
+  return fs.readdirSync(directory).filter((name) => /^(?:words|meaning-pack1)-/.test(name)).sort();
+}
+
+function deliver(from: string, to: string, names: string[]) {
+  for (const name of names) fs.copyFileSync(path.join(from, name), path.join(to, name));
+}
+
+function searchFixtures(directory: string, scope: string) {
+  const pack = `meaning-pack1-small-0123456789abcdef-${scope}-${'a'.repeat(64)}-0123abcd`;
+  const names = [`${pack}.bin`, `${pack} (1).bin`, `words-offline-${scope}-1 - Copy.jsonl`];
+  for (const name of names) fs.writeFileSync(path.join(directory, name), 'synced bytes');
+  return names.sort();
+}
+
+function dealFolder(room: string) {
+  return { path: room, label: 'Data room', files: 0, size: '', indexed: 0, reviewed: 0 };
+}
+
+async function indexRoom(backend: Backend, dealId: string, room: string) {
+  expectOk(await backend.docs.index(dealId, [dealFolder(room)]));
+  await backend.drain();
+}
+
+function writeRoom(root: string) {
+  const room = path.join(root, 'room');
+  fs.mkdirSync(room);
+  for (let index = 0; index < 120; index++) {
+    fs.writeFileSync(path.join(room, `report-${index}.csv`), `Facility,Outstanding balance\nTerm loan,${index}\n`);
+  }
+  return room;
+}
+
+it.each(['freshen', 'index pass'] as const)('uses delivered words at the start of %s', async (operation) => {
+  const root = tmp();
+  const office = backendAt(root, 'office');
+  const laptop = backendAt(root, 'laptop');
+  const store = storeOn(office);
+  await store.boot();
+  const room = writeRoom(root);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [dealFolder(room)] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await storeOn(laptop).boot();
+  await indexRoom(office, dealId, room);
+  await indexRoom(laptop, dealId, room);
+
+  const shared = path.join(root, 'shared');
+  const journal = path.join(shared, `words-${office.installId}-${dealId}-1.jsonl`);
+  expect(searchFiles(shared)).toEqual([path.basename(journal)]);
+  fs.renameSync(journal, journal + '.offline');
+  fs.renameSync(room, room + '-offline');
+  expect(resultValue(await laptop.docs.freshen!(dealId))).toBe('same');
+  fs.renameSync(room + '-offline', room);
+  fs.renameSync(journal + '.offline', journal);
+
+  const stats = vi.spyOn(fs, 'statSync');
+  const reads = vi.spyOn(fs, 'createReadStream');
+  try {
+    if (operation === 'freshen') {
+      expect(resultValue(await laptop.docs.freshen!(dealId))).toBe('same');
+    } else {
+      await indexRoom(laptop, dealId, room);
+    }
+    const marks = stats.mock.calls.filter(([file, options]) => file === journal && options?.bigint);
+    expect(marks).toHaveLength(1);
+    expect(reads.mock.calls.filter(([file]) => String(file).startsWith(room + path.sep))).toEqual([]);
+  } finally {
+    reads.mockRestore();
+    stats.mockRestore();
+  }
+}, processTimeout);
+
+it('uses word coverage delivered during an index pass at the next pass', async () => {
+  const root = tmp();
+  const office = backendAt(root, 'office');
+  const laptop = backendAt(root, 'laptop');
+  const store = storeOn(office);
+  await store.boot();
+  const room = writeRoom(root);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [dealFolder(room)] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await storeOn(laptop).boot();
+  await indexRoom(office, dealId, room);
+  await indexRoom(laptop, dealId, room);
+
+  const shared = path.join(root, 'shared');
+  const original = path.join(shared, `words-${office.installId}-${dealId}-1.jsonl`);
+  const offline = original + '.offline';
+  const delivered = path.join(shared, `words-peer-${dealId}-1.jsonl`);
+  const own = path.join(shared, `words-${laptop.installId}-${dealId}-1.jsonl`);
+  expect(fs.existsSync(own)).toBe(false);
+  fs.renameSync(original, offline);
+  fs.renameSync(room, room + '-offline');
+  expect(resultValue(await laptop.docs.freshen!(dealId))).toBe('same');
+  fs.renameSync(room + '-offline', room);
+  const readdir = fs.promises.readdir;
+  const listing = vi.spyOn(fs.promises, 'readdir').mockImplementation((directory, options) => {
+    if (directory !== room) return readdir(directory, options);
+    fs.copyFileSync(offline, delivered);
+    // Leave the room unavailable for this pass so it cannot build its own coverage.
+    return Promise.resolve([]);
+  });
+  const stats = vi.spyOn(fs, 'statSync');
+  const reads = vi.spyOn(fs, 'createReadStream');
+  try {
+    await indexRoom(laptop, dealId, room);
+    expect(fs.existsSync(delivered)).toBe(true);
+    expect(stats.mock.calls.some(([file]) => file === delivered)).toBe(false);
+    expect(fs.existsSync(own)).toBe(false);
+    listing.mockRestore();
+    await indexRoom(laptop, dealId, room);
+    expect(reads.mock.calls.filter(([file]) => String(file).startsWith(room + path.sep))).toEqual([]);
+    expect(fs.existsSync(own)).toBe(false);
+  } finally {
+    listing.mockRestore();
+    stats.mockRestore();
+    reads.mockRestore();
+  }
+}, processTimeout);
+
+it('sweeps only the confirmed deal’s shared search files and local word mirrors', async () => {
+  const root = tmp();
+  const backend = backendAt(root, 'office', 'shared', true);
+  const store = storeOn(backend);
+  await store.boot();
+  const room = writeRoom(root);
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [dealFolder(room)] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await indexRoom(backend, dealId, room);
+  const shared = path.join(root, 'shared');
+  const local = path.join(root, 'office', 'local');
+  expect(searchFiles(shared).some((name) => name.startsWith('meaning-pack1-'))).toBe(true);
+  expect(searchFiles(local)).toContain(`words-${backend.installId}-${dealId}-1.jsonl`);
+  searchFixtures(shared, dealId);
+  const other = searchFixtures(shared, `prefix${dealId}suffix`);
+  const otherConflict = `words-offline-prefix${dealId}suffix-1-sync-conflict-${dealId}-1.jsonl`;
+  fs.writeFileSync(path.join(shared, otherConflict), 'another deal’s word counts');
+  other.push(otherConflict);
+  await deleteWithConfirmation(store, dealId);
+  expect(searchFiles(shared)).toEqual(other.sort());
+  expect(searchFiles(local)).toEqual([]);
+}, processTimeout);
+
+it('sweeps offline search files on replay and after delayed delivery while recovering unseen edits', async () => {
+  const root = tmp();
+  const room = writeRoom(root);
+  const office = backendAt(root, 'office', 'office-share');
+  const laptop = backendAt(root, 'laptop', 'laptop-share', true);
+  const officeShare = path.join(root, 'office-share');
+  const laptopShare = path.join(root, 'laptop-share');
+  const officeStore = storeOn(office);
+  const laptopStore = storeOn(laptop);
+  await officeStore.boot();
+  await laptopStore.boot();
+  expectOk(await officeStore.dispatch(CreateDeal, { name: 'Proseware', folders: [dealFolder(room)] }));
+  const [dealId] = Object.keys(officeStore.get().deals);
+  const rows = diligenceQuestions().slice(0, 120).map((text, index) => ({
+    n: index + 1, text, askedBy: '', received: '', workstream: '', priority: '' as const,
+    response: '', respondedBy: '', responded: '', status: '' as const,
+  }));
+  expectOk(await officeStore.dispatch(ImportQuestions, { dealId, rows }, { quiet: true }));
+  const deliverChanges = () => deliver(
+    officeShare, laptopShare, fs.readdirSync(officeShare).filter((name) => name.startsWith('changes-')),
+  );
+  deliverChanges();
+  await laptopStore.refreshSync();
+  await laptopStore.loadDeal(dealId, { gaps: false });
+  const question = Object.values(laptopStore.get().questions).find((row) => row.n === 120)!;
+  await deleteWithConfirmation(officeStore, dealId);
+  expectOk(await laptopStore.dispatch(SetResponse, {
+    dealId, questionId: question.id, response: 'The balance is unchanged.',
+  }));
+  await indexRoom(laptop, dealId, room);
+  const late = searchFiles(laptopShare);
+  expect(late.some((name) => name.startsWith('meaning-pack1-'))).toBe(true);
+  expect(late.some((name) => name.startsWith('words-'))).toBe(true);
+  deliver(laptopShare, officeShare, late);
+  deliverChanges();
+  await laptopStore.refreshSync();
+  expect(searchFiles(laptopShare)).toEqual([]);
+  expect(searchFiles(path.join(root, 'laptop', 'local'))).toEqual([]);
+  deliver(officeShare, laptopShare, late);
+  await indexRoom(laptop, dealId, room);
+  expect(searchFiles(laptopShare).filter((name) => name.includes(`-${dealId}-`))).toEqual([]);
+  // A late file delivered after that pass is swept by the next look at an unchanged room too.
+  deliver(officeShare, laptopShare, late);
+  await laptop.docs.freshen?.(dealId);
+  expect(searchFiles(laptopShare).filter((name) => name.includes(`-${dealId}-`))).toEqual([]);
+  const recovered = () => Object.values(laptopStore.get().deals).find(({ name }) => name.endsWith('(recovered)'));
+  await vi.waitFor(() => expect(recovered()).toBeDefined(), { timeout: processTimeout / 2, interval: 10 });
+  const copy = recovered()!;
+  await laptopStore.loadDeal(copy.id, { gaps: false });
+  const kept = Object.values(laptopStore.get().questions).filter((row) => row.dealId === copy.id);
+  expect(kept).toHaveLength(120);
+  expect(kept.find((row) => row.n === 120)?.response).toBe('The balance is unchanged.');
+}, processTimeout);
+
+it('records the exact sweep error and retries on the next pass', async () => {
+  const root = tmp();
+  const backend = backendAt(root);
+  const store = storeOn(backend);
+  await store.boot();
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
+  const [dealId] = Object.keys(store.get().deals);
+  const shared = path.join(root, 'shared');
+  const [pack] = searchFixtures(shared, dealId);
+  const remove = fs.rmSync;
+  const failure = new Error('The sync client holds the search pack open');
+  const busy = vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+    if (file === path.join(shared, pack)) throw failure;
+    return remove(file, options);
+  });
+  try {
+    await deleteWithConfirmation(store, dealId);
+    expect(backend.failures.read().map(({ cause }) => cause)).toContain(failure.message);
+    expect(searchFiles(shared)).toEqual([pack]);
+  } finally {
+    busy.mockRestore();
+  }
+  await indexRoom(backend, dealId, writeRoom(root));
+  expect(searchFiles(shared)).toEqual([]);
+}, processTimeout);
+
+it('refuses new search writes from an indexing pass for a purged deal', async () => {
+  const root = tmp();
+  const backend = backendAt(root, 'office', 'shared', true);
+  const store = storeOn(backend);
+  await store.boot();
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await deleteWithConfirmation(store, dealId);
+  const cover = vi.spyOn(backend.testMeaning!, 'cover');
+  await indexRoom(backend, dealId, writeRoom(root));
+  expect.soft(searchFiles(path.join(root, 'shared'))).toEqual([]);
+  expect.soft(searchFiles(path.join(root, 'office', 'local'))).toEqual([]);
+  expect(cover.mock.calls.map(([scope]) => scope)).not.toContain(dealId);
+}, processTimeout);
+
+it('sweeps search files delivered before the next host start', async () => {
+  const root = tmp();
+  const backend = backendAt(root);
+  const store = storeOn(backend);
+  await store.boot();
+  expectOk(await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }));
+  const [dealId] = Object.keys(store.get().deals);
+  await deleteWithConfirmation(store, dealId);
+  await backend.close();
+  const shared = path.join(root, 'shared');
+  searchFixtures(shared, dealId);
+  backendAt(root);
+  expect(searchFiles(shared)).toEqual([]);
 }, processTimeout);
 
 it('reads the Q&A log stamp and settles its kept edits', async () => {

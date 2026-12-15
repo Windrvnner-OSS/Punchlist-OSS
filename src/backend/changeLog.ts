@@ -94,6 +94,8 @@ export class Combined {
   };
   private drafts = new DraftFold(this.graph);
 
+  constructor(private readonly onPurge?: (dealId: string) => void) {}
+
   /**
    * Take in one line. A line already taken in changes nothing. Returns the keys of the records whose state may have
    * changed. `own`: a line this install wrote itself. It was sound when written, so it is never held back here, even
@@ -237,6 +239,7 @@ export class Combined {
     const purges = this.purges.get(dealId) ?? [];
     purges.push(line);
     this.purges.set(dealId, purges);
+    this.onPurge?.(dealId);
   }
 
   // An import's Undo gives way to a question that stands, so revisit its Recently deleted entry too.
@@ -316,6 +319,10 @@ export class Combined {
   changedLocallySince(dealId: string, pc: string, seen: Record<string, [number, number][]>): boolean {
     const observed = seen[pc] ?? [];
     return [...this.work.get(dealId)?.get(pc) ?? []].some((number) => !sawWork(observed, number));
+  }
+
+  isPurgedDeal(dealId: string): boolean {
+    return this.purged.has(dealId);
   }
 
   /** the deals that have been deleted */

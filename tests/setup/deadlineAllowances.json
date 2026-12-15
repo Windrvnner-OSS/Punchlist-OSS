@@ -703,6 +703,13 @@
       "count": 1
     }
   ],
+  "tests/backend/meaningTwoHost.test.ts": [
+    {
+      "kind": "test",
+      "timeout": 60000,
+      "count": 1
+    }
+  ],
   "tests/backend/officeMarginalia.test.ts": [
     {
       "kind": "afterAll",

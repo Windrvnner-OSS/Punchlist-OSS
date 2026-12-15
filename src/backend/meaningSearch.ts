@@ -40,23 +40,31 @@ export function candidatePairKey([left, right]: MeaningCandidatePair): string {
 }
 
 export interface MeaningSearch {
-  needs(dealId: string, docId: string): Promise<boolean>;
+  needs(dealId: string, docId: string, pass: number): Promise<boolean>;
   /** the documents among `docIds` that need indexing: `needs` for each, with the manifest and file read once (#2275) */
-  missing(dealId: string, docIds: readonly string[]): Promise<string[]>;
+  missing(dealId: string, docIds: readonly string[], pass: number): Promise<string[]>;
+  adopt(dealId: string, docIds: readonly string[], pass: number): Promise<string[]>;
   put(dealId: string, docId: string, batches: AsyncIterable<readonly string[]>): Promise<void>;
-  cover(dealId: string, coverage: MeaningCoverage): Promise<void>;
+  cover(dealId: string, coverage: MeaningCoverage, pass: number): Promise<void>;
   rank(dealId: string, query: string, docIds: readonly string[]): Promise<MeaningRanking>;
   scoreCandidatePairs(
     dealId: string, pairs: readonly MeaningCandidatePair[], known?: KnownMeaningScores,
   ): Promise<MeaningPairScores>;
+  endPass(pass: number): Promise<void>;
   endIngestion(): Promise<void>;
   close(): Promise<void>;
+}
+
+let passCounter = 0;
+
+export function nextMeaningPass(): number {
+  return ++passCounter;
 }
 
 /** Allow for Float32 rounding when checking that incoming rows have unit norm. */
 const UNIT_NORM_TOLERANCE = 0.00001;
 
-function validVectors(vectors: Float32Array, dimensions: number): boolean {
+export function validVectors(vectors: Float32Array, dimensions: number): boolean {
   if (vectors.length === 0 || vectors.length % dimensions) return false;
   for (let offset = 0; offset < vectors.length; offset += dimensions) {
     let squaredNorm = 0;

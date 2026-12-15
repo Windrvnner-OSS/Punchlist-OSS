@@ -369,3 +369,25 @@ it('rejects malformed family payloads and unsupported versions without applying 
   expect(replayed.rejectedLines).toBe(4);
   expect(replayed.docs.size).toBe(0);
 });
+
+it('reads healthy peer sightings when its pending journal cannot be confirmed', () => {
+  const disk = nodeFolder(path.join(tmp(), 'shared'));
+  const at = '2026-12-09T00:00:00Z';
+  const peer = journalAt(disk, 'peer', at);
+  const readerFile = 'docs-reader-deal.jsonl';
+  let denied = false;
+  const reader = journalAt({
+    ...disk,
+    read(name) {
+      if (denied && name === readerFile) throw Object.assign(new Error('journal denied'), { code: 'EACCES' });
+      return disk.read(name);
+    },
+  }, 'reader', at);
+  peer.append('deal', { docId: 'peer', folder: '/deal', rel: 'Peer.pdf' });
+  expect(reader.read('deal').docs.has('peer')).toBe(true);
+  reader.append('deal', { docId: 'own', folder: '/deal', rel: 'Own.pdf' });
+  denied = true;
+  expect(reader.read('deal').docs.has('peer')).toBe(true);
+  denied = false;
+  expect([...reader.read('deal').docs.keys()].sort()).toEqual(['own', 'peer']);
+});

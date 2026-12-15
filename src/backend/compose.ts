@@ -13,6 +13,7 @@ import { editLockIdentity, editLocks } from './qaLogEditLock';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { familyLinksReader } from './searchMemo';
+import { documentJournal } from './documentJournal';
 import { wordIndex } from './wordIndex';
 import { nodeAi, type AiOptions } from './ai';
 import { nodeSession } from './session';
@@ -29,6 +30,7 @@ import type { ModelService } from './service';
 import { assertControl, control } from '../control';
 import type { Converter } from './convert';
 import type { MeaningSearch } from './meaningSearch';
+import { sweepPurgedSearch } from './meaningShare';
 import { libreOfficeSheets } from './spreadsheets';
 import type {
   Repository, AiService, DocumentService, Session, ConversationStore, SpreadsheetCodec, QaLogFiles, FailureLog,
@@ -130,18 +132,34 @@ function dealFoldersNow(repo: LogRepository, dealId: string): string[] | null {
   return data ? (data.folders ?? []).map((folder) => folder.path) : null;
 }
 
-export function composeBackend(o: BackendOptions): Backend {
-  assertControl();                                                                 // a value out of range in the control file stops the backend before it starts
-  const clock = o.clock ?? (() => new Date().toISOString());
-  const shared = nodeFolder(o.sharedPath, undefined, 'shared'), local = nodeFolder(o.localPath);
-  // the shared folder as one name, however it was reached (a mapped drive, a link; Windows paths ignore case): another one has an install id of its own
-  let real = path.resolve(o.sharedPath); try { real = fs.realpathSync.native(o.sharedPath); }
-  catch (error) { noted(error, 'resolving the Punchlist folder'); /* not there yet: as given */ }
+function openRepository(
+  o: BackendOptions, shared: ReturnType<typeof nodeFolder>, local: ReturnType<typeof nodeFolder>, clock: () => string,
+) {
+  // Resolve mapped drives and links to the same place before choosing the install ID.
+  let real = path.resolve(o.sharedPath);
+  try {
+    real = fs.realpathSync.native(o.sharedPath);
+  } catch (error) {
+    noted(error, 'resolving the Punchlist folder');
+  }
   const place = hostPathCaseKey(real, process.platform);
+  const failures = failureLog(local);
+  // Install the sink before the repository replays purges at startup.
+  installErrorNotes(errorNotesTo(failures));
+  const sweep = (dealId: string) => sweepPurgedSearch(shared, local, dealId);
   const repo = new LogRepository({
     shared, local, journal: local, label: o.label, user: o.user, clock,
-    machine: o.machine, machineId: o.machineId, place, inTouch: o.inTouch,
+    machine: o.machine, machineId: o.machineId, place, inTouch: o.inTouch, onPurge: sweep,
   });
+  return { repo, place, failures, sweep };
+}
+
+export function composeBackend(o: BackendOptions): Backend {
+  assertControl();
+  const clock = o.clock ?? (() => new Date().toISOString());
+  const shared = nodeFolder(o.sharedPath, undefined, 'shared');
+  const local = nodeFolder(o.localPath);
+  const { repo, place, failures, sweep } = openRepository(o, shared, local, clock);
   const installId = repo.id;
   const keeper = new StoreKeeper(o.service, local, { clock });
   const folders = (dealId: string) => dealFolders(repo, dealId);
@@ -151,16 +169,16 @@ export function composeBackend(o: BackendOptions): Backend {
   let ai: ReturnType<typeof nodeAi>;
   const stopping = new AbortController();
   const meaning = control.search.meaningSearch ? o.meaning : undefined;
-  const index = wordIndex(local);                 // each PC's own, in its local folder
-  const failures = failureLog(local);
-  // an error ignored on purpose is kept in this PC's failure log
-  installErrorNotes(errorNotesTo(failures));
+  const isPurgedDeal = (dealId: string) => repo.isPurgedDeal(dealId);
+  const index = wordIndex(documentJournal({ shared, local, installId, clock, isPurgedDeal }));
   reportWorkingFilesTo((error) => noted(error, 'removing a working file'));
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
     meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
     // a PC that has indexed a deal can take over a round another PC left on it; indexing starts no check
     onIndexed: (dealId) => ai.indexedHere(dealId),
+    beforeIndex: () => repo.purgedDeals().forEach(sweep),
+    isPurgedDeal, sweepPurgedSearch: sweep,
     stopping: stopping.signal,
   });
   keeper.reread = rereadSource(docs, o.service.prepareWorkbook);

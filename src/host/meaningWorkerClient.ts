@@ -8,10 +8,12 @@ import { control, type Control } from '../control';
 import type { MeaningModel } from '../domain/meaningSearch';
 import type { MeaningCandidatePair, MeaningCoverage, MeaningRanking, MeaningSearch } from '../backend/meaningSearch';
 import { errorText, fail } from '../domain/result';
+import { type ErrorNote, recordNote } from '../ports/errorNotes';
 import { LATE, settledWithin } from './boundedWait';
 
 export interface MeaningWorkerOptions {
   localPath: string;
+  sharedPath?: string;
   modelPath: string;
   model: MeaningModel;
   retries: number;
@@ -20,15 +22,18 @@ export interface MeaningWorkerOptions {
 }
 
 export type MeaningRequest =
-  | { kind: 'needs'; dealId: string; docId: string }
-  | { kind: 'missing'; dealId: string; docIds: readonly string[] }
+  | { kind: 'needs'; dealId: string; docId: string; pass: number }
+  | { kind: 'missing' | 'adopt'; dealId: string; docIds: readonly string[]; pass: number }
   | { kind: 'put'; dealId: string; docId: string; port: MessagePort }
-  | { kind: 'cover'; dealId: string; coverage: MeaningCoverage }
+  | { kind: 'cover'; dealId: string; coverage: MeaningCoverage; pass: number }
   | { kind: 'rank'; dealId: string; query: string; docIds: readonly string[] }
   | { kind: 'scoreCandidatePairs'; dealId: string; pairs: readonly MeaningCandidatePair[]; known?: KnownMeaningScores }
+  | { kind: 'endPass'; pass: number }
   | { kind: 'endIngestion' | 'close' };
 
-export type MeaningReply = { id: number } & ({ value: unknown } | { error: string; code?: 'missingModel' });
+export type MeaningReply =
+  | ({ id: number } & ({ value: unknown } | { error: string; code?: 'missingModel' }))
+  | { note: ErrorNote };
 
 type PutRequest = Extract<MeaningRequest, { kind: 'put' }>;
 type WorkerCall = Exclude<MeaningRequest, PutRequest> | (Omit<PutRequest, 'port'> & {
@@ -47,7 +52,14 @@ const CLOSE_TIMEOUT_MS = 1_000;
 const searchClosed = () => new Error('Meaning search is closed.');
 
 function waitsForIngestion(request: MeaningRequest): boolean {
-  if (request.kind === 'put' || request.kind === 'endIngestion') return true;
+  switch (request.kind) {
+    case 'put':
+    case 'endIngestion':
+    case 'needs':
+    case 'missing':
+    case 'adopt':
+      return true;
+  }
   // LocalMeaningIndex queues coverage only for a complete, non-empty inventory (#1823).
   return request.kind === 'cover' && request.coverage.completeListing && request.coverage.docIds.length > 0;
 }
@@ -70,6 +82,10 @@ class WorkerConnection {
 
   constructor(private readonly worker: Worker, private readonly inactivityMs: number) {
     worker.on('message', (reply: MeaningReply) => {
+      if ('note' in reply) {
+        recordNote(reply.note);
+        return;
+      }
       const call = this.pending.get(reply.id);
       if (!call) return;
       if ('error' in reply) call.reject(Object.assign(new Error(reply.error), { code: reply.code }));
@@ -247,10 +263,11 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
   };
 
   return {
-    needs: (dealId, docId) => request({ kind: 'needs', dealId, docId }),
-    missing: (dealId, docIds) => request({ kind: 'missing', dealId, docIds }),
+    needs: (dealId, docId, pass) => request({ kind: 'needs', dealId, docId, pass }),
+    missing: (dealId, docIds, pass) => request({ kind: 'missing', dealId, docIds, pass }),
+    adopt: (dealId, docIds, pass) => request({ kind: 'adopt', dealId, docIds, pass }),
     put: (dealId, docId, batches) => request({ kind: 'put', dealId, docId, batches }),
-    cover: (dealId, coverage) => request({ kind: 'cover', dealId, coverage }),
+    cover: (dealId, coverage, pass) => request({ kind: 'cover', dealId, coverage, pass }),
     scoreCandidatePairs: (dealId, pairs, known) => request({ kind: 'scoreCandidatePairs', dealId, pairs, known }),
     async rank(dealId, query, docIds): Promise<MeaningRanking> {
       try {
@@ -259,6 +276,7 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
         return { result: fail({ kind: 'failed', message: errorText(error) }) };
       }
     },
+    endPass: (pass) => connection?.alive ? request({ kind: 'endPass', pass }) : Promise.resolve(),
     endIngestion: () => connection?.alive ? request({ kind: 'endIngestion' }) : Promise.resolve(),
     close: () => closing ??= connection?.close() ?? Promise.resolve(),
   };
@@ -304,12 +322,12 @@ export const bundledMeaningModels = (program: string) => path.join(program, 'mea
 
 export function hostMeaning(
   localPath: string, search: Pick<Control['search'], 'meaningSearch' | 'meaningModel'> = control.search,
-  program = path.dirname(fileURLToPath(import.meta.url)), spawn = spawnWorker,
+  program = path.dirname(fileURLToPath(import.meta.url)), spawn = spawnWorker, sharedPath?: string,
 ): MeaningSearch | undefined {
   if (!search.meaningSearch) return undefined;
   const modelPath = bundledMeaningModels(program);
   const workerPath = path.join(program, 'meaning-worker.mjs');
   return startMeaningWorker({
-    localPath, modelPath, workerPath, model: search.meaningModel, retries: control.limits.aiRetries,
+    localPath, sharedPath, modelPath, workerPath, model: search.meaningModel, retries: control.limits.aiRetries,
   }, spawn);
 }

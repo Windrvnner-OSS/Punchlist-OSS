@@ -29,10 +29,10 @@ async function measure(
       first.name.localeCompare(second.name) || first.id.localeCompare(second.id));
     const ids = docs.map(({ id }) => id);
     for (const [position, doc] of docs.entries()) {
-      expect(await ingestMeaning(index, deal, doc.id, windowsFromUnits(doc.pages)), doc.id).toBe(true);
+      expect(await ingestMeaning(index, deal, doc.id, windowsFromUnits(doc.pages), 1), doc.id).toBe(true);
       if ((position + 1) % 250 === 0) console.log(`${model}: embedded ${position + 1}/${docs.length} documents`);
     }
-    await index.cover(deal, { docIds: ids, completeListing: true });
+    await index.cover(deal, { docIds: ids, completeListing: true }, 1);
     const rows = [];
     for (const { text, cls, docId } of room.questions) {
       const { result, status } = await index.rank(deal, text, ids);

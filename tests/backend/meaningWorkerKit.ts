@@ -6,6 +6,8 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, vi } from 'vitest';
 import { buildWorker } from './meaningWorkerBuildKit';
+import { openMeaningIndex } from '../../src/backend/meaningIndex';
+import { MeaningShare } from '../../src/backend/meaningShare';
 import { startMeaningWorker, type MeaningWorkerOptions } from '../../src/host/meaningWorkerClient';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { waitForAtomics } from '../fixtures/atomics';
@@ -30,10 +32,10 @@ afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
-export function start(name: string, retries = 0, inactivityMs?: number) {
+export function start(name: string, retries = 0, inactivityMs?: number, vectorShare?: string) {
   const gate = new Int32Array(new SharedArrayBuffer(8));
   const spawn = vi.fn((options: MeaningWorkerOptions) =>
-    new Worker(fixture, { workerData: { ...options, gate: gate.buffer } }));
+    new Worker(fixture, { workerData: { ...options, gate: gate.buffer, vectorShare } }));
   const search = startMeaningWorker({
     localPath: path.join(root, name), modelPath: root, model: 'small', retries, inactivityMs,
   }, spawn);
@@ -55,4 +57,25 @@ export async function waitForEncode(gate: Int32Array): Promise<void> {
 export function releaseEncode(gate: Int32Array): void {
   Atomics.store(gate, 1, 1);
   Atomics.notify(gate, 1);
+}
+
+export function startShared(name: string, inactivityMs: number) {
+  const vectorShare = path.join(root, `${name}-shared`);
+  const shared = () => new MeaningShare(vectorShare, 'small', '0123456789abcdef', 384);
+  const sharedOptions = {
+    localPath: path.join(root, `${name}-publisher`),
+    model: 'small' as const,
+    shared,
+    encoder: {
+      async encode(_model: unknown, _kind: unknown, texts: readonly string[]) {
+        const vectors = new Float32Array(384 * texts.length);
+        for (let offset = 0; offset < vectors.length; offset += 384) vectors[offset] = 1;
+        return vectors;
+      },
+      async dispose() {},
+    },
+  };
+  const sharedSearch = openMeaningIndex(sharedOptions);
+  searches.push(sharedSearch);
+  return { ...start(name, 0, inactivityMs, vectorShare), sharedSearch };
 }

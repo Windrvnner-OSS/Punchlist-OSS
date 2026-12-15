@@ -691,11 +691,22 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   `attachments/`. Files attached to a chat with no deal are kept with that person's conversations. Each indexed file
   keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
-- **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
+- **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all. Indexing trusts the content ID to identify the bytes extracted for local and shared indexes.
 - **Everything with pages becomes a PDF.** LibreOffice uses a separate profile and shows tracked changes as markup.
   Spreadsheets stay in their native format and are cited by sheet and cell. `read files`, `read pages`, and
   `read sheets` return the source file, cited page or native cell data.
-- **Indexing runs on the PC and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
+- **Indexing runs on the PC.** Supported files that can be read are fingerprinted and page-counted. Word counts
+  are appended as `words` lines in the document journal, in per-PC `words-<install>-<deal>-<n>.jsonl` files.
+  The journal keeps each new line locally first, notes a shared write failure and heals the shared copy when it
+  returns. Replay validates rows, handles torn tails and conflict copies, and takes the latest line for each
+  document in journal order. The word index (`wordIndex.ts`) ranks documents by name, path, title, and BM25 on
+  their best pages, up to `limits.pagesCounted` (2 by default), without a page length penalty. A spreadsheet or
+  a direct Word or PowerPoint read counts as one page.
+  An index pass, an unchanged-room check, a word search, or a check for a built word index revalidates the word
+  journal's file list and metadata at entry. Changed marks or an incomplete prior replay cause a rebuild of the word
+  view. Per-document coverage checks use the loaded view, so entries delivered during a pass can be picked up at the
+  next operation without listing the journal for each document.
+
   The direct Office reader indexes Word comments and PowerPoint comments and speaker notes in OOXML decks, including
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
@@ -733,7 +744,21 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `libreOfficeConverter.t
   budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
   next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
   and prevents any replacement from starting. The replayable `scoreCandidatePairs` worker request scores nominated
-  pairs missing for the serving model and returns model-tagged scores. Extracted text and vectors stay on the PC.
+  pairs missing for the serving model and returns model-tagged scores. Worker notes are forwarded to the host
+  failure log with their original error text and causes. Queries are embedded and ranked against local rows.
+- **Meaning packs share committed document vectors.** An immutable `meaning-pack1` file is named by model tier,
+  manifest-derived format key, deal scope, whole-file SHA-256, and a random suffix. A checksummed footer lists
+  the full deal ID, tier, key, format, dimensions, and each document's record offset, length, and row count.
+  The last eight bytes give the footer length. Discovery lists the shared folder once per pass, accepts conflict
+  copies and validates only the footers. Adoption tries candidates in name order. It verifies the pack hash in
+  bounded blocks, validates the document's committed frames and vectors, and copies the complete record into the
+  local index. A failed candidate is logged and the next candidate or local embedding is used.
+  A complete listing with a nonempty confirmed inventory publishes local records that lack shared coverage.
+  Packs target about 64 MiB and keep each document whole. Record scopes and zero-row records stay local.
+  A pack is never replaced. Packs arriving after a pass are picked up by the next indexing pass.
+  Purge removes the deal's packs and word journals, including conflict copies and the local word journal mirror.
+  Startup and later indexing passes repeat the sweep for files delivered late. A purged deal refuses new writes
+  to its search files.
 - **Spreadsheet cell comments are separate from the grid.** Indexing reads .xlsx and .xlsm notes and comment threads
   directly. It uses LibreOffice's workbook preview to read cell notes in .xls, .xlsb, and .ods.
   Model preparation appends notes by sheet and cell after the grid. Cited cells use grid values.

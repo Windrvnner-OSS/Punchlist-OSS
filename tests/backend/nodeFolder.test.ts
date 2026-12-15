@@ -296,3 +296,19 @@ describe('journal descriptors', () => {
     expect(fs.readFileSync(file)).toHaveLength(0);
   });
 });
+
+it('copies a staged file without reading it whole when links are unavailable and preserves an occupied name', () => {
+  const dir = tmp();
+  const source = path.join(tmp(), 'staged.bin');
+  const bytes = Buffer.alloc(320 * 1024, 71);
+  fs.writeFileSync(source, bytes);
+  vi.spyOn(fs, 'linkSync').mockImplementation(() => { throw held('EXDEV', 'link'); });
+  const readWhole = vi.spyOn(fs, 'readFileSync');
+  const folder = nodeFolder(dir);
+  folder.publishExclusiveFile('pack.bin', source);
+  expect(readWhole).not.toHaveBeenCalledWith(source);
+  expect(fs.readFileSync(path.join(dir, 'pack.bin'))).toEqual(bytes);
+  fs.writeFileSync(source, 'different');
+  expect(() => folder.publishExclusiveFile('pack.bin', source)).toThrow(expect.objectContaining({ code: 'EEXIST' }));
+  expect(fs.readFileSync(path.join(dir, 'pack.bin'))).toEqual(bytes);
+});

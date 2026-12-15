@@ -19,8 +19,10 @@ test('a missing meaning model gives the same indexed keyword order for 1,000 doc
     rank,
     needs: async () => false,
     missing: async () => [],
+    adopt: async () => [],
     put: async () => undefined,
     cover: async () => undefined,
+    endPass: async () => undefined,
     endIngestion: async () => undefined,
     close: async () => undefined,
   };
