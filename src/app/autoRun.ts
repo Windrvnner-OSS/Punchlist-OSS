@@ -115,16 +115,22 @@ export function resumeLooks(store: AutoRunHost): void {
 export function oweAfterRun(store: AutoRunHost, dealId: string, run: RunEnd): void {
   // a look whose end was never recorded owes even when the counts came out the same (a replaced document)
   const { looking } = readRecord(store, dealId);
-  endLooking(store, dealId);
-  if (!run.changed && looking !== 'owe') return;
+  if (!run.changed && looking !== 'owe') {
+    endLooking(store, dealId);
+    return;
+  }
+  // the mark is cleared in the same write that records the follow-up: a stop between two writes would lose the owe
   // the decline of the unfinished look this one recovers still stands
   if (run.declined || looking === 'declined') {
     // a decline owes nothing, so it leaves `seq` alone: a payment running now settles without paying again
-    editRecord(store, dealId, (record) => ({ ...record, declinedAt: store.services.clock.now() }), true);
+    editRecord(store, dealId, (record) => ({
+      ...record, looking: undefined, declinedAt: store.services.clock.now(),
+    }), true);
     return;
   }
   editRecord(store, dealId, (record) => ({
-    ...record, owed: run.byCommand || record.owed === 'now' ? 'now' : 'quiet', declinedAt: undefined, ...noError,
+    ...record, looking: undefined, owed: run.byCommand || record.owed === 'now' ? 'now' : 'quiet',
+    declinedAt: undefined, ...noError,
   }));
   nudge(store, dealId);
 }

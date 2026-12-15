@@ -44,6 +44,19 @@ describe('a look that was running when the host stopped', () => {
     expect(d.record().looking).toBeUndefined();
   });
 
+  it('records the follow-up and the look end in one write, so no stop between them loses the owe', async () => {
+    const d = await nothingOwed();
+    markLooking(d.store, d.dealId, false);
+    const { local } = d.store.services;
+    const writes: string[] = [];
+    const write = local.write.bind(local);
+    local.write = ((...args: Parameters<typeof local.write>) => { writes.push('write'); return write(...args); }) as never;
+    oweAfterRun(d.store, d.dealId, { changed: true, byCommand: false, declined: false });
+    expect(writes).toHaveLength(1);
+    expect(d.record()).toMatchObject({ owed: 'quiet' });
+    expect(d.record().looking).toBeUndefined();
+  });
+
   it('is forgotten once the look recorded its end, with or without documents', async () => {
     const d = await nothingOwed();
     markLooking(d.store, d.dealId, false);
