@@ -52,7 +52,9 @@ export async function summarizePart(
       noted(error, 'splitting a summary request');
     }
   }
-  const middle = Math.floor(text.length / 2);
+  // never inside a surrogate pair: a half of one is not a character the model could read
+  const half = Math.floor(text.length / 2);
+  const middle = half > 0 && text.charCodeAt(half) >= 0xdc00 && text.charCodeAt(half) <= 0xdfff ? half - 1 : half;
   if (!middle) throw new Error('The summary request cannot fit within the input limit.');
   const left = await summarizePart(text.slice(0, middle), limit, summarize, overhead);
   const right = await summarizePart(text.slice(middle), limit, summarize, overhead);

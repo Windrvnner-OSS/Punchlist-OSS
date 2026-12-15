@@ -1,5 +1,5 @@
 import { describe, expect, it, test } from 'vitest';
-import { buildCheckpoint, modelSummary } from '../../src/backend/agentCheckpoint';
+import { buildCheckpoint, modelSummary, summarizePart } from '../../src/backend/agentCheckpoint';
 import { RunLedger } from '../../src/backend/agentLedger';
 import { AgentRun } from '../../src/backend/agentRun';
 import { KeptConversation, type Turn } from '../../src/backend/agentTalk';
@@ -255,4 +255,15 @@ test('summarizes a summary that is itself too large for the request, until it is
   await conversation.fit(turn, '');
   expect(conversation.checkpoint()?.text.length).toBeLessThan(10_000);
   expect(asked).toBeGreaterThan(1);
+});
+
+test('splits a long text between characters, never inside a surrogate pair', async () => {
+  const prompts: string[] = [];
+  const text = `${'a'.repeat(4_999)}😀${'b'.repeat(5_000)}`;
+  expect(text.charCodeAt(Math.floor(text.length / 2)) >= 0xdc00).toBe(true);
+  await summarizePart(text, 3_000, async (prompt) => { prompts.push(prompt); return 'S'; }, 0);
+  expect(prompts.length).toBeGreaterThan(1);
+  const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  expect(prompts.some((prompt) => lone.test(prompt))).toBe(false);
+  expect(prompts.join('')).toContain('😀');
 });
