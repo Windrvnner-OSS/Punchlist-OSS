@@ -10,6 +10,7 @@ import { libreOfficeConverter, type Converter } from '../../src/backend/convert'
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { sha256 } from '../../src/backend/qaLogFolder';
 import { runSyncOutput } from '../processChild';
+import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
 import { hasOffice, soffice } from './officePrerequisites';
 
 vi.setConfig(processDeadlines('testTimeout'));
@@ -33,13 +34,13 @@ function newFolder(): string {
   return folder;
 }
 
-/** A flat OpenDocument workbook of two tabs: the log (with a formula in D2) and a Notes tab. */
+/** A flat OpenDocument workbook of two tabs: the log and a Notes tab. */
 function flatWorkbook(rows: number): string {
   const text = (value: string) => `<table:table-cell office:value-type="string"><text:p>${value}</text:p></table:table-cell>`;
   const row = (cells: string) => `<table:table-row>${cells}</table:table-row>`;
   const logRows = Array.from({ length: rows }, (_, k) => row(
     `<table:table-cell office:value-type="float" office:value="${k + 1}"/>${text(`Question ${k + 1}`)}${text('')}` +
-    '<table:table-cell table:formula="of:=1+1" office:value-type="float" office:value="2"/>'));
+    text('')));
   return '<?xml version="1.0" encoding="UTF-8"?>' +
     '<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
     'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" ' +
@@ -51,11 +52,21 @@ function flatWorkbook(rows: number): string {
     '</office:spreadsheet></office:body></office:document>';
 }
 
+/** The workbook above with a formula in D2, as the log tab stores it. */
+async function workbookWithFormula(rows: number): Promise<Uint8Array> {
+  const zip = readZip(await converter.workbook!(flatWorkbook(rows)));
+  const xml = partText(zip, 'xl/worksheets/sheet1.xml')!;
+  const withoutD2 = xml.replace(/<c r="D2"[^>]*?(\/>|>[\s\S]*?<\/c>)/, '');
+  const formula = '<c r="D2"><f>A2+1</f><v>2</v></c>';
+  setPart(zip, 'xl/worksheets/sheet1.xml', withoutD2.replace(/(<row r="2"[^>]*>[\s\S]*?)(<\/row>)/, `$1${formula}$2`));
+  return writeZip(zip);
+}
+
 /** The workbook above as a real .xls, made by LibreOffice. */
 async function xlsLog(rows = 2): Promise<{ folder: string; file: string }> {
   const folder = newFolder();
   const xlsx = path.join(folder, 'Source.xlsx');
-  fs.writeFileSync(xlsx, await converter.workbook!(flatWorkbook(rows)));
+  fs.writeFileSync(xlsx, await workbookWithFormula(rows));
   runSyncOutput(soffice, [
     `-env:UserInstallation=file://${folder}/conversion`, '--headless', '--convert-to', 'xls', '--outdir', folder, xlsx,
   ], { stdio: 'ignore', timeout: processTimeout });
@@ -82,7 +93,7 @@ describe.skipIf(!hasOffice)('an .xls log updated as a workbook', () => {
     expect(names(folder)).toEqual(['Log.xls', 'Log.xlsx']);
     const sheets = await converter.sheets!(path.join(folder, 'Log.xlsx'), false, true);
     expect(sheets.map((sheet) => sheet.name)).toEqual(['Q&A log', 'Notes']);
-    expect(sheets[0].grid[1]).toEqual(['1', 'Question 1', 'Seen', '=1+1']);
+    expect(sheets[0].grid[1]).toEqual(['1', 'Question 1', 'Seen', '=A2+1']);
     expect(sheets[1].grid).toEqual([['Kept note']]);
   }, processTimeout);
 
@@ -162,7 +173,7 @@ describe.skipIf(!hasOffice)('an .xlsb log updated as a workbook', () => {
     expect(saved).toMatchObject({ ok: true, value: { status: 'written', archive: 'Log.xlsb', file: 'Log.xlsx' } });
     expect(bytesOf(folder, file)).toEqual(before);
     const sheets = await converter.sheets!(path.join(folder, 'Log.xlsx'));
-    expect(sheets.map((sheet) => sheet.name)).toEqual(['Q&A log', 'Notes']);
-    expect(sheets[0].grid[1]).toEqual(['1', 'Edited']);
+    expect(sheets.map((sheet) => sheet.name)).toEqual(['Notes', 'Q&A log']);
+    expect(sheets[1].grid[1]).toEqual(['1', 'Edited']);
   }, processTimeout);
 });
