@@ -81,15 +81,22 @@ describe('a file North no longer holds is uploaded again', () => {
     expect(north.files.size).toBe(1);
   }));
 
-  it('a later turn with no files refused for another reason raises that refusal', () => inJobFiles(async () => {
-    const { north, keeper, svc } = await setUp();
-    const { [id(1)]: old } = await keeper.ensure([doc(1)]);
-    const first = await svc.converse!({ model: 'fast', prompt: 'hi', files: [old] });
+  it('a later turn with no files that is refused 404 ends the conversation even if this job holds no file', () =>
+    inJobFiles(async () => {
+      const { north, svc } = await setUp();
+      const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
+      north.faults.push({ path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'A file of an earlier job.' });
+      const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
+        .catch((e: Error) => e);
+      expect(error).toMatchObject({ code: 'gone' });
+      expect(errorText(error)).toContain('A file of an earlier job.');
+    }));
+
+  it('a call with no files and no conversation raises its refusal', () => inJobFiles(async () => {
+    const { north, svc } = await setUp();
     north.faults.push({ path: '/v1/chat', status: 404, code: 'SOMETHING_ELSE', message: 'Not a file.' });
-    const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
-      .catch((e: Error) => e);
-    expect(error).toMatchObject({ status: 404 });
-    expect(north.files.size).toBe(1);                                   // nothing was uploaded again
+    const error = await svc.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
+    expect(error).toMatchObject({ status: 404, providerCode: 'SOMETHING_ELSE' });
   }));
 
   it('a later call that still holds the old id is recovered without another upload', () => inJobFiles(async () => {

@@ -67,29 +67,45 @@ function stopIfStopped(refusal: unknown, model: string): void {
   }
 }
 
-/**
- * Upload the files the service lost again; the ids to send now, or the error that ends the call. A turn of a kept
- * conversation that sends no files can still be refused for a file an earlier turn attached, so every file the job
- * was given is looked at, and one lost is attached to this turn again.
- */
+/** Upload the files this call sends and the service lost again; the ids to send now, or the error that ends the call. */
 async function filesPutBack(
-  input: Files & { conversation?: string }, error: unknown, keeper: Pick<StoreKeeper, 'restore'>,
-): Promise<{ files: string[]; earlierLost: boolean }> {
+  input: Files, error: unknown, keeper: Pick<StoreKeeper, 'restore'>,
+): Promise<string[]> {
   const sent = input.files ?? [];
-  const earlier = input.conversation ? issuedIds().filter((fileId) => !sent.includes(fileId)) : [];
   let restored: Map<string, string>;
   try {
-    restored = await keeper.restore([...sent, ...earlier], input.model);
+    restored = await keeper.restore(sent, input.model);
   } catch (restoreError) {
-    // the restore error ends the call (an outage is an outage), the refusal that led to it stays beside it
-    const classifiedBy = classifier(restoreError) ?? error;
-    throw alongside('The file the service lost could not be uploaded again', error, restoreError, classifiedBy);
+    throw failedRestore(error, restoreError);
   }
-  const again = earlier.flatMap((fileId) => restored.get(fileId) ?? []);
-  const files = [...sent.map((fileId) => restored.get(fileId) ?? fileId), ...again];
+  const files = sent.map((fileId) => restored.get(fileId) ?? fileId);
   // nothing to put back (the lost file is not a document of the store): the service's own answer stands
-  if (files.length === sent.length && files.every((fileId, i) => fileId === sent[i])) throw error;
-  return { files: [...new Set(files)], earlierLost: again.length > 0 };
+  if (files.every((fileId, i) => fileId === sent[i])) throw error;
+  return files;
+}
+
+/** the restore error ends the call (an outage is an outage), the refusal that led to it stays beside it */
+function failedRestore(refusal: unknown, restoreError: unknown): Error {
+  const classifiedBy = classifier(restoreError) ?? refusal;
+  return alongside('The file the service lost could not be uploaded again', refusal, restoreError, classifiedBy);
+}
+
+/**
+ * A turn of a kept conversation that sends no files is refused: the conversation holds a file the service lost, which
+ * no turn can put right, so the conversation is finished and the caller carries on in a new one (agentTalk.ts). The
+ * files this job was given are uploaded again first, so the new conversation finds them in the store.
+ */
+async function endConversation(input: Files, refusal: unknown, keeper: Pick<StoreKeeper, 'restore'>): Promise<never> {
+  const given = issuedIds();
+  if (given.length) {
+    try {
+      await keeper.restore(given, input.model);
+    } catch (restoreError) {
+      throw failedRestore(refusal, restoreError);
+    }
+  }
+  stopIfStopped(refusal, input.model);
+  throw conversationLostAFile(refusal, input.model);
 }
 
 /** the repeat of a call after its files were put back; its failure is the call's own, with the first refusal kept */
@@ -114,12 +130,13 @@ export function withFileRecovery(service: ModelService, keeper: Pick<StoreKeeper
     try {
       return await run(input);
     } catch (error) {
-      if (!isFileMissing(error) || (!input.files?.length && !conversationOf(input))) throw error;
-      const { files, earlierLost } = await filesPutBack(input, error, keeper);
+      if (!isFileMissing(error)) throw error;
+      if (!input.files?.length) {
+        if (conversationOf(input)) return await endConversation(input, error, keeper);
+        throw error;
+      }
+      const files = await filesPutBack(input, error, keeper);
       stopIfStopped(error, input.model);
-      // the conversation itself still holds a file that is gone, so it is refused whatever this turn sends: it is
-      // finished and the caller carries on in a new one, as when the service no longer has it (agentTalk.ts)
-      if (earlierLost) throw conversationLostAFile(error, input.model);
       return repeated(input, files, error, run);
     }
   }
