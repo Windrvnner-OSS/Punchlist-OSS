@@ -74,13 +74,18 @@ describe('the call deadline on a streaming reply', () => {
     expect(stream.cancelled()).toBe(true);
   });
 
-  it('answers from a completed event the service never closes the stream after', async () => {
-    const done = { type: 'response.completed', response: { id: 'r', status: 'completed', output: [{
-      type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'the answer' }] }] } };
+  const doneEvent = { type: 'response.completed', response: { id: 'r', status: 'completed', output: [{
+    type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'the answer' }] }] } };
+  const framings: [string, string][] = [
+    ['compact JSON and LF', `event: response.completed\ndata: ${JSON.stringify(doneEvent)}\n\n`],
+    ['spaced JSON', `event: response.completed\ndata: ${JSON.stringify(doneEvent, null, 1).replace(/\n\s*/g, ' ')}\n\n`],
+    ['CRLF framing', `event: response.completed\r\ndata: ${JSON.stringify(doneEvent)}\r\n\r\n`],
+  ];
+  it.each(framings)('answers from a completed event the service never closes the stream after (%s)', async (_, wire) => {
     let cancelled = false;
     const open: typeof fetch = async () => new Response(new ReadableStream({
       start: (controller) => {
-        controller.enqueue(new TextEncoder().encode(`event: response.completed\ndata: ${JSON.stringify(done)}\n\n`));
+        controller.enqueue(new TextEncoder().encode(wire));
       },
       cancel: () => {
         cancelled = true;
@@ -92,6 +97,20 @@ describe('the call deadline on a streaming reply', () => {
     });
     await expect(service.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('the answer');
     expect(cancelled).toBe(true);
+  }, 5_000);
+
+  it('answers without waiting for a cancel that never settles', async () => {
+    const open: typeof fetch = async () => new Response(new ReadableStream({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode(framings[0][1]));
+      },
+      cancel: () => new Promise<void>(() => undefined),
+    }), { status: 200 });
+    const service = openAiService({
+      base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: open, route: 'chatgpt',
+      timeoutMs: 5_000, maxRetries: 0, retryMs: 1,
+    });
+    await expect(service.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('the answer');
   }, 5_000);
 
   it('throws the signal\'s reason when the stream fails as the signal aborts', async () => {

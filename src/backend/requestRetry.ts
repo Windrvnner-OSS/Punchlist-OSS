@@ -105,7 +105,8 @@ export async function readBytesUntilAborted(
       if (done) break;
       pieces.push(value);
       if (complete?.(decoder.decode(value, { stream: true }))) {
-        await reader.cancel().catch((error: unknown) => noted(error, 'closing a reply read that was whole'));
+        // not awaited: closing the connection may settle late, and the whole answer must not wait for it
+        reader.cancel().catch((error: unknown) => noted(error, 'closing a reply read that was whole'));
         break;
       }
     }
