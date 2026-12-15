@@ -12,6 +12,7 @@ import { qaWorkbook } from '../cli/proof/workbook';
 import { holdsUnder, noFailures, startCli, type Holds } from './cliProofStopKit';
 import { HOST_STOPPING } from '../../src/backend/compose';
 import { processTimeout } from './hostLifecycleHarness';
+import { draftProofTimeout } from '../deadlines';
 import { hasHostOffice } from './hostWorkData';
 
 const office = test.skipIf(!hasHostOffice);
@@ -133,7 +134,7 @@ office('the restarted host can draft the remaining questions', async () => {
   const rest = await approved(pc, 'draft', 'all', '--deal', '1');
   // the deal is free: Draft All drafts every question without a found response, the ended ones among them
   expect(rest.data).toHaveLength(questions.length - found.length);
-}, 120_000);
+}, draftProofTimeout);
 
 office('the restarted host can write a new memo and brief and then stop', async () => {
   done(await pc.json('memo', '--to', outputFile(), '--deal', '1'));

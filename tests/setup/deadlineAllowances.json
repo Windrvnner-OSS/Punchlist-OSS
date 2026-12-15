@@ -997,9 +997,9 @@
   "tests/host/cliProofStopHost.test.ts": [
     {
       "kind": "test",
-      "timeout": 120000,
+      "timeout": 240000,
       "count": 1,
-      "processReason": "Bulk approval on the 2,376-row profile exhausted the 59 s work window in two host runs."
+      "processReason": "Drafting the 1,980 remaining questions on a real disk took 49 s on Linux and 62 to 82 s on passing Windows runs. It took over 119 s in run 49559765089, past the old 120 s deadline (#2444). Same allowance as the Draft All resume proof."
     }
   ],
   "tests/host/failureLogWiring.test.ts": [
