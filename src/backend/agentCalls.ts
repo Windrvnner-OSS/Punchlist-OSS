@@ -87,13 +87,21 @@ export type TurnCalls = {
 /** The validation text for a reply whose calls are badly shaped, or false (re-asked on the rejected-reply path). */
 export function callsProblem(text: string, reply: Call | null): string | false {
   if (reply && Array.isArray(reply.tool)) return listProblem(reply.tool);
-  const several = topLevelObjects(text).filter((object) => 'tool' in object).length > 1;
-  return several ? 'Send several tool calls as one JSON list: [{"tool": …}, {"tool": …}].' : false;
+  const objects = topLevelObjects(text);
+  const calls = objects.filter((object) => 'tool' in object).length;
+  if (calls > 1) return 'Send several tool calls as one JSON list: [{"tool": …}, {"tool": …}].';
+  // nothing is dropped silently: a loose object beside a call would be dropped
+  return calls && objects.length > calls ? LOOSE_BESIDE_CALL : false;
 }
+
+const LOOSE_BESIDE_CALL = 'A tool call and other JSON sit loose in your reply: send them as one JSON list.';
+const SEVERAL_ANSWERS =
+  'Your list holds more than one answer: give one answer, with no tool call, once you are done.';
 
 function listProblem(list: unknown[]): string | false {
   if (!list.length) return 'Your list holds no tool call. Call a tool or answer.';
   const bad = list.findIndex((member) => !isObject(member) || ('tool' in member && !isCall(member)));
+  if (bad < 0 && list.filter((member) => !isCall(member)).length > 1) return SEVERAL_ANSWERS;
   return bad < 0 ? false : `Call ${bad + 1} of your list is not a tool call: give each call as {"tool": …, …}.`;
 }
 
