@@ -234,9 +234,9 @@ code, so the id is shown once and a reply cannot name a second, random code (#11
 **Structured replies.** A call that needs a reply in a fixed JSON format names its schema (`schema` on the call,
 `src/backend/replySchemas.ts`), and the connector sends it in its provider's own field; the prompt still names the
 shape. Direct Claude sends `output_config.format` to a model whose model list says `structured_outputs` is
-supported; Bedrock sends it to the Claude models its catalog marks as taking it
-(`src/backend/bedrockStructuredOutput.ts`);
-Azure OpenAI and the ChatGPT account send the Responses API's `text.format`; North sends `response_format` (and
+supported; Bedrock sends it to the Claude models whose Bedrock model card lists structured outputs on InvokeModel
+(`src/backend/bedrockStructuredOutput.ts`); OpenAI's own API sends the Responses API's `text.format` to the models
+its published rule names (GPT-4o 2024-08-06 and later); Azure OpenAI and the ChatGPT account send it for every model; North sends `response_format` (and
 `strict_tools` with tools). Vertex AI, OpenAI-compatible servers and gateways, and a direct model the list does not
 name keep the prompt-and-repair path. Only the suggested question, the affected-items lists and the memo and brief
 paragraphs name a schema so far; the other JSON replies still rely on the prompt and repair. OpenAI's strict mode needs every field required, so a schema marks an optional field nullable

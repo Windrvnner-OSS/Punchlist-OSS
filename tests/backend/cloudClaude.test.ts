@@ -381,17 +381,19 @@ describe('cloud Claude structured replies', () => {
   const vertex = { provider: 'vertex' } as const;
   const onBedrock = (fast: string) => ({ models: { ...MODELS, fast } });
 
-  // vercel/ai amazon-bedrock-model-catalog.ts: the `nativeStructuredOutput` cell of each Claude row, and the rule for
-  // an id that is not listed (a regional prefix, a release date, a revision)
+  // each model's Bedrock model card (src/backend/bedrockStructuredOutput.ts): Structured outputs supported on
+  // bedrock-runtime and on Invoke; a regional prefix, a release date and a revision do not change the model
   it.each([
     'anthropic.claude-sonnet-5-5', 'us.anthropic.claude-sonnet-5-5-v1:0', 'eu.anthropic.claude-opus-4-5-20251101-v1:0',
-    'anthropic.claude-v2',
+    'anthropic.claude-opus-4-7', 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'anthropic.claude-fable-5-2',
   ])('sends the closed schema to Bedrock for %s', async (fast) => {
     expect(await sentConfig(bedrock, onBedrock(fast))).toEqual({ format });
   });
 
-  it.each(['anthropic.claude-opus-4-7', 'us.anthropic.claude-haiku-4-5-20251001-v1:0', 'anthropic.claude-fable-5-2'])(
-    'sends no format to Bedrock for %s, which the catalog marks as without native structured output', async (fast) => {
+  it.each([
+    'anthropic.claude-v2', 'anthropic.claude-sonnet-4-20250514-v1:0', 'anthropic.claude-opus-4-1-20250805-v1:0',
+  ])(
+    'sends no format to Bedrock for %s, whose model card does not list structured outputs', async (fast) => {
       expect(await sentConfig(bedrock, onBedrock(fast))).toBeUndefined();
     },
   );

@@ -613,6 +613,29 @@ describe('OpenAI structured replies', () => {
     expect(api.sent[0].body.text).toEqual({ format });
   });
 
+  // OpenAI's published rule: json_schema works on gpt-4o-mini, gpt-4o-2024-08-06 and later
+  // (developers.openai.com/api/docs/guides/structured-outputs)
+  const direct = (model: string, more = {}) => {
+    const models = { fast: model, standard: model, thorough: model };
+    return { base: 'https://api.openai.com/v1', models, ...more };
+  };
+
+  it.each(['gpt-4o', 'gpt-4o-mini', 'gpt-4o-2024-08-06', 'gpt-4.1', 'gpt-5', 'gpt-6.2-sol', 'o3'])(
+    'sends text.format on the OpenAI API for %s', async (model) => {
+      const api = fakeServer({ replies: [{ text: reply }] });
+      await svc(api, direct(model)).complete({ model: 'fast', prompt: 'q', schema });
+      expect(api.sent[0].body.text).toEqual({ format });
+    },
+  );
+
+  it.each(['gpt-4o-2024-05-13', 'gpt-4-turbo', 'gpt-3.5-turbo', 'my-model'])(
+    'sends no format on the OpenAI API for %s, which the rule does not name', async (model) => {
+      const api = fakeServer({ replies: [{ text: reply }] });
+      await svc(api, direct(model)).complete({ model: 'fast', prompt: 'q', schema });
+      expect(api.sent[0].body).not.toHaveProperty('text');
+    },
+  );
+
   it.each([undefined, 'gateway'] as const)('sends no format to a compatible server on route %s', async (route) => {
     for (const api of APIS) {
       const server = fakeServer();
