@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { type EditLockOptions, editLocks, workbookKey } from '../../src/backend/qaLogEditLock';
+import {
+  busyLogSave, type EditLockOptions, editLocks, heldClaimFor, whoHasOpen, workbookKey,
+} from '../../src/backend/qaLogEditLock';
 import { excelOwnerBytes, nativeOwnerBytes } from '../../src/backend/qaLogOwnerBytes';
 
 let root: string;
@@ -358,5 +360,56 @@ describe('stop', () => {
 
   it('resolves at once when nothing is held', async () => {
     await editLocks(options()).stop();
+  });
+});
+
+describe('a holder does not ask about its own lock', () => {
+  it('knows the claim it holds on a workbook until it releases it', () => {
+    const locks = editLocks(options());
+    const claim = heldClaim(locks, 'log.xlsx');
+    expect(heldClaimFor(folder, 'log.xlsx')).toBe(claim);
+    expect(heldClaimFor(folder, 'other.xlsx')).toBeUndefined();
+    locks.release(claim);
+    expect(heldClaimFor(folder, 'log.xlsx')).toBeUndefined();
+  });
+
+  it('finds nobody else while its own lock files are intact', () => {
+    heldClaim(editLocks(options()), 'log.xlsx');
+    expect(whoHasOpen(folder, 'log.xlsx')).toBeNull();
+  });
+
+  it("still reports Excel's owner file beside its own native lock", () => {
+    heldClaim(editLocks(options()), 'log.xlsm');
+    fs.writeFileSync(excelSidecar('log.xlsm'), excelOwnerBytes('sam'));
+    expect(whoHasOpen(folder, 'log.xlsm')).toBe('sam');
+  });
+
+  it('reports an owner file of the same name that replaced its own, though it names our user', () => {
+    const claim = heldClaim(editLocks(options()), 'log.xlsx');
+    fs.writeFileSync(`${excelSidecar('log.xlsx')}.new`, excelOwnerBytes('me'));
+    fs.renameSync(`${excelSidecar('log.xlsx')}.new`, excelSidecar('log.xlsx'));
+    expect(whoHasOpen(folder, 'log.xlsx')).toBe('me');
+    expect(busyLogSave(folder, 'log.xlsx', claim)).toEqual({ status: 'later', reason: 'busy', by: 'me' });
+  });
+
+  it('reports a native lock rewritten in place with other bytes', () => {
+    heldClaim(editLocks(options()), 'log.csv');
+    fs.writeFileSync(nativeSidecar('log.csv'), foreignNative('sam', 'pc2', 'file:///x'));
+    expect(whoHasOpen(folder, 'log.csv')).toBe('sam');
+  });
+});
+
+describe('a leftover is ours only with every field present', () => {
+  it('is never adopted by an identity with empty fields', () => {
+    const blank = options({ user: '', host: '', profile: '' });
+    heldClaim(editLocks({ ...blank, now: () => new Date(2025, 5, 1, 8, 0) }), 'log.csv');
+    expect(editLocks(blank).acquire(folder, 'log.csv').status).toBe('busy');
+  });
+
+  it('is never adopted from a truncated lock', () => {
+    fs.writeFileSync(nativeSidecar('log.csv'), ',me,pc1;');
+    expect(editLocks(options({ profile: '' })).acquire(folder, 'log.csv').status).toBe('busy');
+    expect(editLocks(options()).acquire(folder, 'log.csv').status).toBe('busy');
+    expect(fs.readFileSync(nativeSidecar('log.csv'), 'utf8')).toBe(',me,pc1;');
   });
 });

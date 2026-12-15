@@ -5,7 +5,7 @@ import { chained, expected, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import { windowsPath } from '../domain/sheets';
 import { noted } from '../ports/errorNotes';
-import { whoHasOpen } from './qaLogOfficeLock';
+import { whoHasOpen } from './qaLogEditLock';
 import { copyWithoutReplacing, discardClaim, moveThenCheck, replaceFile } from './temporaryFile.mjs';
 
 // #278: tie the name to the full original filename, including its extension and Windows case rules.

@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
-import { nativeLockName, officeOwnerName, safeName } from './qaLogOwnerFile';
 
 /**
  * The workbook's real path: LibreOffice resolves symlinks before it names the lock files (ResolveLinks in
@@ -48,19 +47,4 @@ export function readLockFile(lockFile: string, limit = 1024): Buffer | null {
   } finally {
     if (fd !== undefined) fs.closeSync(fd);
   }
-}
-
-/**
- * Return null if there is no lock, or an empty name if the lock cannot identify who opened the log.
- * The Office owner file "~$<file>" is decoded by `officeOwnerName`, LibreOffice's ".~lock.<file>#" by `nativeLockName`.
- * Only read the start of either file. `ignore` names the lock files that are ours and so are not someone else's.
- */
-export function whoHasOpen(folder: string, file: string, ignore: readonly string[] = []): string | null {
-  const excel = officeOwnerPath(folder, file);
-  const office = nativeLockPath(folder, file);
-  const owner = ignore.includes(excel) ? null : readLockFile(excel); // `ignore`: the owner file this app wrote itself
-  if (owner) return safeName(officeOwnerName(owner) ?? '');
-  const native = ignore.includes(office) ? null : readLockFile(office);
-  if (native) return nativeLockName(native.toString('utf8'));
-  return null;
 }

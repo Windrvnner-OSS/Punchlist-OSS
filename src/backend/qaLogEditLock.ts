@@ -3,10 +3,10 @@ import path from 'node:path';
 import { chained, expected, isKind } from '../domain/errors';
 import { noted } from '../ports/errorNotes';
 import type { LogLater } from '../ports/qaLogs';
-import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath, whoHasOpen } from './qaLogOfficeLock';
+import { nativeLockPath, officeOwnerPath, readLockFile, realLogPath } from './qaLogOfficeLock';
 import { excelOwnerBytes, nativeOwnerBytes } from './qaLogOwnerBytes';
-import { nativeLockFields, officeOwnerName } from './qaLogOwnerFile';
-import { discardClaim, placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
+import { nativeLockFields, nativeLockName, officeOwnerName, safeName } from './qaLogOwnerFile';
+import { discardClaim, fileClaimAt, placeWithoutReplacing, replaceFile } from './temporaryFile.mjs';
 
 /**
  * One lock file this host holds: where it is, the bytes it holds (written by us, or a leftover of ours) and the
@@ -62,18 +62,64 @@ export function workbookKey(folder: string, file: string, platform: string = pro
 
 const isNativeLock = (lockPath: string) => path.basename(lockPath).startsWith('.~lock.');
 
+/** The fields LibreOffice writes in a native lock: display name, user, host, time, profile URL. */
+const NATIVE_FIELD_COUNT = 5;
+
 /**
- * Whether `found` is owned by whoever wrote `ours`, by the test LibreOffice uses: for the native lock the user name,
- * host and profile URL equal and the time is not compared (documentlockfile.cxx RemoveFile, docfile.cxx own-lock
- * check); for the Office-style file the name inside equals (msodocumentlockfile.cxx RemoveFile).
+ * #2451: The one test of whether the lock file at `lockPath`, holding `found`, is ours.
+ * - A file we hold (`claimed` is the HeldLockFile): it is still the very file we made or adopted (its lstat identity)
+ *   and holds the same bytes. A file put in its place, even one naming our user, is someone else's.
+ * - A leftover with no holder (`claimed` is the bytes we would write): LibreOffice's test, the native lock's user,
+ *   host and profile URL equal, the time not compared (docfile.cxx own-lock check, documentlockfile.cxx RemoveFile);
+ *   for the Office-style file the name inside equals (msodocumentlockfile.cxx RemoveFile).
+ * An empty or missing field never matches.
  */
-export function isOwnedBySame(lockPath: string, found: Buffer, ours: Buffer): boolean {
+export function isOwnLock(lockPath: string, found: Buffer, claimed: HeldLockFile | Buffer): boolean {
+  if (!Buffer.isBuffer(claimed)) {
+    return claimed.bytes.length > 0 && found.equals(claimed.bytes) && fileClaimAt(lockPath, claimed.claim) === 'same';
+  }
   if (!isNativeLock(lockPath)) {
     const name = officeOwnerName(found);
-    return name !== null && name === officeOwnerName(ours);
+    return !!name && name === officeOwnerName(claimed);
   }
-  const [theirs, mine] = [found, ours].map((bytes) => nativeLockFields(bytes.toString('utf8')));
-  return [USER_FIELD, HOST_FIELD, PROFILE_FIELD].every((index) => theirs?.[index] === mine?.[index]);
+  const [theirs, mine] = [found, claimed].map((bytes) => nativeLockFields(bytes.toString('utf8')));
+  if (theirs.length < NATIVE_FIELD_COUNT || mine.length < NATIVE_FIELD_COUNT) return false;
+  return [USER_FIELD, HOST_FIELD, PROFILE_FIELD].every((index) => !!mine[index] && theirs[index] === mine[index]);
+}
+
+/**
+ * #2451: The claims this process holds, by workbook key. A holder does not ask "who has this open" about its own lock
+ * (LibreOffice keeps that as holder state, m_bLocked in sfx2/source/doc/docfile.cxx).
+ */
+const heldClaims = new Map<string, EditClaim>();
+
+/** The claim this process holds on the workbook now, whichever service took it. */
+export function heldClaimFor(folder: string, file: string): EditClaim | undefined {
+  return heldClaims.get(workbookKey(folder, file));
+}
+
+/** Whether the lock file at `lockPath` is one the claim holds, still intact. */
+function heldIntact(lockPath: string, claim?: EditClaim): boolean {
+  const held = claim?.files.find((file) => file.path === lockPath);
+  const found = held && readLockFile(lockPath, MAX_OWNER_READ);
+  return !!held && !!found && isOwnLock(lockPath, found, held);
+}
+
+/**
+ * Return null if no one else has the log open, or an empty name if a lock cannot identify who opened it.
+ * The Office owner file "~$<file>" is decoded by `officeOwnerName`, LibreOffice's ".~lock.<file>#" by `nativeLockName`.
+ * Only read the start of either file. A lock file this process holds is skipped while it is intact; any other is
+ * reported, so a foreign file beside ours is never hidden.
+ */
+export function whoHasOpen(folder: string, file: string): string | null {
+  const claim = heldClaimFor(folder, file);
+  const excel = officeOwnerPath(folder, file);
+  const owner = heldIntact(excel, claim) ? null : readLockFile(excel);
+  if (owner) return safeName(officeOwnerName(owner) ?? '');
+  const office = nativeLockPath(folder, file);
+  const native = heldIntact(office, claim) ? null : readLockFile(office);
+  if (native) return nativeLockName(native.toString('utf8'));
+  return null;
 }
 
 const busyResult = (folder: string, file: string): EditLockResult => ({
@@ -118,7 +164,7 @@ function takeLockFile(lockPath: string, bytes: Buffer, mayAdopt: boolean): Taken
   }
   const claim = fs.lstatSync(lockPath, { bigint: true, throwIfNoEntry: false });
   const found = readLockFile(lockPath, MAX_OWNER_READ);
-  if (!claim || !mayAdopt || !found || !isOwnedBySame(lockPath, found, bytes)) return undefined;
+  if (!claim || !mayAdopt || !found || !isOwnLock(lockPath, found, bytes)) return undefined;
   return { file: { path: lockPath, bytes: found, claim }, created: false };
 }
 
@@ -133,8 +179,8 @@ function claimOf(lockPath: string): fs.BigIntStats {
  * A share that cannot identify files throws; the file stays and the next save adopts it as our leftover.
  */
 function removeIfOurs(held: HeldLockFile): void {
-  const stillOurs = (found: Buffer) => {
-    const ours = isOwnedBySame(held.path, found, held.bytes);
+  const stillOurs = (found: Buffer, at: string) => {
+    const ours = isOwnLock(at, found, held);
     if (!ours) {
       noted(new Error(`The lock file ${held.path} is no longer ours, so it was left untouched`), 'releasing a lock');
     }
@@ -194,12 +240,14 @@ export function editLocks(o: EditLockOptions): EditLocks {
     if (!files) return busyResult(folder, file);
     const claim: EditClaim = { workbook: key, files };
     claims.set(key, claim);
+    heldClaims.set(key, claim);
     return { status: 'held', claim };
   }
 
   function release(claim: EditClaim): void {
     // Forget the claim first; the lock files follow, and nothing here throws.
     claims.delete(claim.workbook);
+    if (heldClaims.get(claim.workbook) === claim) heldClaims.delete(claim.workbook);
     for (const held of claim.files) {
       try {
         removeIfOurs(held);
@@ -219,26 +267,16 @@ export function editLocks(o: EditLockOptions): EditLocks {
   return { acquire, release, active: (folder, file) => claims.get(workbookKey(folder, file)), stop };
 }
 
-/** The lock files of the claim that are present and still ours, and whether any of them is not. */
-function ownFiles(claim?: EditClaim): { intact: string[]; lost: boolean } {
-  const intact: string[] = [];
-  for (const held of claim?.files ?? []) {
-    const found = readLockFile(held.path, MAX_OWNER_READ);
-    if (found && isOwnedBySame(held.path, found, held.bytes)) intact.push(held.path);
-  }
-  return { intact, lost: intact.length < (claim?.files.length ?? 0) };
-}
-
 /**
- * #2451: The reason a save must stop, or undefined when it may go on. Our own lock files are exempt by the ownership
- * test; any other lock file, or one of ours that was replaced or removed, is busy. The name comes from `whoHasOpen`,
+ * #2451: The reason a save must stop, or undefined when it may go on. Our own lock files are exempt by `isOwnLock`;
+ * any other lock file, or one of ours that was replaced or removed, is busy. The name comes from `whoHasOpen`,
  * which leaves out the lock files that are ours and intact.
  */
 export function busyLogSave(
   folder: string, file: string, claim?: EditClaim,
 ): Extract<LogLater, { reason: 'busy' }> | undefined {
-  const own = ownFiles(claim);
-  const by = whoHasOpen(folder, file, own.intact);
-  if (by === null && !own.lost) return undefined;
+  const lost = !!claim?.files.some((held) => !heldIntact(held.path, claim));
+  const by = whoHasOpen(folder, file);
+  if (by === null && !lost) return undefined;
   return { status: 'later', reason: 'busy', ...(by ? { by } : {}) };
 }

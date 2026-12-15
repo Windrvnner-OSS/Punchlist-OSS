@@ -27,7 +27,7 @@ import {
 const MAX_NAME = 255;
 
 export { RETAINED_EDIT_AGE } from './qaLogClock';
-export { whoHasOpen } from './qaLogOfficeLock';
+export { whoHasOpen } from './qaLogEditLock';
 
 export { sha256 } from './qaLogPublication';
 export { archiveOf } from './qaLogArchive';

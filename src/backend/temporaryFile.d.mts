@@ -45,8 +45,9 @@ export function isolateClaim(
   target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean, mode?: number,
 ): void;
 
+/** `matches` gets the bytes and the path of the isolated file, which still has the claim's identity. */
 export function discardClaim(
-  target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer) => boolean,
+  target: string, claim: import('node:fs').BigIntStats, matches: (bytes: Buffer, at: string) => boolean,
 ): void;
 
 /** True on acknowledgment, or false after an error if the destination exists and the source is gone. */

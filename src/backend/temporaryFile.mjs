@@ -342,7 +342,7 @@ function inspectIsolatedClaim(isolated, claim, matches) {
 function matchesIsolatedClaim(isolated, claim, matches) {
   if (fileClaimAt(isolated, claim) !== 'same') return false;
   const before = fs.lstatSync(isolated, { bigint: true });
-  if (!matches(fs.readFileSync(isolated))) return false;
+  if (!matches(fs.readFileSync(isolated), isolated)) return false;
   const after = fs.lstatSync(isolated, { bigint: true });
   return fileClaimAt(isolated, claim) === 'same' && after.size === before.size
     && after.ctimeNs === before.ctimeNs && after.mtimeNs === before.mtimeNs;
