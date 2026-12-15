@@ -12,7 +12,7 @@
 import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
-import { RESULT_IN_MESSAGE, withJoinedShared, type ModelService, type ReportUse } from './service';
+import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type ToolResult } from './service';
 import { currentStopSignal, type SignInToken } from './signInToken';
 import { stopCut, untilStopped } from './stopped';
 import type { Converter } from './convert';
@@ -446,13 +446,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const { id, talk: c } = openTalk(talks, input.conversation, SERVICE, fresh, newId);
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
-      // every tool the model called on the turn before is answered first, as the API requires: with its result, or pointing to
-      // the message, where the chat sends results that way (hybrid)
+      // every tool the model called on the turn before is answered first, as the API requires: with its result, or a
+      // plain note when it has none
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
-      const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({
-        type: 'tool_result', tool_use_id: id,
-        content: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE,
-      }));
+      const answered = toolResultBlocks(pending, input.results);
       const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content: [...answered, ...docs, { type: 'text', text: input.prompt }] }];
       const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
       let r: Anthropic.Message;
@@ -509,4 +506,13 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       return out;
     },
   };
+}
+
+/** the tool_result blocks answering the calls of the turn before: a tool that threw is marked `is_error` */
+function toolResultBlocks(ids: string[], results: ToolResult[] | undefined): Anthropic.ToolResultBlockParam[] {
+  return ids.map((id) => {
+    const result = results?.find((x) => x.id === id);
+    const flag = result?.failed ? { is_error: true } : {};
+    return { type: 'tool_result', tool_use_id: id, content: result?.text || NO_RESULT, ...flag };
+  });
 }

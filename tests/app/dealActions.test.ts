@@ -217,7 +217,7 @@ describe('the ask action', () => {
     const history = [{ role: 'me' as const, text: 'Earlier' }, { role: 'ai' as const, text: 'Reply' }];
     const thread = {
       id: 'thread', model: 'deep', tokens: 100, opened: [{ dealId, docId: 'doc1', listed: true }],
-      questions: ['q1'], transcript: 'chat.json', call: 'call1',
+      questions: ['q1'], transcript: 'chat.json', calls: ['call1'],
     };
     const input = { dealId, message: 'Q', history, model: 'deep', findingId: 'f1', runId: 'run1', conversation: 'c1',
       thread };

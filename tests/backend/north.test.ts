@@ -139,12 +139,16 @@ describe('asking', () => {
     expect(await svc.agentTools()).toEqual(['file_reader', 'late_tool', 'web_search']);   // late_tool is on the third page of agents
   });
 
-  /** North refuses role:tool results and reads files on a call with tools only through its file tool. */
-  async function agentOnNorth(mode: 'inline' | 'hybrid' | 'native', hostedTools: string[], toolResultStatus = 500) {
+  /** North's stand-in refuses role:tool results (unless `toolResultStatus` is 0). It reads files on a call with tools
+   * only through its file tool. */
+  async function agentOnNorth(mode: 'inline' | 'native', hostedTools: string[], toolResultStatus = 500) {
     const said = (b: ChatBody) => String([...(b.messages ?? [])].reverse().find((m) => m.role === 'user')?.content ?? '');
     const read = (files: { bytes: Uint8Array }[]) => files.map((f) => new TextDecoder().decode(f.bytes)).join(' ');
     let got = '';                                                                                    // what the model read: the conversation keeps its files, so it is read on the turn they come with
-    const readTurn = (b: ChatBody) => said(b).includes('You searched documents for “ratio”');
+    const toolContents = (b: ChatBody) =>
+      (b.messages ?? []).filter((m) => m.role === 'tool').map((m) => String(m.content))
+    const readTurn = (b: ChatBody) => [said(b), ...toolContents(b)]
+      .some((text) => text.includes('You searched documents for “ratio”'));
     const answer = () => ({ text: [[{ sentence: `Read: ${got || 'nothing'}`, absent: true }]], sources: [] });
     const reply = (b: ChatBody, files: { bytes: Uint8Array }[]) => {
       got ||= read(files);
@@ -170,12 +174,14 @@ describe('asking', () => {
       toolCalls: mode,
     });
     const r = await ai.answer({ dealId: 'd1', message: 'What is the lock-up ratio?', history: [], model: 'standard', attachments: [{ doc: DOC.name, docId: 'doc_1' }] });
-    return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some((m) => m.role === 'system' && String(m.content).includes('call one tool'))) };
+    const named = (m: { role?: string; content?: unknown }) =>
+      m.role === 'system' && String(m.content).includes('call one or more tools');
+    return { north, r, turns: north.chats.filter((b) => b.conversation || (b.messages ?? []).some(named)) };
   }
-  it.each(['inline', 'hybrid', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
+  it.each(['inline', 'native'] as const)('reads the attachment in %s tool mode', async (mode) => {
     const { north, r, turns } = await agentOnNorth(mode, ['file_reader']);
     expect(r).toMatchObject({ ok: true, value: { text: 'Read: The lock-up ratio is 1.25x. [^absent]' } });
-    for (const turn of turns) {
+    for (const turn of mode === 'inline' ? turns : turns.slice(0, -1)) {
       if (mode === 'inline') expect(turn.tools).toBeUndefined();
       else expect(turn.tools).toContainEqual({ type: 'north_tool', north_tool: { name: 'file_reader' } });
     }
@@ -185,12 +191,11 @@ describe('asking', () => {
     const sent = calls.map(({ body }) => JSON.parse(body!) as ChatBody);
     const firstResult = sent.findIndex((body) => body.messages?.some(({ role }) => role === 'tool'));
     expect(firstResult).toBeGreaterThan(0);
-    const native = sent[firstResult];
-    expect(sent[firstResult]).toEqual(native);
-    expect(sent[firstResult + 1]).toMatchObject({
-      conversation: native.conversation,
-      messages: [{ role: 'user', content: expect.stringContaining('You searched documents for “ratio”') }],
-    });
+    // North refused the tool message: the next turn is a new conversation that asks for the reply text
+    const next = sent[firstResult + 1];
+    expect(next.conversation).toBeUndefined();
+    expect(next.tools).toBeUndefined();
+    expect(JSON.stringify(next.messages)).toContain('You searched documents for “ratio”');
   });
   it.each([[403, 'failed', 1], [503, 'unreachable', 3]] as const)(
     'ends a native tool result with %i as %s after %i request(s), without changing tool mode',
@@ -201,7 +206,7 @@ describe('asking', () => {
     },
   );
   it('without North\'s file tool named, a call with tools does not read the attached file: what the setting is for', async () => {
-    const { r } = await agentOnNorth('hybrid', []); expect(r.ok && r.value.text).toBe('Read: nothing [^absent]');
+    const { r } = await agentOnNorth('native', [], 0); expect(r.ok && r.value.text).toBe('Read: nothing [^absent]');
   });
   it('a request that stalls past the timeout counts as unreachable, so a check carries on later', async () => {
     const stalled = (async (_u: unknown, i?: RequestInit) => new Promise<Response>((_, no) => i?.signal?.addEventListener('abort', () => no(i.signal!.reason)))) as typeof fetch;

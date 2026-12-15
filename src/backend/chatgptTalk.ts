@@ -7,7 +7,7 @@
  * refuses tools is stepped down from by the app (src/backend/ai.ts), which calls them in the reply text instead.
  */
 import { SERVICE } from '../control';
-import { RESULT_IN_MESSAGE } from './service';
+import { NO_RESULT } from './service';
 import type { ConverseInput, Conversed, ReportUse, TokenUse, ToolCall, ToolSpec } from './service';
 
 type Item = Record<string, unknown>;
@@ -25,7 +25,7 @@ const assistantSaid = (text: string): Item => ({ role: 'assistant', content: [{ 
 /** a call the model made, resent as it wrote it, followed by the answer to it */
 function answeredCall(call: ToolCall, results: ConverseInput['results']): Item[] {
   const written = call.raw ?? call.unreadable ?? JSON.stringify(call.args);
-  const output = results?.find((r) => r.id === call.id)?.text ?? RESULT_IN_MESSAGE;
+  const output = results?.find((r) => r.id === call.id)?.text ?? NO_RESULT;
   return [
     { type: 'function_call', call_id: call.id, name: call.name, arguments: written },
     { type: 'function_call_output', call_id: call.id, output },
@@ -55,8 +55,8 @@ export function planConversations(deps: {
     const tools = input.tools?.length
       ? {
         tools: input.tools.map(declared), tool_choice: 'auto', include: ['reasoning.encrypted_content'],
-        // the agent runs one call a turn and answers the rest as not run, so only one is asked for
-        parallel_tool_calls: false,
+        // the agent runs every call of a turn and answers each call id, so several calls a turn are allowed
+        parallel_tool_calls: true,
       }
       : {};
     const reply = await deps.ask({
