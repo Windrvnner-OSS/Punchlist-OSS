@@ -12,7 +12,7 @@ export function inlineDocuments(convert?: Converter) {
   return {
     prepareWorkbook: directWorkbookReader(convert),
     async upload(file: ModelUpload) {
-      const { bytes, type } = await storable(file, convert, true);
+      const { bytes, type } = await storable(file, convert);
       const data = Buffer.from(bytes).toString(type === 'application/pdf' ? 'base64' : 'utf8');
       const id = `inline_${randomUUID()}`;
       files.set(id, { name: file.name.replace(/[\\/]/g, '_'), type, data });

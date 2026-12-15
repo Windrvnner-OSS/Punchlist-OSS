@@ -120,12 +120,12 @@ describe('a save whose edit fails', () => {
     ['LibreOffice taking too long', new Error('it took too long'), 'failed'],
     ['the workbook saying no', refusal(new Error('the sheet is protected')), 'rejected'],
   ])('is %s: %s', async (_name, error, kind) => {
-    const { folder, file, stamp } = log('.xls');
+    const { folder, file, stamp } = log('.ods');
     const r = await nodeQaLogs({ convert: editing(error) }).save({ folder, file, sheet: SHEET, steps, stamp });
     expect(!r.ok && r.error.kind).toBe(kind);
   });
   it('keeps the nested cause when a workbook edit fails', async () => {
-    const { folder, file, stamp } = log('.xls');
+    const { folder, file, stamp } = log('.ods');
     try {
       const converter = editing(new Error('Converter failed', { cause: new Error('profile could not be opened') }));
       const outcome = await nodeQaLogs({ convert: converter }).save({ folder, file, sheet: SHEET, steps, stamp });

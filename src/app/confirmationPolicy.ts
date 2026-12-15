@@ -26,7 +26,7 @@ import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './comm
 import type { Store } from './store';
 import type { RoomMatch } from '../ports';
 import { prepareTypedFolders } from './actions/scanDealFolder';
-import { likelyTwin } from './dupes';
+import { likelyTwin, twinSimilarities } from './dupes';
 import { typedDeleteNameMatches } from './dealDeleteName';
 import { acknowledgedDraftBase, checkDraftBase, shownDraftBase } from './draftAcceptanceBase';
 import { saveThenAcceptDraft } from './draftWriteSequence';
@@ -40,11 +40,14 @@ function affectedDeal(state: State, deal: Deal): AffectedRecord {
   return { kind: 'deal', id: deal.id, label: dealLabel(state, deal), rev: deal.rev };
 }
 
-function creationImpact(state: State, input: { name: string; counterparty?: string }, room?: RoomMatch) {
+function creationImpact(
+  state: State, input: { name: string; counterparty?: string; technology?: string }, room?: RoomMatch,
+) {
   const twin = likelyTwin(state, input, room ? [room] : []);
   const deals = Object.values(state.deals).sort((first, second) => first.id.localeCompare(second.id));
   return {
     affected: twin ? [affectedDeal(state, twin.deal)] : [],
+    impact: twin ? { twin: twinSimilarities(twin, input) } : undefined,
     expects: deals.map(({ id, rev }) => ({ kind: 'deal' as const, id, rev })),
     expectsMembers: { dealId: '_', kind: 'deal' as const, ids: deals.map(({ id }) => id) },
   };

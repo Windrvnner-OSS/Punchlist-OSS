@@ -198,7 +198,7 @@ describe('the OpenAI-compatible connector', () => {
     it(`on ${which}, a reply cut off or declined is an error, never passed on as an answer`, async () => {
       const api = fakeServer({ replies: [{ finish: 'length', text: '{"a": ' }, { refusal: 'I cannot help with that.' }, { finish: 'content_filter' }] }); const s = svc(api, { api: which });
       await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/cut off/);
-      await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/declined/);
+      await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/declined.*I cannot help with that\./);
       await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/declined/);
     });
     it(`on ${which}, a cut-off is marked as one in a conversation too, and a request refused as too long says so`, async () => {
