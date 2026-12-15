@@ -39,10 +39,10 @@ describe('rewordings taken when a list was last brought in', () => {
     const twice = [{ text: 'Long-term service agreement in place.', was: 'LTSA in place', section: 'A' }, { text: 'Long-term service agreement in place.', was: 'LTSA in place', section: 'B' }];
     expect(earlierRewordings([{ text: 'LTSA in place' }, { text: 'LTSA in place' }], twice)).toEqual([{ at: 0, text: 'Long-term service agreement in place.' }, { at: 1, text: 'Long-term service agreement in place.' }]);
   });
-  it('offers nothing for a row that earlier lists saved as several different parts, so no part is dropped', () => {
+  it('offers a saved split in order for a unique source row', () => {
     const was = 'Wetlands and Section 404';
     const parts = [{ text: 'Wetlands delineation complete', was }, { text: 'Section 404 permit in hand', was }];
-    expect(earlierRewordings([{ text: 'Wetlands and Section 404' }], parts)).toEqual([]);
+    expect(earlierRewordings([{ text: was }], parts)).toEqual([{ at: 0, parts: parts.map(({ text }) => text) }]);
   });
   it('keeps every item and section exactly as the file has it', () => {
     const given = ['Board\u2019s \u201Cfee\u201D \u2013 caf\u00E9\u00A0terms', ' 2 years of accounts ', 'Line one\nline two', '\uFB01le?'];
@@ -74,4 +74,15 @@ it('carries section and subsection markers through a portfolio checklist without
   const prepared = prepareChecklist(rows, { item: 2, section: 0, subsection: 1 });
   expect(prepared).toMatchObject({ skipped: 25, items: expected });
   expect(prepared.omitted).toEqual(rows.flatMap((row, at) => row[2] === '  ' ? [at] : []));
+});
+
+it('replays group-local wording and leaves ambiguous repeated rows alone', () => {
+  const was = 'Provide approval';
+  const source = ['A', 'B'].map((section) => ({ text: was, section }));
+  const saved = ['A', 'B'].map((section) => ({ text: `Provide approval for ${section}`, section, was }));
+  expect(earlierRewordings(source, saved)).toEqual([
+    { at: 0, text: saved[0].text }, { at: 1, text: saved[1].text },
+  ]);
+  const sameGroup = saved.map((item) => ({ ...item, section: 'A' }));
+  expect(earlierRewordings([source[0], source[0]], sameGroup)).toEqual([]);
 });
