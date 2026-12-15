@@ -914,7 +914,9 @@ When a run indexes documents, the host owes the deal a key-information lookup an
 documents the folder watch finds make it payable once a later poll finds nothing changed. `autoRunTick`
 (`src/app/autoRunTick.ts`) pays it: the lookup (once per deal, `keyInfoAt`), then the first pass when a checklist
 exists. It runs when a record becomes payable, in each folder-watch round and when the host starts, one payment a
-deal at a time. `--auto-run=false` skips one run's follow-up. The lookup does not need a checklist.
+deal at a time. `--auto-run=false` skips one run's follow-up. A folder look marks its run (`looking`) when it starts and
+clears the mark when its end is recorded; a host that stopped in between finds the mark at start and owes the
+follow-up (a declined run stays declined). The lookup does not need a checklist.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.
 A failure does not change the marker, and `status --deal <deal>` reports the reason. Two PCs that start before
 either applies can both pay to read the documents. Only one completed lookup is applied, so the two reads do not
