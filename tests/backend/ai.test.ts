@@ -1133,6 +1133,27 @@ describe('a kept conversation', () => {
     expect(seen.slice(before).some((i) => i.results)).toBe(false);
   });
 
+  it('a question after a step down starts a new conversation rather than calling tools in the reply-text one', async () => {
+    const s = setup(citedSearchReply, undefined, { talks: true, toolCalls: 'native', turn: twoTurns });
+    let failNext = true;
+    const was = s.svc.converse.bind(s.svc);
+    s.svc.converse = (i) => {
+      if (i.results?.length && failNext) {
+        failNext = false;
+        return Promise.reject(Object.assign(new Error('said 500: internal'), { status: 500 }));
+      }
+      return was(i);
+    };
+    const seen = spied(s);
+    const one = val(await s.ai.answer(ask('What is the lock-up?')));
+    const before = seen.length;
+    val(await s.ai.answer(ask('What is the tenor?', { history: said(['What is the lock-up?']), thread: one.thread })));
+    const next = seen[before];
+    expect(next.conversation ?? null).toBeNull();
+    expect(!!next.tools).toBe(true);
+    expect(next.system).toBeTruthy();
+  });
+
   it('only a refusal of the way tools are called steps down: any other error on a turn with tools fails the turn as it is', async () => {
     const failing = () => {
       throw Object.assign(new Error('said 500: internal'), { status: 500 });

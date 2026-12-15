@@ -20,6 +20,8 @@ export const modelThreadSchema = z.object({
   // The questions this thread may name in its answers (#1665).
   questions: z.array(z.string()).optional().describe('The questions it has shown the model, by id'),
   transcript: z.string().optional().describe('The file that holds the conversation as it was last compacted'),
+  mode: z.enum(['inline', 'native']).optional()
+    .describe('How tools are called in the conversation; it stays in the way it began in'),
   calls: z.array(z.string()).optional().describe('The tool calls the last answer was given by, in call order'),
 });
 

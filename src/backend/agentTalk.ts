@@ -152,13 +152,15 @@ export class KeptConversation {
   ) {
     const { kit, question } = run;
     const { thread } = question;
-    const was = kit.talk && thread?.model === question.model ? thread : undefined;
+    this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
+    // a conversation stays in the way of calling tools it began in; one begun in another way is finished with
+    const was = kit.talk && thread?.model === question.model && (thread.mode ?? this.mode) === this.mode
+      ? thread : undefined;
     this.id = was && was.tokens < compactAt(question.model) ? was.id : undefined;
     // #2275: a saved conversation this question does not carry on is finished with
     if (thread && thread.id !== this.id) kit.release?.(thread.id);
     this.count = new RequestCount(this.id ? was!.tokens : 0);
     this.transcript = kit.talk ? thread?.transcript : undefined;
-    this.mode = kit.talk ? kit.toolMode?.(question.model) ?? 'inline' : 'inline';
     this.calls = this.id && was?.calls ? [...was.calls] : [];
   }
 
@@ -347,6 +349,7 @@ export class KeptConversation {
     return {
       id: this.id,
       model: question.model,
+      mode: this.mode,
       tokens: this.count.next(0),
       opened: [...kept, ...gone],
       questions: [...this.run.questionsShown],
