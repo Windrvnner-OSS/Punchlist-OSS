@@ -2,6 +2,8 @@
 // The direct Claude connector streams every reply (Anthropic's Messages streaming page) and assembles it with the
 // SDK's stream helper. Mid-stream failures follow the errors page: an `error` event has no HTTP status.
 import { describe, expect, it, vi } from 'vitest';
+import { withMemoryDirectory } from '../../src/backend/memoryDirectory';
+import { runMemoryConversation } from '../../src/backend/memoryLoop';
 import type Anthropic from '@anthropic-ai/sdk';
 import { fakeApi } from './claudeStandIn';
 import { claudeTestService as svc } from './claudeTestService';
@@ -202,4 +204,43 @@ describe('a provider that echoes the key in a failure', () => {
     expect(logged.length).toBeGreaterThan(0);
     expect(logged.join('\n')).not.toContain(key);
   });
+});
+
+it('streams the native memory tool and continues after a tool error without an empty text block', async () => {
+  const tool = { id: 'toolu_memory', name: 'memory', input: { command: 'view', path: '/memories/missing' } };
+  const api = fakeApi([{ tool }, { text: 'I can continue.' }]);
+  const service = svc(api);
+  await withMemoryDirectory([], (memory) => runMemoryConversation({ service, ...question, tool: memory }));
+  expect(api.sent[0]).toMatchObject({
+    stream: true, tools: [{ type: 'memory_20250818', name: 'memory' }], tool_choice: { type: 'auto' },
+  });
+  const messages = api.sent[1].messages as { role: string; content: unknown }[];
+  expect(messages.at(-1)).toEqual({
+    role: 'user',
+    content: [{
+      type: 'tool_result', tool_use_id: 'toolu_memory', is_error: true, content: expect.stringContaining('missing'),
+    }],
+  });
+});
+
+it('retries a lost memory continuation stream with the same results and counts only completed turns', async () => {
+  const call = {
+    id: 'toolu_memory', name: 'memory',
+    input: { command: 'create', path: '/memories/price', file_text: 'USD 5 million' },
+  };
+  const api = fakeApi([
+    { tool: call, usage: { input_tokens: 12, output_tokens: 7 } },
+    { text: 'Partial', dropAfterDelta: true },
+    { text: 'Final answer.', usage: { input_tokens: 17, output_tokens: 4 } },
+  ]);
+  const service = svc(api, { maxRetries: undefined });
+  const reports: unknown[] = [];
+  const { result, changes } = await withMemoryDirectory([], (tool) => runMemoryConversation({
+    service, ...question, tool, report: (use) => reports.push(use),
+  }));
+  expect(result).toEqual({ text: 'Final answer.', turns: 2 });
+  expect(changes).toEqual([{ topic: 'price', text: 'USD 5 million' }]);
+  expect(reports).toMatchObject([{ input: 12, output: 7 }, { input: 17, output: 4 }]);
+  expect(api.sent).toHaveLength(3);
+  expect(api.sent[2]).toEqual(api.sent[1]);
 });

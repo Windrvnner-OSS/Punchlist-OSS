@@ -449,12 +449,21 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       // every tool the model called on the turn before is answered first, as the API requires: with its result, or pointing to
       // the message, where the chat sends results that way (hybrid)
       const before = c.messages.at(-1); const pending = before && Array.isArray(before.content) ? before.content.flatMap((b) => (b.type === 'tool_use' ? [b.id] : [])) : [];
-      const answered = pending.map((id): Anthropic.ToolResultBlockParam => ({
-        type: 'tool_result', tool_use_id: id,
-        content: input.results?.find((x) => x.id === id)?.text || RESULT_IN_MESSAGE,
-      }));
-      const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content: [...answered, ...docs, { type: 'text', text: input.prompt }] }];
-      const tools = input.tools?.map((t): Anthropic.Tool => ({ name: t.name, description: t.description, input_schema: t.parameters as Anthropic.Tool.InputSchema }));
+      const answered = pending.map((id): Anthropic.ToolResultBlockParam => {
+        const result = input.results?.find((x) => x.id === id);
+        return {
+          type: 'tool_result', tool_use_id: id, content: result?.text ?? RESULT_IN_MESSAGE,
+          ...(result?.isError ? { is_error: true } : {}),
+        };
+      });
+      const content: Anthropic.ContentBlockParam[] = [...answered, ...docs];
+      if (input.prompt || !answered.length) content.push({ type: 'text', text: input.prompt });
+      const messages: Anthropic.MessageParam[] = [...c.messages, { role: 'user', content }];
+      const tools = input.tools?.map((tool): Anthropic.ToolUnion => tool.native
+        ? { name: 'memory' as const, ...tool.native }
+        : {
+          name: tool.name, description: tool.description, input_schema: tool.parameters as Anthropic.Tool.InputSchema,
+        });
       let r: Anthropic.Message;
       try {
         r = await send({
@@ -467,8 +476,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       checkStop(r, text, sizes.forModel(model).output);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
-      const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
-      c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
+      // Messages requires the assistant blocks, including signed thinking, unchanged on the next tool turn.
+      c.messages = [...messages, { role: 'assistant', content: r.content.length ? r.content : '(no reply)' }];
       talks.set(id, c);
       return {
         text, conversation: id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}),
