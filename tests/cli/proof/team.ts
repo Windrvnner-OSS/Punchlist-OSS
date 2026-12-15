@@ -24,14 +24,18 @@ export function writeDataRoom(root: string) {
   return vdr;
 }
 
-/** Sign in, set the folder, make the deal and wait for its folders to be read. */
+/**
+ * Sign in, set the folder, make the deal and wait for its folders to be read. The deal declines the automatic
+ * follow-up so the tests that follow can run each step themselves and count its calls (#1739).
+ */
 export async function startTeam(pc: Pc, root: string, vdr: string, files = 3, dealName = 'Proseware') {
   const shared = path.join(root, 'shared');
   mkdirSync(shared, { recursive: true });
   const login = await pc.run(['login'], 'sk-proof\n');
   expect(login.code, login.stdout + login.stderr).toBe(0);
   done(await pc.json('team', '--folder', shared));
-  done(await pc.json('add', 'deals', '--name', dealName, '--folders', JSON.stringify([{ path: vdr }])));
+  const folders = JSON.stringify([{ path: vdr }]);
+  done(await pc.json('add', 'deals', '--name', dealName, '--auto-run=false', '--folders', folders));
   return vi.waitFor(async () => {
     const status = done(await pc.json('status', '--deal', '1'));
     expect(status.deal?.stage, 'deal folders to finish indexing').toBe('ready');

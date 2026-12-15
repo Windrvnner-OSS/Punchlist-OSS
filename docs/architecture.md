@@ -954,13 +954,30 @@ recorded for a later command.
   sweep, takes over an unfinished round, and, only to carry on a first-pass round a person started, starts a first pass after it marks a dead PC's
   first-pass round abandoned.
   Each shared round's tick, at the same interval, runs that PC's share of the round.
-  The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them.
+  The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them. Each
+  round also pays the lookup and first check a deal owes after indexing (`autoRunTick`).
   Retries only continue work already started.
 
 ## Checks, and how PCs share them
 
-Indexing does not start the key-information lookup or the first check. A person runs them as separate commands
-(`punchlist look up`, then `punchlist check`) until a GUI starts them. The lookup does not need a checklist.
+When a run indexes documents, the host owes the deal a key-information lookup and then a first pass
+(`CheckNewDocuments`, the `check new` command). The owed follow-up is a record in the PC's local store
+(`src/app/autoRun.ts`, key `auto-run:<dealId>`). A first index and a person's `scan docs` make it payable at once;
+documents the folder watch finds make it payable once a later poll finds nothing changed. `autoRunTick`
+(`src/app/autoRunTick.ts`) pays it: the lookup (once per deal, `keyInfoAt`), then the first pass when a checklist
+exists. It runs when a record becomes payable, in each folder-watch round and when the host starts, one payment a
+deal at a time. Model calls already retry quietly, so the payment has no retry count of its own: a failure keeps its
+exact error in the record and waits for a host start or a run that finds documents, except a service that is away,
+a check already running and a wait, which each round pays again. A look made by a check owes like any other look:
+the first pass that follows finds nothing new and makes no model call. `--auto-run=false` skips one run's follow-up.
+When the host starts, each ready deal that is open and not declined (`declinedAt`, `declineFirstIndex`) owes the
+follow-up at once (an owe that waits for a quiet poll still waits), so a run the app was closed in the middle of is
+finished; the check follows only the documents that finished checks did not cover, and a lookup that is done is
+skipped. A declined run writes `declinedAt` when it starts or is
+joined, and a lookup or a check clears it. A later run that finds documents owes the follow-up again. The lookup
+does not need a checklist. The follow-up settles, runs one
+payment a deal at a time, runs again when more changed meanwhile, and keeps a failure without retrying it. The folder
+look is a poll (`timings.folderCheck`), so nothing waits on a file event.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.
 A failure does not change the marker, and `status --deal <deal>` reports the reason. Two PCs that start before
 either applies can both pay to read the documents. Only one completed lookup is applied, so the two reads do not

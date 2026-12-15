@@ -12,7 +12,6 @@ import { StandInService } from '../../src/backend/service';
 import { ok, resultValue } from '../../src/domain/result';
 import { createFolderRuntime, hostServices } from '../../src/host/runtime';
 import { MemoryLocal } from '../adapters/local';
-import { pdf, put } from '../e2e/kit';
 import { processDeadlines } from '../setup/processDeadlines';
 
 // Two real hosts and an indexing run exceed the 5 s default on a loaded Windows runner.
@@ -24,7 +23,10 @@ afterEach(() => {
   for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
 });
 
-/** A host on the folder, with the lookup and the first pass watched; neither may be called by indexing. */
+const ROW = { id: 'i_1', text: 'An item' } as never;
+const PASS = ok({ written: [], gaps: [], unsettled: [], marked: [] });
+
+/** A host on the folder, with the lookup, the checklist and the first pass stood in for and watched (#1739). */
 function openHost(root: string) {
   const backend = composeBackend({
     sharedPath: path.join(root, 'shared'),
@@ -32,11 +34,12 @@ function openHost(root: string) {
     workPath: path.join(root, 'work'),
     label: 'Office',
     user: () => 'Office',
-    service: new StandInService(() => ''),
+    service: new StandInService(() => JSON.stringify({ summary: 'A document.', keywords: [] })),
     settleMs: 0,
   });
-  const lookup = vi.spyOn(backend.ai, 'keyInformation').mockResolvedValue(ok({ sent: 0, parties: [], details: '' }));
-  const firstPass = vi.spyOn(backend.ai as typeof backend.ai & WithFirstPass, 'firstPass');
+  const lookup = vi.spyOn(backend.ai, 'keyInformation').mockResolvedValue(ok({ sent: 1, parties: [], details: '' }));
+  vi.spyOn(backend.ai, 'checklist').mockResolvedValue(ok([ROW]));
+  const firstPass = vi.spyOn(backend.ai as typeof backend.ai & WithFirstPass, 'firstPass').mockResolvedValue(PASS);
   const runtime = createFolderRuntime(root, backend, { ...hostServices(backend), local: new MemoryLocal() });
   return { backend, runtime, lookup, firstPass };
 }
@@ -51,13 +54,13 @@ function dealReady(store: ReturnType<typeof openHost>['runtime']['store'], dealI
   });
 }
 
-/** Finished indexing, a folder look that finds a new document, and a restart start neither command. */
-it('leaves the lookup and the first check to their own commands', async () => {
+/** Finished indexing looks up and checks by itself; a folder look that finds a document checks once it is quiet. */
+it('looks up and checks after indexing and after a quiet folder look, and a restart checks again', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-indexing-starts-nothing-'));
   roots.push(root);
   const room = path.join(root, 'room');
   fs.mkdirSync(room);
-  fs.copyFileSync('tests/fixtures/excel-1900.xlsx', path.join(room, 'Deal details.xlsx'));
+  fs.writeFileSync(path.join(room, 'Deal details.csv'), 'item,status\nTerm sheet,signed\n');
   const first = openHost(root);
   let dealId = '';
   try {
@@ -71,24 +74,29 @@ it('leaves the lookup and the first check to their own commands', async () => {
     await waitForStep(dealReady(store, dealId), 'the deal to be ready', 25_000);
     await first.backend.idle();
     expect(resultValue(await first.backend.docs.list!(dealId))).toHaveLength(1);
-    // a folder look that finds a new document records its counts and starts nothing either
-    put(room, 'Side letter.pdf', pdf('A side letter to the credit agreement.'));
+    await vi.waitFor(() => expect(first.firstPass).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+    expect(first.lookup).toHaveBeenCalledTimes(1);
+    // a folder look that finds a new document waits for a quiet look: the next one that finds nothing more pays
+    fs.writeFileSync(path.join(room, 'Side letter.csv'), 'item,status\nSide letter,signed\n');
     expect(await freshenOutcome(store, dealId)).toBe('finished');
     await first.backend.idle();
     expect(resultValue(await first.backend.docs.list!(dealId))).toHaveLength(2);
-    expect(first.lookup).not.toHaveBeenCalled();
-    expect(first.firstPass).not.toHaveBeenCalled();
+    expect(first.firstPass).toHaveBeenCalledTimes(1);
+    await vi.waitFor(async () => expect(await freshenOutcome(store, dealId)).toBe('same'), { timeout: 10_000 });
+    await vi.waitFor(() => expect(first.firstPass).toHaveBeenCalledTimes(2), { timeout: 10_000 });
+    // the lookup is once per deal
+    expect(first.lookup).toHaveBeenCalledTimes(1);
   } finally {
     await first.runtime.close();
   }
-  // a restart picks up a ready deal that was never looked up, and starts nothing
+  // a restart owes the follow-up again (#1739): the lookup is done and skipped, the check follows only what it missed
   const second = openHost(root);
   try {
     resultValue(await second.runtime.ready());
     expect(second.runtime.store.get().deals[dealId].stage).toBe('ready');
+    await vi.waitFor(() => expect(second.firstPass).toHaveBeenCalledTimes(1), { timeout: 10_000 });
     await second.backend.idle();
     expect(second.lookup).not.toHaveBeenCalled();
-    expect(second.firstPass).not.toHaveBeenCalled();
   } finally {
     await second.runtime.close();
   }

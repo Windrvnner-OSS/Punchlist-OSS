@@ -1253,8 +1253,13 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
   All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
-- Decision: The key-information lookup and the first check are separate CLI commands (`look up`, `check`); indexing
-  does not start them, until a GUI exists (#1739).
+- Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
+  check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
+- Decision: The lookup and the first check run by default after documents are indexed, including documents the folder
+  watch finds. `--auto-run=false` skips them for one run, like the CLI's other `--flag=false` switches. A later run that
+  finds documents owes them again. `status` shows a skipped run as declined until a lookup or a check runs (#1739).
+- Decision: At host start, every ready deal that is not declined owes the lookup and the first check, so a run the app
+  was closed in the middle of is finished. An import switched off stays off (#1739).
 
 ## Deal memory notes
 
