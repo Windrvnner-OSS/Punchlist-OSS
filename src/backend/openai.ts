@@ -50,12 +50,14 @@ import { compactionField, responsesOpening } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
 import type { Responded } from './openaiResponded';
+import { type ReplySchema, strictOpenAiSchema } from './replySchema';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
   base: string;
   /** which API to ask on: the Responses API (the default), or chat completions for a server without it */
   api?: 'responses' | 'chat';
+  structuredOutputs?: boolean;
   /** Azure Responses uses resource keys and inline PDFs. The gateway also uses the authenticated stand-alone route. */
   route?: 'azure' | 'gateway' | 'chatgpt';
   /** the API key, or where the person's signed-in key comes from: calls wait while there is none */
@@ -76,6 +78,21 @@ interface OpenAiOptions {
   retryMs?: number;
   /** how long one request may take, reply included, before it counts as unreachable; 10 minutes unless set */
   timeoutMs?: number;
+}
+
+// The OpenAI Structured Outputs guide names different first snapshots for GPT-4o and GPT-4o mini.
+function supportsStructuredOutputs(model: string): boolean {
+  const gpt4o = /^gpt-4o(-mini)?(?:$|-(.*))/.exec(model);
+  if (!gpt4o) return /^(?:gpt-(?:4\.1|5|6)(?:[.-]|$)|o\d+(?:[.-]|$))/.test(model);
+  const snapshot = gpt4o[2]?.match(/^\d{4}-\d{2}-\d{2}/)?.[0];
+  return !snapshot || snapshot >= (gpt4o[1] ? '2024-07-18' : '2024-08-06');
+}
+
+function structuredReplyFields(o: OpenAiOptions, model: string, chatApi: boolean, schema?: ReplySchema) {
+  if (!schema || (!o.structuredOutputs && !supportsStructuredOutputs(model))) return {};
+  const jsonSchema = { name: 'reply', schema: strictOpenAiSchema(schema), strict: true };
+  if (chatApi) return { response_format: { type: 'json_schema', json_schema: jsonSchema } };
+  return { text: { format: { type: 'json_schema', ...jsonSchema } } };
 }
 
 type Reply =
@@ -399,15 +416,18 @@ export function openAiService(o: OpenAiOptions): ModelService {
     },
     async complete(input, report, recordPromptChars) {
       const { model, system, files, prompt } = withJoinedShared(input, recordPromptChars);
-      if (o.api === 'chat') {
+      const modelId = tier(model);
+      const chatApi = o.api === 'chat';
+      const format = structuredReplyFields(o, modelId, chatApi, input.schema);
+      if (chatApi) {
         const messages = [
           ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content: chatParts(files, prompt) },
         ];
-        return (await chat({ model: tier(model), messages }, report)).text;
+        return (await chat({ model: modelId, messages, ...format }, report)).text;
       }
       return (await respond({
-        model: tier(model), ...(system ? { instructions: system } : {}), store: false,
+        model: modelId, ...(system ? { instructions: system } : {}), store: false, ...format,
         input: [{ role: 'user', content: inputParts(files, prompt) }],
       }, report)).text;
     },

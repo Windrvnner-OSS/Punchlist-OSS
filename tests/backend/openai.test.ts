@@ -585,3 +585,55 @@ it.each(apis)('does not report a usage block without the output count (%s)', asy
   await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
   expect(seen).toEqual([]);
 });
+
+describe('OpenAI structured replies', () => {
+  const schema = { type: 'object', properties: { note: { type: ['string', 'null'] } } };
+  const strict = { name: 'reply', schema: { ...schema, additionalProperties: false, required: ['note'] }, strict: true };
+  const format = { type: 'json_schema', ...strict };
+  const reply = '{ "note": null }';
+
+  it.each([undefined, 'azure'] as const)('sends text.format in Responses on route %s', async (route) => {
+    const api = fakeServer({ replies: [{ text: reply }] });
+    const result = await svc(api, { route }).complete({ model: 'gpt-4o-2024-08-06', prompt: 'q', schema });
+    expect(result).toBe(reply);
+    expect(api.sent[0].body.text).toEqual({ format });
+  });
+
+  it('sends response_format in Chat Completions', async () => {
+    const api = fakeServer({ replies: [{ text: reply }] });
+    await svc(api, { api: 'chat' }).complete({ model: 'gpt-4o-mini-2024-07-18', prompt: 'q', schema });
+    expect(api.sent[0].body.response_format).toEqual({ type: 'json_schema', json_schema: strict });
+  });
+
+  it('sends text.format on the ChatGPT account route', async () => {
+    // This request is verified against a stand-in only.
+    const api = planServer([{ text: reply }]);
+    const service = svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch });
+    const result = await service.complete({ model: 'gpt-5', prompt: 'q', schema });
+    expect(result).toBe(reply);
+    expect(api.sent[0].body.text).toEqual({ format });
+  });
+
+  it.each(['unlisted', 'gpt-4o-2024-05-13', 'gpt-4o-mini-2024-07-17'])(
+    'omits the format for %s without opt-in', async (model) => {
+      const api = fakeServer();
+      await svc(api).complete({ model, prompt: 'q', schema });
+      expect(api.sent[0].body).not.toHaveProperty('text');
+    },
+  );
+
+  it('sends the format for a custom deployment with opt-in', async () => {
+    const api = fakeServer();
+    await svc(api, { structuredOutputs: true }).complete({ model: 'custom', prompt: 'q', schema });
+    expect(api.sent[0].body.text).toEqual({ format });
+  });
+
+  it('still reports refusal and incomplete Responses when a schema is sent', async () => {
+    const api = fakeServer({ replies: [{ refusal: 'Declined by provider.' }, { finish: 'length', text: '{' }] });
+    const service = svc(api);
+    const input = { model: 'gpt-4.1', prompt: 'q', schema };
+    await expect(service.complete(input)).rejects.toThrow(/Declined by provider\./);
+    await expect(service.complete(input)).rejects.toMatchObject({ code: 'cutoff' });
+    expect(api.sent.map(({ body }) => body.text)).toEqual([{ format }, { format }]);
+  });
+});
