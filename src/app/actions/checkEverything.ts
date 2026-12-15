@@ -2,7 +2,7 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
-import { fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
+import { errorText, fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { ChecklistRow, CheckSummary } from '../../ports';
 import { incompleteCheckMessage } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
@@ -99,7 +99,7 @@ function checkResult(summary: CheckSummary, standing: Result<ChecklistRow[]>, it
     kind: 'failed',
     reason: 'incomplete',
     message,
-    ...(standing.ok ? { standing: standing.value } : { cause: standing.error.message }),
+    ...(standing.ok ? { standing: standing.value } : { cause: errorText(standing.error) }),
     unreadFolders: (unread ?? []).map(({ id, path }) => ({ id, path })),
     unchecked: summary.unchecked ?? { items: 0, findings: 0 },
   });
