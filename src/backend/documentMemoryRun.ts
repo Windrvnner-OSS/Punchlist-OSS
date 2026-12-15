@@ -67,7 +67,8 @@ export function documentMemoryRun(topics: Deal['memory'], maxIterations?: number
   }
 
   async function send(input: Request) {
-    pending = undefined;
+    // A reply the caller rejected still acknowledged its edits, so the retry starts from them.
+    acceptCurrent();
     const attempt = await readWithAttachmentRecovery(input.files, () => read(input), ({ result }) =>
       result.ok ? undefined : result.error);
     if (!attempt.result.ok) throw attempt.result.error;

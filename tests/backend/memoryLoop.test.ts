@@ -225,3 +225,25 @@ test('declares each memory function command with its own required and optional f
     additionalProperties,
   }))).toEqual(expected.map((schema) => ({ ...schema, additionalProperties: false })));
 });
+
+test('a retry after a rejected reply starts from the edits that reply acknowledged', async () => {
+  const edit = { tool: 'memory', command: 'str_replace', path: '/memories/price', old_str: '80', new_str: '90' };
+  const view = { tool: 'memory', command: 'view', path: '/memories/price' };
+  const seen: string[] = [];
+  let attempt = 0;
+  const service = new StandInService(({ prompt }) => {
+    if (prompt === 'Read.') return attempt === 0 ? JSON.stringify(edit) : JSON.stringify(view);
+    seen.push(prompt);
+    return attempt === 0 ? (attempt++, '') : 'Done.';
+  });
+  const run = documentMemoryRun([{ topic: 'price', text: '80' }]);
+  const request = { service, model: 'standard', prompt: 'Read.' };
+
+  await run.send(request);
+  attempt = 1;
+  const retry = await run.send(request);
+  retry.accept();
+
+  expect(run.outcome().changes).toEqual([{ topic: 'price', text: '90' }]);
+  expect(seen.some((prompt) => prompt.includes('90'))).toBe(true);
+});
