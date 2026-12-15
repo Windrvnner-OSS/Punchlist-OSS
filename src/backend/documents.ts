@@ -72,7 +72,7 @@ import { timesOf, unreadableMark } from './placeTimes';
 import { contentCounts, documentJournal, isGone, placeKey } from './documentJournal';
 import { makePrivateFolder, makeStagingFolder } from './temporaryFile.mjs';
 import { attachmentNeedsRead, wordsIndexed } from './documentWordCoverage';
-import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { roomCache, shownFolder, ATTACHED } from './roomPath';
 import { collectUnreadFolders } from './unreadFolders';
 import { insideRoot, physicalFolderRoot } from './insideRoot';
 import {
@@ -81,7 +81,7 @@ import {
 import { documentWorkFiles, previewPdf } from './documentWorkFiles';
 import { attachmentFiles } from './attachmentFiles';
 import { bringFile, type RoomCopyPort, type Tally } from './roomFileCopy';
-import { sameRoomAs, type RoomMatch } from './sameRoom';
+import { newRoomFiles, roomOverlap, sameRoomAs, type RoomMatch } from './sameRoom';
 import { evenSample } from './evenSample';
 import { fileProperties, needsFileProperties, type FileProperties } from './fileProperties';
 import { noted, notedUnless } from '../ports/errorNotes';
@@ -1794,10 +1794,7 @@ export function nodeDocuments(o: DocumentsOptions) {
      * deals come back, best first. Nothing is recorded and no model is asked.
      */
     sameRoom: safe(async (paths: string[], dealIds: string[]): Promise<Result<RoomMatch[]>> => {
-      // the folders' files as they are now, listed fresh, each with its path from the folder's own name
-      const withRoom = async (p: string) =>
-        (await walk(p)).map((f) => ({ ...f, room: roomPath({ folder: p, rel: f.rel }) }));
-      const files = (await Promise.all(paths.filter(isDir).map(withRoom))).flat().filter((f) => !f.unreadable);
+      const files = await newRoomFiles(paths);
       if (!files.length) return ok([]);
       const out: RoomMatch[] = [];
       for (const dealId of dealIds) {
@@ -1808,6 +1805,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       saveHashes(true);
       return ok(out.sort((a, b) => b.matched - a.matched));
     }),
+    roomOverlap: safe(async (paths: string[], dealId: string): Promise<Result<RoomMatch>> =>
+      ok(roomOverlap(dealId, await newRoomFiles(paths), [...records(dealId).values()].filter(onDeal(dealId))))),
     places: safe(async (dealId, docId) => {
       const { docs, sight } = both(dealId);
       const record = docs.get(docId);

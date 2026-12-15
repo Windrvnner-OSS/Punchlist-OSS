@@ -31,7 +31,7 @@ const COLUMNS = ['Number', 'Question', 'Response', 'Submitted by'];
 const MAPPING = suggestMapping(COLUMNS);
 const QUESTIONS = portfolioQuestions();
 const WRITTEN = ok({ status: 'written' as const, archive: 'Portfolio lender requests 2026-11-19.csv', stamp: 'saved' });
-const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
+const BUSY = ok({ status: 'later' as const, reason: 'busy' as const, by: 'lender.team' });
 const apps: RecoveryApp[] = [];
 let retryScaleRunning = false;
 
@@ -201,19 +201,30 @@ it.each(['', 'The executed agreement is in Financing.'])(
 
 it('retries at 30-second intervals and reports that the third attempt saved', async () => {
   const { store, dealId, save } = await fixture();
-  save.mockResolvedValueOnce(BUSY).mockResolvedValueOnce(ok({ status: 'later' }));
+  save.mockResolvedValueOnce(BUSY).mockResolvedValueOnce(ok({ status: 'later', reason: 'conflict' }));
   vi.useFakeTimers();
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'retrying', by: 'lender.team' });
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'retrying', reason: 'busy', by: 'lender.team' });
   await vi.advanceTimersByTimeAsync(29_999);
   expect(save).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(1);
   expect(save).toHaveBeenCalledTimes(2);
-  expect(qaLogStatus(store, dealId).outcome).toEqual(expect.objectContaining({ kind: 'retrying', by: undefined }));
+  expect(qaLogStatus(store, dealId).outcome).toEqual({ kind: 'retrying', reason: 'conflict' });
   await vi.advanceTimersByTimeAsync(30_000);
   expect(save).toHaveBeenCalledTimes(3);
   expect(qaLogStatus(store, dealId).outcome).toEqual(expect.objectContaining({ kind: 'updated' }));
   await vi.advanceTimersByTimeAsync(60_000);
   expect(save).toHaveBeenCalledTimes(3);
+});
+
+// #2451: The reason comes from the save result, never inferred from whether a name came with it.
+it('reports an unnamed busy log as busy', async () => {
+  const { store, dealId, save } = await fixture();
+  save.mockResolvedValueOnce(ok({ status: 'later', reason: 'busy' }));
+  vi.useFakeTimers();
+  const busy = await updateQaLog(store, dealId);
+  expect(busy).toEqual({ kind: 'retrying', reason: 'busy' });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(qaLogStatus(store, dealId).outcome).toEqual(expect.objectContaining({ kind: 'updated' }));
 });
 
 it('retries a busy log after indexing records progress on the deal', async () => {

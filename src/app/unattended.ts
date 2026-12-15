@@ -1,4 +1,5 @@
 import { followCopies } from './attachments';
+import { watchAutoRun } from './autoRunTick';
 import { watchChecks } from './checkWatch';
 import { watchFolders } from './folderWatch';
 import { pickUpIndexing } from './indexing';
@@ -23,7 +24,7 @@ function recoveryDeals(state: State): Set<string> {
 export function startUnattended(store: Store): () => void {
   const stops = [
     followCopies(store), pickUpIndexing(store), lookForFolders(store), watchFolders(store), watchChecks(store),
-    watchQaLogs(store),
+    watchQaLogs(store), watchAutoRun(store),
   ];
   let stopped = false;
   let started = false;

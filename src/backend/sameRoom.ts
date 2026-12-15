@@ -12,7 +12,9 @@
  * A similar deal name never blocks (decisions: Deal names), and this only asks: the person chooses.
  */
 import type { DocRecord } from './documents';
-import { ATTACHED } from './roomPath';
+import { isDir } from './folderPlacement';
+import { walk } from './roomListing';
+import { ATTACHED, roomPath } from './roomPath';
 import type { RoomMatch } from '../ports';
 export type { RoomMatch };
 
@@ -106,4 +108,20 @@ export function sameRoomAs<T extends RoomFile>(
     if (rest.length !== own.length - 1) return null;
   }
   return { dealId, files: files.length, matched: matched.length };
+}
+
+/**
+ * How many of the deal's data-room documents have a file of the same name and size among `files`: the pairing of
+ * `sameRoomAs` without its content check, for a deal that is already a likely duplicate (it never makes one).
+ */
+export function roomOverlap<T extends RoomFile>(dealId: string, files: T[], recs: DocRecord[]): RoomMatch {
+  const own = recs.filter((rec) => !onlyAttached(rec));
+  return { dealId, files: files.length, matched: matchesIn(files, own).length, documents: own.length };
+}
+
+/** The folders' files as they are now, listed fresh, each with its path from the folder's own name. */
+export async function newRoomFiles(paths: string[]) {
+  const withRoom = async (folder: string) =>
+    (await walk(folder)).map((file) => ({ ...file, room: roomPath({ folder, rel: file.rel }) }));
+  return (await Promise.all(paths.filter(isDir).map(withRoom))).flat().filter((file) => !file.unreadable);
 }

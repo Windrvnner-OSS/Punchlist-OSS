@@ -102,6 +102,8 @@ export interface Plan {
   effect?: Effect;
   /** Folder paths to index on the PC that requested this change, once the deal write has committed. */
   indexFolders?: string[];
+  /** `false`: the run that indexes those folders owes no lookup and no first check (`--auto-run=false`) */
+  autoRun?: boolean;
 }
 
 export interface Command<I = unknown, In = I, P extends Plan = Plan> {

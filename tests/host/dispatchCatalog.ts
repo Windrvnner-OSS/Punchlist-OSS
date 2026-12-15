@@ -39,7 +39,7 @@ const sharedNames = [
   'PreviewCloseSettledQuestions', 'UndoLastImport',
   'PreviewIssuesList', 'ApplyIssuesList', 'RemoveIssuesList',
   'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
-  'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
+  'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'CheckNewDocuments', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'CheckAnswer', 'MarkItems', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ReadMemory', 'AddParties', 'EditMemory', 'EditParties', 'LookUpKeyInformation',
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',

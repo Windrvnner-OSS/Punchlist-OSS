@@ -5,7 +5,7 @@ import { chained, expected, isKind } from '../domain/errors';
 import { sha256 } from '../domain/sha256';
 import { windowsPath } from '../domain/sheets';
 import { noted } from '../ports/errorNotes';
-import { whoHasOpen } from './qaLogOfficeLock';
+import { type LockIdentity, whoHasOpen } from './qaLogEditLock';
 import { copyWithoutReplacing, discardClaim, moveThenCheck, replaceFile } from './temporaryFile.mjs';
 
 // #278: tie the name to the full original filename, including its extension and Windows case rules.
@@ -171,8 +171,14 @@ function settleObservedPublication(receipt: string): void {
   }
 }
 
-/** Only a durable recovery intent authorizes re-creating an absent live name. */
-export function restoreInterruptedPublication(folder: string, file: string, names: string[]): boolean | undefined {
+/** #2451: A restore of the live workbook, run with the lock identity that tells our lock files from others'. */
+export type LogRestore = (identity?: LockIdentity) => boolean;
+
+/**
+ * Only a durable recovery intent authorizes re-creating an absent live name. The restore that intent asks for, or
+ * undefined when there is none; finding it writes nothing (#2451).
+ */
+export function interruptedRestore(folder: string, file: string, names: string[]): LogRestore | undefined {
   const entries = new Set(names);
   const copies = pendingNames(file, entries, entries).flatMap((name) => {
     const receipt = path.join(folder, name);
@@ -184,21 +190,25 @@ export function restoreInterruptedPublication(folder: string, file: string, name
   const [copy] = copies;
   if (!copies.every(({ full }) => full === copy.full)) throw unresolvedPublication(copy.receipt, copy.source);
   const live = path.join(folder, file);
-  if (!publishRecovery(live, copy.source, copy.full, unresolvedPublication(copy.receipt, copy.source).message)) {
-    return false;
-  }
-  for (const { receipt } of copies) settleObservedPublication(receipt);
-  return true;
+  const context = unresolvedPublication(copy.receipt, copy.source).message;
+  return (identity) => {
+    if (!publishRecovery(live, copy.source, copy.full, context, identity)) return false;
+    for (const { receipt } of copies) settleObservedPublication(receipt);
+    return true;
+  };
 }
 
-/** Restore only at a free name, and check again for an owner before writing to the exclusive claim. */
+/**
+ * Restore only at a free name, and check again for an owner before writing to the exclusive claim. A lock file that
+ * is ours by the lock identity is no owner (#2451); with no identity every lock file is.
+ */
 export function publishRecovery(
-  live: string, source: string, full: string, context: string,
+  live: string, source: string, full: string, context: string, identity?: LockIdentity,
   write: (handle: number, bytes: Uint8Array) => void = fs.writeFileSync,
 ): boolean {
   const folder = path.dirname(live);
   const file = path.basename(live);
-  if (whoHasOpen(folder, file) !== null) return false;
+  if (whoHasOpen(folder, file, identity) !== null) return false;
   const ownerArrived = new Error(`Office opened the Q&A workbook at ${live}`);
   try {
     verifyRecoverySource(source, full, fs.readFileSync(source));
@@ -206,7 +216,7 @@ export function publishRecovery(
       cleanFailure: true,
       verifyClaim: true,
       write(handle, bytes) {
-        if (whoHasOpen(folder, file) !== null) throw ownerArrived;
+        if (whoHasOpen(folder, file, identity) !== null) throw ownerArrived;
         verifyRecoverySource(source, full, bytes);
         write(handle, bytes);
       },
