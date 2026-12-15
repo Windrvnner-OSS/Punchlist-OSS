@@ -21,7 +21,7 @@ import { decodeText } from '../domain/textEncoding';
 import { firstExcelEscapedCharacter } from '../domain/cellText';
 import { CSV_TEXT_SLICE, nextTurn } from './csvPacing';
 import {
-  saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, RETAINED_EDIT_AGE,
+  saveLog, createLog, sha256, pendingRestore, keptEdits, settleKept, RETAINED_EDIT_AGE,
 } from './qaLogFolder';
 import { isRefusal, refusal } from './refusal';
 import { keptLogColumns, logLayoutChanged, resolveLogMapping } from '../domain/qaLogLayout';
@@ -187,7 +187,7 @@ async function checkConvertedLog(
 }
 
 /** #2108: Check the destination before restoring a displaced workbook. */
-function logPlace(o: LogFileOptions, folder: string, file: string) {
+async function logPlace(o: LogFileOptions, folder: string, file: string) {
   const overlap = logStorageProblem(o, folder, file);
   if (overlap) return overlap;
   if (!isWritableLogName(file)) {
@@ -195,7 +195,7 @@ function logPlace(o: LogFileOptions, folder: string, file: string) {
   }
   const at = path.join(folder, file);
   try {
-    restoreAside(folder, file);
+    await restoreHoldingLock(o, folder, file);
   } catch (error) {
     return failedWith('The Q&A log could not be restored', error);
   }
@@ -204,14 +204,24 @@ function logPlace(o: LogFileOptions, folder: string, file: string) {
     : fail({ kind: 'notFound' as const, message: `The Q&A log isn’t at ${at} any more` });
 }
 
+/**
+ * #2451: A restore writes the live workbook, so it holds the edit lock while it writes, as LibreOffice locks before
+ * it writes. Finding the restore writes nothing and takes no lock. A busy lock skips the restore: the log then reads
+ * as missing, and its recovery intent stays for a later look.
+ */
+async function restoreHoldingLock(o: LogFileOptions, folder: string, file: string): Promise<void> {
+  const restore = pendingRestore(folder, file);
+  if (restore) await withEditLock(o, { folder, file }, () => restore(o.locks?.identity));
+}
+
 type LogSource = Parameters<QaLogFiles['read']>[0];
 
 function workbookBytes(at: LogSource, file: string): Uint8Array {
   return readLogSnapshot(at.folder, at.file, () => fs.readFileSync(file));
 }
 
-function stampLog(o: LogFileOptions, at: LogSource) {
-  const file = logPlace(o, at.folder, at.file);
+async function stampLog(o: LogFileOptions, at: LogSource) {
+  const file = await logPlace(o, at.folder, at.file);
   if (!file.ok) return file;
   try {
     return ok(sha256(workbookBytes(at, file.value)));
@@ -240,7 +250,7 @@ async function includeRetainedEdits(
 }
 
 async function readQaLog(o: LogFileOptions, conv: Converter, sheets: LogSheets, at: LogSource, opts: ReadOptions) {
-  const file = logPlace(o, at.folder, at.file);
+  const file = await logPlace(o, at.folder, at.file);
   if (!file.ok) return file;
   let bytes: Uint8Array;
   try {
@@ -374,7 +384,7 @@ async function saveLegacyAsWorkbook(
  * A busy log stops the write with nothing changed; `write` receives the claim to hand to the checks inside it.
  */
 async function withEditLock<T>(
-  o: LogFileOptions, req: Parameters<QaLogFiles['save']>[0], write: (claim?: EditClaim) => Promise<T> | T,
+  o: LogFileOptions, req: { folder: string; file: string }, write: (claim?: EditClaim) => Promise<T> | T,
 ) {
   const held = o.locks?.acquire(req.folder, req.file);
   if (held?.status === 'busy') {
@@ -391,7 +401,7 @@ async function withEditLock<T>(
 async function saveQaLog(
   o: LogFileOptions, conv: Converter, sheets: LogSheets, req: Parameters<QaLogFiles['save']>[0],
 ) {
-  const file = logPlace(o, req.folder, req.file);
+  const file = await logPlace(o, req.folder, req.file);
   if (!file.ok) return file;
   return saveHeldQaLog(o, conv, sheets, { req, at: file.value });
 }
@@ -441,7 +451,7 @@ export function nodeQaLogs(o: LogFileOptions): QaLogFiles {
   );
   const sheets = logSheets(o.convert);
   return {
-    stamp: async (at) => stampLog(o, at),
+    stamp: (at) => stampLog(o, at),
     read: (at, opts) => readQaLog(o, conv, sheets, at, opts),
     settle: async (req) => settleLogFiles(o, req),
     save: (req) => saveQaLog(o, conv, sheets, req),
