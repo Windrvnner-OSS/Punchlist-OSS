@@ -19,7 +19,7 @@ const path = '/sibling/Issues.pdf';
 const file = { name: 'Issues.pdf', bytes: Uint8Array.of(1, 2, 3) };
 const doc = { doc: file.name, docId: 'doc_039058c6f2c0cb492c533b0a' };
 const points = Array.from({ length: 500 }, (_, at) => ({
-  n: String(at + 1), text: `Point ${at + 1}`, title: `Point ${at + 1}`, workstream: 'Legal',
+  n: String(at + 1), text: `Point ${at + 1}`, title: `Review item ${at + 1}`, workstream: 'Legal',
 }));
 
 async function listDeal() {
@@ -208,7 +208,9 @@ it('says how many points wait on a finding in two versions while the rest import
 
 it('says so when one point waits on a finding in two versions and nothing imports', async () => {
   const { store, dealId, joined, dispatch, repo } = await conflictedDeal();
-  store.services.ai.issuesList = vi.fn(async () => ok({ points: [{ ...points[0], same: { finding: joined[0].id } }] }));
+  store.services.ai.issuesList = vi.fn(async () => ok({
+    points: [{ ...points[0], title: '', same: { finding: joined[0].id } }],
+  }));
   const before = await repo.list('finding', dealId);
   const applied = val(await dispatch('ApplyIssuesList', { path }));
   if (applied.kind !== 'action') throw new Error('Expected an apply result');

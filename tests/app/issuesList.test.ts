@@ -252,8 +252,16 @@ async function seedEarlierFindings(store: Store, dealId: string, count: number) 
   if (!seeded.ok) throw chained(seeded.error.message, seeded.error);
 }
 /** the 164 points, as the dialog sends them: 23 join a finding (`had[k * 5]`), 4 join an earlier point */
-const points = (had: string[]) => Array.from({ length: 164 }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1} as counsel wrote it.`, title: `Point ${k + 1}`, workstream: k % 2 ? 'Legal' : 'Financial',
-  ...(k % 7 === 0 && k < 161 ? { join: had[(k / 7) * 5] } : ({ 60: { after: 25 }, 79: { after: 29 }, 103: { after: 61 }, 141: { after: 112 } } as Record<number, { after: number }>)[k] ?? {}) }));
+const earlierPoints = new Map([[60, 25], [79, 29], [103, 61], [141, 112]]);
+const points = (had: string[]) => Array.from({ length: 164 }, (_, k) => {
+  const join = k % 7 === 0 && k < 161 ? had[(k / 7) * 5] : undefined;
+  const after = earlierPoints.get(k);
+  return {
+    n: String(k + 1), text: `Point ${k + 1} as counsel wrote it.`,
+    title: join || after !== undefined ? '' : `Point ${k + 1}`,
+    workstream: k % 2 ? 'Legal' : 'Financial', join, after,
+  };
+});
 
 describe('importing an issues list', () => {
   it('imports the rest of the list while a point waits on a finding in two versions', async () => {
@@ -304,13 +312,16 @@ describe('importing an issues list', () => {
     await store.loadDeal(dealId);
     const had = findingIds(store, dealId);
     const before = Object.fromEntries(had.map((id) => [id, store.get().findings[id]]));
-    const r = await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: points(had) });
+    const reviewed = points(had);
+    const r = await store.dispatch(ImportIssuesList, { dealId, doc: DOC, list: LIST, points: reviewed });
     expectOk(r);
     const all = dealFindings(store.get(), dealId); const made = all.filter((f) => !had.includes(f.id));
     expect(made.length).toBe(137); expect(all.length).toBe(263);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Imported 137 findings · 27 already raised');
     // newest first, the imported findings come first and in the list's order
-    expect(all.slice(0, 3).map((f) => f.title)).toEqual(['Point 2', 'Point 3', 'Point 4']);
+    expect(made.map(({ title, body }) => ({ title, body }))).toEqual(
+      reviewed.filter(({ title }) => title).map(({ title, text }) => ({ title, body: [text] })),
+    );
     const p2 = made.find((f) => f.title === 'Point 2')!;
     expect(p2).toMatchObject({ body: ['Point 2 as counsel wrote it.'], workstream: 'Legal', origin: 'human', status: 'open', onLists: [{ doc: DOC, list: LIST, n: '2', text: 'Point 2 as counsel wrote it.' }] });
     // a point joining a finding marks it and changes nothing else; a point joining an earlier point marks that point's finding
