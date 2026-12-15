@@ -80,7 +80,9 @@ describe('a reply with a compaction item', () => {
     const s = service(api);
     const first = await s.converse!({ model: 'standard', prompt: 'a', compactAt: 125_000 });
     expect(first.compacted).toBe(true);
-    const second = await s.converse!({ model: 'standard', prompt: 'b', conversation: first.conversation, compactAt: 1 });
+    const second = await s.converse!({
+      model: 'standard', prompt: 'b', conversation: first.conversation, compactAt: 1,
+    });
     expect(second.compacted).toBeUndefined();
   });
 });

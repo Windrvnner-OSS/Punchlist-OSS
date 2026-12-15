@@ -114,7 +114,10 @@ export function fakeServer(o: FakeOptions = {}) {
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
       const id = `resp_${++n}`; const call = r.call ? { type: 'function_call', call_id: `call_${++n}`, name: r.call.name, arguments: JSON.stringify(r.call.args) } : null;
       const compaction = r.compacts ? [{ type: 'compaction', id: 'cmp_1', encrypted_content: 'opaque' }] : [];
-      const output = call ? [call] : [...compaction, { type: 'message', role: 'assistant', content: r.refusal ? [{ type: 'refusal', refusal: r.refusal }] : [{ type: 'output_text', text: r.text ?? 'ok' }] }];
+      const content = r.refusal
+        ? [{ type: 'refusal', refusal: r.refusal }]
+        : [{ type: 'output_text', text: r.text ?? 'ok' }];
+      const output = call ? [call] : [...compaction, { type: 'message', role: 'assistant', content }];
       if (b.store) responses.set(id, { history: [...history, ...output], calls: call ? [call.call_id] : [] });
       const reason = r.finish === 'length' ? 'max_output_tokens' : 'content_filter';
       return json({
