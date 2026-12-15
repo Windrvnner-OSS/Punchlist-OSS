@@ -857,6 +857,8 @@ export const PROVIDER_NAMES: Record<ModelProvider, string> = {
 };
 /** The configured provider's name, for CLI output, errors and logs (control: models.service) */
 export const PROVIDER = PROVIDER_NAMES[control.models.service];
+/** The provider one connector serves: the configured one unless the connector is told otherwise. */
+export const providerNamed = (provider?: ModelProvider): string => (provider ? PROVIDER_NAMES[provider] : PROVIDER);
 /** what marks text the model wrote (control: names.aiContent) */
 export const AI_LABEL = shownName(control.names.aiContent, 'AI');
 

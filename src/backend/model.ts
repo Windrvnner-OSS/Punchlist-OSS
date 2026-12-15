@@ -77,7 +77,7 @@ function connectorService(o: ModelOptions, c: Control, service: ModelProvider): 
     if (!o.token) throw new Error('The model service needs a sign-in token holder');
     return {
       service: openAiService({
-        base: o.address || m.address, fetch: o.fetch, api: m.api, key: o.token,
+        base: o.address || m.address, fetch: o.fetch, api: m.api, key: o.token, provider: service,
         models: tiers, efforts,
         convert: o.convert, timeoutMs: c.timings.modelCall,
       }),
@@ -117,7 +117,7 @@ function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control)
     const api = provider === 'gateway' ? c.models.api : 'responses';
     return {
       service: openAiService({
-        ...options, efforts, base: address, route: provider, api, timeoutMs: c.timings.modelCall,
+        ...options, efforts, base: address, route: provider, provider, api, timeoutMs: c.timings.modelCall,
       }),
     };
   }

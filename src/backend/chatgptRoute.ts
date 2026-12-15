@@ -4,7 +4,7 @@
  * each failure means. The service answers only as a stream, and a call counts as answered only when the stream ends
  * with its completed event.
  */
-import { PROVIDER } from '../control';
+import { calledBy } from './providerNamed';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import {
   busy, credentialRefused, dropBody, readDiagnosticText, readTextKeepingDenial, requestAborted, shouldRetry, unreadBody,
@@ -21,12 +21,12 @@ const REFUSED_FIELDS = [
 /** where the plan's calls go; fixed, so a bearer token and deal documents never go anywhere else */
 export const PLAN_ADDRESS = 'https://api.openai.com/v1';
 /** failures that end the call: repeating it, or signing in again, would not help */
-const STOPS: Record<string, string> = {
-  subscription_sharing_user_not_eligible: 'this account cannot use its plan here',
-  subscription_sharing_route_not_supported: 'this request is not available on the plan',
-  chatpass_v2_scope_not_authorized: 'this account has not allowed the plan to be used',
-  chatpass_v2_invalid_authorization_context: 'this account has not allowed the plan to be used',
-};
+const STOPS = new Set([
+  'subscription_sharing_user_not_eligible',
+  'subscription_sharing_route_not_supported',
+  'chatpass_v2_scope_not_authorized',
+  'chatpass_v2_invalid_authorization_context',
+]);
 
 /** a request body with the plan route's rules applied: kept nowhere on the server, answered as a stream */
 function planRequest(payload: Record<string, unknown>): Record<string, unknown> {
@@ -42,14 +42,16 @@ type PlanAttempt =
 
 /**
  * How one answer is read. A usage limit throws (the app's own wait for a service that cannot be reached follows, and
- * the sign-in is kept); a failure that ends the call comes back as an error reply in neutral words; any other failure
+ * the sign-in is kept); a failure that ends the call comes back as an error reply with the service's own words; any
+ * other failure
  * is left to the connector's usual handling (undefined). A good answer to a call that streams comes back as the final
  * response, or as a retry when the stream stopped before its last event.
  */
 export async function planAttempt(
-  response: Response, streamed: boolean, signal: AbortSignal, report?: ReportUse, token = '',
+  who: string, model: string | undefined, response: Response, streamed: boolean, signal: AbortSignal,
+  report?: ReportUse, token = '',
 ): Promise<PlanAttempt | undefined> {
-  if (!response.ok) return planFailure(response, signal, token);
+  if (!response.ok) return planFailure(who, model, response, signal, token);
   if (!streamed) return undefined;
   // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
   const { text: stream, diagnostic } = await planBody(response, signal);
@@ -59,7 +61,7 @@ export async function planAttempt(
     // With no counts on it, it is reported as an attempt that has none.
     report?.(endingUsage(stream) ?? { input: 0, output: 0, unreported: 1 });
     return {
-      kind: 'retry', problem: `${PROVIDER} stopped answering`,
+      kind: 'retry', problem: `${calledBy(who, model)} stopped answering`,
       cause: diagnostic === undefined ? undefined : withoutSecrets(diagnostic, [token]),
     };
   }
@@ -98,7 +100,7 @@ async function planBody(
 }
 
 async function planFailure(
-  response: Response, signal: AbortSignal, token: string,
+  who: string, model: string | undefined, response: Response, signal: AbortSignal, token: string,
 ): Promise<PlanAttempt | undefined> {
   const copy = response.clone();
   const { text: body, diagnostic: unread } = shouldRetry(response.status, response.headers)
@@ -109,13 +111,15 @@ async function planFailure(
   const diagnostic = withoutSecrets(failure?.message ?? unread ?? body, [token]);
   const { status, headers } = response;
   const classified = classify({ provider: 'chatgpt', status, headers, providerCode: code, text: diagnostic });
-  if (classified?.reason === 'quota') throw classified;
-  // Sign-in and busy failures stay with the connector. Other 4xx failures use neutral wording.
+  if (classified?.reason === 'quota') {
+    throw Object.assign(classified, { message: `${calledBy(who, model)} said ${status}: ${diagnostic}` });
+  }
+  // Sign-in and busy failures stay with the connector. Other 4xx failures are the service's own words.
   if (status < 400 || status >= 500 || credentialRefused(status) || busy(status)) return undefined;
-  const stop = code && STOPS[code];
+  const stop = !!code && STOPS.has(code);
   if (!stop && classified?.code !== 'toolong' && shouldRetry(status, headers)) return undefined;
   dropBody(response);
-  const message = `${PROVIDER} said ${status}: ${stop || 'this request was refused'}`;
+  const message = `${calledBy(who, model)} said ${status}${diagnostic ? `: ${diagnostic}` : ''}`;
   const refusal = classified?.code === 'unreachable' || !classified
     ? new ModelError(message, diagnostic, { status, providerCode: code })
     : classified;
@@ -155,7 +159,7 @@ function endingUsage(stream: string): TokenUse | undefined {
 
 /**
  * The response a finished stream ends with, as JSON text, if it has one. Failed and incomplete endings keep their
- * status; a failed one keeps a plain error code and a redacted diagnostic. A completed ending that carries no
+ * status; a failed one keeps its error code and a redacted diagnostic. A completed ending that carries no
  * output takes the items the stream finished along the way, and with none at all counts as no ending (the call is
  * made again), so an empty answer is never taken for an answer.
  */
@@ -167,7 +171,13 @@ function finalResponse(stream: string, token: string): string | undefined {
   for (const line of stream.split('\n')) {
     if (!line.startsWith('data:')) continue;
     try {
-      const event = JSON.parse(line.slice(5)) as { type?: string; item?: unknown; response?: Record<string, unknown> };
+      const event = JSON.parse(line.slice(5)) as {
+        type?: string; item?: unknown; response?: Record<string, unknown>; code?: unknown; message?: unknown;
+      };
+      // the Responses streaming reference's `error` event carries `code` and `message` itself, not in a response
+      if (event.type === 'error') {
+        return ending({ error: { code: event.code, message: event.message } }, 'failed', [], token);
+      }
       if (event.type === 'response.output_item.done' && event.item) finished.push(event.item);
       const status = event.type && endings[event.type];
       if (status && event.response) return ending(event.response, status, finished, token);
@@ -181,9 +191,10 @@ function ending(
 ): string | undefined {
   if (status === 'failed') {
     const { code, message } = (response.error as { code?: unknown; message?: unknown } | null) ?? {};
-    const plain = typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
+    // Decision: No error is thrown away. The provider's error code is kept as sent (a string), never filtered.
+    const kept = typeof code === 'string' ? withoutSecrets(code, [token]) : undefined;
     const diagnostic = typeof message === 'string' ? withoutSecrets(message, [token]) : undefined;
-    return JSON.stringify({ ...response, status, error: { code: plain, diagnostic } });
+    return JSON.stringify({ ...response, status, error: { code: kept, diagnostic } });
   }
   const output = Array.isArray(response.output) && response.output.length ? response.output : finished;
   if (status === 'completed' && !output.length) return undefined;
@@ -204,20 +215,21 @@ export function replyBody(route: string | undefined, payload: Record<string, unk
 
 /** A reply that failed for length is told apart from other failures, so the app can send less (#1739). */
 export function rejectTooLong(
-  route: string | undefined, reply: { status?: string; error?: { code?: string; diagnostic?: string } | null },
+  who: string, route: string | undefined,
+  reply: { status?: string; error?: { code?: string; diagnostic?: string } | null },
 ) {
   if (route !== 'chatgpt' || reply.status !== 'failed') return;
-  const text = `${PROVIDER} said the request is too long`;
+  const said = reply.error?.diagnostic;
   const refusal = classify({
-    provider: 'chatgpt', providerCode: reply.error?.code, text: reply.error?.diagnostic ?? text,
+    provider: 'chatgpt', providerCode: reply.error?.code, text: said ?? `${who} said the request is too long`,
   });
   if (refusal?.code !== 'toolong') return;
-  refusal.message = text;
+  refusal.message = said ? `${who} said: ${said}` : `${who} said the request is too long`;
   throw refusal;
 }
 
 /** Stops with a plain message when the account is not offered a model the app is set to use (#1739). */
-export function assertOffered(catalog: unknown, wanted: string[]): void {
+export function assertOffered(who: string, catalog: unknown, wanted: string[]): void {
   const missing = unofferedModel(catalog, wanted);
-  if (missing) throw new Error(`${PROVIDER} does not offer the model '${missing}' to this account`);
+  if (missing) throw new Error(`${who} does not offer the model '${missing}' to this account`);
 }

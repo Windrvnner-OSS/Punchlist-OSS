@@ -9,6 +9,7 @@ import { hostModel } from '../../src/host/hostModel';
 import { waitForStep } from '../deadlines';
 import { processDeadlines } from '../setup/processDeadlines';
 import { claudeTestService } from './claudeTestService';
+import { openAiService } from '../../src/backend/openai';
 
 vi.setConfig(processDeadlines('testTimeout'));
 
@@ -181,4 +182,14 @@ it('keeps a probe fault as the cause when the key cannot be checked', async () =
     ok: false,
     error: { kind: 'unreachable', reason: 'keyUnchecked', cause: 'Unexpected token <' },
   });
+});
+
+it('names the provider, and keeps its exact words, when the key check meets a spent cap', async () => {
+  const said = 'Usage cap for this account.';
+  const fetch = async () => Response.json({ error: { code: 'insufficient_quota', message: said } }, { status: 429 });
+  const models = { fast: 'f', standard: 's', thorough: 't' };
+  const result = await validateKey(canary, (token) => openAiService({
+    base: 'https://models.example/v1', key: token, models, fetch, maxRetries: 0, provider: 'openai',
+  }));
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining(`OpenAI said 429: ${said}`) } });
 });

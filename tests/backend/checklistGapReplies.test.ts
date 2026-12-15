@@ -93,7 +93,8 @@ describe('question reply parsing and retry', () => {
     const s = setup((c) => (isPhrase(c) ? cut() : {}), {}, { shared: new Mem(), installId: 'pc' });
     const r = await s.ai.phrase!({ dealId: 'd', items: points(3) });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error.message).toBe(`${PROVIDER}’s reply was cut off, so nothing was added`);
+    // Decision: No error is thrown away. The service's own cut-off message rides with the fixed words.
+    if (!r.ok) expect(r.error.message).toBe(`${PROVIDER}’s reply was cut off, so nothing was added (cut off)`);
     // the first point cut off is asked alone, cut off again set aside, and so for each (parts.ts)
     expect(s.calls.filter(isPhrase).map((c) => lines(c).length)).toEqual([3, 1, 2, 1, 1]);
     const t = setup((c) => (isPhrase(c) ? 'not JSON at all' : {}), {}, { shared: new Mem(), installId: 'pc' });

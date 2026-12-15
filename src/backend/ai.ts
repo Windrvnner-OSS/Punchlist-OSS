@@ -918,8 +918,12 @@ export function nodeAi(o: AiOptions) {
   const rewordAsk = (model: string, part: string[]): Ask =>
     ({ kind: 'reword', split: true, model, system: JSON_ONLY, unusable: overlongText, prompt: rewordPrompt(part) });
   /** why a `phrase` reply brought no question back, as the run's failure says it when no point gets one */
-  const phraseWhy = (cut: boolean, reply: { items?: unknown } | null) => {
-    if (cut) return `${PROVIDER}’s reply was cut off, so nothing was added`;
+  const phraseWhy = (cut: boolean | string, reply: { items?: unknown } | null) => {
+    // a cut the service reported keeps its own message (decisions: No error is thrown away)
+    if (cut) {
+      const cause = typeof cut === 'string' ? ` (${cut})` : '';
+      return `${PROVIDER}’s reply was cut off, so nothing was added${cause}`;
+    }
     if (reply && Array.isArray(reply.items)) return `${PROVIDER} left a point without a question, so nothing was added`;
     return `${PROVIDER}’s reply could not be read, so nothing was added`;
   };
@@ -992,15 +996,15 @@ export function nodeAi(o: AiOptions) {
     // prose that `complete` took as a reply, with no `items` in it, is kept as it came (empty ones, by `complete`)
     if (!reply?.items && asked.raw.trim()) keptFailure('unreadable reply', 'phrase', unreadReply(model, asked.raw));
     const got = phraseGot(phraseEntries(reply, ids), cut);
-    return { got, cut, why: got.size ? '' : phraseWhy(cut, reply) };
+    return { got, cut, why: got.size ? '' : phraseWhy(asked.cutWhy ?? cut, reply) };
   });
   /** a `phrase` call's reply text, and whether the service said it was cut off; any other error is thrown */
-  async function phraseText(ask: Ask): Promise<{ raw: string; cut: boolean }> {
+  async function phraseText(ask: Ask): Promise<{ raw: string; cut: boolean; cutWhy?: string }> {
     try {
       return { raw: (await complete(ask)).raw, cut: false };
     } catch (e) {
       if (!isCutOff(e)) throw e;
-      return { raw: (e as { text?: string }).text ?? '', cut: true };
+      return { raw: (e as { text?: string }).text ?? '', cut: true, cutWhy: (e as Error).message };
     }
   }
   /** why a refused `phrase` reply brought nothing: it is said so, and the failure log says why (#2018) */

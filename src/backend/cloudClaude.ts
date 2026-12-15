@@ -4,7 +4,8 @@ import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
 import aws4 from 'aws4';
 import type Anthropic from '@anthropic-ai/sdk';
-import { PROVIDER, control } from '../control';
+import { providerNamed, control } from '../control';
+import { calledBy } from './providerNamed';
 import { causeOf } from './aiFailure';
 import { BEDROCK_ERROR_HEADER, type BedrockErrorFields, bedrockErrorType } from './bedrockError';
 import { claudeService } from './claude';
@@ -68,7 +69,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     },
   };
   return {
-    ...claudeService({ key: o.key, models: o.models, transport }),
+    ...claudeService({ key: o.key, models: o.models, transport, provider: o.route.provider }),
     inlineTextBytes: (ids: readonly string[]) => documents.textSize(ids, inlineText),
   };
 }
@@ -147,7 +148,7 @@ function authHeaders(route: Route, url: URL, body: string, credential: Credentia
 /** Read one response before the request loop decides whether to retry or renew credentials. */
 async function readReply(
   go: typeof fetch, url: URL, headers: Headers, body: string, count: boolean, provider: Route['provider'],
-  secrets: string[],
+  secrets: string[], who: string,
 ) {
   const signal = callSignal(control.timings.modelCall);
   let reply: Response | undefined;
@@ -160,7 +161,7 @@ async function readReply(
     const mayReplay = !reply || (reply.ok && !count);
     if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
       const ended = unreachableError(
-        `${PROVIDER} ${reply ? 'stopped answering' : 'could not be reached'}.`,
+        `${who} ${reply ? 'stopped answering' : 'could not be reached'}.`,
         redactedCause(error, secrets),
       );
       throw cutIfStopped(ended, signal);
@@ -195,18 +196,19 @@ function readCloudText(reply: Response, provider: Route['provider'], signal: Abo
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
   const { url, body, betas } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
+  const who = calledBy(providerNamed(o.route.provider), model);
   return retrying(async () => {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential, betas);
     const secrets = secretsOf(credential);
-    const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets);
+    const { reply, raw, trouble } = await readReply(go, url, headers, body, count, o.route.provider, secrets, who);
     if (!reply) {
-      const error = unreachableError(`${PROVIDER} could not be reached.`, trouble);
+      const error = unreachableError(`${who} could not be reached.`, trouble);
       return { kind: 'drop', error, secrets };
     }
     if (reply.ok) return { kind: 'done', value: readJsonBody<T>(raw, secrets) };
     const said = withoutSecrets(raw || (reply.headers.get(BEDROCK_ERROR_HEADER) ?? ''), secrets);
-    const text = `${PROVIDER} said ${reply.status}: ${said}`;
+    const text = `${who} said ${reply.status}: ${said}`;
     if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
       const error = new ModelError(text, said, { status: reply.status });
@@ -225,7 +227,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     const after = exact ? error.retryAfterMs : retryDelayMs(reply.headers);
     if (shouldRetry(reply.status, reply.headers)) reportBusyResponse(reply.status, () => after);
     const exhausted = unreachableError(
-      `${PROVIDER} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`),
+      `${who} could not be reached.`, new Error(`HTTP ${reply.status}: ${said}`),
       { status: reply.status, providerCode: error.providerCode, retryAfterMs: after },
     );
     return { kind: 'busy', error: exhausted, after, exact, secrets };

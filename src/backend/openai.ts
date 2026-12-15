@@ -31,10 +31,13 @@ import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
 import { directWorkbookReader, isStorableWorkbook, storable } from './modelDocuments';
-import { PROVIDER, control } from '../control';
+import { providerNamed, control, type ModelProvider } from '../control';
+import { calledBy } from './providerNamed';
 import { chained, isKind, withoutSecrets } from '../domain/errors';
 import { classify, errorEnvelope, ModelError } from './modelError';
 import { cutOff as cutOffError, limitsOf } from './limits';
+import { providerStopped } from './providerStopped';
+import { chatChoice, declinedReply } from './openaiChatStop';
 import {
   confirmFileDeletion, credentialRefused, dropBody, readDiagnosticText, readJsonBody, readTextKeepingDenial,
   refusedCredential,
@@ -58,6 +61,8 @@ interface OpenAiOptions {
   api?: 'responses' | 'chat';
   /** Azure Responses uses resource keys and inline PDFs. The gateway also uses the authenticated stand-alone route. */
   route?: 'azure' | 'gateway' | 'chatgpt';
+  /** the provider this connector serves, named in its errors; the configured provider (models.service) unless set */
+  provider?: ModelProvider;
   /** the API key, or where the person's signed-in key comes from: calls wait while there is none */
   key: string | SignInToken;
   /** the model for each tier, as the server names them */
@@ -115,32 +120,31 @@ function readOpenAiText(
   });
 }
 
-/** the provider's own refusal text is kept in the error when it gave one (decisions: No error is thrown away) */
-const declinedReply = (refusal?: string | null) =>
-  new Error(`${PROVIDER} declined to answer this${refusal ? `: ${refusal}` : ''}`);
-
 /**
  * An `incomplete` response by its documented reason (`incomplete_details.reason`): `max_output_tokens` is a length
  * cut-off and `content_filter` a refusal. `max_messages`, `steered` and `reasoning_deadline_exceeded` are not a
  * length limit.
  */
-function incompleteReply(reason: string | undefined, text: string, cutOff: (text: string) => Error): Error {
-  if (reason === 'content_filter') return declinedReply();
-  if (reason === 'max_output_tokens') return cutOff(text);
-  return new Error(`${PROVIDER} did not finish the reply (incomplete: ${reason ?? 'no reason given'})`);
+function incompleteReply(
+  who: string, reason: string | undefined, text: string, cutOff: (text: string, reason: string) => Error,
+  refusal?: string,
+): Error {
+  if (reason === 'content_filter') return declinedReply(who, 'incomplete: content_filter', refusal);
+  if (reason === 'max_output_tokens') return cutOff(text, 'incomplete: max_output_tokens');
+  return new Error(`${who} did not finish the reply (incomplete: ${reason ?? 'no reason given'})`);
 }
 
 /** Decision: No error is thrown away. Keep the provider's explanation of a failed response. */
-function requireCompletedReply(reply: Responded): void {
+function requireCompletedReply(who: string, reply: Responded): void {
   // the Response object's `status` also lists `cancelled`, `queued` and `in_progress`; none is a finished reply
   if (reply.status === 'cancelled' || reply.status === 'queued' || reply.status === 'in_progress') {
-    throw new Error(`${PROVIDER} did not finish the reply (status ${reply.status})`);
+    throw new Error(`${who} did not finish the reply (status ${reply.status})`);
   }
   if (reply.status !== 'failed') return;
   const refusal = reply.error;
-  const message = refusal?.message;
+  const message = refusal?.message ?? refusal?.diagnostic;   // the ChatGPT route's stream puts it in `diagnostic`
   const code = refusal?.code ? ` (${refusal.code})` : '';
-  throw new Error(`${PROVIDER} did not finish the reply${code}${message ? `: ${message}` : ''}`, {
+  throw new Error(`${who} did not finish the reply${code}${message ? `: ${message}` : ''}`, {
     cause: refusal?.diagnostic,
   });
 }
@@ -157,6 +161,7 @@ function countUsage(
 
 export function openAiService(o: OpenAiOptions): ModelService {
   const base = o.base.replace(/\/+$/, ''), go = o.fetch ?? fetch;
+  const who = providerNamed(o.provider);
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens): see claude.ts
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const tier = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? o.models[m] : m);
@@ -193,16 +198,16 @@ export function openAiService(o: OpenAiOptions): ModelService {
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
   async function send(
-    path: string, init: RequestInit, { skipBody, inference, report }: RequestOptions, token: string,
+    path: string, init: RequestInit, { skipBody, inference, report, model }: RequestOptions, token: string,
   ): Promise<Attempt> {
     const signal = callSignal(o.timeoutMs ?? control.timings.modelCall, init.method);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, skipBody, path, signal, token, report, init.method);
+      return await readAttempt(response, { skipBody, model }, path, signal, token, report, init.method);
     } catch (e) {
       if (e instanceof ModelError) throw e;
-      const problem = `${PROVIDER} ${response ? 'stopped answering' : 'could not be reached'}`;
+      const problem = `${calledBy(who, model)} ${response ? 'stopped answering' : 'could not be reached'}`;
       if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) {
         throw cutIfStopped(unreachableError(problem, e), signal);
       }
@@ -211,8 +216,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   async function readAttempt(
-    response: Response, skipBody: SkipBody | undefined, path: string, signal: AbortSignal,
-    token: string, report?: ReportUse, method?: string,
+    response: Response, { skipBody, model }: Pick<RequestOptions, 'skipBody' | 'model'>, path: string,
+    signal: AbortSignal, token: string, report?: ReportUse, method?: string,
   ): Promise<Attempt> {
     const { status, ok } = response;
     if (credentialRefused(status) && typeof o.key !== 'string') {
@@ -220,7 +225,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       return { kind: 'signedOut', error: refusedCredential(response, [token], signal) };
     }
     const planned = o.route === 'chatgpt'
-      ? await planAttempt(response, path === '/responses', signal, report, token) : undefined;
+      ? await planAttempt(who, model, response, path === '/responses', signal, report, token) : undefined;
     if (planned) return planned;
     const mayRetry = !ok && shouldRetry(status, response.headers);
     const vetoed = response.headers.get('x-should-retry') === 'false';
@@ -235,17 +240,20 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const failure = classify({
       provider, status, headers: response.headers, providerCode: err?.code ?? undefined,
       text: said, upload: path === '/files' && method === 'POST',
-    }) ?? new ModelError(said, said, { status });
-    if (failure.reason === 'quota') throw failure;
+      cause: clean,   // the whole body: its message alone leaves out `innererror`, `param` and the rest
+    }) ?? new ModelError(said, clean, { status });
+    // a spent quota is shown as it is thrown here, so it names the provider like any other refusal
+    const toldBy = `${calledBy(who, model)} said ${status}: ${said}`;
+    if (failure.reason === 'quota') throw Object.assign(failure, { message: toldBy });
     if (isKind(failure, 'unreachable')) {
       const after = retryDelayMs(response.headers, Date.now(), o.route === 'azure');
       reportBusyResponse(status, () => after);
       return {
-        kind: 'retry', problem: `${PROVIDER} is busy (${status})`,
+        kind: 'retry', problem: `${calledBy(who, model)} is busy (${status})`,
         status, providerCode: failure.providerCode, cause: said, retryAfterMs: after,
       };
     }
-    failure.message = `${PROVIDER} said ${status}: ${said}`;
+    failure.message = toldBy;
     Object.assign(failure, { param: err?.param ?? undefined });
     return { kind: 'reply', reply: { ok: false, status, failure } };
   }
@@ -261,8 +269,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }, {
       ...options, model: typeof payload.model === 'string' ? payload.model : undefined,
     }).then((r) => parseReply<T>(r));
-  // see claude.ts
-  const cutOff = (text?: string) => cutOffError(`${PROVIDER}'s reply was cut off at ${MAX_TOKENS} tokens`, text);
+  const cutOff = (text: string | undefined, reason: string) => cutOffError(
+    providerStopped(`${who}'s reply was cut off at ${MAX_TOKENS} tokens`, reason), text,
+  );   // see claude.ts
   // a message's documents and question, as each API writes them
   const inputParts = (files: string[] | undefined, text: string) => {
     const documents = inline?.parts(files, (file) => file.type === 'application/pdf'
@@ -276,7 +285,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const kept = local.get(id);
     // a text document the store keeper rotated out of this connector's memory is refused as a lost file (#411)
     if (!kept && id.startsWith('local_')) {
-      throw Object.assign(new Error(`${PROVIDER} no longer has this document.`), { status: 404 });
+      throw Object.assign(new Error('The app no longer holds this document.'), { status: 404 });
     }
     if (!kept) return { type: 'file', file: { file_id: id } };
     return { type: 'text', text: documentText(kept.name, kept.text) };
@@ -295,7 +304,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       return (reply.output ?? []).flatMap((i) => (i.type === 'function_call' && i.call_id ? [i.call_id] : []));
     } catch (error) {
       if ((error as { status?: number } | null)?.status !== 404) throw error;
-      const missing = chained(`${PROVIDER} no longer has this conversation`, error);
+      const missing = chained(`${who} no longer has this conversation`, error);
       missing.code = 'gone';
       throw missing;
     }
@@ -321,13 +330,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const tokens = countUsage(
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
     );
-    rejectTooLong(o.route, r);
-    requireCompletedReply(r);
+    rejectTooLong(who, o.route, r);
+    requireCompletedReply(who, r);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     const said = parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join('');
-    if (r.status === 'incomplete') throw incompleteReply(r.incomplete_details?.reason, said, cutOff);
     const refused = parts.find((c) => c.type === 'refusal');
-    if (refused) throw declinedReply(refused.refusal);
+    if (r.status === 'incomplete') {
+      throw incompleteReply(who, r.incomplete_details?.reason, said, cutOff, refused?.refusal);
+    }
+    if (refused) throw declinedReply(who, undefined, refused.refusal);
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [withWritten(toolCall(i.call_id, i.name ?? '', i.arguments), i.arguments)] : []));
     // reasoning items go back with the tool results on a route that keeps nothing (chatgptTalk.ts)
@@ -348,9 +359,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const tokens = countUsage(
       report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
     );
-    const c = r.choices?.[0]; if (!c) throw new Error(`${PROVIDER} sent no answer`);
-    if (c.message?.refusal || c.finish_reason === 'content_filter') throw declinedReply(c.message?.refusal);
-    if (c.finish_reason === 'length') throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '');
+    const c = chatChoice(who, r, cutOff);
     const calls = (c.message?.tool_calls ?? [])
       .map((x) => toolCall(x.id, x.function?.name ?? '', x.function?.arguments));
     const text = typeof c.message?.content === 'string' ? c.message.content : '';
@@ -394,7 +403,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     inputLimit: () => MAX_INPUT,
     async whoami() { if (!o.who) throw new Error('this server does not say who is signed in'); return { name: o.who }; },
     async models() {
-      if (o.route === 'chatgpt') assertOffered(parseReply(await request('/models')), Object.values(o.models));
+      if (o.route === 'chatgpt') assertOffered(who, parseReply(await request('/models')), Object.values(o.models));
       const ids = [...new Set([o.models.fast, o.models.standard, o.models.thorough])];
       return { models: ids.map((id) => ({ id, name: id })), default: o.models.standard, ...o.models };
     },
@@ -426,7 +435,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       if (o.api === 'chat') {
         const newId = () => `talk_${++talkN}_${Date.now().toString(36)}`;
         const fresh = (): ChatMessage[] => (input.system ? [{ role: 'system', content: input.system }] : []);
-        const { id, talk: c } = openTalk(talks, input.conversation, PROVIDER, fresh, newId);
+        const { id, talk: c } = openTalk(talks, input.conversation, fresh, newId);
         const before = c.at(-1)?.tool_calls?.map((x) => x.id) ?? [];
         const messages: ChatMessage[] = [...c, ...answer(before).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: chatParts(input.files, input.prompt) }];
         const tools = input.tools?.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
@@ -476,12 +485,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
         return id;
       }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);
-      const res = await request('/files', { method: 'POST', body: form }, { skipBody: noFileStore });
+      const res = await request('/files', { method: 'POST', body: form });
       if (res.status === 404 && o.api === 'chat') {
-        throw new Error(`${PROVIDER} has no file store, so only text documents can be read, not ${file.name}`);
+        // the server's own 404 reply stays as the cause, so its words reach the person
+        throw new Error(`${who} has no file store, so only text documents can be read, not ${file.name}`, {
+          cause: res.ok ? undefined : res.failure,
+        });
       }
       const r = parseReply<{ id?: string }>(res);
-      if (!r.id) throw new Error(`${PROVIDER} kept no id for ${file.name}`);
+      if (!r.id) throw new Error(`${who} kept no id for ${file.name}`);
       return r.id;
     },
     async remove(fileId) {
@@ -524,7 +536,11 @@ type ListedFiles = {
 };
 /** what the Responses API sends back, as much of it as this connector reads */
 type ChatReply = {
-  choices?: { message?: ChatMessage & { refusal?: string | null }; finish_reason?: string }[];
+  choices?: {
+    message?: ChatMessage & { refusal?: string | null }; finish_reason?: string; content_filter_results?: unknown;
+  }[];
+  /** Azure: what its content filter found in the prompt, the only detail when the reply holds no choice */
+  prompt_filter_results?: unknown;
   usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
 };
 

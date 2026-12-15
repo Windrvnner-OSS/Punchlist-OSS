@@ -17,6 +17,8 @@ export type Plan =
   | { drop: true }
   | { cut: true; partial?: string }
   | { failed: string; code?: string }
+  /** the stream carries an `error` event (code, message) and ends, with no `response.failed` after it */
+  | { errorEvent: { code: string; message: string } }
   | { itemsOnly: string }
   | { emptyCompleted: true; withUsage?: boolean; cached?: number }
   | { incomplete: 'max_output_tokens' | 'content_filter'; partial?: string; withUsage?: boolean };
@@ -32,6 +34,7 @@ const message = (text: string) => ({ type: 'message', role: 'assistant', content
 function stream(reply: Exclude<Plan, { status: number } | { drop: true }>) {
   const created = event('response.created', { response: { id: 'resp_1', status: 'in_progress' } });
   if ('cut' in reply) return created + event('response.output_text.delta', { delta: reply.partial ?? 'par' });
+  if ('errorEvent' in reply) return created + event('error', reply.errorEvent);
   if ('failed' in reply) {
     const response = { id: 'resp_1', status: 'failed', error: { message: reply.failed, code: reply.code } };
     return created + event('response.failed', { response });
