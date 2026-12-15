@@ -1,6 +1,6 @@
 import type { Deal } from '../domain/model';
 import { namesMatch } from '../domain/names';
-import type { RoomMatch, RoomOverlap } from '../ports';
+import type { RoomMatch } from '../ports';
 import type { State } from './state';
 import { cleanName, withProject } from './commands/deals';
 
@@ -15,9 +15,6 @@ import { cleanName, withProject } from './commands/deals';
  */
 export interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
 
-/** a complete room match is an overlap of every document it counts */
-const roomAsOverlap = (room: RoomMatch): RoomOverlap => ({ ...room, documents: room.matched });
-
 /**
  * What the duplicate prompt shows: the existing deal's stored details beside the new deal's, and how many of the
  * existing data room's documents the new folders hold. `overlap` is that count when the twin was not found by its data
@@ -26,9 +23,9 @@ const roomAsOverlap = (room: RoomMatch): RoomOverlap => ({ ...room, documents: r
 export function twinSimilarities(
   twin: Twin,
   wanted: { counterparty?: string; product?: string; sector?: string; technology?: string },
-  overlap?: RoomOverlap,
+  overlap?: RoomMatch,
 ) {
-  const compared = twin.room ? roomAsOverlap(twin.room) : overlap?.dealId === twin.deal.id ? overlap : undefined;
+  const compared = twin.room ?? (overlap?.dealId === twin.deal.id ? overlap : undefined);
   return {
     counterparty: twin.deal.counterparty,
     newCounterparty: wanted.counterparty ?? '',
@@ -40,7 +37,7 @@ export function twinSimilarities(
     technology: twin.deal.technology,
     newTechnology: wanted.technology ?? '',
     documentsMatched: compared?.matched ?? null,
-    documentsInExistingRoom: compared?.documents ?? null,
+    documentsInExistingRoom: compared ? compared.documents ?? compared.matched : null,
     documentsInNewFolders: compared?.files ?? null,
   };
 }
