@@ -89,4 +89,16 @@ describe('a refused request names the provider that refused it and keeps the pro
     expect((failure as Error).message).toContain(SAID);
     expect((failure as Error).message).toContain('"step":"tool"');
   });
+  it('keeps the Bedrock error type when the refusal body never ends', async () => {
+    const endless = new ReadableStream({ start() { /* never closes */ } });
+    const service = cloudClaudeService({
+      route: { provider: 'bedrock', region: 'us-west-2' }, address: 'https://cloud.example',
+      key: tokenHolder({ token: 'k', waitMs: 0 }), models: MODELS,
+      fetch: (async () => new Response(endless, {
+        status: 403, headers: { 'x-amzn-errortype': 'AccessDeniedException' },
+      })) as typeof fetch,
+    });
+    const failure = await service.complete({ model: 'fast', prompt: 'q' }).catch((e: Error) => e);
+    expect((failure as Error).message).toContain('AccessDeniedException');
+  });
 });

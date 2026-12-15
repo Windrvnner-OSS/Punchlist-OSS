@@ -180,6 +180,12 @@ function hasRetryDiagnostic(reply: Response): boolean {
 function readCloudText(reply: Response, provider: Route['provider'], signal: AbortSignal): Promise<string> {
   const { status } = reply;
   const authStatus = credentialRefused(status) || permissionDenied(status);
+  // A Bedrock error type header already says what happened: the body is read for its words, but only for as long as
+  // one retry wait, so a body that never ends cannot hide the status and the header from the sign-in check (#1886).
+  if (authStatus && provider === 'bedrock' && reply.headers.has(BEDROCK_ERROR_HEADER)) {
+    const unread = (error: unknown) => `(its text could not be read: ${causeOf(error)})`;
+    return readDiagnosticText(reply, callSignal(control.timings.aiRetryWait), unread);
+  }
   const headerRefuses = status === 400 && provider === 'bedrock' && bedrockAuthFailure(reply, undefined);
   if (authStatus || headerRefuses || hasRetryDiagnostic(reply)) {
     return readDiagnosticText(reply, signal, (error) => `(its text could not be read: ${causeOf(error)})`);
