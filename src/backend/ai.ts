@@ -1244,7 +1244,9 @@ export function nodeAi(o: AiOptions) {
       const prepared = await requestWithPresentSources(request, alreadyMissing);
       requireRunningChecklist();
       spend(b);
-      const asked = withDataRule(prepared);
+      // every request of a service that compacts on its own side carries the trigger, repairs included
+      const trigger = o.service.compaction === 'server' ? prepared.compactAt ?? compactAt(prepared.model) : undefined;
+      const asked = withDataRule(trigger ? { ...prepared, compactAt: trigger } : prepared);
       let reply = '';
       let use: TokenUse | undefined;
       try {

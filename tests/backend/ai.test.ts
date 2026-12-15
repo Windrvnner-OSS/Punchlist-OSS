@@ -906,6 +906,16 @@ describe('a kept conversation', () => {
     expect(s.turns[1].compactAt).toBe(20_000);                        // but every request asks for compaction
   });
 
+  it('asks a service that compacts itself to compact on the turn that repairs an unreadable reply', async () => {
+    const turn = (c: Call, n: number) => (n === 1 ? 'oops, not json' : twoTurns(c));
+    const more = { talks: true, turn, compactAt: 20_000, compaction: 'server' as const };
+    const s = setup(citedSearchReply, undefined, more);
+    val(await s.ai.answer(ask('What is the lock-up?')));
+    const repair = s.turns.find((t) => t.prompt.includes('Send it again as valid JSON'));
+    expect(repair).toBeDefined();
+    expect(repair?.compactAt).toBe(20_000);
+  });
+
   it('a chat with no earlier messages asks a service that compacts itself to compact from its first turn', async () => {
     const more = { talks: true, turn: twoTurns, compactAt: 20_000, compaction: 'server' as const };
     const s = setup(citedSearchReply, undefined, more);
