@@ -77,7 +77,7 @@ it('reports who has a busy workbook open', async () => {
   const { call, dealId, link, store, workbook } = await fixture();
   await link();
   await call('CreateQuestion', { dealId, text: 'New question?' });
-  workbook.f.save = async () => ok({ status: 'later', by: 'Lender A' });
+  workbook.f.save = async () => ok({ status: 'later', reason: 'busy', by: 'Lender A' });
   await updateQaLog(store, dealId);
   store.closing();
   expect(await call('QaLogStatus', { deal: dealId })).toMatchObject({

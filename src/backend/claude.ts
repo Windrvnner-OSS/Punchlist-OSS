@@ -11,6 +11,7 @@
  */
 import { openTalk } from './talkStore';
 import { chained, withoutSecrets } from '../domain/errors';
+import { noted } from '../ports/errorNotes';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { NO_RESULT, withJoinedShared, type ModelService, type ReportUse, type ToolResult } from './service';
 import { currentStopSignal, type SignInToken } from './signInToken';
@@ -29,7 +30,9 @@ import { requestSecrets, withClaudeRetryNotes } from './claudeRetryNotes';
 import { isEventStream, readStreamFailure, redactedLogger } from './claudeStream';
 import { type TierEfforts, withEffort } from './modelEffort';
 import { noteRequestRetry } from './requestDiagnostics';
+import { providerStopped } from './providerStopped';
 import { directWorkbookReader, storable } from './modelDocuments';
+import { anthropicFormat, type ReplySchema } from './replySchema';
 import {
   billedTokens, compactionBlocks, compactionFields, didCompact, heldTokens, seededMessages, withCompaction,
   withPrompt, type Compaction,
@@ -251,6 +254,7 @@ const oneShotRequest = (
   model,
   max_tokens: maxTokens,
   ...(input.system ? { system: input.system } : {}),
+  ...(input.schema ? anthropicFormat(input.schema) : {}),
   messages: [{
     role: 'user',
     content: [
@@ -263,14 +267,13 @@ const oneShotRequest = (
 /** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
 function checkStop(message: Anthropic.Message, text: string, maxTokens: number): void {
   const reason = message.stop_reason;
+  const stoppedFor = (what: string, details?: unknown) =>
+    providerStopped(what, `stop_reason: ${reason}`, { details });
   // the Messages reference: on `refusal`, read `stop_details`; its category and explanation are kept
-  if (reason === 'refusal') {
-    const details = message.stop_details ? ` (${JSON.stringify(message.stop_details)})` : '';
-    throw new Error(`${SERVICE} declined to answer this${details}`);
-  }
-  if (reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`, text);
+  if (reason === 'refusal') throw new Error(stoppedFor(`${SERVICE} declined to answer this`, message.stop_details));
+  if (reason === 'max_tokens') throw cutOff(stoppedFor(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`), text);
   if (reason === 'model_context_window_exceeded') {
-    throw cutOff(`${SERVICE}'s reply was cut off at the context limit`, text);
+    throw cutOff(stoppedFor(`${SERVICE}'s reply was cut off at the context limit`), text);
   }
 }
 
@@ -285,20 +288,29 @@ const CACHE = { type: 'ephemeral' } as const;
 const TOOL_CHOICE = { type: 'auto' } as const;
 
 /** a listed model: its display name and its own limits (`max_tokens`, the most it replies with; `max_input_tokens`) */
-type ListedModel = { name: string; limits: { output: number; input: number }; compacts: boolean };
+type ListedModel = {
+  name: string; limits: { output: number; input: number }; compacts: boolean; structured: boolean;
+};
 
 async function listedModels(
   client: Anthropic, learn: (id: string, limits: { output: number; input: number }) => void,
 ): Promise<Map<string, ListedModel>> {
   const models = new Map<string, ListedModel>();
   for await (const model of client.models.list()) {
-    const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
-    // the model list says per model whether the compaction edit is taken; a model that takes none gets a 400 to it
-    const compacts = model.capabilities?.context_management?.compact_20260112?.supported === true;
-    models.set(model.id, { name: model.display_name || model.id, limits, compacts });
-    learn(model.id, limits);
+    const listed = listedModelOf(model);
+    models.set(model.id, listed);
+    learn(model.id, listed.limits);
   }
   return models;
+}
+
+function listedModelOf(model: Anthropic.ModelInfo): ListedModel {
+  const limits = limitsOf({ maxTokens: model.max_tokens, contextLength: model.max_input_tokens });
+  // the model list says per model whether the compaction edit is taken; a model that takes none gets a 400 to it
+  const compacts = model.capabilities?.context_management?.compact_20260112?.supported === true;
+  // and whether the model takes `output_config.format` (the Models API: `capabilities.structured_outputs.supported`)
+  const structured = model.capabilities?.structured_outputs?.supported === true;
+  return { name: model.display_name || model.id, limits, compacts, structured };
 }
 
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
@@ -388,8 +400,25 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   let compactable: Map<string, ListedModel> | undefined;
   async function compacts(model: string): Promise<boolean> {
     if (o.transport) return true;
+    return (await listedModel(model))?.compacts === true;
+  }
+  const listedModel = async (model: string) => {
     compactable ??= await call((c) => listedModels(c, sizes.learn));
-    return compactable.get(model)?.compacts === true;
+    const listed = compactable.get(model) ?? await retrievedModel(model);
+    // an alias the list does not name is kept under its own name, so it is retrieved once
+    if (listed && !compactable.has(model)) compactable.set(model, listed);
+    return listed;
+  };
+  /** a model the list does not name by this id, as the Models API's retrieve gives it: it resolves an alias */
+  async function retrievedModel(model: string): Promise<ListedModel | undefined> {
+    const found = await call((c) => c.models.retrieve(model)).catch((error: unknown) => {
+      noted(error, `retrieving ${model} to see whether it takes structured replies`);
+    });
+    return found ? listedModelOf(found) : undefined;
+  }
+  /** the reply schema goes only to a model the direct API lists as taking structured outputs */
+  async function schemaFor(model: string, schema: ReplySchema): Promise<ReplySchema | undefined> {
+    return (await listedModel(model))?.structured ? schema : undefined;
   }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   type Talk = { system?: string; messages: Anthropic.MessageParam[] };
@@ -452,7 +481,9 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
         const requestInput = o.transport
           ? withJoinedShared({ ...input, cacheDocuments: false }, recordPromptChars)
           : input;
-        r = await send(oneShotRequest(model, requestInput, docs, sizes.forModel(model).output));
+        // only a call that names a schema on the direct API waits for the model list: the others send at once
+        const schema = input.schema && !o.transport ? await schemaFor(model, input.schema) : input.schema;
+        r = await send(oneShotRequest(model, { ...requestInput, schema }, docs, sizes.forModel(model).output));
       } catch (e) { return failed(e); }
       countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');

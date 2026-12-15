@@ -203,3 +203,22 @@ it('a recheck with nothing left to check says so and writes nothing', async () =
   expect(JSON.stringify(result)).toContain('nothing left to check again');
   expect(checkLines(shared).length).toBe(linesBefore);
 });
+
+it('a recheck of chosen items counts the items the model gave no usable answer on as unchecked', async () => {
+  let rechecking = false;
+  const s = setup((c: Call) => ({
+    items: itemsIn(c).filter((it) => !(rechecking && /point (7|1999) about/.test(it.text)))
+      .map((it) => ({ id: it.tag, ...OK(c) })),
+  }), { d1: [FA] }, {
+    flags, agent: agentReads({ d1: [FA] }, flags), shared: new Mem(), installId: 'pc',
+    checklist: () => ({ broad: items, product: [], sector: [] }),
+  });
+  await deal(s.repo);
+  val(await s.ai.firstPass('d1'));
+  val(await s.ai.checkAll({ dealId: 'd1' }));
+  const rows = val(await s.ai.checklist('d1'));
+  const id = (n: number) => rows.find((r) => r.text.includes(`point ${n} about`))!.id;
+  rechecking = true;
+  const result = val(await s.ai.checkAll({ dealId: 'd1', items: [id(7), id(8), id(1999)] }));
+  expect(result).toMatchObject({ itemsInRound: 3, findingsInRound: 0, unchecked: { items: 2, findings: 0 } });
+});

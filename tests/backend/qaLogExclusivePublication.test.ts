@@ -25,7 +25,7 @@ it.each(['EBUSY', 'EPERM', 'EACCES'])('returns later when workbook publication i
     const save = () => saveLog({ folder: dir, file, bytes: update, was: sha256(original), at });
     const archive = path.join(dir, '01. Archive');
     for (let attempt = 0; attempt < 5; attempt++) {
-      expect(save()).toEqual({ status: 'later' });
+      expect(save()).toEqual({ status: 'later', reason: 'conflict' });
       expect(fs.readFileSync(target)).toEqual(original);
       const copies = archiveNames(archive).map((name) => fs.readFileSync(path.join(archive, name)));
       expect(copies).toEqual(Array.from({ length: attempt + 1 }, () => original));
@@ -76,7 +76,7 @@ it('keeps both outputs when a peer takes the live name during an exclusive copy'
       return fd;
     });
     const result = saveLog({ folder: dir, file, bytes: proposed, was: sha256(original), at });
-    expect(result).toEqual({ status: 'later' });
+    expect(result).toEqual({ status: 'later', reason: 'conflict' });
     expect(fs.readFileSync(live)).toEqual(peer);
     expect(stagedLogs(dir)).toEqual([proposed]);
     const archive = path.join(dir, '01. Archive');
@@ -263,7 +263,8 @@ it('does not report a linkless save as written when another file takes the name 
       fs.renameSync(live, path.join(dir, 'peer-saved-aside.csv'));
       fs.writeFileSync(live, peer);
     });
-    expect(saveLog({ folder: dir, file, bytes: proposed, was: sha256(original), at })).toEqual({ status: 'later' });
+    const saved = saveLog({ folder: dir, file, bytes: proposed, was: sha256(original), at });
+    expect(saved).toEqual({ status: 'later', reason: 'conflict' });
     expect(fs.readFileSync(live)).toEqual(peer);
     expect(stagedLogs(dir)).toEqual([proposed]);
   } finally {

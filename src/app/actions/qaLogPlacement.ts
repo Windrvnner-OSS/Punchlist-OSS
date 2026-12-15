@@ -16,7 +16,9 @@ type Choice = z.infer<typeof choice>;
 const counts = QaLog.shape.last.unwrap().shape.wrote.unwrap().extend({ unmerged: z.number().int() });
 const placementOutcome = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('updated'), path: z.string(), counts, clashed: z.number().int() }),
-  z.object({ kind: z.literal('retrying'), by: z.string().optional() }),
+  z.object({
+    kind: z.literal('retrying'), by: z.string().optional(), reason: z.enum(['busy', 'conflict']),
+  }),
   z.object({ kind: z.literal('retryLimit'), minutes: z.number().int() }),
   z.object({
     kind: z.literal('canceled'), unmerged: z.number().int().optional(), logChanged: z.literal(true).optional(),

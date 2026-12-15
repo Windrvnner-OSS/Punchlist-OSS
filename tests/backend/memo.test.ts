@@ -3,6 +3,7 @@
 // finding's words change, and a summary of facts with no advice in it.
 import { describe, it, expect, vi } from 'vitest';
 import { TOO_LONG_REPLY, tokensOf } from '../../src/backend/limits';
+import { PARAGRAPHS_SCHEMA } from '../../src/backend/replySchemas';
 import { memoContent, type Rating } from '../../src/domain/memo';
 import { plainCited } from '../../src/domain/citedValue';
 import { memoDocument } from '../../src/domain/memoDoc';
@@ -116,6 +117,16 @@ describe('the deal memo’s ratings and summary', () => {
     expect(val(await s.ai.memo!('d1')).summary).toEqual(said.paragraphs);
     expect(s.sums).toHaveLength(1);
     expect(s.sums[0].prompt).toContain('no advice');
+  });
+
+  it('names the paragraphs reply schema on the summary ask and on its repair', async () => {
+    const good = { paragraphs: ['A solar project. It has no open findings.'] };
+    const s = setup(by({}), (_c, n) => (n === 1 ? 'no' : good));
+    await deal(s.repo);
+    val(await s.ai.memo!('d1'));
+    const repair = s.sums.find((c) => c.prompt.includes('It cannot be read as written'));
+    expect(repair?.schema).toBe(PARAGRAPHS_SCHEMA);
+    expect(s.sums[0].schema).toBe(PARAGRAPHS_SCHEMA);
   });
 
   it('sends back an empty summary, and fails the memo if it is still empty (#1065)', async () => {

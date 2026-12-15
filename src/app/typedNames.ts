@@ -143,6 +143,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('check suggestions', ['CheckSuggestion']),
   row('dismiss suggestions', ['DismissSuggestion']),
   row('check', ['CheckEverything']),
+  row('check new', ['CheckNewDocuments']),
   row('check answers', ['CheckAnswer']),
   // ChecklistStanding is read beside ListChecklistItems: it lists each item with how it stands (`--standing`).
   // `--offered` lists the firm's items a deal lacks.

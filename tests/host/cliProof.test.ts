@@ -101,6 +101,13 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(done(await pc.json('failures'))).toEqual([]);
 }, processTimeout);
 
+test('check new runs the first pass after a check and writes nothing new, the open gap stays listed', async () => {
+  const checked = done(await pc.json('check', 'new', '--deal', '1'));
+  expect(checked).toMatchObject({
+    written: [], gaps: [{ id: expect.any(String), title: 'The financial model has been audited' }],
+  });
+}, processTimeout);
+
 test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, history kept', async () => {
   const [finding] = done(await pc.json('findings', '--deal', '1')).items;
   expect(finding).toMatchObject({ workstream: 'Legal', status: 'open', origin: 'ai' });

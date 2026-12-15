@@ -1,4 +1,5 @@
 /** Claude Messages on Bedrock Runtime and Vertex publisher models. */
+import { bedrockTakesStructuredOutput } from './bedrockStructuredOutput';
 import { effortForModel, type TierEfforts } from './modelEffort';
 import { expected, isKind, withoutSecrets } from '../domain/errors';
 import { redactedCause } from './requestDiagnostics';
@@ -42,6 +43,26 @@ interface CloudClaudeOptions {
 const EFFORT_BETA = 'effort-2025-11-24';
 const VERSIONS = { bedrock: 'bedrock-2023-05-31', vertex: 'vertex-2023-10-16' };
 
+function cloudMessage(o: CloudClaudeOptions, input: Anthropic.MessageCreateParamsNonStreaming) {
+  const { model, output_config, ...payload } = input;
+  // Vertex AI gets none: vercel/ai sends it there only on an opt-in (google-vertex-anthropic-provider.ts:305-308,
+  // default-denied by the organization policy), and a Vertex-only setting is against the one-model-setting decision
+  const supportsFormat = o.route.provider === 'bedrock' && bedrockTakesStructuredOutput(model);
+  const { format, ...settings } = output_config ?? {};
+  const effort = effortForModel(o.models, o.efforts, model);
+  const outputConfig = {
+    ...settings,
+    ...(supportsFormat && format ? { format } : {}),
+    ...(effort ? { effort } : {}),
+  };
+  const needsEffortBeta = effort && o.route.provider === 'bedrock' && /opus-4-5/.test(model);
+  return request<Anthropic.Message>(o, model, {
+    ...payload,
+    ...(needsEffortBeta ? { anthropic_beta: [EFFORT_BETA] } : {}),
+    ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
+  });
+}
+
 export function cloudClaudeService(o: CloudClaudeOptions) {
   const documents = inlineDocuments(o.convert);
   const transport = {
@@ -53,15 +74,7 @@ export function cloudClaudeService(o: CloudClaudeOptions) {
     // Bedrock takes the beta in the InvokeModel body (AWS user guide, claude-messages-compaction); Google-managed
     // Claude on Google Cloud takes it in the `anthropic-beta` header of `:rawPredict` (Anthropic's beta headers page)
     compaction: 'server' as const,
-    messages: (input: Anthropic.MessageCreateParamsNonStreaming) => {
-      const { model, ...payload } = input;
-      // `output_config.effort` is a Messages field; Bedrock documents it in the InvokeModel body, with a beta opt-in
-      // for Opus 4.5, and Vertex AI's rawPredict body is the same Messages body (docs/decisions.md)
-      const effort = effortForModel(o.models, o.efforts, model);
-      const optIn = o.route.provider === 'bedrock' && /opus-4-5/.test(model) ? { anthropic_beta: [EFFORT_BETA] } : {};
-      const sent = effort ? { ...payload, ...optIn, output_config: { effort } } : payload;
-      return request<Anthropic.Message>(o, model, sent);
-    },
+    messages: (input: Anthropic.MessageCreateParamsNonStreaming) => cloudMessage(o, input),
     async checkSignIn() {
       // Both providers have token-count endpoints that authorize the caller without running inference.
       await request(o, o.probeModel || o.models.standard, { messages: [{ role: 'user', content: 'Hello' }] }, true);

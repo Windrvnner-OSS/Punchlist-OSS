@@ -7,7 +7,8 @@ import { sha256 } from '../../src/domain/sha256';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
-import { matchesIn, sameRoomAs } from '../../src/backend/sameRoom';
+import { matchesIn, roomOverlap, sameRoomAs } from '../../src/backend/sameRoom';
+import { ATTACHED } from '../../src/backend/roomPath';
 import { processTimeout } from '../deadlines';
 
 const made: string[] = []; afterAll(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true }); });
@@ -116,6 +117,16 @@ describe('sameRoom on real folders', { timeout: processTimeout }, () => {
     const first = bytesHash(path.join(vdr, '00 Section/Document 0.csv'));
     expect(bytesHash(path.join(again, 'Folder 0/Document 0.csv'))).toBe(first);
   });
+  it('counts a partial overlap of an indexed deal through the host, listing the new folders fresh', async () => {
+    const { root, vdr, docs } = setup(); await index(docs, vdr);
+    const some = path.join(root, 'some of it');
+    for (let i = 0; i < 12; i++) put(some, `Folder ${i % 3}/Document ${i}.csv`, `contents of document ${i}`);
+    put(some, 'Other/Not in the deal.csv', 'new');
+    const r = await docs.roomOverlap!([some], 'd_one');
+    expect(r.ok && r.value).toEqual({ dealId: 'd_one', files: 13, matched: 12, documents: 40 });
+    const none = await docs.roomOverlap!([path.join(root, 'missing')], 'd_one');
+    expect(none.ok && none.value).toEqual({ dealId: 'd_one', files: 0, matched: 0, documents: 40 });
+  });
   it('finds every one of four deals that already hold the same data room', async () => {
     const { vdr, docs } = setup();
     const dealIds = ['d_1', 'd_2', 'd_3', 'd_4'];
@@ -162,3 +173,31 @@ describe('sameRoom on real folders', { timeout: processTimeout }, () => {
 
 vi.setConfig(processDeadlines('testTimeout'));
 export const keepDefaultDeadlines = true;
+
+describe('counting how many of a deal\'s documents the new folders hold', () => {
+  const room = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ room: `VDR/Doc ${i}.pdf`, size: 1000 + i }));
+  const docsOf = (list: { room: string; size: number }[]) => list.map((f) => rec(f.room.split('/').pop()!, f.size));
+
+  it('counts the documents with a file of the same name and size, in any case', () => {
+    const folders = room(163);
+    const documents = docsOf(room(10)).map((d, i) => i === 0 ? { ...d, name: d.name.toUpperCase() } : d);
+    const gone = docsOf(room(7).map((f) => ({ ...f, room: `${f.room}.gone` })));
+    expect(roomOverlap('d', folders, [...documents.slice(0, 3), ...gone]))
+      .toEqual({ dealId: 'd', files: 163, matched: 3, documents: 10 });
+    expect(roomOverlap('d', folders, documents)).toEqual({ dealId: 'd', files: 163, matched: 10, documents: 10 });
+  });
+
+  it('is zero when nothing matches, and leaves out documents that are only attached in the app', () => {
+    const attached = { ...rec('Attached.pdf', 5), folder: ATTACHED };
+    expect(roomOverlap('d', room(5), [...docsOf(room(2).map((f) => ({ ...f, size: 1 }))), attached]))
+      .toEqual({ dealId: 'd', files: 5, matched: 0, documents: 2 });
+    expect(roomOverlap('d', room(5), [attached])).toEqual({ dealId: 'd', files: 5, matched: 0, documents: 0 });
+  });
+
+  it('counts 2,000 documents against 2,000 files', () => {
+    const folders = room(2000);
+    expect(roomOverlap('d', folders, docsOf(folders)))
+      .toEqual({ dealId: 'd', files: 2000, matched: 2000, documents: 2000 });
+  });
+});

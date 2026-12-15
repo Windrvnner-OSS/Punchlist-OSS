@@ -54,6 +54,9 @@ verdict, and no criteria in your own words.
 > - Command boundary: CLI parsing and output stay in `src/cli`; workflows run through the public catalog and Store.
 >   Confirm a script can execute each public operation without extra setup outside the documented path.
 > - Scope: name everything the diff does that the issue didn't ask for, at the top of the review.
+> - Test-set tuning: for every prompt the diff adds or changes, compare it with the sample data room and any test
+>   data. It must contain no company names, item numbers, topics or examples drawn from them, and it must read the
+>   same for any deal and any parties. A hit is blocker 16.
 > - Simplicity: list every score, threshold, fallback, text normalization or guess the diff adds, with the decision
 >   that asks for it, and say what the simplest version of the stated need would be. `npm run check` lists the added
 >   lines that name a guess. If the diff does more, that is blocker 9 even when the issue asked for it.
@@ -126,6 +129,8 @@ verdict, and no criteria in your own words.
 > 14. A design that departs from proven tools with no recorded decision in docs/decisions.md.
 > 15. A review that skipped the spec check (no live access is not a reason) or has no table (below). A table row
 >     marked not a match is a finding under blocker 13 or 14, or a minor finding when neither applies.
+> 16. A prompt that contains company names, item numbers, topics or examples drawn from the sample data room or any
+>     test data, or that is tuned to the test set instead of staying general to any deal and any parties.
 >
 > Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
 > follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.
