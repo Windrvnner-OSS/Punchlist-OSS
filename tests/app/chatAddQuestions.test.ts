@@ -83,7 +83,7 @@ it('sends a request the host can receive across its process boundary', async () 
   expect(asked).toHaveBeenCalledTimes(1);
   const payload = Ask.input.parse(JSON.parse(JSON.stringify(asked.mock.calls[0][0])));
   expect(payload).toStrictEqual({
-    dealId, message: text, attachments, model, history: [],
+    dealId, message: text, attachments, model, history: [], asked: expect.any(String),
     conversation: convKey(scope), runId: queued.receipt.messageId,
   });
 });
