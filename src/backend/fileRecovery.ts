@@ -67,7 +67,7 @@ function stopIfStopped(refusal: unknown, model: string): void {
   }
 }
 
-/** Upload the files this call sends and the service lost again; the ids to send now, or the error that ends the call. */
+/** Upload the files this call sends that the service lost; the ids to send now, or the error that ends the call. */
 async function filesPutBack(
   input: Files, error: unknown, keeper: Pick<StoreKeeper, 'restore'>,
 ): Promise<string[]> {

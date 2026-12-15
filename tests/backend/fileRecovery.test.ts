@@ -85,11 +85,11 @@ describe('a file North no longer holds is uploaded again', () => {
     inJobFiles(async () => {
       const { north, svc } = await setUp();
       const first = await svc.converse!({ model: 'fast', prompt: 'hi' });
-      north.faults.push({ path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'A file of an earlier job.' });
+      north.faults.push({ path: '/v1/chat', status: 404, code: 'FILE_NOT_FOUND', message: 'A file of an earlier job' });
       const error = await svc.converse!({ model: 'fast', prompt: 'and?', conversation: first.conversation })
         .catch((e: Error) => e);
       expect(error).toMatchObject({ code: 'gone' });
-      expect(errorText(error)).toContain('A file of an earlier job.');
+      expect(errorText(error)).toContain('A file of an earlier job');
     }));
 
   it('a call with no files and no conversation raises its refusal', () => inJobFiles(async () => {
