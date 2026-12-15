@@ -16,6 +16,7 @@ import { isDocumentAccessFailure } from './documentAccess';
 import { prepareSources, type Preparation } from './presentSources';
 import { readUnits, renderUnitParagraphs, UNIT_SHAPE } from './citationUnits';
 import type { AnswerEnding } from '../domain/answerEnding';
+import { CallScope, inCallScope } from './agentCalls';
 import { inToolScope, STOPPED_TOOL, stoppedBy } from './agentStop';
 import { noted } from '../ports/errorNotes';
 import { toolCall } from './agentLedger';
@@ -226,12 +227,15 @@ class Answering {
     }
     if (!tool || ending) return this.answered(reply, ending);
     if (modelStrings(reply, 'notes').length) run.notes = modelStrings(reply, 'notes').join(' ');
-    const result = await inToolScope(run, () => this.usedTool(tool, reply)).catch((error: unknown) => {
+    const scope = new CallScope();
+    const used = () => inToolScope(run, () => this.usedTool(tool, reply));
+    const result = await inCallScope(scope, used).catch((error: unknown) => {
       if (!stoppedBy(run, error)) throw error;
       noted(error, 'stopping chat research');
       return STOPPED_TOOL;
     });
-    run.addToolResult(toolCall(tool, reply), result, tool === 'add_questions' && !!this.question.pasted);
+    const pinned = tool === 'add_questions' && !!this.question.pasted;
+    run.addToolResult(toolCall(tool, reply), result, pinned, { rerun: scope.rerun });
     return null;
   }
 

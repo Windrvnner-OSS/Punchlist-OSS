@@ -8,6 +8,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { noted } from '../ports/errorNotes';
 import { causeOf, unreachable } from './aiFailure';
 import { STOPPED_TOOL, inToolScope, stoppedBy } from './agentStop';
+import { sameDoc } from './agentBatches';
+import type { DealDoc, Sent } from './agentKit';
 import type { AgentRun } from './agentRun';
 import { isDocumentAccessFailure } from './documentAccess';
 import { isChecklistRefusal } from './checklistRunState';
@@ -144,4 +146,35 @@ function firstInCallOrder(fatal: { at: number; error: unknown }[]): unknown {
   const [first, ...later] = [...fatal].sort((a, b) => a.at - b.at);
   if (later.length) noted(later.map(({ error }) => error), 'finishing a turn of tool calls');
   return first.error;
+}
+
+/**
+ * The attachment the turn's earlier reads made: a later read of the same turn adds to it, up to the read tool's width.
+ * The turn's first read, and any read outside a turn of calls, starts a fresh attachment (decision: reads in a turn).
+ */
+export function readsOfTurn<T>(whole: T[]): T[] {
+  return currentCall()?.turn.begun ? whole : [];
+}
+
+/** the documents a read may still attach this turn (not already attached by it), and how many more fit the width */
+export function unreadInTurn(whole: Sent[], docs: DealDoc[], width: number): { docs: DealDoc[]; width: number } {
+  const kept = readsOfTurn(whole);
+  const fresh = docs.filter((doc) => !kept.some((sent) => sameDoc(sent, doc)));
+  return { docs: fresh, width: Math.max(0, width - kept.length) };
+}
+
+/** the turn's attachment with this read's documents added; the next read of this turn appends to it in turn */
+export function addReads<T>(whole: T[], mine: T[]): T[] {
+  const kept = readsOfTurn(whole);
+  const scope = currentCall();
+  if (scope) scope.turn.begun = true;
+  return [...kept, ...mine];
+}
+
+/** whether the call running now declined its arguments, read once for each call */
+export function takeDeclined(): boolean {
+  const scope = callScope();
+  const { declined } = scope;
+  scope.declined = false;
+  return declined;
 }

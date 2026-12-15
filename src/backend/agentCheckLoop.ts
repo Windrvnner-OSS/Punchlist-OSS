@@ -24,6 +24,7 @@ import { control } from '../control';
 import {
   agentLimits, codeOf, type AgentKit, type AgentOptions, type AgentQuestion, type Cited, type Run, type Sent,
 } from './agentKit';
+import { CallScope, inCallScope } from './agentCalls';
 import { AgentRun } from './agentRun';
 import { sameDoc } from './agentBatches';
 import { causeOf } from './aiFailure';
@@ -150,7 +151,9 @@ class CheckLoop {
     const tool = typeof reply.tool === 'string' ? reply.tool.trim().toLowerCase() : '';
     if (!tool) return this.answered(reply, this.isLast(turnNumber));
     if (this.itemsBeforeCorrection || this.isLast(turnNumber)) return this.afterFailedCorrection('capped');
-    this.run.addToolResult(toolCall(tool, reply), await this.usedTool(tool, reply));
+    const scope = new CallScope();
+    const found = await inCallScope(scope, () => this.usedTool(tool, reply));
+    this.run.addToolResult(toolCall(tool, reply), found, false, { rerun: scope.rerun });
     return null;
   }
 
