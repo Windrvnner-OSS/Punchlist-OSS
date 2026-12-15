@@ -5,7 +5,7 @@ import { emptyDeal, make } from './dealKit';
 
 export const sources = [{ doc: 'Agreement.pdf', docId: 'doc_agreement', loc: 'p. 12', quoteConfirmed: true as const }];
 export const docs = { list: async () => ok([{ name: sources[0].doc, docId: sources[0].docId, folder: '' }]) };
-export const financing = { action: 'add' as const, heading: 'Financing', text: 'A credit facility.\n' };
+export const financing = { topic: 'details', text: '## Financing\nA credit facility.\n' };
 
 export function deferred<T>() {
   let resolve!: (value: T) => void;

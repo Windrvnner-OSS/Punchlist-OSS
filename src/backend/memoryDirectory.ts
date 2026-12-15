@@ -4,10 +4,8 @@ import * as path from 'node:path';
 import { BetaLocalFilesystemMemoryTool } from '@anthropic-ai/sdk/tools/memory/node';
 import { PARTIES_TOPIC } from '../domain/dealMemory';
 import type { Deal } from '../domain/model';
+import type { MemoryChange } from '../ports';
 import { makeStagingFolder } from './temporaryFile.mjs';
-
-/** One topic the run changed: its new text, or `null` when the run deleted it. */
-export type MemoryChange = { topic: string; text: string | null };
 
 type Topics = Deal['memory'];
 

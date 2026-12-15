@@ -1,7 +1,6 @@
 import type { Deal } from './model';
 
 export const PARTIES_TOPIC = 'parties';
-export const DETAILS_TOPIC = 'details';
 
 export function memoryText(deal: Pick<Deal, 'memory'>, topic: string): string {
   return deal.memory.find((entry) => entry.topic === topic)?.text ?? '';

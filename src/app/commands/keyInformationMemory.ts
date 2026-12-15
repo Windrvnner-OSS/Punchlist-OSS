@@ -1,16 +1,12 @@
 import {
-  appendMemoryLine, DETAILS_TOPIC, memoryLines, memoryText, parseParty, PARTIES_TOPIC, partyFormatProblem, partyRoles,
+  appendMemoryLine, memoryLines, memoryText, parseParty, PARTIES_TOPIC, partyFormatProblem, partyRoles,
   withPartyRole,
 } from '../../domain/dealMemory';
 import type { Deal, Source } from '../../domain/model';
-import {
-  addSection, removeSection, renameSection, replaceSection, splitSections, type SectionResult,
-} from '../../domain/memorySections';
 import { namesMatch } from '../../domain/names';
-import type { KeyInformationResult, SectionOperation, ShownSection } from '../../ports';
+import type { KeyInformationResult } from '../../ports';
 import { LOOKUP_NOTES } from '../keyInformationStatus';
 import { headerFill, partyLine, replaceTopic } from './dealMemory';
-import { followHandles } from './keyInformationBatch';
 
 type Proposal = KeyInformationResult['parties'][number];
 
@@ -77,57 +73,15 @@ function addParties(deal: Deal, parties: Proposal[]) {
   return { next, skipped };
 }
 
-/** The current details sections under neutral handles, for the lookup to name them in its reply (#1739). */
-export function shownDetails(deal: Deal): ShownSection[] {
-  return splitSections(memoryText(deal, DETAILS_TOPIC)).sections
-    .map(({ heading, text }, index) => ({ handle: `s${index + 1}`, heading, text }));
-}
-
-function applyOne(text: string, operation: SectionOperation): SectionResult {
-  switch (operation.action) {
-    case 'add': return addSection(text, operation.heading, operation.text);
-    case 'replace': return replaceSection(text, operation, operation.text);
-    case 'rename': return renameSection(text, operation, operation.newHeading);
-    case 'remove': return removeSection(text, operation);
-  }
-}
-
-/**
- * Apply the operations in order. When any is refused, none is written and each refusal is named, as Open WebUI's
- * `apply_memory_operations` raises before committing a batch (#1739).
- */
-function applySections(deal: Deal, operations: SectionOperation[]) {
-  const original = memoryText(deal, DETAILS_TOPIC);
-  const refused: string[] = [];
-  let text = original;
-  const batch = followHandles();
-  for (const asked of operations) {
-    const operation = batch.retarget(asked);
-    if (typeof operation === 'string') {
-      refused.push(`Not applied: ${asked.action} "${asked.heading}": ${operation}`);
-      continue;
-    }
-    const done = applyOne(text, operation);
-    if (done.ok) {
-      text = done.text;
-      batch.record(operation);
-    } else {
-      refused.push(`Not applied: ${operation.action} "${operation.heading}": ${done.reason}`);
-    }
-  }
-  const unchanged = text === original || refused.length > 0;
-  return { memory: unchanged ? deal.memory : replaceTopic(deal.memory, DETAILS_TOPIC, text), refused };
-}
-
-/** Update current memory in place without taking over a person's notes or filled fields. */
 export function keyInformationMemory(deal: Deal, reply: KeyInformationResult) {
   const { next, skipped } = addParties(deal, reply.parties);
-  const named = (reply.refused ?? []).map((reason) => `Not applied: ${reason}`);
-  // A reply operation that named no shown section already fails the batch.
-  const { memory, refused } = applySections(next, named.length ? [] : reply.operations);
-  const notes = [...skipped, ...named, ...refused];
+  let memory = next.memory;
+  for (const { topic, text } of reply.changes) {
+    memory = text === null
+      ? memory.filter((entry) => entry.topic !== topic)
+      : replaceTopic(memory, topic, text);
+  }
+  const notes = [...skipped, ...reply.notes];
   const error = notes.length ? LOOKUP_NOTES + notes.join('; ') : '';
-  // A refused details batch leaves the lookup undone: it is not marked as run (#1739).
-  const detailsRefused = named.length > 0 || refused.length > 0;
-  return { memory, counterparty: next.counterparty, target: next.target, error, detailsRefused };
+  return { memory, counterparty: next.counterparty, target: next.target, error };
 }
