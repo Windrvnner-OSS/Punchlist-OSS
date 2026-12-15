@@ -1179,7 +1179,10 @@ as written (#2311).
   Text escapes are shared with the comment reader (`cellText.ts`). Other spreadsheet formats keep LibreOffice's
   CSV read-back and refuse a write if its text differs. A .csv log is never written: `saveCsvAsWorkbook`
   (`src/backend/qaLogs.ts`) makes the update on the CSV's cells in memory, writes them with the Excel export, checks
-  the workbook against the CSV with the same read-back, and publishes it as `<name>.xlsx` (`createLog`). The save
+  the workbook against the CSV with the same read-back, and publishes it as `<name>.xlsx` (`createLog`). An .xls or
+  .xlsb log goes the same way in `saveLegacyAsWorkbook`: LibreOffice re-exports the whole workbook as .xlsx
+  (`previewWorkbook`), the direct Excel writer makes the update on it (so a formula cell is never written), and the
+  same read-back compares cell text only. The save
   result names the file, and `finishLogWrite` relinks the deal's log with `MoveQaLogFile` before recording the update.
   Excel exports use LibreOffice for the layout, then restore
   cell text the OpenDocument intermediate could not represent.

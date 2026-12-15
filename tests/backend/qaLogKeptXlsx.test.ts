@@ -209,8 +209,10 @@ describe.skipIf(!has)('an edit kept aside beside a workbook log', () => {
     if (!r.ok) throw chained(r.error.message, r.error);
     expect(r.value.kept).toMatchObject({ steps: [{ kind: 'cell', row: 7, col: 2, value: 'sroe on 7' }], clashes: [8] });
     const s = await logs.save({ folder, file, sheet: SHEET, steps: r.value.kept!.steps, stamp: r.value.stamp }); expect(s.ok && s.value.status).toBe('written');
+    // an .xls log is saved as a new .xlsx, which is the log from then on
+    const saved = s.ok && s.value.status === 'written' ? s.value.file ?? file : file;
     await logs.settle!({ folder, file, kept: r.value.kept!.files });
-    const now = await logs.read({ folder, file }, { sheet: SHEET, headerRow: 1 });
+    const now = await logs.read({ folder, file: saved }, { sheet: SHEET, headerRow: 1 });
     if (!now.ok) throw chained(now.error.message, now.error);
     expect([now.value.rows[6][2], now.value.rows[8][2]]).toEqual(['sroe on 7', 'ldoe on 9']);
     const retained = asideFixtureName(file, { base });
