@@ -76,6 +76,13 @@ function hasOrderCycle(order: readonly (readonly [string, string])[]): boolean {
   return [...after.keys()].some(loops);
 }
 
+/** #1801: A saved order links two different versions of its family and never leads back to a version. */
+function validOrder(order: readonly (readonly [string, string])[], versions: ReadonlySet<string>): boolean {
+  const linksOwnVersions = order.every(([older, newer]) =>
+    older !== newer && versions.has(older) && versions.has(newer));
+  return linksOwnVersions && !hasOrderCycle(order);
+}
+
 function validOutcome(line: z.infer<typeof outcome>): boolean {
   const input = new Set(line.input);
   if (input.size !== line.input.length || line.gone.some((id) => !input.has(id))
@@ -85,9 +92,7 @@ function validOutcome(line: z.infer<typeof outcome>): boolean {
   for (const decision of line.families) {
     const versions = new Set(decision.versions.map(({ id }) => id));
     if (versions.size !== decision.versions.length) return false;
-    if (decision.order?.some(([older, newer]) => older === newer
-      || !versions.has(older) || !versions.has(newer))) return false;
-    if (decision.order && hasOrderCycle(decision.order)) return false;
+    if (decision.order && !validOrder(decision.order, versions)) return false;
     if (decision.latestVersionId && !versions.has(decision.latestVersionId)) return false;
     if (decision.lastCompleteVersionId && !decision.versions.some(({ id, completeness }) =>
       id === decision.lastCompleteVersionId && completeness === 'complete')) return false;
