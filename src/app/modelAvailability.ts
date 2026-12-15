@@ -6,7 +6,7 @@ import { noted } from '../ports/errorNotes';
 const MODEL_CALLS = new Set<PropertyKey>([
   'answer', 'draft', 'reassess', 'dealBrief', 'gaps', 'addresses', 'suggestQuestion', 'layout', 'reword',
   'matchWorkstreams', 'sameMeaning', 'issuesList',
-  'phrase', 'checkAll', 'responses', 'readList', 'memo', 'askedAlready',
+  'phrase', 'checkAll', 'firstPass', 'responses', 'readList', 'memo', 'askedAlready',
 ]);
 
 /** Follow the latest model answer and publish changes to model connectivity. */

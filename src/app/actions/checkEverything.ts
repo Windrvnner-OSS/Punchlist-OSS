@@ -2,12 +2,14 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
+import { clearDeclined } from '../autoRun';
 import { errorText, fail, ok, unavailable, type Failure, type Result } from '../../domain/result';
 import type { ChecklistRow, CheckSummary } from '../../ports';
 import { incompleteCheckMessage } from '../checking';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
 import type { Store } from '../store';
+import { firstPassRuns } from './firstPassRuns';
 import { readChecklistRows } from './checklistStanding';
 import { currentStopSignal } from '../../backend/signInToken';
 import { endedByStop, stoppedNow, untilStopped } from '../../backend/stopped';
@@ -45,14 +47,17 @@ type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean; items?: strin
 export function runCheck(
   store: Store, input: Input,
 ): Result<Promise<Result<CheckSummary>>> {
-  if (checkIsRunning(store.get(), input.dealId)) {
+  if (checkIsRunning(store.get(), input.dealId) || firstPassRuns(store).has(input.dealId)) {
     return fail({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
   }
   const check = store.services.ai.checkAll;
   if (!check) return unavailable('Checking is not available');
   // a recheck of chosen items shows the deal as checking but is not the deal's check: no poller, no record (#1739)
   if (input.items) store.markItemsCheckRunning(input.dealId);
-  else store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
+  else {
+    store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick', input.onlyLeft);
+    clearDeclined(store, input.dealId);
+  }
   return ok(settled(async () => {
     const failed = await waitForFolders(store, input.dealId);
     const stopped = stoppedNow();

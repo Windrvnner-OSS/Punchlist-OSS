@@ -3,18 +3,22 @@ import { fail, ok, type Result, failureText } from '../../domain/result';
 import type { KeyInformationResult } from '../../ports';
 import { dealMissing, defineAction } from '../action';
 import { ApplyKeyInformation, lookupTarget, RequestKeyInformation } from '../commands/keyInformation';
+import { clearDeclined } from '../autoRun';
 import { recordFailure } from '../failureLog';
-import { clearKeyInformationWriteFailure, keepKeyInformationWriteFailure } from '../keyInformationStatus';
+import {
+  clearKeyInformationWriteFailure, keepKeyInformationWriteFailure, keyInformationError,
+} from '../keyInformationStatus';
 import { settled } from '../settled';
 import type { DispatchOptions, Store } from '../store';
 import { storeMap } from '../storeMap';
 
-type LookupOutcome = KeyInformationResult & { message?: string; undoOpId?: string };
+type LookupOutcome = KeyInformationResult & { message?: string; undoOpId?: string; alreadyDone?: true };
 type LookupResult = Result<LookupOutcome>;
 const pending = storeMap<Promise<LookupResult>>();
 const emptyRoom = () => ok({ sent: 0, parties: [], details: '', message: 'No documents to look up' });
 
-async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
+/** whether the data room is known to hold no documents */
+export async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
   const { docs } = store.services;
   const list = docs.list?.bind(docs);
   if (!list) return false;
@@ -22,10 +26,20 @@ async function knownEmpty(store: Store, dealId: string): Promise<boolean> {
   return inventory.ok && inventory.value.length === 0;
 }
 
-async function runLookup(store: Store, dealId: string): Promise<LookupResult> {
+/** the deal's lookup is saved and holds no error: another lookup that finished first settled it */
+function lookupSettled(store: Store, dealId: string): boolean {
+  const deal = store.get().deals[dealId];
+  return !!deal?.keyInfoAt && !keyInformationError(store.services.local, deal);
+}
+
+async function runLookup(store: Store, dealId: string, onlyIfUnsettled: boolean): Promise<LookupResult> {
   const missing = dealMissing(store, dealId);
   if (missing) return missing;
+  if (onlyIfUnsettled && lookupSettled(store, dealId)) {
+    return ok({ sent: 0, parties: [], details: '', alreadyDone: true });
+  }
   if (await knownEmpty(store, dealId)) return emptyRoom();
+  clearDeclined(store, dealId);
   let ended: LookupResult | undefined;
   let writeFailure: { message: string; previousLookupAt: string } | undefined;
   // The manual CLI needs the applied operation's Undo handle and the model reply, including empty reads.
@@ -68,11 +82,14 @@ async function recordWriteFailure(
   if (!saved.ok && deal?.keyInfoAt === previousLookupAt) keepKeyInformationWriteFailure(local, deal, message);
 }
 
-/** Lookups for one deal run one after another. */
-function startLookup(store: Store, dealId: string): Promise<LookupResult> {
+/**
+ * Lookups for one deal run one after another. The automatic one passes `onlyIfUnsettled`: when a lookup it waited
+ * behind settled the deal, it pays for no second read.
+ */
+export function startLookup(store: Store, dealId: string, onlyIfUnsettled = false): Promise<LookupResult> {
   const running = pending(store);
   const active = running.get(dealId);
-  const run = () => runLookup(store, dealId);
+  const run = () => runLookup(store, dealId, onlyIfUnsettled);
   const work = active ? active.then(run, run) : run();
   const lookup = work.finally(() => {
     if (running.get(dealId) === lookup) running.delete(dealId);

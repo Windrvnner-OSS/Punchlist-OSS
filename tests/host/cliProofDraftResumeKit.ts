@@ -52,6 +52,8 @@ export async function startCheckedTeam(pc: Pc, root: string) {
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   done(await pc.json('import', 'items', '--preview-handle', preview.preview));
   done(await pc.json('check', '--deal', '1'));
+  // the restarted host pays what a ready deal still owes, so the lookup is done before the restart (#1739)
+  done(await pc.json('look up', '--deal', '1'));
 }
 
 type DraftTeamOptions = { trace?: string; checklist?: boolean; observe?: Record<string, string> };

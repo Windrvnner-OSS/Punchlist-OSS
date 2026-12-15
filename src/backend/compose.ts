@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { resultValue } from '../domain/result';
+import { editLockIdentity, editLocks } from './qaLogEditLock';
 import { LogRepository } from './logRepository';
 import { nodeDocuments } from './documents';
 import { familyLinksReader } from './searchMemo';
@@ -196,16 +197,20 @@ export function composeBackend(o: BackendOptions): Backend {
   void sweepAtStart({ ...o, failures, clock, stop: AbortSignal.any([stopping.signal, sweepEnds.signal]) });
   ai.watchDeals(); // a checklist round a PC left unfinished is picked up by another that has the deal open
 
+  const locks = editLocks(editLockIdentity(o.localPath));
   const backend: Backend = {
     repo, ai, docs, session, conversations, installId, person: () => person, trim: docs.trimModelStore,
     ...(o.convert ? { sheets: libreOfficeSheets(o.convert) } : {}),
     qaLogs: nodeQaLogs({
-      convert: o.convert, storageRoots: [o.localPath, o.workPath, o.sharedPath, ...(o.privateRoots ?? [])],
+      convert: o.convert, storageRoots: [o.localPath, o.workPath, o.sharedPath, ...(o.privateRoots ?? [])], locks,
     }),
     failures,
     idle: () => ai.settled(),
     stopping: stopping.signal,
-    stop: () => stopping.abort(new Error(HOST_STOPPING)),
+    stop: () => {
+      void locks.stop(); // no new save may take the lock; the ones that hold it finish
+      stopping.abort(new Error(HOST_STOPPING));
+    },
     async drain() {
       await docs.drainIndexing();
       await ai.settled();
@@ -213,6 +218,7 @@ export function composeBackend(o: BackendOptions): Backend {
     async close() {
       sweepEnds.abort();
       conversations.close();
+      await locks.stop(); // waits for a save in flight to give its lock up
       await Promise.all([ai.close(), repo.close(), meaning?.close()]);
     },
   };

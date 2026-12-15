@@ -11,6 +11,7 @@ import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { DismissSuggestion } from '../../src/app/actions/dismissSuggestion';
 import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
+import { CheckNewDocuments } from '../../src/app/actions/checkNewDocuments';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { Chats } from '../../src/app/actions/chats';
@@ -292,6 +293,7 @@ const rows = (): Row[] => {
       },
     },
     noDeal(CheckEverything, gone),
+    noDeal(CheckNewDocuments, gone),
     noDeal(MakeDealMemo, { ...gone, to: '/memo.pdf' }),
     noDeal(DealBrief, gone),
     noDeal(OpenGaps, gone),
@@ -383,6 +385,29 @@ const rows = (): Row[] => {
     }),
     onDeal(CheckEverything, 'checking is not offered', { kind: 'rejected', reason: 'unavailable' },
       async ({ made, dealId }) => refusal(await CheckEverything.run(made.store, { dealId })), { checkAll: undefined }),
+    onDeal(CheckNewDocuments, 'checking is not offered', { kind: 'rejected', reason: 'unavailable' },
+      async ({ made, dealId }) => refusal(await CheckNewDocuments.run(made.store, { dealId })),
+      { firstPass: undefined }),
+    onDeal(CheckNewDocuments, 'a check already running', { kind: 'rejected', reason: 'busy' },
+      async ({ made, dealId }) => {
+        const first = CheckNewDocuments.run(made.store, { dealId });
+        const second = refusal(await CheckNewDocuments.run(made.store, { dealId }));
+        await first;
+        return second;
+      }, { firstPass: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { ok: true, value: { written: [], gaps: [], unsettled: [], marked: [] } };
+      } }),
+    onDeal(CheckEverything, 'a first pass already running', { kind: 'rejected', reason: 'busy' },
+      async ({ made, dealId }) => {
+        const first = CheckNewDocuments.run(made.store, { dealId });
+        const second = refusal(await CheckEverything.run(made.store, { dealId }));
+        await first;
+        return second;
+      }, { firstPass: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { ok: true, value: { written: [], gaps: [], unsettled: [], marked: [] } };
+      } }),
     onDeal(ChecklistStanding, 'the checklist is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ChecklistStanding.run(made.store, { dealId })), { checklist: undefined }),
     onDeal(CheckAnswer, 'checking an answer is not offered', NOT_OFFERED, async ({ made, dealId }) =>

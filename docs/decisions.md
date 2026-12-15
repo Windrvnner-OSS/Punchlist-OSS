@@ -177,8 +177,58 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   staged copy is kept and named in the error. Receipt recovery never moves an occupied live name (#278).
   Only the publisher retires its settled metadata and confirmed redundant stage. An unconfirmed stage stays until
   someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
-  A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
-  times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
+  Decision: A save holds LibreOffice's lock only while it writes (staging, move, archive and publish, or for a CSV,
+  XLS or XLSB log the new workbook beside it), never while it prepares or checks the edit: the native lock
+  `.~lock.<file>#` for every format, named beside the real file when the log is a symlink, plus the Office-style
+  owner file `~$<file>` for XLSX and ODS (not XLSM, XLS, XLSB or CSV). Both are placed without replacing anything,
+  and every format probes both. On Windows each is created new with delete-on-close (`_O_TEMPORARY`) and held open
+  until release, which closes it so the OS removes it. One test decides from what a lock file says whether it is
+  ours, on every path: a native lock when its user name, host and profile URL are all present and equal ours (the
+  time is not compared; the profile URL is the file URL of the app's real local folder, case-folded on Windows); an
+  owner file of an XLSX or ODS log when the name inside is our system user name, as LibreOffice removes it by name
+  alone. Anything else
+  is busy and never touched, and an empty or unreadable lock stays busy, as LibreOffice's check from a process that
+  holds no lock treats it. An owner file `~$<file>` that is not ours makes the acquire busy even beside our own
+  native lock (stricter than LibreOffice, which keeps its own native lock and ignores a foreign `~$` file when it
+  takes the lock). A lock file that would not read back as ours (an empty user or host name, or a profile URL
+  longer than a lock file is read) is never written: the save fails and creates nothing. A save adopts a leftover lock
+  file of ours, a lone owner file included, and releases the
+  files it created or adopted: each is read and removed only when it is ours, native lock first (on Windows one it
+  created is closed after that read, never unlinked by name), and like LibreOffice's removal this is not atomic.
+  Before the live workbook moves, a save also stops as busy when one of its own lock files is gone or no longer
+  ours (stricter than LibreOffice, which does not re-read its own lock).
+  On Windows the OS also removes both lock files when the app dies, for every format. That goes beyond Excel,
+  whose own `~$` file is documented to survive a crash, and while a save writes, LibreOffice may open the log
+  read-only without our name, as it reads its native lock without delete sharing. On a network share the release of a
+  crashed PC's files depends on the server dropping that PC's session, and its timing is not measured. A released file
+  that an antivirus scanner or indexer still has
+  open stays briefly pending deletion: a save that meets it is busy and retries. A lock file rewritten in place
+  while we hold it is removed with ours at release. On Windows a rename over a held lock file is refused unless the
+  renaming program uses POSIX rename semantics, in which case the close leaves the new file (not tested). On Linux a
+  hard crash leaves the
+  lock files until the next save or restore of that log adopts and releases them, as LibreOffice does.
+  Before it writes, a save, and the update of an XLS or XLSB log, opens the workbook for writing and closes it at
+  once, as a second Excel is refused: only a sharing violation (EBUSY) is busy, named only by a lock file, and
+  any other refusal (a read-only attribute) lets the save go on. A move of the live workbook refused with EBUSY over
+  unchanged bytes is busy too. Read, refresh and status never open it so. The app holds no share lock on the
+  workbook as Excel does: Node opens files sharing read, write and delete, and the save renames the workbook.
+  Known limits: two PCs with the same user, host name and local folder path adopt each other's lock, and a leftover
+  written before a change of host name or profile stays busy until it is removed. Off Windows, an empty native lock
+  of ours, left by a crash while it is written on a share that cannot hard-link, is busy on every PC, with no name,
+  until it is removed. A new log made by the app, and the new `.xlsx` that a save
+  of a CSV, XLS or XLSB log writes beside it, get no lock of their own: each is written at a free name only. Read,
+  refresh and status hold no lock, except that a restore of a missing live workbook holds it while it
+  writes; a busy lock skips that restore. A busy log is retried every `timings.logRetryEvery` (default 30 seconds),
+  up to `limits.logRetries` times (default 40) without clearing a foreign lock. A retry reports who has it open only
+  when the lock file does.
+  One host per install profile holds the exclusive endpoint, so no other process of this install holds a live lock. A
+  lock is a marker file: editors that read it show who has the log, but this app cannot make another program refuse to
+  edit, and it does not hide the lock file (#2451).
+- The Office owner file `~$<file>` names its owner by LibreOffice's layout: byte 0 and a UTF-16 length, each 1 to 52
+  (read independently), and a UTF-16 name at byte 57 (length at 55) for Excel or byte 56 (length at 54) for Word,
+  told apart by a space at byte 54 with data before it. A LibreOffice lock names its display name, else its user
+  name. A name shows verbatim unless it has control or direction characters or broken Unicode; any other lock is in
+  use, unnamed (#2450).
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
   Updates are automatic and a no-op preserves Changed marks. A workbook edit blocked by a two-PC conflict is
   retried on the next poll after that conflict is resolved (#1739). An update that sees retained edits schedules one
@@ -1254,8 +1304,13 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
   All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
-- Decision: The key-information lookup and the first check are separate CLI commands (`look up`, `check`); indexing
-  does not start them, until a GUI exists (#1739).
+- Decision: Once a deal is added, the app gets to work by itself: it looks up the key information and then runs the
+  check, so the person sees one flow. The CLI keeps them as separate commands (#1739).
+- Decision: The lookup and the first check run by default after documents are indexed, including documents the folder
+  watch finds. `--auto-run=false` skips them for one run, like the CLI's other `--flag=false` switches. A later run that
+  finds documents owes them again. `status` shows a skipped run as declined until a lookup or a check runs (#1739).
+- Decision: At host start, every ready deal that is not declined owes the lookup and the first check, so a run the app
+  was closed in the middle of is finished. An import switched off stays off (#1739).
 
 ## Deal memory notes
 

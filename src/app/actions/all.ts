@@ -19,6 +19,7 @@ import { Usage } from './usage';
 import { Calls } from './calls';
 import { IndexingProgress } from './indexingProgress';
 import { LookUpKeyInformation } from './lookUpKeyInformation';
+import { CheckNewDocuments } from './checkNewDocuments';
 import { LookForNewDocuments } from './lookForNewDocuments';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { ExportItems } from './exportItems';
@@ -72,7 +73,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
   ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
   Usage, Calls, KeepText, ReadKeptText, DiscardKeptText,
-  LookForNewDocuments, LookUpKeyInformation, SearchDeal, SearchAllDeals,
+  CheckNewDocuments, LookForNewDocuments, LookUpKeyInformation, SearchDeal, SearchAllDeals,
   ScanDealFolder, MissingFolders, LocateDealFolder, UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,

@@ -52,6 +52,7 @@ import { compactionField, responsesOpening } from './responsesCompaction';
 import { planConversations } from './chatgptTalk';
 import { cutIfStopped } from './stopped';
 import type { Responded } from './openaiResponded';
+import type { ReplySchema } from './replySchema';
 
 interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -78,6 +79,46 @@ interface OpenAiOptions {
   retryMs?: number;
   /** how long one request may take, reply included, before it counts as unreachable; 10 minutes unless set */
   timeoutMs?: number;
+}
+
+/**
+ * OpenAI's published rule: json_schema structured outputs work on gpt-4o-mini, gpt-4o-2024-08-06 and later models
+ * (developers.openai.com/api/docs/guides/structured-outputs). A model id the rule does not name keeps the prompt path,
+ * and so do o1-mini and the Realtime models, whose model pages list Structured outputs as not supported
+ * (developers.openai.com/api/docs/models/o1-mini, .../gpt-4o-realtime-preview).
+ */
+const OPENAI_STRUCTURED_MODELS =
+  /^(?!o1-mini|[^ ]*realtime)(?:gpt-4o(?!-2024-05-13)|chatgpt-4o|gpt-4\.1|gpt-[5-9]|o\d)/;
+
+/** OpenAI's API host and its data-residency hosts, such as eu.api.openai.com (OpenAI's data residency guide) */
+const OPENAI_HOST = /^(?:[a-z]{2}\.)?api\.openai\.com$/;
+
+/** whether the server is OpenAI's own API (an API key on api.openai.com), not a compatible server or gateway */
+function isOpenAiApi(o: OpenAiOptions): boolean {
+  return o.route === undefined && OPENAI_HOST.test(new URL(o.base).hostname);
+}
+
+/** whether the reply schema goes to this server and model: Azure, the ChatGPT account, or OpenAI's rule models */
+function sendsReplySchema(o: OpenAiOptions, model: string): boolean {
+  if (o.route === 'azure' || (o.route === 'chatgpt' && o.api !== 'chat')) return true;
+  return isOpenAiApi(o) && OPENAI_STRUCTURED_MODELS.test(model);
+}
+
+/**
+ * The reply schema in the Responses API's `text.format`, or in chat completions' `response_format` (both documented in
+ * OpenAI's Structured Outputs guide). Azure OpenAI and the ChatGPT account send it whatever the deployment or model is
+ * named, as vercel/ai's azure provider does (openai-responses-language-model.ts:846-857 and
+ * openai-chat-language-model.ts:262, Apache-2.0): a deployment name does not reveal its model. OpenAI's own API sends
+ * it for the models its published rule names. An OpenAI-compatible server or gateway gets none: vercel/ai's
+ * openai-compatible provider sends it only when the server is declared to support it, which is off by default
+ * (openai-compatible-model-catalog.ts:87).
+ */
+function structuredReplyFields(o: OpenAiOptions, model: string, schema?: ReplySchema) {
+  if (!schema || !sendsReplySchema(o, model)) return {};
+  const format = { name: 'reply', schema, strict: true };
+  return o.api === 'chat'
+    ? { response_format: { type: 'json_schema', json_schema: format } }
+    : { text: { format: { type: 'json_schema', ...format } } };
 }
 
 type Reply =
@@ -405,10 +446,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
           ...(system ? [{ role: 'system', content: system }] : []),
           { role: 'user', content: chatParts(files, prompt) },
         ];
-        return (await chat({ model: tier(model), messages }, report)).text;
+        const reply = structuredReplyFields(o, tier(model), input.schema);
+        return (await chat({ model: tier(model), messages, ...reply }, report)).text;
       }
       return (await respond({
         model: tier(model), ...(system ? { instructions: system } : {}), store: false,
+        ...structuredReplyFields(o, tier(model), input.schema),
         input: [{ role: 'user', content: inputParts(files, prompt) }],
       }, report)).text;
     },

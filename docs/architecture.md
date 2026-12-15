@@ -231,6 +231,20 @@ identifies the matching end marker by its code, so a message can contain several
 model must name goes through `asRecord` instead: its begin and end lines carry the record's own permanent id as the
 code, so the id is shown once and a reply cannot name a second, random code (#1162).
 
+**Structured replies.** A call that needs a reply in a fixed JSON format names its schema (`schema` on the call,
+`src/backend/replySchemas.ts`), and the connector sends it in its provider's own field; the prompt still names the
+shape. Direct Claude sends `output_config.format` to a model whose model list says `structured_outputs` is
+supported; Bedrock sends it to the Claude models whose Bedrock model card lists structured outputs on InvokeModel
+(`src/backend/bedrockStructuredOutput.ts`); OpenAI's own API sends the Responses API's `text.format`
+(chat completions' `response_format`) to the models
+its published rule names (GPT-4o 2024-08-06 and later, GPT-4.1, GPT-5 and later, and the o-series);
+Azure OpenAI and the ChatGPT account send it for every model;
+North sends `response_format` (and
+`strict_tools` with tools). Vertex AI, OpenAI-compatible servers and gateways, and a direct model the list does not
+name keep the prompt-and-repair path. Only the suggested question, the affected-items lists and the memo and brief
+paragraphs name a schema so far; the other JSON replies still rely on the prompt and repair. OpenAI's strict mode needs every field required, so a schema marks an optional field nullable
+(`src/backend/replySchema.ts`).
+
 Inline text, document descriptions, tracked changes, comments, speaker notes, imported rows, saved question text,
 earlier replies, and excerpts from search and folder reads use the same fence. Search and folder tools fence the
 evidence before it reaches a native tool result or the next prompt. Summaries and notes use the same fence when they
@@ -954,13 +968,30 @@ recorded for a later command.
   sweep, takes over an unfinished round, and, only to carry on a first-pass round a person started, starts a first pass after it marks a dead PC's
   first-pass round abandoned.
   Each shared round's tick, at the same interval, runs that PC's share of the round.
-  The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them.
+  The folder watch (`timings.folderCheck`) lists each deal's folders; a listing that changed re-indexes them. Each
+  round also pays the lookup and first check a deal owes after indexing (`autoRunTick`).
   Retries only continue work already started.
 
 ## Checks, and how PCs share them
 
-Indexing does not start the key-information lookup or the first check. A person runs them as separate commands
-(`punchlist look up`, then `punchlist check`) until a GUI starts them. The lookup does not need a checklist.
+When a run indexes documents, the host owes the deal a key-information lookup and then a first pass
+(`CheckNewDocuments`, the `check new` command). The owed follow-up is a record in the PC's local store
+(`src/app/autoRun.ts`, key `auto-run:<dealId>`). A first index and a person's `scan docs` make it payable at once;
+documents the folder watch finds make it payable once a later poll finds nothing changed. `autoRunTick`
+(`src/app/autoRunTick.ts`) pays it: the lookup (once per deal, `keyInfoAt`), then the first pass when a checklist
+exists. It runs when a record becomes payable, in each folder-watch round and when the host starts, one payment a
+deal at a time. Model calls already retry quietly, so the payment has no retry count of its own: a failure keeps its
+exact error in the record and waits for a host start or a run that finds documents, except a service that is away,
+a check already running and a wait, which each round pays again. A look made by a check owes like any other look:
+the first pass that follows finds nothing new and makes no model call. `--auto-run=false` skips one run's follow-up.
+When the host starts, each ready deal that is open and not declined (`declinedAt`, `declineFirstIndex`) owes the
+follow-up at once (an owe that waits for a quiet poll still waits), so a run the app was closed in the middle of is
+finished; the check follows only the documents that finished checks did not cover, and a lookup that is done is
+skipped. A declined run writes `declinedAt` when it starts or is
+joined, and a lookup or a check clears it. A later run that finds documents owes the follow-up again. The lookup
+does not need a checklist. The follow-up settles, runs one
+payment a deal at a time, runs again when more changed meanwhile, and keeps a failure without retrying it. The folder
+look is a poll (`timings.folderCheck`), so nothing waits on a file event.
 Once a lookup reads documents successfully, the deal's `keyInfoAt` marker is set.
 A failure does not change the marker, and `status --deal <deal>` reports the reason. Two PCs that start before
 either applies can both pay to read the documents. Only one completed lookup is applied, so the two reads do not
@@ -1148,6 +1179,31 @@ as written (#2311).
   A usable live workbook needs no staged copy. An authorized restore claims only a free name.
   Only the publisher removes its own settled metadata and confirmed redundant stage. An unconfirmed stage stays
   until someone verifies another complete copy and removes it. Settlement never deletes the only complete copy.
+  A save holds the log's edit lock (`editLocks` in `src/backend/qaLogEditLock.ts`) only for the write (staging,
+  move, archive and publish), taking it right before and releasing it in `finally`; preparing the edit takes none.
+  The lock is LibreOffice's: the native lock file beside the real file (symlinks are resolved) for every format,
+  plus the Office-style owner file for XLSX and ODS. One test, `ownLock`, decides from a lock file's content whether
+  it is ours (the native lock's user, host and profile URL; the owner file's name), on every path: acquire adopts a
+  leftover of ours, release reads each file of the claim and removes it only when it is ours, and `whoHasOpen` skips
+  the files that are ours. The identity (user, host and the real local folder's URL) is built once by
+  `editLockIdentity` in `compose.ts` and travels as `locks.identity` to `whoHasOpen`, `busyLogSave` and the
+  restore helpers; with no identity every lock file is foreign. Acquire refuses, with an error and nothing created,
+  a lock file whose bytes `ownLock` would not take as ours when read back (`mustReadAsOurs`).
+  On Windows (`holdsLockFilesOpen` in `src/backend/qaLogDeleteOnClose.ts`) acquire creates each lock file with
+  `O_RDWR|O_CREAT|O_EXCL` and `_O_TEMPORARY` (0x40, libuv's delete-on-close), writes and flushes it through the
+  descriptor and keeps the descriptor in the claim (`HeldLockFile`); release closes it after the check by content,
+  and the OS removes the file, also when the process dies. Elsewhere the files are staged and placed, and an adopted
+  leftover is removed by name on every platform.
+  `saveLog` checks that no other lock file is present and that the claim's own files are still there and ours at
+  its start and again just before the live workbook moves (`lostOwnLock`), so a program that opened the log
+  meanwhile stops the save with `reason: 'busy'` and changes nothing. The same checks (`busyLogSave`) also open the
+  workbook for writing and close it at once (`inUseByAnotherProgram` in `src/backend/qaLogInUse.ts`), so a program
+  holding it as Excel does (a sharing violation, EBUSY) makes the save busy; `openLogWait` in `qaLogs.ts` runs them
+  for an XLS or XLSB log. A move of the live workbook refused with EBUSY over unchanged bytes is busy as well
+  (`moveLiveLog`). Other stops (a changed stamp or publication) carry `reason: 'conflict'`.
+  Stamp, read and refresh take no lock unless they restore a missing live workbook: `logPlace` finds the restore
+  first (`pendingRestore`, which writes nothing) and holds the lock only while it writes, skipping it when the lock
+  is busy. Closing the backend waits for a write in flight to release it.
   An edit saved just before the move is merged back cell by cell
   (`mergeKept` in `src/domain/keptMerge.ts`), with rows lined up by the import's exact lookup
   (`matchQuestions` in `src/domain/qaMatch.ts`).
