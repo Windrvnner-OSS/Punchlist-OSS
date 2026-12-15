@@ -35,7 +35,9 @@ function openHost(root: string) {
     service: new StandInService(() => ''),
     settleMs: 0,
   });
-  const lookup = vi.spyOn(backend.ai, 'keyInformation').mockResolvedValue(ok({ sent: 0, parties: [], operations: [] }));
+  const lookup = vi.spyOn(backend.ai, 'keyInformation').mockResolvedValue(ok({
+    sent: 0, parties: [], changes: [], notes: [],
+  }));
   const firstPass = vi.spyOn(backend.ai as typeof backend.ai & WithFirstPass, 'firstPass');
   const runtime = createFolderRuntime(root, backend, { ...hostServices(backend), local: new MemoryLocal() });
   return { backend, runtime, lookup, firstPass };

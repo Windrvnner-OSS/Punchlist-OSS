@@ -1,4 +1,5 @@
 import type { Ask, Unusable } from './agentKit';
+import { KEY_INFORMATION } from './keyInformation';
 import { readJson, list } from './lenient';
 import { unusableSaid, unusableTextLists } from './retryReason';
 
@@ -6,7 +7,7 @@ type KeepRejection = (what: string, kind: string, model: string, reply: string, 
 
 /** Read the selected JSON only if the caller and the text-list checks can use it (#1105). */
 export async function usableJson(text: string, keys: string[], { kind, unusable }: Pick<Ask, 'kind' | 'unusable'>) {
-  const reply = readJson(text, keys);
+  const reply = readJson(text, keys, { namedFields: kind === KEY_INFORMATION });
   const said = await unusableSaid(unusable, text, keys, { kind, reply });
   if (said) return { got: null, unusable: said };
   return { got: reply, unusable: false as const };

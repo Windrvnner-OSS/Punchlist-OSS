@@ -243,6 +243,7 @@ import {
   unreachable, unreadBecause, unreadReply,
 } from './aiFailure';
 import { KEY_INFORMATION, keyInformationReader, readSystem } from './keyInformation';
+import type { LookupMemoryRun } from './keyInformationMemoryRun';
 import {
   view, openRounds, serves, coversEverything, factsOf, finishedAt, need, undone, blockOf, unitOf, owner,
   findingIdFor, docsHash, isItem, parseCheckLine, roundsEndedBy,
@@ -737,6 +738,7 @@ export function nodeAi(o: AiOptions) {
     & {
       kind: string; split?: boolean; unusable?: Unusable; strict?: boolean; why?: Why; first?: string;
       preparation?: Preparation;
+      memory?: LookupMemoryRun;
       captureChecklistDispatch?: () => void;
     };
   /** the most tokens one reply from this model may hold, and one call to it may send, as the service says (limits.ts) */
@@ -833,7 +835,7 @@ export function nodeAi(o: AiOptions) {
   const unreadComplete = (raw: string): CompleteRead => ({ raw, cut: false, got: null, unusable: false });
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = traceCompletion(async (
-    { kind, split: _split, unusable, first, why, captureChecklistDispatch, ...input }: Ask,
+    { kind, split: _split, unusable, first, why, captureChecklistDispatch, memory, ...input }: Ask,
     keys: string[] = [], replyKind = kind,
   ): Promise<CompleteRead> => {
     const b = kind === 'describe' || kind === 'family' ? undefined : budget.getStore();
@@ -841,6 +843,7 @@ export function nodeAi(o: AiOptions) {
     // a call whose last reply failed says why when it asks again: ids it was not given, or text over the target (#1665)
     const tries = reasonedTries(first);
     let fence: string | false = false;
+    let acceptMemory: (() => void) | undefined;
     const result = await retried(async () => {
       const prepared = await requestWithPresentSources(input);
       requireRunningChecklist();
@@ -849,18 +852,24 @@ export function nodeAi(o: AiOptions) {
       let sentChars: number | undefined;
       let reply = '';
       let use: TokenUse | undefined;
+      acceptMemory = undefined;
       try {
         captureChecklistDispatch?.();
-        reply = await o.service.complete(
-          asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
-        );
-        modelAnswers++;
+        if (memory) {
+          const attempt = await memory.send({ ...asked, service: memoryReadService });
+          ({ text: reply, accept: acceptMemory } = attempt);
+        } else {
+          reply = await o.service.complete(
+            asked, (reported) => { use = addUse(use, reported); }, (chars) => { sentChars = chars; },
+          );
+          modelAnswers++;
+        }
         return unreadComplete(String(reply ?? ''));
       } catch (error) {
         reply = cutOffFenceText(error, asked.model, kind, 'cut-off reply');
         return unreadComplete(reply);
       } finally {
-        count(kind, asked, String(reply ?? ''), use, sentChars);
+        if (!memory) count(kind, asked, String(reply ?? ''), use, sentChars);
       }
     }, async (attempt) => {
       const text = attempt.raw;
@@ -879,7 +888,10 @@ export function nodeAi(o: AiOptions) {
       if (refused) keptRejection('rejected reply', kind, input.model, text, tries.reason || said);
       return refused;
     });
-    if (!fence) return result;
+    if (!fence) {
+      if (result.got && !result.unusable) acceptMemory?.();
+      return result;
+    }
     // The retry log holds the raw reply. JSON readers still get to recover with another model or keep earlier text.
     const error = rejectedReply(input.model, undefined, tries.reason, 'It echoed a document fence code.');
     if (!why) throw error;
@@ -1214,6 +1226,24 @@ export function nodeAi(o: AiOptions) {
     ? `${reply.text}\n${checkedText(reply)}`
     : reply.text;
   const conversationFenceReason = (reply: Conversed) => fenceCodeReason(conversationReply(reply));
+  const memoryReadService = {
+    release: o.service.release?.bind(o.service),
+    converse: o.service.converse && (async (input: ConverseInput) => {
+      let use: TokenUse | undefined;
+      let raw = '';
+      try {
+        const reply = await o.service.converse!(input, (reported) => { use = addUse(use, reported); });
+        modelAnswers++;
+        raw = conversationReply(reply);
+        // #1105: Let the ordinary read retry the echoed fence before the tool can turn it into stored text.
+        return reply.calls?.length && conversationFenceReason(reply)
+          ? { text: raw, conversation: reply.conversation }
+          : reply;
+      } finally {
+        count(KEY_INFORMATION, input, raw, use);
+      }
+    }),
+  };
 
   /** a turn its caller still cannot use fails as an empty one in a conversation does, to be asked again (#1105) */
   async function refuseUnusable(
@@ -2185,11 +2215,11 @@ export function nodeAi(o: AiOptions) {
     asking: ReadAsking, source: Pick<Ask, 'files' | 'preparation'>, prompt: string, unusable: Unusable,
     sent: Sent[], { keys, shape, ranges }: RangeReply,
   ): Promise<Record<string, unknown> | null> {
-    const { kind, again, shared } = asking;
+    const { kind, again, shared, memory } = asking;
     const system = readSystem(kind, RULES, ADVISOR_RULE, again?.cited);
     const input = { kind, model: asking.using, system,
       ...source, prompt, unusable,
-      why: asking.why, ...(shared ? { shared } : {}) };
+      why: asking.why, memory, ...(shared ? { shared } : {}) };
     if (kind === 'search') {
       const { citations, complete } = searchCitationChecks(fitConfirmed, sent, asking.deals.length > 1);
       return askSentBack(input, keys, () => true, '', shape, citations, complete);
@@ -2260,8 +2290,9 @@ export function nodeAi(o: AiOptions) {
   async function read(
     kind: string, deals: string[], model: string, ask: string, lookFor: string, must: Record<string, string[]>,
     shape: string, again?: ReadAgain,
-    { page, shared, comparisonNotices, required }: {
+    { page, shared, comparisonNotices, required, memory }: {
       page?: DealDoc[]; shared?: string; comparisonNotices?: string[]; required?: ReadonlySet<string>;
+      memory?: LookupMemoryRun;
     } = {},
   ): Promise<Result<{ reply: Record<string, unknown>; sent: Sent[]; original?: OriginalReply }>> {
     const ranges = documentRanges(kind, deals, prepareWorkbook);
@@ -2269,7 +2300,7 @@ export function nodeAi(o: AiOptions) {
     const shown = again?.shown ?? idsOfPage(page, ask);
     const asking: ReadAsking = {
       kind, ask, shape, keys, deals, again, shown, shared,
-      comparisonNotices, required, using: model, ranges: !!ranges,
+      comparisonNotices, required, memory, using: model, ranges: !!ranges,
       canRetry: !!again?.cited || readCanRetry(model, again), why: {},
     };
     return readDocumentRounds({

@@ -90,7 +90,7 @@ it('keeps existing counterparty input handling for edit deals', async ({ onTestF
 });
 
 it('looks up key information on the named deal even when its data room is empty', async ({ onTestFinished }) => {
-  const keyInformation = async () => ok({ sent: 0, parties: [], operations: [] });
+  const keyInformation = async () => ok({ sent: 0, parties: [], changes: [], notes: [] });
   const { go, out } = await memoryCli(onTestFinished, { ai: { keyInformation } });
   expect(await go('look', 'up', '--deal', 'Proseware', '--format', 'json')).toBe(0);
   expect(JSON.parse(out.at(-1)!)).toMatchObject({
@@ -101,7 +101,8 @@ it('looks up key information on the named deal even when its data room is empty'
 it('shows the lookup evidence and can undo both topics from one handle', async ({ onTestFinished }) => {
   const keyInformation = async () => ok({
     sent: 1,
-    operations: [{ action: 'add', heading: 'Transaction', text: 'The transaction is an acquisition.\n' }],
+    changes: [{ topic: 'details', text: '## Transaction\nThe transaction is an acquisition.\n' }],
+    notes: [],
     parties: [
       { role: 'Target', name: 'Proseware', sources: [{ doc: 'Sale agreement.pdf', loc: 'p. 1', docId: 'sale' }] },
       { role: 'Sponsor', name: 'North-West', sources: [], reason: 'No verified source' },

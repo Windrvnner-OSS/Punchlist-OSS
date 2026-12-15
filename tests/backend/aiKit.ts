@@ -86,6 +86,7 @@ export const OTHER = doc(7, 'Wingtip credit agreement.pdf', {
   summary: 'Credit agreement for another deal.', keywords: ['lock-up'],
 });
 export type Call = {
+  conversation?: string;
   model: string;
   system?: string;
   prompt: string;
