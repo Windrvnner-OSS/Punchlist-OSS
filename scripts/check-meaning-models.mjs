@@ -36,12 +36,16 @@ function* payload(root, folder = '') {
   }
 }
 
+function assertPinnedManifest(root, manifest) {
+  if (!readFileSync(join(root, 'SHA256SUMS')).equals(readFileSync(manifest))) {
+    throw new Error('Bundled meaning model manifest differs from the pinned manifest.');
+  }
+}
+
 export async function checkMeaningModels(
   root, { manifest = meaningModelManifest, licenses = true, bundled = false } = {},
 ) {
-  if (bundled && !readFileSync(join(root, 'SHA256SUMS')).equals(readFileSync(manifest))) {
-    throw new Error('Bundled meaning model manifest differs from the pinned manifest.');
-  }
+  if (bundled) assertPinnedManifest(root, manifest);
   const hashes = checksums(manifest);
   const required = licenses ? bundledFiles : runtimePaths;
   const allowed = new Set([...required, ...stagingFiles]);

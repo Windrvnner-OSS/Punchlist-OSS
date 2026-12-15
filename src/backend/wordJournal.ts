@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import type { IndexLine } from './pageIndex';
+import { MAX_DATE_MS } from './journalOrder';
+import { dealFileScope, dealFiles } from './ownFile';
 
 const id = z.string().min(1);
 const pageCount = z.number().int().safe().nonnegative();
@@ -25,7 +27,7 @@ const indexLine = z.object({
 
 const wordLine = z.object({
   v: z.literal(1), pc: id, at: id.refine((at) => Number.isFinite(Date.parse(at))),
-  order: z.number().int().safe().optional(),
+  order: z.number().int().safe().max(MAX_DATE_MS).optional(),
   kind: z.literal('words'), docId: id, pages: z.array(indexLine).length(1),
 }).refine(({ docId, pages }) => pages.every((page) => page.d === docId), 'Invalid word document id');
 
@@ -41,4 +43,10 @@ const wordFile = /^words-(?:[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[^-]+)-(
 
 export function wordFileScope(name: string): string | undefined {
   return wordFile.exec(name)?.[1];
+}
+
+/** This deal's word journals only: a conflict copy named for two deals belongs to the first (#2466). */
+export function wordFilesOf(names: string[], dealId: string): string[] {
+  const scope = dealFileScope(dealId);
+  return dealFiles(names, 'words', dealId).filter((name) => wordFileScope(name) === scope);
 }

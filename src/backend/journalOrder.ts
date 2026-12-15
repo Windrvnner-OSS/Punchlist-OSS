@@ -1,3 +1,6 @@
+/** No valid time exceeds the largest Date value, so a larger order cannot come from a clock (#2466). */
+export const MAX_DATE_MS = 8.64e15;
+
 type OrderedLine = { order?: number; at?: string; pc: string };
 
 /** A conversation counter is not a timestamp. Invalid counters cannot advance the stream. */

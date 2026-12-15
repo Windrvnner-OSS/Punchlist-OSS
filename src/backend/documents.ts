@@ -1056,7 +1056,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     const r: FileRead = {
       pages: had?.pages, via: had?.via, ...contentCounts(had ?? {}), words: had?.words,
       stuck: false, textUnread: false };
-    // this PC keeps its own index, so it reads the words of every file in its copy once
+    // the word index is shared: a document another PC already read is not read again
     const unindexed = !!o.index && !o.index.has(dealId, docId);
     // Word and PowerPoint: the text is read from the file, and it is converted only when first sent or opened. One that
     // cannot be read so (damaged, or locked with a password) goes to the converter, which says whether it makes pages.
@@ -1607,7 +1607,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       for (const write of writes) o.index?.add(...write);
     } catch (error) {
       noted(error, 'adding words to the index');
-      // The attachment remains usable by the model, even without a local word index.
+      // The attachment remains usable by the model, even without word counts.
     }
   }
 
@@ -1723,6 +1723,10 @@ export function nodeDocuments(o: DocumentsOptions) {
     }),
     freshen: safe(async (dealId: string) => {
       const was = looking.get(dealId); if (was) return was;
+      // A look at an unchanged room is a pass too: sweep files that arrived for a purged deal (#2466).
+      o.beforeIndex?.();
+      // Load what other PCs shared before judging whether this PC's word index is complete (#2466).
+      o.index?.built(dealId);
       const p = lookAgain(dealId).finally(() => looking.delete(dealId)); looking.set(dealId, p); return p;
     }),
     readSheet: safe(async (dealId, ref, options) => {

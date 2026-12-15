@@ -90,12 +90,13 @@ function hashBytes(
   return hash;
 }
 
+/** Line endings differ between checkouts, so the same release must give the same key (#2466). */
 export function meaningShareKey(modelFolder: string): string {
-  return withPublishedFile(path.join(modelFolder, 'SHA256SUMS'), 'r', undefined, (fd) => {
-    const hash = hashBytes(fd, fs.fstatSync(fd).size, Buffer.allocUnsafe(BLOCK_BYTES));
-    hash.update(String(MEANING_SHARE_FORMAT));
-    return hash.digest('hex', 16);
-  });
+  const text = fs.readFileSync(path.join(modelFolder, 'SHA256SUMS'), 'utf8').replace(/\r\n/g, '\n');
+  const hash = beginSha256();
+  hash.update(text);
+  hash.update(String(MEANING_SHARE_FORMAT));
+  return hash.digest('hex', 16);
 }
 
 function version({ dev, ino, size, mtimeNs, ctimeNs }: fs.BigIntStats): string {

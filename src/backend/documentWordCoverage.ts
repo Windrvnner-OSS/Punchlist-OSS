@@ -28,7 +28,6 @@ export function attachmentNeedsRead(
   index: WordCoverage | undefined, dealId: string, attachments: string, records: () => Iterable<DocRecord>,
   propertySourceMatches: (place: DocPlace, hash: string) => boolean,
 ): boolean {
-  index?.built(dealId);
   for (const record of records()) {
     const needsWords = index && !index.has(dealId, record.docId);
     for (const place of [record, ...(record.copies ?? [])]) {

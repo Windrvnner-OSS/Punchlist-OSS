@@ -4,7 +4,7 @@ import path from 'node:path';
 import {
   familyKey, parseFamilyLine, type FamilyObservation, type FamilyOutcome, type SharedFamilyScore,
 } from './familyJournal';
-import { parseWordLine, type WordLine, type WordObservation } from './wordJournal';
+import { parseWordLine, wordFilesOf, type WordLine, type WordObservation } from './wordJournal';
 import { candidatePairKey } from './meaningSearch';
 import type { DocLine, DocPlace, DocRecord, DocumentsOptions } from './documents';
 import type { Folder } from './logRepository';
@@ -337,6 +337,18 @@ function confirmPending(shared: Pick<Folder, 'read'>, cached: JournalCache): boo
   return true;
 }
 
+/** The newest line for each document across the peers' journals and this PC's own. */
+function latestWords(
+  peer: ReadonlyMap<string, WordLine> | undefined, mine: ReadonlyMap<string, WordLine>,
+): Map<string, WordLine> {
+  const words = new Map(peer);
+  for (const line of mine.values()) {
+    const prior = words.get(line.docId);
+    if (!prior || compareLines(prior, line) < 0) words.set(line.docId, line);
+  }
+  return words;
+}
+
 /** Keep the word stream's cursor separate from sightings, which can be read and appended for every document. */
 function wordStream(
   shared: Pick<Folder, 'append' | 'list' | 'read' | 'size' | 'modifiedAt' | 'journalCursor'>,
@@ -356,7 +368,7 @@ function wordStream(
     healOwn(shared, local, name);
     let peer = before;
     try {
-      peer = replayWords(shared, dealFiles(shared.list(), 'words', dealId), dealId, before);
+      peer = replayWords(shared, wordFilesOf(shared.list(), dealId), dealId, before);
       sharedWords.set(dealId, peer);
     } catch (error) {
       noted(error, `reading the shared word journal for ${dealId}`);
@@ -365,12 +377,8 @@ function wordStream(
     localWords.set(dealId, mine);
     const view = views.get(dealId);
     if (view && before === peer && beforeLocal === mine) return view;
-    const words = new Map(peer?.journal.words);
+    const words = latestWords(peer?.journal.words, mine.journal.words);
     let order = orders.get(dealId) ?? -Infinity;
-    for (const line of mine.journal.words.values()) {
-      const prior = words.get(line.docId);
-      if (!prior || compareLines(prior, line) < 0) words.set(line.docId, line);
-    }
     for (const line of words.values()) order = Math.max(order, journalOrder(line));
     orders.set(dealId, order);
     views.set(dealId, words);

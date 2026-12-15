@@ -151,3 +151,33 @@ it('chooses the same later line on both PCs after independent reads of one docum
   expect(updated.get(ids[200])).toBe(0);
   expect(b.score(deal, query, docs)).toEqual(updated);
 });
+
+it('keeps another deal out of this deal when a conflict copy name contains both scopes', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  fill(a, roomPath, 200);
+  const foreign = peerRow(ids[300], [{ d: ids[300], t: 'permit', n: [1], p: ['permit:1'] }]);
+  fs.writeFileSync(path.join(sharedPath, 'words-peer-other-1-sync-conflict-deal-1.jsonl'), foreign + '\n');
+  expect(b.has(deal, ids[199])).toBe(true);
+  expect(b.has(deal, ids[300])).toBe(false);
+});
+
+it('reads the readable peer journals when one peer journal cannot be read', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  const notes: ErrorNote[] = [];
+  installErrorNotes((note) => notes.push(note));
+  fill(a, roomPath, 200);
+  fs.mkdirSync(path.join(sharedPath, 'words-broken-deal-1.jsonl'));
+  expect(b.has(deal, ids[199])).toBe(true);
+  expect(notes.some(({ what }) => what.includes('words-broken-deal-1.jsonl'))).toBe(true);
+});
+
+it('rejects a peer row whose order cannot be advanced, and still appends locally', () => {
+  const { a, b, sharedPath, roomPath } = fixture();
+  fill(a, roomPath, 10);
+  const row = JSON.parse(peerRow(ids[300], [{ d: ids[300], t: 'permit', n: [1], p: ['permit:1'] }]));
+  row.order = Number.MAX_SAFE_INTEGER;
+  fs.writeFileSync(path.join(sharedPath, 'words-peer-deal-1.jsonl'), JSON.stringify(row) + '\n');
+  expect(b.has(deal, ids[300])).toBe(false);
+  b.add(deal, ids[400], countWords('Permit schedule.'));
+  expect(b.has(deal, ids[400])).toBe(true);
+});

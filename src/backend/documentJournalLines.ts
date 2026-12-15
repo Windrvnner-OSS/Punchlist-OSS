@@ -31,8 +31,9 @@ export function readLines(
   for (const name of names) {
     const kind = name.startsWith('docs-') ? 'docs' : name.startsWith('words-') ? 'words' : 'families';
     const source = kind + ':' + (patterns[kind].exec(name)?.[1] ?? name);
-    const text = shared.read(name) ?? '';
     const file = own.get(name);
+    const text = readPeerOrOwn(shared, name, file !== undefined);
+    if (text === undefined) continue;
     if (file) {
       file.complete = !text || text.endsWith('\n');
       file.hash.update(text);
@@ -41,6 +42,17 @@ export function readLines(
   }
   const lines = seen.lines.sort((first, second) => compareLines(first.line, second.line));
   return { lines, rejected: seen.rejected, own };
+}
+
+/** One unreadable peer journal never hides the readable ones (#2466); this PC's own file must be readable. */
+function readPeerOrOwn(shared: Pick<Folder, 'read'>, name: string, isOwn: boolean): string | undefined {
+  if (isOwn) return shared.read(name) ?? '';
+  try {
+    return shared.read(name) ?? '';
+  } catch (error) {
+    noted(error, `reading the peer journal ${name}`);
+    return undefined;
+  }
 }
 
 type LineReplay = {

@@ -313,8 +313,12 @@ it('sweeps offline search files on replay and after delayed delivery while recov
   deliver(officeShare, laptopShare, late);
   await indexRoom(laptop, dealId, room);
   expect(searchFiles(laptopShare).filter((name) => name.includes(`-${dealId}-`))).toEqual([]);
+  // A late file delivered after that pass is swept by the next look at an unchanged room too.
+  deliver(officeShare, laptopShare, late);
+  await laptop.docs.freshen?.(dealId);
+  expect(searchFiles(laptopShare).filter((name) => name.includes(`-${dealId}-`))).toEqual([]);
   const recovered = () => Object.values(laptopStore.get().deals).find(({ name }) => name.endsWith('(recovered)'));
-  await vi.waitFor(() => expect(recovered()).toBeDefined(), { timeout: processTimeout, interval: 10 });
+  await vi.waitFor(() => expect(recovered()).toBeDefined(), { timeout: processTimeout / 2, interval: 10 });
   const copy = recovered()!;
   await laptopStore.loadDeal(copy.id, { gaps: false });
   const kept = Object.values(laptopStore.get().questions).filter((row) => row.dealId === copy.id);

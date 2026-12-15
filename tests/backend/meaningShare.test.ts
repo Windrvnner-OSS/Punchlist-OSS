@@ -102,6 +102,8 @@ function injectShortCopy() {
     fs.readSync(fd, head, 0, head.length, 0);
     fs.closeSync(fd);
     fs.writeFileSync(target, head, { flag: 'wx' });
+    // The real copy removes its partial target when it fails.
+    fs.unlinkSync(target);
     throw Object.assign(new Error('Injected short pack write'), { code: 'ENOSPC' });
   });
 }
@@ -133,15 +135,21 @@ it('streams an oversized record and removes local temporary packs after success 
   publisher.publish(deal, [record(id)]);
   checkFailureIo();
   expect(fs.readdirSync(work)).toEqual(localNames);
-  const [partial] = fs.readdirSync(shared);
-  expect(fs.statSync(path.join(shared, partial)).size).toBe(200);
+  expect(fs.readdirSync(shared)).toEqual([]);
   expect(notes.join('\n')).toContain('Injected short pack write');
   vi.restoreAllMocks();
   const checkSuccessIo = watchPackIo();
   const reader = share();
-  reader.refresh(deal);
-  expect(reader.candidates(deal, id)).toEqual([]);
+  // A crash mid-copy can leave a short file under a pack name; readers must not trust it.
   publisher.publish(deal, [record(id)]);
+  const [whole] = fs.readdirSync(shared);
+  const head = Buffer.alloc(200);
+  const fd = fs.openSync(path.join(shared, whole), 'r');
+  fs.readSync(fd, head, 0, head.length, 0);
+  fs.closeSync(fd);
+  fs.writeFileSync(path.join(shared, whole.replace(/-[a-z0-9]{8}\.bin$/, '-crashed1.bin')), head);
+  reader.refresh(deal);
+  expect(reader.candidates(deal, id)).toHaveLength(1);
   expect(fs.readdirSync(work)).toEqual(localNames);
   expect(fs.readdirSync(shared)).toHaveLength(2);
   reader.refresh(deal);
@@ -306,6 +314,14 @@ it('rejects a same-size swap after hashing with valid frames and different vecto
   expect(swapped).toBe(true);
   expect(into).not.toHaveBeenCalled();
   expect(notes.join('\n')).toContain('pack changed');
+});
+
+it('gives one key to a checksum list with either line ending', () => {
+  const lf = fs.mkdtempSync(path.join(root, 'lf-'));
+  const crlf = fs.mkdtempSync(path.join(root, 'crlf-'));
+  fs.writeFileSync(path.join(lf, 'SHA256SUMS'), 'aa  one\nbb  two\n');
+  fs.writeFileSync(path.join(crlf, 'SHA256SUMS'), 'aa  one\r\nbb  two\r\n');
+  expect(meaningShareKey(crlf)).toBe(meaningShareKey(lf));
 });
 
 it('pins the model key, windowing, pooling, prefixes and precision', () => {

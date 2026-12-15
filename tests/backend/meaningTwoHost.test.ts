@@ -81,11 +81,7 @@ it('uses shared meaning vectors through the CLI after adoption, reopen and a dam
   const shared = path.join(root, 'shared');
   const firstRoom = path.join(root, 'room-a');
   const secondRoom = path.join(root, 'room-b');
-  fs.mkdirSync(firstRoom);
-  for (let number = 1; number <= count; number++) {
-    fs.writeFileSync(path.join(firstRoom, `Permit ${number}.csv`), `Permit,Renewal\n${number},Annual\n`);
-  }
-  fs.cpSync(firstRoom, secondRoom, { recursive: true });
+  writeRoom(firstRoom, secondRoom);
 
   const open = async (pc: string) => {
     const peer = setup(root, pc, shared);
@@ -127,11 +123,33 @@ it('uses shared meaning vectors through the CLI after adoption, reopen and a dam
   expect(reopened.windows()).toHaveLength(0);
   expect(reopened.encode.mock.calls.some(([, kind]) => kind === 'query')).toBe(true);
 
-  // A pack the second host cannot use never stops its search: it embeds the document itself and records the error.
+  await checkDamagedPack({ office, reopened, shared, rooms: [firstRoom, secondRoom], search });
+}, 60_000);
+
+function damagePack(file: string): void {
+  const bytes = fs.readFileSync(file);
+  fs.writeFileSync(file, bytes.subarray(0, Math.floor(bytes.length / 2)));
+}
+
+function writeRoom(first: string, second: string): void {
+  fs.mkdirSync(first);
+  for (let number = 1; number <= count; number++) {
+    fs.writeFileSync(path.join(first, `Permit ${number}.csv`), `Permit,Renewal\n${number},Annual\n`);
+  }
+  fs.cpSync(first, second, { recursive: true });
+}
+
+type Pc = ReturnType<typeof setup> & ReturnType<typeof commandLine>;
+
+/** A pack the second host cannot use never stops its search: it embeds the document itself and records the error. */
+async function checkDamagedPack(
+  { office, reopened, shared, rooms, search }: {
+    office: Pc; reopened: Pc; shared: string; rooms: string[]; search: (peer: Pc) => ReturnType<Pc['command']>;
+  },
+): Promise<void> {
   const packsBefore = new Set(fs.readdirSync(shared).filter((name) => name.startsWith('meaning-pack1-')));
   const extra = 'Permit 301.csv';
-  fs.writeFileSync(path.join(firstRoom, extra), 'Permit,Renewal\n301,Annual\n');
-  fs.writeFileSync(path.join(secondRoom, extra), 'Permit,Renewal\n301,Annual\n');
+  for (const room of rooms) fs.writeFileSync(path.join(room, extra), 'Permit,Renewal\n301,Annual\n');
   expect(await office.command('scan', 'docs')).toMatchObject({ status: 0, body: { ok: true } });
   const added = fs.readdirSync(shared).filter((name) => name.startsWith('meaning-pack1-') && !packsBefore.has(name));
   expect(added.length).toBeGreaterThan(0);
@@ -141,10 +159,7 @@ it('uses shared meaning vectors through the CLI after adoption, reopen and a dam
   expect(reopened.windows().length).toBeGreaterThan(before);
   expect(reopened.windows().length - before).toBeLessThan(count);
   expect(await search(reopened)).toMatchObject({ status: 0, body: { ok: true, data: { total: count + 1 } } });
-  expect(JSON.stringify(reopened.backend.failures.read())).toContain('meaning-pack1-');
-}, 60_000);
-
-function damagePack(file: string): void {
-  const bytes = fs.readFileSync(file);
-  fs.writeFileSync(file, bytes.subarray(0, Math.floor(bytes.length / 2)));
+  // The record names each damaged pack, so a person can see which file failed.
+  const log = JSON.stringify(reopened.backend.failures.read());
+  for (const name of added) expect(log).toContain(name);
 }
