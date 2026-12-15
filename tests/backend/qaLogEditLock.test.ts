@@ -370,15 +370,26 @@ describe('whose lock it is, by what the lock file says', () => {
 });
 
 describe('a leftover is ours only with every field present', () => {
-  it('is never adopted by an identity with empty fields', () => {
-    const blank = options({ user: '', host: '', profile: '' });
-    heldClaim(editLocks({ ...blank, now: () => new Date(2025, 5, 1, 8, 0) }), 'log.csv');
-    expect(editLocks(blank).acquire(folder, 'log.csv').status).toBe('busy');
+  it.each([
+    ['an empty user', { user: '' }],
+    ['an empty host', { host: '' }],
+    ['a profile URL longer than a lock file is read', { profile: `file:///${'p'.repeat(5000)}` }],
+  ])('is never written for an identity with %s: the acquire fails and creates nothing', (_, more) => {
+    const locks = editLocks(options(more));
+    expect(() => locks.acquire(folder, 'log.xlsx')).toThrow(/Could not take the edit lock/);
+    expect(names()).toEqual([]);
+  });
+
+  it('is never adopted by an identity with empty fields, and stays', () => {
+    const blank = { user: '', host: '', at: new Date(2025, 5, 1, 8, 0), profileUrl: '' };
+    fs.writeFileSync(nativeSidecar('log.csv'), nativeOwnerBytes(blank));
+    expect(() => editLocks(options({ user: '', host: '', profile: '' })).acquire(folder, 'log.csv')).toThrow();
+    expect(fs.readFileSync(nativeSidecar('log.csv'))).toEqual(nativeOwnerBytes(blank));
   });
 
   it('is never adopted from a truncated lock', () => {
     fs.writeFileSync(nativeSidecar('log.csv'), ',me,pc1;');
-    expect(editLocks(options({ profile: '' })).acquire(folder, 'log.csv').status).toBe('busy');
+    expect(() => editLocks(options({ profile: '' })).acquire(folder, 'log.csv')).toThrow();
     expect(editLocks(options()).acquire(folder, 'log.csv').status).toBe('busy');
     expect(fs.readFileSync(nativeSidecar('log.csv'), 'utf8')).toBe(',me,pc1;');
   });

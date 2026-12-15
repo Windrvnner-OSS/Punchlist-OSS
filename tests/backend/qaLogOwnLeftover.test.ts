@@ -87,6 +87,16 @@ describe('our own leftover lock files beside a missing log', () => {
   });
 });
 
+describe('an identity whose lock file would not read back as ours', () => {
+  it('fails the save, not as busy by ourselves, and leaves no lock file', async () => {
+    const logs = nodeQaLogs({ convert: stubConverter().convert, locks: editLocks({ ...identity, host: '' }) });
+    const result = await logs.save(request());
+    expect(result).toMatchObject({ ok: false, error: { kind: 'failed' } });
+    expect(fs.readFileSync(live())).toEqual(ORIGINAL);
+    expect(here()).toEqual([]);
+  });
+});
+
 describe('a lone owner file of our name', () => {
   it('is adopted by the next save and removed with the lock', async () => {
     const saving = request();

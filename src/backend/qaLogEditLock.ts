@@ -181,8 +181,21 @@ function removeIfOurs(identity: LockIdentity, lockPath: string): void {
 }
 
 /**
+ * #2451: Refuse a lock file that `ownLock` would not take as ours when it reads it back (an empty user or host, or a
+ * profile URL past the read cap): written, it would leave a lock that even this install calls someone else's.
+ */
+function mustReadAsOurs(identity: LockIdentity, lockPath: string, bytes: Buffer): void {
+  if (ownLock(identity, lockPath, bytes.subarray(0, MAX_OWNER_READ))) return;
+  const profile = `a profile URL of ${identity.profile.length} characters`;
+  const fields = `user "${identity.user}", host "${identity.host}", ${profile}`;
+  const why = new Error(`The lock file would not read back as ours (${fields})`);
+  throw chained(`Could not take the edit lock on ${lockPath}`, why);
+}
+
+/**
  * Take the native lock for every format, plus the Office-style file for XLSX and ODS. A "~$" file present for any
  * other extension is Excel's own, so it is busy. If any step refuses, remove what this call created and report busy.
+ * A lock file that would not read back as ours is never written: the acquire throws and creates nothing.
  */
 function takeLockFiles(o: EditLockOptions, folder: string, file: string): string[] | undefined {
   const at = (o.now ?? (() => new Date()))();
@@ -192,6 +205,7 @@ function takeLockFiles(o: EditLockOptions, folder: string, file: string): string
   const officePath = officeOwnerPath(folder, file);
   const officeStyle = OFFICE_STYLE_EXTENSIONS.includes(path.extname(file).toLowerCase());
   if (officeStyle) wanted.push([officePath, excelOwnerBytes(o.user)]);
+  for (const [lockPath, bytes] of wanted) mustReadAsOurs(o, lockPath, bytes);
   const taken: Taken[] = [];
   const rollBack = () => {
     for (const item of taken) if (item.created) removeIfOurs(o, item.path);
