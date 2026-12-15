@@ -31,10 +31,12 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
 - Deal memory is stored on the deal as an array of topics, each with a name and Markdown text. A deal with no
   memory has no topics. Edits to the memory and deal header share the deal's version history, conflict resolution,
   and Undo. The backend reads the parties topic from that record for check and draft prompts.
-  `LookUpKeyInformation` uses the check agent to select documents for a standard-model read. It appends parties
-  only when their citations are verified and applies add, replace, rename and remove operations to the `##` sections
-  of the deal details. The private
-  apply command checks the deal's current memory and puts both topics and any header fills in one Undo.
+  `LookUpKeyInformation` reads the documents inside a memory conversation (`src/backend/memoryLoop.ts`): the model
+  views and edits memory files with the memory tool's commands, run by the SDK's handler on a directory made from the
+  deal's topics (`src/backend/memoryDirectory.ts`, the parties topic is not in it). Its reply lists the parties, which
+  are appended only when their citations are verified. The chat agent, the check agent, the draft read and the standard
+  and quick checks run the same conversation. A run returns the topics it changed; the apply command
+  (`applyAgentMemory`) writes them to the deal's current memory and any header fills in one Undo.
   Party scoping (`src/backend/partyScope.ts`): the check's stages are told the target and the scope rule, each cited
   place carries the party its document is about, and `check()` turns an "ok" resting only on another party's documents
   (or a finding raised only from them) into a gap that names them. The fast look and the check agent name the
@@ -57,7 +59,7 @@ outside those interfaces. The design uses no event sourcing, CQRS, or message bu
   A person's changes go through commands.
   The app closes a gap or a finding itself when an answer settles it, shows what settled it, and offers Undo.
   A person decides changes to their own edits or reviews,
-  except the deal details, which the key-information lookup may change and `undo` restores.
+  except the deal memory, which the key-information lookup and the working agents may change and `undo` restores.
   The backend adds findings and may mark a finding "to reassess".
   Any automatic update to AI-written content can be undone.
 

@@ -196,18 +196,13 @@ refused. Read the topic again before you retry.
   does not wait for it.
 - It appends new parties with verified sources to `parties`. A party is one line, found by its name. A role it finds
   for a listed party joins that line (`Sponsor / Buyer`) with its source.
-- It keeps deal information in `details` as `##` sections. The model is shown the current sections under handles and
-  answers with operations: add a section, replace its text, rename it, or remove it. The model names the sections.
-  Code applies the operations in order, and several may name one section: each follows it through the batch's
-  earlier renames and replacements, and none may name a section the batch removed. An exact repeat of a section
-  changes nothing. An operation is refused, with its reason, when it names a section that is missing, adds or
-  renames onto a heading that exists, holds a line that starts with `## `, names a heading that more than one
-  section holds, or names a section whose text changed since the lookup read it. None of the batch is written, and
-  the lookup is not marked as run, so `look up` stays due. Text before the first `##` line is not shown to the
-  model and is never changed. A heading is `##`, a space or tab and text. A `## ` line inside a code fence or an HTML
-  block is text, as a Markdown parser reads it. Section text that leaves a code fence open, or a change that would
-  hide a section, is refused.
-- The reasons for refused operations and for citation or format refusals are the lookup's notes, shown by
+- It keeps deal information in memory topic files the model names. The model views its memory directory and creates,
+  edits, renames or deletes files with the memory tool's commands, in the same conversation as the document read.
+  A command that fails comes back to the model as an error result with the provider's exact text. A file whose name
+  cannot be one plain file name stays as it is and is named in the lookup's notes.
+- Only the topics the run changed are applied, to the deal's current memory in one write; a topic the run did not
+  change keeps a person's edit made meanwhile.
+- The reasons for citation or format refusals and the notes above are the lookup's notes, shown by
   `status --deal <deal>`. A later lookup without notes clears them.
 - If no documents were read, it says so and writes nothing.
 - When it changes memory, `undo <undoOpId>` takes back both topic changes together.
@@ -220,7 +215,9 @@ If the rows cannot be read after a check finishes, `check` returns the read fail
 `check <item>...` checks only the checklist items named by id (see `items`), again and in full, the way
 `check --deep` checks each one: a gap is searched for again, and an item with a finding rechecks that
 finding. The recheck leaves other items, the date of the last check, and the offer to check in depth as they were.
-If the check edits deal memory, the result lists the changed topics and `undo <undoOpId>` restores them together.
+The check, the draft and chat in a deal also view and edit the deal's memory with the same commands, in their own
+conversation. If a run edits deal memory, the result lists the changed topics and `undo <undoOpId>` restores them
+together.
 The result gives the summary and `standing`, the rows of the chosen items. An id the deal does not have is refused
 by name, and `--deep` or `--only-left` with items is refused.
 

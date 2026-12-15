@@ -208,7 +208,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   with its reason and `refresh findings` updates it from the documents.
 - The app may update its own AI-written content when documents change, and `undo` restores the earlier text.
   A person decides changes to their own edits or reviews,
-  except the deal details, which the key-information lookup may change and `undo` restores.
+  except the deal memory, which the key-information lookup and the working agents may change and `undo` restores.
 - The app closes a gap or a finding itself when an answer settles it, shows what settled it, and the person can
   undo it (#2).
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
@@ -1171,7 +1171,11 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 
 ## Deal memory
 
-- Decision: Deal memory uses the same structure on every deal, with one Markdown topic file per named entry (#1739).
+- Decision: Deal memory is a set of Markdown topic files the model names. The key-information lookup, the check
+  (first pass, standard, quick, document finding), the draft read and the chat agent view and edit them with the memory
+  tool's commands (view, create, str_replace, insert, delete, rename), run by the SDK's command handler on a directory
+  made from the deal's topics, in the same conversation as the request. Nothing from memory is placed in a request
+  (#1739).
 - Decision: The parties topic records every party and its role as structured Markdown. It is the first part of the
   always-loaded deal context and is included in full in check and draft prompts (#1739).
 - Decision: A check item that names no party concerns the target. A document about another party does not satisfy an
@@ -1189,9 +1193,10 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - Decision: A party is one line in the parties topic, found by its name (capitals and accents ignored, spaces count).
   All its roles are on that line, written "Sponsor / Buyer"; the check reads each role. A role the key-information
   lookup finds for a listed party joins its line with the source and nothing written is removed (#1739).
-- Decision: The deal details topic is `##` sections the model names, renames and removes through add, replace,
-  rename and remove operations on sections shown under neutral handles. The lookup may replace or remove a section a
-  person wrote, and one `undo` restores it. A refused operation fails the whole details batch (#1739).
+- Decision: A run's changed topics, and only those, are applied to the deal's current memory in one write; a topic the
+  run did not change keeps a person's edit made meanwhile. The parties topic is not a memory file: parties come back in
+  the lookup's reply and are applied as before. A run may replace or remove a topic a person wrote, and one `undo`
+  restores all the run's changes (#1739).
 - Decision: The key-information lookup and the first check are separate CLI commands (`look up`, `check`); indexing
   does not start them, until a GUI exists (#1739).
 
