@@ -15,6 +15,9 @@ type QaLogReadOptions = {
   kept?: { text: number; n?: number; by?: number };
 };
 
+/** `busy`: an owner file stopped the save (#2451). `conflict`: the bytes or the publication changed meanwhile. */
+export type LogLater = { status: 'later'; reason: 'busy'; by?: string } | { status: 'later'; reason: 'conflict' };
+
 export interface QaLogFiles {
   /** Hash the current file bytes without parsing the workbook. */
   stamp(at: QaLogPlace): Promise<Result<string>>;
@@ -59,7 +62,7 @@ export interface QaLogFiles {
    */
   save(req: QaLogPlace & { sheet: string; steps: SheetEdit[]; stamp: string })
     : Promise<Result<{ status: 'written'; archive: string; stamp: string; file?: string }
-      | { status: 'later'; by?: string }>>;
+      | LogLater>>;
   /**
    * A new log in `folder`, under `file` or, if that name is taken, the first free "name (2).ext". Gives the name it got
    * and the `stamp` of the bytes written, which `stamp` returns for the same bytes.

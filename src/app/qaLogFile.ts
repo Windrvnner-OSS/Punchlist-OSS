@@ -7,6 +7,7 @@ import type { Mapping } from '../domain/importExport';
 import type { QaLog, Question } from '../domain/model';
 import { isCsvName, type SheetEdit } from '../domain/sheets';
 import type { QaLogFiles } from '../ports';
+import type { LogLater } from '../ports/qaLogs';
 
 /**
  * Where each of a kept edit's rows that the log can't say for sure goes: for each, the index of the row picked in its
@@ -109,7 +110,7 @@ export type WrittenTable =
     /** the workbook a .csv log was saved as, which is the log from now on */
     file?: string;
   })
-  | { status: 'later'; by?: string }
+  | LogLater
   | { status: 'canceled' };
 
 /** Ask only when a retained edit needs the person's choice of row. */
@@ -140,7 +141,7 @@ export async function writeLinkedLog(
 ): Promise<Result<WrittenTable>> {
   const { table, mapping } = current;
   // A retained edit that needs the person's row choice is found by the CSV's name, so a CSV waits for the choice.
-  if (isCsvName(log.file) && !place && table.kept?.ask?.length) return ok({ status: 'later' });
+  if (isCsvName(log.file) && !place && table.kept?.ask?.length) return ok({ status: 'later', reason: 'conflict' });
   const plan = logWrite(table, mapping, questions, sent);
   const placement = await placePending(table.kept, table, plan, place);
   if (!placement.ok) return placement;
@@ -150,7 +151,7 @@ export async function writeLinkedLog(
   if (!steps.length) return ok({ status: 'written', table, mapping, plan, kept, archive: '', stamp: table.stamp });
   // A young retained edit beside the CSV (even with a mature one) is found by the CSV's name, so wait for it.
   const editWaiting = table.retainedEditWaiting === true;
-  if (isCsvName(log.file) && editWaiting) return ok({ status: 'later' });
+  if (isCsvName(log.file) && editWaiting) return ok({ status: 'later', reason: 'conflict' });
   const { folder, file, sheet } = log;
   const save = (steps: SheetEdit[], stamp: string) => settled(() => files.save({ folder, file, sheet, steps, stamp }));
   const saved = await save(steps, table.stamp);
@@ -185,9 +186,7 @@ function writtenTable(
   observedStamp?: string,
 ): Result<WrittenTable> {
   if (!saved.ok) return saved;
-  if (saved.value.status === 'later') {
-    return ok({ status: 'later', ...(saved.value.by ? { by: saved.value.by } : {}) });
-  }
+  if (saved.value.status === 'later') return ok(saved.value);
   const { archive, stamp, file } = saved.value;
   const moved = file ? { file } : {};
   return ok({ status: 'written', ...current, plan, kept, archive, stamp: observedStamp ?? stamp, ...moved });
